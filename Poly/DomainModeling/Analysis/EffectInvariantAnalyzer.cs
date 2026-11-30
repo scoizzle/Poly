@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 using Poly.Analysis;
 using Poly.DomainModeling.Ontology;
 
@@ -116,14 +118,17 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     }
 
     /// <summary>The result of stepping one action's body for one entry state: the postconditions and untrusted-write
-    /// positions it recorded, its final environment, and whether the walk still trusted it. Immutable apart from the
-    /// recorded lists, which the caller only reads. Postconditions hold values computed under the entry state, so an
-    /// outcome is reusable only for an equal entry state (see <see cref="EffectWalkKey"/>).</summary>
+    /// positions it recorded, the properties its effects actually changed (with the final values), the actions it
+    /// entered, and whether the walk still trusted it. Postconditions hold values computed under the entry state, so
+    /// an outcome is reusable only for an equal entry state (see <see cref="EffectWalkKey"/>). Only the entries the
+    /// effects rewrote are carried back, so the callee's guard refinements stay in the callee, exactly as a fresh
+    /// merge does; the entered actions let a replay refuse a stack that a fresh walk would have cut as a cycle.</summary>
     private sealed record WalkOutcome(
         EffectPostcondition[] Posts,
-        Dictionary<string, AbstractValue> PostState,
+        Dictionary<string, AbstractValue> Changes,
         bool FinalTrusted,
-        int[] UntrustedOffsets);
+        int[] UntrustedOffsets,
+        ImmutableHashSet<Action> Entered);
 
     /// <summary>A structural snapshot of an environment or parameter map. Values are immutable, so the snapshot holds
     /// them by reference, but equality compares their constraints by value: every walk clones the dictionary and
@@ -167,18 +172,21 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
 
     /// <summary>One action entered with one caller environment. Every part of the entry state the walk reads is in the
     /// key: the action, its entity and current stage, the guard set (a second walk narrows callees by preconditions
-    /// only), the flow's trust, and the environment and parameter values.</summary>
+    /// only), the flow's trust, the caller's environment, and the callee's ACTUAL argument values. The caller's own
+    /// parameter map is not needed: an argument expression is evaluated in the caller's scope, so its value is the
+    /// only thing the callee reads.</summary>
     private readonly record struct EffectWalkKey(
         Action Target, Entity Entity, string? Stage, bool PreconditionGuardsOnly, bool Trusted,
-        EnvFingerprint Caller, EnvFingerprint Parameters);
+        EnvFingerprint Caller, EnvFingerprint Arguments);
 
     /// <summary>
     /// Per-domain memo of action walks, created once with <see cref="DomainGuardAxes"/> and shared by every root
     /// action's publish. Without it each action re-walks every shared callee, so a chain of N invoking actions costs
     /// N + (N-1) + ... steps and a long chain takes quadratic time. An entry is stored only when its walk never
-    /// refused to re-enter an action already on the stack (<see cref="WalkTrust.CycleHits"/>), so a reusable outcome
-    /// never depended on the caller's stack. Entries are keyed by the whole entry state, not just the action, because a
-    /// callee's postcondition values are narrowed by its caller's environment.
+    /// refused to re-enter an action already on the stack (<see cref="WalkTrust.CycleHits"/>), and a hit is used only
+    /// when the entered closure it records misses the current stack (<see cref="WalkOutcome.Entered"/>). Entries are
+    /// keyed by the whole entry state, not just the action, because a callee's postcondition values are narrowed by
+    /// its caller's environment and arguments.
     /// </summary>
     private sealed class EffectWalkCache {
         private readonly Dictionary<EffectWalkKey, WalkOutcome> _byEntry = [];
@@ -895,6 +903,12 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         /// while that number changed depended on the caller's stack, so it is not reusable by another root.</summary>
         public int CycleHits { get; private set; }
         public void NoteCycleHit() => CycleHits++;
+
+        /// <summary>The actions entered by the walk currently being computed. A nested walk swaps in its own set and
+        /// merges it back, so each <see cref="WalkOutcome"/> carries the closure it entered (including cross-entity
+        /// hops) and a replay can reject a stack that closure already holds.</summary>
+        public ImmutableHashSet<Action> Entered { get; set; } =
+            ImmutableHashSet.Create<Action>(ReferenceEqualityComparer.Instance);
         public void Untrust() => Trusted = false;
 
         /// <summary>The guards a callee's entry environment is narrowed by in this walk.</summary>
@@ -949,11 +963,24 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             return false;
         }
 
+        // The argument values are part of the callee's entry state, not the caller's parameter map: an argument
+        // expression is evaluated here, in the caller's scope, so two call sites with the same caller environment
+        // can still hand the callee different values.
+        Dictionary<string, AbstractValue>? targetParams = null;
+        if (invoke.ParameterBindings.Count > 0) {
+            targetParams = new(StringComparer.Ordinal);
+            foreach (var binding in invoke.ParameterBindings)
+                targetParams[binding.PropertyName] = Eval(binding.Expression, entity, action, env, paramEnv, domain: domain);
+        }
+
         var key = new EffectWalkKey(
             target, entity, currentStage, flow.PreconditionGuardsOnly, flow.Trusted,
-            EnvFingerprint.Of(env), EnvFingerprint.Of(paramEnv));
-        if (flow.Cache.TryGet(key, out var cached)) {
-            ReplayWalk(cached, target, entity, env, result, flow, axes);
+            EnvFingerprint.Of(env), EnvFingerprint.Of(targetParams));
+        // A cached walk is only reusable when its own entered closure misses THIS stack: the cycle guard was checked
+        // against the stack the outcome was computed under, and a cross-entity hop can resolve an action name
+        // differently at replay time, so a hit must also be safe for the caller's stack.
+        if (flow.Cache.TryGet(key, out var cached) && !cached.Entered.Overlaps(visited)) {
+            ReplayWalk(cached, entity, env, result, flow);
             return true;
         }
 
@@ -963,28 +990,27 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         foreach (var guard in flow.CalleeGuards(target))
             PolicyGuardFacts.Refine(targetEnv, guard, entity, args: null, instantiate: null, axes.For(entity));
 
-        Dictionary<string, AbstractValue>? targetParams = null;
-        if (invoke.ParameterBindings.Count > 0) {
-            targetParams = new(StringComparer.Ordinal);
-            foreach (var binding in invoke.ParameterBindings)
-                targetParams[binding.PropertyName] = Eval(binding.Expression, entity, action, env, paramEnv, domain: domain);
-        }
-
         // The callee's own guards refine its entry state; only what its EFFECTS change afterwards is
         // carried back to the caller (the guard facts stay the callee's).
         var atEntry = CloneEnv(targetEnv);
 
         var startCycleHits = flow.CycleHits;
         var startPosts = result.Count;
+        var parentEntered = flow.Entered;
+        var childEntered = ImmutableHashSet.Create<Action>(ReferenceEqualityComparer.Instance).Add(target);
+        flow.Entered = childEntered;
         try {
             ApplyEffects(target.Effects, entity, target, targetEnv, targetParams, visited, result, flow, domain, currentStage, axes);
         }
         finally {
+            childEntered = flow.Entered;
+            flow.Entered = parentEntered;
             visited.Remove(target);
         }
+        flow.Entered = parentEntered.IsEmpty ? childEntered : parentEntered.Union(childEntered);
 
-        var postState = CloneEnv(targetEnv);
-        MergeCalleePostState(env, targetEnv, atEntry, entity);
+        var changes = CalleeChanges(targetEnv, atEntry);
+        MergeCalleeChanges(env, changes, entity);
 
         // The walk's shape is the same for every caller, but its values are not: cache only when the walk never
         // depended on this stack, and key by the whole entry state so a narrower caller gets its own outcome.
@@ -992,28 +1018,24 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             var posts = result.GetRange(startPosts, result.Count - startPosts).ToArray();
             var untrusted = flow.UntrustedWrites.Where(i => i >= startPosts)
                 .Select(i => i - startPosts).ToArray();
-            flow.Cache.Store(key, new WalkOutcome(posts, postState, flow.Trusted, untrusted));
+            flow.Cache.Store(key, new WalkOutcome(posts, changes, flow.Trusted, untrusted, childEntered));
         }
         return true;
     }
 
-    /// <summary>Replays a cached action walk on this caller's environment: rebuild the callee's guarded entry state,
-    /// append the recorded postconditions and untrusted-write positions, carry the final environment back, and restore
-    /// the trust the walk ended with. The entry state is equal to the cached one (that is the key), so the recorded
-    /// values and the merge are the ones a fresh walk would produce.</summary>
+    /// <summary>Replays a cached action walk on this caller's environment: append the recorded postconditions and
+    /// untrusted-write positions, apply exactly the properties the callee's effects rewrote, restore the trust the
+    /// walk ended with, and record the entered closure in the caller's walk. The entry state is equal to the cached
+    /// one (that is the key), so the recorded values and the changes are the ones a fresh walk would produce.</summary>
     private static void ReplayWalk(
-        WalkOutcome cached, Action target, Entity entity, Dictionary<string, AbstractValue> env,
-        List<EffectPostcondition> result, WalkTrust flow, DomainGuardAxes axes) {
-        var targetEnv = CloneEnv(env);
-        foreach (var guard in flow.CalleeGuards(target))
-            PolicyGuardFacts.Refine(targetEnv, guard, entity, args: null, instantiate: null, axes.For(entity));
-        var atEntry = CloneEnv(targetEnv);
-
+        WalkOutcome cached, Entity entity, Dictionary<string, AbstractValue> env,
+        List<EffectPostcondition> result, WalkTrust flow) {
         var start = result.Count;
         foreach (var offset in cached.UntrustedOffsets) flow.UntrustedWrites.Add(start + offset);
         result.AddRange(cached.Posts);
         flow.Trusted = cached.FinalTrusted;
-        MergeCalleePostState(env, cached.PostState, atEntry, entity);
+        MergeCalleeChanges(env, cached.Changes, entity);
+        flow.Entered = flow.Entered.IsEmpty ? cached.Entered : flow.Entered.Union(cached.Entered);
     }
 
     /// <summary>#367 B-3: a self-invoke runs on the SAME entity (the callee env is keyed by this
@@ -1024,14 +1046,28 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// callee's conditionals are already joined (B-1) inside its env. A value the callee assigned
     /// outside its declared range looks empty here (assign narrows by intersection), which is not
     /// proof the path is unreachable, so it falls back to the declared constraints.</summary>
-    private static void MergeCalleePostState(
-        Dictionary<string, AbstractValue> env, Dictionary<string, AbstractValue> post,
-        Dictionary<string, AbstractValue> atEntry, Entity entity) {
-        foreach (var (key, value) in post) {
-            if (atEntry.TryGetValue(key, out var before) && ReferenceEquals(before, value)) continue;
+    /// <remarks>The caller keeps its own values for every property the callee's effects left alone: a reference
+    /// comparison against the callee's entry state distinguishes an assignment from the fresh, guard-refined copy.
+    /// The delta is stored in <see cref="WalkOutcome.Changes"/> so a replay applies exactly what a fresh merge
+    /// would, and the callee's guard narrowing never leaks into the caller.</remarks>
+    private static void MergeCalleeChanges(
+        Dictionary<string, AbstractValue> env, Dictionary<string, AbstractValue> changes, Entity entity) {
+        foreach (var (key, value) in changes) {
             if (!env.ContainsKey(key)) continue;
             env[key] = SoundArm(value, key, entity);
         }
+    }
+
+    /// <summary>The entries the callee's effects actually rewrote: every key whose final value is not the object the
+    /// callee's guarded entry state held. A guard refinement (applied before <paramref name="atEntry"/>) shares the
+    /// entry object, so it is not a change.</summary>
+    private static Dictionary<string, AbstractValue> CalleeChanges(
+        Dictionary<string, AbstractValue> post, Dictionary<string, AbstractValue> atEntry) {
+        var changes = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
+        foreach (var (key, value) in post)
+            if (!atEntry.TryGetValue(key, out var before) || !ReferenceEquals(before, value))
+                changes[key] = value;
+        return changes;
     }
 
     /// <summary>Cross-entity invoke: build the related entity's environment (declared
@@ -1054,6 +1090,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             flow.NoteCycleHit();
             return;
         }
+        flow.Entered = flow.Entered.Add(targetAction);
 
         // The target entity's environment: declared constraints, refined by its own
         // preconditions.
@@ -1099,6 +1136,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             flow.NoteCycleHit();
             return;
         }
+        flow.Entered = flow.Entered.Add(targetAction);
 
         // Target environment: declared constraints refined by its own preconditions and by
         // the predicate's named policy (a require-gate-style refinement).

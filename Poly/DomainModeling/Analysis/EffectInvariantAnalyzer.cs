@@ -1,9 +1,14 @@
+using System.Collections.Immutable;
+
+using Poly.Analysis;
 using Poly.DomainModeling.Ontology;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using Add = Poly.DomainModeling.Ontology.Add;
 using And = Poly.DomainModeling.Ontology.And;
+using Divide = Poly.DomainModeling.Ontology.Divide;
 using Multiply = Poly.DomainModeling.Ontology.Multiply;
+using Negate = Poly.DomainModeling.Ontology.Negate;
 using Not = Poly.DomainModeling.Ontology.Not;
 using Or = Poly.DomainModeling.Ontology.Or;
 using Subtract = Poly.DomainModeling.Ontology.Subtract;
@@ -70,15 +75,9 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
 
         if (node is Domain domain) {
             var axes = new DomainGuardAxes(TypeModelOf(context, domain));
-            foreach (var type in domain.Types) {
-                if (type is Entity entity) {
-                    foreach (var action in entity.Actions)
-                        Publish(context, action, entity, domain, axes);
-                    foreach (var stage in entity.Stages)
-                        foreach (var action in stage.Actions)
-                            Publish(context, action, entity, domain, axes);
-                }
-            }
+            var walks = new EffectWalkCache();
+            foreach (var (entity, action) in ActionsCalleesFirst(domain))
+                Publish(context, action, entity, domain, axes, walks);
             return;
         }
 
@@ -118,7 +117,182 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         }
     }
 
-    private static void Publish(AnalysisContext context, Action action, Entity entity, Domain domain, DomainGuardAxes axes) {
+    /// <summary>The result of stepping one action's body for one entry state: the postconditions and untrusted-write
+    /// positions it recorded, the properties its effects actually changed (with the final values), the actions it
+    /// entered, and whether the walk still trusted it. Postconditions hold values computed under the entry state, so
+    /// an outcome is reusable only for an equal entry state (see <see cref="EffectWalkKey"/>). Only the entries the
+    /// effects rewrote are carried back, so the callee's guard refinements stay in the callee, exactly as a fresh
+    /// merge does; the entered actions let a replay refuse a stack that a fresh walk would have cut as a cycle.</summary>
+    private sealed record WalkOutcome(
+        EffectPostcondition[] Posts,
+        Dictionary<string, AbstractValue> Changes,
+        bool FinalTrusted,
+        int[] UntrustedOffsets,
+        ImmutableHashSet<Action> Entered);
+
+    /// <summary>A structural snapshot of an environment or parameter map. Values are immutable, so the snapshot holds
+    /// them by reference, but equality compares their constraints by value: every walk clones the dictionary and
+    /// refines its entries into new instances, so reference equality would never describe the same entry state.</summary>
+    private sealed class EnvFingerprint : IEquatable<EnvFingerprint> {
+        private readonly (string Name, AbstractValue Value)[] _entries;
+
+        private EnvFingerprint((string Name, AbstractValue Value)[] entries) => _entries = entries;
+
+        public static EnvFingerprint Of(IReadOnlyDictionary<string, AbstractValue>? env) =>
+            new(env is null
+                ? []
+                : env.OrderBy(kv => kv.Key, StringComparer.Ordinal)
+                    .Select(kv => (kv.Key, kv.Value)).ToArray());
+
+        public bool Equals(EnvFingerprint? other) {
+            if (other is null || _entries.Length != other._entries.Length) return false;
+            for (var i = 0; i < _entries.Length; i++)
+                if (!string.Equals(_entries[i].Name, other._entries[i].Name, StringComparison.Ordinal)
+                    || !ValueEquals(_entries[i].Value, other._entries[i].Value))
+                    return false;
+            return true;
+        }
+
+        public override bool Equals(object? obj) => Equals(obj as EnvFingerprint);
+
+        public override int GetHashCode() {
+            var hash = new HashCode();
+            foreach (var (name, value) in _entries) {
+                hash.Add(name, StringComparer.Ordinal);
+                hash.Add(value.Unsatisfiable);
+                foreach (var constraint in value.Constraints) hash.Add(constraint);
+            }
+            return hash.ToHashCode();
+        }
+
+        private static bool ValueEquals(AbstractValue left, AbstractValue right) =>
+            ReferenceEquals(left, right)
+            || (left.Unsatisfiable == right.Unsatisfiable && left.Constraints.SequenceEqual(right.Constraints));
+    }
+
+    /// <summary>One action entered with one caller environment. Every part of the entry state the walk reads is in the
+    /// key: the action, its entity and current stage, the guard set (a second walk narrows callees by preconditions
+    /// only), the flow's trust, the caller's environment, and the callee's ACTUAL argument values. The caller's own
+    /// parameter map is not needed: an argument expression is evaluated in the caller's scope, so its value is the
+    /// only thing the callee reads.</summary>
+    private readonly record struct EffectWalkKey(
+        Action Target, Entity Entity, string? Stage, bool PreconditionGuardsOnly, bool Trusted,
+        EnvFingerprint Caller, EnvFingerprint Arguments);
+
+    /// <summary>
+    /// Per-domain memo of action walks, created once with <see cref="DomainGuardAxes"/> and shared by every root
+    /// action's publish. Without it each action re-walks every shared callee, so a chain of N invoking actions costs
+    /// N + (N-1) + ... steps and a long chain takes quadratic time. An entry is stored only when its walk never
+    /// refused to re-enter an action already on the stack (<see cref="WalkTrust.CycleHits"/>), and a hit is used only
+    /// when the entered closure it records misses the current stack (<see cref="WalkOutcome.Entered"/>). Entries are
+    /// keyed by the whole entry state, not just the action, because a callee's postcondition values are narrowed by
+    /// its caller's environment and arguments.
+    /// </summary>
+    private sealed class EffectWalkCache {
+        private readonly Dictionary<EffectWalkKey, WalkOutcome> _byEntry = [];
+
+        public bool TryGet(EffectWalkKey key, out WalkOutcome outcome) =>
+            _byEntry.TryGetValue(key, out outcome!);
+
+        public void Store(EffectWalkKey key, WalkOutcome outcome) => _byEntry[key] = outcome;
+    }
+
+    /// <summary>
+    /// Every action of the domain ordered so a self-invoke's callee is published before its caller, in post-order
+    /// over the invoke graph (a cycle keeps one arbitrary order and is cut by the walk itself). Publishing a callee
+    /// first lets <see cref="Publish"/> find the callee's walk already cached when a caller reaches it, so a chain of
+    /// N actions publishes in N steps at constant depth instead of re-walking its suffix from every root. The order
+    /// changes no published metadata: each action's invariants depend only on the domain, not on when they are built.
+    /// </summary>
+    private static List<(Entity Entity, Action Action)> ActionsCalleesFirst(Domain domain) {
+        var entries = new List<(Entity Entity, Action Action)>();
+        foreach (var type in domain.Types) {
+            if (type is not Entity entity) continue;
+            foreach (var action in entity.Actions) entries.Add((entity, action));
+            foreach (var stage in entity.Stages)
+                foreach (var action in stage.Actions)
+                    entries.Add((entity, action));
+        }
+
+        var byEntity = new Dictionary<Entity, Dictionary<string, List<int>>>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < entries.Count; i++) {
+            var (entity, action) = entries[i];
+            if (!byEntity.TryGetValue(entity, out var byName)) {
+                byName = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+                byEntity[entity] = byName;
+            }
+            if (!byName.TryGetValue(action.Name, out var indexes)) {
+                indexes = [];
+                byName[action.Name] = indexes;
+            }
+            indexes.Add(i);
+        }
+
+        var dependencies = new List<int>[entries.Count];
+        for (var i = 0; i < entries.Count; i++) {
+            var names = new List<string>();
+            CollectSelfInvokeNames(entries[i].Action.Effects, names);
+            var deps = new List<int>();
+            foreach (var name in names)
+                if (byEntity[entries[i].Entity].TryGetValue(name, out var targets))
+                    foreach (var target in targets)
+                        if (target != i && !deps.Contains(target))
+                            deps.Add(target);
+            dependencies[i] = deps;
+        }
+
+        var order = new List<(Entity Entity, Action Action)>(entries.Count);
+        var state = new byte[entries.Count];
+        var stack = new Stack<(int Index, int Next)>();
+        for (var i = 0; i < entries.Count; i++) {
+            if (state[i] != 0) continue;
+            state[i] = 1;
+            stack.Push((i, 0));
+            while (stack.Count > 0) {
+                var (index, next) = stack.Pop();
+                if (next < dependencies[index].Count) {
+                    stack.Push((index, next + 1));
+                    var callee = dependencies[index][next];
+                    if (state[callee] == 0) {
+                        state[callee] = 1;
+                        stack.Push((callee, 0));
+                    }
+                }
+                else {
+                    state[index] = 2;
+                    order.Add(entries[index]);
+                }
+            }
+        }
+        return order;
+    }
+
+    /// <summary>The action names this body self-invokes, looking through branches, composites and loop bodies; a
+    /// cross-entity invoke is not an edge in this entity's publication order.</summary>
+    private static void CollectSelfInvokeNames(IReadOnlyList<Effect> effects, List<string> names) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case InvokeActionEffect { TargetRelationship: null } invoke:
+                    names.Add(invoke.ActionName);
+                    break;
+                case ConditionalEffect conditional:
+                    CollectSelfInvokeNames(conditional.ThenEffects, names);
+                    if (conditional.ElseEffects is not null)
+                        CollectSelfInvokeNames(conditional.ElseEffects, names);
+                    break;
+                case CompositeEffect composite:
+                    CollectSelfInvokeNames(composite.Effects, names);
+                    break;
+                case ForEachEffect loop:
+                    CollectSelfInvokeNames(loop.Body, names);
+                    break;
+            }
+        }
+    }
+
+    private static void Publish(
+        AnalysisContext context, Action action, Entity entity, Domain domain, DomainGuardAxes axes,
+        EffectWalkCache walks) {
         var contexts = new List<ActionStageInvariant>();
         foreach (var (stageName, stage) in ValidStages(action, entity)) {
             var preconditions = CollectPreconditions(action, entity, stage);
@@ -132,10 +306,10 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             var postconditions = new List<EffectPostcondition>();
             // Call-stack scoped: an action is in the set only while its walk is on the stack.
             var visited = new HashSet<Action>(ReferenceEqualityComparer.Instance) { action };
-            var flow = new WalkTrust(action, preconditionGuardsOnly: false);
+            var flow = new WalkTrust(action, preconditionGuardsOnly: false, walks);
             ApplyEffects(action.Effects, entity, action, env, paramEnv: null, visited, postconditions, flow, domain, stageName, axes);
             if (flow.UntrustedWrites.Count > 0)
-                JudgeUntrustedWritesByPreconditions(action, entity, stage, stageName, domain, axes, postconditions, flow.UntrustedWrites);
+                JudgeUntrustedWritesByPreconditions(action, entity, stage, stageName, domain, axes, walks, postconditions, flow.UntrustedWrites);
             contexts.Add(new ActionStageInvariant(stageName, preconditions, narrowed, merged, postconditions) {
                 InitializerValues = flow.Values,
             });
@@ -153,12 +327,12 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// </summary>
     private static void JudgeUntrustedWritesByPreconditions(
         Action action, Entity entity, Stage? stage, string? stageName, Domain domain, DomainGuardAxes axes,
-        List<EffectPostcondition> postconditions, IReadOnlyList<int> untrusted) {
+        EffectWalkCache walks, List<EffectPostcondition> postconditions, IReadOnlyList<int> untrusted) {
         var shadow = new List<EffectPostcondition>();
         ApplyEffects(action.Effects, entity, action,
             BuildInitialEnv(entity, PolicyGuardFacts.PreconditionGuards(action, stage), axes.For(entity)), paramEnv: null,
             new HashSet<Action>(ReferenceEqualityComparer.Instance) { action }, shadow,
-            new WalkTrust(action, preconditionGuardsOnly: true), domain, stageName, axes);
+            new WalkTrust(action, preconditionGuardsOnly: true, walks), domain, stageName, axes);
         foreach (var i in untrusted) {
             if (i >= shadow.Count || !ReferenceEquals(shadow[i].Effect, postconditions[i].Effect))
                 throw new InvalidOperationException(
@@ -501,9 +675,36 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             case Multiply mul:
                 return EvalArithmetic(mul, mul.Left, mul.Right,
                     operand => Eval(operand, entity, action, env, paramEnv, targetEntity, domain));
+            case Negate negate:
+                return EvalUnary(negate, negate.Operand,
+                    operand => Eval(operand, entity, action, env, paramEnv, targetEntity, domain));
+            case FunctionCall call:
+                return EvalCall(call, operand => Eval(operand, entity, action, env, paramEnv, targetEntity, domain), domain);
+            case Divide divide:
+                return EvalArithmetic(divide, divide.Left, divide.Right,
+                    operand => Eval(operand, entity, action, env, paramEnv, targetEntity, domain));
+            case MatchExpr match:
+                return EvalMatch(match, operand => Eval(operand, entity, action, env, paramEnv, targetEntity, domain));
             default:
                 return AbstractValue.Unknown;
         }
+    }
+
+    /// <summary>
+    /// A built-in numeric call's abstract value (#547): only with a domain, so a declared function of the same
+    /// name is known to win (<see cref="BuiltinFunctions.Find(Domain?, string)"/>), and only where
+    /// <see cref="IntervalTransfers.TransferCall"/> has a sound row. No usable range is Unknown, never a guess.
+    /// </summary>
+    private static AbstractValue EvalCall(
+        FunctionCall call, Func<DomainExpression, AbstractValue> evalOperand, Domain? domain) {
+        if (domain is null
+            || BuiltinFunctions.Find(domain, call.Name) is not { } builtin
+            || call.Arguments.Count != builtin.Parameters.Count)
+            return AbstractValue.Unknown;
+        var operands = call.Arguments.Select(argument => evalOperand(argument).NumericRange).ToList();
+        return IntervalTransfers.TransferCall(builtin.Function, operands)?.ToRangeConstraint() is { } range
+            ? AbstractValue.From([range])
+            : AbstractValue.Unknown;
     }
 
     private static readonly IReadOnlyDictionary<string, AbstractValue> EmptyEnv =
@@ -545,6 +746,33 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             : AbstractValue.Unknown;
     }
 
+    /// <summary>
+    /// The one unary-arithmetic evaluator: the operand's interval goes through <see cref="IntervalTransfers"/>
+    /// (a negated range is the swapped, sign-flipped range); an operand with no range, or a node with no
+    /// row, is Unknown — never a guess.
+    /// </summary>
+    private static AbstractValue EvalUnary(
+        DomainExpression node, DomainExpression operand, Func<DomainExpression, AbstractValue> evalOperand) =>
+        IntervalTransfers.Transfer(node, [evalOperand(operand).NumericRange])?.ToRangeConstraint() is { } range
+            ? AbstractValue.From([range])
+            : AbstractValue.Unknown;
+
+    /// <summary>
+    /// A <c>match</c>'s interval (#608, #1040): the hull of the values it can produce, which is its
+    /// arms and its required <c>else</c>. An arm with no interval — an unbounded read, a call — leaves
+    /// the whole match unknown rather than guessing; an arm the analysis cannot reach still widens the
+    /// hull, which is sound. The arms' conditions do not narrow it: a wider hull is never a false proof.
+    /// </summary>
+    private static AbstractValue EvalMatch(MatchExpr match, Func<DomainExpression, AbstractValue> eval) {
+        ValueRange? hull = null;
+        foreach (var arm in match.Arms.Select(a => a.Value).Append(match.Else)) {
+            if (eval(arm).NumericRange is not { } range) return AbstractValue.Unknown;
+            hull = hull is null ? range : hull.Join(range);
+            if (hull is null) return AbstractValue.Unknown;
+        }
+        return hull?.ToRangeConstraint() is { } constraint ? AbstractValue.From([constraint]) : AbstractValue.Unknown;
+    }
+
     /// <summary>A literal's numeric value exactly, or null when it is not a number or has no exact form.</summary>
     private static decimal? DeclaredBound(object? value) => ExactNumber.TryFrom(value)?.ToDecimal();
 
@@ -567,6 +795,9 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         IReadOnlyDictionary<string, AbstractValue>? paramEnv,
         HashSet<Action> visited, List<EffectPostcondition> result, WalkTrust flow, Domain domain,
         string? currentStage, DomainGuardAxes axes) {
+        // A self-invoke steps the callee's body here (ApplyInvoke), so this walk's depth follows an invoke
+        // chain (#1115): a chain deeper than the thread's stack is a typed failure, never an abort.
+        ExecutionStack.Ensure();
         foreach (var effect in effects) {
             switch (effect) {
                 case AssignEffect { Target: PropertyAccess target } assign: {
@@ -661,12 +892,23 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// recorded while it is false is listed in <see cref="UntrustedWrites"/> (see
     /// <see cref="JudgeUntrustedWritesByPreconditions"/>), whose second walk sets <see cref="PreconditionGuardsOnly"/>.
     /// </summary>
-    private sealed class WalkTrust(Action root, bool preconditionGuardsOnly) {
+    private sealed class WalkTrust(Action root, bool preconditionGuardsOnly, EffectWalkCache cache) {
         public Action Root { get; } = root;
         public List<InitializerValue> Values { get; } = [];
         public List<int> UntrustedWrites { get; } = [];
         public bool PreconditionGuardsOnly { get; } = preconditionGuardsOnly;
         public bool Trusted { get; set; } = true;
+        public EffectWalkCache Cache { get; } = cache;
+        /// <summary>How often this walk has refused to re-enter an action already on its stack. An outcome computed
+        /// while that number changed depended on the caller's stack, so it is not reusable by another root.</summary>
+        public int CycleHits { get; private set; }
+        public void NoteCycleHit() => CycleHits++;
+
+        /// <summary>The actions entered by the walk currently being computed. A nested walk swaps in its own set and
+        /// merges it back, so each <see cref="WalkOutcome"/> carries the closure it entered (including cross-entity
+        /// hops) and a replay can reject a stack that closure already holds.</summary>
+        public ImmutableHashSet<Action> Entered { get; set; } =
+            ImmutableHashSet.Create<Action>(ReferenceEqualityComparer.Instance);
         public void Untrust() => Trusted = false;
 
         /// <summary>The guards a callee's entry environment is narrowed by in this walk.</summary>
@@ -713,12 +955,17 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         }
 
         var target = DomainAnalysis.FindAction(entity, invoke.ActionName, currentStage);
-        if (target is null || !visited.Add(target)) return false;
+        if (target is null) return false;
 
-        var targetEnv = CloneEnv(env);
-        foreach (var guard in flow.CalleeGuards(target))
-            PolicyGuardFacts.Refine(targetEnv, guard, entity, args: null, instantiate: null, axes.For(entity));
+        // A callee already on this walk's stack is a cycle, whether or not some other caller's walk was cached.
+        if (visited.Contains(target)) {
+            flow.NoteCycleHit();
+            return false;
+        }
 
+        // The argument values are part of the callee's entry state, not the caller's parameter map: an argument
+        // expression is evaluated here, in the caller's scope, so two call sites with the same caller environment
+        // can still hand the callee different values.
         Dictionary<string, AbstractValue>? targetParams = null;
         if (invoke.ParameterBindings.Count > 0) {
             targetParams = new(StringComparer.Ordinal);
@@ -726,19 +973,69 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                 targetParams[binding.PropertyName] = Eval(binding.Expression, entity, action, env, paramEnv, domain: domain);
         }
 
+        var key = new EffectWalkKey(
+            target, entity, currentStage, flow.PreconditionGuardsOnly, flow.Trusted,
+            EnvFingerprint.Of(env), EnvFingerprint.Of(targetParams));
+        // A cached walk is only reusable when its own entered closure misses THIS stack: the cycle guard was checked
+        // against the stack the outcome was computed under, and a cross-entity hop can resolve an action name
+        // differently at replay time, so a hit must also be safe for the caller's stack.
+        if (flow.Cache.TryGet(key, out var cached) && !cached.Entered.Overlaps(visited)) {
+            ReplayWalk(cached, entity, env, result, flow);
+            return true;
+        }
+
+        visited.Add(target);
+
+        var targetEnv = CloneEnv(env);
+        foreach (var guard in flow.CalleeGuards(target))
+            PolicyGuardFacts.Refine(targetEnv, guard, entity, args: null, instantiate: null, axes.For(entity));
+
         // The callee's own guards refine its entry state; only what its EFFECTS change afterwards is
         // carried back to the caller (the guard facts stay the callee's).
         var atEntry = CloneEnv(targetEnv);
 
+        var startCycleHits = flow.CycleHits;
+        var startPosts = result.Count;
+        var parentEntered = flow.Entered;
+        var childEntered = ImmutableHashSet.Create<Action>(ReferenceEqualityComparer.Instance).Add(target);
+        flow.Entered = childEntered;
         try {
             ApplyEffects(target.Effects, entity, target, targetEnv, targetParams, visited, result, flow, domain, currentStage, axes);
         }
         finally {
+            childEntered = flow.Entered;
+            flow.Entered = parentEntered;
             visited.Remove(target);
         }
+        flow.Entered = parentEntered.IsEmpty ? childEntered : parentEntered.Union(childEntered);
 
-        MergeCalleePostState(env, targetEnv, atEntry, entity);
+        var changes = CalleeChanges(targetEnv, atEntry);
+        MergeCalleeChanges(env, changes, entity);
+
+        // The walk's shape is the same for every caller, but its values are not: cache only when the walk never
+        // depended on this stack, and key by the whole entry state so a narrower caller gets its own outcome.
+        if (flow.CycleHits == startCycleHits) {
+            var posts = result.GetRange(startPosts, result.Count - startPosts).ToArray();
+            var untrusted = flow.UntrustedWrites.Where(i => i >= startPosts)
+                .Select(i => i - startPosts).ToArray();
+            flow.Cache.Store(key, new WalkOutcome(posts, changes, flow.Trusted, untrusted, childEntered));
+        }
         return true;
+    }
+
+    /// <summary>Replays a cached action walk on this caller's environment: append the recorded postconditions and
+    /// untrusted-write positions, apply exactly the properties the callee's effects rewrote, restore the trust the
+    /// walk ended with, and record the entered closure in the caller's walk. The entry state is equal to the cached
+    /// one (that is the key), so the recorded values and the changes are the ones a fresh walk would produce.</summary>
+    private static void ReplayWalk(
+        WalkOutcome cached, Entity entity, Dictionary<string, AbstractValue> env,
+        List<EffectPostcondition> result, WalkTrust flow) {
+        var start = result.Count;
+        foreach (var offset in cached.UntrustedOffsets) flow.UntrustedWrites.Add(start + offset);
+        result.AddRange(cached.Posts);
+        flow.Trusted = cached.FinalTrusted;
+        MergeCalleeChanges(env, cached.Changes, entity);
+        flow.Entered = flow.Entered.IsEmpty ? cached.Entered : flow.Entered.Union(cached.Entered);
     }
 
     /// <summary>#367 B-3: a self-invoke runs on the SAME entity (the callee env is keyed by this
@@ -749,14 +1046,28 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// callee's conditionals are already joined (B-1) inside its env. A value the callee assigned
     /// outside its declared range looks empty here (assign narrows by intersection), which is not
     /// proof the path is unreachable, so it falls back to the declared constraints.</summary>
-    private static void MergeCalleePostState(
-        Dictionary<string, AbstractValue> env, Dictionary<string, AbstractValue> post,
-        Dictionary<string, AbstractValue> atEntry, Entity entity) {
-        foreach (var (key, value) in post) {
-            if (atEntry.TryGetValue(key, out var before) && ReferenceEquals(before, value)) continue;
+    /// <remarks>The caller keeps its own values for every property the callee's effects left alone: a reference
+    /// comparison against the callee's entry state distinguishes an assignment from the fresh, guard-refined copy.
+    /// The delta is stored in <see cref="WalkOutcome.Changes"/> so a replay applies exactly what a fresh merge
+    /// would, and the callee's guard narrowing never leaks into the caller.</remarks>
+    private static void MergeCalleeChanges(
+        Dictionary<string, AbstractValue> env, Dictionary<string, AbstractValue> changes, Entity entity) {
+        foreach (var (key, value) in changes) {
             if (!env.ContainsKey(key)) continue;
             env[key] = SoundArm(value, key, entity);
         }
+    }
+
+    /// <summary>The entries the callee's effects actually rewrote: every key whose final value is not the object the
+    /// callee's guarded entry state held. A guard refinement (applied before <paramref name="atEntry"/>) shares the
+    /// entry object, so it is not a change.</summary>
+    private static Dictionary<string, AbstractValue> CalleeChanges(
+        Dictionary<string, AbstractValue> post, Dictionary<string, AbstractValue> atEntry) {
+        var changes = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
+        foreach (var (key, value) in post)
+            if (!atEntry.TryGetValue(key, out var before) || !ReferenceEquals(before, value))
+                changes[key] = value;
+        return changes;
     }
 
     /// <summary>Cross-entity invoke: build the related entity's environment (declared
@@ -774,7 +1085,12 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         if (targetEntity is null) return;
 
         var targetAction = DomainAnalysis.FindAction(targetEntity, invoke.ActionName);
-        if (targetAction is null || !visited.Add(targetAction)) return;
+        if (targetAction is null) return;
+        if (!visited.Add(targetAction)) {
+            flow.NoteCycleHit();
+            return;
+        }
+        flow.Entered = flow.Entered.Add(targetAction);
 
         // The target entity's environment: declared constraints, refined by its own
         // preconditions.
@@ -815,7 +1131,12 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         if (targetEntity is null) return;
 
         var targetAction = DomainAnalysis.FindAction(targetEntity, efe.ActionName);
-        if (targetAction is null || !visited.Add(targetAction)) return;
+        if (targetAction is null) return;
+        if (!visited.Add(targetAction)) {
+            flow.NoteCycleHit();
+            return;
+        }
+        flow.Entered = flow.Entered.Add(targetAction);
 
         // Target environment: declared constraints refined by its own preconditions and by
         // the predicate's named policy (a require-gate-style refinement).
@@ -868,6 +1189,17 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     operand => EvalForEachBinding(operand, binder, iterated, caller, action, env, paramEnv, domain));
             case Multiply mul:
                 return EvalArithmetic(mul, mul.Left, mul.Right,
+                    operand => EvalForEachBinding(operand, binder, iterated, caller, action, env, paramEnv, domain));
+            case Negate negate:
+                return EvalUnary(negate, negate.Operand,
+                    operand => EvalForEachBinding(operand, binder, iterated, caller, action, env, paramEnv, domain));
+            case Divide divide:
+                return EvalArithmetic(divide, divide.Left, divide.Right,
+                    operand => EvalForEachBinding(operand, binder, iterated, caller, action, env, paramEnv, domain));
+            case MatchExpr match:
+                // A match in a binding evaluates its arms in the BINDING's scope: falling through to
+                // Eval would resolve a binder-rooted read against the caller's same-named navigation.
+                return EvalMatch(match,
                     operand => EvalForEachBinding(operand, binder, iterated, caller, action, env, paramEnv, domain));
         }
         return Eval(expr, caller, action, env, paramEnv, domain: domain);

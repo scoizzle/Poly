@@ -21,7 +21,7 @@ Trial run, 2026-11-30, base `754d8bedc` (master). Owner: Scot. One batch only.
 
 ### Dependency graph summary (from `.csproj` ProjectReference)
 
-`Poly.Runtime` ← `Poly` ← `{Poly.Mcp, src/Poly.Compile ← src/Poly.Packs.* , src/Poly.DslCompiler, src/polyc, Poly.Benchmarks, demo}` ← `Poly.Tests` (references all). Project level: acyclic, one direction. Inside `Poly`: `Ast` → `Analysis` → `Interpretation` → `DomainModeling`. The layering is enforced by an architecture boundary test (#998/#1000). Cycles are not the problem here. The problem is lockstep facts restated across namespaces inside `DomainModeling` (`Analysis` ↔ `Language` ↔ `Lowering` ↔ `Runtime`).
+`Poly.Runtime` ← `Poly` ← `{Poly.Mcp, src/Poly.Compile ← src/Poly.Packs.* , src/Poly.DslCompiler, src/polyc, Poly.Benchmarks, demo}` ← `Poly.Tests` (references all). Project level: acyclic, one direction. Inside `Poly`: `Ast` → `Analysis` → `Interpretation` → `DomainModeling`. `ArchitectureBoundaryTests` bans reflection and CLR-type facts in `Ast`, `Introspection` and `Interpretation/Analysis`; it does not enforce namespace direction (28 `Language`/`Lowering` files already import `Analysis`). Cycles are not the problem here. The problem is lockstep facts restated across namespaces inside `DomainModeling` (`Analysis` ↔ `Language` ↔ `Lowering` ↔ `Runtime`).
 
 ### Duplicate / parallel-implementation list
 
@@ -58,7 +58,7 @@ Batch = **one authoritative implementation of the `not_X` policy-negation name a
 Option scan (lowest total complexity wins):
 
 - A. Structural flag on `Policy` (`NegatesPolicy`). Changes the public ontology record, the DSL round-trip, serialization and MCP data. Large, risky, breaks "data compatibility".
-- B. One helper `PolicyNegation` (`Prefix`, `NameOf(p)`, `IsNegated(p)`, `TryGetNegated(p, out name)`) beside `PolicyGuardFacts`, plus one `StageEnumName.Of(entity, ...)`; migrate every site; grep-guard test. No data change, no public contract change. **Chosen.**
+- B. One helper `PolicyNegation` (`Prefix`, `NameOf`, `IsMarker`, `TryGetNegated`) beside `PolicyGuardFacts`, plus `StageEnumName.Default` / `Of(metadata, entityName)`; migrate every site; grep-guard test. No data change, no public contract change. **Chosen.**
 - C. Leave it; add only a grep guard. Leaves 21 + 13 sites decoding by hand, so the guard would have to allow-list them. Rejected.
 
 Deletion test: removing the helper makes the 34 sites decode strings again, so the complexity spreads to callers. The helper contains the complexity and stays.
@@ -67,8 +67,13 @@ Deletion test: removing the helper makes the 34 sites decode strings again, so t
 
 - PENDING (owner): a structural `NegatesPolicy` flag instead of the `not_` name prefix (option A). It changes the ontology record and data. The prefix stays as the stored form for now.
 - PENDING (existing): EL-9 unions, `IDomainModel` (#1122), flow-evaluator drift, diagnostic-code tests (#961). Not touched.
+- PENDING (owner): `{relationshipName}Stage` fallback in `EffectLoweringPass.Invoke.cs`: fail closed or keep.
 - PENDING (owner): #949 primitive registry, #958 SQL dialect tables, #959 exporter twins as next batches.
 
 ## Result
 
-(filled in at the end)
+Shipped as three commits on top of the Step 0 commit: `PolicyNegation` seam, `StageEnumName` seam (each with its migration), CORE.md note, then a guard-hardening commit. `PolicyGuardFacts.NegatedPrefix` is deleted (it was named in the Step 0 table above as the pre-state). One grep-guard test, `StringConventionOwnershipTests`, fails if `"not_"`, `}Stage"` or `"Stage"` reappears outside the two owner files.
+
+Findings from the work:
+- `StageEnumTypeName` metadata is always equal to `{Entity}Stage` today (`EntityStructureAnalyzer`/`StorageAnalyzer` search for an enum of that name and fall back to the same string), so the "prefer metadata" branch is a tautology. Kept, because removing it is a behaviour-neutral simplification that belongs with `IDomainModel` (PENDING).
+- `EffectLoweringPass.Invoke.cs` falls back to `{relationshipName}Stage`, which is not an entity name. Behaviour preserved. PENDING: decide whether that path should fail closed instead (it would change a result that runs today).

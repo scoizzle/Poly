@@ -27,7 +27,7 @@ public class StringConventionOwnershipTests {
 
     [Test]
     public async Task StageEnumName_InterpolationOutsideOwner_IsAbsent() {
-        var offenders = ScanLines(StageOwner, "}Stage\"");
+        var offenders = ScanLines(StageOwner, "}Stage\"").Concat(ScanLines(StageOwner, "\"Stage\"")).ToList();
 
         await Assert.That(string.Join(", ", offenders)).IsEmpty()
             .Because($"use StageEnumName.Default(entityName) instead of $\"{{...}}Stage\"; "
@@ -38,23 +38,29 @@ public class StringConventionOwnershipTests {
     private static List<string> ScanLines(string owner, string marker) {
         var repo = PolycTestSupport.RepoRoot();
         var offenders = new List<string>();
+        var scanned = 0;
         foreach (var root in ScannedRoots) {
             foreach (var file in Directory.EnumerateFiles(Path.Combine(repo, root), "*.cs", SearchOption.AllDirectories)) {
                 var relative = Path.GetRelativePath(repo, file).Replace('\\', '/');
                 if (relative.Contains("/obj/", StringComparison.Ordinal) || relative.Contains("/bin/", StringComparison.Ordinal)
                     || relative.EndsWith(".g.cs", StringComparison.Ordinal) || relative == owner)
                     continue;
+                scanned++;
                 var lines = StripComments(File.ReadAllText(file)).Split('\n');
                 for (var line = 0; line < lines.Length; line++)
                     if (lines[line].Contains(marker, StringComparison.Ordinal))
                         offenders.Add($"{relative}:{line + 1}");
             }
         }
+        if (scanned < 500)
+            throw new InvalidOperationException($"The scan read only {scanned} files; a broken filter would pass silently.");
         return offenders;
     }
 
     /// <summary>Replaces comments with spaces, newlines kept, so a line number still points at the source line.
-    /// String and char literals are preserved: the scan is for literals.</summary>
+    /// String and char literals are preserved: the scan is for literals. Known blind spot: a raw string literal
+    /// (<c>"""</c>) with an inner quote can put the scanner out of step for the rest of its file; none of the
+    /// files that contain one names either convention.</summary>
     private static string StripComments(string text) {
         var chars = text.ToCharArray();
         for (var i = 0; i < chars.Length;) {

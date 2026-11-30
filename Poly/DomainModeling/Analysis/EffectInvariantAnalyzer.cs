@@ -73,15 +73,9 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
 
         if (node is Domain domain) {
             var axes = new DomainGuardAxes(TypeModelOf(context, domain));
-            foreach (var type in domain.Types) {
-                if (type is Entity entity) {
-                    foreach (var action in entity.Actions)
-                        Publish(context, action, entity, domain, axes);
-                    foreach (var stage in entity.Stages)
-                        foreach (var action in stage.Actions)
-                            Publish(context, action, entity, domain, axes);
-                }
-            }
+            var walks = new EffectWalkCache();
+            foreach (var (entity, action) in ActionsCalleesFirst(domain))
+                Publish(context, action, entity, domain, axes, walks);
             return;
         }
 
@@ -121,7 +115,176 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         }
     }
 
-    private static void Publish(AnalysisContext context, Action action, Entity entity, Domain domain, DomainGuardAxes axes) {
+    /// <summary>The result of stepping one action's body for one entry state: the postconditions and untrusted-write
+    /// positions it recorded, its final environment, and whether the walk still trusted it. Immutable apart from the
+    /// recorded lists, which the caller only reads. Postconditions hold values computed under the entry state, so an
+    /// outcome is reusable only for an equal entry state (see <see cref="EffectWalkKey"/>).</summary>
+    private sealed record WalkOutcome(
+        EffectPostcondition[] Posts,
+        Dictionary<string, AbstractValue> PostState,
+        bool FinalTrusted,
+        int[] UntrustedOffsets);
+
+    /// <summary>A structural snapshot of an environment or parameter map. Values are immutable, so the snapshot holds
+    /// them by reference, but equality compares their constraints by value: every walk clones the dictionary and
+    /// refines its entries into new instances, so reference equality would never describe the same entry state.</summary>
+    private sealed class EnvFingerprint : IEquatable<EnvFingerprint> {
+        private readonly (string Name, AbstractValue Value)[] _entries;
+
+        private EnvFingerprint((string Name, AbstractValue Value)[] entries) => _entries = entries;
+
+        public static EnvFingerprint Of(IReadOnlyDictionary<string, AbstractValue>? env) =>
+            new(env is null
+                ? []
+                : env.OrderBy(kv => kv.Key, StringComparer.Ordinal)
+                    .Select(kv => (kv.Key, kv.Value)).ToArray());
+
+        public bool Equals(EnvFingerprint? other) {
+            if (other is null || _entries.Length != other._entries.Length) return false;
+            for (var i = 0; i < _entries.Length; i++)
+                if (!string.Equals(_entries[i].Name, other._entries[i].Name, StringComparison.Ordinal)
+                    || !ValueEquals(_entries[i].Value, other._entries[i].Value))
+                    return false;
+            return true;
+        }
+
+        public override bool Equals(object? obj) => Equals(obj as EnvFingerprint);
+
+        public override int GetHashCode() {
+            var hash = new HashCode();
+            foreach (var (name, value) in _entries) {
+                hash.Add(name, StringComparer.Ordinal);
+                hash.Add(value.Unsatisfiable);
+                foreach (var constraint in value.Constraints) hash.Add(constraint);
+            }
+            return hash.ToHashCode();
+        }
+
+        private static bool ValueEquals(AbstractValue left, AbstractValue right) =>
+            ReferenceEquals(left, right)
+            || (left.Unsatisfiable == right.Unsatisfiable && left.Constraints.SequenceEqual(right.Constraints));
+    }
+
+    /// <summary>One action entered with one caller environment. Every part of the entry state the walk reads is in the
+    /// key: the action, its entity and current stage, the guard set (a second walk narrows callees by preconditions
+    /// only), the flow's trust, and the environment and parameter values.</summary>
+    private readonly record struct EffectWalkKey(
+        Action Target, Entity Entity, string? Stage, bool PreconditionGuardsOnly, bool Trusted,
+        EnvFingerprint Caller, EnvFingerprint Parameters);
+
+    /// <summary>
+    /// Per-domain memo of action walks, created once with <see cref="DomainGuardAxes"/> and shared by every root
+    /// action's publish. Without it each action re-walks every shared callee, so a chain of N invoking actions costs
+    /// N + (N-1) + ... steps and a long chain takes quadratic time. An entry is stored only when its walk never
+    /// refused to re-enter an action already on the stack (<see cref="WalkTrust.CycleHits"/>), so a reusable outcome
+    /// never depended on the caller's stack. Entries are keyed by the whole entry state, not just the action, because a
+    /// callee's postcondition values are narrowed by its caller's environment.
+    /// </summary>
+    private sealed class EffectWalkCache {
+        private readonly Dictionary<EffectWalkKey, WalkOutcome> _byEntry = [];
+
+        public bool TryGet(EffectWalkKey key, out WalkOutcome outcome) =>
+            _byEntry.TryGetValue(key, out outcome!);
+
+        public void Store(EffectWalkKey key, WalkOutcome outcome) => _byEntry[key] = outcome;
+    }
+
+    /// <summary>
+    /// Every action of the domain ordered so a self-invoke's callee is published before its caller, in post-order
+    /// over the invoke graph (a cycle keeps one arbitrary order and is cut by the walk itself). Publishing a callee
+    /// first lets <see cref="Publish"/> find the callee's walk already cached when a caller reaches it, so a chain of
+    /// N actions publishes in N steps at constant depth instead of re-walking its suffix from every root. The order
+    /// changes no published metadata: each action's invariants depend only on the domain, not on when they are built.
+    /// </summary>
+    private static List<(Entity Entity, Action Action)> ActionsCalleesFirst(Domain domain) {
+        var entries = new List<(Entity Entity, Action Action)>();
+        foreach (var type in domain.Types) {
+            if (type is not Entity entity) continue;
+            foreach (var action in entity.Actions) entries.Add((entity, action));
+            foreach (var stage in entity.Stages)
+                foreach (var action in stage.Actions)
+                    entries.Add((entity, action));
+        }
+
+        var byEntity = new Dictionary<Entity, Dictionary<string, List<int>>>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < entries.Count; i++) {
+            var (entity, action) = entries[i];
+            if (!byEntity.TryGetValue(entity, out var byName)) {
+                byName = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+                byEntity[entity] = byName;
+            }
+            if (!byName.TryGetValue(action.Name, out var indexes)) {
+                indexes = [];
+                byName[action.Name] = indexes;
+            }
+            indexes.Add(i);
+        }
+
+        var dependencies = new List<int>[entries.Count];
+        for (var i = 0; i < entries.Count; i++) {
+            var names = new List<string>();
+            CollectSelfInvokeNames(entries[i].Action.Effects, names);
+            var deps = new List<int>();
+            foreach (var name in names)
+                if (byEntity[entries[i].Entity].TryGetValue(name, out var targets))
+                    foreach (var target in targets)
+                        if (target != i && !deps.Contains(target))
+                            deps.Add(target);
+            dependencies[i] = deps;
+        }
+
+        var order = new List<(Entity Entity, Action Action)>(entries.Count);
+        var state = new byte[entries.Count];
+        var stack = new Stack<(int Index, int Next)>();
+        for (var i = 0; i < entries.Count; i++) {
+            if (state[i] != 0) continue;
+            state[i] = 1;
+            stack.Push((i, 0));
+            while (stack.Count > 0) {
+                var (index, next) = stack.Pop();
+                if (next < dependencies[index].Count) {
+                    stack.Push((index, next + 1));
+                    var callee = dependencies[index][next];
+                    if (state[callee] == 0) {
+                        state[callee] = 1;
+                        stack.Push((callee, 0));
+                    }
+                }
+                else {
+                    state[index] = 2;
+                    order.Add(entries[index]);
+                }
+            }
+        }
+        return order;
+    }
+
+    /// <summary>The action names this body self-invokes, looking through branches, composites and loop bodies; a
+    /// cross-entity invoke is not an edge in this entity's publication order.</summary>
+    private static void CollectSelfInvokeNames(IReadOnlyList<Effect> effects, List<string> names) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case InvokeActionEffect { TargetRelationship: null } invoke:
+                    names.Add(invoke.ActionName);
+                    break;
+                case ConditionalEffect conditional:
+                    CollectSelfInvokeNames(conditional.ThenEffects, names);
+                    if (conditional.ElseEffects is not null)
+                        CollectSelfInvokeNames(conditional.ElseEffects, names);
+                    break;
+                case CompositeEffect composite:
+                    CollectSelfInvokeNames(composite.Effects, names);
+                    break;
+                case ForEachEffect loop:
+                    CollectSelfInvokeNames(loop.Body, names);
+                    break;
+            }
+        }
+    }
+
+    private static void Publish(
+        AnalysisContext context, Action action, Entity entity, Domain domain, DomainGuardAxes axes,
+        EffectWalkCache walks) {
         var contexts = new List<ActionStageInvariant>();
         foreach (var (stageName, stage) in ValidStages(action, entity)) {
             var preconditions = CollectPreconditions(action, entity, stage);
@@ -135,10 +298,10 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             var postconditions = new List<EffectPostcondition>();
             // Call-stack scoped: an action is in the set only while its walk is on the stack.
             var visited = new HashSet<Action>(ReferenceEqualityComparer.Instance) { action };
-            var flow = new WalkTrust(action, preconditionGuardsOnly: false);
+            var flow = new WalkTrust(action, preconditionGuardsOnly: false, walks);
             ApplyEffects(action.Effects, entity, action, env, paramEnv: null, visited, postconditions, flow, domain, stageName, axes);
             if (flow.UntrustedWrites.Count > 0)
-                JudgeUntrustedWritesByPreconditions(action, entity, stage, stageName, domain, axes, postconditions, flow.UntrustedWrites);
+                JudgeUntrustedWritesByPreconditions(action, entity, stage, stageName, domain, axes, walks, postconditions, flow.UntrustedWrites);
             contexts.Add(new ActionStageInvariant(stageName, preconditions, narrowed, merged, postconditions) {
                 InitializerValues = flow.Values,
             });
@@ -156,12 +319,12 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// </summary>
     private static void JudgeUntrustedWritesByPreconditions(
         Action action, Entity entity, Stage? stage, string? stageName, Domain domain, DomainGuardAxes axes,
-        List<EffectPostcondition> postconditions, IReadOnlyList<int> untrusted) {
+        EffectWalkCache walks, List<EffectPostcondition> postconditions, IReadOnlyList<int> untrusted) {
         var shadow = new List<EffectPostcondition>();
         ApplyEffects(action.Effects, entity, action,
             BuildInitialEnv(entity, PolicyGuardFacts.PreconditionGuards(action, stage), axes.For(entity)), paramEnv: null,
             new HashSet<Action>(ReferenceEqualityComparer.Instance) { action }, shadow,
-            new WalkTrust(action, preconditionGuardsOnly: true), domain, stageName, axes);
+            new WalkTrust(action, preconditionGuardsOnly: true, walks), domain, stageName, axes);
         foreach (var i in untrusted) {
             if (i >= shadow.Count || !ReferenceEquals(shadow[i].Effect, postconditions[i].Effect))
                 throw new InvalidOperationException(
@@ -721,12 +884,17 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// recorded while it is false is listed in <see cref="UntrustedWrites"/> (see
     /// <see cref="JudgeUntrustedWritesByPreconditions"/>), whose second walk sets <see cref="PreconditionGuardsOnly"/>.
     /// </summary>
-    private sealed class WalkTrust(Action root, bool preconditionGuardsOnly) {
+    private sealed class WalkTrust(Action root, bool preconditionGuardsOnly, EffectWalkCache cache) {
         public Action Root { get; } = root;
         public List<InitializerValue> Values { get; } = [];
         public List<int> UntrustedWrites { get; } = [];
         public bool PreconditionGuardsOnly { get; } = preconditionGuardsOnly;
         public bool Trusted { get; set; } = true;
+        public EffectWalkCache Cache { get; } = cache;
+        /// <summary>How often this walk has refused to re-enter an action already on its stack. An outcome computed
+        /// while that number changed depended on the caller's stack, so it is not reusable by another root.</summary>
+        public int CycleHits { get; private set; }
+        public void NoteCycleHit() => CycleHits++;
         public void Untrust() => Trusted = false;
 
         /// <summary>The guards a callee's entry environment is narrowed by in this walk.</summary>
@@ -773,7 +941,23 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         }
 
         var target = DomainAnalysis.FindAction(entity, invoke.ActionName, currentStage);
-        if (target is null || !visited.Add(target)) return false;
+        if (target is null) return false;
+
+        // A callee already on this walk's stack is a cycle, whether or not some other caller's walk was cached.
+        if (visited.Contains(target)) {
+            flow.NoteCycleHit();
+            return false;
+        }
+
+        var key = new EffectWalkKey(
+            target, entity, currentStage, flow.PreconditionGuardsOnly, flow.Trusted,
+            EnvFingerprint.Of(env), EnvFingerprint.Of(paramEnv));
+        if (flow.Cache.TryGet(key, out var cached)) {
+            ReplayWalk(cached, target, entity, env, result, flow, axes);
+            return true;
+        }
+
+        visited.Add(target);
 
         var targetEnv = CloneEnv(env);
         foreach (var guard in flow.CalleeGuards(target))
@@ -790,6 +974,8 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         // carried back to the caller (the guard facts stay the callee's).
         var atEntry = CloneEnv(targetEnv);
 
+        var startCycleHits = flow.CycleHits;
+        var startPosts = result.Count;
         try {
             ApplyEffects(target.Effects, entity, target, targetEnv, targetParams, visited, result, flow, domain, currentStage, axes);
         }
@@ -797,8 +983,37 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             visited.Remove(target);
         }
 
+        var postState = CloneEnv(targetEnv);
         MergeCalleePostState(env, targetEnv, atEntry, entity);
+
+        // The walk's shape is the same for every caller, but its values are not: cache only when the walk never
+        // depended on this stack, and key by the whole entry state so a narrower caller gets its own outcome.
+        if (flow.CycleHits == startCycleHits) {
+            var posts = result.GetRange(startPosts, result.Count - startPosts).ToArray();
+            var untrusted = flow.UntrustedWrites.Where(i => i >= startPosts)
+                .Select(i => i - startPosts).ToArray();
+            flow.Cache.Store(key, new WalkOutcome(posts, postState, flow.Trusted, untrusted));
+        }
         return true;
+    }
+
+    /// <summary>Replays a cached action walk on this caller's environment: rebuild the callee's guarded entry state,
+    /// append the recorded postconditions and untrusted-write positions, carry the final environment back, and restore
+    /// the trust the walk ended with. The entry state is equal to the cached one (that is the key), so the recorded
+    /// values and the merge are the ones a fresh walk would produce.</summary>
+    private static void ReplayWalk(
+        WalkOutcome cached, Action target, Entity entity, Dictionary<string, AbstractValue> env,
+        List<EffectPostcondition> result, WalkTrust flow, DomainGuardAxes axes) {
+        var targetEnv = CloneEnv(env);
+        foreach (var guard in flow.CalleeGuards(target))
+            PolicyGuardFacts.Refine(targetEnv, guard, entity, args: null, instantiate: null, axes.For(entity));
+        var atEntry = CloneEnv(targetEnv);
+
+        var start = result.Count;
+        foreach (var offset in cached.UntrustedOffsets) flow.UntrustedWrites.Add(start + offset);
+        result.AddRange(cached.Posts);
+        flow.Trusted = cached.FinalTrusted;
+        MergeCalleePostState(env, cached.PostState, atEntry, entity);
     }
 
     /// <summary>#367 B-3: a self-invoke runs on the SAME entity (the callee env is keyed by this
@@ -834,7 +1049,11 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         if (targetEntity is null) return;
 
         var targetAction = DomainAnalysis.FindAction(targetEntity, invoke.ActionName);
-        if (targetAction is null || !visited.Add(targetAction)) return;
+        if (targetAction is null) return;
+        if (!visited.Add(targetAction)) {
+            flow.NoteCycleHit();
+            return;
+        }
 
         // The target entity's environment: declared constraints, refined by its own
         // preconditions.
@@ -875,7 +1094,11 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         if (targetEntity is null) return;
 
         var targetAction = DomainAnalysis.FindAction(targetEntity, efe.ActionName);
-        if (targetAction is null || !visited.Add(targetAction)) return;
+        if (targetAction is null) return;
+        if (!visited.Add(targetAction)) {
+            flow.NoteCycleHit();
+            return;
+        }
 
         // Target environment: declared constraints refined by its own preconditions and by
         // the predicate's named policy (a require-gate-style refinement).

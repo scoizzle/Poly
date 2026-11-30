@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
 
@@ -119,7 +120,7 @@ public sealed class TestsArtifactContributor : IArtifactContributor {
             Test(
                 "Create_WithNeutralArguments_StartsInInitialStage",
                 Check(new Member(fresh, "CurrentStage"), "IsEqualTo",
-                    new Member(new TypeReference($"{entity.Name}Stage"), initial.Name))),
+                    new Member(new TypeReference(StageEnumName.Default(entity.Name)), initial.Name))),
         };
         foreach (var action in RefusedActions(entity)) {
             var call = new Invoke(

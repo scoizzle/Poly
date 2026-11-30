@@ -160,9 +160,9 @@ public sealed partial class EffectLoweringPass {
                         $"Entity '{targetEntity.Name}' has only an implicit stage; " +
                         "a stage membership filter needs an explicit stage.");
                 if (targetEntity.Stages.Count > 0)
-                    return $"{targetName}Stage";
+                    return StageEnumName.Default(targetName);
             }
         }
-        return $"{targetName ?? relationshipName}Stage";
+        return StageEnumName.Default(targetName ?? relationshipName);
     }
 }

@@ -42,8 +42,8 @@ public sealed partial class DomainToCSharpExporter {
             foreach (var info in subscriberSubs) {
                 var handlerName = handlerNames![info];
                 var peerBinding = info.Subscription.PeerBinding;
-                var targetStageEnumName = metadata.GetStructure(info.TargetEntity)
-                    ?.StageEnumTypeName ?? $"{info.TargetEntity.Name}Stage";
+                var targetStageEnumName = StageEnumName.Of(
+                    metadata.GetStructure(info.TargetEntity), info.TargetEntity.Name);
                 Parameter? previousStageParam = NeedsAllPreviousStage(info)
                     ? new Parameter("__previousStage",
                         new OptionalTypeReference(new NamedTypeReference(targetStageEnumName)))

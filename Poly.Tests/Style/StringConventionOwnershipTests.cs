@@ -7,10 +7,12 @@ namespace Poly.Tests.Style;
 /// <summary>
 /// #952: two string conventions are stated once and read everywhere. A hand-written literal re-derives the
 /// convention and drifts, so production code may not name it: the policy negation marker (<c>"not_"</c>) only in
-/// <see cref="NegationOwner"/>. Comments are stripped first, so documentation may still describe the form.
+/// <see cref="NegationOwner"/> and the generated stage enum name (<c>$"{entity.Name}Stage"</c>) only in
+/// <see cref="StageOwner"/>. Comments are stripped first, so documentation may still describe the forms.
 /// </summary>
 public class StringConventionOwnershipTests {
     private const string NegationOwner = "Poly/DomainModeling/Analysis/PolicyNegation.cs";
+    private const string StageOwner = "Poly/DomainModeling/Analysis/StageEnumName.cs";
 
     private static readonly string[] ScannedRoots = ["Poly", "Poly.Mcp", "Poly.Runtime", "src"];
 
@@ -21,6 +23,15 @@ public class StringConventionOwnershipTests {
         await Assert.That(string.Join(", ", offenders)).IsEmpty()
             .Because($"use PolicyNegation (NameOf/IsMarker/TryGetNegated) instead of the literal \"not_\"; "
                 + $"the convention is stated once in {NegationOwner}");
+    }
+
+    [Test]
+    public async Task StageEnumName_InterpolationOutsideOwner_IsAbsent() {
+        var offenders = ScanLines(StageOwner, "}Stage\"");
+
+        await Assert.That(string.Join(", ", offenders)).IsEmpty()
+            .Because($"use StageEnumName.Default(entityName) instead of $\"{{...}}Stage\"; "
+                + $"the convention is stated once in {StageOwner}");
     }
 
 

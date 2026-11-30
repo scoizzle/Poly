@@ -344,7 +344,7 @@ public sealed partial class DomainSession {
         catalog.DeclareType(EntityType, mayPointAt: [SourceEntityType]);
         var entities = domain.Types.OfType<Entity>().ToList();
         static bool Belongs(TypeDefinitionNode type, Entity entity) =>
-            type.Name == entity.Name || type.Name == $"{entity.Name}Stage";
+            type.Name == entity.Name || type.Name == StageEnumName.Default(entity.Name);
         foreach (var type in module) {
             var owners = entities.Where(e => Belongs(type, e)).Select(e => e.Name).ToList();
             if (owners.Count > 1)

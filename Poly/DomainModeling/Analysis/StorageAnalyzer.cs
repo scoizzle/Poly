@@ -205,12 +205,12 @@ public sealed class StorageAnalyzer {
                 ? _typeMaps.ToClrTypeName(uniqueProp.Type.TypeName) : "int";
             isRoot = agg?.IsRoot ?? !HasRequiredEntityRef(entity);
             var stageEnumType = _domain.Types.OfType<EnumType>()
-                .FirstOrDefault(e => e.Name == $"{entity.Name}Stage");
+                .FirstOrDefault(e => e.Name == StageEnumName.Default(entity.Name));
             if (!EntityStructureAnalyzer.IsImplicitStage(entity, _domain)
                 && (stageEnumType is not null || entity.Stages.Count > 0)) {
                 hasStages = true;
                 stagePropertyName = "CurrentStage";
-                stageEnumTypeName = stageEnumType?.Name ?? $"{entity.Name}Stage";
+                stageEnumTypeName = stageEnumType?.Name ?? StageEnumName.Default(entity.Name);
             }
             else {
                 hasStages = false;

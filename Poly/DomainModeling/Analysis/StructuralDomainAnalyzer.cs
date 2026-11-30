@@ -68,7 +68,7 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
                 context.ReportError(
                     stage,
                     $"Stage '{stage.Name}' on entity '{entity.Name}' becomes a member of the generated " +
-                    $"stage enum '{entity.Name}Stage', where it collides with {row.Reason}; rename it.",
+                    $"stage enum '{StageEnumName.Default(entity.Name)}', where it collides with {row.Reason}; rename it.",
                     DomainModelDiagnosticCodes.ReservedMemberName);
             }
         }
@@ -752,7 +752,7 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
         foreach (var entity in domain.Types.OfType<Entity>()) {
             if (!ReservedNames.HasStages(entity, domain))
                 continue;
-            var stageEnumName = $"{entity.Name}Stage";
+            var stageEnumName = StageEnumName.Default(entity.Name);
             foreach (var type in domain.Types) {
                 if (ReferenceEquals(type, entity))
                     continue;

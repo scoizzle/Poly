@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -40,14 +41,14 @@ public sealed partial class DomainDslPrinter {
         // Print require gates: positive + negated (skip internal when_* policies)
         var positiveRequires = action.Policies
             .Where(p => !p.Name.StartsWith("when_", StringComparison.Ordinal)
-                     && !p.Name.StartsWith("not_", StringComparison.Ordinal))
+                     && !PolicyNegation.IsMarker(p.Name))
             .Select(p => p.Name)
             .ToList();
 
-        var negatedRequires = action.Policies
-            .Where(p => p.Name.StartsWith("not_", StringComparison.Ordinal))
-            .Select(p => p.Name.Substring(4)) // "not_X" → "X"
-            .ToList();
+        var negatedRequires = new List<string>();
+        foreach (var policy in action.Policies)
+            if (PolicyNegation.TryGetNegated(policy.Name, out var negated))
+                negatedRequires.Add(negated);
 
         if (positiveRequires.Count > 0) {
             _sb.AppendLine();

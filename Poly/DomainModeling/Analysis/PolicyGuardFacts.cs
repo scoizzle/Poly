@@ -18,9 +18,6 @@ internal delegate DomainExpression PolicyInstantiator(Policy policy, IReadOnlyLi
 /// cross-entity or fan-out invoke; F-09 adds only the <see cref="PolicyInstantiator"/> and the argument list.
 /// </summary>
 internal static class PolicyGuardFacts {
-    /// <summary>The name prefix of the resolver's <c>require not P</c> marker policy (<c>not_P</c>).</summary>
-    internal const string NegatedPrefix = "not_";
-
     /// <summary>
     /// The guards <paramref name="action"/> runs under in <paramref name="stage"/>'s context, as the lowered body
     /// checks them: the action's own policies (<c>require not P</c> included), then the stage's, except a stage
@@ -30,7 +27,7 @@ internal static class PolicyGuardFacts {
     public static IReadOnlyList<GuardedPolicy> Guards(Action action, Stage? stage) =>
         action.Policies
             .Concat((stage?.Policies ?? []).Where(p => !SuppressesStageGate(action, p)))
-            .Select(p => new GuardedPolicy(p, p.Name.StartsWith(NegatedPrefix, StringComparison.Ordinal)))
+            .Select(p => new GuardedPolicy(p, PolicyNegation.IsMarker(p)))
             .ToList();
 
     /// <summary>
@@ -39,16 +36,16 @@ internal static class PolicyGuardFacts {
     /// stage-presence facts (<c>ProvableGuards.StagePresence</c>) and <see cref="Guards"/> all read.
     /// </summary>
     public static bool SuppressesStageGate(Action action, Policy stagePolicy) =>
-        action.Policies.Any(p => string.Equals(p.Name, NegatedPrefix + stagePolicy.Name, StringComparison.Ordinal));
+        action.Policies.Any(p => string.Equals(p.Name, PolicyNegation.NameOf(stagePolicy.Name), StringComparison.Ordinal));
 
     /// <summary>The guards analysis narrowed by before V-18, the public precondition set
     /// (<c>EffectInvariantAnalyzer.CollectPreconditions</c>): the action's policies except its <c>require not</c>
     /// markers, then every stage policy. Read only where the walk no longer models the instance.</summary>
     public static IReadOnlyList<GuardedPolicy> PreconditionGuards(Action action, Stage? stage) =>
         action.Policies
-            .Where(p => !p.Name.StartsWith(NegatedPrefix, StringComparison.Ordinal))
+            .Where(p => !PolicyNegation.IsMarker(p))
             .Concat(stage?.Policies ?? [])
-            .Select(p => new GuardedPolicy(p, p.Name.StartsWith(NegatedPrefix, StringComparison.Ordinal)))
+            .Select(p => new GuardedPolicy(p, PolicyNegation.IsMarker(p)))
             .ToList();
 
     /// <summary>
@@ -74,8 +71,7 @@ internal static class PolicyGuardFacts {
     /// <summary>The entity policy a <c>not_P</c> marker negates, found by name as the runtime finds it; null when the
     /// owner declares none (an API-built marker), which narrows nothing.</summary>
     private static Policy? NegatedTarget(Policy marker, Entity owner) {
-        if (!marker.Name.StartsWith(NegatedPrefix, StringComparison.Ordinal)) return null;
-        var name = marker.Name[NegatedPrefix.Length..];
+        if (!PolicyNegation.TryGetNegated(marker.Name, out var name)) return null;
         return owner.Policies.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.Ordinal));
     }
 

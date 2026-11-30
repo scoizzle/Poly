@@ -146,7 +146,7 @@ internal sealed partial class EffectAnalyzer {
         if (gates.Count < 2)
             return false;
         var required = gates.Select(g => g.Policy.Name).ToHashSet(StringComparer.Ordinal);
-        return gates.Any(g => g.Negated && required.Contains(g.Policy.Name[PolicyGuardFacts.NegatedPrefix.Length..]));
+        return gates.Any(g => g.Negated && PolicyNegation.TryGetNegated(g.Policy.Name, out var name) && required.Contains(name));
     }
 
     private static string DescribeConflict(TransitionHop other, string stage) {

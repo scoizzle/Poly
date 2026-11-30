@@ -103,7 +103,7 @@ internal static class NameScopes {
         var defined = new Dictionary<string, Policy>(StringComparer.Ordinal);
 
         bool IsUse(Policy policy) =>
-            policy.Name.StartsWith("not_", StringComparison.Ordinal)
+            PolicyNegation.IsMarker(policy.Name)
             || (defined.TryGetValue(policy.Name, out var existing)
                 && ReferenceEquals(existing.Expression, policy.Expression));
 

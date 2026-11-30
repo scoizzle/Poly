@@ -199,7 +199,7 @@ public sealed class InternalDomainProducer {
     /// </summary>
     private static IEnumerable<Policy> ExportPreconditions(Action action, Entity entity, Stage? stage) =>
         EffectInvariantAnalyzer.CollectPreconditions(action, entity, stage)
-            .Concat(action.Policies.Where(p => p.Name.StartsWith("not_", StringComparison.Ordinal)));
+            .Concat(action.Policies.Where(PolicyNegation.IsMarker));
 
     /// <summary>
     /// Walks the surface from the endpoint payloads through exported value-type properties.

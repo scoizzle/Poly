@@ -60,18 +60,14 @@ internal sealed class IteratorLegalityAnalyzer : INodeAnalyzer {
     private static void CollectIteratorNames(Node node, HashSet<string> names) {
         if (node is MethodDefinitionNode { Body: not null } method && !method.IsAsync && ContainsYield(method.Body))
             names.Add(method.Name);
-        foreach (var child in node.Children)
-            if (child is not null)
-                CollectIteratorNames(child, names);
+        foreach (var child in NodeWalker.Children(node))
+            CollectIteratorNames(child, names);
     }
 
     private static bool ContainsYield(Node node) {
         if (node is YieldStatement)
             return true;
-        foreach (var child in node.Children)
-            if (child is not null && ContainsYield(child))
-                return true;
-        return false;
+        return NodeWalker.AnyChild(node, ContainsYield);
     }
 
     private static void CollectHolders(Node node, HashSet<string> iteratorNames, HashSet<string> holders) {
@@ -80,9 +76,8 @@ internal sealed class IteratorLegalityAnalyzer : INodeAnalyzer {
             && (assignment.Value is TypeCast cast ? cast.Operand : assignment.Value) is Invoke { Delegate: Member call }
             && iteratorNames.Contains(call.MemberName))
             holders.Add(local.Name);
-        foreach (var child in node.Children)
-            if (child is not null)
-                CollectHolders(child, iteratorNames, holders);
+        foreach (var child in NodeWalker.Children(node))
+            CollectHolders(child, iteratorNames, holders);
     }
 
     private static void ReportHolderUse(AnalysisContext context, Node node, HashSet<string> holders) {
@@ -94,9 +89,8 @@ internal sealed class IteratorLegalityAnalyzer : INodeAnalyzer {
             Error(context, node, "IT0007",
                 $"'{indexed.Name}' holds an iterator result, which can only be enumerated; it cannot be indexed.");
         }
-        foreach (var child in node.Children)
-            if (child is not null)
-                ReportHolderUse(context, child, holders);
+        foreach (var child in NodeWalker.Children(node))
+            ReportHolderUse(context, child, holders);
     }
 
     private static void Walk(AnalysisContext context, Node node, Scope scope) {
@@ -135,18 +129,16 @@ internal sealed class IteratorLegalityAnalyzer : INodeAnalyzer {
                     // A foreach around a yield is lowered, and its loop is inside the region: a break
                     // or continue aimed at it stays inside.
                     var inner = ContainsYield(fel.Body) ? scope with { Lowered = scope.Lowered + 1 } : scope;
-                    inner = EnterLoop(inner, fel.Label);
-                    foreach (var child in node.Children)
-                        if (child is not null)
-                            Walk(context, child, inner);
+                    inner = EnterLoop(inner, LoopInfo.LabelOf(node));
+                    foreach (var child in NodeWalker.Children(node))
+                        Walk(context, child, inner);
                     return;
                 }
 
             case WhileLoop or DoWhileLoop or ForLoop: {
-                    var inner = EnterLoop(scope, LoopLabel(node));
-                    foreach (var child in node.Children)
-                        if (child is not null)
-                            Walk(context, child, inner);
+                    var inner = EnterLoop(scope, LoopInfo.LabelOf(node));
+                    foreach (var child in NodeWalker.Children(node))
+                        Walk(context, child, inner);
                     return;
                 }
 
@@ -169,20 +161,12 @@ internal sealed class IteratorLegalityAnalyzer : INodeAnalyzer {
                 return;
 
             default:
-                foreach (var child in node.Children) {
-                    if (child is not null)
-                        Walk(context, child, scope);
+                foreach (var child in NodeWalker.Children(node)) {
+                    Walk(context, child, scope);
                 }
                 return;
         }
     }
-
-    private static string? LoopLabel(Node loop) => loop switch {
-        WhileLoop w => w.Label,
-        DoWhileLoop d => d.Label,
-        ForLoop f => f.Label,
-        _ => null,
-    };
 
     private static string? JumpLabel(Node jump) => jump switch {
         BreakStatement b => b.Label,

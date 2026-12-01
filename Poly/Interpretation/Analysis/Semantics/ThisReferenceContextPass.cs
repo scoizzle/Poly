@@ -63,7 +63,7 @@ internal sealed class ThisReferenceContextAnalyzer : INodeAnalyzer {
             return;
         }
 
-        foreach (var child in body.Children.Where(static child => child is not null)) {
+        foreach (var child in NodeWalker.Children(body)) {
             AnnotateBody(context, child!, declaringType, isStatic);
         }
     }

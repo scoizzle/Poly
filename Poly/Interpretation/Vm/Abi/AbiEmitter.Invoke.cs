@@ -488,9 +488,8 @@ public static partial class AbiEmitter {
             CollectLambdas(lambda.Body, result);
             return;
         }
-        foreach (var child in node.Children) {
-            if (child is not null)
-                CollectLambdas(child, result);
+        foreach (var child in NodeWalker.Children(node)) {
+            CollectLambdas(child, result);
         }
     }
 
@@ -500,9 +499,8 @@ public static partial class AbiEmitter {
     private static void CollectInlineInvokedLambdas(Node node, HashSet<Lambda> result) {
         if (node is Invoke { Delegate: Lambda inlined })
             result.Add(inlined);
-        foreach (var child in node.Children) {
-            if (child is not null)
-                CollectInlineInvokedLambdas(child, result);
+        foreach (var child in NodeWalker.Children(node)) {
+            CollectInlineInvokedLambdas(child, result);
         }
     }
 
@@ -566,8 +564,8 @@ public static partial class AbiEmitter {
                     Visit(arguments[i], quote, insideQuote);
                 }
             }
-            foreach (var child in node.Children) {
-                if (child is not null && (arguments is null || !IsArgument(arguments, child)))
+            foreach (var child in NodeWalker.Children(node)) {
+                if (arguments is null || !IsArgument(arguments, child))
                     Visit(child, quotedHere: false, insideQuote);
             }
             if (analysis.GetNodeReplacement(node) is { } replacement && replacement != node && replacements.Add(replacement))
@@ -718,10 +716,7 @@ public static partial class AbiEmitter {
     private static bool ContainsAwait(Node node) {
         if (node is Await)
             return true;
-        foreach (var child in node.Children)
-            if (child is not null && ContainsAwait(child))
-                return true;
-        return false;
+        return NodeWalker.AnyChild(node, ContainsAwait);
     }
 
     private static readonly MethodInfo TaskFromResultInfo =
@@ -1033,10 +1028,7 @@ public static partial class AbiEmitter {
     private static bool ContainsYield(Node node) {
         if (node is YieldStatement)
             return true;
-        foreach (var child in node.Children)
-            if (child is not null && ContainsYield(child))
-                return true;
-        return false;
+        return NodeWalker.AnyChild(node, ContainsYield);
     }
 
     private static Expression EmitAstInvoke(
@@ -1255,9 +1247,7 @@ public static partial class AbiEmitter {
     }
 
     private static bool ContainsNode(Node root, Node target) {
-        foreach (var child in root.Children) {
-            if (child is null)
-                continue;
+        foreach (var child in NodeWalker.Children(root)) {
             if (ReferenceEquals(child, target) || ContainsNode(child, target))
                 return true;
         }
@@ -1273,11 +1263,7 @@ public static partial class AbiEmitter {
             return false;
         if (node is Member member && analysis.GetResolvedMember(member) is null)
             return false;
-        foreach (var child in node.Children) {
-            if (child is not null && !AstBodyMembersResolved(child, analysis))
-                return false;
-        }
-        return true;
+        return !NodeWalker.AnyChild(node, child => !AstBodyMembersResolved(child, analysis));
     }
 
     private static Expression ParameterDefaultLong(Parameter parameter, Context ctx) {

@@ -23,9 +23,8 @@ public sealed class LoopInvariantMotionPass : INodeAnalyzer {
 
     private static void Visit(AnalysisContext context, Node node, Block? enclosing, State state) {
         var scope = node as Block ?? enclosing;
-        foreach (var child in node.Children) {
-            if (child is not null)
-                Visit(context, child, scope, state);
+        foreach (var child in NodeWalker.Children(node)) {
+            Visit(context, child, scope, state);
         }
 
         if (node is WhileLoop loop)
@@ -86,20 +85,15 @@ public sealed class LoopInvariantMotionPass : INodeAnalyzer {
         if (effective is Invoke or Await or Lambda or ForEachLoop or TryCatchFinally or UsingStatement
             or BreakStatement or ContinueStatement or GotoStatement or LabelDeclaration or SuspendNode)
             return true;
-        foreach (var child in effective.Children) {
-            if (child is not null && Blocked(context, child))
-                return true;
-        }
-        return false;
+        return NodeWalker.AnyChild(effective, child => Blocked(context, child));
     }
 
     private static void CollectAssigned(AnalysisContext context, Node node, HashSet<Variable> assigned) {
         var effective = context.GetEffectiveNode(node);
         if (effective is Assignment { Destination: Variable destination })
             assigned.Add(Declaration(context, destination));
-        foreach (var child in effective.Children) {
-            if (child is not null)
-                CollectAssigned(context, child, assigned);
+        foreach (var child in NodeWalker.Children(effective)) {
+            CollectAssigned(context, child, assigned);
         }
     }
 
@@ -144,9 +138,8 @@ public sealed class LoopInvariantMotionPass : INodeAnalyzer {
                 return;
         }
 
-        foreach (var child in effective.Children) {
-            if (child is not null)
-                Collect(context, child, assigned, groups);
+        foreach (var child in NodeWalker.Children(effective)) {
+            Collect(context, child, assigned, groups);
         }
     }
 

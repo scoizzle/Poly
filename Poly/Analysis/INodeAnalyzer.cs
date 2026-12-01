@@ -13,9 +13,7 @@ public static class NodeAnalyzerExtensions {
         // The pass dispatch is one level per node: a document deeper than the thread's stack is a typed failure,
         // never an abort (#882).
         ExecutionStack.Ensure();
-        foreach (var child in node.Children) {
-            if (child is null)
-                continue;
+        foreach (var child in NodeWalker.Children(node)) {
 
             analyzer.Analyze(context, child);
         }
@@ -43,9 +41,7 @@ public static class NodeAnalyzerExtensions {
         Func<T, T, T> combiner,
         T identity) {
         T result = identity;
-        foreach (var child in node.Children) {
-            if (child is null)
-                continue;
+        foreach (var child in NodeWalker.Children(node)) {
 
             T value = childSelector(context, child);
             result = combiner(result, value);
@@ -78,9 +74,7 @@ public static class NodeAnalyzerExtensions {
         AnalysisContext context,
         Node node,
         Func<AnalysisContext, Node, bool> predicate) {
-        foreach (var child in node.Children) {
-            if (child is null)
-                continue;
+        foreach (var child in NodeWalker.Children(node)) {
 
             if (predicate(context, child))
                 return true;

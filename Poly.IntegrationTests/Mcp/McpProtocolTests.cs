@@ -10,7 +10,7 @@ using ModelContextProtocol.Server;
 using Poly.Mcp;
 using Poly.Mcp.Surface;
 
-namespace Poly.Tests.Mcp;
+namespace Poly.IntegrationTests.Mcp;
 
 /// <summary>
 /// The wire contract for caller mistakes. One filter, derived from each tool's published

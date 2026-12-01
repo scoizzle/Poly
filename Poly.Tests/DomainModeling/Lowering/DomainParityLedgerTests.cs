@@ -6,9 +6,9 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// A flip is a finding, never a row edit.
 /// </summary>
 public class DomainParityLedgerTests {
-    const string ThemeFormat = @"\A[A-Z]{1,2}-[0-9]{2}[a-z]?\z";
+    const string ThemeFormat = SliceIdFormat.ThemeFormat;
 
-    internal static bool IsSliceId(string value) => System.Text.RegularExpressions.Regex.IsMatch(value, ThemeFormat);
+    internal static bool IsSliceId(string value) => SliceIdFormat.IsSliceId(value);
 
     /// <summary>One measurement line per seed, so a failure is also the table the row records.</summary>
     static string Table() =>

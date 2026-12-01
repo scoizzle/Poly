@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+	</PropertyGroup>
+	<ItemGroup>
+		<PackageReference Include="TUnit" />
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+		<!-- NU1903 GHSA-2m69-gcr7-jv3q: transitive 2.1.11 is vulnerable; pin past audit. -->
+		<PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" />
+	</ItemGroup>
+	<ItemGroup>
+		<ProjectReference Include="..\Poly\Poly.csproj" />
+		<ProjectReference Include="..\Poly.Mcp\Poly.Mcp.csproj" />
+		<ProjectReference Include="..\src\Poly.Compile\Poly.Compile.csproj" />
+		<ProjectReference Include="..\src\polyc\polyc.csproj" />
+		<ProjectReference Include="..\src\Poly.DslCompiler\Poly.DslCompiler.csproj" />
+		<ProjectReference Include="..\src\Poly.Packs.Product\Poly.Packs.Product.csproj" />
+		<ProjectReference Include="..\src\Poly.Packs.Sqlite\Poly.Packs.Sqlite.csproj" />
+	</ItemGroup>
+	<ItemGroup>
+		<!-- Data fixtures and helpers the in-process suite owns, compiled into this assembly rather than
+		     referencing Poly.Tests: a ProjectReference would register and run the whole unit suite here. -->
+		<Compile Include="..\Poly.Tests\GlobalUsings.cs" Link="Shared\GlobalUsings.cs" />
+		<Compile Include="..\Poly.Tests\DomainModelingUsings.cs" Link="Shared\DomainModelingUsings.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\PackOracleDomains.cs" Link="Shared\PackOracleDomains.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\GoldenDomains.cs" Link="Shared\GoldenDomains.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\PolySurfaceHarness.cs" Link="Shared\PolySurfaceHarness.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\RoslynReferences.cs" Link="Shared\RoslynReferences.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\ParityDrift.cs" Link="Shared\ParityDrift.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\ParityScenario.cs" Link="Shared\ParityScenario.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\ParitySides.cs" Link="Shared\ParitySides.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\ModuleExec.cs" Link="Shared\ModuleExec.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\ExportedCSharp.cs" Link="Shared\ExportedCSharp.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\GraphState.cs" Link="Shared\GraphState.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\EvolvedDomain.cs" Link="Shared\EvolvedDomain.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\DomainTestFactory.cs" Link="Shared\DomainTestFactory.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\SliceIdFormat.cs" Link="Shared\SliceIdFormat.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\MinimalApiGeneratorFixture.cs" Link="Shared\MinimalApiGeneratorFixture.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\StatementShapes.cs" Link="Shared\StatementShapes.cs" />
+		<Compile Include="..\Poly.Tests\Polyc\PolycTestSupport.cs" Link="Shared\PolycTestSupport.cs" />
+	</ItemGroup>
+</Project>

@@ -1,4 +1,4 @@
-namespace Poly.Tests.Quality;
+namespace Poly.IntegrationTests.Quality;
 
 /// <summary>
 /// One request-matrix probe that fails on master today: the open <paramref name="Issue"/>, the slice

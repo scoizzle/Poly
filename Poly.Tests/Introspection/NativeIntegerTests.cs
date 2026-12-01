@@ -243,6 +243,7 @@ public class NativeIntegerTests {
 
     /// <summary>Set <c>POLY_NATIVE_OUT</c> to a path to write the grid there (the characterisation run on another tree).</summary>
     [Test]
+    [Explicit]
     public async Task Grid_WritesItsTable_WhenAsked() {
         await Assert.That(IntPtr.Size).IsEqualTo(8);
         if (Environment.GetEnvironmentVariable("POLY_NATIVE_OUT") is not { Length: > 0 } output)

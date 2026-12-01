@@ -858,6 +858,7 @@ public class OperatorOracleTests {
     /// divergences, one line per cell, so a slice can diff the grid on its base against its head. Nothing is recorded.
     /// </summary>
     [Test]
+    [Explicit]
     public async Task Dump_WhenRequested_PrintsEveryCell() {
         if (Environment.GetEnvironmentVariable("POLY_ORACLE_DUMP") is not { } path)
             return;

@@ -125,14 +125,14 @@ public abstract record DomainExpression : DomainObject {
 /// References a property on the current subject entity.
 /// </summary>
 public sealed record PropertyAccess(string Name) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [];
+    public sealed override IEnumerable<Node> Children => [];
 }
 
 /// <summary>
 /// References a parameter passed to the current action.
 /// </summary>
 public sealed record ParameterAccess(string Name) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [];
+    public sealed override IEnumerable<Node> Children => [];
 }
 
 /// <summary>
@@ -144,14 +144,14 @@ public sealed record Literal(
     int Line = 0,
     int Col = 0
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => TypeHint is not null ? [TypeHint] : [];
+    public sealed override IEnumerable<Node> Children => TypeHint is not null ? [TypeHint] : [];
 }
 
 /// <summary>
 /// A duration amount and unit spelling with no library meaning. Resolve claims it.
 /// </summary>
 public sealed record UnresolvedDuration(long Amount, string Unit) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [];
+    public sealed override IEnumerable<Node> Children => [];
 }
 
 /// <summary>
@@ -161,49 +161,49 @@ public sealed record OwnedAccess(
     string OwnedName,
     DomainExpression Inner
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Inner];
+    public sealed override IEnumerable<Node> Children => [Inner];
 }
 
 /// <summary>
 /// Checks whether the target expression resolves to an existing value (commonly used for owned documents).
 /// </summary>
 public sealed record Exists(DomainExpression Target) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Target];
+    public sealed override IEnumerable<Node> Children => [Target];
 }
 
 /// <summary>
 /// Checks whether the target expression does not resolve to an existing value.
 /// </summary>
 public sealed record NotExists(DomainExpression Target) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Target];
+    public sealed override IEnumerable<Node> Children => [Target];
 }
 
 public sealed record Subtract(
     DomainExpression Left,
     DomainExpression Right
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Left, Right];
+    public sealed override IEnumerable<Node> Children => [Left, Right];
 }
 
 public sealed record Add(
     DomainExpression Left,
     DomainExpression Right
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Left, Right];
+    public sealed override IEnumerable<Node> Children => [Left, Right];
 }
 
 public sealed record Multiply(
     DomainExpression Left,
     DomainExpression Right
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Left, Right];
+    public sealed override IEnumerable<Node> Children => [Left, Right];
 }
 
 public sealed record Divide(
     DomainExpression Left,
     DomainExpression Right
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Left, Right];
+    public sealed override IEnumerable<Node> Children => [Left, Right];
 }
 
 /// <summary>
@@ -212,7 +212,7 @@ public sealed record Divide(
 /// <c>*</c> and <c>/</c>, looser than a primary, so <c>-2 * 3</c> is <c>(-2) * 3</c>.
 /// </summary>
 public sealed record Negate(DomainExpression Operand) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Operand];
+    public sealed override IEnumerable<Node> Children => [Operand];
 }
 
 /// <summary>
@@ -223,7 +223,7 @@ public sealed record Modulo(
     DomainExpression Left,
     DomainExpression Right
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Left, Right];
+    public sealed override IEnumerable<Node> Children => [Left, Right];
 }
 
 /// <summary>One <c>condition -&gt; value</c> arm of a <see cref="MatchExpr"/>.</summary>
@@ -241,8 +241,8 @@ public sealed record MatchExpr(
     int Line = 0,
     int Col = 0
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children =>
-        [.. Arms.SelectMany(a => new Node?[] { a.Condition, a.Value }), Else];
+    public sealed override IEnumerable<Node> Children =>
+        [.. Arms.SelectMany(a => new Node[] { a.Condition, a.Value }), Else];
 
     public override DomainExpression MapChildren(Func<DomainExpression, DomainExpression> map) =>
         this with {
@@ -263,7 +263,7 @@ public sealed record FunctionCall(
     int Line = 0,
     int Col = 0
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => Arguments;
+    public sealed override IEnumerable<Node> Children => Arguments;
 
     public override DomainExpression MapChildren(Func<DomainExpression, DomainExpression> map) =>
         this with { Arguments = Arguments.Select(map).ToList() };
@@ -273,7 +273,7 @@ public sealed record RelationshipNavigation(
     string RelationshipName,
     DomainExpression TargetProperty
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [TargetProperty];
+    public sealed override IEnumerable<Node> Children => [TargetProperty];
 }
 
 // ── Collection quantifiers ─────────────────────────────
@@ -285,7 +285,7 @@ public sealed record AnyExpr(
     string RelationshipName,
     DomainExpression Body
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Body];
+    public sealed override IEnumerable<Node> Children => [Body];
 }
 
 /// <summary>
@@ -295,7 +295,7 @@ public sealed record AllExpr(
     string RelationshipName,
     DomainExpression Body
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Body];
+    public sealed override IEnumerable<Node> Children => [Body];
 }
 
 /// <summary>
@@ -305,7 +305,7 @@ public sealed record NoneExpr(
     string RelationshipName,
     DomainExpression Body
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Body];
+    public sealed override IEnumerable<Node> Children => [Body];
 }
 
 /// <summary>
@@ -316,7 +316,7 @@ public sealed record CountExpr(
     string RelationshipName,
     DomainExpression? Body
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => Body is not null ? [Body] : [];
+    public sealed override IEnumerable<Node> Children => Body is not null ? [Body] : [];
 }
 
 /// <summary>
@@ -327,7 +327,7 @@ public sealed record SumExpr(
     string RelationshipName,
     string PropertyName
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [];
+    public sealed override IEnumerable<Node> Children => [];
 }
 
 public enum ComparisonKind { Equal, NotEqual, LessThan, LessThanOrEqual, GreaterThan, GreaterThanOrEqual }
@@ -337,7 +337,7 @@ public sealed record Comparison(
     DomainExpression Right,
     ComparisonKind Kind
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Left, Right];
+    public sealed override IEnumerable<Node> Children => [Left, Right];
 }
 
 // Logical composition nodes
@@ -349,7 +349,7 @@ public sealed record And(
     DomainExpression Left,
     DomainExpression Right
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Left, Right];
+    public sealed override IEnumerable<Node> Children => [Left, Right];
 }
 
 /// <summary>
@@ -359,12 +359,12 @@ public sealed record Or(
     DomainExpression Left,
     DomainExpression Right
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Left, Right];
+    public sealed override IEnumerable<Node> Children => [Left, Right];
 }
 
 /// <summary>
 /// Logical negation (NOT) of an expression.
 /// </summary>
 public sealed record Not(DomainExpression Operand) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [Operand];
+    public sealed override IEnumerable<Node> Children => [Operand];
 }

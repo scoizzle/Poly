@@ -17,7 +17,7 @@ public sealed record TypeAs : Expression {
 
     public Node TargetTypeReference { get; }
 
-    public override IEnumerable<Node?> Children => [Operand, TargetTypeReference];
+    public override IEnumerable<Node> Children => [Operand, TargetTypeReference];
 
     public override string ToString() => $"({Operand} as {TargetTypeReference})";
 

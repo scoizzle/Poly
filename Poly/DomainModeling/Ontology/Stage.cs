@@ -21,6 +21,6 @@ public sealed record Stage(
     /// </summary>
     public IReadOnlyList<StageSubscription> Subscriptions { get; init; } = [];
 
-    public sealed override IEnumerable<Node?> Children =>
+    public sealed override IEnumerable<Node> Children =>
         [.. Actions, .. Policies, .. OnEntryEffects, .. OnExitEffects, .. Subscriptions];
 }

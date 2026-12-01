@@ -18,12 +18,14 @@ public sealed record ConstructorDefinitionNode(
     /// </summary>
     public BaseConstructorInvocationNode? BaseConstructorInvocation { get; init; }
 
-    public override IEnumerable<Node?> Children {
+    public override IEnumerable<Node> Children {
         get {
             if (Parameters != null)
                 foreach (var parameter in Parameters) yield return parameter;
-            yield return Body;
-            yield return BaseConstructorInvocation;
+            if (Body is not null)
+                yield return Body;
+            if (BaseConstructorInvocation is not null)
+                yield return BaseConstructorInvocation;
             if (BaseCall != null)
                 foreach (var arg in BaseCall) yield return arg;
         }

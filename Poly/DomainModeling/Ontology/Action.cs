@@ -17,5 +17,5 @@ public sealed record Action(
     /// </summary>
     public Visibility Visibility { get; init; } = Visibility.Internal;
 
-    public sealed override IEnumerable<Node?> Children => [.. Parameters, Result, .. Policies, .. Effects];
+    public sealed override IEnumerable<Node> Children => [.. Parameters, Result, .. Policies, .. Effects];
 }

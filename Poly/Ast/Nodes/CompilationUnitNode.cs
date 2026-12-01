@@ -14,7 +14,7 @@ public sealed record CompilationUnitNode(
     IReadOnlyList<TypeDefinitionNode> Types,
     IReadOnlyList<Node>? TopLevelStatements
 ) : Node {
-    public override IEnumerable<Node?> Children {
+    public override IEnumerable<Node> Children {
         get {
             foreach (var t in Types) yield return t;
             if (TopLevelStatements != null)

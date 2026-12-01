@@ -111,7 +111,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         void Visit(Node node, bool isDirectStatement) {
             if (node is ForLoop loop) {
                 bool declares = loop.DeclaredVariables?.Contains(declaration) == true;
-                foreach (var child in NodeWalker.Children(loop)) {
+                foreach (var child in loop.Children) {
                     Visit(child, isDirectStatement && declares
                         && ReferenceEquals(child, loop.Initializer));
                 }
@@ -133,7 +133,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
                     singleValueIsLambda = false;
                 }
             }
-            foreach (var child in NodeWalker.Children(node)) {
+            foreach (var child in node.Children) {
                 Visit(child, false);
             }
         }
@@ -665,7 +665,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             if (valueType is not null && valueType.GetRuntimeType() != typeof(void))
                 return valueType;
         }
-        foreach (var child in NodeWalker.Children(node)) {
+        foreach (var child in node.Children) {
             if (FindAssignmentType(context, child, declaration) is { } found)
                 return found;
         }
@@ -792,7 +792,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             return FindValuedReturnType(context, ifTrue.ThenBranch);
         if (node is Return { Value: not null } ret)
             return ResolveNodeType(context, ret.Value);
-        foreach (var child in NodeWalker.Children(node)) {
+        foreach (var child in node.Children) {
             var found = FindValuedReturnType(context, child);
             if (found is not null)
                 return found;
@@ -901,7 +901,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             return FindReturnValueNode(ifTrue.ThenBranch);
         if (node is Return { Value: not null } ret)
             return ret.Value;
-        foreach (var child in NodeWalker.Children(node)) {
+        foreach (var child in node.Children) {
             var found = FindReturnValueNode(child);
             if (found is not null)
                 return found;

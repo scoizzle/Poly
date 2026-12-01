@@ -79,6 +79,6 @@ public sealed record Entity(
     /// </summary>
     internal IReadOnlyList<EntityMemberRef> MemberOrder { get; init; } = [];
 
-    public sealed override IEnumerable<Node?> Children =>
+    public sealed override IEnumerable<Node> Children =>
         [.. Properties, .. Constraints, .. Facets, .. Actions, .. Policies, .. Stages, .. Subscriptions, .. Navigations];
 }

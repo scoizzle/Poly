@@ -52,5 +52,5 @@ public sealed record StageSubscription(
     public StageSubscription(string relationshipName, string stageName, IReadOnlyList<Effect> effects, string? peerBinding = null)
         : this(relationshipName, [stageName], StageSubscriptionQuantifier.Each, effects, peerBinding) { }
 
-    public sealed override IEnumerable<Node?> Children => [.. Effects];
+    public sealed override IEnumerable<Node> Children => [.. Effects];
 }

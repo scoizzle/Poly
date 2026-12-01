@@ -8,7 +8,7 @@ namespace Poly.Ast.Nodes;
 /// A default case may be executed if no other cases match. All case bodies should have compatible types.
 /// </remarks>
 public sealed record SwitchStatement(Node Value, IReadOnlyList<SwitchCase> Cases, Node? DefaultCase = null) : Node {
-    public override IEnumerable<Node?> Children => [Value, .. Cases.SelectMany(c => c.Children), DefaultCase];
+    public override IEnumerable<Node> Children => [Value, .. Cases.SelectMany(c => c.Children), .. Present(DefaultCase)];
 
     /// <inheritdoc />
     public override string ToString() {
@@ -26,7 +26,7 @@ public sealed record SwitchStatement(Node Value, IReadOnlyList<SwitchCase> Cases
 /// A switch case matches a specific value (or set of values) and executes the associated body.
 /// </remarks>
 public sealed record SwitchCase(Node Pattern, Node Body) {
-    public IEnumerable<Node?> Children => [Pattern, Body];
+    public IEnumerable<Node> Children => [Pattern, Body];
 
     /// <inheritdoc />
     public override string ToString() => $"case {Pattern}: {Body}";

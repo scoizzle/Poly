@@ -5,7 +5,7 @@ namespace Poly.Ast.Nodes;
 /// </summary>
 /// <param name="Body">The getter body.</param>
 public sealed record PropertyGetterDefinitionNode(Node? Body = null) : Node {
-    public override IEnumerable<Node?> Children => [Body];
+    public override IEnumerable<Node> Children => Present(Body);
 
     public override string ToString() => Body is null ? "get;" : $"get => {Body}";
 }

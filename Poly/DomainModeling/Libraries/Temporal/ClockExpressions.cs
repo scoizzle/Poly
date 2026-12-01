@@ -7,12 +7,12 @@ namespace Poly.DomainModeling.Libraries.Temporal;
 /// member on a type name); the VM executes that tree.
 /// </summary>
 public sealed record Now : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [];
+    public sealed override IEnumerable<Node> Children => [];
 }
 
 /// <summary>
 /// Today's date (UTC). Lowers to <c>DateOnly.FromDateTime(DateTime.UtcNow)</c>.
 /// </summary>
 public sealed record Today : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [];
+    public sealed override IEnumerable<Node> Children => [];
 }

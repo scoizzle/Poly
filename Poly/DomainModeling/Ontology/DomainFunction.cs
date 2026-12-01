@@ -9,5 +9,5 @@ public sealed record DomainFunction(
     DomainTypeReference ReturnType,
     DomainExpression Body
 ) : DomainMember(Name) {
-    public sealed override IEnumerable<Node?> Children => [.. Parameters, ReturnType, Body];
+    public sealed override IEnumerable<Node> Children => [.. Parameters, ReturnType, Body];
 }

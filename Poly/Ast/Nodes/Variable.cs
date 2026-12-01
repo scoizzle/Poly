@@ -9,7 +9,7 @@ namespace Poly.Ast.Nodes;
 /// </summary>
 /// <param name="Name">Binding name (shadowing is by nested scope, not by renaming this node).</param>
 public sealed record Variable(string Name) : Expression {
-    public override IEnumerable<Node?> Children => [];
+    public override IEnumerable<Node> Children => [];
 
     /// <inheritdoc />
     public override string ToString() => Name;

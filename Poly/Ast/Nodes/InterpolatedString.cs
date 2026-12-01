@@ -20,7 +20,7 @@ namespace Poly.Ast.Nodes;
 public sealed record InterpolatedString(
     IReadOnlyList<string> Literals,
     IReadOnlyList<Expression> Holes) : Expression {
-    public override IEnumerable<Node?> Children => Holes;
+    public override IEnumerable<Node> Children => Holes;
 
     public override string ToString() {
         if (Literals.Count == 0)

@@ -231,7 +231,7 @@ internal sealed class ExceptionRegionAnalyzer : INodeAnalyzer {
 
     private static void CollectNodeIds(AnalysisContext context, Node node, List<NodeId> ids) {
         ids.Add(node.Id);
-        foreach (var child in NodeWalker.Children(node)) {
+        foreach (var child in node.Children) {
             CollectNodeIds(context, child, ids);
         }
     }

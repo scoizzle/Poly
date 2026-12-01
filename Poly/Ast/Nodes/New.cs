@@ -11,7 +11,7 @@ namespace Poly.Ast.Nodes;
 /// <param name="Type">The type being instantiated.</param>
 /// <param name="Arguments">The constructor arguments.</param>
 public sealed record New(Node Type, params Node[] Arguments) : Expression {
-    public override IEnumerable<Node?> Children => [Type, .. Arguments];
+    public override IEnumerable<Node> Children => [Type, .. Arguments];
 
     public override string ToString() => $"new {Type}({string.Join(", ", Arguments)})";
 

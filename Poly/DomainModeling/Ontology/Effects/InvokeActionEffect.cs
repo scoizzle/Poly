@@ -17,5 +17,5 @@ public sealed record InvokeActionEffect(
     IReadOnlyList<PropertyBinding> ParameterBindings,
     string? TargetRelationship = null
 ) : Effect {
-    public override IEnumerable<Node?> Children => [.. ParameterBindings];
+    public override IEnumerable<Node> Children => [.. ParameterBindings];
 }

@@ -336,18 +336,31 @@ public class RecursivePassDepthTests {
             .Because($"produce on a {stackKb} KB caller thread");
 
     /// <summary>
-    /// #882: a recursive walk whose thread is still too small turns "not enough stack" into a typed
+    /// #882: a recursive walk whose thread is too small turns "not enough stack" into a typed
     /// <see cref="InsufficientExecutionStackException"/> instead of a process abort. The doors here are the ones the
     /// compiler doors call behind their hop (<c>DomainSession.AnalyzeModule</c>, <c>DomainSession.Lower</c>,
-    /// <c>DomainDslPrinter.Print</c>); each runs on a 128 KB thread, measurably below what the 256-level policy needs
-    /// (128 KB aborts all three today, and 256 KB still aborts the analysis).
+    /// <c>DomainDslPrinter.Print</c>). How much stack a door needs depends on the platform and on how warm the process
+    /// is (cold JIT and first-use static initialisation run on the same thread), so no single size is "too small"
+    /// everywhere: on Linux x64 a warm 128 KB thread completes print and lower. Each door therefore walks down a ladder
+    /// of stack sizes from the 16 MB parse stack: it must complete on the parse stack, end in the typed failure on the
+    /// smallest rung, and never complete again once it has failed. An abort anywhere on the ladder kills the run.
     /// </summary>
     [Test]
-    [Arguments("analyze", 128)]
-    [Arguments("lower", 128)]
-    [Arguments("print", 128)]
-    public async Task DirectDoor_OnATooSmallStack_IsTyped_NotAnAbort(string door, int stackKb) =>
-        await Assert.That(DirectDoorCell(door, stackKb)).IsEqualTo(TypedStackFailure);
+    [Arguments("analyze")]
+    [Arguments("lower")]
+    [Arguments("print")]
+    public async Task DirectDoor_DownAStackLadder_CompletesThenFailsTyped_NeverAborts(string door) {
+        var outcomes = StackLadderKb.Select(kb => (Kb: kb, Outcome: DirectDoorCell(door, kb))).ToList();
+        var ladder = string.Join(", ", outcomes.Select(o => $"{o.Kb} KB: {o.Outcome}"));
+
+        await Assert.That(outcomes[0].Outcome).IsEqualTo("ok").Because(ladder);
+        await Assert.That(outcomes[^1].Outcome).IsEqualTo(TypedStackFailure).Because(ladder);
+        var firstFailure = outcomes.FindIndex(o => o.Outcome != "ok");
+        await Assert.That(outcomes.Skip(firstFailure).All(o => o.Outcome == TypedStackFailure)).IsTrue().Because(ladder);
+    }
+
+    /// <summary>From the 16 MB parse stack down to a thread below the runtime's sufficient-stack probe floor.</summary>
+    private static readonly int[] StackLadderKb = [16 * 1024, 4 * 1024, 1024, 512, 256, 128, 64];
 
     private const string TypedStackFailure = "throw InsufficientExecutionStackException";
 

@@ -46,19 +46,6 @@ public class SimulateDeepChainTests {
         return fixture.Value;
     }
 
-    private static async Task AssertRunsOrRefuses(HarnessStep create, HarnessStep? invoke, string label) {
-        if (!create.Ok) {
-            await Assert.That(create.Summary).Contains("invoke chain").Because(label);
-            await Assert.That(create.Summary).Contains("shorten").Because(label);
-            return;
-        }
-        if (invoke is null)
-            return;
-        if (!invoke.Ok) {
-            await Assert.That(invoke.Summary).Contains("invoke chain").Because(label);
-            await Assert.That(invoke.Summary).Contains("shorten").Because(label);
-        }
-    }
 
     [Test]
     [Arguments(256, 12)]
@@ -73,23 +60,20 @@ public class SimulateDeepChainTests {
         await Assert.That(created.Ok).IsTrue().Because(created.Summary);
     }
 
+    /// <summary>Both chains create, then the simulator refuses the invoke with the typed, positioned-to-action
+    /// refusal; nothing runs. The generated C# runs a chain the simulator refuses (#1126).</summary>
     [Test]
     [Arguments(256, 12)]
     [Arguments(200, 20)]
-    public async Task Simulate_DefineAcceptedNestedChain_InvokeRunsOrRefusesTyped(int links, int nest) {
+    public async Task Simulate_DefineAcceptedNestedChain_InvokeIsRefusedTyped(int links, int nest) {
         var fixture = Fixture(links, nest);
-        var defined = fixture.Defined;
-        await Assert.That(defined.Success).IsTrue().Because(defined.Summary);
+        await Assert.That(fixture.Defined.Success).IsTrue().Because(fixture.Defined.Summary);
+        await Assert.That(fixture.Created.Ok).IsTrue().Because(fixture.Created.Summary);
 
-        var created = fixture.Created;
-        await Assert.That(created.Summary).DoesNotContain("thread with a larger stack");
-        if (!created.Ok) {
-            await AssertRunsOrRefuses(created, null, "create refusal");
-            return;
-        }
+        var invoked = fixture.Harness.Invoke(fixture.Workspace, fixture.Created.InstanceId, "A1");
 
-        var invoked = fixture.Harness.Invoke(fixture.Workspace, created.InstanceId, "A1");
-        await Assert.That(invoked.Summary).DoesNotContain("thread with a larger stack");
-        await AssertRunsOrRefuses(created, invoked, "invoke refusal");
+        await Assert.That(invoked.Ok).IsFalse();
+        await Assert.That(invoked.Summary).IsEqualTo(
+            "Action 'A1' has an invoke chain too deep for the simulator to compile or run. Nothing ran; shorten the chain.");
     }
 }

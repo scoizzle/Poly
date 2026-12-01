@@ -259,6 +259,7 @@ public sealed class ResolverErrorSiteTests {
     /// <c>all</c> re-records every E row (for G-17, after it flips the offset/length test). Inputs and declared sites never move.
     /// </summary>
     [Test]
+    [Explicit]
     public async Task Regenerate_RerecordsResultsByFixer() {
         if (Environment.GetEnvironmentVariable("POLY_REGEN_RESOLVER_ERRORS") is not { Length: > 0 } selection)
             return;

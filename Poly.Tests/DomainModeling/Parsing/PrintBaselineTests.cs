@@ -279,6 +279,7 @@ public sealed class PrintBaselineTests {
 
     /// <summary>Writes the baseline from the CURRENT printer. Inert unless <c>POLY_REGEN_PRINT_BASELINE</c> is set.</summary>
     [Test]
+    [Explicit]
     public async Task Regenerate_WritesBaselineFromCurrentPrinter() {
         if (Environment.GetEnvironmentVariable("POLY_REGEN_PRINT_BASELINE") is null)
             return;

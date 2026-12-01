@@ -296,6 +296,7 @@ public sealed class DslTokenStreamBaselineTests {
 
     /// <summary>Writes the frozen baseline from the CURRENT tokenizer. Inert unless <c>POLY_REGEN_TOKEN_BASELINE</c> is set.</summary>
     [Test]
+    [Explicit]
     public async Task Regenerate_WritesBaselineFromCurrentTokenizer() {
         if (Environment.GetEnvironmentVariable("POLY_REGEN_TOKEN_BASELINE") is null)
             return;

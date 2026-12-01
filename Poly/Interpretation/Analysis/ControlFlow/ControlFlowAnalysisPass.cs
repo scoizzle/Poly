@@ -538,18 +538,19 @@ public sealed class ControlFlowAnalysisPass : INodeAnalyzer {
     // and the CF0003 diagnostic.
 
     private bool IsStaticallyInfinite(Node loopNode, AnalysisContext context) {
-        if (!LoopInfo.TryCreate(loopNode, out var loop))
+        if (loopNode is not ILoop loop)
             return false;
-        if (loop.Condition is null)
+        var condition = loop.Precondition ?? loop.Postcondition;
+        if (condition is null)
             // for(;;) / for(;true;) with no condition is statically infinite; a while/do-while
             // always has one.
-            return loop.Kind == LoopKind.For;
-        var condVars = CollectVariables(context, loop.Condition);
-        bool condPure = !context.HasSideEffects(loop.Condition);
+            return loopNode is ForLoop;
+        var condVars = CollectVariables(context, condition);
+        bool condPure = !context.HasSideEffects(condition);
         bool mutates = HasMutationToVars(context, loop.Body, condVars);
-        if (loop.Increment is not null)
-            mutates |= HasMutationToVars(context, loop.Increment, condVars);
-        if (condPure && !mutates && GetConstBool(context, loop.Condition) is { } v)
+        if (loop.BodySuffix is not null)
+            mutates |= HasMutationToVars(context, loop.BodySuffix, condVars);
+        if (condPure && !mutates && GetConstBool(context, condition) is { } v)
             return v;
         return false;
     }

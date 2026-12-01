@@ -308,7 +308,7 @@ public static partial class AbiEmitter {
 
     private static bool ContainsLoopOrGoto(Node node) => node switch {
         GotoStatement or LabelDeclaration => true,
-        _ when LoopInfo.Is(node) => true,
+        ILoop => true,
         _ => NodeWalker.AnyChild(node, ContainsLoopOrGoto)
     };
 

@@ -9,8 +9,13 @@ namespace Poly.Ast.Nodes;
 /// <param name="Label">Optional label on the loop.</param>
 /// <param name="DeclaredType">The loop variable's declared element type (<c>foreach (double d in …)</c>);
 /// null for the <c>var</c> form, where the element type wins.</param>
-public sealed record ForEachLoop(Variable LoopVariable, Node Collection, Node Body, string? Label = null, Node? DeclaredType = null) : Statement {
+public sealed record ForEachLoop(Variable LoopVariable, Node Collection, Node Body, string? Label = null, Node? DeclaredType = null) : Statement, ILoop {
     public override IEnumerable<Node?> Children => [Collection, Body, DeclaredType];
+
+    IReadOnlyList<Node> ILoop.Preamble => [LoopVariable];
+    Node? ILoop.Precondition => null;
+    Node? ILoop.Postcondition => null;
+    Node? ILoop.BodySuffix => null;
 
     /// <inheritdoc />
     public override string ToString() {

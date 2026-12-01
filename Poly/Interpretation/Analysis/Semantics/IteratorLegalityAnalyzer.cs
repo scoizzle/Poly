@@ -129,14 +129,14 @@ internal sealed class IteratorLegalityAnalyzer : INodeAnalyzer {
                     // A foreach around a yield is lowered, and its loop is inside the region: a break
                     // or continue aimed at it stays inside.
                     var inner = ContainsYield(fel.Body) ? scope with { Lowered = scope.Lowered + 1 } : scope;
-                    inner = EnterLoop(inner, LoopInfo.LabelOf(node));
+                    inner = EnterLoop(inner, fel.Label);
                     foreach (var child in NodeWalker.Children(node))
                         Walk(context, child, inner);
                     return;
                 }
 
-            case WhileLoop or DoWhileLoop or ForLoop: {
-                    var inner = EnterLoop(scope, LoopInfo.LabelOf(node));
+            case ILoop loop: {
+                    var inner = EnterLoop(scope, loop.Label);
                     foreach (var child in NodeWalker.Children(node))
                         Walk(context, child, inner);
                     return;

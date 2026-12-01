@@ -19,9 +19,8 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
     }
 
     private void Analyze(AnalysisContext context, Node node, bool isRoot, List<PlaceLoan> loans) {
-        foreach (var child in node.Children) {
-            if (child is not null)
-                Analyze(context, child, isRoot: false, loans);
+        foreach (var child in NodeWalker.Children(node)) {
+            Analyze(context, child, isRoot: false, loans);
         }
 
         if (node is Block block)
@@ -126,9 +125,8 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
                 return;
         }
 
-        foreach (var child in effective.Children) {
-            if (child is not null)
-                CollectTrueEdge(context, child, region, storeable, entered: false);
+        foreach (var child in NodeWalker.Children(effective)) {
+            CollectTrueEdge(context, child, region, storeable, entered: false);
         }
 
         if (storeable && ValueNumber.TryCreate(context, effective, out var number))
@@ -205,9 +203,8 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
                 return;
         }
 
-        foreach (var child in effective.Children) {
-            if (child is not null)
-                Walk(context, child, region);
+        foreach (var child in NodeWalker.Children(effective)) {
+            Walk(context, child, region);
         }
 
         if (ValueNumber.TryCreate(context, effective, out var number))
@@ -292,9 +289,8 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
                 blocked.Add(target);
             return;
         }
-        foreach (var child in node.Children) {
-            if (child is not null)
-                FindBlocked(child, targets, blocked);
+        foreach (var child in NodeWalker.Children(node)) {
+            FindBlocked(child, targets, blocked);
         }
     }
 
@@ -306,18 +302,14 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
     private static bool ReachesExternal(Node node) {
         if (node is Invoke or Await or New)
             return true;
-        foreach (var child in node.Children) {
-            if (child is not null && ReachesExternal(child))
-                return true;
-        }
-        return false;
+        return NodeWalker.AnyChild(node, ReachesExternal);
     }
 
     private static bool Mentions(Node node, Dictionary<Node, Node> subst) =>
-        subst.ContainsKey(node) || node.Children.Any(child => child is not null && Mentions(child, subst));
+        subst.ContainsKey(node) || NodeWalker.AnyChild(node, child => Mentions(child, subst));
 
     private static bool Contains(Node node, Node target) =>
-        ReferenceEquals(node, target) || node.Children.Any(child => child is not null && Contains(child, target));
+        ReferenceEquals(node, target) || NodeWalker.AnyChild(node, child => Contains(child, target));
 
     private static Node Rebuild(AnalysisContext context, Node node, Dictionary<Node, Node> subst) {
         if (subst.TryGetValue(node, out var replaced))

@@ -145,9 +145,7 @@ internal sealed class DefiniteAssignmentAnalyzer : INodeAnalyzer {
 
     private static void AnalyzeChildrenImpl(AnalysisContext context, Node node,
         Stack<HashSet<string>> scopeStack, ref HashSet<string> assigned) {
-        foreach (var child in node.Children) {
-            if (child is null)
-                continue;
+        foreach (var child in NodeWalker.Children(node)) {
             AnalyzeImpl(context, child!, scopeStack, ref assigned);
         }
     }

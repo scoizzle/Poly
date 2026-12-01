@@ -1,7 +1,6 @@
 namespace Poly.Ast.Nodes;
 
-public sealed record ShiftLeft(Node LeftHandValue, Node RightHandValue) : Expression {
-    public override IEnumerable<Node?> Children => [LeftHandValue, RightHandValue];
+public sealed record ShiftLeft(Node LeftHandValue, Node RightHandValue) : BinaryOperation(LeftHandValue, RightHandValue) {
     public override string ToString() => $"({LeftHandValue} << {RightHandValue})";
 
 }

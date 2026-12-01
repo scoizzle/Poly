@@ -24,9 +24,8 @@ internal static class LambdaCaptureCollector {
             Walk(context, lambda.Body, meta);
             return;
         }
-        foreach (var child in node.Children) {
-            if (child is not null)
-                Walk(context, child, meta);
+        foreach (var child in NodeWalker.Children(node)) {
+            Walk(context, child, meta);
         }
     }
 
@@ -56,9 +55,8 @@ internal static class LambdaCaptureCollector {
             foreach (var variable in forDeclared)
                 declared.Add(variable);
         }
-        foreach (var child in node.Children) {
-            if (child is not null)
-                CollectDeclaredLocals(child, declared, replacement);
+        foreach (var child in NodeWalker.Children(node)) {
+            CollectDeclaredLocals(child, declared, replacement);
         }
     }
 
@@ -102,9 +100,8 @@ internal static class LambdaCaptureCollector {
                 result.Add(new LambdaCaptureBinding(null, p));
             return;
         }
-        foreach (var child in node.Children) {
-            if (child is not null)
-                CollectRecursive(child, declared, ownParams, seenVars, seenParams, result, replacement);
+        foreach (var child in NodeWalker.Children(node)) {
+            CollectRecursive(child, declared, ownParams, seenVars, seenParams, result, replacement);
         }
     }
 }

@@ -300,17 +300,16 @@ public static partial class AbiEmitter {
             case Poly.Ast.Nodes.Parameter:
                 return;
             default:
-                foreach (var child in node.Children)
-                    if (child is not null)
-                        CollectReads(child, ctx, into);
+                foreach (var child in NodeWalker.Children(node))
+                    CollectReads(child, ctx, into);
                 return;
         }
     }
 
     private static bool ContainsLoopOrGoto(Node node) => node switch {
-        WhileLoop or DoWhileLoop or ForLoop or ForEachLoop
-            or GotoStatement or LabelDeclaration => true,
-        _ => node.Children.Any(child => child is not null && ContainsLoopOrGoto(child))
+        GotoStatement or LabelDeclaration => true,
+        ILoop => true,
+        _ => NodeWalker.AnyChild(node, ContainsLoopOrGoto)
     };
 
     /// <summary>True when the last statement that produces the block's value is the
@@ -396,7 +395,7 @@ public static partial class AbiEmitter {
                 && OnlyElementAccesses(strided.StartValue, variable, declaring)
                 && OnlyElementAccesses(strided.Step, variable, declaring)
                 && OnlyElementAccesses(strided.Limit, variable, declaring);
-        return node.Children.All(child => OnlyElementAccesses(child, variable, declaring));
+        return NodeWalker.Children(node).All(child => OnlyElementAccesses(child, variable, declaring));
     }
 
     /// <summary>True when any node in the subtree resolves to the binding — by identity, or
@@ -407,7 +406,7 @@ public static partial class AbiEmitter {
             return false;
         if (Binds(node, variable))
             return true;
-        return node.Children.Any(child => ReferencesName(child, variable));
+        return NodeWalker.AnyChild(node, child => ReferencesName(child, variable));
     }
 
     /// <summary>True when a reference node denotes the binding: the declaration's own
@@ -943,9 +942,8 @@ public static partial class AbiEmitter {
             && ownParams.All(op => op.Name != p.Name)
             && !ctx.TryGetParameterSlot(p, out _))
             ctx.DeclareParameter(p);
-        foreach (var child in node.Children) {
-            if (child is not null)
-                DeclareFreeParameters(child, ctx, ownParams);
+        foreach (var child in NodeWalker.Children(node)) {
+            DeclareFreeParameters(child, ctx, ownParams);
         }
     }
 

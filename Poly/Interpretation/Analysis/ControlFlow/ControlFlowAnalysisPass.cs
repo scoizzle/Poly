@@ -537,43 +537,21 @@ public sealed class ControlFlowAnalysisPass : INodeAnalyzer {
     // and simple mutation checks. They enable precise CFG (no impossible exit edges)
     // and the CF0003 diagnostic.
 
-    private bool IsStaticallyInfinite(WhileLoop loop, AnalysisContext context) {
-        if (loop.Condition == null) return false;
-        var condVars = CollectVariables(context, loop.Condition);
-        bool condPure = !context.HasSideEffects(loop.Condition);
+    private bool IsStaticallyInfinite(Node loopNode, AnalysisContext context) {
+        if (loopNode is not ILoop loop)
+            return false;
+        var condition = loop.Precondition ?? loop.Postcondition;
+        if (condition is null)
+            // for(;;) / for(;true;) with no condition is statically infinite; a while/do-while
+            // always has one.
+            return loopNode is ForLoop;
+        var condVars = CollectVariables(context, condition);
+        bool condPure = !context.HasSideEffects(condition);
         bool mutates = HasMutationToVars(context, loop.Body, condVars);
-        if (condPure && !mutates && GetConstBool(context, loop.Condition) is { } v) {
+        if (loop.BodySuffix is not null)
+            mutates |= HasMutationToVars(context, loop.BodySuffix, condVars);
+        if (condPure && !mutates && GetConstBool(context, condition) is { } v)
             return v;
-        }
-        return false;
-    }
-
-    private bool IsStaticallyInfinite(DoWhileLoop loop, AnalysisContext context) {
-        if (loop.Condition == null) return false;
-        var condVars = CollectVariables(context, loop.Condition);
-        bool condPure = !context.HasSideEffects(loop.Condition);
-        bool mutates = HasMutationToVars(context, loop.Body, condVars);
-        if (condPure && !mutates && GetConstBool(context, loop.Condition) is { } v) {
-            return v;
-        }
-        return false;
-    }
-
-    private bool IsStaticallyInfinite(ForLoop loop, AnalysisContext context) {
-        if (loop.Condition == null) {
-            // for(;;) or for(;true;) style - if no cond, and no way to break, it's infinite (conservative, body may have breaks but we don't analyze that here)
-            // To be more precise we could scan body for break but for static here treat no-cond as potentially inf
-            return true;
-        }
-        var condVars = CollectVariables(context, loop.Condition);
-        bool condPure = !context.HasSideEffects(loop.Condition);
-        bool mutates = HasMutationToVars(context, loop.Body, condVars);
-        if (loop.Increment != null) {
-            mutates |= HasMutationToVars(context, loop.Increment, condVars);
-        }
-        if (condPure && !mutates && GetConstBool(context, loop.Condition) is { } v) {
-            return v;
-        }
         return false;
     }
 
@@ -670,9 +648,8 @@ public sealed class ControlFlowAnalysisPass : INodeAnalyzer {
 
     private static void MarkSubtreeElidable(AnalysisContext ctx, Node node, string code, string message) {
         MarkElidable(ctx, node, code, message);
-        foreach (var child in node.Children) {
-            if (child != null) MarkSubtreeElidable(ctx, child, code, message);
-        }
+        foreach (var child in NodeWalker.Children(node))
+            MarkSubtreeElidable(ctx, child, code, message);
     }
 
     // ── Metadata-driven jump resolution ────────────────────────

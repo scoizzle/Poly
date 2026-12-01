@@ -121,7 +121,7 @@ internal sealed class SideEffectAnalyzer : INodeAnalyzer {
             effects |= EffectsOf(context, tryCatch.FinallyBlock);
         }
         else {
-            foreach (var child in node.Children) {
+            foreach (var child in NodeWalker.Children(node)) {
                 effects |= EffectsOf(context, child);
             }
         }

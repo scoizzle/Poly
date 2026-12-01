@@ -490,11 +490,7 @@ public sealed class CSharpWriter {
             return true;
         if (node is Assignment a && ReferenceEquals(a.Destination, variable))
             return true;
-        foreach (var child in node.Children) {
-            if (child is not null && MentionsVariable(child, variable))
-                return true;
-        }
-        return false;
+        return NodeWalker.AnyChild(node, child => MentionsVariable(child, variable));
     }
 
     private string TypeNameForVariable(Variable variable, Block block) {
@@ -523,19 +519,13 @@ public sealed class CSharpWriter {
             return true;
         if (node is Assignment assign && ReferenceEquals(assign.Destination, variable))
             return ReadsVariable(assign.Value, variable);
-        foreach (var child in node.Children) {
-            if (child is not null && ReadsVariable(child, variable))
-                return true;
-        }
-        return false;
+        return NodeWalker.AnyChild(node, child => ReadsVariable(child, variable));
     }
 
     private static string? InferTypeNameFromFirstAssignment(Node node, Variable variable) {
         if (node is Assignment a && ReferenceEquals(a.Destination, variable))
             return InferTypeNameFromValue(a.Value);
-        foreach (var child in node.Children) {
-            if (child is null)
-                continue;
+        foreach (var child in NodeWalker.Children(node)) {
             var inferred = InferTypeNameFromFirstAssignment(child, variable);
             if (inferred is not null)
                 return inferred;
@@ -1247,11 +1237,7 @@ public sealed class CSharpWriter {
 
     private static bool BodyContainsAwait(Node node) {
         if (node is Await) return true;
-        foreach (var child in node.Children) {
-            if (child != null && BodyContainsAwait(child))
-                return true;
-        }
-        return false;
+        return NodeWalker.AnyChild(node, BodyContainsAwait);
     }
 
     private string BinaryChain(Node node, string rule, string pattern, string op) {
@@ -1263,51 +1249,13 @@ public sealed class CSharpWriter {
         return rule == "expr-shift" ? Render(rule, pattern, inner, null) : Render(rule, pattern, inner);
     }
 
-    private static Node LeftOperand(Node node) => node switch {
-        Add n => n.LeftHandValue,
-        Subtract n => n.LeftHandValue,
-        Multiply n => n.LeftHandValue,
-        Divide n => n.LeftHandValue,
-        Modulo n => n.LeftHandValue,
-        Equal n => n.LeftHandValue,
-        NotEqual n => n.LeftHandValue,
-        LessThan n => n.LeftHandValue,
-        LessThanOrEqual n => n.LeftHandValue,
-        GreaterThan n => n.LeftHandValue,
-        GreaterThanOrEqual n => n.LeftHandValue,
-        BitwiseAnd n => n.LeftHandValue,
-        BitwiseOr n => n.LeftHandValue,
-        BitwiseXor n => n.LeftHandValue,
-        ShiftLeft n => n.LeftHandValue,
-        ShiftRight n => n.LeftHandValue,
-        And n => n.LeftHandValue,
-        Or n => n.LeftHandValue,
-        Coalesce n => n.LeftHandValue,
-        _ => throw new InvalidOperationException($"Node '{node.GetType().Name}' is not a binary chain."),
-    };
+    private static Node LeftOperand(Node node) => node is BinaryOperation binary
+        ? binary.LeftHandValue
+        : throw new InvalidOperationException($"Node '{node.GetType().Name}' is not a binary chain.");
 
-    private static Node RightOperand(Node node) => node switch {
-        Add n => n.RightHandValue,
-        Subtract n => n.RightHandValue,
-        Multiply n => n.RightHandValue,
-        Divide n => n.RightHandValue,
-        Modulo n => n.RightHandValue,
-        Equal n => n.RightHandValue,
-        NotEqual n => n.RightHandValue,
-        LessThan n => n.RightHandValue,
-        LessThanOrEqual n => n.RightHandValue,
-        GreaterThan n => n.RightHandValue,
-        GreaterThanOrEqual n => n.RightHandValue,
-        BitwiseAnd n => n.RightHandValue,
-        BitwiseOr n => n.RightHandValue,
-        BitwiseXor n => n.RightHandValue,
-        ShiftLeft n => n.RightHandValue,
-        ShiftRight n => n.RightHandValue,
-        And n => n.RightHandValue,
-        Or n => n.RightHandValue,
-        Coalesce n => n.RightHandValue,
-        _ => throw new InvalidOperationException($"Node '{node.GetType().Name}' is not a binary chain."),
-    };
+    private static Node RightOperand(Node node) => node is BinaryOperation binary
+        ? binary.RightHandValue
+        : throw new InvalidOperationException($"Node '{node.GetType().Name}' is not a binary chain.");
 
     private string BinaryOperand(Node node, string op, bool isRight) {
         if (isRight && op.Trim() is "/" or "%" && NonConstantZeroDivisor(node) is { } zero)

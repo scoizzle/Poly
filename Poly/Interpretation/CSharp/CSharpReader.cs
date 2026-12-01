@@ -1018,7 +1018,7 @@ public static class CSharpReader {
                 or IfStatement or SwitchStatement or ThrowStatement
                 or TryCatchFinally or UsingStatement
                 or BreakStatement or ContinueStatement or GotoStatement or LabelDeclaration or YieldStatement => false,
-            _ => node.Children.All(child => child is null || IsSideEffectFreeReceiver(child)),
+            _ => NodeWalker.Children(node).All(IsSideEffectFreeReceiver),
         };
 
         private Node FoldPrimary(MatchResult<CSharpToken, CSharpTokenKind> match) {

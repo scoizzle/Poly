@@ -197,11 +197,7 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
     private static bool IsWithin(Node root, Node candidate) {
         if (ReferenceEquals(root, candidate))
             return true;
-        foreach (var child in root.Children) {
-            if (child is not null && IsWithin(child, candidate))
-                return true;
-        }
-        return false;
+        return NodeWalker.AnyChild(root, child => IsWithin(child, candidate));
     }
 
     private static bool IsPowerOf2(long n) => n > 0 && (n & (n - 1)) == 0;

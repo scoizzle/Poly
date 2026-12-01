@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
@@ -299,7 +300,7 @@ public sealed partial class DomainResolver {
                     throw GrammarError.Error($"Action '{pr.ActionName}' requires policy '{pr.PolicyName}' " +
                         $"which is not defined on entity '{_currentEntityName}'.", pr.At.Line, pr.At.Col);
                 }
-                var policyName = $"not_{pr.PolicyName}";
+                var policyName = PolicyNegation.NameOf(pr.PolicyName);
                 changes.Add(new AddPolicyToActionChange(_currentEntityName, pr.ActionName,
                     new Policy(policyName, DomainExpression.Not(expr)), StageName: pr.StageName));
             }
@@ -322,7 +323,7 @@ public sealed partial class DomainResolver {
                     sr.At.Line, sr.At.Col);
             }
             var policy = sr.Negated
-                ? new Policy($"not_{sr.PolicyName}", DomainExpression.Not(expr))
+                ? new Policy(PolicyNegation.NameOf(sr.PolicyName), DomainExpression.Not(expr))
                 : new Policy(sr.PolicyName, expr);
             changes.Add(new AddPolicyToStageChange(_currentEntityName, sr.StageName, policy));
         }

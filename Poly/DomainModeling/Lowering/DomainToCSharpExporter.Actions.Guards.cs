@@ -44,8 +44,9 @@ public sealed partial class DomainToCSharpExporter {
             if (messageSuffix is null && action is not null
                 && action.Policies.Any(p => string.Equals(p.Name, policy.Name, StringComparison.Ordinal)))
                 return;
-            var negated = policy.Name.StartsWith("not_", StringComparison.Ordinal);
-            var realName = negated ? policy.Name[4..] : policy.Name;
+            var negated = PolicyNegation.TryGetNegated(policy.Name, out var realName);
+            if (!negated)
+                realName = policy.Name;
             Node call = new Invoke(new Member(subject, realName));
             into.Add(new IfStatement(
                 negated ? call : new Syntactic.Not(call),
@@ -167,8 +168,7 @@ public sealed partial class DomainToCSharpExporter {
         // is Policy: the policy body is absence-safe, and no pre-guard answers Required
         // for a read that has a documented absent value.
         foreach (var policy in action.Policies) {
-            if (policy.Name.StartsWith("not_", StringComparison.Ordinal)) {
-                var realName = policy.Name.Substring(4);
+            if (PolicyNegation.TryGetNegated(policy.Name, out var realName)) {
                 var guardCall = new Invoke(
                     new Member(new ThisReference(), realName));
                 nodes.Add(new IfStatement(

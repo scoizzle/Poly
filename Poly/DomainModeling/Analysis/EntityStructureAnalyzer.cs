@@ -207,7 +207,8 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
     /// </summary>
     internal static string? StageEnumTypeNameFor(Entity entity, Domain domain) =>
         entity.Stages.Count > 0 && !IsImplicitStage(entity, domain)
-            ? domain.Types.OfType<EnumType>().FirstOrDefault(e => e.Name == $"{entity.Name}Stage")?.Name ?? $"{entity.Name}Stage"
+            ? domain.Types.OfType<EnumType>().FirstOrDefault(e => e.Name == StageEnumName.Default(entity.Name))?.Name
+                ?? StageEnumName.Default(entity.Name)
             : null;
 
     /// <summary>

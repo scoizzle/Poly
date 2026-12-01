@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
 using Poly.Runtime;
@@ -84,7 +85,7 @@ public sealed partial class DomainToCSharpExporter {
         }
 
         bool IsRequireUse(Policy policy) =>
-            policy.Name.StartsWith("not_", StringComparison.Ordinal)
+            PolicyNegation.IsMarker(policy)
             || (definedPolicies.TryGetValue(policy.Name, out var existing)
                 && ReferenceEquals(existing.Expression, policy.Expression));
 

@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 
 using Not = Poly.DomainModeling.Ontology.Not;
@@ -88,7 +89,7 @@ public sealed partial class DomainDslPrinter {
             return (same.Name, false);
         if (policy.Expression is Not not) {
             var negated = entity.Policies.FirstOrDefault(p =>
-                string.Equals("not_" + p.Name, policy.Name, StringComparison.Ordinal)
+                string.Equals(PolicyNegation.NameOf(p.Name), policy.Name, StringComparison.Ordinal)
                 && ReferenceEquals(p.Expression, not.Operand));
             if (negated is not null)
                 return (negated.Name, true);

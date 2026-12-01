@@ -99,7 +99,7 @@ public sealed partial class EffectLoweringPass {
                 for (var i = arms.Count - 1; i >= 0; i--) {
                     var (stage, body) = arms[i];
                     Node stageMatch = new Member(
-                        new NamedTypeReference(_stageEnumTypeName ?? $"{_entity.Name}Stage"),
+                        new NamedTypeReference(_stageEnumTypeName ?? StageEnumName.Default(_entity.Name)),
                         stage.Name);
                     var test = new Equal(new Member(Subject, "CurrentStage"), stageMatch);
                     var branch = body.Count == 1 ? body[0] : new Block(body);
@@ -136,7 +136,7 @@ public sealed partial class EffectLoweringPass {
         }
 
         Node stageValue = new Member(
-            new NamedTypeReference(_stageEnumTypeName ?? $"{_entity.Name}Stage"),
+            new NamedTypeReference(_stageEnumTypeName ?? StageEnumName.Default(_entity.Name)),
             t.TargetStage.StageName);
         nodes.Add(new Assignment(
             new Member(Subject, "CurrentStage"),

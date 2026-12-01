@@ -80,7 +80,7 @@ public sealed partial class DomainToCSharpExporter {
         // Stage enum name — the published fact (EntityStructureMetadata.StageEnumTypeName)
         // is the single source; fall back to the derivation only when the bag is absent.
         var stageEnumTypeName = esm.HasStages
-            ? esm.StageEnumTypeName ?? $"{entity.Name}Stage"
+            ? StageEnumName.Of(esm, entity.Name)
             : null;
 
         // ── Properties ────────────────────────────────────────────

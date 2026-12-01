@@ -335,7 +335,7 @@ internal static class ReservedNames {
         // binds instead of the type (probed a).
         if (HasStages(entity, domain))
             yield return new ReservedName(
-                $"{entity.Name}Stage", ReservedKind.GeneratedReference,
+                StageEnumName.Default(entity.Name), ReservedKind.GeneratedReference,
                 "the stage enum generated for this entity");
 
         // #890: a subscription handler for a peer reads that peer's enum from expression position
@@ -347,7 +347,7 @@ internal static class ReservedNames {
                 if (ReferenceEquals(other, entity) || !HasStages(other, domain))
                     continue;
                 yield return new ReservedName(
-                    $"{other.Name}Stage", ReservedKind.GeneratedReference,
+                    StageEnumName.Default(other.Name), ReservedKind.GeneratedReference,
                     $"the generated stage enum of entity '{other.Name}'");
             }
 

@@ -205,14 +205,14 @@ public class InvalidProgramTests {
     public async Task ForEach_OnInteger_CompileOrExecuteRejects() {
         var item = new Variable("item");
         var node = new ForEachLoop(item, new Constant(1L), new Constant(0L));
-        await AssertCompileOrExecuteRejectsReadable(node, "foreach");
+        await AssertExecuteRejectsReadable(node, "foreach");
     }
 
     [Test]
     public async Task IndexAccess_OnInteger_CompileOrExecuteRejects() {
-        await AssertCompileOrExecuteRejectsReadable(
+        await AssertCompileRejectsReadable(
             new IndexAccess(new Constant(1L), new Constant(0L)),
-            "index");
+            "index access requires an array or indexer");
     }
 
     [Test]
@@ -765,16 +765,10 @@ public class InvalidProgramTests {
             .WithMessageContaining(messageNeedle);
     }
 
-    private static async Task AssertCompileOrExecuteRejectsReadable(Node node, string messageNeedle) {
-        try {
-            var program = Interpreter.Compile(node);
-            await Assert.That(() => {
-                using var exec = Interpreter.Execute(program);
-            }).Throws<Exception>().WithMessageContaining(messageNeedle);
-        }
-        catch (InvalidOperationException ex) {
-            await Assert.That(ex.Message.Contains(messageNeedle, StringComparison.OrdinalIgnoreCase)
-                || ex.Message.Contains("VM compile rejected", StringComparison.Ordinal)).IsTrue();
-        }
+    private static async Task AssertExecuteRejectsReadable(Node node, string messageNeedle) {
+        var program = Interpreter.Compile(node);
+        await Assert.That(() => {
+            using var exec = Interpreter.Execute(program);
+        }).Throws<Exception>().WithMessageContaining(messageNeedle);
     }
 }

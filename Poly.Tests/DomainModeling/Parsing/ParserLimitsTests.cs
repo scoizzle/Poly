@@ -6,11 +6,10 @@ namespace Poly.Tests.DomainModeling.Parsing;
 /// <summary>
 /// OQ-4 / G-09: the ruled 256 expression nesting levels must parse from any caller thread,
 /// and 257 must be a positioned error rather than a crash. A stack overflow cannot be caught,
-/// so the "does not crash from a 1 MB caller thread" cases run in a child process: the probes
-/// are payload only in the parent and act when the child runner sets <c>POLY_CHILD_PROBE</c>.
-/// Boundary cases on a large stack stay in process.
+/// so the "does not crash from a 1 MB caller thread" cases run on a dedicated thread with that
+/// fixed stack: a regression aborts the run (red) instead of failing one test.
+/// Boundary cases on a large stack run on a larger fixed stack.
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
 public class ParserLimitsTests {
     private const int Limit = DslLimits.MaxExpressionDepth;
 
@@ -86,10 +85,7 @@ public class ParserLimitsTests {
     // ── [a] and [c]: 256 levels from a 1 MB caller thread does not crash ──────────────
 
     [Test]
-    public async Task ChildProbe_256LevelsOn1MbCallerThread_Returns() {
-        if (Environment.GetEnvironmentVariable("POLY_CHILD_PROBE") is null)
-            return;
-
+    public async Task Parse_256LevelsOn1MbCallerThread_Returns() {
         foreach (var text in new[] {
                      Parens(Limit),
                      Nots(Limit),
@@ -101,24 +97,10 @@ public class ParserLimitsTests {
         }
     }
 
-    [Test]
-    public async Task RunTestInChild_256LevelsOn1MbCallerThread_ReturnsWithoutCrash() {
-        var result = await PolycProcess.RunTestInChildAsync(
-            $"/*/*/{nameof(ParserLimitsTests)}/{nameof(ChildProbe_256LevelsOn1MbCallerThread_Returns)}",
-            new Dictionary<string, string?> { ["POLY_CHILD_PROBE"] = "g09-depth" });
-
-        await Assert.That(result.IsAborted).IsFalse();
-        // The probe asserts all three parses returned; a non-zero or aborted child is the failure.
-        await Assert.That(result.ExitCode).IsEqualTo(0);
-    }
-
     // ── F1: the resolve seam gets the same stack, so no facade bypasses the limit ──────
 
     [Test]
-    public async Task ChildProbe_PolyDslParserOn1MbCallerThread_Returns() {
-        if (Environment.GetEnvironmentVariable("POLY_CHILD_PROBE") is null)
-            return;
-
+    public async Task Parse_PolyDslParserOn1MbCallerThread_Returns() {
         var document = PolicyDocument(Limit);
         var changes = 0;
         Exception? failure = null;
@@ -135,16 +117,6 @@ public class ParserLimitsTests {
 
         await Assert.That(failure).IsNull();
         await Assert.That(changes).IsGreaterThan(0);
-    }
-
-    [Test]
-    public async Task RunTestInChild_PolyDslParserOn1MbCallerThread_ReturnsWithoutCrash() {
-        var result = await PolycProcess.RunTestInChildAsync(
-            $"/*/*/{nameof(ParserLimitsTests)}/{nameof(ChildProbe_PolyDslParserOn1MbCallerThread_Returns)}",
-            new Dictionary<string, string?> { ["POLY_CHILD_PROBE"] = "g09-resolve" });
-
-        await Assert.That(result.IsAborted).IsFalse();
-        await Assert.That(result.ExitCode).IsEqualTo(0);
     }
 
     // ── [b]: 257 levels is the positioned depth error, on the offending token ─────────
@@ -383,10 +355,7 @@ public class ParserLimitsTests {
     }
 
     [Test]
-    public async Task ChildProbe_NestedToLimitMinus1_On64KbThread_Returns() {
-        if (Environment.GetEnvironmentVariable("POLY_CHILD_PROBE") is null)
-            return;
-
+    public async Task Parse_NestedToLimitMinus1_OnA64KbStackThread_Succeeds() {
         foreach (var text in new[] {
                      Parens(Limit - 1),
                      Nots(Limit - 1),
@@ -402,11 +371,10 @@ public class ParserLimitsTests {
         }
     }
 
+    /// <summary>The row's <c>Parse_5000AndChain_IsRejectedAtDepth256_NoStackOverflow</c>, with the other
+    /// deeply nested forms in the same run.</summary>
     [Test]
-    public async Task ChildProbe_FarBeyondLimit_On64KbThread_IsPositionedDepthError() {
-        if (Environment.GetEnvironmentVariable("POLY_CHILD_PROBE") is null)
-            return;
-
+    public async Task Parse_5000AndChain_IsRejectedAtDepth256_NoStackOverflow() {
         foreach (var text in new[] {
                      string.Join(" and ", Enumerable.Repeat("Flag", 5000)),
                      Nots(5000),
@@ -427,28 +395,6 @@ public class ParserLimitsTests {
         for (var i = 0; i < levels; i++)
             body = $"Kids where (Flag and {body})";
         return body;
-    }
-
-    [Test]
-    public async Task Parse_NestedToLimitMinus1_OnA64KbStackThread_Succeeds() {
-        var result = await PolycProcess.RunTestInChildAsync(
-            $"/*/*/{nameof(ParserLimitsTests)}/{nameof(ChildProbe_NestedToLimitMinus1_On64KbThread_Returns)}",
-            new Dictionary<string, string?> { ["POLY_CHILD_PROBE"] = "g10-tiny-ok" });
-
-        await Assert.That(result.IsAborted).IsFalse();
-        await Assert.That(result.ExitCode).IsEqualTo(0);
-    }
-
-    /// <summary>The row's <c>Parse_5000AndChain_IsRejectedAtDepth256_NoStackOverflow</c>, with the other
-    /// deeply nested forms in the same child run.</summary>
-    [Test]
-    public async Task Parse_5000AndChain_IsRejectedAtDepth256_NoStackOverflow() {
-        var result = await PolycProcess.RunTestInChildAsync(
-            $"/*/*/{nameof(ParserLimitsTests)}/{nameof(ChildProbe_FarBeyondLimit_On64KbThread_IsPositionedDepthError)}",
-            new Dictionary<string, string?> { ["POLY_CHILD_PROBE"] = "g10-tiny-reject" });
-
-        await Assert.That(result.IsAborted).IsFalse();
-        await Assert.That(result.ExitCode).IsEqualTo(0);
     }
 
     // ── G-10 boundary pins: every operator, right-nested and flat, and compare operands ──

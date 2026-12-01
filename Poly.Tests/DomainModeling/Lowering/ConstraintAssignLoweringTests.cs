@@ -28,7 +28,7 @@ public class ConstraintAssignLoweringTests {
 
         await Assert.That(lowered).IsNotNull();
         var cs = new CSharpGenerator().Generate(lowered!);
-        await Assert.That(cs.Contains("must be >=") || cs.Contains("Failure")).IsTrue();
+        await Assert.That(cs).Contains("must be >=");
         var flat = Flatten(lowered!).ToList();
         await Assert.That(flat.Any(n => n is IfStatement)).IsTrue();
         await Assert.That(flat.Any(n =>
@@ -56,7 +56,7 @@ public class ConstraintAssignLoweringTests {
             DomainExpression.Property("n")));
         var cs = new CSharpGenerator().Generate(lowered!);
 
-        await Assert.That(cs.Contains("must be >=") || cs.Contains("Failure")).IsTrue();
+        await Assert.That(cs).Contains("must be >=");
         await Assert.That(cs).Contains("Score");
     }
 
@@ -239,8 +239,7 @@ public class ConstraintAssignLoweringTests {
         var exportLowered = exportPass.LowerActionBody(action.Effects);
         var exportCs = new CSharpGenerator().Generate(exportLowered!);
         await Assert.That(exportCs).Contains("must be >=");
-        await Assert.That(ReferenceEquals(moduleCs, exportCs)
-            || (moduleCs.Contains("must be >=") && exportCs.Contains("must be >="))).IsTrue();
+        await Assert.That(exportCs).Contains("Failure");
     }
 
     [Test]

@@ -23,52 +23,57 @@ public class SimulateDeepChainTests {
         return sb.ToString();
     }
 
-    private static async Task AssertRunsOrRefuses(HarnessStep create, HarnessStep? invoke, string label) {
-        if (!create.Ok) {
-            await Assert.That(create.Summary).Contains("invoke chain").Because(label);
-            await Assert.That(create.Summary).Contains("shorten").Because(label);
-            return;
+    /// <summary>
+    /// One define and one create per document: both rows of an <c>[Arguments]</c> pair read the same chain, so the
+    /// define's analysis and the created instance are built once and each row asserts its own half.
+    /// </summary>
+    private sealed record ChainFixture(PolySurfaceHarness Harness, string Workspace, HarnessResult Defined, HarnessStep Created);
+
+    private static readonly Lock FixturesGate = new();
+    private static readonly Dictionary<(int Links, int Nest), Lazy<ChainFixture>> Fixtures = [];
+
+    private static ChainFixture Fixture(int links, int nest) {
+        Lazy<ChainFixture>? fixture;
+        lock (FixturesGate) {
+            if (!Fixtures.TryGetValue((links, nest), out fixture))
+                Fixtures[(links, nest)] = fixture = new Lazy<ChainFixture>(() => {
+                    var harness = PolySurfaceHarness.New();
+                    var workspace = harness.Open();
+                    var defined = harness.Define(workspace, NestedChain(links, nest));
+                    return new(harness, workspace, defined, harness.Create(workspace, "A"));
+                });
         }
-        if (invoke is null)
-            return;
-        if (!invoke.Ok) {
-            await Assert.That(invoke.Summary).Contains("invoke chain").Because(label);
-            await Assert.That(invoke.Summary).Contains("shorten").Because(label);
-        }
+        return fixture.Value;
     }
+
 
     [Test]
     [Arguments(256, 12)]
     [Arguments(200, 20)]
     public async Task Simulate_DefineAcceptedNestedChain_CreateSucceeds(int links, int nest) {
-        var harness = PolySurfaceHarness.New();
-        var workspace = harness.Open();
-        var defined = harness.Define(workspace, NestedChain(links, nest));
+        var fixture = Fixture(links, nest);
+        var defined = fixture.Defined;
         await Assert.That(defined.Success).IsTrue().Because(defined.Summary);
 
-        var created = harness.Create(workspace, "A");
+        var created = fixture.Created;
         await Assert.That(created.Summary).DoesNotContain("thread with a larger stack");
         await Assert.That(created.Ok).IsTrue().Because(created.Summary);
     }
 
+    /// <summary>Both chains create, then the simulator refuses the invoke with the typed, positioned-to-action
+    /// refusal; nothing runs. The generated C# runs a chain the simulator refuses (#1126).</summary>
     [Test]
     [Arguments(256, 12)]
     [Arguments(200, 20)]
-    public async Task Simulate_DefineAcceptedNestedChain_InvokeRunsOrRefusesTyped(int links, int nest) {
-        var harness = PolySurfaceHarness.New();
-        var workspace = harness.Open();
-        var defined = harness.Define(workspace, NestedChain(links, nest));
-        await Assert.That(defined.Success).IsTrue().Because(defined.Summary);
+    public async Task Simulate_DefineAcceptedNestedChain_InvokeIsRefusedTyped(int links, int nest) {
+        var fixture = Fixture(links, nest);
+        await Assert.That(fixture.Defined.Success).IsTrue().Because(fixture.Defined.Summary);
+        await Assert.That(fixture.Created.Ok).IsTrue().Because(fixture.Created.Summary);
 
-        var created = harness.Create(workspace, "A");
-        await Assert.That(created.Summary).DoesNotContain("thread with a larger stack");
-        if (!created.Ok) {
-            await AssertRunsOrRefuses(created, null, "create refusal");
-            return;
-        }
+        var invoked = fixture.Harness.Invoke(fixture.Workspace, fixture.Created.InstanceId, "A1");
 
-        var invoked = harness.Invoke(workspace, created.InstanceId, "A1");
-        await Assert.That(invoked.Summary).DoesNotContain("thread with a larger stack");
-        await AssertRunsOrRefuses(created, invoked, "invoke refusal");
+        await Assert.That(invoked.Ok).IsFalse();
+        await Assert.That(invoked.Summary).IsEqualTo(
+            "Action 'A1' has an invoke chain too deep for the simulator to compile or run. Nothing ran; shorten the chain.");
     }
 }

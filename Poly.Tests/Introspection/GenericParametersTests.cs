@@ -130,9 +130,10 @@ public class GenericParametersTests {
         var dictType = _registry.GetTypeDefinition(typeof(Dictionary<string, int>));
         var genericParams = dictType.GenericParameters;
 
-        if (genericParams is null) return;
+        await Assert.That(genericParams).IsNotNull();
+        await Assert.That(genericParams!).IsNotEmpty();
 
-        foreach (var param in genericParams) {
+        foreach (var param in genericParams!) {
             await Assert.That(param.IsOptional).IsFalse();
             await Assert.That(param.DefaultValue).IsNull();
         }

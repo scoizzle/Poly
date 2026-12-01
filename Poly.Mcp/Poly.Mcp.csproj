@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Poly.Tests" />
+    <InternalsVisibleTo Include="Poly.IntegrationTests" />
   </ItemGroup>
 
   <ItemGroup>

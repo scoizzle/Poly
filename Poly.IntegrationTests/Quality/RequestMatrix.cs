@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Poly.Tests.Quality;
+namespace Poly.IntegrationTests.Quality;
 
 /// <summary>An action to invoke on a created row; <paramref name="Rejected"/> is null when no argument can be rejected.</summary>
 public sealed record ActionProbe(string Name, JsonObject? Valid, JsonObject? Rejected);

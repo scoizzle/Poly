@@ -570,7 +570,8 @@ public class VmDebuggerTests {
         using var dbg = new VmDebugger(program);
         var start = dbg.Start();
         var r = start.IsSuspend ? start : dbg.Continue();
-        await Assert.That(r.IsSuspend || dbg.State.Status == InterpreterStatus.Suspended).IsTrue();
+        await Assert.That(r.IsSuspend).IsTrue();
+        await Assert.That(dbg.State.Status).IsEqualTo(InterpreterStatus.Suspended);
     }
 
     private static long Local(VmState state, string name) =>

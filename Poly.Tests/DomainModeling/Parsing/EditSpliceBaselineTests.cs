@@ -71,6 +71,7 @@ public sealed class EditSpliceBaselineTests {
     }
 
     [Test]
+    [Explicit]
     public async Task Regenerate_WritesTheEditResults() {
         if (Environment.GetEnvironmentVariable("POLY_REGEN_EDIT_SPLICE") is null)
             return;

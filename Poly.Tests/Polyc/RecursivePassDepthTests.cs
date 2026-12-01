@@ -11,9 +11,9 @@ namespace Poly.Tests.Polyc;
 /// <summary>
 /// G-10 / OQ-4 and lock amendment 13: the ruled 256 nesting levels have to survive every pass that walks an expression
 /// tree, on the 1 MB stack a host or worker gives a thread. A stack overflow cannot be caught, so the measurement runs
-/// in a child process; the probe is payload only in the parent and acts when the child runner sets
-/// <c>POLY_CHILD_PROBE</c>. Row G-25 adds the statement limit (64) and path words to the stack grid; see
-/// <see cref="ChildProbe_StatementAndExpressionShapes_OnFixedStack"/>. The parse stack hop (<c>DslLimits.RunOnParseStack</c>)
+/// on a dedicated thread with that fixed stack: a regression aborts the run (red) instead of failing one test. Row G-25
+/// adds the statement limit (64) and path words to the stack grid; see
+/// <see cref="StatementAndExpressionShapes_SurviveFixedStacks_ThroughEveryDoor"/>. The parse stack hop (<c>DslLimits.RunOnParseStack</c>)
 /// is still on <c>PolyCompiler</c> and <c>DomainResolver.Resolve</c>, so the analyze and compile doors run on its 16 MB thread;
 /// #882 puts <c>PolyCompiler.Produce</c> on it too, and the recursive walks probe the remaining stack so a thread that is
 /// still too small gets a typed failure, never a process abort.
@@ -24,7 +24,6 @@ namespace Poly.Tests.Polyc;
 /// (<c>PolyCompiler.Produce</c>, policy evaluation) are
 /// <see cref="VmCompile_LongAndChain_AtParserLimit_CompilesAndEvaluates"/>.</para>
 /// </summary>
-[NotInParallel("ChildProcessSlots")]
 public class RecursivePassDepthTests {
     private const int Limit = DslLimits.MaxExpressionDepth;
 
@@ -90,25 +89,12 @@ public class RecursivePassDepthTests {
     }
 
     [Test]
-    public async Task ChildProbe_EveryPass_Survives256_OnA1MbStack() {
-        if (Environment.GetEnvironmentVariable("POLY_CHILD_PROBE") is null)
-            return;
-
+    public async Task EveryPass_Survives256_OnA1MbStack() {
         foreach (var (_, body) in Cases()) {
             var outcome = RunPasses(body, SmallStackBytes);
             await Assert.That(outcome.Parsed).IsTrue();
             await Assert.That(outcome.Lowered).IsTrue();
         }
-    }
-
-    [Test]
-    public async Task EveryPass_Survives256_OnA1MbStack() {
-        var result = await PolycProcess.RunTestInChildAsync(
-            $"/*/*/{nameof(RecursivePassDepthTests)}/{nameof(ChildProbe_EveryPass_Survives256_OnA1MbStack)}",
-            new Dictionary<string, string?> { ["POLY_CHILD_PROBE"] = "g10-passes" });
-
-        await Assert.That(result.IsAborted).IsFalse();
-        await Assert.That(result.ExitCode).IsEqualTo(0);
     }
 
     /// <summary>The same passes on a large stack, asserting what comes out: depth 256 reaches every pass and the print keeps every level.</summary>
@@ -179,7 +165,7 @@ public class RecursivePassDepthTests {
     /// The probe grid, shape x depth: G-10's expression shapes at 256; every statement shape at the statement limit and
     /// one past it (<c>combined</c> is the statement limit with G-10's 256 nested <c>not</c>s in the innermost
     /// condition); paths at 256, 257 and 258 words; then the far cells, deep past both limits, which a reader without a
-    /// counted limit overflows. Far cells come last so a child that aborts still records everything before them.
+    /// counted limit overflows. Far cells come last so a regression names the cells before them first.
     /// </summary>
     private static IEnumerable<(string Shape, int Depth)> StackCells() {
         yield return ("not", Limit);
@@ -227,65 +213,27 @@ public class RecursivePassDepthTests {
         }
     }
 
-    private static string CellKey(string shape, int depth, string door) => $"{shape}\t{depth}\t{door}";
-
     /// <summary>
     /// Lock amendment 12 (G-10) and G-25's grid: every cell of <see cref="StackCells"/> through every door of
-    /// <see cref="DoorsOf"/>, each on a fresh thread of a fixed stack (POLY_PROBE_STACK_KB). Each outcome is appended to
-    /// POLY_PROBE_OUT as it lands, so the parent compares the whole table and an abort still shows which cell died.
+    /// <see cref="DoorsOf"/>, each on a fresh thread of a fixed stack. A regression overflows that thread's stack and
+    /// aborts the run, which is the red signal.
     /// </summary>
-    [Test]
-    public async Task ChildProbe_StatementAndExpressionShapes_OnFixedStack() {
-        if (Environment.GetEnvironmentVariable("POLY_CHILD_PROBE") is null)
-            return;
-
-        var stackKb = int.Parse(Environment.GetEnvironmentVariable("POLY_PROBE_STACK_KB")!, System.Globalization.CultureInfo.InvariantCulture);
-        var output = Environment.GetEnvironmentVariable("POLY_PROBE_OUT")!;
-        foreach (var (shape, depth) in StackCells()) {
-            var document = CellDocument(shape, depth);
-            foreach (var door in DoorsOf(shape)) {
-                var outcome = OnStack(stackKb * 1024, () => RunDoor(door, document));
-                File.AppendAllText(output, CellKey(shape, depth, door) + "\t" + outcome + "\n");
-            }
-        }
-        await Assert.That(File.Exists(output)).IsTrue();
-    }
-
     [Test]
     [Arguments(1024)]
     [Arguments(512)]
     public async Task StatementAndExpressionShapes_SurviveFixedStacks_ThroughEveryDoor(int stackKb) {
-        var output = Path.Combine(Path.GetTempPath(), $"poly-g25-grid-{Guid.NewGuid():N}.tsv");
-        try {
-            var result = await PolycProcess.RunTestInChildAsync(
-                $"/*/*/{nameof(RecursivePassDepthTests)}/{nameof(ChildProbe_StatementAndExpressionShapes_OnFixedStack)}",
-                new Dictionary<string, string?> {
-                    ["POLY_CHILD_PROBE"] = "g25-grid",
-                    ["POLY_PROBE_STACK_KB"] = stackKb.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["POLY_PROBE_OUT"] = output,
-                });
-
-            var actual = File.Exists(output)
-                ? File.ReadAllLines(output).Select(l => l.Split('\t')).ToDictionary(f => CellKey(f[0], int.Parse(f[1], System.Globalization.CultureInfo.InvariantCulture), f[2]), f => f[3])
-                : [];
-            var mismatches = new List<string>();
-            foreach (var (shape, depth) in StackCells()) {
-                foreach (var door in DoorsOf(shape)) {
-                    var expected = ExpectedOutcome(shape, depth);
-                    var key = CellKey(shape, depth, door);
-                    var got = actual.TryGetValue(key, out var value) ? value : "(no outcome: the child died before this cell)";
-                    if (got != expected)
-                        mismatches.Add($"{key.Replace('\t', ' ')}: expected '{expected}', got '{got}'");
-                }
+        var mismatches = new List<string>();
+        foreach (var (shape, depth) in StackCells()) {
+            var document = CellDocument(shape, depth);
+            foreach (var door in DoorsOf(shape)) {
+                var expected = ExpectedOutcome(shape, depth);
+                var got = OnStack(stackKb * 1024, () => RunDoor(door, document));
+                if (got != expected)
+                    mismatches.Add($"{shape} {depth} {door}: expected '{expected}', got '{got}'");
             }
+        }
 
-            await Assert.That(string.Join("\n", mismatches)).IsEqualTo("").Because($"{stackKb} KB, child exit {result.ExitCode}");
-            await Assert.That(result.IsAborted).IsFalse();
-            await Assert.That(result.ExitCode).IsEqualTo(0);
-        }
-        finally {
-            File.Delete(output);
-        }
+        await Assert.That(string.Join("\n", mismatches)).IsEqualTo("").Because($"{stackKb} KB");
     }
 
     // ── G-25b's bucket: stage chains, and the doors the hop does not cover ─────────────────────────────────────
@@ -352,48 +300,13 @@ public class RecursivePassDepthTests {
         }
     }
 
-    /// <summary>Runs one bucket cell in the child on a fixed stack and writes its outcome to POLY_PROBE_OUT.</summary>
-    [Test]
-    public async Task ChildProbe_BucketCell_OnFixedStack() {
-        if (Environment.GetEnvironmentVariable("POLY_CHILD_PROBE") != "g25b-bucket")
-            return;
-
-        var stackKb = int.Parse(Environment.GetEnvironmentVariable("POLY_PROBE_STACK_KB")!, System.Globalization.CultureInfo.InvariantCulture);
-        var depth = int.Parse(Environment.GetEnvironmentVariable("POLY_PROBE_DEPTH")!, System.Globalization.CultureInfo.InvariantCulture);
-        var shape = Environment.GetEnvironmentVariable("POLY_PROBE_SHAPE")!;
-        var door = Environment.GetEnvironmentVariable("POLY_PROBE_DOOR")!;
-        var document = shape == "not" ? ExpressionDocument(shape, depth) : StageChainDocument(shape, depth);
-        var outcome = OnStack(stackKb * 1024, () => RunBucketDoor(door, document));
-        File.WriteAllText(Environment.GetEnvironmentVariable("POLY_PROBE_OUT")!, outcome);
-        await Assert.That(outcome).IsNotNull();
-    }
-
     /// <summary>
-    /// One bucket cell in its own child (an abort takes only that child): "abort &lt;exit code&gt;" when the child died
-    /// of a stack overflow, else the outcome the child wrote. The child runs under the harness's 1 GB heap cap.
+    /// One bucket cell on a fixed-stack thread: the outcome the door reported, or the exception type it threw. A
+    /// regression overflows that thread's stack and aborts the run, which is the red signal.
     /// </summary>
-    private static async Task<string> BucketCell(string shape, int depth, string door, int stackKb) {
-        var output = Path.Combine(Path.GetTempPath(), $"poly-g25b-{Guid.NewGuid():N}.txt");
-        try {
-            var result = await PolycProcess.RunTestInChildAsync(
-                $"/*/*/{nameof(RecursivePassDepthTests)}/{nameof(ChildProbe_BucketCell_OnFixedStack)}",
-                new Dictionary<string, string?> {
-                    ["POLY_CHILD_PROBE"] = "g25b-bucket",
-                    ["POLY_PROBE_STACK_KB"] = stackKb.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["POLY_PROBE_DEPTH"] = depth.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["POLY_PROBE_SHAPE"] = shape,
-                    ["POLY_PROBE_DOOR"] = door,
-                    ["POLY_PROBE_OUT"] = output,
-                });
-            if (result.IsAborted)
-                return result.Stderr.Contains("Stack overflow", StringComparison.Ordinal)
-                    ? $"abort {result.ExitCode} (stack overflow)"
-                    : $"abort {result.ExitCode}";
-            return File.Exists(output) ? File.ReadAllText(output) : $"exit {result.ExitCode} with no outcome";
-        }
-        finally {
-            File.Delete(output);
-        }
+    private static string BucketCell(string shape, int depth, string door, int stackKb) {
+        var document = shape == "not" ? ExpressionDocument(shape, depth) : StageChainDocument(shape, depth);
+        return OnStack(stackKb * 1024, () => RunBucketDoor(door, document));
     }
 
     /// <summary>
@@ -407,20 +320,19 @@ public class RecursivePassDepthTests {
     [Arguments("exitchain", 2000)]
     public async Task StageChain_ThroughTheHop_AnalyzesAndCompiles(string shape, int stages) {
         foreach (var door in new[] { "analyze", "compile" })
-            await Assert.That(await BucketCell(shape, stages, door, 512)).IsEqualTo("ok").Because($"{shape} {stages} {door}");
+            await Assert.That(BucketCell(shape, stages, door, 512)).IsEqualTo("ok").Because($"{shape} {stages} {door}");
     }
 
     /// <summary>
     /// #882: <c>PolyCompiler.Produce</c> used to abort a 512 KB caller thread on the legal 256-level policy (a stack
     /// overflow in <c>ConstantFoldingPass</c>, which cannot be caught). It now runs on the parse stack the other
-    /// compiler doors use, so the caller's stack does not decide whether a legal document emits. One child per cell,
-    /// so a regression is recorded as that child's exit code rather than aborting the suite.
+    /// compiler doors use, so the caller's stack does not decide whether a legal document emits.
     /// </summary>
     [Test]
     [Arguments(512)]
     [Arguments(1024)]
     public async Task Produce_256Nots_OnTheCallersStack_Produces(int stackKb) =>
-        await Assert.That(await BucketCell("not", Limit, "produce", stackKb)).IsEqualTo("ok")
+        await Assert.That(BucketCell("not", Limit, "produce", stackKb)).IsEqualTo("ok")
             .Because($"produce on a {stackKb} KB caller thread");
 
     /// <summary>
@@ -429,54 +341,25 @@ public class RecursivePassDepthTests {
     /// compiler doors call behind their hop (<c>DomainSession.AnalyzeModule</c>, <c>DomainSession.Lower</c>,
     /// <c>DomainDslPrinter.Print</c>); each runs on a 128 KB thread, measurably below what the 256-level policy needs
     /// (128 KB aborts all three today, and 256 KB still aborts the analysis).
-    /// One child per cell so an abort is an outcome, not a dead suite.
     /// </summary>
     [Test]
     [Arguments("analyze", 128)]
     [Arguments("lower", 128)]
     [Arguments("print", 128)]
     public async Task DirectDoor_OnATooSmallStack_IsTyped_NotAnAbort(string door, int stackKb) =>
-        await Assert.That(await DirectDoorCell(door, stackKb)).IsEqualTo(TypedStackFailure);
+        await Assert.That(DirectDoorCell(door, stackKb)).IsEqualTo(TypedStackFailure);
 
     private const string TypedStackFailure = "throw InsufficientExecutionStackException";
 
-    /// <summary>One direct door in its own child, on a fixed stack: "ok", the typed failure, or "abort &lt;code&gt;".</summary>
-    private static async Task<string> DirectDoorCell(string door, int stackKb) {
-        var output = Path.Combine(Path.GetTempPath(), $"poly-882-{Guid.NewGuid():N}.txt");
-        try {
-            var result = await PolycProcess.RunTestInChildAsync(
-                $"/*/*/{nameof(RecursivePassDepthTests)}/{nameof(ChildProbe_DirectDoor_OnFixedStack)}",
-                new Dictionary<string, string?> {
-                    ["POLY_CHILD_PROBE"] = "882-doors",
-                    ["POLY_PROBE_STACK_KB"] = stackKb.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["POLY_PROBE_DOOR"] = door,
-                    ["POLY_PROBE_OUT"] = output,
-                });
-            if (result.IsAborted)
-                return result.Stderr.Contains("Stack overflow", StringComparison.Ordinal)
-                    ? $"abort {result.ExitCode} (stack overflow)"
-                    : $"abort {result.ExitCode}";
-            return File.Exists(output) ? File.ReadAllText(output) : $"exit {result.ExitCode} with no outcome";
-        }
-        finally {
-            File.Delete(output);
-        }
-    }
-
-    [Test]
-    public async Task ChildProbe_DirectDoor_OnFixedStack() {
-        if (Environment.GetEnvironmentVariable("POLY_CHILD_PROBE") != "882-doors")
-            return;
-
-        var stackKb = int.Parse(Environment.GetEnvironmentVariable("POLY_PROBE_STACK_KB")!, System.Globalization.CultureInfo.InvariantCulture);
-        var door = Environment.GetEnvironmentVariable("POLY_PROBE_DOOR")!;
+    /// <summary>One direct door on a fixed stack: "ok", the typed failure, or the exception type it threw.</summary>
+    private static string DirectDoorCell(string door, int stackKb) {
         var body = ParserLimitsTests.Nots(Limit);
         // The domain each door walks is built and analyzed on the 16 MB parse stack. Lower runs on a fresh domain
         // (its module is not in the cache yet), so the small stack really does the lowering.
         var (_, analyzed) = Analyzed(body);
         var (_, fresh) = Analyzed(body);
         var module = analyzed.Session!.Lower(analyzed.Domain!, analyzed.Analysis!);
-        var outcome = OnStack(stackKb * 1024, () => {
+        return OnStack(stackKb * 1024, () => {
             try {
                 switch (door) {
                     case "analyze":
@@ -500,27 +383,24 @@ public class RecursivePassDepthTests {
                 return "throw " + ex.GetType().Name;
             }
         });
-        File.WriteAllText(Environment.GetEnvironmentVariable("POLY_PROBE_OUT")!, outcome);
-        await Assert.That(outcome).IsNotNull();
     }
 
     /// <summary>
-    /// RECORDED CURRENT RESULT, owner G-25b (not a pass): 10,000 entry-chained stages run the evolution out of the
-    /// child's 1 GB heap, reported as DSL0004. Kept out of the default run ([Explicit]): the cell spends the whole
-    /// 1 GB heap cap by construction. Run it by name.
+    /// RECORDED CURRENT RESULT, owner G-25b (not a pass): 10,000 entry-chained stages run the evolution out of heap,
+    /// reported as DSL0004. Kept out of the default run ([Explicit]): the cell spends the whole heap budget by
+    /// construction. Run it by name.
     /// </summary>
     [Test]
     [Explicit]
     public async Task StageChain_10000EntryChained_RecordedCurrentResult_OwnedByG25b() =>
-        await Assert.That(await BucketCell("entrychain", 10_000, "analyze", 512)).IsEqualTo(RecordedStageChain10000);
+        await Assert.That(BucketCell("entrychain", 10_000, "analyze", 512)).IsEqualTo(RecordedStageChain10000);
 
     private const string RecordedStageChain10000 = "DSL0004 1:1 Evolution failed: Exception of type 'System.OutOfMemoryException' was thrown.";
 
     /// <summary>
     /// RECORDED CURRENT RESULTS, owner G-25b (not passes): a policy of 256 nested <c>not</c>s (G-10's limit) analyzes
     /// through the hop, then a direct <c>DomainSession.Lower</c> and <c>DomainDslPrinter.Print</c> run on the caller's
-    /// own stack, which the hop does not cover. Each cell is its own child, so an abort is recorded as the child's exit
-    /// code. <c>PolyCompiler.Produce</c> left this bucket with #882: it hops, and
+    /// own stack, which the hop does not cover. <c>PolyCompiler.Produce</c> left this bucket with #882: it hops, and
     /// <see cref="Produce_256Nots_OnTheCallersStack_Produces"/> asserts it.
     /// </summary>
     [Test]
@@ -529,13 +409,13 @@ public class RecursivePassDepthTests {
     [Arguments("print", 512, "ok")]
     [Arguments("print", 1024, "ok")]
     public async Task UncoveredDoor_256Nots_OnTheCallersStack_RecordedCurrentResult_OwnedByG25b(string door, int stackKb, string recorded) =>
-        await Assert.That(await BucketCell("not", Limit, door, stackKb)).IsEqualTo(recorded);
+        await Assert.That(BucketCell("not", Limit, door, stackKb)).IsEqualTo(recorded);
 
     /// <summary>
     /// The VM legs (<c>PolyCompiler.Produce</c> and policy evaluation) at the parser's longest legal <c>and</c> chain:
     /// 257 operands, 256 levels. #823 (row X-12) fixed the exponential <c>Interpreter.Compile</c> that held this pin
     /// at 16 operands; G-25 raises it to the limit. It stays in-process on a 16 MB thread (lock amendment 8): it pins
-    /// correctness at the limit, and small-stack VM coverage lives only in the child-process grid.
+    /// correctness at the limit, and small-stack VM coverage lives only in the fixed-stack grid.
     /// </summary>
     [Test]
     public async Task VmCompile_LongAndChain_AtParserLimit_CompilesAndEvaluates() {

@@ -130,7 +130,7 @@ public class RecursivePassDepthTests {
     private static string CellDocument(string shape, int depth) => shape switch {
         "not" or "paren" => ExpressionDocument(shape, depth),
         "path" => PathDocument(depth),
-        _ => StatementLimitsTests.StatementDocument(shape, depth),
+        _ => StatementShapes.Document(shape, depth),
     };
 
     /// <summary>
@@ -146,20 +146,20 @@ public class RecursivePassDepthTests {
                         return "ok";
                     var document = PathDocument(depth);
                     var offset = document.IndexOf("Ok: policy { ", StringComparison.Ordinal) + "Ok: policy { ".Length + 5 * (Limit + 1);
-                    var (line, column) = StatementLimitsTests.Position(document, offset);
+                    var (line, column) = StatementShapes.Position(document, offset);
                     return $"DSL0001 {line}:{column} {DslLimits.DepthDetail}";
                 }
             default: {
                     if (depth <= StatementLimit)
                         return "ok";
-                    var document = StatementLimitsTests.StatementDocument(shape, depth);
-                    var (line, column) = StatementLimitsTests.Position(document, StatementLimitsTests.HeadOffset(document, StatementLimit + 1));
+                    var document = StatementShapes.Document(shape, depth);
+                    var (line, column) = StatementShapes.Position(document, StatementShapes.HeadOffset(document, StatementLimit + 1));
                     return $"DSL0001 {line}:{column} {DslLimits.StatementDepthDetail}";
                 }
         }
     }
 
-    private static readonly string[] StatementShapes = ["nestif", "elseif", "forif", "combined"];
+    private static readonly string[] ShapeNames = ["nestif", "elseif", "forif", "combined"];
 
     /// <summary>
     /// The probe grid, shape x depth: G-10's expression shapes at 256; every statement shape at the statement limit and
@@ -170,7 +170,7 @@ public class RecursivePassDepthTests {
     private static IEnumerable<(string Shape, int Depth)> StackCells() {
         yield return ("not", Limit);
         yield return ("paren", Limit);
-        foreach (var shape in StatementShapes) {
+        foreach (var shape in ShapeNames) {
             yield return (shape, StatementLimit);
             yield return (shape, StatementLimit + 1);
         }

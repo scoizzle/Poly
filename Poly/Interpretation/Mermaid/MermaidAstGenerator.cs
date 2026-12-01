@@ -258,7 +258,7 @@ public sealed class MermaidAstGenerator {
 
     private IEnumerable<(Node Child, string EdgeLabel)> GetChildren(Node node) {
         var labelled = BespokeEdgeLabels(node).ToArray();
-        foreach (var child in NodeWalker.Children(node)) {
+        foreach (var child in node.Children) {
             yield return (child, EdgeLabelFor(labelled, child));
         }
     }

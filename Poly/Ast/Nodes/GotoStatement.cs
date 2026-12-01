@@ -8,7 +8,7 @@ namespace Poly.Ast.Nodes;
 /// The target label must be defined within the same function scope.
 /// </remarks>
 public sealed record GotoStatement(string Target) : Statement {
-    public override IEnumerable<Node?> Children => Enumerable.Empty<Node>();
+    public override IEnumerable<Node> Children => Enumerable.Empty<Node>();
 
     /// <inheritdoc />
     public override string ToString() => $"goto {Target};";

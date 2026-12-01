@@ -17,5 +17,5 @@ public sealed record CreateEntityInstance(
     private static InvocationResult GetInvocationResult(DomainTypeReference type) =>
         new([new InvocationResult.Member("Instance", new DomainTypeReference(type.TypeName), [])]);
 
-    public sealed override IEnumerable<Node?> Children => [Result, Type, .. Initializers];
+    public sealed override IEnumerable<Node> Children => [.. Present(Result, Type), .. Initializers];
 }

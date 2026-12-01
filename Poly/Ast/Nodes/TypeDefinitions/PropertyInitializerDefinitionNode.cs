@@ -15,7 +15,7 @@ public sealed record PropertyInitializerDefinitionNode(
     Node? Value = null,
     AccessModifier? AccessModifier = null
 ) : Node {
-    public override IEnumerable<Node?> Children => Value is null ? [] : [Value];
+    public override IEnumerable<Node> Children => Value is null ? [] : [Value];
 
     public override string ToString() => Value is null ? "init" : $"= {Value}";
 }

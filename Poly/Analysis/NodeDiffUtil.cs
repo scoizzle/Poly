@@ -32,7 +32,7 @@ public static class NodeDiffUtil {
         Node root,
         Func<Node, string> getNodeName,
         Func<Node, string> buildFingerprint,
-        Func<Node, IEnumerable<Node?>>? getChildren = null)
+        Func<Node, IEnumerable<Node>>? getChildren = null)
         => CaptureSnapshot(root, root.GetType().Name, getNodeName, buildFingerprint, getChildren);
 
     public static NodeSnapshotSet CaptureSnapshot(
@@ -40,7 +40,7 @@ public static class NodeDiffUtil {
         string rootName,
         Func<Node, string> getNodeName,
         Func<Node, string> buildFingerprint,
-        Func<Node, IEnumerable<Node?>>? getChildren = null) {
+        Func<Node, IEnumerable<Node>>? getChildren = null) {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(rootName);
         ArgumentNullException.ThrowIfNull(getNodeName);
@@ -61,7 +61,7 @@ public static class NodeDiffUtil {
         Func<Node, string> getNodeName,
         Func<Node, string> buildFingerprint,
         AnalysisResult? analysis = null,
-        Func<Node, IEnumerable<Node?>>? getChildren = null) {
+        Func<Node, IEnumerable<Node>>? getChildren = null) {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
 
@@ -123,7 +123,7 @@ public static class NodeDiffUtil {
         Node root,
         Func<Node, string> getNodeName,
         Func<Node, string> buildFingerprint,
-        Func<Node, IEnumerable<Node?>>? getChildren) {
+        Func<Node, IEnumerable<Node>>? getChildren) {
         var visited = new HashSet<NodeId>();
 
         foreach (var node in Traverse(root, getChildren)) {
@@ -139,7 +139,7 @@ public static class NodeDiffUtil {
         }
     }
 
-    private static IEnumerable<Node> Traverse(Node root, Func<Node, IEnumerable<Node?>>? getChildren) {
+    private static IEnumerable<Node> Traverse(Node root, Func<Node, IEnumerable<Node>>? getChildren) {
         var stack = new Stack<Node>();
         stack.Push(root);
 
@@ -148,11 +148,8 @@ public static class NodeDiffUtil {
             yield return current;
 
             var children = getChildren?.Invoke(current) ?? current.Children;
-            foreach (var child in children.Reverse()) {
-                if (child is not null) {
-                    stack.Push(child);
-                }
-            }
+            foreach (var child in children.Reverse())
+                stack.Push(child);
         }
     }
 }

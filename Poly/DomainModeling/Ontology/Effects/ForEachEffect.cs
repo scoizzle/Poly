@@ -15,5 +15,5 @@ public sealed record ForEachEffect(
     DomainExpression? Where,
     IReadOnlyList<Effect> Body
 ) : Effect {
-    public sealed override IEnumerable<Node?> Children => [Where, .. Body];
+    public sealed override IEnumerable<Node> Children => [.. Present(Where), .. Body];
 }

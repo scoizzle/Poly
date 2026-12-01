@@ -16,5 +16,5 @@ public sealed record CreateEntityInRelationshipEffect(
 ) : Effect(ResolvedTargetType is not null
     ? new InvocationResult([new InvocationResult.Member("Instance", ResolvedTargetType, [])])
     : InvocationResult.Void) {
-    public sealed override IEnumerable<Node?> Children => [Result, .. Initializers];
+    public sealed override IEnumerable<Node> Children => [.. Present(Result), .. Initializers];
 }

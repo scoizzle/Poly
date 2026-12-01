@@ -57,7 +57,7 @@ public sealed record Block : Node {
         Variables = variableList.AsReadOnly();
     }
 
-    public override IEnumerable<Node?> Children => [.. Variables, .. Nodes];
+    public override IEnumerable<Node> Children => [.. Variables, .. Nodes];
 
     /// <inheritdoc />
     public override string ToString() {

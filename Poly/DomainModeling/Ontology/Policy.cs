@@ -9,5 +9,5 @@ public sealed record Policy(
     string Name,
     DomainExpression Expression
 ) : DomainMember(Name) {
-    public sealed override IEnumerable<Node?> Children => [Expression];
+    public sealed override IEnumerable<Node> Children => [Expression];
 }

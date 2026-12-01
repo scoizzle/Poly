@@ -15,9 +15,32 @@ public abstract record Node {
     public NodeId Id { get; init; } = NodeId.NewId();
 
     /// <summary>
-    /// Owned child nodes of this node.
+    /// Owned child nodes of this node. Never contains null: a kind with an optional child
+    /// leaves it out (see <see cref="Present"/>).
     /// </summary>
-    public virtual IEnumerable<Node?> Children => [];
+    public virtual IEnumerable<Node> Children => [];
+
+    /// <summary>
+    /// The given children with the absent (null) ones left out, in order. For a kind whose
+    /// children include optional members.
+    /// </summary>
+    protected static Node[] Present(params ReadOnlySpan<Node?> children) {
+        var count = 0;
+        foreach (var child in children) {
+            if (child is not null)
+                count++;
+        }
+        if (count == 0)
+            return [];
+
+        var present = new Node[count];
+        var index = 0;
+        foreach (var child in children) {
+            if (child is not null)
+                present[index++] = child;
+        }
+        return present;
+    }
 
     /// <summary>
     /// Compact representation for VM trace output.

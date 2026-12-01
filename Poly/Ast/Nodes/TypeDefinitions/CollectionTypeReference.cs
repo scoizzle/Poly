@@ -10,7 +10,7 @@ public sealed record CollectionTypeReference(
     CollectionKind Kind = CollectionKind.List
 ) : Node {
 
-    public override IEnumerable<Node?> Children => [ElementType];
+    public override IEnumerable<Node> Children => [ElementType];
 
     public override string ToString() => Kind switch {
         CollectionKind.Array => $"{ElementType}[]",

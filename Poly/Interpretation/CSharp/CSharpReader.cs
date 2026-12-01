@@ -762,7 +762,7 @@ public static class CSharpReader {
                     return false;
             }
             foreach (var child in expression.Children) {
-                if (child is not null && !IsPureExpression(child))
+                if (!IsPureExpression(child))
                     return false;
             }
             return true;
@@ -1018,7 +1018,7 @@ public static class CSharpReader {
                 or IfStatement or SwitchStatement or ThrowStatement
                 or TryCatchFinally or UsingStatement
                 or BreakStatement or ContinueStatement or GotoStatement or LabelDeclaration or YieldStatement => false,
-            _ => NodeWalker.Children(node).All(IsSideEffectFreeReceiver),
+            _ => node.Children.All(IsSideEffectFreeReceiver),
         };
 
         private Node FoldPrimary(MatchResult<CSharpToken, CSharpTokenKind> match) {

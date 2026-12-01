@@ -19,7 +19,7 @@ public sealed record Lambda(IReadOnlyList<Parameter> Parameters, Node Body) : Ex
     /// <summary>Index assigned during expansion, used by <see cref="Invoke"/>
     /// to reference the body function entry.  Set during lowering.</summary>
     public int LambdaIndex { get; set; } = -1;
-    public override IEnumerable<Node?> Children {
+    public override IEnumerable<Node> Children {
         get {
             foreach (var p in Parameters) yield return p;
             yield return Body;

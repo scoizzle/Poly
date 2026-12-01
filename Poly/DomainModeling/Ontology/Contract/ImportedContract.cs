@@ -45,5 +45,5 @@ public sealed record ImportedContract(
     /// </summary>
     public string Fingerprint => ContractSurfaceFingerprint.Compute(this);
 
-    public sealed override IEnumerable<Node?> Children => [.. Types, .. Endpoints];
+    public sealed override IEnumerable<Node> Children => [.. Types, .. Endpoints];
 }

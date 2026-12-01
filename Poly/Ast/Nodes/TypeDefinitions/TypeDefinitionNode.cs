@@ -50,9 +50,10 @@ public sealed record TypeDefinitionNode(
     /// </summary>
     public IEnumerable<Node> Members => [.. Constructors ?? [], .. Properties ?? [], .. Methods ?? [], .. Fields ?? []];
 
-    public override IEnumerable<Node?> Children {
+    public override IEnumerable<Node> Children {
         get {
-            yield return BaseType;
+            if (BaseType is not null)
+                yield return BaseType;
             foreach (var a in Attributes) yield return a;
             if (GenericParameters != null)
                 foreach (var g in GenericParameters) yield return g;

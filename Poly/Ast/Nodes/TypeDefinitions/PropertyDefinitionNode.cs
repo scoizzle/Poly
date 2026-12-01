@@ -63,13 +63,16 @@ public sealed record PropertyDefinitionNode : MemberDefinitionNode {
 
     public Node? DefaultValue => Initializer?.Value;
 
-    public override IEnumerable<Node?> Children {
+    public override IEnumerable<Node> Children {
         get {
             yield return MemberType;
             foreach (var a in Attributes) yield return a;
-            yield return Getter;
-            yield return Setter;
-            yield return Initializer;
+            if (Getter is not null)
+                yield return Getter;
+            if (Setter is not null)
+                yield return Setter;
+            if (Initializer is not null)
+                yield return Initializer;
             if (IndexParameters != null)
                 foreach (var parameter in IndexParameters) yield return parameter;
             if (Constraints != null)

@@ -45,11 +45,12 @@ public sealed record FieldDefinitionNode(
         }
     }
 
-    public override IEnumerable<Node?> Children {
+    public override IEnumerable<Node> Children {
         get {
             foreach (var a in Attributes) yield return a;
             yield return FieldType;
-            yield return DefaultValue;
+            if (DefaultValue is not null)
+                yield return DefaultValue;
         }
     }
 

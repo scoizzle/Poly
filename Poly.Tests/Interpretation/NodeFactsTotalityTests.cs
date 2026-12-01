@@ -219,6 +219,31 @@ public class NodeFactsTotalityTests {
             .Because(Explain("an unclaimed kind must be rejected by every producer", failures));
     }
 
+    /// <summary>
+    /// <see cref="Node.Children"/> never holds null: a kind with an optional member leaves it
+    /// out. The compiler enforces the declared types; this catches a null slipped past them.
+    /// </summary>
+    [Test]
+    public async Task EveryCorpusNode_HasNoNullChild() {
+        var offenders = new SortedSet<string>(StringComparer.Ordinal);
+        void Check(Node node) {
+            foreach (var child in node.Children) {
+                if (child is null) {
+                    offenders.Add(node.GetType().Name);
+                    continue;
+                }
+                Check(child);
+            }
+        }
+        foreach (var (_, unit) in NodeFactCorpus.Units)
+            Check(unit);
+        foreach (var corpusCase in NodeFactCorpus.Cases)
+            Check(corpusCase.Root);
+
+        await Assert.That(offenders).IsEmpty()
+            .Because(Explain("a node's Children must not contain null", offenders));
+    }
+
     private static Type[] ConcreteKinds() =>
         [.. typeof(Node).Assembly.GetTypes()
             .Where(t => t.IsClass && !t.IsAbstract && typeof(Node).IsAssignableFrom(t)

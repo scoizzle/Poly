@@ -4,6 +4,55 @@ namespace Poly.Ast;
 /// Extension methods for <see cref="Node"/> that provide a fluent API for building expressions.
 /// </summary>
 public static class NodeExtensions {
+    extension(Node node) {
+        /// <summary>
+        /// Visits each child of the node in <see cref="Node.Children"/> order, invoking the provided action on each child.
+        /// </summary>
+        /// <param name="visit">The action to invoke on each child.</param>
+        public void VisitChildren(Action<Node> visit) {
+            ArgumentNullException.ThrowIfNull(node);
+            ArgumentNullException.ThrowIfNull(visit);
+
+            foreach (var child in node.Children)
+                visit(child);
+        }
+
+        /// <summary>
+        /// Folds a value over the node's children in <see cref="Node.Children"/> order, using the provided selection and combination functions.
+        /// </summary>
+        /// <typeparam name="T">The type of the value to fold.</typeparam>
+        /// <param name="select">A function that selects a value from each child.</param>
+        /// <param name="combine">A function that combines two values.</param>
+        /// <param name="identity">The identity value for the combination function.</param>
+        /// <returns>The result of folding the values over the children.</returns>
+        public T AggregateChildren<T>(Func<Node, T> select, Func<T, T, T> combine, T identity) {
+            ArgumentNullException.ThrowIfNull(node);
+            ArgumentNullException.ThrowIfNull(select);
+            ArgumentNullException.ThrowIfNull(combine);
+
+            T result = identity;
+            foreach (var child in node.Children) {
+                result = combine(result, select(child));
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Determines whether any child of the node satisfies the specified predicate.
+        /// </summary>
+        /// <param name="predicate">The predicate to test each child against.</param>
+        /// <returns><c>true</c> if any child satisfies the predicate; otherwise, <c>false</c>.</returns>
+        public bool AnyChild(Func<Node, bool> predicate) {
+            ArgumentNullException.ThrowIfNull(node);
+            ArgumentNullException.ThrowIfNull(predicate);
+
+            foreach (var child in node.Children) {
+                if (predicate(child))
+                    return true;
+            }
+            return false;
+        }
+    }
     #region Member Access
 
     /// <summary>

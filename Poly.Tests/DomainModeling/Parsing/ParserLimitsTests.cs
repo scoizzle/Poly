@@ -22,7 +22,7 @@ public class ParserLimitsTests {
     internal static string Parens(int levels) =>
         new string('(', levels) + "Flag" + new string(')', levels);
 
-    internal static string Nots(int levels) => string.Concat(Enumerable.Repeat("not ", levels)) + "Flag";
+    internal static string Nots(int levels) => StatementShapes.Nots(levels);
 
     /// <summary>
     /// Parens, <c>not</c> and <c>and</c> interleaved under a member-access <c>where</c>: a dotted

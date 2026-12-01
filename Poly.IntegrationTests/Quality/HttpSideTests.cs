@@ -2,7 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 
-namespace Poly.Tests.Quality;
+namespace Poly.IntegrationTests.Quality;
 
 /// <summary>The HTTP side over a fake handler: no host is booted.</summary>
 public class HttpSideTests {

@@ -247,7 +247,10 @@ public class ShaclExporterTests {
             .Select(n => n["@id"]!.GetValue<string>())
             .ToHashSet(StringComparer.Ordinal);
 
-        foreach (var iri in ShaclIris(shacl))
+        var iris = ShaclIris(shacl).ToList();
+        await Assert.That(iris).IsNotEmpty();
+
+        foreach (var iri in iris)
             await Assert.That(jsonLdIds).Contains(iri);
     }
 

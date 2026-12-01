@@ -614,11 +614,11 @@ public class VmCorrectnessTests {
         var body = new SN.Divide(new Constant(10L), new Constant(0L));
         var prog = Compile(body);
         // DivideByZeroException at runtime — the VM should not crash the
-        // host process.  The exception is thrown from the compiled delegate.
-        // VM doesn't catch CLR DivideByZeroException — just verify the
-        // process doesn't crash (the exception propagates to the host).
-        try { using var _ = Interpreter.Execute(prog); } catch (DivideByZeroException) { }
-        // Reaching here means no crash even if exception was thrown.
+        // host process. The VM doesn't catch CLR DivideByZeroException, so the
+        // exception propagates to the host rather than being swallowed.
+        await Assert.That(() => {
+            using var _ = Interpreter.Execute(prog);
+        }).Throws<DivideByZeroException>();
     }
 
     // ── New pipeline helpers ──────────────────────────────────────

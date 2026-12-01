@@ -307,7 +307,10 @@ public sealed class PrintBaselineTests {
     [Test]
     public async Task GoldenDomains_AreAmongTheShippedDocuments() {
         var keys = Frozen().Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
-        foreach (var golden in GoldenDomains.All.Where(g => !g.Path.StartsWith("Poly.Tests/Corpus/swarm/", StringComparison.Ordinal)))
+        var goldens = GoldenDomains.All.Where(g => !g.Path.StartsWith("Poly.Tests/Corpus/swarm/", StringComparison.Ordinal)).ToList();
+        await Assert.That(goldens).IsNotEmpty();
+
+        foreach (var golden in goldens)
             await Assert.That(keys.Contains("poly/" + golden.Path)).IsTrue().Because(golden.Path);
     }
 
@@ -325,6 +328,7 @@ public sealed class PrintBaselineTests {
         var recorded = Frozen().Where(e => e.Status != "printed" && !e.Key.StartsWith("built/", StringComparison.Ordinal))
             .ToDictionary(e => e.Key, e => e.Status, StringComparer.Ordinal);
         var known = KnownUnprintable.ToDictionary(k => k.Key, k => k.Status, StringComparer.Ordinal);
+        await Assert.That(known).IsNotEmpty();
 
         foreach (var (key, status) in recorded)
             await Assert.That(known.TryGetValue(key, out var knownStatus) && status == knownStatus).IsTrue()

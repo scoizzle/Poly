@@ -548,7 +548,7 @@ public class ExactIntervalTests {
     public async Task Mul_NonZeroOperandByOpen_StaysOpen() {
         var product = Range(1m, 2m).Mul(Range(null, null));
 
-        await Assert.That(product is null || (product.Min is null && product.Max is null)).IsTrue();
+        await Assert.That(product).IsNull();
     }
 
     // ── V-05b fix round 2: the worst verdict across stage contexts wins ───

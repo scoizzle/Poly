@@ -316,6 +316,23 @@ internal static class ConstraintCheckWriter {
             ? coverage.Kinds
             : [];
 
+    /// <summary>
+    /// Explicit so it runs before any member is used: every <see cref="Kind"/> has a failure kind and a pass rank.
+    /// Both maps end in a throwing default, so a kind added later fails here, the first time anything writes a check,
+    /// rather than only when a document happens to need that kind.
+    /// </summary>
+    static ConstraintCheckWriter() {
+        foreach (var kind in Enum.GetValues<Kind>()) {
+            try {
+                _ = FailureKindOf(kind);
+                _ = CategoryRank(kind);
+            }
+            catch (ArgumentOutOfRangeException ex) {
+                throw new InvalidOperationException($"Constraint check kind '{kind}' is not fully mapped: {ex.Message}", ex);
+            }
+        }
+    }
+
     /// <summary>The closed <see cref="DomainFailureKind"/> a failing check reports; equality is a <c>Constraint</c>.</summary>
     internal static DomainFailureKind FailureKindOf(Kind kind) => kind switch {
         Kind.Required => DomainFailureKind.Required,

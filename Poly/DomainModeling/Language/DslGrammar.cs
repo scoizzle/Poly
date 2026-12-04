@@ -142,7 +142,37 @@ public static class DslGrammar {
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, $"No canonical text for DSL token kind '{kind}'"),
     };
 
+    /// <summary>The kinds whose text is the token's content, so they have no canonical text.</summary>
+    private static readonly DslTokenKind[] ValueBearingKinds =
+        [DslTokenKind.EndOfFile, DslTokenKind.Identifier, DslTokenKind.Number, DslTokenKind.StringLiteral];
+
     private static readonly Grammar<DslToken, DslTokenKind> CoreTable = CreateCore();
+
+    /// <summary>
+    /// Explicit so the check runs before any member is used, <see cref="CanonicalText"/> included: every fixed kind
+    /// has a row, no two rows share a text, and no value-bearing kind has one. A kind added without its spelling
+    /// fails here, the first time anything reads the grammar, instead of when something happens to print it.
+    /// </summary>
+    static DslGrammar() {
+        var texts = new Dictionary<string, DslTokenKind>(StringComparer.Ordinal);
+        foreach (var kind in Enum.GetValues<DslTokenKind>()) {
+            var valueBearing = Array.IndexOf(ValueBearingKinds, kind) >= 0;
+            string? text;
+            try {
+                text = CanonicalText(kind);
+            }
+            catch (ArgumentOutOfRangeException) {
+                text = null;
+            }
+
+            if (valueBearing && text is not null)
+                throw new InvalidOperationException($"DSL token kind '{kind}' is value-bearing but has canonical text '{text}'.");
+            if (!valueBearing && text is null)
+                throw new InvalidOperationException($"DSL token kind '{kind}' has no canonical text and is not value-bearing.");
+            if (text is not null && !texts.TryAdd(text, kind))
+                throw new InvalidOperationException($"'{text}' is the canonical text of both {texts[text]} and {kind}.");
+        }
+    }
 
     /// <summary>Immutable product table. Spell is constant; libraries do not Extend this.</summary>
     public static Grammar<DslToken, DslTokenKind> Core => CoreTable;

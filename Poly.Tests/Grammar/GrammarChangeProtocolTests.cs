@@ -59,7 +59,7 @@ public sealed class GrammarChangeProtocolTests {
         var violations = new List<string>();
 
         foreach (var kind in FixedKinds()) {
-            if (!DslGrammar.TryGetCanonicalText(kind, out var text)) {
+            if (DslGrammar.TryGetCanonicalText(kind) is not CanonicalText { Text: var text }) {
                 violations.Add($"{kind}: no canonical text to read back");
                 continue;
             }

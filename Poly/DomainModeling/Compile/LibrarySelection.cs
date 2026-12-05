@@ -1,8 +1,21 @@
-using System.Diagnostics.CodeAnalysis;
-
 using Poly.DomainModeling.Libraries.Storage;
 
 namespace Poly.DomainModeling.Compile;
+
+/// <summary>The ids a document loads, or why selection refused them.</summary>
+public union SelectionResult(SelectedIds, SelectionFailure);
+
+/// <summary>The chosen extension ids, in load order.</summary>
+public sealed record SelectedIds(IReadOnlyList<string> Ids);
+
+/// <summary>A blank, repeated, unknown or non-storage-vendor id.</summary>
+public sealed record SelectionFailure(Exception Error);
+
+/// <summary>A loaded session, or why loading refused the ids.</summary>
+public union SessionLoadResult(DomainSession, SessionLoadFailure);
+
+/// <summary>A blank, repeated or unknown id that stopped a session load.</summary>
+public sealed record SessionLoadFailure(Exception Error);
 
 /// <summary>
 /// The one place a document's <c>uses</c> ids are chosen against a session's
@@ -21,29 +34,26 @@ public static class LibrarySelection {
     public static IReadOnlyList<string> Resolve(
         IReadOnlyList<string> documentUses,
         SessionOptions options) =>
-        TryResolve(documentUses, options, out var ids, out var error) ? ids : throw error!;
+        TryResolve(documentUses, options) switch {
+            SelectedIds ids => ids.Ids,
+            SelectionFailure failure => throw failure.Error,
+        };
 
     /// <summary>
-    /// The failure-returning form of <see cref="Resolve"/>: false with the same
+    /// The failure-returning form of <see cref="Resolve"/>: the same
     /// <see cref="ArgumentException"/> / <see cref="InvalidOperationException"/> for a blank, repeated,
     /// unknown or non-storage-vendor id instead of throwing it past this entry.
     /// </summary>
-    public static bool TryResolve(
+    public static SelectionResult TryResolve(
         IReadOnlyList<string> documentUses,
-        SessionOptions options,
-        [NotNullWhen(true)] out IReadOnlyList<string>? ids,
-        out Exception? error) {
+        SessionOptions options) {
         try {
-            ids = ResolveCore(documentUses, options);
-            error = null;
-            return true;
+            return new SelectedIds(ResolveCore(documentUses, options));
         }
-        // LOCAL: the id refusals unwind to this entry point, which turns them into the failure state;
+        // LOCAL: the id refusals unwind to this entry point, which turns them into the failure case;
         // they never cross the public API.
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) {
-            ids = null;
-            error = ex;
-            return false;
+            return new SelectionFailure(ex);
         }
     }
 
@@ -133,29 +143,26 @@ public static class LibrarySelection {
     /// <paramref name="options"/> so a reload resolves against the same catalog.
     /// </summary>
     public static DomainSession Load(IReadOnlyList<string> ids, SessionOptions options) =>
-        TryLoad(ids, options, out var session, out var error) ? session : throw error!;
+        TryLoad(ids, options) switch {
+            DomainSession session => session,
+            SessionLoadFailure failure => throw failure.Error,
+        };
 
     /// <summary>
-    /// The failure-returning form of <see cref="Load"/>: false with the same
+    /// The failure-returning form of <see cref="Load"/>: the same
     /// <see cref="ArgumentException"/> / <see cref="InvalidOperationException"/> for a blank, repeated or
     /// unknown id instead of throwing it past this entry.
     /// </summary>
-    public static bool TryLoad(
+    public static SessionLoadResult TryLoad(
         IReadOnlyList<string> ids,
-        SessionOptions options,
-        [NotNullWhen(true)] out DomainSession? session,
-        out Exception? error) {
+        SessionOptions options) {
         try {
-            session = LoadCore(ids, options);
-            error = null;
-            return true;
+            return LoadCore(ids, options);
         }
-        // LOCAL: the id refusals unwind to this entry point, which turns them into the failure state;
+        // LOCAL: the id refusals unwind to this entry point, which turns them into the failure case;
         // they never cross the public API.
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) {
-            session = null;
-            error = ex;
-            return false;
+            return new SessionLoadFailure(ex);
         }
     }
 

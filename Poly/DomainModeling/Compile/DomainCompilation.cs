@@ -11,17 +11,19 @@ namespace Poly.DomainModeling.Compile;
 public static class DomainCompilation {
     /// <summary>Applies the document's library meaning and returns its changes.</summary>
     public static List<DomainChange> Resolve(DslSyntaxTree tree, DomainSession session) =>
-        TryResolve(tree, session, out var changes, out var error) ? changes! : throw error!;
+        TryResolve(tree, session) switch {
+            DomainChanges changes => changes.Items,
+            ParseFailure failure => throw failure.Error,
+        };
 
     /// <summary>
-    /// The failure-returning form of <see cref="Resolve"/>: false with the positioned grammar error when
+    /// The failure-returning form of <see cref="Resolve"/>: the positioned grammar error when
     /// the document does not resolve, so a host branches on the result instead of catching it.
     /// </summary>
-    public static bool TryResolve(
-        DslSyntaxTree tree, DomainSession session, out List<DomainChange>? changes, out FormatException? error) {
+    public static ResolveChangesResult TryResolve(DslSyntaxTree tree, DomainSession session) {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(session);
-        return new DomainResolver(tree, session).TryResolve(out changes, out error);
+        return new DomainResolver(tree, session).TryResolve();
     }
 
     /// <summary>

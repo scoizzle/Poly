@@ -31,12 +31,11 @@ public sealed class PolyDslParser {
     /// error a malformed or unsupported document raises instead of throwing it. This is the entry a host
     /// uses to stop catching <see cref="FormatException"/>.
     /// </summary>
-    public static bool TryParse(
-        string text, DomainSession session, out List<DomainChange>? changes, out FormatException? error) {
+    public static ResolveChangesResult TryParse(string text, DomainSession session) {
         ArgumentNullException.ThrowIfNull(session);
-        changes = null;
-        if (!DslSyntaxTree.TryParse(text, out var tree, out error))
-            return false;
-        return new DomainResolver(tree!, session).TryResolve(out changes, out error);
+        return DslSyntaxTree.TryParse(text) switch {
+            ParseFailure failure => failure,
+            DslSyntaxTree tree => new DomainResolver(tree, session).TryResolve(),
+        };
     }
 }

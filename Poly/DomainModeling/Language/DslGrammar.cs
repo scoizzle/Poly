@@ -3,6 +3,15 @@ using Poly.Grammar;
 
 namespace Poly.DomainModeling.Language;
 
+/// <summary>A fixed token kind's canonical text, or that the kind is value-bearing and has none.</summary>
+public union CanonicalTextResult(CanonicalText, NoCanonicalText);
+
+/// <summary>The canonical text a fixed token kind prints and reads back as.</summary>
+public sealed record CanonicalText(string Text);
+
+/// <summary>A value-bearing kind (identifier, number, string literal) has no canonical text.</summary>
+public sealed record NoCanonicalText;
+
 /// <summary>
 /// Product Poly DSL as a <see cref="Grammar{TToken,TTokenKind}"/> pattern table.
 /// Rule/pattern surface and element names are the engine's; handlers in
@@ -68,9 +77,20 @@ public static class DslGrammar {
     /// Canonical text for a fixed DSL token kind — the tokenizer's inverse. Used by
     /// the grammar <see cref="Printer{TToken,TTokenKind}"/> emit surface; value-bearing
     /// kinds (Identifier, Number, StringLiteral) are content positions and have no
-    /// canonical text (handlers supply values via print callbacks).
+    /// canonical text (handlers supply values via print callbacks). For a kind that may be value-bearing, ask
+    /// <see cref="TryGetCanonicalText"/>: a missing row is an answer there, not an exception.
     /// </summary>
-    public static string CanonicalText(DslTokenKind kind) => kind switch {
+    public static string CanonicalText(DslTokenKind kind) =>
+        CanonicalTextOrNull(kind)
+        ?? throw new ArgumentOutOfRangeException(nameof(kind), kind, $"No canonical text for DSL token kind '{kind}'");
+
+    /// <summary>The canonical text of <paramref name="kind"/>, or that a value-bearing kind has none.</summary>
+    public static CanonicalTextResult TryGetCanonicalText(DslTokenKind kind) =>
+        CanonicalTextOrNull(kind) is { } text
+            ? (CanonicalTextResult)new CanonicalText(text)
+            : new NoCanonicalText();
+
+    private static string? CanonicalTextOrNull(DslTokenKind kind) => kind switch {
         DslTokenKind.Colon => ":",
         DslTokenKind.Comma => ",",
         DslTokenKind.Dot => ".",
@@ -139,10 +159,33 @@ public static class DslGrammar {
         DslTokenKind.Exit => "exit",
         DslTokenKind.As => "as",
         DslTokenKind.Public => "public",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, $"No canonical text for DSL token kind '{kind}'"),
+        _ => null,
     };
 
+    /// <summary>The kinds whose text is the token's content, so they have no canonical text.</summary>
+    private static readonly DslTokenKind[] ValueBearingKinds =
+        [DslTokenKind.EndOfFile, DslTokenKind.Identifier, DslTokenKind.Number, DslTokenKind.StringLiteral];
+
     private static readonly Grammar<DslToken, DslTokenKind> CoreTable = CreateCore();
+
+    /// <summary>
+    /// Explicit so the check runs before any member is used, <see cref="CanonicalText"/> included: every fixed kind
+    /// has a row, no two rows share a text, and no value-bearing kind has one. A kind added without its spelling
+    /// fails here, the first time anything reads the grammar, instead of when something happens to print it.
+    /// </summary>
+    static DslGrammar() {
+        var texts = new Dictionary<string, DslTokenKind>(StringComparer.Ordinal);
+        foreach (var kind in Enum.GetValues<DslTokenKind>()) {
+            var valueBearing = Array.IndexOf(ValueBearingKinds, kind) >= 0;
+            var text = CanonicalTextOrNull(kind);
+            if (valueBearing && text is not null)
+                throw new InvalidOperationException($"DSL token kind '{kind}' is value-bearing but has canonical text '{text}'.");
+            if (!valueBearing && text is null)
+                throw new InvalidOperationException($"DSL token kind '{kind}' has no canonical text and is not value-bearing.");
+            if (text is not null && !texts.TryAdd(text, kind))
+                throw new InvalidOperationException($"'{text}' is the canonical text of both {texts[text]} and {kind}.");
+        }
+    }
 
     /// <summary>Immutable product table. Spell is constant; libraries do not Extend this.</summary>
     public static Grammar<DslToken, DslTokenKind> Core => CoreTable;

@@ -167,12 +167,9 @@ public sealed class LspServer {
         var lines = new LineMap(doc.Text);
         var line = parameters["position"]!["line"]!.GetValue<int>() + 1;
         var column = parameters["position"]!["character"]!.GetValue<int>() + 1;
-        try {
-            return (doc, DslOutline.Build(doc.Text), lines, lines.OffsetOf(line, column));
-        }
-        catch (FormatException) {
-            return null;
-        }
+        return DslOutline.TryBuild(doc.Text) is DslOutline outline
+            ? (doc, outline, lines, lines.OffsetOf(line, column))
+            : null;
     }
 
     private static JsonObject RangeOf(LineMap lines, int offset, int length) {
@@ -231,13 +228,8 @@ public sealed class LspServer {
             _documents.TryGetValue(uri, out doc);
         if (doc is null)
             return new JsonArray();
-        DslOutline outline;
-        try {
-            outline = DslOutline.Build(doc.Text);
-        }
-        catch (FormatException) {
+        if (DslOutline.TryBuild(doc.Text) is not DslOutline outline)
             return new JsonArray();
-        }
         var lines = new LineMap(doc.Text);
         JsonObject Symbol(OutlineNode node) => new() {
             ["name"] = node.Name,

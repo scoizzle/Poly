@@ -5,6 +5,15 @@ using Poly.Grammar;
 
 namespace Poly.DomainModeling.Language;
 
+/// <summary>The tokens a document lexed to, or the scanner's positioned failure.</summary>
+public union TokenReadResult(TokenList, TokenReadFailure);
+
+/// <summary>Every token of a document that lexed, end-of-file marker included.</summary>
+public sealed record TokenList(List<DslToken> Tokens);
+
+/// <summary>The scanner's positioned error for a document that did not lex.</summary>
+public sealed record TokenReadFailure(FormatException Error);
+
 /// <summary>
 /// Product DSL scanner on the buffered reader base. The base owns buffering +
 /// committed position (Peek/Consume); this type owns the physical decoding seam:
@@ -34,6 +43,31 @@ public sealed class DslTokenReader : BufferedTokenReader<DslToken, DslTokenKind>
 
     /// <summary>The document every token of this reader points into.</summary>
     public SourceText Source { get; }
+
+    /// <summary>
+    /// Every token of <paramref name="text"/>, or the scanner's positioned error instead of throwing it
+    /// past this entry. Callers branch on the union; the failure is the value they read.
+    /// </summary>
+    public static TokenReadResult TryReadAll(string text) {
+        ArgumentNullException.ThrowIfNull(text);
+        var tokens = new List<DslToken>();
+        try {
+            var reader = new DslTokenReader(text);
+            while (true) {
+                var token = reader.Peek();
+                tokens.Add(token);
+                if (token.Kind == DslTokenKind.EndOfFile)
+                    break;
+                reader.Consume(1);
+            }
+            return new TokenList(tokens);
+        }
+        // LOCAL: the scanner's expected-input errors unwind to the reader's own entry point here,
+        // which turns them into the failure case; they never cross this public API.
+        catch (FormatException ex) {
+            return new TokenReadFailure(ex);
+        }
+    }
 
     // The string a SourceText was built over (the public constructor's own string), or a copy.
     private static string TextOf(SourceText source) {

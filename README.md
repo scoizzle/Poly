@@ -1,7 +1,7 @@
 # Poly
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE.txt)
-[![.NET 10](https://img.shields.io/badge/.NET-10.0-purple.svg)](global.json)
+[![.NET 11](https://img.shields.io/badge/.NET-11.0-purple.svg)](global.json)
 
 Deterministic code generation from non-deterministic sources.
 

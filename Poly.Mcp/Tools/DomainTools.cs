@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -576,26 +577,15 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
                     .ToList(),
                 Affordances: ["get_domain_analysis", "validate_dsl"]);
 
-        try {
-            var markdown = DomainReportExporter.Export(state.Domain);
-            var entityCount = state.Domain.Types.OfType<Entity>().Count();
-            return new DomainToolResponse(
-                Success: true,
-                Message: $"Domain report generated for '{state.Domain.Name}': {entityCount} entities.",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new DomainReportData(markdown, entityCount),
-                Affordances: ["get_domain_overview", "get_entity_detail", "export_dsl"]);
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"Domain report failed: {ex.Message}",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new { error = ex.Message },
-                Affordances: ["get_domain_analysis"]);
-        }
+        var markdown = DomainReportExporter.Export(state.Domain);
+        var entityCount = state.Domain.Types.OfType<Entity>().Count();
+        return new DomainToolResponse(
+            Success: true,
+            Message: $"Domain report generated for '{state.Domain.Name}': {entityCount} entities.",
+            SessionId: sessionId,
+            Revision: state.Revision,
+            Data: new DomainReportData(markdown, entityCount),
+            Affordances: ["get_domain_overview", "get_entity_detail", "export_dsl"]);
     }
 
     /// <summary>
@@ -875,20 +865,19 @@ internal sealed class EvolveTool(ISessionStore store, ILogger<EvolveTool> logger
 
     private DomainToolResponse AddConstraintCore(
         string sessionId, string entityName, string propertyName, string type, string payloadJson) {
-        Constraint constraint;
-        try {
-            constraint = BuildConstraint(type, payloadJson);
+        switch (TryBuildConstraint(type, payloadJson)) {
+            case ConstraintBuildFailure failure:
+                return new DomainToolResponse(
+                    Success: false,
+                    Message: $"Invalid constraint: {failure.Message}",
+                    SessionId: sessionId,
+                    Affordances: ["get_entity_detail"]);
+            case ConstraintValue value:
+                return Evolve(sessionId, builder =>
+                        builder.AddConstraintToProperty(entityName, propertyName, value.Constraint),
+                    successAffordances: ["add", "apply_dsl", "get_entity_detail", "get_domain_analysis"]);
         }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"Invalid constraint: {ex.Message}",
-                SessionId: sessionId,
-                Affordances: ["get_entity_detail"]);
-        }
-        return Evolve(sessionId, builder =>
-                builder.AddConstraintToProperty(entityName, propertyName, constraint),
-            successAffordances: ["add", "apply_dsl", "get_entity_detail", "get_domain_analysis"]);
+        throw new UnreachableException("Unreachable constraint build outcome.");
     }
 
     internal DomainToolResponse AddPolicyCore(
@@ -901,24 +890,39 @@ internal sealed class EvolveTool(ISessionStore store, ILogger<EvolveTool> logger
                 Message: $"Session '{sessionId}' not found.",
                 Affordances: ["create_domain_session", "list_sessions"]);
 
-        DomainExpression expr;
-        try {
-            expr = DslExpressionFragment.Resolve(
-                DslExpressionFragment.ParseExpressionFragment(expressionDsl), state.Modeling);
+        DomainExpression expr = null!;
+        DomainToolResponse? failure = null;
+        switch (DslExpressionFragment.TryParseExpressionFragment(expressionDsl)) {
+            case ParseFailure parseFailure:
+                expr = null!;
+                failure = InvalidPolicyExpression(sessionId, parseFailure.Error.Message);
+                break;
+            case DomainExpression parsed:
+                switch (DslExpressionFragment.TryResolve(parsed, state.Modeling)) {
+                    case ParseFailure resolveFailure:
+                        expr = null!;
+                        failure = InvalidPolicyExpression(sessionId, resolveFailure.Error.Message);
+                        break;
+                    case DomainExpression resolved:
+                        expr = resolved;
+                        break;
+                }
+                break;
         }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"Invalid policy expression: {ex.Message}",
-                SessionId: sessionId,
-                Affordances: ["get_entity_detail", "get_domain_overview"]);
-        }
+        if (failure is not null)
+            return failure;
         var result = Evolve(sessionId, builder => builder.AddPolicyToEntity(entityName, policyName, expr),
             successAffordances: ["add", "apply_dsl", "get_entity_detail", "get_policy_expression", "evaluate_policy"]);
         return result.Success
             ? result with { Message = $"Policy '{policyName}' added to entity '{entityName}'." }
             : result;
     }
+
+    private static DomainToolResponse InvalidPolicyExpression(string sessionId, string message) =>
+        new(Success: false,
+            Message: $"Invalid policy expression: {message}",
+            SessionId: sessionId,
+            Affordances: ["get_entity_detail", "get_domain_overview"]);
 
     private static DomainToolResponse UnknownCardinality(string sessionId, string cardinality) =>
         new(Success: false,
@@ -1261,11 +1265,48 @@ internal sealed class EvolveTool(ISessionStore store, ILogger<EvolveTool> logger
         );
     }
 
-    private static Constraint BuildConstraint(string type, string? config) {
-        var cfg = config is not null
-            ? JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(config)
-            : null;
+    /// <summary>A built constraint, or why the payload is not one.</summary>
+    private union ConstraintBuildResult(ConstraintValue, ConstraintBuildFailure);
 
+    /// <summary>The constraint a payload named.</summary>
+    private sealed record ConstraintValue(Constraint Constraint);
+
+    /// <summary>The caller error: an unknown type, a missing pattern, or a bad JSON shape.</summary>
+    private sealed record ConstraintBuildFailure(string Message);
+
+    /// <summary>
+    /// Builds the one constraint a payload names, or reports why the payload is not one.
+    /// The two shapes a caller gets wrong — an unknown type and a Pattern with no pattern —
+    /// are failure cases, not exceptions.
+    /// </summary>
+    private static ConstraintBuildResult TryBuildConstraint(string type, string? config) {
+        Dictionary<string, JsonElement>? cfg;
+        try {
+            cfg = config is not null
+                ? JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(config)
+                : null;
+        }
+        catch (JsonException ex) {
+            // A config bag that is not a JSON object is a caller error at the JSON boundary.
+            return new ConstraintBuildFailure(ex.Message);
+        }
+
+        if (type is not ("Range" or "Required" or "Optional" or "Length" or "Pattern" or "Unique"))
+            return new ConstraintBuildFailure($"Unknown constraint type '{type}'. Supported: Range, Required, Optional, Length, Pattern, Unique.");
+        if (type == "Pattern"
+            && (cfg is null || !(cfg.TryGetValue("pattern", out _) || cfg.TryGetValue("regex", out _))))
+            return new ConstraintBuildFailure("Pattern requires 'pattern' config.");
+
+        try {
+            return new ConstraintValue(BuildConstraint(type, cfg));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException or OverflowException) {
+            // A config value of the wrong JSON shape is a caller error at the JSON boundary.
+            return new ConstraintBuildFailure(ex.Message);
+        }
+    }
+
+    private static Constraint BuildConstraint(string type, Dictionary<string, JsonElement>? cfg) {
         return type switch {
             "Range" => new RangeConstraint(
                 cfg?.TryGetValue("min", out var min) == true ? NormalizeJsonElement(min) : null,
@@ -1276,11 +1317,12 @@ internal sealed class EvolveTool(ISessionStore store, ILogger<EvolveTool> logger
                 cfg?.TryGetValue("min", out var lmin) == true ? lmin.GetInt32() : 0,
                 cfg?.TryGetValue("max", out var lmax) == true ? lmax.GetInt32() : int.MaxValue),
             "Pattern" => new PatternConstraint(
-                cfg is not null && (cfg.TryGetValue("pattern", out var p) || cfg.TryGetValue("regex", out p))
+                (cfg!.TryGetValue("pattern", out var p) || cfg.TryGetValue("regex", out p))
                     ? p.GetString()!
-                    : throw new ArgumentException("Pattern requires 'pattern' config.")),
+                    : null!),
             "Unique" => new UniqueConstraint(),
-            _ => throw new ArgumentException($"Unknown constraint type '{type}'. Supported: Range, Required, Optional, Length, Pattern, Unique.")
+            _ => throw new InvalidOperationException(
+                $"Unreachable constraint type '{type}' past TryBuildConstraint's validation."),
         };
     }
 
@@ -1395,32 +1437,34 @@ internal sealed class PolicyTool(ISessionStore store, ILogger<PolicyTool> logger
                 SessionId: sessionId,
                 Affordances: ["create_instance", "list_instances"]);
 
-        bool result;
-        try {
-            if (state.ExecutorIfCreated is not { } executor
-                || !executor.TryGet(instanceId, out var existingInstance) || existingInstance is null)
-                return new DomainToolResponse(
-                    Success: false,
-                    Message: $"Instance '{instanceId}' not found in session. Create it first via create_instance.",
-                    SessionId: sessionId,
-                    Affordances: ["create_instance", "list_instances"]);
-
-            if (!string.Equals(existingInstance.EntityName, entityName, StringComparison.Ordinal))
-                return new DomainToolResponse(
-                    Success: false,
-                    Message: $"Instance '{instanceId}' is for entity '{existingInstance.EntityName}', not '{entityName}'.",
-                    SessionId: sessionId,
-                    Affordances: ["get_entity_detail", "list_instances"]);
-
-            result = executor.EvaluatePolicy(existingInstance, policy.Name);
-        }
-        catch (Exception ex) {
+        if (state.ExecutorIfCreated is not { } executor
+            || !executor.TryGet(instanceId, out var existingInstance) || existingInstance is null)
             return new DomainToolResponse(
                 Success: false,
-                Message: $"Evaluation failed: {ex.Message}",
+                Message: $"Instance '{instanceId}' not found in session. Create it first via create_instance.",
                 SessionId: sessionId,
-                Affordances: ["get_policy_expression", "get_entity_detail"]);
-        }
+                Affordances: ["create_instance", "list_instances"]);
+
+        if (!string.Equals(existingInstance.EntityName, entityName, StringComparison.Ordinal))
+            return new DomainToolResponse(
+                Success: false,
+                Message: $"Instance '{instanceId}' is for entity '{existingInstance.EntityName}', not '{entityName}'.",
+                SessionId: sessionId,
+                Affordances: ["get_entity_detail", "list_instances"]);
+
+        (bool Result, DomainToolResponse? Failure) evaluation =
+            executor.TryEvaluatePolicy(existingInstance, policy.Name) switch {
+                PolicyEvaluated evaluated => (evaluated.Value, null),
+                PolicyRefused refused => (false, new DomainToolResponse(
+                    Success: false,
+                    Message: $"Evaluation failed: {refused.Message}",
+                    SessionId: sessionId,
+                    Affordances: ["get_policy_expression", "get_entity_detail"])),
+                null => throw new InvalidOperationException("Policy evaluation returned no result."),
+            };
+        if (evaluation.Failure is not null)
+            return evaluation.Failure;
+        var result = evaluation.Result;
 
         var data = new { policyName, entityName, instanceId, result };
 
@@ -1591,25 +1635,31 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
     public DomainToolResponse GetDslGuide(
         [Description("Omit for the short guide. A heading number or title returns that section. \"all\" returns the full guide.")] string? section = null) {
         var assembly = typeof(DslTool).Assembly;
+        var stream = assembly.GetManifestResourceStream("Poly.Mcp.Docs.poly-dsl-guide.md");
+        if (stream is null)
+            return new DomainToolResponse(
+                Success: false,
+                Message: "Could not load DSL guide: Embedded resource 'poly-dsl-guide.md' not found.",
+                Affordances: ["apply_dsl"]);
+
         string guideText;
         try {
-            var stream = assembly.GetManifestResourceStream("Poly.Mcp.Docs.poly-dsl-guide.md")
-                       ?? throw new InvalidOperationException("Embedded resource 'poly-dsl-guide.md' not found.");
             using var reader = new StreamReader(stream);
             guideText = reader.ReadToEnd();
-            var selected = SelectGuide(guideText, section);
-            if (selected is null) {
-                return new DomainToolResponse(
-                    Success: false,
-                    Message: "Unknown guide section '" + section + "'. " + GuideIndex(SplitGuide(guideText)),
-                    Affordances: ["get_dsl_guide"]);
-            }
-
-            guideText = selected;
         }
         catch (Exception ex) {
+            // Reading the embedded guide is I/O: report the host's failure, don't unwind.
             return new DomainToolResponse(Success: false, Message: $"Could not load DSL guide: {ex.Message}", Affordances: ["apply_dsl"]);
         }
+
+        var selected = SelectGuide(guideText, section);
+        if (selected is null) {
+            return new DomainToolResponse(
+                Success: false,
+                Message: "Unknown guide section '" + section + "'. " + GuideIndex(SplitGuide(guideText)),
+                Affordances: ["get_dsl_guide"]);
+        }
+        guideText = selected;
 
         return new DomainToolResponse(
             Success: true,

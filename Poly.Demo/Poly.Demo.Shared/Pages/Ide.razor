@@ -216,6 +216,10 @@
         if (token.IsCancellationRequested)
             return;
         CompileNow();
+        // This fire-and-forget continuation is outside the renderer's event-handler
+        // tracking, so the component must be told to re-render (BL0012 only covers
+        // synchronous event handlers and lifecycle methods).
+        StateHasChanged();
     }
 
     private void OnEditorKeyDown(KeyboardEventArgs args) {
@@ -240,7 +244,6 @@
             // error does not permanently reset it.
             _groups = [];
             _reports = [];
-            StateHasChanged();
             return;
         }
         var groups = BuildGroups(result.Artifacts);
@@ -253,7 +256,6 @@
             ?? artifacts.FirstOrDefault();
         _selectedReport = _reports.FirstOrDefault(report => SameArtifact(report, previouslySelectedReport))
             ?? _reports.FirstOrDefault();
-        StateHasChanged();
     }
 
     private void Select(IdeArtifact artifact) => _selected = artifact;

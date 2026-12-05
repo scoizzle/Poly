@@ -7,6 +7,12 @@ using TokenKind = Poly.DomainModeling.Language.DslTokenKind;
 
 namespace Poly.DomainModeling.Language;
 
+/// <summary>The resolver's domain changes, or the positioned grammar error that stopped it.</summary>
+public union ResolveChangesResult(DomainChanges, ParseFailure);
+
+/// <summary>A resolved document's change list.</summary>
+public sealed record DomainChanges(List<DomainChange> Items);
+
 /// <summary>
 /// Applies the loaded session's meaning to a parsed <see cref="DslSyntaxTree"/>.
 /// Structure/annotations: Matcher over <see cref="DslGrammar"/>.
@@ -105,6 +111,21 @@ public sealed partial class DomainResolver : DslCursor {
         // The single resolve point, so every facade that reaches the resolver (PolyDslParser,
         // DomainCompilation, PolyCompiler) parses statements on the shared large stack.
         DslLimits.RunOnParseStack(ResolveOnParseStack);
+
+    /// <summary>
+    /// The failure-returning form of <see cref="Resolve"/>: the same positioned grammar error a malformed or
+    /// unsupported document raises, so a host branches on the result instead of catching it.
+    /// </summary>
+    public ResolveChangesResult TryResolve() {
+        try {
+            return new DomainChanges(Resolve());
+        }
+        // LOCAL: the resolver's grammar errors unwind to this entry point, which turns them into the
+        // failure case; they never cross this public API.
+        catch (FormatException ex) {
+            return new ParseFailure(ex);
+        }
+    }
 
     private List<DomainChange> ResolveOnParseStack() {
         var changes = new List<DomainChange>();

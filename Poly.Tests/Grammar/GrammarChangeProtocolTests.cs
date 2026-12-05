@@ -30,9 +30,9 @@ namespace Poly.Tests.Grammar;
 /// same change.</para>
 ///
 /// <para>Value-bearing kinds (content positions whose text a handler supplies) have no
-/// canonical text, which is what the exemption list below says. The list is local to
-/// this test on purpose: no G row consumes a production marker, and <c>DslGrammar.cs</c>
-/// carries a long writer queue that this slice is not in.</para>
+/// canonical text. That every fixed kind has a row, that no two rows share a text and that no
+/// value-bearing kind has one is guarded where the table lives, in <c>DslGrammar</c>'s type
+/// initializer (#1133); this class keeps the behavior: each row reads back as its own kind.</para>
 /// </summary>
 public sealed class GrammarChangeProtocolTests {
     /// <summary>
@@ -50,29 +50,6 @@ public sealed class GrammarChangeProtocolTests {
         Enum.GetValues<DslTokenKind>().Where(kind => !ValueBearing.Contains(kind));
 
     /// <summary>
-    /// (a) Every kind is either value-bearing or has a <c>CanonicalText</c> row, so a
-    /// new token kind cannot land without its spelling. The switch throws
-    /// <see cref="ArgumentOutOfRangeException"/> for a missing row, so the miss is
-    /// reported rather than ignored.
-    /// </summary>
-    [Test]
-    public async Task EveryDslTokenKind_HasCanonicalText_OrIsValueBearing() {
-        var violations = new List<string>();
-
-        foreach (var kind in Enum.GetValues<DslTokenKind>()) {
-            if (ValueBearing.Contains(kind)) continue;
-            try {
-                DslGrammar.CanonicalText(kind);
-            }
-            catch (ArgumentOutOfRangeException) {
-                violations.Add($"{kind}: no CanonicalText row and not value-bearing");
-            }
-        }
-
-        await Assert.That(violations).IsEmpty();
-    }
-
-    /// <summary>
     /// (b) Every row's text is the tokenizer's inverse: it reads back as exactly that
     /// kind, consumes the whole row, and leaves <c>EndOfFile</c>. The length check
     /// catches a row carrying stray whitespace (<c>"to "</c>).
@@ -82,11 +59,7 @@ public sealed class GrammarChangeProtocolTests {
         var violations = new List<string>();
 
         foreach (var kind in FixedKinds()) {
-            string text;
-            try {
-                text = DslGrammar.CanonicalText(kind);
-            }
-            catch (ArgumentOutOfRangeException) {
+            if (DslGrammar.TryGetCanonicalText(kind) is not CanonicalText { Text: var text }) {
                 violations.Add($"{kind}: no canonical text to read back");
                 continue;
             }
@@ -107,55 +80,6 @@ public sealed class GrammarChangeProtocolTests {
             catch (FormatException ex) {
                 violations.Add($"{kind}: '{text}' throws {ex.Message}");
             }
-        }
-
-        await Assert.That(violations).IsEmpty();
-    }
-
-    /// <summary>
-    /// (c) No two rows share a text, so a copy-pasted row cannot pass the coverage check
-    /// while binding the wrong kind.
-    /// </summary>
-    [Test]
-    public async Task EveryCanonicalText_IsUnique() {
-        var violations = new List<string>();
-        var rows = new List<(DslTokenKind Kind, string Text)>();
-
-        foreach (var kind in FixedKinds()) {
-            try {
-                rows.Add((kind, DslGrammar.CanonicalText(kind)));
-            }
-            catch (ArgumentOutOfRangeException) {
-                // The coverage test names the missing row.
-            }
-        }
-
-        foreach (var group in rows.GroupBy(row => row.Text, StringComparer.Ordinal).Where(g => g.Count() > 1))
-            violations.Add($"'{group.Key}' is the canonical text of {string.Join(", ", group.Select(row => row.Kind))}");
-
-        await Assert.That(violations).IsEmpty();
-    }
-
-    /// <summary>
-    /// (d) A value-bearing kind has no row. A row for one of them means either the kind
-    /// is not value-bearing (drop the exemption) or the row is wrong (drop the row), so
-    /// the exemption list cannot drift away from the switch.
-    /// </summary>
-    [Test]
-    public async Task EveryValueBearingKind_HasNoCanonicalText() {
-        var violations = new List<string>();
-
-        foreach (var kind in ValueBearing) {
-            string? text = null;
-            try {
-                text = DslGrammar.CanonicalText(kind);
-            }
-            catch (ArgumentOutOfRangeException) {
-                // Expected: the kind is a content position.
-            }
-
-            if (text is not null)
-                violations.Add($"{kind} is value-bearing but returns canonical text '{text}'");
         }
 
         await Assert.That(violations).IsEmpty();

@@ -2,6 +2,21 @@ using Poly.DomainModeling.Libraries.Storage;
 
 namespace Poly.DomainModeling.Compile;
 
+/// <summary>The ids a document loads, or why selection refused them.</summary>
+public union SelectionResult(SelectedIds, SelectionFailure);
+
+/// <summary>The chosen extension ids, in load order.</summary>
+public sealed record SelectedIds(IReadOnlyList<string> Ids);
+
+/// <summary>A blank, repeated, unknown or non-storage-vendor id.</summary>
+public sealed record SelectionFailure(Exception Error);
+
+/// <summary>A loaded session, or why loading refused the ids.</summary>
+public union SessionLoadResult(DomainSession, SessionLoadFailure);
+
+/// <summary>A blank, repeated or unknown id that stopped a session load.</summary>
+public sealed record SessionLoadFailure(Exception Error);
+
 /// <summary>
 /// The one place a document's <c>uses</c> ids are chosen against a session's
 /// implicit id set: a non-empty <c>uses</c> list replaces the set, an empty one
@@ -17,6 +32,32 @@ public static class LibrarySelection {
     /// <see cref="InvalidOperationException"/>.
     /// </summary>
     public static IReadOnlyList<string> Resolve(
+        IReadOnlyList<string> documentUses,
+        SessionOptions options) =>
+        TryResolve(documentUses, options) switch {
+            SelectedIds ids => ids.Ids,
+            SelectionFailure failure => throw failure.Error,
+        };
+
+    /// <summary>
+    /// The failure-returning form of <see cref="Resolve"/>: the same
+    /// <see cref="ArgumentException"/> / <see cref="InvalidOperationException"/> for a blank, repeated,
+    /// unknown or non-storage-vendor id instead of throwing it past this entry.
+    /// </summary>
+    public static SelectionResult TryResolve(
+        IReadOnlyList<string> documentUses,
+        SessionOptions options) {
+        try {
+            return new SelectedIds(ResolveCore(documentUses, options));
+        }
+        // LOCAL: the id refusals unwind to this entry point, which turns them into the failure case;
+        // they never cross the public API.
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) {
+            return new SelectionFailure(ex);
+        }
+    }
+
+    private static IReadOnlyList<string> ResolveCore(
         IReadOnlyList<string> documentUses,
         SessionOptions options) {
         ArgumentNullException.ThrowIfNull(documentUses);
@@ -101,7 +142,31 @@ public static class LibrarySelection {
     /// <see cref="InvalidOperationException"/>. The session keeps
     /// <paramref name="options"/> so a reload resolves against the same catalog.
     /// </summary>
-    public static DomainSession Load(IReadOnlyList<string> ids, SessionOptions options) {
+    public static DomainSession Load(IReadOnlyList<string> ids, SessionOptions options) =>
+        TryLoad(ids, options) switch {
+            DomainSession session => session,
+            SessionLoadFailure failure => throw failure.Error,
+        };
+
+    /// <summary>
+    /// The failure-returning form of <see cref="Load"/>: the same
+    /// <see cref="ArgumentException"/> / <see cref="InvalidOperationException"/> for a blank, repeated or
+    /// unknown id instead of throwing it past this entry.
+    /// </summary>
+    public static SessionLoadResult TryLoad(
+        IReadOnlyList<string> ids,
+        SessionOptions options) {
+        try {
+            return LoadCore(ids, options);
+        }
+        // LOCAL: the id refusals unwind to this entry point, which turns them into the failure case;
+        // they never cross the public API.
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) {
+            return new SessionLoadFailure(ex);
+        }
+    }
+
+    private static DomainSession LoadCore(IReadOnlyList<string> ids, SessionOptions options) {
         ArgumentNullException.ThrowIfNull(ids);
         ArgumentNullException.ThrowIfNull(options);
         var catalog = options.Catalog;

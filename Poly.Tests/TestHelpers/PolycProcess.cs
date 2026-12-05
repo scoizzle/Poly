@@ -151,9 +151,11 @@ internal static class PolycProcess {
         var beside = (Dll: Path.Combine(AppContext.BaseDirectory, name + ".dll"), Config: Path.Combine(AppContext.BaseDirectory, name + ".runtimeconfig.json"));
         if (File.Exists(beside.Dll) && File.Exists(beside.Config))
             return beside;
-        var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
+        var baseDirectory = new DirectoryInfo(AppContext.BaseDirectory);
+        var configuration = baseDirectory.Parent!.Name;
+        var framework = baseDirectory.Name;
         var project = name == "polyc" ? "src/polyc" : name;
-        var output = Path.Combine(PolycTestSupport.RepoRoot(), project, "bin", configuration, "net10.0");
+        var output = Path.Combine(PolycTestSupport.RepoRoot(), project, "bin", configuration, framework);
         var fallback = (Dll: Path.Combine(output, name + ".dll"), Config: Path.Combine(output, name + ".runtimeconfig.json"));
         if (File.Exists(fallback.Dll) && File.Exists(fallback.Config))
             return fallback;

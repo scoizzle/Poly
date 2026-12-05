@@ -1,3 +1,6 @@
+
+using System.Diagnostics;
+
 using Poly.Analysis;
 using Poly.Ast;
 using Poly.DomainModeling.Compile;
@@ -118,16 +121,14 @@ public sealed class PolyCompiler {
             return Fail();
         }
 
-        DslSyntaxTree tree;
-        try {
-            tree = DslSyntaxTree.Parse(text);
-        }
-        catch (FormatException ex) {
-            // The header reader positions a duplicate id; HeaderFailure keeps the DSL0003 code for it,
-            // and hands any other refusal (a positioned tokenizer error included) to FromGrammar.
-            diags.Add(HeaderFailure(build, text, ex));
+        // The header reader positions a duplicate id; HeaderFailure keeps the DSL0003 code for it,
+        // and hands any other refusal (a positioned tokenizer error included) to FromGrammar.
+        var parseOutcome = DslSyntaxTree.TryParse(text);
+        if (parseOutcome is ParseFailure headerFailure) {
+            diags.Add(HeaderFailure(build, text, headerFailure.Error));
             return Fail();
         }
+        var tree = parseOutcome is DslSyntaxTree parsed ? parsed : throw new UnreachableException("Unreachable parse outcome.");
         cancel.ThrowIfCancellationRequested();
         if (tree.Name.Length > 0)
             domainName = tree.Name;
@@ -136,34 +137,56 @@ public sealed class PolyCompiler {
         if (!CheckExtensions(build, tree, listed, diags))
             return Fail();
 
+        DslSyntaxTree selected;
         DomainSession session;
-        List<DomainChange> changes;
+        List<DomainChange> resolved;
         try {
-            var requested = LibrarySelection.Resolve(tree.Uses, _options);
+            var selectionOutcome = LibrarySelection.TryResolve(tree.Uses, _options);
+            if (selectionOutcome is SelectionFailure selectionFailure) {
+                diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, selectionFailure.Error.Message));
+                return Fail();
+            }
+            var requested = selectionOutcome is SelectedIds selectedIds
+                ? selectedIds.Ids
+                : throw new UnreachableException("Unreachable selection outcome.");
+            if (DroppedPinError(tree, requested) is { } pinError) {
+                diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Parse, pinError));
+                return Fail();
+            }
             // The resolver sees the ids the session loads, so the domain's extension facts, the
             // primitives they seed and their contract surfaces agree with the session whether
             // the document or the host named them.
-            RejectDroppedPins(tree, requested);
-            var selected = tree with { Uses = requested, UsesVersions = PinsFor(tree, requested) };
-            session = SessionFor(selected, target);
+            selected = tree with { Uses = requested, UsesVersions = PinsFor(tree, requested) };
+            var sessionOutcome = TrySessionFor(selected, target);
+            if (sessionOutcome is SessionLoadFailure sessionFailure) {
+                diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, sessionFailure.Error.Message));
+                return Fail();
+            }
+            session = sessionOutcome is DomainSession loaded
+                ? loaded
+                : throw new UnreachableException("Unreachable session outcome.");
             cancel.ThrowIfCancellationRequested();
-            changes = DomainCompilation.Resolve(selected, session);
+            var resolveOutcome = DomainCompilation.TryResolve(selected, session);
+            if (resolveOutcome is ParseFailure resolveFailure) {
+                diags.Add(resolveFailure.Error is GrammarException grammar
+                    ? FromGrammar(build, grammar)
+                    : build.Unplaced(Severities.Error, DiagnosticCodes.Parse, resolveFailure.Error.Message));
+                return Fail();
+            }
+            resolved = resolveOutcome is DomainChanges domainChanges
+                ? domainChanges.Items
+                : throw new UnreachableException("Unreachable resolve outcome.");
         }
         catch (OperationCanceledException) {
             throw;
         }
-        catch (GrammarException ex) {
-            diags.Add(FromGrammar(build, ex));
-            return Fail();
-        }
-        catch (FormatException ex) {
-            diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Parse, ex.Message));
-            return Fail();
-        }
+        // BOUNDARY: the expected library-selection and session failures are returned above; this reports
+        // only a genuinely unexpected failure (a throwing library registration, a bug) as a diagnostic.
         catch (Exception ex) {
             diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, ex.Message));
             return Fail();
         }
+        var changes = resolved;
 
         if (changes.Count == 0) {
             diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Parse, "No domain changes parsed from the DSL text."));
@@ -259,15 +282,22 @@ public sealed class PolyCompiler {
         return refusal is null && !diags.Any(d => d.IsError) ? files : [];
     }
 
-    private DomainSession SessionFor(DslSyntaxTree selected, string? target) {
+    private SessionLoadResult TrySessionFor(
+        DslSyntaxTree selected, string? target) {
         var ids = selected.Uses;
         var key = string.Join('\n', ids) + "\ntarget:" + (target ?? "");
         if (_session is not null && _sessionKey == key)
             return _session;
-        var session = LibrarySelection.Load(ids, _options).WithTarget(target);
-        _session = session;
-        _sessionKey = key;
-        return session;
+        switch (LibrarySelection.TryLoad(ids, _options)) {
+            case SessionLoadFailure failure:
+                return failure;
+            case DomainSession loaded:
+                var session = loaded.WithTarget(target);
+                _session = session;
+                _sessionKey = key;
+                return session;
+        }
+        throw new UnreachableException("Unreachable session load outcome.");
     }
 
     /// <summary>
@@ -285,12 +315,12 @@ public sealed class PolyCompiler {
     /// under a vendor) has no surface to pin: the resolver's own refusal, kept for the id it
     /// never sees.
     /// </summary>
-    private static void RejectDroppedPins(DslSyntaxTree tree, IReadOnlyList<string> selected) {
+    private static string? DroppedPinError(DslSyntaxTree tree, IReadOnlyList<string> selected) {
         for (var i = 0; i < tree.Uses.Count && i < tree.UsesVersions.Count; i++) {
             if (tree.UsesVersions[i] is { } pin && !selected.Contains(tree.Uses[i], StringComparer.Ordinal))
-                throw new FormatException(
-                    $"Extension '{tree.Uses[i]}' pins surface version '{pin}' but contributed no contract.");
+                return $"Extension '{tree.Uses[i]}' pins surface version '{pin}' but contributed no contract.";
         }
+        return null;
     }
 
     private bool CheckExtensions(
@@ -362,20 +392,8 @@ public sealed class PolyCompiler {
     /// text does not tokenize at all (the tokenizer's own refusal is already the reported one).
     /// </summary>
     private static DslToken? DuplicateIdToken(string text) {
-        var tokens = new List<DslToken>();
-        try {
-            var reader = new DslTokenReader(text);
-            while (true) {
-                var token = reader.Peek();
-                tokens.Add(token);
-                if (token.Kind == DslTokenKind.EndOfFile)
-                    break;
-                reader.Consume(1);
-            }
-        }
-        catch (FormatException) {
+        if (DslTokenReader.TryReadAll(text) is not TokenList { Tokens: var tokens })
             return null;
-        }
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 2; DslSyntaxTree.TryReadUse(tokens, i, out var id, out _, out var next); i = next) {
             if (!seen.Add(id))

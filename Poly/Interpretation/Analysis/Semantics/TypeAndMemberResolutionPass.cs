@@ -811,14 +811,10 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         }
         var yieldType = ResolveYieldType(context, lambda.Body);
         var yieldClr = yieldType?.GetRuntimeType();
-        Type delType;
-        try {
-            delType = ClrDelegateTypes.Of(paramClr, yieldClr);
-        }
-        catch (ArgumentException) {
-            return context.TypeSystem.ClrDefinitionOf(typeof(object));
-        }
-        return context.TypeSystem.ClrDefinitionOf(delType);
+        return ClrDelegateTypes.TryOf(paramClr, yieldClr) switch {
+            ClrDelegateType found => context.TypeSystem.ClrDefinitionOf(found.Value),
+            ClrDelegateTypeUnavailable => context.TypeSystem.ClrDefinitionOf(typeof(object)),
+        };
     }
 
     private static Type? RuntimeTypeOf(AnalysisContext context, Node node) =>

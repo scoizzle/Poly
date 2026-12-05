@@ -97,6 +97,19 @@ public class PolyRuntimePackageTests {
         await Assert.That(ProjectProperty(runtime, "Version")).IsEqualTo(ProjectProperty(poly, "Version"));
     }
 
+    /// <summary>The export summary tells a consumer what its project needs, so it names the target framework
+    /// Poly.Runtime actually ships: a project on an older one cannot reference it (NU1201).</summary>
+    [Test]
+    public async Task ExportRequirement_NamesTheTargetFrameworkPolyRuntimeShips() {
+        var runtime = XDocument.Load(Path.Combine(RepoRoot(), "Poly.Runtime", "Poly.Runtime.csproj"));
+        var framework = ProjectProperty(runtime, "TargetFramework");
+
+        await Assert.That(Poly.Compile.CSharpHostDependencies.Requirement(["Widget.cs"]))
+            .IsEqualTo($"Poly.Runtime, on a {framework} project");
+        await Assert.That(Poly.Compile.CSharpHostDependencies.Requirement(["src/ShopDbContext.cs", "Widget.cs"]))
+            .IsEqualTo($"Poly.Runtime (and Microsoft.EntityFrameworkCore for ShopDbContext.cs), on a {framework} project");
+    }
+
     private static string? ProjectProperty(XDocument project, string name) =>
         project.Descendants(name).Select(element => element.Value.Trim()).FirstOrDefault();
 

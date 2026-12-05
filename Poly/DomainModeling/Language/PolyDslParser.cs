@@ -25,4 +25,17 @@ public sealed class PolyDslParser {
     /// evolution, produces the declared domain.
     /// </summary>
     public List<DomainChange> Parse() => new DomainResolver(_tree, _session).Resolve();
+
+    /// <summary>
+    /// The failure-returning whole-document entry: parse and resolve, with the same positioned grammar
+    /// error a malformed or unsupported document raises instead of throwing it. This is the entry a host
+    /// uses to stop catching <see cref="FormatException"/>.
+    /// </summary>
+    public static ResolveChangesResult TryParse(string text, DomainSession session) {
+        ArgumentNullException.ThrowIfNull(session);
+        return DslSyntaxTree.TryParse(text) switch {
+            ParseFailure failure => failure,
+            DslSyntaxTree tree => new DomainResolver(tree, session).TryResolve(),
+        };
+    }
 }

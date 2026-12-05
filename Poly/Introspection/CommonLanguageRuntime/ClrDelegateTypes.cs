@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Poly.Introspection.CommonLanguageRuntime;
 
 /// <summary>
@@ -5,18 +7,20 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// execution-shape fact, so it lives with the host, not in the analysis that states the lambda's meaning.
 /// </summary>
 internal static class ClrDelegateTypes {
-    /// <summary>The CLR delegate type for <paramref name="parameters"/> and <paramref name="returnType"/>.</summary>
-    /// <exception cref="ArgumentException">The CLR has no <c>Action</c>/<c>Func</c> with that many parameters.</exception>
-    public static Type Of(Type[] parameters, Type? returnType) {
+    /// <summary>The CLR delegate type for <paramref name="parameters"/> and <paramref name="returnType"/>, or false
+    /// when the CLR has no <c>Action</c>/<c>Func</c> with that many parameters.</summary>
+    public static bool TryOf(Type[] parameters, Type? returnType, [NotNullWhen(true)] out Type? delegateType) {
         ArgumentNullException.ThrowIfNull(parameters);
         if (returnType is null || returnType == typeof(void)) {
-            return parameters.Length == 0
-                ? typeof(Action)
-                : System.Linq.Expressions.Expression.GetActionType(parameters);
+            if (parameters.Length == 0) {
+                delegateType = typeof(Action);
+                return true;
+            }
+            return System.Linq.Expressions.Expression.TryGetActionType(parameters, out delegateType);
         }
         var funcArgs = new Type[parameters.Length + 1];
         parameters.CopyTo(funcArgs, 0);
         funcArgs[^1] = returnType;
-        return System.Linq.Expressions.Expression.GetFuncType(funcArgs);
+        return System.Linq.Expressions.Expression.TryGetFuncType(funcArgs, out delegateType);
     }
 }

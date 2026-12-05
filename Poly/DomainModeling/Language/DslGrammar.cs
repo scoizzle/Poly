@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 using Poly.DomainModeling.Libraries.Temporal;
 using Poly.Grammar;
 
@@ -68,9 +70,20 @@ public static class DslGrammar {
     /// Canonical text for a fixed DSL token kind — the tokenizer's inverse. Used by
     /// the grammar <see cref="Printer{TToken,TTokenKind}"/> emit surface; value-bearing
     /// kinds (Identifier, Number, StringLiteral) are content positions and have no
-    /// canonical text (handlers supply values via print callbacks).
+    /// canonical text (handlers supply values via print callbacks). For a kind that may be value-bearing, ask
+    /// <see cref="TryGetCanonicalText"/>: a missing row is an answer there, not an exception.
     /// </summary>
-    public static string CanonicalText(DslTokenKind kind) => kind switch {
+    public static string CanonicalText(DslTokenKind kind) =>
+        CanonicalTextOrNull(kind)
+        ?? throw new ArgumentOutOfRangeException(nameof(kind), kind, $"No canonical text for DSL token kind '{kind}'");
+
+    /// <summary>The canonical text of <paramref name="kind"/>, or false for a value-bearing kind, which has none.</summary>
+    public static bool TryGetCanonicalText(DslTokenKind kind, [NotNullWhen(true)] out string? text) {
+        text = CanonicalTextOrNull(kind);
+        return text is not null;
+    }
+
+    private static string? CanonicalTextOrNull(DslTokenKind kind) => kind switch {
         DslTokenKind.Colon => ":",
         DslTokenKind.Comma => ",",
         DslTokenKind.Dot => ".",
@@ -139,7 +152,7 @@ public static class DslGrammar {
         DslTokenKind.Exit => "exit",
         DslTokenKind.As => "as",
         DslTokenKind.Public => "public",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, $"No canonical text for DSL token kind '{kind}'"),
+        _ => null,
     };
 
     /// <summary>The kinds whose text is the token's content, so they have no canonical text.</summary>
@@ -157,14 +170,7 @@ public static class DslGrammar {
         var texts = new Dictionary<string, DslTokenKind>(StringComparer.Ordinal);
         foreach (var kind in Enum.GetValues<DslTokenKind>()) {
             var valueBearing = Array.IndexOf(ValueBearingKinds, kind) >= 0;
-            string? text;
-            try {
-                text = CanonicalText(kind);
-            }
-            catch (ArgumentOutOfRangeException) {
-                text = null;
-            }
-
+            var text = CanonicalTextOrNull(kind);
             if (valueBearing && text is not null)
                 throw new InvalidOperationException($"DSL token kind '{kind}' is value-bearing but has canonical text '{text}'.");
             if (!valueBearing && text is null)

@@ -46,12 +46,16 @@ internal static class PolicyProjection {
 
     private static PolicyRow Row(Entity entity, Policy policy, string scope, Lazy<PrinterOutcome> printer) {
         var outcome = printer.Value;
-        if (outcome.Error is not null)
-            throw Unprintable(entity, policy, scope, outcome.Error);
-        var resolved = outcome.Printer!;
-        if (resolved.TryPrintExpressionText(policy.Expression, out var text, out var error))
-            return new PolicyRow(scope, policy.Name, text!);
-        throw Unprintable(entity, policy, scope, error!);
+        switch (outcome) {
+            case PrinterLoadFailure failure:
+                throw Unprintable(entity, policy, scope, failure.Error);
+            case ReadyPrinter ready:
+                return ready.Printer.TryPrintExpressionText(policy.Expression) switch {
+                    PrintedExpressionText text => new PolicyRow(scope, policy.Name, text.Text),
+                    ExpressionPrintFailure failure => throw Unprintable(entity, policy, scope, failure.Error),
+                };
+        }
+        throw new UnreachableException("Unreachable printer outcome.");
     }
 
     private static InvalidOperationException Unprintable(Entity entity, Policy policy, string scope, Exception cause) =>

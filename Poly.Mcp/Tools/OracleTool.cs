@@ -30,13 +30,23 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
     private static DomainToolResponse? TryParseDslExpression(string expressionDsl, out DomainExpression expr) {
         expr = null!;
         // Product authoring tables (temporal + storage) — same folds as add(kind: policy).
-        if (!DslExpressionFragment.TryParseExpressionFragment(expressionDsl, out var parsed, out var parseError))
-            return InvalidExpression(parseError!.Message);
-        if (!DslExpressionFragment.TryResolve(
-                parsed, ExtensionCatalog.Core.Authoring, out var resolved, out var resolveError))
-            return InvalidExpression(resolveError!.Message);
-        expr = resolved;
-        return null;
+        DomainToolResponse? failure = null;
+        switch (DslExpressionFragment.TryParseExpressionFragment(expressionDsl)) {
+            case ParseFailure parseFailure:
+                failure = InvalidExpression(parseFailure.Error.Message);
+                break;
+            case DomainExpression parsed:
+                switch (DslExpressionFragment.TryResolve(parsed, ExtensionCatalog.Core.Authoring)) {
+                    case ParseFailure resolveFailure:
+                        failure = InvalidExpression(resolveFailure.Error.Message);
+                        break;
+                    case DomainExpression resolved:
+                        expr = resolved;
+                        break;
+                }
+                break;
+        }
+        return failure;
     }
 
     private static DomainToolResponse InvalidExpression(string message) =>
@@ -77,9 +87,10 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         // One compilation unit, not the per-entity files joined: `poly_export csharp` returns a single
         // .cs artifact, and concatenated units put a `using` after a type and a second file-scoped
         // namespace in it (CS1529/CS8954, #489).
-        if (!execution.Session.TryEmitSingleUnit(state.Domain, execution.Analysis, out var csharp, out var vmErrors))
-            return ExportFailure(state, sessionId, vmErrors[0]);
-        return new DomainToolResponse(Success: true, Message: $"Domain exported to C#: {files.Count} file(s).", SessionId: sessionId, Data: new { csharp, fileCount = files.Count, files = files.Select(f => f.FileName).ToArray() }, Affordances: ["get_domain_overview", "get_entity_detail", "apply_dsl"]);
+        return execution.Session.TryEmitSingleUnit(state.Domain, execution.Analysis) switch {
+            EmitRefusal refusal => ExportFailure(state, sessionId, refusal.Errors[0]),
+            GeneratedSource generated => new DomainToolResponse(Success: true, Message: $"Domain exported to C#: {files.Count} file(s).", SessionId: sessionId, Data: new { csharp = generated.Source, fileCount = files.Count, files = files.Select(f => f.FileName).ToArray() }, Affordances: ["get_domain_overview", "get_entity_detail", "apply_dsl"]),
+        };
     }
 
     /// <summary>

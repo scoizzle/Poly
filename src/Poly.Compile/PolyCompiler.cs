@@ -1,4 +1,5 @@
-using System.Diagnostics.CodeAnalysis;
+
+using System.Diagnostics;
 
 using Poly.Analysis;
 using Poly.Ast;
@@ -122,11 +123,12 @@ public sealed class PolyCompiler {
 
         // The header reader positions a duplicate id; HeaderFailure keeps the DSL0003 code for it,
         // and hands any other refusal (a positioned tokenizer error included) to FromGrammar.
-        if (!DslSyntaxTree.TryParse(text, out var parsed, out var headerError)) {
-            diags.Add(HeaderFailure(build, text, headerError!));
+        var parseOutcome = DslSyntaxTree.TryParse(text);
+        if (parseOutcome is ParseFailure headerFailure) {
+            diags.Add(HeaderFailure(build, text, headerFailure.Error));
             return Fail();
         }
-        var tree = parsed!;
+        var tree = parseOutcome is DslSyntaxTree parsed ? parsed : throw new UnreachableException("Unreachable parse outcome.");
         cancel.ThrowIfCancellationRequested();
         if (tree.Name.Length > 0)
             domainName = tree.Name;
@@ -136,13 +138,17 @@ public sealed class PolyCompiler {
             return Fail();
 
         DslSyntaxTree selected;
-        DomainSession? session;
-        List<DomainChange>? resolved = null;
+        DomainSession session;
+        List<DomainChange> resolved;
         try {
-            if (!LibrarySelection.TryResolve(tree.Uses, _options, out var requested, out var selectionError)) {
-                diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, selectionError!.Message));
+            var selectionOutcome = LibrarySelection.TryResolve(tree.Uses, _options);
+            if (selectionOutcome is SelectionFailure selectionFailure) {
+                diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, selectionFailure.Error.Message));
                 return Fail();
             }
+            var requested = selectionOutcome is SelectedIds selectedIds
+                ? selectedIds.Ids
+                : throw new UnreachableException("Unreachable selection outcome.");
             if (DroppedPinError(tree, requested) is { } pinError) {
                 diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Parse, pinError));
                 return Fail();
@@ -151,17 +157,25 @@ public sealed class PolyCompiler {
             // primitives they seed and their contract surfaces agree with the session whether
             // the document or the host named them.
             selected = tree with { Uses = requested, UsesVersions = PinsFor(tree, requested) };
-            if (!TrySessionFor(selected, target, out session, out var sessionError)) {
-                diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, sessionError!.Message));
+            var sessionOutcome = TrySessionFor(selected, target);
+            if (sessionOutcome is SessionLoadFailure sessionFailure) {
+                diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, sessionFailure.Error.Message));
                 return Fail();
             }
+            session = sessionOutcome is DomainSession loaded
+                ? loaded
+                : throw new UnreachableException("Unreachable session outcome.");
             cancel.ThrowIfCancellationRequested();
-            if (!DomainCompilation.TryResolve(selected, session, out resolved, out var resolveError)) {
-                diags.Add(resolveError is GrammarException grammar
+            var resolveOutcome = DomainCompilation.TryResolve(selected, session);
+            if (resolveOutcome is ParseFailure resolveFailure) {
+                diags.Add(resolveFailure.Error is GrammarException grammar
                     ? FromGrammar(build, grammar)
-                    : build.Unplaced(Severities.Error, DiagnosticCodes.Parse, resolveError!.Message));
+                    : build.Unplaced(Severities.Error, DiagnosticCodes.Parse, resolveFailure.Error.Message));
                 return Fail();
             }
+            resolved = resolveOutcome is DomainChanges domainChanges
+                ? domainChanges.Items
+                : throw new UnreachableException("Unreachable resolve outcome.");
         }
         catch (OperationCanceledException) {
             throw;
@@ -172,7 +186,7 @@ public sealed class PolyCompiler {
             diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, ex.Message));
             return Fail();
         }
-        var changes = resolved!;
+        var changes = resolved;
 
         if (changes.Count == 0) {
             diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Parse, "No domain changes parsed from the DSL text."));
@@ -268,23 +282,22 @@ public sealed class PolyCompiler {
         return refusal is null && !diags.Any(d => d.IsError) ? files : [];
     }
 
-    private bool TrySessionFor(
-        DslSyntaxTree selected, string? target, [NotNullWhen(true)] out DomainSession? session, out Exception? error) {
+    private SessionLoadResult TrySessionFor(
+        DslSyntaxTree selected, string? target) {
         var ids = selected.Uses;
         var key = string.Join('\n', ids) + "\ntarget:" + (target ?? "");
-        if (_session is not null && _sessionKey == key) {
-            session = _session;
-            error = null;
-            return true;
+        if (_session is not null && _sessionKey == key)
+            return _session;
+        switch (LibrarySelection.TryLoad(ids, _options)) {
+            case SessionLoadFailure failure:
+                return failure;
+            case DomainSession loaded:
+                var session = loaded.WithTarget(target);
+                _session = session;
+                _sessionKey = key;
+                return session;
         }
-        if (!LibrarySelection.TryLoad(ids, _options, out var loaded, out error)) {
-            session = null;
-            return false;
-        }
-        session = loaded.WithTarget(target);
-        _session = session;
-        _sessionKey = key;
-        return true;
+        throw new UnreachableException("Unreachable session load outcome.");
     }
 
     /// <summary>
@@ -379,7 +392,7 @@ public sealed class PolyCompiler {
     /// text does not tokenize at all (the tokenizer's own refusal is already the reported one).
     /// </summary>
     private static DslToken? DuplicateIdToken(string text) {
-        if (!DslTokenReader.TryReadAll(text, out var tokens, out _))
+        if (DslTokenReader.TryReadAll(text) is not TokenList { Tokens: var tokens })
             return null;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 2; DslSyntaxTree.TryReadUse(tokens, i, out var id, out _, out var next); i = next) {

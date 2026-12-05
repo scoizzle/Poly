@@ -5,6 +5,15 @@ using Poly.Grammar;
 
 namespace Poly.DomainModeling.Language;
 
+/// <summary>The tokens a document lexed to, or the scanner's positioned failure.</summary>
+public union TokenReadResult(TokenList, TokenReadFailure);
+
+/// <summary>Every token of a document that lexed, end-of-file marker included.</summary>
+public sealed record TokenList(List<DslToken> Tokens);
+
+/// <summary>The scanner's positioned error for a document that did not lex.</summary>
+public sealed record TokenReadFailure(FormatException Error);
+
 /// <summary>
 /// Product DSL scanner on the buffered reader base. The base owns buffering +
 /// committed position (Peek/Consume); this type owns the physical decoding seam:
@@ -36,12 +45,12 @@ public sealed class DslTokenReader : BufferedTokenReader<DslToken, DslTokenKind>
     public SourceText Source { get; }
 
     /// <summary>
-    /// Every token of <paramref name="text"/>, or false with the scanner's positioned error instead of
-    /// throwing it past this entry. Callers branch on the returned state; the error is the value they read.
+    /// Every token of <paramref name="text"/>, or the scanner's positioned error instead of throwing it
+    /// past this entry. Callers branch on the union; the failure is the value they read.
     /// </summary>
-    public static bool TryReadAll(string text, out List<DslToken> tokens, out FormatException? error) {
+    public static TokenReadResult TryReadAll(string text) {
         ArgumentNullException.ThrowIfNull(text);
-        tokens = [];
+        var tokens = new List<DslToken>();
         try {
             var reader = new DslTokenReader(text);
             while (true) {
@@ -51,15 +60,12 @@ public sealed class DslTokenReader : BufferedTokenReader<DslToken, DslTokenKind>
                     break;
                 reader.Consume(1);
             }
-            error = null;
-            return true;
+            return new TokenList(tokens);
         }
         // LOCAL: the scanner's expected-input errors unwind to the reader's own entry point here,
-        // which turns them into the failure state; they never cross this public API.
+        // which turns them into the failure case; they never cross this public API.
         catch (FormatException ex) {
-            tokens = [];
-            error = ex;
-            return false;
+            return new TokenReadFailure(ex);
         }
     }
 

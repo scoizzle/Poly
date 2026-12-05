@@ -1,5 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
-
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
@@ -8,6 +6,12 @@ using Add = Poly.DomainModeling.Ontology.Add;
 using Subtract = Poly.DomainModeling.Ontology.Subtract;
 
 namespace Poly.DomainModeling.Language;
+
+/// <summary>A parsed expression fragment, or the positioned grammar error that stopped it.</summary>
+public union ExpressionParseResult(DomainExpression, ParseFailure);
+
+/// <summary>A fragment with the session's folds applied, or the positioned grammar error that stopped it.</summary>
+public union ExpressionResolveResult(DomainExpression, ParseFailure);
 
 /// <summary>
 /// Standalone DSL expression fragment entry: parses one product-DSL expression
@@ -23,27 +27,25 @@ public static class DslExpressionFragment {
     /// </summary>
     public static DomainExpression ParseExpressionFragment(string expression) {
         ArgumentNullException.ThrowIfNull(expression);
-        return ParseOnThisThread(expression);
+        return TryParseExpressionFragment(expression) switch {
+            DomainExpression parsed => parsed,
+            ParseFailure failure => throw failure.Error,
+        };
     }
 
     /// <summary>
-    /// The failure-returning form of <see cref="ParseExpressionFragment"/>: false with the positioned
+    /// The failure-returning form of <see cref="ParseExpressionFragment"/>: the positioned
     /// grammar error instead of throwing it past this entry.
     /// </summary>
-    public static bool TryParseExpressionFragment(
-        string expression, [NotNullWhen(true)] out DomainExpression? parsed, out FormatException? error) {
+    public static ExpressionParseResult TryParseExpressionFragment(string expression) {
         ArgumentNullException.ThrowIfNull(expression);
         try {
-            parsed = ParseOnThisThread(expression);
-            error = null;
-            return true;
+            return ParseOnThisThread(expression);
         }
         // LOCAL: the fragment's grammar errors unwind to this entry point, which turns them into the
-        // failure state; they never cross this public API.
+        // failure case; they never cross this public API.
         catch (FormatException ex) {
-            parsed = null;
-            error = ex;
-            return false;
+            return new ParseFailure(ex);
         }
     }
 
@@ -72,31 +74,26 @@ public static class DslExpressionFragment {
     /// fragment tree. A duration with no claim throws <see cref="FormatException"/>.
     /// </summary>
     public static DomainExpression Resolve(DomainExpression parsed, DomainSession session) =>
-        TryResolve(parsed, session, out var resolved, out var error) ? resolved : throw error!;
+        TryResolve(parsed, session) switch {
+            DomainExpression resolved => resolved,
+            ParseFailure failure => throw failure.Error,
+        };
 
     /// <summary>
-    /// The failure-returning form of <see cref="Resolve"/>: false with the positioned grammar error when a
+    /// The failure-returning form of <see cref="Resolve"/>: the positioned grammar error when a
     /// duration has no claim, instead of throwing it past this entry.
     /// </summary>
-    public static bool TryResolve(
-        DomainExpression parsed,
-        DomainSession session,
-        [NotNullWhen(true)] out DomainExpression? resolved,
-        out FormatException? error) {
+    public static ExpressionResolveResult TryResolve(DomainExpression parsed, DomainSession session) {
         ArgumentNullException.ThrowIfNull(parsed);
         ArgumentNullException.ThrowIfNull(session);
         try {
-            resolved = new Resolver(
+            return new Resolver(
                 session.ExpressionForms, DslOperatorTable.Core(session.ExpressionForms)).Route(parsed);
-            error = null;
-            return true;
         }
         // LOCAL: the unclaimed-duration refusal unwinds to this entry point, which turns it into the
-        // failure state; it never crosses this public API.
+        // failure case; it never crosses this public API.
         catch (FormatException ex) {
-            resolved = null;
-            error = ex;
-            return false;
+            return new ParseFailure(ex);
         }
     }
 

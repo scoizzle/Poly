@@ -233,7 +233,7 @@ public class SourceTextTests {
             var t = reader.Peek(i);
             if (t.Kind == DslTokenKind.EndOfFile) break;
             var span = new SpanToken<DslTokenKind>(t.Kind, t.Start, t.Length);
-            if (DslGrammar.TryGetCanonicalText(t.Kind, out _)) { viaSpans.Write(span.Kind); legacy.Write(t.Kind); }
+            if (DslGrammar.TryGetCanonicalText(t.Kind) is CanonicalText) { viaSpans.Write(span.Kind); legacy.Write(t.Kind); }
             else { viaSpans.Write(span.Kind, source.Span(span).ToString()); legacy.Write(t.Kind, t.Kind == DslTokenKind.Identifier ? t.Name() : t.Span.ToString()); }
         }
 

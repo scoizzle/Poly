@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -864,15 +865,19 @@ internal sealed class EvolveTool(ISessionStore store, ILogger<EvolveTool> logger
 
     private DomainToolResponse AddConstraintCore(
         string sessionId, string entityName, string propertyName, string type, string payloadJson) {
-        if (!TryBuildConstraint(type, payloadJson, out var constraint, out var error))
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"Invalid constraint: {error}",
-                SessionId: sessionId,
-                Affordances: ["get_entity_detail"]);
-        return Evolve(sessionId, builder =>
-                builder.AddConstraintToProperty(entityName, propertyName, constraint),
-            successAffordances: ["add", "apply_dsl", "get_entity_detail", "get_domain_analysis"]);
+        switch (TryBuildConstraint(type, payloadJson)) {
+            case ConstraintBuildFailure failure:
+                return new DomainToolResponse(
+                    Success: false,
+                    Message: $"Invalid constraint: {failure.Message}",
+                    SessionId: sessionId,
+                    Affordances: ["get_entity_detail"]);
+            case ConstraintValue value:
+                return Evolve(sessionId, builder =>
+                        builder.AddConstraintToProperty(entityName, propertyName, value.Constraint),
+                    successAffordances: ["add", "apply_dsl", "get_entity_detail", "get_domain_analysis"]);
+        }
+        throw new UnreachableException("Unreachable constraint build outcome.");
     }
 
     internal DomainToolResponse AddPolicyCore(
@@ -885,10 +890,27 @@ internal sealed class EvolveTool(ISessionStore store, ILogger<EvolveTool> logger
                 Message: $"Session '{sessionId}' not found.",
                 Affordances: ["create_domain_session", "list_sessions"]);
 
-        if (!DslExpressionFragment.TryParseExpressionFragment(expressionDsl, out var parsed, out var parseError))
-            return InvalidPolicyExpression(sessionId, parseError!.Message);
-        if (!DslExpressionFragment.TryResolve(parsed, state.Modeling, out var expr, out var resolveError))
-            return InvalidPolicyExpression(sessionId, resolveError!.Message);
+        DomainExpression expr = null!;
+        DomainToolResponse? failure = null;
+        switch (DslExpressionFragment.TryParseExpressionFragment(expressionDsl)) {
+            case ParseFailure parseFailure:
+                expr = null!;
+                failure = InvalidPolicyExpression(sessionId, parseFailure.Error.Message);
+                break;
+            case DomainExpression parsed:
+                switch (DslExpressionFragment.TryResolve(parsed, state.Modeling)) {
+                    case ParseFailure resolveFailure:
+                        expr = null!;
+                        failure = InvalidPolicyExpression(sessionId, resolveFailure.Error.Message);
+                        break;
+                    case DomainExpression resolved:
+                        expr = resolved;
+                        break;
+                }
+                break;
+        }
+        if (failure is not null)
+            return failure;
         var result = Evolve(sessionId, builder => builder.AddPolicyToEntity(entityName, policyName, expr),
             successAffordances: ["add", "apply_dsl", "get_entity_detail", "get_policy_expression", "evaluate_policy"]);
         return result.Success
@@ -1243,16 +1265,21 @@ internal sealed class EvolveTool(ISessionStore store, ILogger<EvolveTool> logger
         );
     }
 
+    /// <summary>A built constraint, or why the payload is not one.</summary>
+    private union ConstraintBuildResult(ConstraintValue, ConstraintBuildFailure);
+
+    /// <summary>The constraint a payload named.</summary>
+    private sealed record ConstraintValue(Constraint Constraint);
+
+    /// <summary>The caller error: an unknown type, a missing pattern, or a bad JSON shape.</summary>
+    private sealed record ConstraintBuildFailure(string Message);
+
     /// <summary>
     /// Builds the one constraint a payload names, or reports why the payload is not one.
     /// The two shapes a caller gets wrong — an unknown type and a Pattern with no pattern —
-    /// are failure states, not exceptions.
+    /// are failure cases, not exceptions.
     /// </summary>
-    private static bool TryBuildConstraint(
-        string type, string? config, out Constraint constraint, out string error) {
-        constraint = null!;
-        error = "";
-
+    private static ConstraintBuildResult TryBuildConstraint(string type, string? config) {
         Dictionary<string, JsonElement>? cfg;
         try {
             cfg = config is not null
@@ -1261,28 +1288,21 @@ internal sealed class EvolveTool(ISessionStore store, ILogger<EvolveTool> logger
         }
         catch (JsonException ex) {
             // A config bag that is not a JSON object is a caller error at the JSON boundary.
-            error = ex.Message;
-            return false;
+            return new ConstraintBuildFailure(ex.Message);
         }
 
-        if (type is not ("Range" or "Required" or "Optional" or "Length" or "Pattern" or "Unique")) {
-            error = $"Unknown constraint type '{type}'. Supported: Range, Required, Optional, Length, Pattern, Unique.";
-            return false;
-        }
+        if (type is not ("Range" or "Required" or "Optional" or "Length" or "Pattern" or "Unique"))
+            return new ConstraintBuildFailure($"Unknown constraint type '{type}'. Supported: Range, Required, Optional, Length, Pattern, Unique.");
         if (type == "Pattern"
-            && (cfg is null || !(cfg.TryGetValue("pattern", out _) || cfg.TryGetValue("regex", out _)))) {
-            error = "Pattern requires 'pattern' config.";
-            return false;
-        }
+            && (cfg is null || !(cfg.TryGetValue("pattern", out _) || cfg.TryGetValue("regex", out _))))
+            return new ConstraintBuildFailure("Pattern requires 'pattern' config.");
 
         try {
-            constraint = BuildConstraint(type, cfg);
-            return true;
+            return new ConstraintValue(BuildConstraint(type, cfg));
         }
         catch (Exception ex) when (ex is InvalidOperationException or FormatException or OverflowException) {
             // A config value of the wrong JSON shape is a caller error at the JSON boundary.
-            error = ex.Message;
-            return false;
+            return new ConstraintBuildFailure(ex.Message);
         }
     }
 

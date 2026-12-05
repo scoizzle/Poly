@@ -11,26 +11,16 @@ internal static class ClrDelegateTypes {
     /// when the CLR has no <c>Action</c>/<c>Func</c> with that many parameters.</summary>
     public static bool TryOf(Type[] parameters, Type? returnType, [NotNullWhen(true)] out Type? delegateType) {
         ArgumentNullException.ThrowIfNull(parameters);
-        try {
-            delegateType = OfCore(parameters, returnType);
-            return true;
-        }
-        // BOUNDARY: Expression.GetFuncType/GetActionType report an unusable arity only by throwing.
-        catch (ArgumentException) {
-            delegateType = null;
-            return false;
-        }
-    }
-
-    private static Type OfCore(Type[] parameters, Type? returnType) {
         if (returnType is null || returnType == typeof(void)) {
-            return parameters.Length == 0
-                ? typeof(Action)
-                : System.Linq.Expressions.Expression.GetActionType(parameters);
+            if (parameters.Length == 0) {
+                delegateType = typeof(Action);
+                return true;
+            }
+            return System.Linq.Expressions.Expression.TryGetActionType(parameters, out delegateType);
         }
         var funcArgs = new Type[parameters.Length + 1];
         parameters.CopyTo(funcArgs, 0);
         funcArgs[^1] = returnType;
-        return System.Linq.Expressions.Expression.GetFuncType(funcArgs);
+        return System.Linq.Expressions.Expression.TryGetFuncType(funcArgs, out delegateType);
     }
 }

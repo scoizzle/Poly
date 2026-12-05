@@ -337,6 +337,7 @@ public static partial class AbiEmitter {
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException
             && !ex.Message.StartsWith("VM compile rejected: lambda bridge", StringComparison.Ordinal)) {
+            // LOCAL: the pure-body compiler's refusal unwinds to this quote entry, which states it as the bridge's own.
             throw QuoteBodyRefusal(lambda.Body, delegateType, ex);
         }
         var returnType = invokeMethod.ReturnType;

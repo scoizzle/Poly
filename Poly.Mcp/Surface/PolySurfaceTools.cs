@@ -663,6 +663,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                 }
             }
             catch (Exception ex) {
+                // Local: a malformed step is thrown by this loop's own helpers (Required, the key
+                // check) and becomes a failed step here. It never leaves poly_simulate.
                 response = new DomainToolResponse(false, $"Step {index} failed: {ex.Message}");
             }
 
@@ -871,8 +873,11 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             try {
                 File.Delete(path);
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                // File I/O at the workspace-close boundary: a failed delete never fails the close,
+                // so name the file the server could not remove instead of swallowing it.
+                logger.LogDebug(ex, "Could not delete exported artifact {Path}", path);
+            }
         }
     }
 

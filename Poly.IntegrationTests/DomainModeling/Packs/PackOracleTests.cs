@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace Poly.Tests.DomainModeling.Packs;
+namespace Poly.IntegrationTests.DomainModeling.Packs;
 
 /// <summary>
 /// The PackOracle harness (theme #687, slice P-01): a fixture compiled exactly as polyc does,
@@ -2504,7 +2504,7 @@ public class PackOracleTests {
             }
             """;
         var model = Counter("SchemaCover", body);
-        var input = Poly.Tests.DomainModeling.Lowering.MinimalApiGeneratorTests.GeneratorFor(model.Poly).SchemaIdInput();
+        var input = MinimalApiGeneratorFixture.For(model.Poly).SchemaIdInput();
         var flat = new string(input.Where(c => !char.IsWhiteSpace(c)).ToArray());
         var navigationNames = input.Split('\n').Where(l => l.StartsWith("navigation ", StringComparison.Ordinal))
             .SelectMany(l => new[] { l.Split(' ')[1].Split('.')[0], l.Split(' ')[1].Split('.')[1], l.Split(' ')[3] }).ToHashSet(StringComparer.OrdinalIgnoreCase);

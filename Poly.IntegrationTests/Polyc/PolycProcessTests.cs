@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 using Poly.Tests.Polyc;
 
-namespace Poly.Tests.TestHelpers;
+namespace Poly.IntegrationTests.TestHelpers;
 
 /// <summary>The child-process runner's invariant: acquire slot, start, drain (bounded, chunked), kill the tree,
 /// bounded wait, release. The <c>ChildProbe_*</c> fixtures are payload only: they do nothing in the parent and act

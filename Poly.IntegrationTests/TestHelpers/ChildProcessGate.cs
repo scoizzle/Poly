@@ -1,4 +1,4 @@
-namespace Poly.Tests.TestHelpers;
+namespace Poly.IntegrationTests.TestHelpers;
 
 /// <summary>The process-wide cap on live children, whatever their kind (polyc, MCP host, child test host, oracle
 /// app). Every spawn path acquires before it starts and releases only after the child is killed and waited for.

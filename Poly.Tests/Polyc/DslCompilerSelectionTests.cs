@@ -178,7 +178,10 @@ public sealed class DslCompilerSelectionTests {
         var options = new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds);
 
         Assert.Throws<ArgumentException>(() => new PolyCompiler(ProductCatalog.Create("sqlite"), options));
-        await Assert.That(new PolyCompiler(ProductCatalog.Catalog, options)).IsNotNull();
+        var compiler = new PolyCompiler(ProductCatalog.Catalog, options);
+        var compiled = compiler.Compile("domain D\nA: entity { N: Number }");
+        await Assert.That(compiled.Succeeded).IsTrue()
+            .Because(string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
     }
 
     /// <summary>

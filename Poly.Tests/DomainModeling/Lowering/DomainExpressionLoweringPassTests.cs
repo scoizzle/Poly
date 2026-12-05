@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
@@ -508,15 +510,43 @@ public class DomainExpressionLoweringPassTests {
         }
         """;
 
-    private static readonly Lazy<ParityScenario> OptionalBoolean =
-        new(() => ParityScenario.FromDsl(OptionalBooleanDsl, "T06aOptionalBooleanPositions"));
+    // The module a domain lowers to is bound to that Domain once: one row drives one scenario at a time. A pool
+    // holds the same document in several scenarios, so the rows run side by side instead of queueing on one.
+    private sealed class ScenarioPool {
+        public const int Workers = 4;
+        readonly ConcurrentQueue<ParityScenario> _idle;
+        readonly SemaphoreSlim _permits = new(Workers, Workers);
 
-    // The module a domain lowers to is bound to that Domain once: one row drives the scenario at a time.
-    private static readonly Lock OptionalBooleanGate = new();
+        public ScenarioPool(string assemblyPrefix, string dsl) {
+            _idle = new ConcurrentQueue<ParityScenario>(Enumerable.Range(0, Workers)
+                .Select(worker => ParityScenario.FromDsl(dsl, assemblyPrefix + worker)));
+        }
 
-    private static IReadOnlyList<ParityOutcome> RunOptionalBoolean(bool? flag, Action<ParitySide> step) {
-        lock (OptionalBooleanGate) {
-            var (simulate, printed) = OptionalBoolean.Value.Run(side => {
+        /// <summary>Runs one row on an idle scenario of the same document, so its assertions do not change.</summary>
+        public TResult Run<TResult>(Func<ParityScenario, TResult> run) {
+            _permits.Wait();
+            try {
+                if (!_idle.TryDequeue(out var scenario))
+                    throw new InvalidOperationException("A permit was taken with no idle scenario.");
+                try {
+                    return run(scenario);
+                }
+                finally {
+                    _idle.Enqueue(scenario);
+                }
+            }
+            finally {
+                _permits.Release();
+            }
+        }
+    }
+
+    private static readonly Lazy<ScenarioPool> OptionalBoolean =
+        new(() => new ScenarioPool("T06aOptionalBooleanPositions", OptionalBooleanDsl));
+
+    private static IReadOnlyList<ParityOutcome> RunOptionalBoolean(bool? flag, Action<ParitySide> step) =>
+        OptionalBoolean.Value.Run(scenario => {
+            var (simulate, printed) = scenario.Run(side => {
                 (string, object?)[] flagValue = flag is { } stored ? [("Flag", stored)] : [];
                 var line = side.Create("T06Line", flagValue);
                 var peer = side.Create("T06Line", flagValue);
@@ -527,8 +557,7 @@ public class DomainExpressionLoweringPassTests {
             if (differences.Count > 0)
                 throw new InvalidOperationException($"Flag={flag?.ToString() ?? "absent"}: " + string.Join("; ", differences));
             return simulate;
-        }
-    }
+        });
 
     /// <summary>
     /// Out after the action, for Flag stored true, stored false and absent. `== true` is (True, False, False); its
@@ -613,10 +642,8 @@ public class DomainExpressionLoweringPassTests {
         }
         """;
 
-    private static readonly Lazy<ParityScenario> NullTarget =
-        new(() => ParityScenario.FromDsl(NullTargetDsl, "T06aNullIntoOptional"));
-
-    private static readonly Lock NullTargetGate = new();
+    private static readonly Lazy<ScenarioPool> NullTarget =
+        new(() => new ScenarioPool("T06aNullIntoOptional", NullTargetDsl));
 
     /// <summary>
     /// The stored value after the action, starting from Q 5, Flag false, Note "n". A `null` arm stores absent and the
@@ -637,15 +664,13 @@ public class DomainExpressionLoweringPassTests {
     [Arguments("LevelIsNull", false, "Flag", "False")]
     [Arguments("NullLevel", false, "Level", null)]
     public async Task NullIntoOptionalTarget_StoresAbsent_OnBothHosts(string action, bool big, string member, string? stored) {
-        IReadOnlyList<ParityOutcome> simulate;
-        List<string> differences;
-        lock (NullTargetGate) {
-            (simulate, var printed) = NullTarget.Value.Run(side => {
+        var (simulate, differences) = NullTarget.Value.Run(scenario => {
+            var (simulate, printed) = scenario.Run(side => {
                 side.Create("T06Slot", ("Big", big), ("Q", 5L), ("Flag", false), ("Note", "n"), ("Level", "Low"));
                 side.Invoke(action);
             });
-            differences = ParityScenario.Differences(simulate, printed);
-        }
+            return (simulate, ParityScenario.Differences(simulate, printed));
+        });
         await Assert.That(differences).IsEmpty();
         await Assert.That(simulate[^1].Success).IsTrue();
         await Assert.That(simulate[^1].State[member]).IsEqualTo(stored);
@@ -664,7 +689,22 @@ public class DomainExpressionLoweringPassTests {
         }
         """;
 
+    // One module per slot type: the type's three rows drive the same scenario, and a type does not wait for another.
+    private sealed class OptionalKindModule(ParityScenario scenario) {
+        public ParityScenario Scenario { get; } = scenario;
+        public Lock Gate { get; } = new();
+    }
+
     private static readonly Lock OptionalKindGate = new();
+    private static readonly Dictionary<string, OptionalKindModule> OptionalKind = new(StringComparer.Ordinal);
+
+    private static OptionalKindModule OptionalKindFor(string type) {
+        lock (OptionalKindGate) {
+            if (!OptionalKind.TryGetValue(type, out var module))
+                OptionalKind[type] = module = new(ParityScenario.FromDsl(OptionalKindDsl(type), "T06aKind" + type));
+            return module;
+        }
+    }
 
     /// <summary>
     /// `null` into an optional Date, DateTime, Duration, Decimal or Uuid stores absent on both hosts; the other arm of a
@@ -699,10 +739,11 @@ public class DomainExpressionLoweringPassTests {
             "Time" => new TimeOnly(10, 0),
             _ => Guid.Parse("00000000-0000-0000-0000-000000000007"),
         };
+        var module = OptionalKindFor(type);
         IReadOnlyList<ParityOutcome> simulate;
         List<string> differences;
-        lock (OptionalKindGate) {
-            (simulate, var printed) = ParityScenario.FromDsl(OptionalKindDsl(type), "T06aKind" + type).Run(side => {
+        lock (module.Gate) {
+            (simulate, var printed) = module.Scenario.Run(side => {
                 side.Create("T06KindHost", ("Big", big), ("D", value));
                 side.Invoke(action);
             });
@@ -741,10 +782,8 @@ public class DomainExpressionLoweringPassTests {
         }
         """;
 
-    private static readonly Lazy<ParityScenario> OptionalGuard =
-        new(() => ParityScenario.FromDsl(OptionalGuardDsl, "T06aOptionalGuard"));
-
-    private static readonly Lock OptionalGuardGate = new();
+    private static readonly Lazy<ScenarioPool> OptionalGuard =
+        new(() => new ScenarioPool("T06aOptionalGuard", OptionalGuardDsl));
 
     /// <summary>
     /// The assign-time guard of an optional property lets an absent value through and still refuses a present wrong
@@ -771,10 +810,8 @@ public class DomainExpressionLoweringPassTests {
     [Arguments("ArmPatT", true, true, null, "PatT", null, true)]
     public async Task OptionalProperty_AssignGuard_PassesAbsent_RefusesAWrongValue_OnBothHosts(
         string action, bool big, bool levelPresent, object? arg, string member, string? stored, bool success) {
-        IReadOnlyList<ParityOutcome> simulate;
-        List<string> differences;
-        lock (OptionalGuardGate) {
-            (simulate, var printed) = OptionalGuard.Value.Run(side => {
+        var (simulate, differences) = OptionalGuard.Value.Run(scenario => {
+            var (simulate, printed) = scenario.Run(side => {
                 (string, object?)[] level = levelPresent ? [("Level", "High")] : [];
                 side.Create("T06Guarded", [("Big", big), .. level, ("Level2", "Low"), ("Req", "Low"),
                     ("EqN", 5L), ("RngN", 3L), ("EqT", "a"), ("LenT", "ab"), ("PatT", "ab")]);
@@ -783,8 +820,8 @@ public class DomainExpressionLoweringPassTests {
                 else
                     side.Invoke(action, ("v", arg));
             });
-            differences = ParityScenario.Differences(simulate, printed);
-        }
+            return (simulate, ParityScenario.Differences(simulate, printed));
+        });
         await Assert.That(differences).IsEmpty();
         await Assert.That(simulate[^1].Success).IsEqualTo(success);
         await Assert.That(simulate[^1].State[member]).IsEqualTo(stored);

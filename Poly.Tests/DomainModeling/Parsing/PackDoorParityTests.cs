@@ -108,6 +108,7 @@ public sealed class PackDoorParityTests {
     }
 
     [Test]
+    [Explicit]
     public async Task Regenerate_WritesThePackDoorRows() {
         if (Environment.GetEnvironmentVariable("POLY_REGEN_PACK_DOORS") is null)
             return;

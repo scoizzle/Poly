@@ -96,6 +96,7 @@ public sealed class OutlineParityTests {
 
     /// <summary><c>POLY_REGEN_OUTLINE_PARITY=1</c> rewrites the differences from the current code. Run it only to delete a row a fixer removed.</summary>
     [Test]
+    [Explicit]
     public async Task Regenerate_WritesTheDifferences() {
         if (Environment.GetEnvironmentVariable("POLY_REGEN_OUTLINE_PARITY") is null)
             return;

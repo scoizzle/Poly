@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Poly.Tests.TestHelpers;
+namespace Poly.IntegrationTests.TestHelpers;
 
 /// <summary>What one HTTP exchange answered: the status, the <c>Location</c> header when present, the body parsed
 /// as JSON when it is JSON, and the raw body text.</summary>

@@ -1118,6 +1118,7 @@ public sealed class ResolverBaselineTests {
 
     /// <summary>Writes the frozen baseline from the CURRENT consumers. Inert unless <c>POLY_REGEN_RESOLVER_BASELINE</c> is set.</summary>
     [Test]
+    [Explicit]
     public async Task Regenerate_WritesBaselineFromCurrentConsumers() {
         if (Environment.GetEnvironmentVariable("POLY_REGEN_RESOLVER_BASELINE") is null)
             return;

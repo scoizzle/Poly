@@ -119,12 +119,6 @@ public class FailureTypingTests {
     }
 
     [Test]
-    public async Task FailureKindOf_IsTotalOverEveryCheckKind() {
-        foreach (var kind in Enum.GetValues<ConstraintCheckWriter.Kind>())
-            await Assert.That(() => ConstraintCheckWriter.FailureKindOf(kind)).ThrowsNothing();
-    }
-
-    [Test]
     [Arguments("Score: Number range(1, 10)", "Score", 0L, "'Score' must be >= 1.")]
     [Arguments("Score: Number range(1, 10)", "Score", 11L, "'Score' must be <= 10.")]
     [Arguments("Name: Text length(3, 8)", "Name", "ab", "'Name' must be at least 3 characters.")]

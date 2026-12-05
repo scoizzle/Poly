@@ -40,13 +40,14 @@ public sealed partial class ModuleInstanceExecutor {
             };
         if (PrimitiveForParameter(parameter) is not { } primitive)
             return raw;
-        try {
-            return DictionaryBackedValue.CoerceReadValue(raw, primitive);
-        }
-        catch (InvalidOperationException ex) when (ex.Message.StartsWith("Number is integral", StringComparison.Ordinal)) {
+        if (DictionaryBackedValue.TryCoerceReadValue(raw, primitive, out var coerced, out var failure))
+            return coerced;
+        if (failure!.Kind == CoercionFailureKind.NotIntegralNumber) {
             // A non-integral Number is a host failure, not the bag-read throw a wrong type is.
-            throw new HostException(ex.Message);
+            throw new HostException(failure.Message);
         }
+        // Any other incompatible value keeps the guard's own throw a caller sees today.
+        throw failure;
     }
 
     private (string Name, bool IsCollection)? EntityTypeOf(Node? typeReference) {

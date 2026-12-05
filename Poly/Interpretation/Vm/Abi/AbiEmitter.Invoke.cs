@@ -1169,6 +1169,8 @@ public static partial class AbiEmitter {
         catch (Exception ex) when (
             ex is (InvalidOperationException or NotSupportedException)
             and not (UnresumableBodyRejection or InvokeChainTooDeepException)) {
+            // LOCAL: this callee's compile refusal unwinds to this emitter entry, which falls back to a CLR lookup
+            // (or rethrows for an async/iterator body); it never crosses the compile door as a caught-and-branched outcome.
             // Drop this slot and everything compiled under it: those bodies may
             // call this slot, which stays empty.
             pending.RemoveRange(start, pending.Count - start);

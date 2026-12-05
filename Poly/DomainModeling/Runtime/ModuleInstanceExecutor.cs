@@ -484,6 +484,18 @@ public sealed partial class ModuleInstanceExecutor {
         return _bound[method] = bound;
     }
 
+    /// <summary>
+    /// The throwing form of <see cref="TryRun"/>: a compile failure rethrows the rejection it carries, as the executor
+    /// did before <see cref="TryRun"/> existed. Kept because the scope-only test oracle reaches it by name
+    /// (<c>Poly.Tests/TestHelpers/GraphState.cs</c>) until X-10 gives it a real seam.
+    /// </summary>
+    private object? Run(string entityName, MethodDefinitionNode method, object? self, object?[] args) {
+        if (TryRun(entityName, method, self, args, out var value, out var failure))
+            return value;
+        failure!.Rethrow();
+        return null;
+    }
+
     private bool TryRun(
         string entityName, MethodDefinitionNode method, object? self, object?[] args,
         out object? value, out CompileFailure? failure) {

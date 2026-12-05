@@ -756,7 +756,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         if (string.IsNullOrEmpty(sourceText))
             return (null, null);
         // A document the tokenizer rejects has no outline; the finding keeps its element path.
-        return DslOutline.TryBuild(sourceText, out var outline, out _)
+        return DslOutline.TryBuild(sourceText) is DslOutline outline
             ? (outline, new LineMap(sourceText))
             : (null, null);
     }

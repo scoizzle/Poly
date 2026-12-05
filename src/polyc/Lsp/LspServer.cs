@@ -167,8 +167,8 @@ public sealed class LspServer {
         var lines = new LineMap(doc.Text);
         var line = parameters["position"]!["line"]!.GetValue<int>() + 1;
         var column = parameters["position"]!["character"]!.GetValue<int>() + 1;
-        return DslOutline.TryBuild(doc.Text, out var outline, out _)
-            ? (doc, outline!, lines, lines.OffsetOf(line, column))
+        return DslOutline.TryBuild(doc.Text) is DslOutline outline
+            ? (doc, outline, lines, lines.OffsetOf(line, column))
             : null;
     }
 
@@ -228,7 +228,7 @@ public sealed class LspServer {
             _documents.TryGetValue(uri, out doc);
         if (doc is null)
             return new JsonArray();
-        if (!DslOutline.TryBuild(doc.Text, out var outline, out _))
+        if (DslOutline.TryBuild(doc.Text) is not DslOutline outline)
             return new JsonArray();
         var lines = new LineMap(doc.Text);
         JsonObject Symbol(OutlineNode node) => new() {
@@ -238,7 +238,7 @@ public sealed class LspServer {
             ["selectionRange"] = NameRange(lines, doc.Text, node),
             ["children"] = new JsonArray([.. node.Children.Select(c => (JsonNode?)Symbol(c))]),
         };
-        return new JsonArray([.. outline!.Roots.Select(n => (JsonNode?)Symbol(n))]);
+        return new JsonArray([.. outline.Roots.Select(n => (JsonNode?)Symbol(n))]);
     }
 
     private static int KindOf(string kind) => kind switch {

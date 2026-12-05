@@ -452,7 +452,7 @@ internal static class ResolverErrorBaseline {
                 return "";
         }
 
-        return DslGrammar.TryGetCanonicalText(kind, out var text) ? text : null;
+        return DslGrammar.TryGetCanonicalText(kind) is CanonicalText canonical ? canonical.Text : null;
     }
 
     /// <summary>

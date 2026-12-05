@@ -7,6 +7,15 @@ using Subtract = Poly.DomainModeling.Ontology.Subtract;
 
 namespace Poly.DomainModeling.Libraries.Temporal;
 
+/// <summary>A duration as a <see cref="TimeSpan"/>, or the refusal for a duration that has none.</summary>
+internal union TimeSpanValueResult(TimeSpanValue, TimeSpanFailure);
+
+/// <summary>A fixed-length duration's <see cref="TimeSpan"/> value.</summary>
+internal sealed record TimeSpanValue(TimeSpan Value);
+
+/// <summary>The refusal for months/years or a count outside the <see cref="TimeSpan"/> range.</summary>
+internal sealed record TimeSpanFailure(NotSupportedException Error);
+
 /// <summary>Syntax lowering for temporal IR. Registered on session Meaning; core does not name these types.</summary>
 internal static class TemporalLowering {
     public static void Register(ExpressionMeaning meaning) {
@@ -235,7 +244,7 @@ internal static class TemporalLowering {
                 return false;
             if (propTypeName is not ("Duration" or "TimeSpan"))
                 return false;
-            if (!TryToTimeSpan(duration, out var timeSpan, out _))
+            if (TryToTimeSpan(duration) is not TimeSpanValue { Value: var timeSpan })
                 return false;
             runtimeValue = timeSpan;
             exportNode = ToTimeSpanNode(duration);
@@ -270,14 +279,10 @@ internal static class TemporalLowering {
     /// throwing it past this entry. Analysis owns the user-facing diagnostic for that input
     /// (<see cref="TemporalMeaning"/>); a caller that cannot apply the default reports the same refusal.
     /// </summary>
-    internal static bool TryToTimeSpan(Duration d, out TimeSpan value, out NotSupportedException? error) {
-        error = null;
-        value = default;
-        if (!FitsATimeSpan(d)) {
-            error = UnsupportedDurationDefault(d);
-            return false;
-        }
-        value = d.Unit switch {
+    internal static TimeSpanValueResult TryToTimeSpan(Duration d) {
+        if (!FitsATimeSpan(d))
+            return new TimeSpanFailure(UnsupportedDurationDefault(d));
+        return new TimeSpanValue(d.Unit switch {
             DurationUnit.Milliseconds => TimeSpan.FromMilliseconds(d.Amount),
             DurationUnit.Seconds => TimeSpan.FromSeconds(d.Amount),
             DurationUnit.Minutes => TimeSpan.FromMinutes(d.Amount),
@@ -286,8 +291,7 @@ internal static class TemporalLowering {
             DurationUnit.Weeks => TimeSpan.FromDays(d.Amount * 7),
             // Unreachable: FitsATimeSpan is false for every other unit.
             _ => default,
-        };
-        return true;
+        });
     }
 
     private static Node ToTimeSpanNode(Duration d) {

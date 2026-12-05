@@ -39,10 +39,10 @@ public static class PolyEdit {
         var applied = new List<(int Index, string Op, string Path)>();
 
         foreach (var op in parsed) {
-            DslOutline outline;
-            if (!DslOutline.TryBuild(text, out var built, out var outlineError))
-                return EditOutcome.Fail("EDIT_NOT_ADDRESSABLE", $"The stored document could not be outlined: {outlineError!.Message}");
-            outline = built!;
+            var buildOutcome = DslOutline.TryBuild(text);
+            if (buildOutcome is ParseFailure outlineFailure)
+                return EditOutcome.Fail("EDIT_NOT_ADDRESSABLE", $"The stored document could not be outlined: {outlineFailure.Error.Message}");
+            var outline = buildOutcome is DslOutline built ? built : throw new UnreachableException("Unreachable outline outcome.");
 
             (int Start, int End, string Insert)? splice;
             string path;
@@ -358,7 +358,7 @@ public static class PolyEdit {
 
     /// <summary>The first token's fragment-relative position, for a kind-mismatch message.</summary>
     private static (int Line, int Col) FirstTokenPosition(string dsl) {
-        if (!DslTokenReader.TryReadAll(dsl, out var tokens, out _))
+        if (DslTokenReader.TryReadAll(dsl) is not TokenList { Tokens: var tokens })
             return (1, 1);
         var first = tokens[0];
         return (first.Line, first.Col);
@@ -372,7 +372,7 @@ public static class PolyEdit {
         if (TopLevelKind(dsl) != "uses")
             return DeclaredName(dsl);
 
-        if (!DslTokenReader.TryReadAll(dsl, out var tokens, out _))
+        if (DslTokenReader.TryReadAll(dsl) is not TokenList { Tokens: var tokens })
             return null;
         return DslSyntaxTree.TryReadUse(tokens, 0, out var id, out _, out _) ? "uses:" + id : null;
     }
@@ -383,7 +383,7 @@ public static class PolyEdit {
     /// the name follows the kind.
     /// </summary>
     private static string? DeclaredName(string dsl) {
-        if (!DslTokenReader.TryReadAll(dsl, out var tokens, out _))
+        if (DslTokenReader.TryReadAll(dsl) is not TokenList { Tokens: var tokens })
             return null;
         DslToken At(int index) => index < tokens.Count ? tokens[index] : tokens[^1];
         var marked = At(0).Kind == DslTokenKind.Public;
@@ -405,7 +405,7 @@ public static class PolyEdit {
         token.Kind is DslTokenKind.Entity or DslTokenKind.Action || DslGrammar.IsValueWord(token);
 
     private static string TopLevelKind(string dsl) {
-        if (DslTokenReader.TryReadAll(dsl, out var tokens, out _)) {
+        if (DslTokenReader.TryReadAll(dsl) is TokenList { Tokens: var tokens }) {
             DslToken At(int index) => index < tokens.Count ? tokens[index] : tokens[^1];
             var marked = At(0).Kind == DslTokenKind.Public;
             var first = At(marked ? 1 : 0);
@@ -467,7 +467,7 @@ public static class PolyEdit {
         var verbatim = new HashSet<int>();
         var text = string.Join("\n", lines);
         // A snippet that does not lex is refused by the gate that parses the spliced text.
-        if (!DslTokenReader.TryReadAll(text, out var tokens, out _))
+        if (DslTokenReader.TryReadAll(text) is not TokenList { Tokens: var tokens })
             return verbatim;
         foreach (var t in tokens) {
             if (t.Kind == DslTokenKind.StringLiteral) {

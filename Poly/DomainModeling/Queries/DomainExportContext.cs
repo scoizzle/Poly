@@ -21,18 +21,28 @@ public sealed record DomainExportContext(
     AnalysisResult? Analysis = null) {
     internal PrinterOutcome TryCreatePrinter() {
         if (Session is { } session)
-            return new PrinterOutcome(new DomainDslPrinter(session), null);
+            return new ReadyPrinter(new DomainDslPrinter(session));
         // The lazy session load reports an unloadable extension by throwing; ask the failure-returning load
         // first, so the export can name the policy instead of catching. A loadable set resolves the same
         // cached session as before.
-        if (!LibrarySelection.TryLoad(Domain.Extensions, SessionOptions.Bare(ExtensionCatalog.Core), out _, out var error))
-            return new PrinterOutcome(null, error!);
-        return new PrinterOutcome(new DomainDslPrinter(RuntimeAnalysisCache.Session(Domain)), null);
+        switch (LibrarySelection.TryLoad(Domain.Extensions, SessionOptions.Bare(ExtensionCatalog.Core))) {
+            case SessionLoadFailure failure:
+                return new PrinterLoadFailure(failure.Error);
+            case DomainSession:
+                return new ReadyPrinter(new DomainDslPrinter(RuntimeAnalysisCache.Session(Domain)));
+        }
+        throw new UnreachableException("Unreachable session load outcome.");
     }
 }
 
 /// <summary>
 /// A lazily resolved printer, or the failure its session load reported. The lazy value never throws for an
-/// unloadable extension, so a caller reads the failure state instead of catching it.
+/// unloadable extension, so a caller reads the failure case instead of catching it.
 /// </summary>
-internal readonly record struct PrinterOutcome(DomainDslPrinter? Printer, Exception? Error);
+internal union PrinterOutcome(ReadyPrinter, PrinterLoadFailure);
+
+/// <summary>A printer built from the export's session.</summary>
+internal sealed record ReadyPrinter(DomainDslPrinter Printer);
+
+/// <summary>The session-load failure a printer could not be built past.</summary>
+internal sealed record PrinterLoadFailure(Exception Error);

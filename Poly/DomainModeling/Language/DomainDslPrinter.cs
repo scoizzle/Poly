@@ -8,6 +8,15 @@ using ValueType = Poly.DomainModeling.Ontology.ValueType;
 
 namespace Poly.DomainModeling.Language;
 
+/// <summary>An expression printed as DSL text, or the printer's no-mapping error.</summary>
+public union ExpressionPrintResult(PrintedExpressionText, ExpressionPrintFailure);
+
+/// <summary>A single expression's DSL spelling.</summary>
+public sealed record PrintedExpressionText(string Text);
+
+/// <summary>The printer's error when the session has no print mapping for the expression.</summary>
+public sealed record ExpressionPrintFailure(Exception Error);
+
 /// <summary>
 /// Canonical printer for the product Poly DSL (domain-graph walk).
 /// GI-6: expression print resolves binders → Grammar <c>Printer</c> →
@@ -188,22 +197,18 @@ public sealed partial class DomainDslPrinter {
     }
 
     /// <summary>
-    /// The failure-returning form of <see cref="PrintExpressionText"/>: false with the printer's error
+    /// The failure-returning form of <see cref="PrintExpressionText"/>: the printer's error
     /// when the expression has no print mapping in this session, instead of throwing it to the caller.
     /// </summary>
-    public bool TryPrintExpressionText(DomainExpression expression, out string? text, out Exception? error) {
+    public ExpressionPrintResult TryPrintExpressionText(DomainExpression expression) {
         ArgumentNullException.ThrowIfNull(expression);
         try {
-            text = PrintExpression(expression);
-            error = null;
-            return true;
+            return new PrintedExpressionText(PrintExpression(expression));
         }
-        // LOCAL: a no-mapping error unwinds to this entry point, which turns it into the failure state;
+        // LOCAL: a no-mapping error unwinds to this entry point, which turns it into the failure case;
         // it never crosses the printer's public API.
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) {
-            text = null;
-            error = ex;
-            return false;
+            return new ExpressionPrintFailure(ex);
         }
     }
 

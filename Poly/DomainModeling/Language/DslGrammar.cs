@@ -1,9 +1,16 @@
-using System.Diagnostics.CodeAnalysis;
-
 using Poly.DomainModeling.Libraries.Temporal;
 using Poly.Grammar;
 
 namespace Poly.DomainModeling.Language;
+
+/// <summary>A fixed token kind's canonical text, or that the kind is value-bearing and has none.</summary>
+public union CanonicalTextResult(CanonicalText, NoCanonicalText);
+
+/// <summary>The canonical text a fixed token kind prints and reads back as.</summary>
+public sealed record CanonicalText(string Text);
+
+/// <summary>A value-bearing kind (identifier, number, string literal) has no canonical text.</summary>
+public sealed record NoCanonicalText;
 
 /// <summary>
 /// Product Poly DSL as a <see cref="Grammar{TToken,TTokenKind}"/> pattern table.
@@ -77,11 +84,11 @@ public static class DslGrammar {
         CanonicalTextOrNull(kind)
         ?? throw new ArgumentOutOfRangeException(nameof(kind), kind, $"No canonical text for DSL token kind '{kind}'");
 
-    /// <summary>The canonical text of <paramref name="kind"/>, or false for a value-bearing kind, which has none.</summary>
-    public static bool TryGetCanonicalText(DslTokenKind kind, [NotNullWhen(true)] out string? text) {
-        text = CanonicalTextOrNull(kind);
-        return text is not null;
-    }
+    /// <summary>The canonical text of <paramref name="kind"/>, or that a value-bearing kind has none.</summary>
+    public static CanonicalTextResult TryGetCanonicalText(DslTokenKind kind) =>
+        CanonicalTextOrNull(kind) is { } text
+            ? (CanonicalTextResult)new CanonicalText(text)
+            : new NoCanonicalText();
 
     private static string? CanonicalTextOrNull(DslTokenKind kind) => kind switch {
         DslTokenKind.Colon => ":",

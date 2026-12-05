@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
 
 using Poly.DomainModeling.Libraries.Storage;
 using Poly.DomainModeling.Libraries.Temporal;
@@ -7,6 +6,24 @@ using Poly.DomainModeling.Libraries.Tests;
 using Poly.DomainModeling.Ontology;
 
 namespace Poly.DomainModeling.Compile;
+
+/// <summary>A named seed's extension ids, or why the name is not a seed.</summary>
+public union SeedResult(ExtensionSeed, SeedFailure);
+
+/// <summary>The extension ids a seed name stands for.</summary>
+public sealed record ExtensionSeed(IReadOnlyList<string> Ids);
+
+/// <summary>A blank or unknown seed name.</summary>
+public sealed record SeedFailure(ArgumentException Error);
+
+/// <summary>The library an extension id resolves to, or why it does not.</summary>
+public union LibraryResolveResult(LibraryLookup, LibraryResolveFailure);
+
+/// <summary>A catalog's library for an extension id.</summary>
+public sealed record LibraryLookup(IDomainLibrary Library);
+
+/// <summary>The catalog's refusal for a blank or unknown extension id.</summary>
+public sealed record LibraryResolveFailure(InvalidOperationException Error);
 
 /// <summary>
 /// Resolves extension ids to libraries. The domain stores ids; the catalog is
@@ -31,25 +48,23 @@ public sealed class ExtensionCatalog {
     /// is <see cref="ProductLanguage"/>. Unknown name fails closed.
     /// </summary>
     public static IReadOnlyList<string> Seed(string name) =>
-        TrySeed(name, out var seed, out var error) ? seed : throw error!;
+        TrySeed(name) switch {
+            ExtensionSeed seed => seed.Ids,
+            SeedFailure failure => throw failure.Error,
+        };
 
     /// <summary>
-    /// The failure-returning form of <see cref="Seed"/>: false with the same <see cref="ArgumentException"/>
+    /// The failure-returning form of <see cref="Seed"/>: the same <see cref="ArgumentException"/>
     /// for a blank or unknown name instead of throwing it past this entry.
     /// </summary>
-    public static bool TrySeed(
-        string name, [NotNullWhen(true)] out IReadOnlyList<string>? seed, out ArgumentException? error) {
+    public static SeedResult TrySeed(string name) {
         try {
-            seed = SeedCore(name);
-            error = null;
-            return true;
+            return new ExtensionSeed(SeedCore(name));
         }
         // LOCAL: the blank/unknown-name refusals unwind to this entry point, which turns them into the
-        // failure state; they never cross the public API.
+        // failure case; they never cross the public API.
         catch (ArgumentException ex) {
-            seed = null;
-            error = ex;
-            return false;
+            return new SeedFailure(ex);
         }
     }
 
@@ -137,26 +152,24 @@ public sealed class ExtensionCatalog {
     internal bool IsUnavailable(string id) => id is not null && _unavailable.ContainsKey(id);
 
     public IDomainLibrary Resolve(string id) =>
-        TryResolve(id, out var library, out var error) ? library : throw error!;
+        TryResolve(id) switch {
+            LibraryLookup library => library.Library,
+            LibraryResolveFailure failure => throw failure.Error,
+        };
 
     /// <summary>
-    /// The failure-returning form of <see cref="Resolve"/>: false with the same
+    /// The failure-returning form of <see cref="Resolve"/>: the same
     /// <see cref="InvalidOperationException"/> when <paramref name="id"/> is not in the catalog instead
     /// of throwing it past this entry.
     /// </summary>
-    public bool TryResolve(
-        string id, [NotNullWhen(true)] out IDomainLibrary? library, out InvalidOperationException? error) {
+    public LibraryResolveResult TryResolve(string id) {
         try {
-            library = ResolveCore(id);
-            error = null;
-            return true;
+            return new LibraryLookup(ResolveCore(id));
         }
         // LOCAL: the unknown-id refusal unwinds to this entry point, which turns it into the failure
-        // state; it never crosses the public API.
+        // case; it never crosses the public API.
         catch (InvalidOperationException ex) {
-            library = null;
-            error = ex;
-            return false;
+            return new LibraryResolveFailure(ex);
         }
     }
 

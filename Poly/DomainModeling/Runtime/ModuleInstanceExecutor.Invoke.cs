@@ -1,4 +1,4 @@
-using Poly.Interpretation.Vm.Abi;
+using Poly.Interpretation.Vm;
 using Poly.Runtime;
 
 namespace Poly.DomainModeling.Runtime;
@@ -54,21 +54,12 @@ public sealed partial class ModuleInstanceExecutor {
 
                 object? ran;
                 try {
-                    ran = Run(target.EntityName, method, target.Bag, callArgs);
+                    if (!TryRun(target.EntityName, method, target.Bag, callArgs, out ran, out var compileFailure))
+                        throw CompileFailureHost(compileFailure!,
+                            $"Action '{actionName}' has an invoke chain too deep for the simulator to compile or run. "
+                            + "Nothing ran; shorten the chain.");
                 }
-                catch (InsufficientExecutionStackException) {
-                    // #1115: the compile thread ran out of stack before the emitter's counted limit could stop it, or a
-                    // chain deeper than that stack. A typed failure, never the process abort a stack overflow is.
-                    throw new HostException(
-                        $"Action '{actionName}' has an invoke chain too deep for the simulator to compile or run. "
-                        + "Nothing ran; shorten the chain.");
-                }
-                catch (AbiEmitter.InvokeChainTooDeepException ex) {
-                    // #1115: the emitter's counted inline depth refused the chain. Its message already names the limit.
-                    throw new HostException(ex.Message);
-                }
-                catch (InvalidOperationException ex) when (
-                    ex.Message.Contains("value stack overflow", StringComparison.Ordinal)) {
+                catch (VmStackOverflowException) {
                     // A legal acyclic chain that the run's own depth guard stopped: this is depth, not recursion (the
                     // analyzer refuses every invoke cycle at define), so the message must not call it a cycle (#1115).
                     throw new HostException(

@@ -57,4 +57,12 @@ public class TestRunLimitsTests {
     public async Task TestHost_RunsWithServerGc() {
         await Assert.That(System.Runtime.GCSettings.IsServerGC).IsTrue();
     }
+
+    /// <summary>The test host runs without tiered PGO. A run is a few minutes of mostly
+    /// short-lived code, so the instrumented tier costs more than its profile repays: off
+    /// measured 77.9-79.0 s against 85.9-86.3 s on, 410 s against 460 s user CPU (2026-12-05).</summary>
+    [Test]
+    public async Task TestHost_RunsWithoutTieredPgo() {
+        await Assert.That(AppContext.GetData("System.Runtime.TieredPGO")?.ToString()).IsEqualTo("false");
+    }
 }

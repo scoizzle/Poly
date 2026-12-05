@@ -1,6 +1,7 @@
 {
   "configProperties": {
     "System.GC.Server": true,
+    "System.Runtime.TieredPGO": false,
     "System.GC.HeapHardLimit": 4294967296
   }
 }

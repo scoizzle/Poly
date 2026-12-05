@@ -48,7 +48,7 @@ Compilation unit = library. Interpreter sim and C# print share the Syntax module
 
 ## Ops
 
-- **TFM:** `net10.0`, nullable on.
+- **TFM:** `net11.0`, nullable on.
 - **Build:** `dotnet build Poly.Benchmarks/Poly.Benchmarks.csproj`
 - **Test:** `dotnet run --project Poly.Tests/Poly.Tests.csproj` — not `dotnet test`. While iterating, add `-- --treenode-filter` for the tests you changed. The full suite runs at the pre-ship gate, in the parent session: run it there and record the pass count in the summary — the `verifier` runs the build and changed-area tests and cannot run the full suite. Do not weaken audit in-repo. Exception for stream work (see Integration branch): the unit that produced the slice head runs the full suite and records the command, totals and sha.
 - **Commit hook:** the `pre-commit` hook runs `dotnet format` on staged `.cs` files and re-stages them, so a commit can carry formatting your verification run never saw. Formatting is semantically inert — do not re-run the build or suite after a commit that changes only formatting; the green run before the commit still stands.

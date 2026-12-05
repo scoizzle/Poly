@@ -45,12 +45,9 @@ internal static class PolicyProjection {
     }
 
     private static PolicyRow Row(Entity entity, Policy policy, string scope, Lazy<DomainDslPrinter> printer) {
-        try {
-            return new PolicyRow(scope, policy.Name, printer.Value.PrintExpressionText(policy.Expression));
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) {
-            throw new InvalidOperationException(
-                $"Cannot print the condition of policy {entity.Name}.{policy.Name} ({scope}): {ex.Message}", ex);
-        }
+        if (printer.Value.TryPrintExpressionText(policy.Expression, out var text, out var error))
+            return new PolicyRow(scope, policy.Name, text!);
+        throw new InvalidOperationException(
+            $"Cannot print the condition of policy {entity.Name}.{policy.Name} ({scope}): {error!.Message}", error);
     }
 }

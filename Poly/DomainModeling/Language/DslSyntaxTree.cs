@@ -23,22 +23,25 @@ public sealed record DslSyntaxTree(string Name, IReadOnlyList<string> Uses, IRea
     /// Tokenizes <paramref name="text"/> once and reads <c>domain &lt;Name&gt;</c>
     /// plus the leading <c>uses &lt;id&gt; [version]*</c>. Throws on a duplicate id.
     /// </summary>
-    public static DslSyntaxTree Parse(string text) {
+    public static DslSyntaxTree Parse(string text) =>
+        TryParse(text, out var tree, out var error) ? tree! : throw error!;
+
+    /// <summary>
+    /// The failure-returning form of <see cref="Parse"/>: false with the positioned error, instead of
+    /// throwing it, when the text does not tokenize or the header lists an extension twice.
+    /// </summary>
+    public static bool TryParse(string text, out DslSyntaxTree? tree, out FormatException? error) {
         ArgumentNullException.ThrowIfNull(text);
-        var reader = new DslTokenReader(text);
-        var tokens = new List<DslToken>();
-        while (true) {
-            var token = reader.Peek();
-            tokens.Add(token);
-            if (token.Kind == DslTokenKind.EndOfFile)
-                break;
-            reader.Consume(1);
-        }
-        var (name, uses, versions, headerEnd) = ReadHeader(tokens);
-        return new DslSyntaxTree(name, uses, tokens) {
+        tree = null;
+        if (!DslTokenReader.TryReadAll(text, out var tokens, out error))
+            return false;
+        if (!TryReadHeader(tokens, out var name, out var uses, out var versions, out var headerEnd, out error))
+            return false;
+        tree = new DslSyntaxTree(name, uses, tokens) {
             UsesVersions = versions,
             HeaderEnd = headerEnd,
         };
+        return true;
     }
 
     /// <summary>
@@ -89,24 +92,37 @@ public sealed record DslSyntaxTree(string Name, IReadOnlyList<string> Uses, IRea
         DslTokenKind.Identifier or DslTokenKind.Number or DslTokenKind.StringLiteral
         or DslTokenKind.Minus or DslTokenKind.Dot;
 
-    private static (string Name, IReadOnlyList<string> Uses, IReadOnlyList<string?> Versions, int HeaderEnd) ReadHeader(
-        IReadOnlyList<DslToken> tokens) {
-        var uses = new List<string>();
-        var versions = new List<string?>();
+    private static bool TryReadHeader(
+        IReadOnlyList<DslToken> tokens,
+        out string name,
+        out IReadOnlyList<string> uses,
+        out IReadOnlyList<string?> versions,
+        out int headerEnd,
+        out FormatException? error) {
+        var useList = new List<string>();
+        var versionList = new List<string?>();
+        name = "";
+        uses = useList;
+        versions = versionList;
+        headerEnd = 2;
+        error = null;
         if (tokens.Count < 2 || tokens[0].Kind != DslTokenKind.Domain || tokens[1].Kind != DslTokenKind.Identifier)
-            return ("", uses, versions, 2);
+            return true;
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var i = 2;
         while (TryReadUse(tokens, i, out var id, out var version, out var next)) {
             if (!seen.Add(id)) {
                 var at = tokens[i + 1];
-                throw GrammarError.Error($"Domain lists extension '{id}' more than once.", at.Line, at.Col);
+                error = GrammarError.Error($"Domain lists extension '{id}' more than once.", at.Line, at.Col);
+                return false;
             }
-            uses.Add(id);
-            versions.Add(version);
+            useList.Add(id);
+            versionList.Add(version);
             i = next;
         }
-        return (tokens[1].Name(), uses, versions, i);
+        name = tokens[1].Name();
+        headerEnd = i;
+        return true;
     }
 }

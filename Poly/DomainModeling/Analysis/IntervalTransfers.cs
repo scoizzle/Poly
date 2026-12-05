@@ -65,13 +65,10 @@ internal static class IntervalTransfers {
             return new ValueRange(Math.Abs(max), Math.Abs(range.Min.Value));
         }
         if (range.Min is null || range.Max is null) return new ValueRange(0m, null).OrNull();
-        try {
-            return new ValueRange(0m, Math.Max(Math.Abs(range.Min.Value), Math.Abs(range.Max.Value)));
-        }
-        catch (OverflowException) {
-            // |decimal.MinValue| does not fit a decimal: the upper bound is open, not wrong.
+        // |decimal.MinValue| does not fit a decimal: the upper bound is open, not wrong.
+        if (range.Min.Value == decimal.MinValue || range.Max.Value == decimal.MinValue)
             return new ValueRange(0m, null).OrNull();
-        }
+        return new ValueRange(0m, Math.Max(Math.Abs(range.Min.Value), Math.Abs(range.Max.Value)));
     }
 
     /// <summary>The interval of the smaller operand: the smaller of the lower bounds, the smaller of the upper

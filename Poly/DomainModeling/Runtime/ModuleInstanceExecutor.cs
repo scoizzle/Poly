@@ -99,12 +99,11 @@ public sealed partial class ModuleInstanceExecutor {
                 methods.Add(method);
                 continue;
             }
-            try {
-                methods.Add(method with {
-                    Body = ModuleMethodBinding.BindTypedParameters(type.Name, method).Tree
-                });
+            if (ModuleMethodBinding.TryBindTypedParameters(type.Name, method, out var tree, out _, out _)) {
+                methods.Add(method with { Body = tree });
             }
-            catch (InvalidOperationException) {
+            else {
+                // A body the binder cannot rewrite stays as lowered and fails closed when it is run.
                 methods.Add(method);
             }
         }
@@ -224,6 +223,8 @@ public sealed partial class ModuleInstanceExecutor {
             return outcome;
         }
         catch (HostException ex) {
+            // LOCAL: a host-call failure unwinds inside this executor to its transaction entry, which turns
+            // it into a ModuleOutcome; it never crosses the public API.
             Restore(state);
             return ModuleOutcome.Fail(ex.Message);
         }
@@ -474,12 +475,9 @@ public sealed partial class ModuleInstanceExecutor {
             return method;
         if (_bound.TryGetValue(method, out var bound))
             return bound;
-        try {
-            bound = method with { Body = ModuleMethodBinding.BindTypedParameters(entityName, method).Tree };
-        }
-        catch (InvalidOperationException) {
-            bound = method;
-        }
+        bound = ModuleMethodBinding.TryBindTypedParameters(entityName, method, out var tree, out _, out _)
+            ? method with { Body = tree }
+            : method;
         return _bound[method] = bound;
     }
 

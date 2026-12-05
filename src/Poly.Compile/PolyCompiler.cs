@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 using Poly.Analysis;
 using Poly.Ast;
 using Poly.DomainModeling.Compile;
@@ -118,16 +120,13 @@ public sealed class PolyCompiler {
             return Fail();
         }
 
-        DslSyntaxTree tree;
-        try {
-            tree = DslSyntaxTree.Parse(text);
-        }
-        catch (FormatException ex) {
-            // The header reader positions a duplicate id; HeaderFailure keeps the DSL0003 code for it,
-            // and hands any other refusal (a positioned tokenizer error included) to FromGrammar.
-            diags.Add(HeaderFailure(build, text, ex));
+        // The header reader positions a duplicate id; HeaderFailure keeps the DSL0003 code for it,
+        // and hands any other refusal (a positioned tokenizer error included) to FromGrammar.
+        if (!DslSyntaxTree.TryParse(text, out var parsed, out var headerError)) {
+            diags.Add(HeaderFailure(build, text, headerError!));
             return Fail();
         }
+        var tree = parsed!;
         cancel.ThrowIfCancellationRequested();
         if (tree.Name.Length > 0)
             domainName = tree.Name;
@@ -136,34 +135,44 @@ public sealed class PolyCompiler {
         if (!CheckExtensions(build, tree, listed, diags))
             return Fail();
 
-        DomainSession session;
-        List<DomainChange> changes;
+        DslSyntaxTree selected;
+        DomainSession? session;
+        List<DomainChange>? resolved = null;
         try {
-            var requested = LibrarySelection.Resolve(tree.Uses, _options);
+            if (!LibrarySelection.TryResolve(tree.Uses, _options, out var requested, out var selectionError)) {
+                diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, selectionError!.Message));
+                return Fail();
+            }
+            if (DroppedPinError(tree, requested) is { } pinError) {
+                diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Parse, pinError));
+                return Fail();
+            }
             // The resolver sees the ids the session loads, so the domain's extension facts, the
             // primitives they seed and their contract surfaces agree with the session whether
             // the document or the host named them.
-            RejectDroppedPins(tree, requested);
-            var selected = tree with { Uses = requested, UsesVersions = PinsFor(tree, requested) };
-            session = SessionFor(selected, target);
+            selected = tree with { Uses = requested, UsesVersions = PinsFor(tree, requested) };
+            if (!TrySessionFor(selected, target, out session, out var sessionError)) {
+                diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, sessionError!.Message));
+                return Fail();
+            }
             cancel.ThrowIfCancellationRequested();
-            changes = DomainCompilation.Resolve(selected, session);
+            if (!DomainCompilation.TryResolve(selected, session, out resolved, out var resolveError)) {
+                diags.Add(resolveError is GrammarException grammar
+                    ? FromGrammar(build, grammar)
+                    : build.Unplaced(Severities.Error, DiagnosticCodes.Parse, resolveError!.Message));
+                return Fail();
+            }
         }
         catch (OperationCanceledException) {
             throw;
         }
-        catch (GrammarException ex) {
-            diags.Add(FromGrammar(build, ex));
-            return Fail();
-        }
-        catch (FormatException ex) {
-            diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Parse, ex.Message));
-            return Fail();
-        }
+        // BOUNDARY: the expected library-selection and session failures are returned above; this reports
+        // only a genuinely unexpected failure (a throwing library registration, a bug) as a diagnostic.
         catch (Exception ex) {
             diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, ex.Message));
             return Fail();
         }
+        var changes = resolved!;
 
         if (changes.Count == 0) {
             diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Parse, "No domain changes parsed from the DSL text."));
@@ -259,15 +268,23 @@ public sealed class PolyCompiler {
         return refusal is null && !diags.Any(d => d.IsError) ? files : [];
     }
 
-    private DomainSession SessionFor(DslSyntaxTree selected, string? target) {
+    private bool TrySessionFor(
+        DslSyntaxTree selected, string? target, [NotNullWhen(true)] out DomainSession? session, out Exception? error) {
         var ids = selected.Uses;
         var key = string.Join('\n', ids) + "\ntarget:" + (target ?? "");
-        if (_session is not null && _sessionKey == key)
-            return _session;
-        var session = LibrarySelection.Load(ids, _options).WithTarget(target);
+        if (_session is not null && _sessionKey == key) {
+            session = _session;
+            error = null;
+            return true;
+        }
+        if (!LibrarySelection.TryLoad(ids, _options, out var loaded, out error)) {
+            session = null;
+            return false;
+        }
+        session = loaded.WithTarget(target);
         _session = session;
         _sessionKey = key;
-        return session;
+        return true;
     }
 
     /// <summary>
@@ -285,12 +302,12 @@ public sealed class PolyCompiler {
     /// under a vendor) has no surface to pin: the resolver's own refusal, kept for the id it
     /// never sees.
     /// </summary>
-    private static void RejectDroppedPins(DslSyntaxTree tree, IReadOnlyList<string> selected) {
+    private static string? DroppedPinError(DslSyntaxTree tree, IReadOnlyList<string> selected) {
         for (var i = 0; i < tree.Uses.Count && i < tree.UsesVersions.Count; i++) {
             if (tree.UsesVersions[i] is { } pin && !selected.Contains(tree.Uses[i], StringComparer.Ordinal))
-                throw new FormatException(
-                    $"Extension '{tree.Uses[i]}' pins surface version '{pin}' but contributed no contract.");
+                return $"Extension '{tree.Uses[i]}' pins surface version '{pin}' but contributed no contract.";
         }
+        return null;
     }
 
     private bool CheckExtensions(
@@ -362,20 +379,8 @@ public sealed class PolyCompiler {
     /// text does not tokenize at all (the tokenizer's own refusal is already the reported one).
     /// </summary>
     private static DslToken? DuplicateIdToken(string text) {
-        var tokens = new List<DslToken>();
-        try {
-            var reader = new DslTokenReader(text);
-            while (true) {
-                var token = reader.Peek();
-                tokens.Add(token);
-                if (token.Kind == DslTokenKind.EndOfFile)
-                    break;
-                reader.Consume(1);
-            }
-        }
-        catch (FormatException) {
+        if (!DslTokenReader.TryReadAll(text, out var tokens, out _))
             return null;
-        }
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 2; DslSyntaxTree.TryReadUse(tokens, i, out var id, out _, out var next); i = next) {
             if (!seen.Add(id))

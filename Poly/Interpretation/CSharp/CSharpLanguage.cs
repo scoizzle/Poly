@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 using Poly.Grammar;
 
 namespace Poly.Interpretation.CSharp;
@@ -32,4 +34,18 @@ public static class CSharpLanguage {
 
     /// <summary>Reads a C# compilation unit back into a Poly AST.</summary>
     public static CompilationUnitNode Read(string text) => CSharpReader.Read(text);
+
+    /// <summary>Reads a C# compilation unit back into a Poly AST, or reports that the text is outside the table.
+    /// The positioned refusal is the same one <see cref="Read"/> throws.</summary>
+    public static bool TryRead(string text, [NotNullWhen(true)] out CompilationUnitNode? unit) {
+        try {
+            unit = CSharpReader.Read(text);
+            return true;
+        }
+        // LOCAL: the reader's positioned refusal unwinds to this entry, which turns it into a result.
+        catch (FormatException) {
+            unit = null;
+            return false;
+        }
+    }
 }

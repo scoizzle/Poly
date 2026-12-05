@@ -29,16 +29,18 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
 
     private static DomainToolResponse? TryParseDslExpression(string expressionDsl, out DomainExpression expr) {
         expr = null!;
-        try {
-            // Product authoring tables (temporal + storage) — same folds as add(kind: policy).
-            expr = DslExpressionFragment.Resolve(
-                DslExpressionFragment.ParseExpressionFragment(expressionDsl), ExtensionCatalog.Core.Authoring);
-            return null;
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(Success: false, Message: $"Invalid expression: {ex.Message}", Data: new { parseError = ex.Message }, Affordances: []);
-        }
+        // Product authoring tables (temporal + storage) — same folds as add(kind: policy).
+        if (!DslExpressionFragment.TryParseExpressionFragment(expressionDsl, out var parsed, out var parseError))
+            return InvalidExpression(parseError!.Message);
+        if (!DslExpressionFragment.TryResolve(
+                parsed, ExtensionCatalog.Core.Authoring, out var resolved, out var resolveError))
+            return InvalidExpression(resolveError!.Message);
+        expr = resolved;
+        return null;
     }
+
+    private static DomainToolResponse InvalidExpression(string message) =>
+        new(Success: false, Message: $"Invalid expression: {message}", Data: new { parseError = message }, Affordances: []);
 
     private static List<string> ErrorMessages(AnalysisResult analysis) =>
         [.. analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Message)];
@@ -54,38 +56,43 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         if (state.LatestAnalysis.HasErrors)
             return new DomainToolResponse(Success: false, Message: "Domain has analysis errors; nothing was exported.", SessionId: sessionId, Diagnostics: ErrorMessages(state.LatestAnalysis), Affordances: ["get_domain_analysis"]);
 
-        (DomainSession Session, AnalysisResult Analysis)? execution = null;
+        (DomainSession Session, AnalysisResult Analysis) execution;
         try {
-            // Emit through the compilation the executor runs, not the authored session: the
-            // constraint-compiled module is the one consumers get, and binding a second session
-            // here would evict it from RuntimeAnalysisCache (#387).
+            // BOUNDARY: compiling this domain runs the domain's own libraries (the persistence overlay adds
+            // analyzers), so a refusal is reported to the caller with the execution analysis's diagnostics.
             execution = state.Execution;
-            // The shared produce gate (the one polyc build runs), on the compilation the executor
-            // runs. A refusal is a diagnostic, not an exception.
-            var produced = Poly.Compile.PolyCompiler.Produce(
-                execution.Value.Session, state.Domain, execution.Value.Analysis, "<workspace>");
-            if (!produced.Succeeded) {
-                var reasons = produced.Diagnostics.Where(d => d.IsError).Select(d => d.Message).ToList();
-                return new DomainToolResponse(Success: false, Message: $"Domain-to-C# export failed: {(reasons.Count > 0 ? reasons[0] : "the domain was refused")}", SessionId: sessionId, Data: new { error = reasons.FirstOrDefault() }, Diagnostics: reasons.Take(3).ToList() is { Count: > 0 } top ? top : null, Affordances: []);
-            }
-            var files = produced.Files;
-            // One compilation unit, not the per-entity files joined: `poly_export csharp` returns a single
-            // .cs artifact, and concatenated units put a `using` after a type and a second file-scoped
-            // namespace in it (CS1529/CS8954, #489).
-            var csharp = execution.Value.Session.EmitSingleUnit(state.Domain, execution.Value.Analysis);
-            return new DomainToolResponse(Success: true, Message: $"Domain exported to C#: {files.Count} file(s).", SessionId: sessionId, Data: new { csharp, fileCount = files.Count, files = files.Select(f => f.FileName).ToArray() }, Affordances: ["get_domain_overview", "get_entity_detail", "apply_dsl"]);
         }
         catch (Exception ex) {
-            // The execution analysis can carry errors the authoring analysis does not (the
-            // persistence overlay adds analyzers), and lowering refuses the domain for them. Report
-            // them rather than the bare message.
-            var diagnostics = state.ExecutionAnalysisIfCreated?.Diagnostics
-                .Where(d => d.Severity == DiagnosticSeverity.Error)
-                .Select(d => d.Message)
-                .Take(3)
-                .ToList();
-            return new DomainToolResponse(Success: false, Message: $"Domain-to-C# export failed: {ex.Message}", SessionId: sessionId, Data: new { error = ex.Message }, Diagnostics: diagnostics is { Count: > 0 } ? diagnostics : null, Affordances: []);
+            return ExportFailure(state, sessionId, ex.Message);
         }
+        // The shared produce gate (the one polyc build runs), on the compilation the executor
+        // runs. A refusal is a diagnostic, not an exception.
+        var produced = Poly.Compile.PolyCompiler.Produce(
+            execution.Session, state.Domain, execution.Analysis, "<workspace>");
+        if (!produced.Succeeded) {
+            var reasons = produced.Diagnostics.Where(d => d.IsError).Select(d => d.Message).ToList();
+            return new DomainToolResponse(Success: false, Message: $"Domain-to-C# export failed: {(reasons.Count > 0 ? reasons[0] : "the domain was refused")}", SessionId: sessionId, Data: new { error = reasons.FirstOrDefault() }, Diagnostics: reasons.Take(3).ToList() is { Count: > 0 } top ? top : null, Affordances: []);
+        }
+        var files = produced.Files;
+        // One compilation unit, not the per-entity files joined: `poly_export csharp` returns a single
+        // .cs artifact, and concatenated units put a `using` after a type and a second file-scoped
+        // namespace in it (CS1529/CS8954, #489).
+        if (!execution.Session.TryEmitSingleUnit(state.Domain, execution.Analysis, out var csharp, out var vmErrors))
+            return ExportFailure(state, sessionId, vmErrors[0]);
+        return new DomainToolResponse(Success: true, Message: $"Domain exported to C#: {files.Count} file(s).", SessionId: sessionId, Data: new { csharp, fileCount = files.Count, files = files.Select(f => f.FileName).ToArray() }, Affordances: ["get_domain_overview", "get_entity_detail", "apply_dsl"]);
+    }
+
+    /// <summary>
+    /// The failed export response: the refusal text plus the execution analysis's error diagnostics, when it
+    /// was built before the refusal.
+    /// </summary>
+    private static DomainToolResponse ExportFailure(McpSessionState state, string sessionId, string message) {
+        var diagnostics = state.ExecutionAnalysisIfCreated?.Diagnostics
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Select(d => d.Message)
+            .Take(3)
+            .ToList();
+        return new DomainToolResponse(Success: false, Message: $"Domain-to-C# export failed: {message}", SessionId: sessionId, Data: new { error = message }, Diagnostics: diagnostics is { Count: > 0 } ? diagnostics : null, Affordances: []);
     }
 
     // ── JSON Schema export ───────────────────────────────────────
@@ -99,26 +106,15 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         if (state.LatestAnalysis.HasErrors)
             return new DomainToolResponse(Success: false, Message: "Domain has analysis errors; nothing was exported.", SessionId: sessionId, Diagnostics: ErrorMessages(state.LatestAnalysis), Affordances: ["get_domain_analysis", "validate_dsl"]);
 
-        try {
-            var json = JsonSchemaExporter.Export(state.Domain);
-            var entityCount = state.Domain.Types.OfType<Entity>().Count();
-            return new DomainToolResponse(
-                Success: true,
-                Message: $"Domain exported as JSON Schema: {entityCount} entities.",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new JsonSchemaExportData(json, entityCount),
-                Affordances: ["get_domain_overview", "export_dsl", "export_domain_to_csharp"]);
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"JSON Schema export failed: {ex.Message}",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new { error = ex.Message },
-                Affordances: ["get_domain_analysis"]);
-        }
+        var json = JsonSchemaExporter.Export(state.Domain);
+        var entityCount = state.Domain.Types.OfType<Entity>().Count();
+        return new DomainToolResponse(
+            Success: true,
+            Message: $"Domain exported as JSON Schema: {entityCount} entities.",
+            SessionId: sessionId,
+            Revision: state.Revision,
+            Data: new JsonSchemaExportData(json, entityCount),
+            Affordances: ["get_domain_overview", "export_dsl", "export_domain_to_csharp"]);
     }
 
     // ── JSON-LD export ───────────────────────────────────────────
@@ -132,31 +128,20 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         if (state.LatestAnalysis.HasErrors)
             return new DomainToolResponse(Success: false, Message: "Domain has analysis errors; nothing was exported.", SessionId: sessionId, Diagnostics: ErrorMessages(state.LatestAnalysis), Affordances: ["get_domain_analysis", "validate_dsl"]);
 
-        try {
-            var jsonLd = JsonLdExporter.Export(state.Domain);
-            var entities = state.Domain.Types.OfType<Entity>().ToList();
-            var valueTypes = state.Domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>().ToList();
-            var classCount = entities.Count + valueTypes.Count
-                + state.Domain.Types.OfType<EnumType>().Count();
-            var propertyCount = entities.Sum(e => e.Properties.Count + e.Navigations.Count)
-                + valueTypes.Sum(v => v.Properties.Count);
-            return new DomainToolResponse(
-                Success: true,
-                Message: $"Domain exported as JSON-LD: {classCount} classes, {propertyCount} properties.",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new JsonLdExportData(jsonLd, classCount, propertyCount),
-                Affordances: ["get_domain_overview", "export_domain_to_json_schema", "export_dsl"]);
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"JSON-LD export failed: {ex.Message}",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new { error = ex.Message },
-                Affordances: ["get_domain_analysis"]);
-        }
+        var jsonLd = JsonLdExporter.Export(state.Domain);
+        var entities = state.Domain.Types.OfType<Entity>().ToList();
+        var valueTypes = state.Domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>().ToList();
+        var classCount = entities.Count + valueTypes.Count
+            + state.Domain.Types.OfType<EnumType>().Count();
+        var propertyCount = entities.Sum(e => e.Properties.Count + e.Navigations.Count)
+            + valueTypes.Sum(v => v.Properties.Count);
+        return new DomainToolResponse(
+            Success: true,
+            Message: $"Domain exported as JSON-LD: {classCount} classes, {propertyCount} properties.",
+            SessionId: sessionId,
+            Revision: state.Revision,
+            Data: new JsonLdExportData(jsonLd, classCount, propertyCount),
+            Affordances: ["get_domain_overview", "export_domain_to_json_schema", "export_dsl"]);
     }
 
     // ── SHACL export ─────────────────────────────────────────────
@@ -170,27 +155,16 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         if (state.LatestAnalysis.HasErrors)
             return new DomainToolResponse(Success: false, Message: "Domain has analysis errors; nothing was exported.", SessionId: sessionId, Diagnostics: ErrorMessages(state.LatestAnalysis), Affordances: ["get_domain_analysis", "validate_dsl"]);
 
-        try {
-            var shapes = ShaclExporter.Export(state.Domain);
-            var entities = state.Domain.Types.OfType<Entity>().ToList();
-            var propertyCount = entities.Sum(e => e.Properties.Count + e.Navigations.Count);
-            return new DomainToolResponse(
-                Success: true,
-                Message: $"Domain exported as SHACL: {entities.Count} node shapes, {propertyCount} property shapes.",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new ShaclExportData(shapes, entities.Count, propertyCount),
-                Affordances: ["get_domain_overview", "export_domain_to_json_ld", "export_domain_to_json_schema"]);
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"SHACL export failed: {ex.Message}",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new { error = ex.Message },
-                Affordances: ["get_domain_analysis"]);
-        }
+        var shapes = ShaclExporter.Export(state.Domain);
+        var entities = state.Domain.Types.OfType<Entity>().ToList();
+        var propertyCount = entities.Sum(e => e.Properties.Count + e.Navigations.Count);
+        return new DomainToolResponse(
+            Success: true,
+            Message: $"Domain exported as SHACL: {entities.Count} node shapes, {propertyCount} property shapes.",
+            SessionId: sessionId,
+            Revision: state.Revision,
+            Data: new ShaclExportData(shapes, entities.Count, propertyCount),
+            Affordances: ["get_domain_overview", "export_domain_to_json_ld", "export_domain_to_json_schema"]);
     }
 
     // ── HTML docs export ─────────────────────────────────────────
@@ -204,26 +178,15 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         if (state.LatestAnalysis.HasErrors)
             return new DomainToolResponse(Success: false, Message: "Domain has analysis errors; nothing was exported.", SessionId: sessionId, Diagnostics: ErrorMessages(state.LatestAnalysis), Affordances: ["get_domain_analysis", "validate_dsl"]);
 
-        try {
-            var html = DomainHtmlExporter.Export(state.Domain);
-            var entityCount = state.Domain.Types.OfType<Entity>().Count();
-            return new DomainToolResponse(
-                Success: true,
-                Message: $"Domain exported as HTML documentation: {entityCount} entities.",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new HtmlExportData(html, entityCount),
-                Affordances: ["get_domain_report", "export_domain_to_json_schema", "export_dsl"]);
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"HTML export failed: {ex.Message}",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new { error = ex.Message },
-                Affordances: ["get_domain_analysis"]);
-        }
+        var html = DomainHtmlExporter.Export(state.Domain);
+        var entityCount = state.Domain.Types.OfType<Entity>().Count();
+        return new DomainToolResponse(
+            Success: true,
+            Message: $"Domain exported as HTML documentation: {entityCount} entities.",
+            SessionId: sessionId,
+            Revision: state.Revision,
+            Data: new HtmlExportData(html, entityCount),
+            Affordances: ["get_domain_report", "export_domain_to_json_schema", "export_dsl"]);
     }
 
     // ── DTO types ───────────────────────────────────────────────
@@ -258,15 +221,17 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         if (parseFailure is not null) return parseFailure;
 
         // Parse the binding bag
-        Dictionary<string, object?> subjectValues;
+        Dictionary<string, object?>? parsedBindings = null;
         try {
-            subjectValues = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(bindings)
-                ?.ToDictionary(kv => kv.Key, kv => JsonElementToClrValue(kv.Value), StringComparer.Ordinal)
-                ?? throw new ArgumentException("Failed to parse bindings JSON.");
+            parsedBindings = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(bindings)
+                ?.ToDictionary(kv => kv.Key, kv => JsonElementToClrValue(kv.Value), StringComparer.Ordinal);
         }
         catch (Exception ex) {
             return new DomainToolResponse(Success: false, Message: $"Invalid bindings: {ex.Message}", Affordances: []);
         }
+        if (parsedBindings is null)
+            return new DomainToolResponse(Success: false, Message: "Invalid bindings: Failed to parse bindings JSON.", Affordances: []);
+        var subjectValues = parsedBindings;
 
         // G1: Fail closed — every name the expression reads is a bound property. A bare enum
         // member (`Level is Senior`) is not a property; the analysis resolves it against the
@@ -282,43 +247,39 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
                 Affordances: ["poly_check"]);
         }
 
-        try {
-            // The declared type when the model states one (an enum property must stay its enum,
-            // so `Level is Senior` resolves); else the literal's own type.
-            var propertyTypes = PropertyTypes(model, expr, subjectValues.Keys);
-            var props = subjectValues.Keys
-                .Select(k => new Property(k, new DomainTypeReference(propertyTypes[k]), []))
-                .ToList();
-            var policy = new Policy("_sim", expr);
-            var entity = new Entity("Subject", props, [], [policy], []); // Policies = [policy] so EvaluatePolicy cache hits
-            // The model's own functions and enums are in scope for the fragment; the primitives
-            // a parsed domain starts with resolve its property types.
-            var domain = ProbeDomain(model, entity);
-            // Create refuses a domain with analysis errors; report them as diagnostics instead.
-            // Create reads this same cached analysis.
-            var analysis = RuntimeAnalysisCache.Analysis(domain);
-            if (analysis.HasErrors) {
-                // The summary carries the first errors: a bare "has analysis errors" leaves the
-                // caller to go reading findings to learn what to write.
-                var errors = ErrorMessages(analysis);
-                return new DomainToolResponse(
-                    Success: false,
-                    Message: $"Expression has analysis errors: {string.Join(" ", errors.Take(3))}",
-                    Diagnostics: errors,
-                    Affordances: []);
-            }
-            var executor = new ModuleInstanceExecutor(domain);
-            var created = executor.Create(entity.Name, subjectValues);
-            if (!created.Succeeded || created.Instance is not { } instance)
-                return new DomainToolResponse(Success: false, Message: $"Oracle failed: {created.Error}", Data: new { error = created.Error }, Affordances: []);
-            var result = executor.EvaluatePolicy(instance, policy.Name);
+        // The declared type when the model states one (an enum property must stay its enum,
+        // so `Level is Senior` resolves); else the literal's own type.
+        var propertyTypes = PropertyTypes(model, expr, subjectValues.Keys);
+        var props = subjectValues.Keys
+            .Select(k => new Property(k, new DomainTypeReference(propertyTypes[k]), []))
+            .ToList();
+        var policy = new Policy("_sim", expr);
+        var entity = new Entity("Subject", props, [], [policy], []); // Policies = [policy] so EvaluatePolicy cache hits
+        // The model's own functions and enums are in scope for the fragment; the primitives
+        // a parsed domain starts with resolve its property types.
+        var domain = ProbeDomain(model, entity);
+        // Create refuses a domain with analysis errors; report them as diagnostics instead.
+        // Create reads this same cached analysis.
+        var analysis = RuntimeAnalysisCache.Analysis(domain);
+        if (analysis.HasErrors) {
+            // The summary carries the first errors: a bare "has analysis errors" leaves the
+            // caller to go reading findings to learn what to write.
+            var errors = ErrorMessages(analysis);
+            return new DomainToolResponse(
+                Success: false,
+                Message: $"Expression has analysis errors: {string.Join(" ", errors.Take(3))}",
+                Diagnostics: errors,
+                Affordances: []);
+        }
+        var executor = new ModuleInstanceExecutor(domain);
+        var created = executor.Create(entity.Name, subjectValues);
+        if (!created.Succeeded || created.Instance is not { } instance)
+            return new DomainToolResponse(Success: false, Message: $"Oracle failed: {created.Error}", Data: new { error = created.Error }, Affordances: []);
+        if (!executor.TryEvaluatePolicy(instance, policy.Name, out var result, out var policyFailure))
+            return new DomainToolResponse(Success: false, Message: $"Oracle failed: {policyFailure}", Data: new { error = policyFailure }, Affordances: []);
 
-            var data = new { result };
-            return new DomainToolResponse(Success: true, Message: result ? "Expression passed (true)." : "Expression failed (false).", Data: data, Affordances: ["add", "create_instance", "evaluate_policy"]);
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(Success: false, Message: $"Oracle failed: {ex.Message}", Data: new { error = ex.Message }, Affordances: []);
-        }
+        var data = new { result };
+        return new DomainToolResponse(Success: true, Message: result ? "Expression passed (true)." : "Expression failed (false).", Data: data, Affordances: ["add", "create_instance", "evaluate_policy"]);
     }
 
     /// <summary>

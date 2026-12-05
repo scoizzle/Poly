@@ -40,12 +40,9 @@ public static class PolyEdit {
 
         foreach (var op in parsed) {
             DslOutline outline;
-            try {
-                outline = DslOutline.Build(text);
-            }
-            catch (FormatException ex) {
-                return EditOutcome.Fail("EDIT_NOT_ADDRESSABLE", $"The stored document could not be outlined: {ex.Message}");
-            }
+            if (!DslOutline.TryBuild(text, out var built, out var outlineError))
+                return EditOutcome.Fail("EDIT_NOT_ADDRESSABLE", $"The stored document could not be outlined: {outlineError!.Message}");
+            outline = built!;
 
             (int Start, int End, string Insert)? splice;
             string path;
@@ -361,13 +358,10 @@ public static class PolyEdit {
 
     /// <summary>The first token's fragment-relative position, for a kind-mismatch message.</summary>
     private static (int Line, int Col) FirstTokenPosition(string dsl) {
-        try {
-            var first = new DslTokenReader(dsl).Peek(0);
-            return (first.Line, first.Col);
-        }
-        catch (FormatException) {
+        if (!DslTokenReader.TryReadAll(dsl, out var tokens, out _))
             return (1, 1);
-        }
+        var first = tokens[0];
+        return (first.Line, first.Col);
     }
 
     /// <summary>
@@ -378,22 +372,9 @@ public static class PolyEdit {
         if (TopLevelKind(dsl) != "uses")
             return DeclaredName(dsl);
 
-        try {
-            var tokens = new List<DslToken>();
-            var reader = new DslTokenReader(dsl);
-            while (true) {
-                var token = reader.Peek();
-                if (token.Kind == DslTokenKind.EndOfFile)
-                    break;
-                tokens.Add(token);
-                reader.Consume(1);
-            }
-
-            return DslSyntaxTree.TryReadUse(tokens, 0, out var id, out _, out _) ? "uses:" + id : null;
-        }
-        catch (FormatException) {
+        if (!DslTokenReader.TryReadAll(dsl, out var tokens, out _))
             return null;
-        }
+        return DslSyntaxTree.TryReadUse(tokens, 0, out var id, out _, out _) ? "uses:" + id : null;
     }
 
     /// <summary>
@@ -402,20 +383,17 @@ public static class PolyEdit {
     /// the name follows the kind.
     /// </summary>
     private static string? DeclaredName(string dsl) {
-        try {
-            var reader = new DslTokenReader(dsl);
-            var marked = reader.Peek(0).Kind == DslTokenKind.Public;
-            var first = reader.Peek(marked ? 1 : 0);
-            var second = reader.Peek(marked ? 2 : 1);
-            if (marked)
-                return IsKindWord(first) && IsNameToken(second) ? second.Name() : null;
-            return second.Kind == DslTokenKind.Colon && IsNameToken(first)
-                ? first.Name()
-                : null;
-        }
-        catch (FormatException) {
+        if (!DslTokenReader.TryReadAll(dsl, out var tokens, out _))
             return null;
-        }
+        DslToken At(int index) => index < tokens.Count ? tokens[index] : tokens[^1];
+        var marked = At(0).Kind == DslTokenKind.Public;
+        var first = At(marked ? 1 : 0);
+        var second = At(marked ? 2 : 1);
+        if (marked)
+            return IsKindWord(first) && IsNameToken(second) ? second.Name() : null;
+        return second.Kind == DslTokenKind.Colon && IsNameToken(first)
+            ? first.Name()
+            : null;
     }
 
     /// <summary>A token shaped like a declared name (the same kinds the unmarked form accepts).</summary>
@@ -427,24 +405,22 @@ public static class PolyEdit {
         token.Kind is DslTokenKind.Entity or DslTokenKind.Action || DslGrammar.IsValueWord(token);
 
     private static string TopLevelKind(string dsl) {
-        try {
-            var reader = new DslTokenReader(dsl);
-            var marked = reader.Peek(0).Kind == DslTokenKind.Public;
-            var first = reader.Peek(marked ? 1 : 0);
+        if (DslTokenReader.TryReadAll(dsl, out var tokens, out _)) {
+            DslToken At(int index) => index < tokens.Count ? tokens[index] : tokens[^1];
+            var marked = At(0).Kind == DslTokenKind.Public;
+            var first = At(marked ? 1 : 0);
             if (first.Kind == DslTokenKind.Uses)
                 return "uses";
             if (marked)
                 return DslGrammar.IsValueWord(first) ? "value" : "entity";
-            if (reader.Peek(1).Kind == DslTokenKind.Colon)
-                return DslTokenText.Word(reader.Peek(2)) switch {
+            if (At(1).Kind == DslTokenKind.Colon)
+                return DslTokenText.Word(At(2)) switch {
                     "enum" => "enum",
                     "value" => "value",
                     "contract" => "contract",
                     "bind" => "bind",
                     _ => "entity",
                 };
-        }
-        catch (FormatException) {
         }
         return "entity";
     }
@@ -489,22 +465,17 @@ public static class PolyEdit {
     /// <summary>The indexes of the lines that start inside a multi-line string literal.</summary>
     private static HashSet<int> StringContentLines(List<string> lines) {
         var verbatim = new HashSet<int>();
-        try {
-            var text = string.Join("\n", lines);
-            var reader = new DslTokenReader(text);
-            for (var t = reader.Peek(); t.Kind != DslTokenKind.EndOfFile; t = reader.Peek()) {
-                if (t.Kind == DslTokenKind.StringLiteral) {
-                    var breaks = text.AsSpan(t.Start, t.Length).Count('\n');
-                    for (var k = 1; k <= breaks; k++)
-                        verbatim.Add(t.Line - 1 + k);
-                }
-                reader.Consume(1);
+        var text = string.Join("\n", lines);
+        // A snippet that does not lex is refused by the gate that parses the spliced text.
+        if (!DslTokenReader.TryReadAll(text, out var tokens, out _))
+            return verbatim;
+        foreach (var t in tokens) {
+            if (t.Kind == DslTokenKind.StringLiteral) {
+                var breaks = text.AsSpan(t.Start, t.Length).Count('\n');
+                for (var k = 1; k <= breaks; k++)
+                    verbatim.Add(t.Line - 1 + k);
             }
         }
-        catch (FormatException) {
-            // A snippet that does not lex is refused by the gate that parses the spliced text.
-        }
-
         return verbatim;
     }
 

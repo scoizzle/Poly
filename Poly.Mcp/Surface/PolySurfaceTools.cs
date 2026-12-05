@@ -663,6 +663,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                 }
             }
             catch (Exception ex) {
+                // Local: a malformed step is thrown by this loop's own helpers (Required, the key
+                // check) and becomes a failed step here. It never leaves poly_simulate.
                 response = new DomainToolResponse(false, $"Step {index} failed: {ex.Message}");
             }
 
@@ -753,13 +755,10 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
     private static (DslOutline? Outline, LineMap? Lines) SourceOutline(string? sourceText) {
         if (string.IsNullOrEmpty(sourceText))
             return (null, null);
-        try {
-            return (DslOutline.Build(sourceText), new LineMap(sourceText));
-        }
-        catch (FormatException) {
-            // A document the tokenizer rejects has no outline; the finding keeps its element path.
-            return (null, null);
-        }
+        // A document the tokenizer rejects has no outline; the finding keeps its element path.
+        return DslOutline.TryBuild(sourceText, out var outline, out _)
+            ? (outline, new LineMap(sourceText))
+            : (null, null);
     }
 
     /// <summary>The 1-based line and column the element path starts at, or nulls when the outline cannot reach it.</summary>
@@ -871,8 +870,11 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             try {
                 File.Delete(path);
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                // File I/O at the workspace-close boundary: a failed delete never fails the close,
+                // so name the file the server could not remove instead of swallowing it.
+                logger.LogDebug(ex, "Could not delete exported artifact {Path}", path);
+            }
         }
     }
 

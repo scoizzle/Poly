@@ -1169,6 +1169,8 @@ public static partial class AbiEmitter {
         catch (Exception ex) when (
             ex is (InvalidOperationException or NotSupportedException)
             and not (UnresumableBodyRejection or InvokeChainTooDeepException)) {
+            // LOCAL: this callee's compile refusal unwinds to this emitter entry, which falls back to a CLR lookup
+            // (or rethrows for an async/iterator body); it never crosses the compile door as a caught-and-branched outcome.
             // Drop this slot and everything compiled under it: those bodies may
             // call this slot, which stays empty.
             pending.RemoveRange(start, pending.Count - start);
@@ -1186,6 +1188,7 @@ public static partial class AbiEmitter {
             return null;
         }
         catch (Exception) when (outermost) {
+            // LOCAL: a refusal or out-of-stack stop at depth unwinds to the outermost link, which drops the pending set.
             // An exception thrown at depth (a compile refusal or an out-of-stack stop) unwinds through every
             // enclosing call. No handler runs below the outermost one: the stack is nearly spent, and a
             // per-level catch/rethrow would need stack to run exactly where there is none (#1115). The

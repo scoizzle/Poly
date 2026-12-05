@@ -35,6 +35,34 @@ public sealed class DslTokenReader : BufferedTokenReader<DslToken, DslTokenKind>
     /// <summary>The document every token of this reader points into.</summary>
     public SourceText Source { get; }
 
+    /// <summary>
+    /// Every token of <paramref name="text"/>, or false with the scanner's positioned error instead of
+    /// throwing it past this entry. Callers branch on the returned state; the error is the value they read.
+    /// </summary>
+    public static bool TryReadAll(string text, out List<DslToken> tokens, out FormatException? error) {
+        ArgumentNullException.ThrowIfNull(text);
+        tokens = [];
+        try {
+            var reader = new DslTokenReader(text);
+            while (true) {
+                var token = reader.Peek();
+                tokens.Add(token);
+                if (token.Kind == DslTokenKind.EndOfFile)
+                    break;
+                reader.Consume(1);
+            }
+            error = null;
+            return true;
+        }
+        // LOCAL: the scanner's expected-input errors unwind to the reader's own entry point here,
+        // which turns them into the failure state; they never cross this public API.
+        catch (FormatException ex) {
+            tokens = [];
+            error = ex;
+            return false;
+        }
+    }
+
     // The string a SourceText was built over (the public constructor's own string), or a copy.
     private static string TextOf(SourceText source) {
         ArgumentNullException.ThrowIfNull(source);

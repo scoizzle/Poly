@@ -42,28 +42,37 @@ internal static class StageEntryFacts {
     /// with no stages or only the implicit stage (<see cref="EntityStructureAnalyzer.IsImplicitStage"/>).
     /// </summary>
     public static IReadOnlySet<string> EntryAssignedProperties(Entity entity, Domain domain) {
-        if (entity.InitialStage() is not { } initial || EntityStructureAnalyzer.IsImplicitStage(entity, domain))
+        if (WalkInitialEntry(entity, domain) is not { } walk)
             return FrozenSet<string>.Empty;
-
-        var walk = new CreateWalk(entity, LifecyclePropertyName(entity, domain));
-        walk.Effects(initial.OnEntryEffects);
+        if (walk.Failure is { } failure)
+            throw new UnresolvableStageHopException(failure);
         return walk.Names.ToFrozenSet(StringComparer.Ordinal);
     }
 
     /// <summary>
     /// <see cref="EntryAssignedProperties"/> for a fail-closed analysis check: false (and an empty
-    /// set) when a hop targets a stage the entity lacks, so the analyzer never takes an exception as
-    /// control flow. Only that failure is caught; the unresolvable hop is reported on its own.
+    /// set) when a hop targets a stage the entity lacks, so the analyzer reads the walk's failure
+    /// state instead of catching an exception.
     /// </summary>
     public static bool TryEntryAssignedProperties(Entity entity, Domain domain, out IReadOnlySet<string> names) {
-        try {
-            names = EntryAssignedProperties(entity, domain);
+        if (WalkInitialEntry(entity, domain) is not { } walk) {
+            names = FrozenSet<string>.Empty;
             return true;
         }
-        catch (UnresolvableStageHopException) {
+        if (walk.Failure is { } failure) {
             names = FrozenSet<string>.Empty;
             return false;
         }
+        names = walk.Names.ToFrozenSet(StringComparer.Ordinal);
+        return true;
+    }
+
+    private static CreateWalk? WalkInitialEntry(Entity entity, Domain domain) {
+        if (entity.InitialStage() is not { } initial || EntityStructureAnalyzer.IsImplicitStage(entity, domain))
+            return null;
+        var walk = new CreateWalk(entity, LifecyclePropertyName(entity, domain));
+        walk.Effects(initial.OnEntryEffects);
+        return walk;
     }
 
     /// <summary>
@@ -114,9 +123,15 @@ internal static class StageEntryFacts {
 
         public HashSet<string> Names { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>The unresolvable hop's message; a non-null value stops the walk.</summary>
+        public string? Failure { get; private set; }
+
         public void Effects(IEnumerable<Effect> effects) {
-            foreach (var effect in effects)
+            foreach (var effect in effects) {
+                if (Failure is not null)
+                    return;
                 Walk(effect);
+            }
         }
 
         private void Walk(Effect effect) {
@@ -200,10 +215,11 @@ internal static class StageEntryFacts {
         }
 
         private void Hop(StageTransitionEffect transition) {
-            // Lower's fail-closed boundary: a hop to a stage the entity lacks throws.
-            if (FindStage(transition.TargetStage.StageName) is not { } target)
-                throw new UnresolvableStageHopException(
-                    $"Stage '{transition.TargetStage.StageName}' does not exist on entity '{entity.Name}'.");
+            // Lower's fail-closed boundary: a hop to a stage the entity lacks is the walk's failure state.
+            if (FindStage(transition.TargetStage.StageName) is not { } target) {
+                Failure = $"Stage '{transition.TargetStage.StageName}' does not exist on entity '{entity.Name}'.";
+                return;
+            }
 
             if (_cursor is not null) {
                 if (FindStage(_cursor) is { } source)

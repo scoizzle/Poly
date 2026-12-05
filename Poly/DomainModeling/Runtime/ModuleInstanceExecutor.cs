@@ -145,11 +145,24 @@ public sealed partial class ModuleInstanceExecutor {
     }
 
     /// <summary>
+    /// The throwing form of <see cref="TryEvaluatePolicy"/>: a policy whose body raises
+    /// <see cref="ConstraintFailureException"/> rethrows it with the same text, as the executor did before the
+    /// Try form existed. A test oracle reaches it by name.
+    /// </summary>
+    public bool EvaluatePolicy(ModuleInstance instance, string policyName) =>
+        TryEvaluatePolicy(instance, policyName, out var result, out var failure)
+            ? result
+            : throw new ConstraintFailureException(failure!);
+
+    /// <summary>
     /// Evaluates a named policy: the policy body the lowering cached, run on the
     /// instance's dictionary. Links are read from the bag's relationship fields.
-    /// Fail closed when the policy has no cached body.
+    /// Fail closed when the policy has no cached body, which stays an invariant throw.
+    /// A body that raises <see cref="ConstraintFailureException"/> (the module's own refusal) is the
+    /// failure state, with that exception's text.
     /// </summary>
-    public bool EvaluatePolicy(ModuleInstance instance, string policyName) {
+    public bool TryEvaluatePolicy(
+        ModuleInstance instance, string policyName, out bool result, out string? failure) {
         ArgumentNullException.ThrowIfNull(instance);
         ArgumentException.ThrowIfNullOrEmpty(policyName);
         lock (_gate) {
@@ -158,19 +171,29 @@ public sealed partial class ModuleInstanceExecutor {
                 || body is null)
                 throw new InvalidOperationException(
                     $"Policy body '{policyName}' is missing on entity '{instance.EntityName}'.");
-            if (!TryCompile(instance.EntityName, $"policy:{policyName}", body, [], out var compiled, out var failure)) {
+            if (!TryCompile(instance.EntityName, $"policy:{policyName}", body, [], out var compiled, out var compileFailure)) {
                 // LOCAL: a policy compile refusal unwinds to this entry; the caller sees the exception it always did.
-                failure!.Rethrow();
+                compileFailure!.Rethrow();
             }
-            using var exec = Interpreter.Execute(compiled!.Program, s => s.SetArgs([instance.Bag]));
-            return exec.Result.GetValue<object>() switch {
-                bool b => b,
-                long l => l != 0L,
-                int i => i != 0,
-                null => false,
-                var other => throw new InvalidOperationException(
-                    $"Policy '{policyName}' produced {other.GetType().Name}, not a boolean.")
-            };
+            try {
+                using var exec = Interpreter.Execute(compiled!.Program, s => s.SetArgs([instance.Bag]));
+                result = exec.Result.GetValue<object>() switch {
+                    bool b => b,
+                    long l => l != 0L,
+                    int i => i != 0,
+                    null => false,
+                    var other => throw new InvalidOperationException(
+                        $"Policy '{policyName}' produced {other.GetType().Name}, not a boolean.")
+                };
+                failure = null;
+                return true;
+            }
+            catch (ConstraintFailureException ex) {
+                // BOUNDARY: the module's own body raises this to refuse the policy; report its text.
+                result = false;
+                failure = ex.Message;
+                return false;
+            }
         }
     }
 

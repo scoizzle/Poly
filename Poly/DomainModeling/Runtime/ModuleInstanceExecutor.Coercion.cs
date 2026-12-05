@@ -40,14 +40,14 @@ public sealed partial class ModuleInstanceExecutor {
             };
         if (PrimitiveForParameter(parameter) is not { } primitive)
             return raw;
-        if (DictionaryBackedValue.TryCoerceReadValue(raw, primitive, out var coerced, out var failure))
-            return coerced;
-        if (failure!.Kind == CoercionFailureKind.NotIntegralNumber) {
-            // A non-integral Number is a host failure, not the bag-read throw a wrong type is.
-            throw new HostException(failure.Message);
-        }
-        // Any other incompatible value keeps the guard's own throw a caller sees today.
-        throw failure;
+        return DictionaryBackedValue.TryCoerceReadValue(raw, primitive) switch {
+            CoercedValue coerced => coerced.Value,
+            NotIntegralNumber refusal =>
+                // A non-integral Number is a host failure, not the bag-read throw a wrong type is.
+                throw new HostException(refusal.Message),
+            // Any other incompatible value keeps the guard's own throw a caller sees today.
+            IncompatibleValue refusal => throw new IncompatibleValueException(refusal.Message),
+        };
     }
 
     private (string Name, bool IsCollection)? EntityTypeOf(Node? typeReference) {

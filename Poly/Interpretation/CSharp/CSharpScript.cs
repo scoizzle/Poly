@@ -87,8 +87,8 @@ public static class CSharpScript {
         // Type declarations belong at unit scope. Parse the snippet as a unit
         // when it has one; statement-only snippets keep the block wrapper that
         // records their `var` locals.
-        if (CSharpLanguage.TryRead(body, out var unit)) {
-            if (unit.Types.Count > 0) {
+        switch (CSharpLanguage.TryRead(body)) {
+            case CompilationUnitNode unit when unit.Types.Count > 0:
                 // Wrap the top-level statements before analysis, not after:
                 // the emitted root must be the node the analysis stamped.
                 var statements = unit.TopLevelStatements;
@@ -98,7 +98,9 @@ public static class CSharpScript {
                         TopLevelStatements = [new Block(statements, Array.Empty<Node>())]
                     };
                 return unit;
-            }
+            case CompilationUnitNode:
+            case InvalidCSharp:
+                break;
         }
 
         return CSharpLanguage.Read("{ " + body + " }");

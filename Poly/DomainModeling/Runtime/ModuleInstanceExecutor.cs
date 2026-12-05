@@ -51,6 +51,16 @@ public sealed partial class ModuleInstanceExecutor {
 
     private sealed record CompiledBody(Node Body, VmProgram Program, IReadOnlyList<Parameter> Parameters);
 
+    /// <summary>The compiled body, or the compile refusal. One case per refusal kind, so a new kind
+    /// breaks every switch here at compile time.</summary>
+    private union CompileOutcome(CompiledBody, InvokeChainTooDeep, StackBudgetSpent, CompileRejected);
+
+    /// <summary>The value a run produced, or the compile refusal that stopped it. A run's value may be
+    /// <see langword="null"/>, so success is its own case rather than a nullable payload.</summary>
+    private union RunOutcome(Ran, InvokeChainTooDeep, StackBudgetSpent, CompileRejected);
+
+    private sealed record Ran(object? Value);
+
     /// <summary>
     /// Slots the simulator's value stack starts with. A live VM frame caches its backing array, so a legal invoke
     /// chain's frames have to fit before execution rather than grow the array under the frames already running.
@@ -99,12 +109,14 @@ public sealed partial class ModuleInstanceExecutor {
                 methods.Add(method);
                 continue;
             }
-            if (ModuleMethodBinding.TryBindTypedParameters(type.Name, method, out var tree, out _, out _)) {
-                methods.Add(method with { Body = tree });
-            }
-            else {
-                // A body the binder cannot rewrite stays as lowered and fails closed when it is run.
-                methods.Add(method);
+            switch (ModuleMethodBinding.TryBindTypedParameters(type.Name, method)) {
+                case ModuleParametersBound parameters:
+                    methods.Add(method with { Body = parameters.Tree });
+                    break;
+                case ModuleParametersUnbound:
+                    // A body the binder cannot rewrite stays as lowered and fails closed when it is run.
+                    methods.Add(method);
+                    break;
             }
         }
         return type with { Methods = methods };
@@ -150,9 +162,10 @@ public sealed partial class ModuleInstanceExecutor {
     /// Try form existed. A test oracle reaches it by name.
     /// </summary>
     public bool EvaluatePolicy(ModuleInstance instance, string policyName) =>
-        TryEvaluatePolicy(instance, policyName, out var result, out var failure)
-            ? result
-            : throw new ConstraintFailureException(failure!);
+        TryEvaluatePolicy(instance, policyName) switch {
+            PolicyEvaluated evaluated => evaluated.Value,
+            PolicyRefused refusal => throw new ConstraintFailureException(refusal.Message),
+        };
 
     /// <summary>
     /// Evaluates a named policy: the policy body the lowering cached, run on the
@@ -161,8 +174,8 @@ public sealed partial class ModuleInstanceExecutor {
     /// A body that raises <see cref="ConstraintFailureException"/> (the module's own refusal) is the
     /// failure state, with that exception's text.
     /// </summary>
-    public bool TryEvaluatePolicy(
-        ModuleInstance instance, string policyName, out bool result, out string? failure) {
+    public PolicyEvaluationResult TryEvaluatePolicy(
+        ModuleInstance instance, string policyName) {
         ArgumentNullException.ThrowIfNull(instance);
         ArgumentException.ThrowIfNullOrEmpty(policyName);
         lock (_gate) {
@@ -171,30 +184,43 @@ public sealed partial class ModuleInstanceExecutor {
                 || body is null)
                 throw new InvalidOperationException(
                     $"Policy body '{policyName}' is missing on entity '{instance.EntityName}'.");
-            if (!TryCompile(instance.EntityName, $"policy:{policyName}", body, [], out var compiled, out var compileFailure)) {
-                // LOCAL: a policy compile refusal unwinds to this entry; the caller sees the exception it always did.
-                compileFailure!.Rethrow();
-            }
-            try {
-                using var exec = Interpreter.Execute(compiled!.Program, s => s.SetArgs([instance.Bag]));
-                result = exec.Result.GetValue<object>() switch {
-                    bool b => b,
-                    long l => l != 0L,
-                    int i => i != 0,
-                    null => false,
-                    var other => throw new InvalidOperationException(
-                        $"Policy '{policyName}' produced {other.GetType().Name}, not a boolean.")
-                };
-                failure = null;
-                return true;
-            }
-            catch (ConstraintFailureException ex) {
-                // BOUNDARY: the module's own body raises this to refuse the policy; report its text.
-                result = false;
-                failure = ex.Message;
-                return false;
-            }
+            var outcome = TryCompile(instance.EntityName, $"policy:{policyName}", body, []);
+            return outcome switch {
+                CompiledBody compiled => EvaluateCompiled(instance, policyName, compiled),
+                InvokeChainTooDeep refusal =>
+                    // LOCAL: a policy compile refusal unwinds to this entry; the caller sees the exception it always did.
+                    throw Rethrown(refusal.Exception),
+                StackBudgetSpent refusal => throw Rethrown(refusal.Exception),
+                CompileRejected refusal => throw Rethrown(refusal.Exception),
+            };
         }
+    }
+
+    private static PolicyEvaluationResult EvaluateCompiled(
+        ModuleInstance instance, string policyName, CompiledBody compiled) {
+        try {
+            using var exec = Interpreter.Execute(compiled.Program, s => s.SetArgs([instance.Bag]));
+            var result = exec.Result.GetValue<object>() switch {
+                bool b => b,
+                long l => l != 0L,
+                int i => i != 0,
+                null => false,
+                var other => throw new InvalidOperationException(
+                    $"Policy '{policyName}' produced {other.GetType().Name}, not a boolean.")
+            };
+            return new PolicyEvaluated(result);
+        }
+        catch (ConstraintFailureException ex) {
+            // BOUNDARY: the module's own body raises this to refuse the policy; report its text.
+            return new PolicyRefused(ex.Message);
+        }
+    }
+
+    /// <summary>Throws <paramref name="exception"/> with its original stack. The return keeps a
+    /// <c>throw Rethrown(...)</c> expression's type without changing the thrown exception.</summary>
+    private static Exception Rethrown(Exception exception) {
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception).Throw();
+        return exception;
     }
 
     /// <summary>
@@ -501,9 +527,10 @@ public sealed partial class ModuleInstanceExecutor {
             return method;
         if (_bound.TryGetValue(method, out var bound))
             return bound;
-        bound = ModuleMethodBinding.TryBindTypedParameters(entityName, method, out var tree, out _, out _)
-            ? method with { Body = tree }
-            : method;
+        bound = ModuleMethodBinding.TryBindTypedParameters(entityName, method) switch {
+            ModuleParametersBound parameters => method with { Body = parameters.Tree },
+            ModuleParametersUnbound => method,
+        };
         return _bound[method] = bound;
     }
 
@@ -512,23 +539,28 @@ public sealed partial class ModuleInstanceExecutor {
     /// did before <see cref="TryRun"/> existed. Kept because the scope-only test oracle reaches it by name
     /// (<c>Poly.Tests/TestHelpers/GraphState.cs</c>) until X-10 gives it a real seam.
     /// </summary>
-    private object? Run(string entityName, MethodDefinitionNode method, object? self, object?[] args) {
-        if (TryRun(entityName, method, self, args, out var value, out var failure))
-            return value;
-        failure!.Rethrow();
-        return null;
-    }
+    private object? Run(string entityName, MethodDefinitionNode method, object? self, object?[] args) =>
+        TryRun(entityName, method, self, args) switch {
+            Ran ran => ran.Value,
+            InvokeChainTooDeep refusal => throw Rethrown(refusal.Exception),
+            StackBudgetSpent refusal => throw Rethrown(refusal.Exception),
+            CompileRejected refusal => throw Rethrown(refusal.Exception),
+        };
 
-    private bool TryRun(
-        string entityName, MethodDefinitionNode method, object? self, object?[] args,
-        out object? value, out CompileFailure? failure) {
+    private RunOutcome TryRun(
+        string entityName, MethodDefinitionNode method, object? self, object?[] args) {
         var body = method.Body
             ?? throw new InvalidOperationException(
                 $"Module method '{method.Name}' on '{entityName}' has no body.");
-        if (!TryCompile(entityName, method.Name, body, method.Parameters ?? [], out var compiled, out failure)) {
-            value = null;
-            return false;
-        }
+        return TryCompile(entityName, method.Name, body, method.Parameters ?? []) switch {
+            CompiledBody compiled => ExecuteCompiled(compiled, self, args),
+            InvokeChainTooDeep refusal => refusal,
+            StackBudgetSpent refusal => refusal,
+            CompileRejected refusal => refusal,
+        };
+    }
+
+    private RunOutcome ExecuteCompiled(CompiledBody compiled, object? self, object?[] args) {
         var setArgs = new object?[1 + args.Length];
         setArgs[0] = self;
         args.CopyTo(setArgs, 1);
@@ -536,39 +568,33 @@ public sealed partial class ModuleInstanceExecutor {
         // carried by the compiler doors' parse stack: a legal chain of hundreds of actions fits there, and the
         // value stack's depth guard refuses one past the buffer with a typed failure, never an abort (#1115).
         using var exec = DslLimits.RunOnParseStack(
-            () => Interpreter.Execute(compiled!.Program, s => s.SetArgs(setArgs), SimulatorValueStackSlots));
+            () => Interpreter.Execute(compiled.Program, s => s.SetArgs(setArgs), SimulatorValueStackSlots));
         CaptureBorn(exec.State.Heap);
-        value = exec.Result.Value;
-        return true;
+        return new Ran(exec.Result.Value);
     }
 
-    private bool TryCompile(
-        string entityName, string name, Node body, IReadOnlyList<Parameter> parameters,
-        out CompiledBody? compiled, out CompileFailure? failure) {
-        if (_compiled.TryGetValue((entityName, name), out var cached) && ReferenceEquals(cached.Body, body)) {
-            compiled = cached;
-            failure = null;
-            return true;
-        }
-        CompiledBody? result = null;
-        CompileFailure? error = null;
+    private CompileOutcome TryCompile(
+        string entityName, string name, Node body, IReadOnlyList<Parameter> parameters) {
+        if (_compiled.TryGetValue((entityName, name), out var cached) && ReferenceEquals(cached.Body, body))
+            return cached;
         // The ABI emitter compiles an invoked action's body into the caller's frame, so compile depth grows
         // with the length of an invoke chain: 34 legal links aborted the process on a default stack (#1115).
         // The pass runs on the compiler doors' parse stack, as the analysis, lowering and print passes do
         // (DslLimits.RunOnParseStack), and the emitter probes what is left so a chain too deep for that
         // stack is a typed failure, never an abort.
-        var succeeded = DslLimits.RunOnParseStack(
-            () => CompileOnThisThread(entityName, body, parameters, out result, out error));
-        if (!succeeded) {
-            compiled = null;
-            failure = error;
-            return false;
-        }
+        return DslLimits.RunOnParseStack(
+            () => CompileOnThisThread(entityName, body, parameters)) switch {
+                CompiledBody compiled => CacheCompiled(entityName, name, compiled),
+                InvokeChainTooDeep refusal => refusal,
+                StackBudgetSpent refusal => refusal,
+                CompileRejected refusal => refusal,
+            };
+    }
+
+    private CompiledBody CacheCompiled(string entityName, string name, CompiledBody compiled) {
         _compiles++;
-        compiled = result!;
-        failure = null;
         _compiled[(entityName, name)] = compiled;
-        return true;
+        return compiled;
     }
 
     /// <summary>
@@ -576,30 +602,40 @@ public sealed partial class ModuleInstanceExecutor {
     /// stack budget becomes <paramref name="stackBudgetMessage"/> (the action or create context), and a
     /// counted invoke-chain refusal keeps the emitter's message, which names the limit.
     /// </summary>
-    private static HostException CompileFailureHost(CompileFailure failure, string stackBudgetMessage) {
-        if (failure.Kind == CompileFailureKind.Rejected)
-            failure.Rethrow();
-        return new HostException(
-            failure.Kind == CompileFailureKind.StackBudgetSpent ? stackBudgetMessage : failure.Message);
-    }
+    private static HostException CompileFailureHost(RunOutcome outcome, string stackBudgetMessage) =>
+        outcome switch {
+            InvokeChainTooDeep refusal => new HostException(refusal.Message),
+            StackBudgetSpent => new HostException(stackBudgetMessage),
+            CompileRejected refusal => throw Rethrown(refusal.Exception),
+            Ran => throw new InvalidOperationException("A run outcome is not a compile failure."),
+        };
 
-    private bool CompileOnThisThread(
-        string entityName, Node body, IReadOnlyList<Parameter> parameters,
-        out CompiledBody? compiled, out CompileFailure? failure) {
+    /// <summary>The run's value, or the host failure its compile refusal becomes.</summary>
+    private static Ran RequireRan(RunOutcome outcome, string stackBudgetMessage) =>
+        outcome switch {
+            Ran ran => ran,
+            InvokeChainTooDeep refusal => throw CompileFailureHost(refusal, stackBudgetMessage),
+            StackBudgetSpent refusal => throw CompileFailureHost(refusal, stackBudgetMessage),
+            CompileRejected refusal => throw CompileFailureHost(refusal, stackBudgetMessage),
+        };
+
+    private CompileOutcome CompileOnThisThread(
+        string entityName, Node body, IReadOnlyList<Parameter> parameters) {
         var entityType = _declarations.GetTypeDefinition(entityName)
             ?? throw new InvalidOperationException(
                 $"Type '{entityName}' is missing from the module declarations.");
-        if (!Interpreter.TryCompile(
-                body, _types, ctx => {
-                    AnnotateThis(ctx, body, entityType);
-                    if (parameters.Count > 0)
-                        BindRootParameterUses(ctx, body, parameters);
-                }, parameters, out var program, out failure)) {
-            compiled = null;
-            return false;
-        }
-        compiled = new CompiledBody(body, program, parameters);
-        return true;
+        var program = Interpreter.TryCompile(
+            body, _types, ctx => {
+                AnnotateThis(ctx, body, entityType);
+                if (parameters.Count > 0)
+                    BindRootParameterUses(ctx, body, parameters);
+            }, parameters);
+        return program switch {
+            VmProgram emitted => new CompiledBody(body, emitted, parameters),
+            InvokeChainTooDeep refusal => refusal,
+            StackBudgetSpent refusal => refusal,
+            CompileRejected refusal => refusal,
+        };
     }
 
     /// <summary>
@@ -659,3 +695,13 @@ public sealed partial class ModuleInstanceExecutor {
     /// </summary>
     private static bool IsOmittedAtCreate(bool supplied, object? raw) => !supplied || raw is null;
 }
+
+/// <summary>The result of <see cref="ModuleInstanceExecutor.TryEvaluatePolicy"/>: the policy's value, or the
+/// module body's own refusal. One case per outcome, so a new one breaks every caller at compile time.</summary>
+public union PolicyEvaluationResult(PolicyEvaluated, PolicyRefused);
+
+/// <summary>The policy body ran and produced <paramref name="Value"/>.</summary>
+public sealed record PolicyEvaluated(bool Value);
+
+/// <summary>The policy body raised a <see cref="ConstraintFailureException"/>; <paramref name="Message"/> is its text.</summary>
+public sealed record PolicyRefused(string Message);

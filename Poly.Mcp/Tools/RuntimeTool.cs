@@ -39,43 +39,37 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
             Message: $"Session '{sessionId}' not found.",
             Affordances: ["create_domain_session", "list_sessions"]);
 
+    private union JsonElementConversion(ConvertedJsonValue, UnrepresentableJsonNumber);
+
+    private sealed record ConvertedJsonValue(object? Value);
+
+    private sealed record UnrepresentableJsonNumber(string Message);
+
     /// <summary>
-    /// A JSON value as the CLR value a property takes. A number outside both ranges is a
-    /// failed conversion the caller reports, not an exception to unwind.
+    /// A JSON value as the CLR value a property takes. A number outside both ranges is a failed conversion
+    /// the caller reports, not an exception to unwind.
     /// </summary>
-    private static bool TryJsonElementToValue(
-        JsonElement je, out object? value, out string? error) {
-        error = null;
+    private static JsonElementConversion TryJsonElementToValue(JsonElement je) {
         switch (je.ValueKind) {
             case JsonValueKind.Number:
                 // A JSON number stays a `long` when it is integral, including `1.0`.
                 // A fraction stays a `decimal` so the property type can accept or reject it.
-                if (je.TryGetInt64(out var integral)) {
-                    value = integral;
-                    return true;
-                }
-                if (je.TryGetDecimal(out var dec)) {
-                    value = dec;
-                    return true;
-                }
-                value = null;
-                error = $"Number is integral; '{je.GetRawText()}' is not a valid Number. Use Decimal.";
-                return false;
+                if (je.TryGetInt64(out var integral))
+                    return new ConvertedJsonValue(integral);
+                if (je.TryGetDecimal(out var dec))
+                    return new ConvertedJsonValue(dec);
+                return new UnrepresentableJsonNumber(
+                    $"Number is integral; '{je.GetRawText()}' is not a valid Number. Use Decimal.");
             case JsonValueKind.True:
-                value = true;
-                return true;
+                return new ConvertedJsonValue(true);
             case JsonValueKind.False:
-                value = false;
-                return true;
+                return new ConvertedJsonValue(false);
             case JsonValueKind.String:
-                value = je.GetString();
-                return true;
+                return new ConvertedJsonValue(je.GetString());
             case JsonValueKind.Null:
-                value = null;
-                return true;
+                return new ConvertedJsonValue(null);
             default:
-                value = je.GetRawText();
-                return true;
+                return new ConvertedJsonValue(je.GetRawText());
         }
     }
 
@@ -248,13 +242,17 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
                 if (parsed is not null) {
                     propertyValues = new Dictionary<string, object?>(StringComparer.Ordinal);
                     foreach (var (key, je) in parsed) {
-                        if (!TryJsonElementToValue(je, out var value, out var conversionError))
-                            return new DomainToolResponse(
-                                Success: false,
-                                Message: $"Invalid properties JSON: {conversionError}",
-                                SessionId: sessionId,
-                                Affordances: ["get_entity_detail"]);
-                        propertyValues[key] = value;
+                        switch (TryJsonElementToValue(je)) {
+                            case ConvertedJsonValue converted:
+                                propertyValues[key] = converted.Value;
+                                break;
+                            case UnrepresentableJsonNumber invalid:
+                                return new DomainToolResponse(
+                                    Success: false,
+                                    Message: $"Invalid properties JSON: {invalid.Message}",
+                                    SessionId: sessionId,
+                                    Affordances: ["get_entity_detail"]);
+                        }
                     }
                 }
             }
@@ -683,13 +681,17 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
                 if (parsed is not null) {
                     args = new Dictionary<string, object?>(StringComparer.Ordinal);
                     foreach (var (key, je) in parsed) {
-                        if (!TryJsonElementToValue(je, out var value, out var conversionError))
-                            return new DomainToolResponse(
-                                Success: false,
-                                Message: $"Invalid args JSON: {conversionError}",
-                                SessionId: sessionId,
-                                Affordances: ["get_instance"]);
-                        args[key] = value;
+                        switch (TryJsonElementToValue(je)) {
+                            case ConvertedJsonValue converted:
+                                args[key] = converted.Value;
+                                break;
+                            case UnrepresentableJsonNumber invalid:
+                                return new DomainToolResponse(
+                                    Success: false,
+                                    Message: $"Invalid args JSON: {invalid.Message}",
+                                    SessionId: sessionId,
+                                    Affordances: ["get_instance"]);
+                        }
                     }
                 }
             }

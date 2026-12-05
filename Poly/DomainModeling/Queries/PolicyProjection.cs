@@ -45,9 +45,20 @@ internal static class PolicyProjection {
     }
 
     private static PolicyRow Row(Entity entity, Policy policy, string scope, Lazy<DomainDslPrinter> printer) {
-        if (printer.Value.TryPrintExpressionText(policy.Expression, out var text, out var error))
+        DomainDslPrinter resolved;
+        try {
+            resolved = printer.Value;
+        }
+        // Context, not control flow: the lazy session load still reports an unloadable extension by throwing
+        // (ExtensionCatalog, #1141 follow-up); this names the policy whose print needed it and rethrows.
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) {
+            throw Unprintable(entity, policy, scope, ex);
+        }
+        if (resolved.TryPrintExpressionText(policy.Expression, out var text, out var error))
             return new PolicyRow(scope, policy.Name, text!);
-        throw new InvalidOperationException(
-            $"Cannot print the condition of policy {entity.Name}.{policy.Name} ({scope}): {error!.Message}", error);
+        throw Unprintable(entity, policy, scope, error!);
     }
+
+    private static InvalidOperationException Unprintable(Entity entity, Policy policy, string scope, Exception cause) =>
+        new($"Cannot print the condition of policy {entity.Name}.{policy.Name} ({scope}): {cause.Message}", cause);
 }

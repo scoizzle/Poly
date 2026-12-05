@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
@@ -24,6 +26,27 @@ public static class DslExpressionFragment {
         return ParseOnThisThread(expression);
     }
 
+    /// <summary>
+    /// The failure-returning form of <see cref="ParseExpressionFragment"/>: false with the positioned
+    /// grammar error instead of throwing it past this entry.
+    /// </summary>
+    public static bool TryParseExpressionFragment(
+        string expression, [NotNullWhen(true)] out DomainExpression? parsed, out FormatException? error) {
+        ArgumentNullException.ThrowIfNull(expression);
+        try {
+            parsed = ParseOnThisThread(expression);
+            error = null;
+            return true;
+        }
+        // LOCAL: the fragment's grammar errors unwind to this entry point, which turns them into the
+        // failure state; they never cross this public API.
+        catch (FormatException ex) {
+            parsed = null;
+            error = ex;
+            return false;
+        }
+    }
+
     /// <summary>The parse itself; the stack tests run it on a 64 KB thread to prove nothing recurses over expression depth.</summary>
     internal static DomainExpression ParseOnThisThread(string expression) {
         if (string.IsNullOrWhiteSpace(expression))
@@ -48,10 +71,33 @@ public static class DslExpressionFragment {
     /// Applies <paramref name="session"/> ident, duration, and binary folds to a
     /// fragment tree. A duration with no claim throws <see cref="FormatException"/>.
     /// </summary>
-    public static DomainExpression Resolve(DomainExpression parsed, DomainSession session) {
+    public static DomainExpression Resolve(DomainExpression parsed, DomainSession session) =>
+        TryResolve(parsed, session, out var resolved, out var error) ? resolved : throw error!;
+
+    /// <summary>
+    /// The failure-returning form of <see cref="Resolve"/>: false with the positioned grammar error when a
+    /// duration has no claim, instead of throwing it past this entry.
+    /// </summary>
+    public static bool TryResolve(
+        DomainExpression parsed,
+        DomainSession session,
+        [NotNullWhen(true)] out DomainExpression? resolved,
+        out FormatException? error) {
         ArgumentNullException.ThrowIfNull(parsed);
         ArgumentNullException.ThrowIfNull(session);
-        return new Resolver(session.ExpressionForms, DslOperatorTable.Core(session.ExpressionForms)).Route(parsed);
+        try {
+            resolved = new Resolver(
+                session.ExpressionForms, DslOperatorTable.Core(session.ExpressionForms)).Route(parsed);
+            error = null;
+            return true;
+        }
+        // LOCAL: the unclaimed-duration refusal unwinds to this entry point, which turns it into the
+        // failure state; it never crosses this public API.
+        catch (FormatException ex) {
+            resolved = null;
+            error = ex;
+            return false;
+        }
     }
 
     /// <summary>

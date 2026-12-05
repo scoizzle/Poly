@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 using Poly.Analysis;
 using Poly.Ast;
 using Poly.DomainModeling.Compile;
@@ -134,10 +136,13 @@ public sealed class PolyCompiler {
             return Fail();
 
         DslSyntaxTree selected;
-        DomainSession session;
+        DomainSession? session;
         List<DomainChange>? resolved = null;
         try {
-            var requested = LibrarySelection.Resolve(tree.Uses, _options);
+            if (!LibrarySelection.TryResolve(tree.Uses, _options, out var requested, out var selectionError)) {
+                diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, selectionError!.Message));
+                return Fail();
+            }
             if (DroppedPinError(tree, requested) is { } pinError) {
                 diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Parse, pinError));
                 return Fail();
@@ -146,7 +151,10 @@ public sealed class PolyCompiler {
             // primitives they seed and their contract surfaces agree with the session whether
             // the document or the host named them.
             selected = tree with { Uses = requested, UsesVersions = PinsFor(tree, requested) };
-            session = SessionFor(selected, target);
+            if (!TrySessionFor(selected, target, out session, out var sessionError)) {
+                diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, sessionError!.Message));
+                return Fail();
+            }
             cancel.ThrowIfCancellationRequested();
             if (!DomainCompilation.TryResolve(selected, session, out resolved, out var resolveError)) {
                 diags.Add(resolveError is GrammarException grammar
@@ -158,8 +166,8 @@ public sealed class PolyCompiler {
         catch (OperationCanceledException) {
             throw;
         }
-        // BOUNDARY: this door reports any remaining failure (library load, a bug) as a diagnostic,
-        // never as an exception to its caller.
+        // BOUNDARY: the expected library-selection and session failures are returned above; this reports
+        // only a genuinely unexpected failure (a throwing library registration, a bug) as a diagnostic.
         catch (Exception ex) {
             diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, ex.Message));
             return Fail();
@@ -260,15 +268,23 @@ public sealed class PolyCompiler {
         return refusal is null && !diags.Any(d => d.IsError) ? files : [];
     }
 
-    private DomainSession SessionFor(DslSyntaxTree selected, string? target) {
+    private bool TrySessionFor(
+        DslSyntaxTree selected, string? target, [NotNullWhen(true)] out DomainSession? session, out Exception? error) {
         var ids = selected.Uses;
         var key = string.Join('\n', ids) + "\ntarget:" + (target ?? "");
-        if (_session is not null && _sessionKey == key)
-            return _session;
-        var session = LibrarySelection.Load(ids, _options).WithTarget(target);
+        if (_session is not null && _sessionKey == key) {
+            session = _session;
+            error = null;
+            return true;
+        }
+        if (!LibrarySelection.TryLoad(ids, _options, out var loaded, out error)) {
+            session = null;
+            return false;
+        }
+        session = loaded.WithTarget(target);
         _session = session;
         _sessionKey = key;
-        return session;
+        return true;
     }
 
     /// <summary>

@@ -99,26 +99,15 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         if (state.LatestAnalysis.HasErrors)
             return new DomainToolResponse(Success: false, Message: "Domain has analysis errors; nothing was exported.", SessionId: sessionId, Diagnostics: ErrorMessages(state.LatestAnalysis), Affordances: ["get_domain_analysis", "validate_dsl"]);
 
-        try {
-            var json = JsonSchemaExporter.Export(state.Domain);
-            var entityCount = state.Domain.Types.OfType<Entity>().Count();
-            return new DomainToolResponse(
-                Success: true,
-                Message: $"Domain exported as JSON Schema: {entityCount} entities.",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new JsonSchemaExportData(json, entityCount),
-                Affordances: ["get_domain_overview", "export_dsl", "export_domain_to_csharp"]);
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"JSON Schema export failed: {ex.Message}",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new { error = ex.Message },
-                Affordances: ["get_domain_analysis"]);
-        }
+        var json = JsonSchemaExporter.Export(state.Domain);
+        var entityCount = state.Domain.Types.OfType<Entity>().Count();
+        return new DomainToolResponse(
+            Success: true,
+            Message: $"Domain exported as JSON Schema: {entityCount} entities.",
+            SessionId: sessionId,
+            Revision: state.Revision,
+            Data: new JsonSchemaExportData(json, entityCount),
+            Affordances: ["get_domain_overview", "export_dsl", "export_domain_to_csharp"]);
     }
 
     // ── JSON-LD export ───────────────────────────────────────────
@@ -132,31 +121,20 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         if (state.LatestAnalysis.HasErrors)
             return new DomainToolResponse(Success: false, Message: "Domain has analysis errors; nothing was exported.", SessionId: sessionId, Diagnostics: ErrorMessages(state.LatestAnalysis), Affordances: ["get_domain_analysis", "validate_dsl"]);
 
-        try {
-            var jsonLd = JsonLdExporter.Export(state.Domain);
-            var entities = state.Domain.Types.OfType<Entity>().ToList();
-            var valueTypes = state.Domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>().ToList();
-            var classCount = entities.Count + valueTypes.Count
-                + state.Domain.Types.OfType<EnumType>().Count();
-            var propertyCount = entities.Sum(e => e.Properties.Count + e.Navigations.Count)
-                + valueTypes.Sum(v => v.Properties.Count);
-            return new DomainToolResponse(
-                Success: true,
-                Message: $"Domain exported as JSON-LD: {classCount} classes, {propertyCount} properties.",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new JsonLdExportData(jsonLd, classCount, propertyCount),
-                Affordances: ["get_domain_overview", "export_domain_to_json_schema", "export_dsl"]);
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"JSON-LD export failed: {ex.Message}",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new { error = ex.Message },
-                Affordances: ["get_domain_analysis"]);
-        }
+        var jsonLd = JsonLdExporter.Export(state.Domain);
+        var entities = state.Domain.Types.OfType<Entity>().ToList();
+        var valueTypes = state.Domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>().ToList();
+        var classCount = entities.Count + valueTypes.Count
+            + state.Domain.Types.OfType<EnumType>().Count();
+        var propertyCount = entities.Sum(e => e.Properties.Count + e.Navigations.Count)
+            + valueTypes.Sum(v => v.Properties.Count);
+        return new DomainToolResponse(
+            Success: true,
+            Message: $"Domain exported as JSON-LD: {classCount} classes, {propertyCount} properties.",
+            SessionId: sessionId,
+            Revision: state.Revision,
+            Data: new JsonLdExportData(jsonLd, classCount, propertyCount),
+            Affordances: ["get_domain_overview", "export_domain_to_json_schema", "export_dsl"]);
     }
 
     // ── SHACL export ─────────────────────────────────────────────
@@ -170,27 +148,16 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         if (state.LatestAnalysis.HasErrors)
             return new DomainToolResponse(Success: false, Message: "Domain has analysis errors; nothing was exported.", SessionId: sessionId, Diagnostics: ErrorMessages(state.LatestAnalysis), Affordances: ["get_domain_analysis", "validate_dsl"]);
 
-        try {
-            var shapes = ShaclExporter.Export(state.Domain);
-            var entities = state.Domain.Types.OfType<Entity>().ToList();
-            var propertyCount = entities.Sum(e => e.Properties.Count + e.Navigations.Count);
-            return new DomainToolResponse(
-                Success: true,
-                Message: $"Domain exported as SHACL: {entities.Count} node shapes, {propertyCount} property shapes.",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new ShaclExportData(shapes, entities.Count, propertyCount),
-                Affordances: ["get_domain_overview", "export_domain_to_json_ld", "export_domain_to_json_schema"]);
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"SHACL export failed: {ex.Message}",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new { error = ex.Message },
-                Affordances: ["get_domain_analysis"]);
-        }
+        var shapes = ShaclExporter.Export(state.Domain);
+        var entities = state.Domain.Types.OfType<Entity>().ToList();
+        var propertyCount = entities.Sum(e => e.Properties.Count + e.Navigations.Count);
+        return new DomainToolResponse(
+            Success: true,
+            Message: $"Domain exported as SHACL: {entities.Count} node shapes, {propertyCount} property shapes.",
+            SessionId: sessionId,
+            Revision: state.Revision,
+            Data: new ShaclExportData(shapes, entities.Count, propertyCount),
+            Affordances: ["get_domain_overview", "export_domain_to_json_ld", "export_domain_to_json_schema"]);
     }
 
     // ── HTML docs export ─────────────────────────────────────────
@@ -204,26 +171,15 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         if (state.LatestAnalysis.HasErrors)
             return new DomainToolResponse(Success: false, Message: "Domain has analysis errors; nothing was exported.", SessionId: sessionId, Diagnostics: ErrorMessages(state.LatestAnalysis), Affordances: ["get_domain_analysis", "validate_dsl"]);
 
-        try {
-            var html = DomainHtmlExporter.Export(state.Domain);
-            var entityCount = state.Domain.Types.OfType<Entity>().Count();
-            return new DomainToolResponse(
-                Success: true,
-                Message: $"Domain exported as HTML documentation: {entityCount} entities.",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new HtmlExportData(html, entityCount),
-                Affordances: ["get_domain_report", "export_domain_to_json_schema", "export_dsl"]);
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"HTML export failed: {ex.Message}",
-                SessionId: sessionId,
-                Revision: state.Revision,
-                Data: new { error = ex.Message },
-                Affordances: ["get_domain_analysis"]);
-        }
+        var html = DomainHtmlExporter.Export(state.Domain);
+        var entityCount = state.Domain.Types.OfType<Entity>().Count();
+        return new DomainToolResponse(
+            Success: true,
+            Message: $"Domain exported as HTML documentation: {entityCount} entities.",
+            SessionId: sessionId,
+            Revision: state.Revision,
+            Data: new HtmlExportData(html, entityCount),
+            Affordances: ["get_domain_report", "export_domain_to_json_schema", "export_dsl"]);
     }
 
     // ── DTO types ───────────────────────────────────────────────
@@ -258,15 +214,17 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         if (parseFailure is not null) return parseFailure;
 
         // Parse the binding bag
-        Dictionary<string, object?> subjectValues;
+        Dictionary<string, object?>? parsedBindings = null;
         try {
-            subjectValues = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(bindings)
-                ?.ToDictionary(kv => kv.Key, kv => JsonElementToClrValue(kv.Value), StringComparer.Ordinal)
-                ?? throw new ArgumentException("Failed to parse bindings JSON.");
+            parsedBindings = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(bindings)
+                ?.ToDictionary(kv => kv.Key, kv => JsonElementToClrValue(kv.Value), StringComparer.Ordinal);
         }
         catch (Exception ex) {
             return new DomainToolResponse(Success: false, Message: $"Invalid bindings: {ex.Message}", Affordances: []);
         }
+        if (parsedBindings is null)
+            return new DomainToolResponse(Success: false, Message: "Invalid bindings: Failed to parse bindings JSON.", Affordances: []);
+        var subjectValues = parsedBindings;
 
         // G1: Fail closed — every name the expression reads is a bound property. A bare enum
         // member (`Level is Senior`) is not a property; the analysis resolves it against the

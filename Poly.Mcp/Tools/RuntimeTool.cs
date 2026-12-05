@@ -37,27 +37,44 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
             Message: $"Session '{sessionId}' not found.",
             Affordances: ["create_domain_session", "list_sessions"]);
 
-    private static object? JsonElementToValue(JsonElement je) => je.ValueKind switch {
-        JsonValueKind.Number => JsonNumber(je),
-        JsonValueKind.True => true,
-        JsonValueKind.False => false,
-        JsonValueKind.String => je.GetString(),
-        JsonValueKind.Null => null,
-        _ => je.GetRawText()
-    };
-
     /// <summary>
-    /// A JSON number stays a <c>long</c> when it is integral, including <c>1.0</c>.
-    /// A fraction stays a <c>decimal</c> so the property type can accept or reject it.
-    /// Values outside both ranges still fail.
+    /// A JSON value as the CLR value a property takes. A number outside both ranges is a
+    /// failed conversion the caller reports, not an exception to unwind.
     /// </summary>
-    private static object JsonNumber(JsonElement je) {
-        if (je.TryGetInt64(out var integral))
-            return integral;
-        if (je.TryGetDecimal(out var dec))
-            return dec;
-        throw new InvalidOperationException(
-            $"Number is integral; '{je.GetRawText()}' is not a valid Number. Use Decimal.");
+    private static bool TryJsonElementToValue(
+        JsonElement je, out object? value, out string? error) {
+        error = null;
+        switch (je.ValueKind) {
+            case JsonValueKind.Number:
+                // A JSON number stays a `long` when it is integral, including `1.0`.
+                // A fraction stays a `decimal` so the property type can accept or reject it.
+                if (je.TryGetInt64(out var integral)) {
+                    value = integral;
+                    return true;
+                }
+                if (je.TryGetDecimal(out var dec)) {
+                    value = dec;
+                    return true;
+                }
+                value = null;
+                error = $"Number is integral; '{je.GetRawText()}' is not a valid Number. Use Decimal.";
+                return false;
+            case JsonValueKind.True:
+                value = true;
+                return true;
+            case JsonValueKind.False:
+                value = false;
+                return true;
+            case JsonValueKind.String:
+                value = je.GetString();
+                return true;
+            case JsonValueKind.Null:
+                value = null;
+                return true;
+            default:
+                value = je.GetRawText();
+                return true;
+        }
     }
 
     /// <summary>
@@ -228,8 +245,15 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
                 parsed = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(propertiesJson);
                 if (parsed is not null) {
                     propertyValues = new Dictionary<string, object?>(StringComparer.Ordinal);
-                    foreach (var (key, je) in parsed)
-                        propertyValues[key] = JsonElementToValue(je);
+                    foreach (var (key, je) in parsed) {
+                        if (!TryJsonElementToValue(je, out var value, out var conversionError))
+                            return new DomainToolResponse(
+                                Success: false,
+                                Message: $"Invalid properties JSON: {conversionError}",
+                                SessionId: sessionId,
+                                Affordances: ["get_entity_detail"]);
+                        propertyValues[key] = value;
+                    }
                 }
             }
             catch (Exception ex) {
@@ -674,8 +698,15 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
                     .Deserialize<Dictionary<string, JsonElement>>(argsJson);
                 if (parsed is not null) {
                     args = new Dictionary<string, object?>(StringComparer.Ordinal);
-                    foreach (var (key, je) in parsed)
-                        args[key] = JsonElementToValue(je);
+                    foreach (var (key, je) in parsed) {
+                        if (!TryJsonElementToValue(je, out var value, out var conversionError))
+                            return new DomainToolResponse(
+                                Success: false,
+                                Message: $"Invalid args JSON: {conversionError}",
+                                SessionId: sessionId,
+                                Affordances: ["get_instance"]);
+                        args[key] = value;
+                    }
                 }
             }
             catch (Exception ex) {

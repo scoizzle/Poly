@@ -10,7 +10,9 @@ using ModelContextProtocol.Server;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
+using Poly.Interpretation.Vm;
 using Poly.Mcp.Sessions;
+using Poly.Runtime;
 
 namespace Poly.Mcp.Tools;
 
@@ -309,12 +311,14 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
 
         // The executor runs the cached static Create on a dictionary, coerces the
         // JSON-ish values to the declared types, and registers the instance by id.
+        // A caller-input refusal (unknown property, wrong type, missing value) is the outcome's
+        // failure; this catch is the BOUNDARY where the module's own body throws its refusal.
         ModuleOutcome outcome;
         try {
             outcome = state.Executor.Create(
                 entityName, propertyValues ?? new Dictionary<string, object?>(StringComparer.Ordinal));
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is ConstraintFailureException or VmStackOverflowException) {
             return new DomainToolResponse(
                 Success: false,
                 Message: $"Failed to create instance: {ex.Message}",
@@ -430,17 +434,7 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
                 Affordances: ["get_relationships", "get_entity_detail"]);
         }
 
-        ModuleOutcome linked;
-        try {
-            linked = executor.Link(relationshipName, source, target);
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"Failed to link instances: {ex.Message}",
-                SessionId: sessionId,
-                Affordances: ["get_relationships", "get_entity_detail"]);
-        }
+        ModuleOutcome linked = executor.Link(relationshipName, source, target);
         if (!linked.Succeeded)
             return new DomainToolResponse(
                 Success: false,
@@ -534,17 +528,7 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
                 SessionId: sessionId,
                 Affordances: ["link_instances", "get_relationships"]);
 
-        ModuleOutcome unlinked;
-        try {
-            unlinked = executor.Unlink(relationshipName, source, target);
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"Failed to unlink instances: {ex.Message}",
-                SessionId: sessionId,
-                Affordances: ["get_relationships", "get_entity_detail"]);
-        }
+        ModuleOutcome unlinked = executor.Unlink(relationshipName, source, target);
         if (!unlinked.Succeeded)
             return new DomainToolResponse(
                 Success: false,
@@ -737,11 +721,14 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
             }
         }
 
+        // The executor returns caller-input refusals (unknown action, missing or unknown argument,
+        // wrong type) as the outcome's failure; this catch is the BOUNDARY where the module's own
+        // body throws its refusal (and where the run's depth guard stops).
         ModuleOutcome outcome;
         try {
             outcome = executor.Invoke(instance, actionName, args);
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is ConstraintFailureException or VmStackOverflowException) {
             return new DomainToolResponse(
                 Success: false,
                 Message: $"Action execution failed: {ex.Message}",

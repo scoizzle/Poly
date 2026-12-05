@@ -1417,32 +1417,27 @@ internal sealed class PolicyTool(ISessionStore store, ILogger<PolicyTool> logger
                 SessionId: sessionId,
                 Affordances: ["create_instance", "list_instances"]);
 
-        bool result;
-        try {
-            if (state.ExecutorIfCreated is not { } executor
-                || !executor.TryGet(instanceId, out var existingInstance) || existingInstance is null)
-                return new DomainToolResponse(
-                    Success: false,
-                    Message: $"Instance '{instanceId}' not found in session. Create it first via create_instance.",
-                    SessionId: sessionId,
-                    Affordances: ["create_instance", "list_instances"]);
-
-            if (!string.Equals(existingInstance.EntityName, entityName, StringComparison.Ordinal))
-                return new DomainToolResponse(
-                    Success: false,
-                    Message: $"Instance '{instanceId}' is for entity '{existingInstance.EntityName}', not '{entityName}'.",
-                    SessionId: sessionId,
-                    Affordances: ["get_entity_detail", "list_instances"]);
-
-            result = executor.EvaluatePolicy(existingInstance, policy.Name);
-        }
-        catch (Exception ex) {
+        if (state.ExecutorIfCreated is not { } executor
+            || !executor.TryGet(instanceId, out var existingInstance) || existingInstance is null)
             return new DomainToolResponse(
                 Success: false,
-                Message: $"Evaluation failed: {ex.Message}",
+                Message: $"Instance '{instanceId}' not found in session. Create it first via create_instance.",
+                SessionId: sessionId,
+                Affordances: ["create_instance", "list_instances"]);
+
+        if (!string.Equals(existingInstance.EntityName, entityName, StringComparison.Ordinal))
+            return new DomainToolResponse(
+                Success: false,
+                Message: $"Instance '{instanceId}' is for entity '{existingInstance.EntityName}', not '{entityName}'.",
+                SessionId: sessionId,
+                Affordances: ["get_entity_detail", "list_instances"]);
+
+        if (!executor.TryEvaluatePolicy(existingInstance, policy.Name, out var result, out var evaluationFailure))
+            return new DomainToolResponse(
+                Success: false,
+                Message: $"Evaluation failed: {evaluationFailure}",
                 SessionId: sessionId,
                 Affordances: ["get_policy_expression", "get_entity_detail"]);
-        }
 
         var data = new { policyName, entityName, instanceId, result };
 

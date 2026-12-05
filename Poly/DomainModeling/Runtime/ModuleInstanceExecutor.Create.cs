@@ -63,11 +63,10 @@ public sealed partial class ModuleInstanceExecutor {
                     throw new HostException($"Unknown property '{key}' for entity '{entityName}'.");
                 }
 
-                if (!TryRun(entityName, create, self: null, args, out var ran, out var compileFailure))
-                    throw CompileFailureHost(compileFailure!,
-                        $"Create on '{entityName}' has an invoke chain too deep for the simulator to compile or run. "
-                        + "Nothing was created; shorten the chain.");
-                if (ran is not IDomainResult result)
+                var ran = RequireRan(TryRun(entityName, create, self: null, args),
+                    $"Create on '{entityName}' has an invoke chain too deep for the simulator to compile or run. "
+                    + "Nothing was created; shorten the chain.");
+                if (ran.Value is not IDomainResult result)
                     throw new InvalidOperationException($"Create on '{entityName}' did not return a DomainResult.");
                 if (!result.IsSuccess)
                     return ModuleOutcome.Fail(result.Error

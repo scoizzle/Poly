@@ -10,37 +10,27 @@ internal static class ModuleMethodBinding {
     internal static (Node Tree, IReadOnlyList<Parameter> RootParameters) BindTypedParameters(
         string entityName,
         MethodDefinitionNode method) =>
-        TryBindTypedParameters(entityName, method, out var tree, out var rootParameters, out var error)
-            ? (tree!, rootParameters!)
-            : throw new InvalidOperationException(error!);
+        TryBindTypedParameters(entityName, method) switch {
+            ModuleParametersBound bound => (bound.Tree, bound.RootParameters),
+            ModuleParametersUnbound unbound => throw new InvalidOperationException(unbound.Error),
+        };
 
     /// <summary>
-    /// The failure-returning form of <see cref="BindTypedParameters"/>: false with the reason a body
-    /// cannot be bound, instead of throwing it past this entry.
+    /// The failure-returning form of <see cref="BindTypedParameters"/>: the bound tree and its root parameters, or
+    /// the reason a body cannot be bound, instead of throwing it past this entry.
     /// </summary>
-    internal static bool TryBindTypedParameters(
+    internal static ModuleMethodBindingResult TryBindTypedParameters(
         string entityName,
-        MethodDefinitionNode method,
-        out Node? tree,
-        out IReadOnlyList<Parameter>? rootParameters,
-        out string? error) {
-        tree = null;
-        rootParameters = null;
-        error = null;
+        MethodDefinitionNode method) {
         var body = method.Body;
-        if (body is null) {
-            error = $"Module method '{method.Name}' on '{entityName}' has no body.";
-            return false;
-        }
+        if (body is null)
+            return new ModuleParametersUnbound($"Module method '{method.Name}' on '{entityName}' has no body.");
         // C1a: action parameters are real VM slots after SetArgs(this, …).
         // Body Parameter nodes are name-only; swap in the method's typed Parameters
         // so analysis resolves them. Still Parameter nodes — not Member(this, name).
         var parameters = method.Parameters ?? [];
-        if (parameters.Count == 0) {
-            tree = body;
-            rootParameters = parameters;
-            return true;
-        }
+        if (parameters.Count == 0)
+            return new ModuleParametersBound(body, parameters);
         var typed = parameters.ToDictionary(p => p.Name, StringComparer.Ordinal);
         string? problem = null;
         Node Fail(Node node) {
@@ -111,12 +101,18 @@ internal static class ModuleMethodBinding {
             };
         }
         var bound = BindTyped(body);
-        if (problem is not null) {
-            error = problem;
-            return false;
-        }
-        tree = bound;
-        rootParameters = parameters;
-        return true;
+        if (problem is not null)
+            return new ModuleParametersUnbound(problem);
+        return new ModuleParametersBound(bound, parameters);
     }
 }
+
+/// <summary>The result of <see cref="ModuleMethodBinding.TryBindTypedParameters"/>: the bound body, or the
+/// reason it could not bind.</summary>
+internal union ModuleMethodBindingResult(ModuleParametersBound, ModuleParametersUnbound);
+
+/// <summary>The body with the method's typed parameters swapped in, plus the root parameters analysis declares.</summary>
+internal sealed record ModuleParametersBound(Node Tree, IReadOnlyList<Parameter> RootParameters);
+
+/// <summary>The bind refusal; <paramref name="Error"/> is the message the throwing form carries.</summary>
+internal sealed record ModuleParametersUnbound(string Error);

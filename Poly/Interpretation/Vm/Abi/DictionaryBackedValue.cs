@@ -130,32 +130,32 @@ internal static class DictionaryBackedValue {
         if (target == typeof(long) || target == typeof(int) || target == typeof(short) || target == typeof(sbyte)
             || target == typeof(double) || target == typeof(float) || target == typeof(decimal)) {
             if (raw is bool)
-                throw new CoercionException(CoercionFailureKind.IncompatibleValue,
+                throw new IncompatibleValueException(
                     $"Cannot store a Boolean value in a numeric property (got '{raw}').");
             if (raw is not (long or int or short or byte or sbyte or ushort or uint or ulong or double or float or decimal))
-                throw new CoercionException(CoercionFailureKind.IncompatibleValue,
+                throw new IncompatibleValueException(
                     $"Cannot store a value of type '{raw.GetType().Name}' in a numeric property.");
             // Number is long. Convert.ToInt64 would truncate 0.25 to 0.
             if (target == typeof(long) && raw is double or float or decimal && !IsIntegralNumber(raw))
-                throw new CoercionException(CoercionFailureKind.NotIntegralNumber,
+                throw new NotIntegralNumberException(
                     $"Number is integral; '{raw}' is not a valid Number. Use Decimal.");
             return raw;
         }
         if (target == typeof(bool)) {
             if (raw is not bool)
-                throw new CoercionException(CoercionFailureKind.IncompatibleValue,
+                throw new IncompatibleValueException(
                     $"Cannot store a value of type '{raw.GetType().Name}' in a Boolean property.");
             return raw;
         }
         if (target == typeof(string)) {
             if (raw is not string)
-                throw new CoercionException(CoercionFailureKind.IncompatibleValue,
+                throw new IncompatibleValueException(
                     $"Cannot store a value of type '{raw.GetType().Name}' in a Text property.");
             return raw;
         }
         if (target == typeof(char)) {
             if (raw is not char and not string)
-                throw new CoercionException(CoercionFailureKind.IncompatibleValue,
+                throw new IncompatibleValueException(
                     $"Cannot store a value of type '{raw.GetType().Name}' in a character property.");
             return raw;
         }
@@ -168,25 +168,27 @@ internal static class DictionaryBackedValue {
     /// <see cref="TryCoerceReadValue"/>, for a caller that wants the guard's exception.
     /// </summary>
     internal static object? CoerceReadValue(object? raw, Type target) =>
-        TryCoerceReadValue(raw, target, out var value, out var failure) ? value : throw failure!;
+        TryCoerceReadValue(raw, target) switch {
+            CoercedValue coerced => coerced.Value,
+            NotIntegralNumber refusal => throw new NotIntegralNumberException(refusal.Message),
+            IncompatibleValue refusal => throw new IncompatibleValueException(refusal.Message),
+        };
 
     /// <summary>
-    /// The failure-returning form of <see cref="CoerceReadValue"/>: the coerced value, or the typed
-    /// refusal whose <see cref="CoercionException.Kind"/> names a non-integral Number (a host failure)
-    /// apart from any other incompatible value.
+    /// The failure-returning form of <see cref="CoerceReadValue"/>: the coerced value, or a case naming why the
+    /// value cannot be read as the target — a non-integral Number (a host failure) apart from any other
+    /// incompatible value.
     /// </summary>
-    internal static bool TryCoerceReadValue(
-        object? raw, Type target, out object? value, [NotNullWhen(false)] out CoercionException? failure) {
+    internal static CoercionResult TryCoerceReadValue(object? raw, Type target) {
         try {
-            value = CoerceReadValueCore(raw, target);
-            failure = null;
-            return true;
+            return new CoercedValue(CoerceReadValueCore(raw, target));
         }
-        catch (CoercionException ex) {
-            // LOCAL: GuardCompatible's refusal unwinds to this coercion entry, where it becomes the result.
-            value = null;
-            failure = ex;
-            return false;
+        // LOCAL: GuardCompatible's refusal unwinds to this coercion entry, where it becomes the result.
+        catch (NotIntegralNumberException ex) {
+            return new NotIntegralNumber(ex.Message);
+        }
+        catch (IncompatibleValueException ex) {
+            return new IncompatibleValue(ex.Message);
         }
     }
 
@@ -210,21 +212,27 @@ internal static class DictionaryBackedValue {
     }
 }
 
-/// <summary>Why a dictionary-backed value cannot be read as the target member type.</summary>
-internal enum CoercionFailureKind {
-    /// <summary>A fractional value for a Number: the host must say Decimal, not truncate.</summary>
-    NotIntegralNumber,
+/// <summary>Why a dictionary-backed value cannot be read as the target member type. One case per failure
+/// kind, so a new kind breaks every caller at compile time.</summary>
+internal union CoercionResult(CoercedValue, NotIntegralNumber, IncompatibleValue);
 
-    /// <summary>The value's type does not fit the member's type.</summary>
-    IncompatibleValue,
-}
+/// <summary>The guard accepted the value and converted it to the member type.</summary>
+internal sealed record CoercedValue(object? Value);
+
+/// <summary>A fractional value for a Number: the host must say Decimal, not truncate.</summary>
+internal sealed record NotIntegralNumber(string Message);
+
+/// <summary>The value's type does not fit the member's type.</summary>
+internal sealed record IncompatibleValue(string Message);
 
 /// <summary>
-/// A <see cref="DictionaryBackedValue"/> guard refusal, typed so a host branches on
-/// <see cref="Kind"/> rather than on the message. It stays an <see cref="InvalidOperationException"/>
+/// A <see cref="DictionaryBackedValue"/> guard refusal. It stays an <see cref="InvalidOperationException"/>
 /// because the emitted member read and guest code catch that.
 /// </summary>
-internal sealed class CoercionException(CoercionFailureKind kind, string message)
-    : InvalidOperationException(message) {
-    internal CoercionFailureKind Kind { get; } = kind;
-}
+internal class CoercionException(string message) : InvalidOperationException(message);
+
+/// <summary>The value is a fractional Number being read as an integer.</summary>
+internal sealed class NotIntegralNumberException(string message) : CoercionException(message);
+
+/// <summary>The value's type does not fit the member's type.</summary>
+internal sealed class IncompatibleValueException(string message) : CoercionException(message);

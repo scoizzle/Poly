@@ -52,12 +52,11 @@ public sealed partial class ModuleInstanceExecutor {
                         throw new HostException($"Unknown argument '{key}' for action '{actionName}'.");
                 }
 
-                object? ran;
+                Ran ran;
                 try {
-                    if (!TryRun(target.EntityName, method, target.Bag, callArgs, out ran, out var compileFailure))
-                        throw CompileFailureHost(compileFailure!,
-                            $"Action '{actionName}' has an invoke chain too deep for the simulator to compile or run. "
-                            + "Nothing ran; shorten the chain.");
+                    ran = RequireRan(TryRun(target.EntityName, method, target.Bag, callArgs),
+                        $"Action '{actionName}' has an invoke chain too deep for the simulator to compile or run. "
+                        + "Nothing ran; shorten the chain.");
                 }
                 catch (VmStackOverflowException) {
                     // A legal acyclic chain that the run's own depth guard stopped: this is depth, not recursion (the
@@ -66,7 +65,7 @@ public sealed partial class ModuleInstanceExecutor {
                         $"Action invoke depth exceeded while calling '{actionName}': the invoke chain is too deep for "
                         + "the simulator's value stack. Nothing ran; shorten the chain.");
                 }
-                if (ran is not IDomainResult result)
+                if (ran.Value is not IDomainResult result)
                     throw new InvalidOperationException(
                         $"Action '{actionName}' on '{target.EntityName}' did not return a DomainResult.");
                 if (!result.IsSuccess)

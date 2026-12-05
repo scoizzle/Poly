@@ -275,8 +275,19 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         var created = executor.Create(entity.Name, subjectValues);
         if (!created.Succeeded || created.Instance is not { } instance)
             return new DomainToolResponse(Success: false, Message: $"Oracle failed: {created.Error}", Data: new { error = created.Error }, Affordances: []);
-        if (!executor.TryEvaluatePolicy(instance, policy.Name, out var result, out var policyFailure))
-            return new DomainToolResponse(Success: false, Message: $"Oracle failed: {policyFailure}", Data: new { error = policyFailure }, Affordances: []);
+        (bool Result, DomainToolResponse? Failure) evaluation =
+            executor.TryEvaluatePolicy(instance, policy.Name) switch {
+                PolicyEvaluated evaluated => (evaluated.Value, null),
+                PolicyRefused refused => (false, new DomainToolResponse(
+                    Success: false,
+                    Message: $"Oracle failed: {refused.Message}",
+                    Data: new { error = refused.Message },
+                    Affordances: [])),
+                null => throw new InvalidOperationException("Policy evaluation returned no result."),
+            };
+        if (evaluation.Failure is not null)
+            return evaluation.Failure;
+        var result = evaluation.Result;
 
         var data = new { result };
         return new DomainToolResponse(Success: true, Message: result ? "Expression passed (true)." : "Expression failed (false).", Data: data, Affordances: ["add", "create_instance", "evaluate_policy"]);

@@ -191,41 +191,35 @@ public static class Interpreter {
 
     /// <summary>
     /// The failure-returning form of the parameterised compile for a host that must classify a refusal
-    /// without catching it: analyze, then emit, and report a <see cref="CompileFailure"/> whose kind names
+    /// without catching it: analyze, then emit, and report a <see cref="CompileResult"/> whose case names
     /// the invoke-chain or stack-budget stop, or a plain rejection whose original exception is kept. A host
-    /// branches on the kind, never on message text.
+    /// branches on the case, never on message text.
     /// </summary>
-    internal static bool TryCompile(
+    internal static CompileResult TryCompile(
         Node node,
         IReadOnlyList<ITypeSource> sources,
         Action<AnalysisContext>? setup,
-        IReadOnlyList<Parameter> rootParameters,
-        [NotNullWhen(true)] out VmProgram? program,
-        [NotNullWhen(false)] out CompileFailure? failure) {
+        IReadOnlyList<Parameter> rootParameters) {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(rootParameters);
         try {
             var analysis = Analyze(node, sources, setup);
             FailLoudOnAnalysisErrors(analysis, node);
-            program = AbiEmitter.Emit(
+            return AbiEmitter.Emit(
                 node, analysis, CompilationMode.Normal, rootParameters.Count == 0 ? null : rootParameters);
-            failure = null;
-            return true;
         }
         catch (Exception ex) when (
             ex is InvalidOperationException or NotSupportedException or InsufficientExecutionStackException) {
             // LOCAL: the analysis and the emitter's refusals unwind to this compile entry, where they become
             // the result; the emitter keeps throwing them.
-            program = null;
-            failure = ex switch {
+            return ex switch {
                 AbiEmitter.InvokeChainTooDeepException deep =>
-                    new CompileFailure(CompileFailureKind.InvokeChainTooDeep, deep.Message, deep),
+                    new InvokeChainTooDeep(deep.Message, deep),
                 InsufficientExecutionStackException =>
-                    new CompileFailure(CompileFailureKind.StackBudgetSpent, ex.Message, ex),
-                _ => new CompileFailure(CompileFailureKind.Rejected, ex.Message, ex),
+                    new StackBudgetSpent(ex.Message, ex),
+                _ => new CompileRejected(ex.Message, ex),
             };
-            return false;
         }
     }
 

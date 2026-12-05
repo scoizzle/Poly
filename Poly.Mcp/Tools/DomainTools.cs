@@ -1432,12 +1432,19 @@ internal sealed class PolicyTool(ISessionStore store, ILogger<PolicyTool> logger
                 SessionId: sessionId,
                 Affordances: ["get_entity_detail", "list_instances"]);
 
-        if (!executor.TryEvaluatePolicy(existingInstance, policy.Name, out var result, out var evaluationFailure))
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"Evaluation failed: {evaluationFailure}",
-                SessionId: sessionId,
-                Affordances: ["get_policy_expression", "get_entity_detail"]);
+        (bool Result, DomainToolResponse? Failure) evaluation =
+            executor.TryEvaluatePolicy(existingInstance, policy.Name) switch {
+                PolicyEvaluated evaluated => (evaluated.Value, null),
+                PolicyRefused refused => (false, new DomainToolResponse(
+                    Success: false,
+                    Message: $"Evaluation failed: {refused.Message}",
+                    SessionId: sessionId,
+                    Affordances: ["get_policy_expression", "get_entity_detail"])),
+                null => throw new InvalidOperationException("Policy evaluation returned no result."),
+            };
+        if (evaluation.Failure is not null)
+            return evaluation.Failure;
+        var result = evaluation.Result;
 
         var data = new { policyName, entityName, instanceId, result };
 

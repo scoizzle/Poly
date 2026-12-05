@@ -127,12 +127,8 @@ internal static class PolycApp {
         TextWriter stderr) {
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var unit in units) {
-            IReadOnlyList<(string Name, string Text)> files;
-            try {
-                files = FilesFor(options, unit);
-            }
-            catch (InvalidOperationException ex) {
-                extra.Add(Refused(unit.File, ex.Message));
+            if (!TryFilesFor(options, unit, out var files, out var fileError)) {
+                extra.Add(Refused(unit.File, fileError!));
                 return false;
             }
             var directory = Path.Combine(options.Out, unit.DomainName ?? "PolyDomain");
@@ -149,16 +145,29 @@ internal static class PolycApp {
         return true;
     }
 
-    private static IReadOnlyList<(string Name, string Text)> FilesFor(Options options, CompileResult unit) {
-        if (options.Artifacts.Count == 0)
-            return unit.Files.Select(f => (f.FileName, f.Source)).ToList();
+    private static bool TryFilesFor(
+        Options options,
+        CompileResult unit,
+        out IReadOnlyList<(string Name, string Text)> files,
+        out string? error) {
+        files = [];
+        error = null;
+        if (options.Artifacts.Count == 0) {
+            files = unit.Files.Select(f => (f.FileName, f.Source)).ToList();
+            return true;
+        }
 
-        var catalog = unit.Catalog ?? throw new InvalidOperationException("No artifact catalog was produced.");
+        if (unit.Catalog is not { } catalog) {
+            error = "No artifact catalog was produced.";
+            return false;
+        }
         var result = new List<(string, string)>();
         foreach (var type in options.Artifacts) {
             var matching = catalog.Artifacts.Where(a => string.Equals(a.Descriptor.Id.Type, type, StringComparison.Ordinal)).ToList();
-            if (matching.Count == 0)
-                throw new InvalidOperationException($"No artifact of type '{type}' was produced for '{unit.File}'.");
+            if (matching.Count == 0) {
+                error = $"No artifact of type '{type}' was produced for '{unit.File}'.";
+                return false;
+            }
             foreach (var artifact in matching) {
                 if (type == ContributedFile.Type) {
                     result.Add((ContributedFile.FileName(artifact), ContributedFile.Text(artifact)));
@@ -174,12 +183,13 @@ internal static class PolycApp {
                         System.Text.Json.JsonSerializer.Serialize(findings, new System.Text.Json.JsonSerializerOptions { WriteIndented = true })));
                 }
                 else {
-                    throw new InvalidOperationException(
-                        $"Artifact type '{type}' is not a file or a report, so polyc cannot write it.");
+                    error = $"Artifact type '{type}' is not a file or a report, so polyc cannot write it.";
+                    return false;
                 }
             }
         }
-        return result;
+        files = result;
+        return true;
     }
 
     private static CompileDiagnostic Refused(string file, string message) =>

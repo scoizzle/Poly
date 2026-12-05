@@ -29,16 +29,18 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
 
     private static DomainToolResponse? TryParseDslExpression(string expressionDsl, out DomainExpression expr) {
         expr = null!;
-        try {
-            // Product authoring tables (temporal + storage) — same folds as add(kind: policy).
-            expr = DslExpressionFragment.Resolve(
-                DslExpressionFragment.ParseExpressionFragment(expressionDsl), ExtensionCatalog.Core.Authoring);
-            return null;
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(Success: false, Message: $"Invalid expression: {ex.Message}", Data: new { parseError = ex.Message }, Affordances: []);
-        }
+        // Product authoring tables (temporal + storage) — same folds as add(kind: policy).
+        if (!DslExpressionFragment.TryParseExpressionFragment(expressionDsl, out var parsed, out var parseError))
+            return InvalidExpression(parseError!.Message);
+        if (!DslExpressionFragment.TryResolve(
+                parsed, ExtensionCatalog.Core.Authoring, out var resolved, out var resolveError))
+            return InvalidExpression(resolveError!.Message);
+        expr = resolved;
+        return null;
     }
+
+    private static DomainToolResponse InvalidExpression(string message) =>
+        new(Success: false, Message: $"Invalid expression: {message}", Data: new { parseError = message }, Affordances: []);
 
     private static List<string> ErrorMessages(AnalysisResult analysis) =>
         [.. analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Message)];

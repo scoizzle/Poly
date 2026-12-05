@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 
 using Poly.DomainModeling.Libraries.Storage;
 using Poly.DomainModeling.Libraries.Temporal;
@@ -29,7 +30,30 @@ public sealed class ExtensionCatalog {
     /// Looks up a named seed: <c>authoring</c> is <see cref="ProductAuthoring"/>, <c>language</c>
     /// is <see cref="ProductLanguage"/>. Unknown name fails closed.
     /// </summary>
-    public static IReadOnlyList<string> Seed(string name) {
+    public static IReadOnlyList<string> Seed(string name) =>
+        TrySeed(name, out var seed, out var error) ? seed : throw error!;
+
+    /// <summary>
+    /// The failure-returning form of <see cref="Seed"/>: false with the same <see cref="ArgumentException"/>
+    /// for a blank or unknown name instead of throwing it past this entry.
+    /// </summary>
+    public static bool TrySeed(
+        string name, [NotNullWhen(true)] out IReadOnlyList<string>? seed, out ArgumentException? error) {
+        try {
+            seed = SeedCore(name);
+            error = null;
+            return true;
+        }
+        // LOCAL: the blank/unknown-name refusals unwind to this entry point, which turns them into the
+        // failure state; they never cross the public API.
+        catch (ArgumentException ex) {
+            seed = null;
+            error = ex;
+            return false;
+        }
+    }
+
+    private static IReadOnlyList<string> SeedCore(string name) {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         return name.Trim().ToLowerInvariant() switch {
             "authoring" => ProductAuthoring,
@@ -112,7 +136,31 @@ public sealed class ExtensionCatalog {
     /// <summary>True when the catalog records <paramref name="id"/> as known but not carried (<see cref="WithUnavailable"/>).</summary>
     internal bool IsUnavailable(string id) => id is not null && _unavailable.ContainsKey(id);
 
-    public IDomainLibrary Resolve(string id) {
+    public IDomainLibrary Resolve(string id) =>
+        TryResolve(id, out var library, out var error) ? library : throw error!;
+
+    /// <summary>
+    /// The failure-returning form of <see cref="Resolve"/>: false with the same
+    /// <see cref="InvalidOperationException"/> when <paramref name="id"/> is not in the catalog instead
+    /// of throwing it past this entry.
+    /// </summary>
+    public bool TryResolve(
+        string id, [NotNullWhen(true)] out IDomainLibrary? library, out InvalidOperationException? error) {
+        try {
+            library = ResolveCore(id);
+            error = null;
+            return true;
+        }
+        // LOCAL: the unknown-id refusal unwinds to this entry point, which turns it into the failure
+        // state; it never crosses the public API.
+        catch (InvalidOperationException ex) {
+            library = null;
+            error = ex;
+            return false;
+        }
+    }
+
+    private IDomainLibrary ResolveCore(string id) {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         if (!_libraries.TryGetValue(id, out var library))
             throw new InvalidOperationException(ExtensionError(id));

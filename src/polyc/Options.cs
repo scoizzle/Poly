@@ -121,14 +121,8 @@ internal sealed class Options {
             error = "--artifact applies to build only.";
             return null;
         }
-        // CONVERT pending #1141: ExtensionCatalog.Seed throws ArgumentException for an unknown name and
-        // owns its message; the failure-returning form belongs in Poly/DomainModeling (another slice).
-        try {
-            if (options.Seed is { } seedName)
-                ExtensionCatalog.Seed(seedName);
-        }
-        catch (ArgumentException ex) {
-            error = ex.Message;
+        if (options.Seed is { } seedName && !ExtensionCatalog.TrySeed(seedName, out _, out var seedError)) {
+            error = seedError!.Message;
             return null;
         }
         return options;

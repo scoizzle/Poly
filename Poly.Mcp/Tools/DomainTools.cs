@@ -885,24 +885,22 @@ internal sealed class EvolveTool(ISessionStore store, ILogger<EvolveTool> logger
                 Message: $"Session '{sessionId}' not found.",
                 Affordances: ["create_domain_session", "list_sessions"]);
 
-        DomainExpression expr;
-        try {
-            expr = DslExpressionFragment.Resolve(
-                DslExpressionFragment.ParseExpressionFragment(expressionDsl), state.Modeling);
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"Invalid policy expression: {ex.Message}",
-                SessionId: sessionId,
-                Affordances: ["get_entity_detail", "get_domain_overview"]);
-        }
+        if (!DslExpressionFragment.TryParseExpressionFragment(expressionDsl, out var parsed, out var parseError))
+            return InvalidPolicyExpression(sessionId, parseError!.Message);
+        if (!DslExpressionFragment.TryResolve(parsed, state.Modeling, out var expr, out var resolveError))
+            return InvalidPolicyExpression(sessionId, resolveError!.Message);
         var result = Evolve(sessionId, builder => builder.AddPolicyToEntity(entityName, policyName, expr),
             successAffordances: ["add", "apply_dsl", "get_entity_detail", "get_policy_expression", "evaluate_policy"]);
         return result.Success
             ? result with { Message = $"Policy '{policyName}' added to entity '{entityName}'." }
             : result;
     }
+
+    private static DomainToolResponse InvalidPolicyExpression(string sessionId, string message) =>
+        new(Success: false,
+            Message: $"Invalid policy expression: {message}",
+            SessionId: sessionId,
+            Affordances: ["get_entity_detail", "get_domain_overview"]);
 
     private static DomainToolResponse UnknownCardinality(string sessionId, string cardinality) =>
         new(Success: false,

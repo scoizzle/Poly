@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 using Poly.DomainModeling.Libraries.Storage;
 
 namespace Poly.DomainModeling.Compile;
@@ -17,6 +19,35 @@ public static class LibrarySelection {
     /// <see cref="InvalidOperationException"/>.
     /// </summary>
     public static IReadOnlyList<string> Resolve(
+        IReadOnlyList<string> documentUses,
+        SessionOptions options) =>
+        TryResolve(documentUses, options, out var ids, out var error) ? ids : throw error!;
+
+    /// <summary>
+    /// The failure-returning form of <see cref="Resolve"/>: false with the same
+    /// <see cref="ArgumentException"/> / <see cref="InvalidOperationException"/> for a blank, repeated,
+    /// unknown or non-storage-vendor id instead of throwing it past this entry.
+    /// </summary>
+    public static bool TryResolve(
+        IReadOnlyList<string> documentUses,
+        SessionOptions options,
+        [NotNullWhen(true)] out IReadOnlyList<string>? ids,
+        out Exception? error) {
+        try {
+            ids = ResolveCore(documentUses, options);
+            error = null;
+            return true;
+        }
+        // LOCAL: the id refusals unwind to this entry point, which turns them into the failure state;
+        // they never cross the public API.
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) {
+            ids = null;
+            error = ex;
+            return false;
+        }
+    }
+
+    private static IReadOnlyList<string> ResolveCore(
         IReadOnlyList<string> documentUses,
         SessionOptions options) {
         ArgumentNullException.ThrowIfNull(documentUses);
@@ -101,7 +132,34 @@ public static class LibrarySelection {
     /// <see cref="InvalidOperationException"/>. The session keeps
     /// <paramref name="options"/> so a reload resolves against the same catalog.
     /// </summary>
-    public static DomainSession Load(IReadOnlyList<string> ids, SessionOptions options) {
+    public static DomainSession Load(IReadOnlyList<string> ids, SessionOptions options) =>
+        TryLoad(ids, options, out var session, out var error) ? session : throw error!;
+
+    /// <summary>
+    /// The failure-returning form of <see cref="Load"/>: false with the same
+    /// <see cref="ArgumentException"/> / <see cref="InvalidOperationException"/> for a blank, repeated or
+    /// unknown id instead of throwing it past this entry.
+    /// </summary>
+    public static bool TryLoad(
+        IReadOnlyList<string> ids,
+        SessionOptions options,
+        [NotNullWhen(true)] out DomainSession? session,
+        out Exception? error) {
+        try {
+            session = LoadCore(ids, options);
+            error = null;
+            return true;
+        }
+        // LOCAL: the id refusals unwind to this entry point, which turns them into the failure state;
+        // they never cross the public API.
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) {
+            session = null;
+            error = ex;
+            return false;
+        }
+    }
+
+    private static DomainSession LoadCore(IReadOnlyList<string> ids, SessionOptions options) {
         ArgumentNullException.ThrowIfNull(ids);
         ArgumentNullException.ThrowIfNull(options);
         var catalog = options.Catalog;

@@ -190,6 +190,40 @@ public static class Interpreter {
     }
 
     /// <summary>
+    /// The failure-returning form of the parameterised compile for a host that must classify a refusal
+    /// without catching it: analyze, then emit, and report a <see cref="CompileResult"/> whose case names
+    /// the invoke-chain or stack-budget stop, or a plain rejection whose original exception is kept. A host
+    /// branches on the case, never on message text.
+    /// </summary>
+    internal static CompileResult TryCompile(
+        Node node,
+        IReadOnlyList<ITypeSource> sources,
+        Action<AnalysisContext>? setup,
+        IReadOnlyList<Parameter> rootParameters) {
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(rootParameters);
+        try {
+            var analysis = Analyze(node, sources, setup);
+            FailLoudOnAnalysisErrors(analysis, node);
+            return AbiEmitter.Emit(
+                node, analysis, CompilationMode.Normal, rootParameters.Count == 0 ? null : rootParameters);
+        }
+        catch (Exception ex) when (
+            ex is InvalidOperationException or NotSupportedException or InsufficientExecutionStackException) {
+            // LOCAL: the analysis and the emitter's refusals unwind to this compile entry, where they become
+            // the result; the emitter keeps throwing them.
+            return ex switch {
+                AbiEmitter.InvokeChainTooDeepException deep =>
+                    new InvokeChainTooDeep(deep.Message, deep),
+                InsufficientExecutionStackException =>
+                    new StackBudgetSpent(ex.Message, ex),
+                _ => new CompileRejected(ex.Message, ex),
+            };
+        }
+    }
+
+    /// <summary>
     /// Analyze, compile, and execute <paramref name="node"/>, returning the
     /// top-of-stack value.
     /// </summary>

@@ -291,7 +291,7 @@ public class InterpretationStabilizationTests {
         var state = new VmState(program) { MaxLoopIterations = 5 };
         state.Status = InterpreterStatus.Running;
         try {
-            try { program.Delegate(state); } catch (InvalidOperationException) { }
+            await Assert.That(() => program.Delegate(state)).Throws<InvalidOperationException>();
             await Assert.That(state.LoopTicks).IsGreaterThan(5L);
             state.Reset();
             await Assert.That(state.LoopTicks).IsEqualTo(0L);

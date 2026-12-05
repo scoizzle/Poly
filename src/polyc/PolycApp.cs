@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using Poly.Compile;
 using Poly.DomainModeling.Compile;
 
@@ -127,14 +129,14 @@ internal static class PolycApp {
         TextWriter stderr) {
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var unit in units) {
-            IReadOnlyList<(string Name, string Text)> files;
-            try {
-                files = FilesFor(options, unit);
-            }
-            catch (InvalidOperationException ex) {
-                extra.Add(Refused(unit.File, ex.Message));
+            var filesOutcome = TryFilesFor(options, unit);
+            if (filesOutcome is PlanFailure failure) {
+                extra.Add(Refused(unit.File, failure.Message));
                 return false;
             }
+            var files = filesOutcome is PlannedFiles planned
+                ? planned.Files
+                : throw new UnreachableException("Unreachable files outcome.");
             var directory = Path.Combine(options.Out, unit.DomainName ?? "PolyDomain");
             foreach (var (name, text) in files) {
                 var path = Path.Combine(directory, name);
@@ -149,16 +151,25 @@ internal static class PolycApp {
         return true;
     }
 
-    private static IReadOnlyList<(string Name, string Text)> FilesFor(Options options, CompileResult unit) {
-        if (options.Artifacts.Count == 0)
-            return unit.Files.Select(f => (f.FileName, f.Source)).ToList();
+    private union FilesForResult(PlannedFiles, PlanFailure);
 
-        var catalog = unit.Catalog ?? throw new InvalidOperationException("No artifact catalog was produced.");
+    private sealed record PlannedFiles(IReadOnlyList<(string Name, string Text)> Files);
+
+    private sealed record PlanFailure(string Message);
+
+    private static FilesForResult TryFilesFor(
+        Options options,
+        CompileResult unit) {
+        if (options.Artifacts.Count == 0)
+            return new PlannedFiles(unit.Files.Select(f => (f.FileName, f.Source)).ToList());
+
+        if (unit.Catalog is not { } catalog)
+            return new PlanFailure("No artifact catalog was produced.");
         var result = new List<(string, string)>();
         foreach (var type in options.Artifacts) {
             var matching = catalog.Artifacts.Where(a => string.Equals(a.Descriptor.Id.Type, type, StringComparison.Ordinal)).ToList();
             if (matching.Count == 0)
-                throw new InvalidOperationException($"No artifact of type '{type}' was produced for '{unit.File}'.");
+                return new PlanFailure($"No artifact of type '{type}' was produced for '{unit.File}'.");
             foreach (var artifact in matching) {
                 if (type == ContributedFile.Type) {
                     result.Add((ContributedFile.FileName(artifact), ContributedFile.Text(artifact)));
@@ -174,12 +185,11 @@ internal static class PolycApp {
                         System.Text.Json.JsonSerializer.Serialize(findings, new System.Text.Json.JsonSerializerOptions { WriteIndented = true })));
                 }
                 else {
-                    throw new InvalidOperationException(
-                        $"Artifact type '{type}' is not a file or a report, so polyc cannot write it.");
+                    return new PlanFailure($"Artifact type '{type}' is not a file or a report, so polyc cannot write it.");
                 }
             }
         }
-        return result;
+        return new PlannedFiles(result);
     }
 
     private static CompileDiagnostic Refused(string file, string message) =>

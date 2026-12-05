@@ -10,7 +10,9 @@ using ModelContextProtocol.Server;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
+using Poly.Interpretation.Vm;
 using Poly.Mcp.Sessions;
+using Poly.Runtime;
 
 namespace Poly.Mcp.Tools;
 
@@ -37,27 +39,38 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
             Message: $"Session '{sessionId}' not found.",
             Affordances: ["create_domain_session", "list_sessions"]);
 
-    private static object? JsonElementToValue(JsonElement je) => je.ValueKind switch {
-        JsonValueKind.Number => JsonNumber(je),
-        JsonValueKind.True => true,
-        JsonValueKind.False => false,
-        JsonValueKind.String => je.GetString(),
-        JsonValueKind.Null => null,
-        _ => je.GetRawText()
-    };
+    private union JsonElementConversion(ConvertedJsonValue, UnrepresentableJsonNumber);
+
+    private sealed record ConvertedJsonValue(object? Value);
+
+    private sealed record UnrepresentableJsonNumber(string Message);
 
     /// <summary>
-    /// A JSON number stays a <c>long</c> when it is integral, including <c>1.0</c>.
-    /// A fraction stays a <c>decimal</c> so the property type can accept or reject it.
-    /// Values outside both ranges still fail.
+    /// A JSON value as the CLR value a property takes. A number outside both ranges is a failed conversion
+    /// the caller reports, not an exception to unwind.
     /// </summary>
-    private static object JsonNumber(JsonElement je) {
-        if (je.TryGetInt64(out var integral))
-            return integral;
-        if (je.TryGetDecimal(out var dec))
-            return dec;
-        throw new InvalidOperationException(
-            $"Number is integral; '{je.GetRawText()}' is not a valid Number. Use Decimal.");
+    private static JsonElementConversion TryJsonElementToValue(JsonElement je) {
+        switch (je.ValueKind) {
+            case JsonValueKind.Number:
+                // A JSON number stays a `long` when it is integral, including `1.0`.
+                // A fraction stays a `decimal` so the property type can accept or reject it.
+                if (je.TryGetInt64(out var integral))
+                    return new ConvertedJsonValue(integral);
+                if (je.TryGetDecimal(out var dec))
+                    return new ConvertedJsonValue(dec);
+                return new UnrepresentableJsonNumber(
+                    $"Number is integral; '{je.GetRawText()}' is not a valid Number. Use Decimal.");
+            case JsonValueKind.True:
+                return new ConvertedJsonValue(true);
+            case JsonValueKind.False:
+                return new ConvertedJsonValue(false);
+            case JsonValueKind.String:
+                return new ConvertedJsonValue(je.GetString());
+            case JsonValueKind.Null:
+                return new ConvertedJsonValue(null);
+            default:
+                return new ConvertedJsonValue(je.GetRawText());
+        }
     }
 
     /// <summary>
@@ -228,8 +241,19 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
                 parsed = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(propertiesJson);
                 if (parsed is not null) {
                     propertyValues = new Dictionary<string, object?>(StringComparer.Ordinal);
-                    foreach (var (key, je) in parsed)
-                        propertyValues[key] = JsonElementToValue(je);
+                    foreach (var (key, je) in parsed) {
+                        switch (TryJsonElementToValue(je)) {
+                            case ConvertedJsonValue converted:
+                                propertyValues[key] = converted.Value;
+                                break;
+                            case UnrepresentableJsonNumber invalid:
+                                return new DomainToolResponse(
+                                    Success: false,
+                                    Message: $"Invalid properties JSON: {invalid.Message}",
+                                    SessionId: sessionId,
+                                    Affordances: ["get_entity_detail"]);
+                        }
+                    }
                 }
             }
             catch (Exception ex) {
@@ -285,12 +309,14 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
 
         // The executor runs the cached static Create on a dictionary, coerces the
         // JSON-ish values to the declared types, and registers the instance by id.
+        // A caller-input refusal (unknown property, wrong type, missing value) is the outcome's
+        // failure; this catch is the BOUNDARY where the module's own body throws its refusal.
         ModuleOutcome outcome;
         try {
             outcome = state.Executor.Create(
                 entityName, propertyValues ?? new Dictionary<string, object?>(StringComparer.Ordinal));
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is ConstraintFailureException or VmStackOverflowException) {
             return new DomainToolResponse(
                 Success: false,
                 Message: $"Failed to create instance: {ex.Message}",
@@ -406,17 +432,7 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
                 Affordances: ["get_relationships", "get_entity_detail"]);
         }
 
-        ModuleOutcome linked;
-        try {
-            linked = executor.Link(relationshipName, source, target);
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"Failed to link instances: {ex.Message}",
-                SessionId: sessionId,
-                Affordances: ["get_relationships", "get_entity_detail"]);
-        }
+        ModuleOutcome linked = executor.Link(relationshipName, source, target);
         if (!linked.Succeeded)
             return new DomainToolResponse(
                 Success: false,
@@ -510,17 +526,7 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
                 SessionId: sessionId,
                 Affordances: ["link_instances", "get_relationships"]);
 
-        ModuleOutcome unlinked;
-        try {
-            unlinked = executor.Unlink(relationshipName, source, target);
-        }
-        catch (Exception ex) {
-            return new DomainToolResponse(
-                Success: false,
-                Message: $"Failed to unlink instances: {ex.Message}",
-                SessionId: sessionId,
-                Affordances: ["get_relationships", "get_entity_detail"]);
-        }
+        ModuleOutcome unlinked = executor.Unlink(relationshipName, source, target);
         if (!unlinked.Succeeded)
             return new DomainToolResponse(
                 Success: false,
@@ -674,8 +680,19 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
                     .Deserialize<Dictionary<string, JsonElement>>(argsJson);
                 if (parsed is not null) {
                     args = new Dictionary<string, object?>(StringComparer.Ordinal);
-                    foreach (var (key, je) in parsed)
-                        args[key] = JsonElementToValue(je);
+                    foreach (var (key, je) in parsed) {
+                        switch (TryJsonElementToValue(je)) {
+                            case ConvertedJsonValue converted:
+                                args[key] = converted.Value;
+                                break;
+                            case UnrepresentableJsonNumber invalid:
+                                return new DomainToolResponse(
+                                    Success: false,
+                                    Message: $"Invalid args JSON: {invalid.Message}",
+                                    SessionId: sessionId,
+                                    Affordances: ["get_instance"]);
+                        }
+                    }
                 }
             }
             catch (Exception ex) {
@@ -706,11 +723,14 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
             }
         }
 
+        // The executor returns caller-input refusals (unknown action, missing or unknown argument,
+        // wrong type) as the outcome's failure; this catch is the BOUNDARY where the module's own
+        // body throws its refusal (and where the run's depth guard stops).
         ModuleOutcome outcome;
         try {
             outcome = executor.Invoke(instance, actionName, args);
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (ex is ConstraintFailureException or VmStackOverflowException) {
             return new DomainToolResponse(
                 Success: false,
                 Message: $"Action execution failed: {ex.Message}",

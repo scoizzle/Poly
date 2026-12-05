@@ -130,32 +130,32 @@ internal static class DictionaryBackedValue {
         if (target == typeof(long) || target == typeof(int) || target == typeof(short) || target == typeof(sbyte)
             || target == typeof(double) || target == typeof(float) || target == typeof(decimal)) {
             if (raw is bool)
-                throw new InvalidOperationException(
+                throw new IncompatibleValueException(
                     $"Cannot store a Boolean value in a numeric property (got '{raw}').");
             if (raw is not (long or int or short or byte or sbyte or ushort or uint or ulong or double or float or decimal))
-                throw new InvalidOperationException(
+                throw new IncompatibleValueException(
                     $"Cannot store a value of type '{raw.GetType().Name}' in a numeric property.");
             // Number is long. Convert.ToInt64 would truncate 0.25 to 0.
             if (target == typeof(long) && raw is double or float or decimal && !IsIntegralNumber(raw))
-                throw new InvalidOperationException(
+                throw new NotIntegralNumberException(
                     $"Number is integral; '{raw}' is not a valid Number. Use Decimal.");
             return raw;
         }
         if (target == typeof(bool)) {
             if (raw is not bool)
-                throw new InvalidOperationException(
+                throw new IncompatibleValueException(
                     $"Cannot store a value of type '{raw.GetType().Name}' in a Boolean property.");
             return raw;
         }
         if (target == typeof(string)) {
             if (raw is not string)
-                throw new InvalidOperationException(
+                throw new IncompatibleValueException(
                     $"Cannot store a value of type '{raw.GetType().Name}' in a Text property.");
             return raw;
         }
         if (target == typeof(char)) {
             if (raw is not char and not string)
-                throw new InvalidOperationException(
+                throw new IncompatibleValueException(
                     $"Cannot store a value of type '{raw.GetType().Name}' in a character property.");
             return raw;
         }
@@ -164,9 +164,35 @@ internal static class DictionaryBackedValue {
 
     /// <summary>
     /// Runtime counterpart of <see cref="CoerceRead"/>: GuardCompatible, then
-    /// the same Convert.* as the member-read expression.
+    /// the same Convert.* as the member-read expression. The throwing form of
+    /// <see cref="TryCoerceReadValue"/>, for a caller that wants the guard's exception.
     /// </summary>
-    internal static object? CoerceReadValue(object? raw, Type target) {
+    internal static object? CoerceReadValue(object? raw, Type target) =>
+        TryCoerceReadValue(raw, target) switch {
+            CoercedValue coerced => coerced.Value,
+            NotIntegralNumber refusal => throw new NotIntegralNumberException(refusal.Message),
+            IncompatibleValue refusal => throw new IncompatibleValueException(refusal.Message),
+        };
+
+    /// <summary>
+    /// The failure-returning form of <see cref="CoerceReadValue"/>: the coerced value, or a case naming why the
+    /// value cannot be read as the target — a non-integral Number (a host failure) apart from any other
+    /// incompatible value.
+    /// </summary>
+    internal static CoercionResult TryCoerceReadValue(object? raw, Type target) {
+        try {
+            return new CoercedValue(CoerceReadValueCore(raw, target));
+        }
+        // LOCAL: GuardCompatible's refusal unwinds to this coercion entry, where it becomes the result.
+        catch (NotIntegralNumberException ex) {
+            return new NotIntegralNumber(ex.Message);
+        }
+        catch (IncompatibleValueException ex) {
+            return new IncompatibleValue(ex.Message);
+        }
+    }
+
+    private static object? CoerceReadValueCore(object? raw, Type target) {
         // Null is the absence of a value, and an empty string is a value (owner ruling
         // 2026-11-13): Convert.ToString(null) would turn the absence into a value.
         if (raw is null && target == typeof(string))
@@ -185,3 +211,28 @@ internal static class DictionaryBackedValue {
             : guarded;
     }
 }
+
+/// <summary>Why a dictionary-backed value cannot be read as the target member type. One case per failure
+/// kind, so a new kind breaks every caller at compile time.</summary>
+internal union CoercionResult(CoercedValue, NotIntegralNumber, IncompatibleValue);
+
+/// <summary>The guard accepted the value and converted it to the member type.</summary>
+internal sealed record CoercedValue(object? Value);
+
+/// <summary>A fractional value for a Number: the host must say Decimal, not truncate.</summary>
+internal sealed record NotIntegralNumber(string Message);
+
+/// <summary>The value's type does not fit the member's type.</summary>
+internal sealed record IncompatibleValue(string Message);
+
+/// <summary>
+/// A <see cref="DictionaryBackedValue"/> guard refusal. It stays an <see cref="InvalidOperationException"/>
+/// because the emitted member read and guest code catch that.
+/// </summary>
+internal class CoercionException(string message) : InvalidOperationException(message);
+
+/// <summary>The value is a fractional Number being read as an integer.</summary>
+internal sealed class NotIntegralNumberException(string message) : CoercionException(message);
+
+/// <summary>The value's type does not fit the member's type.</summary>
+internal sealed class IncompatibleValueException(string message) : CoercionException(message);

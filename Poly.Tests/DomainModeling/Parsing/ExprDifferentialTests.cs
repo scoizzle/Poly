@@ -490,6 +490,7 @@ public sealed class ExprDifferentialTests {
     /// string literals of the parser test classes, so a new test file there adds candidates.
     /// </summary>
     [Test]
+    [Explicit]
     public async Task Regenerate_WritesBaselineFromCurrentParser() {
         if (Environment.GetEnvironmentVariable("POLY_REGEN_EXPR_BASELINE") is null)
             return;
@@ -540,6 +541,7 @@ public sealed class ExprDifferentialTests {
     /// text. An addition to the corpus, never a re-freeze: existing lines are not rewritten, and a text already present is refused.
     /// </summary>
     [Test]
+    [Explicit]
     public async Task Append_AddsOneRowFromCurrentParser() {
         if (Environment.GetEnvironmentVariable("POLY_APPEND_EXPR_ROW") is not { } text)
             return;

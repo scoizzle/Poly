@@ -46,4 +46,4 @@ Then `./test.cs` works directly.
 
 - Everything must live in one `.cs` file (no multi-file projects).
 - Top-level statements, local functions, and type declarations at the bottom all work.
-- No `csproj` settings — TFM defaults to `net10.0`, nullable is enabled.
+- No `csproj` settings — TFM defaults to `net11.0` (the SDK's), nullable is enabled.

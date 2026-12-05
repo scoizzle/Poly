@@ -277,13 +277,11 @@ public static class CSharpReader {
             // A plain decimal literal folds signed, so the range check sees the negated value
             // (-9223372036854775808 is a long; its digits alone overflow).
             var signed = negative && token.Text.All(c => char.IsAsciiDigit(c) || c == '_');
-            object value;
-            try {
-                value = FoldNumber(signed ? "-" + token.Text : token.Text);
-            }
-            catch (OverflowException) {
-                throw GrammarError.Error($"Enum value '{token.Text}' is outside the range of long", token.Line, token.Col);
-            }
+            var value = TryFoldNumber(signed ? "-" + token.Text : token.Text) switch {
+                FoldedNumber folded => folded.Value,
+                NumberOutOfRange => throw GrammarError.Error(
+                    $"Enum value '{token.Text}' is outside the range of long", token.Line, token.Col),
+            };
             if (value is float or double or decimal)
                 throw GrammarError.Error($"Enum value '{token.Text}' is not an integer", token.Line, token.Col);
             if (value is ulong big && big > long.MaxValue)
@@ -1171,6 +1169,24 @@ public static class CSharpReader {
             return folded as Poly.Ast.Nodes.Expression
                 ?? throw GrammarError.Error(
                     $"Interpolation hole '{{{holeText}}}' is not a value expression.", token.Line, absoluteCol);
+        }
+
+        private union NumberFoldResult(FoldedNumber, NumberOutOfRange);
+
+        private sealed record FoldedNumber(object Value);
+
+        private sealed record NumberOutOfRange;
+
+        /// <summary>The literal's value, or a case saying its spelling is out of the range of the type it denotes (an
+        /// overflow the caller reports as a positioned error).</summary>
+        private static NumberFoldResult TryFoldNumber(string text) {
+            try {
+                return new FoldedNumber(FoldNumber(text));
+            }
+            // LOCAL: the literal fold reports an out-of-range spelling by throwing; this entry turns it into a result.
+            catch (OverflowException) {
+                return new NumberOutOfRange();
+            }
         }
 
         private static object FoldNumber(string text) {

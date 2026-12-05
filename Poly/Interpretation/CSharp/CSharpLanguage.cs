@@ -32,4 +32,22 @@ public static class CSharpLanguage {
 
     /// <summary>Reads a C# compilation unit back into a Poly AST.</summary>
     public static CompilationUnitNode Read(string text) => CSharpReader.Read(text);
+
+    /// <summary>Reads a C# compilation unit back into a Poly AST, or reports that the text is outside the table.
+    /// The positioned refusal is the same one <see cref="Read"/> throws.</summary>
+    public static CSharpReadResult TryRead(string text) {
+        try {
+            return CSharpReader.Read(text);
+        }
+        // LOCAL: the reader's positioned refusal unwinds to this entry, which turns it into a result.
+        catch (FormatException ex) {
+            return new InvalidCSharp(ex.Message);
+        }
+    }
 }
+
+/// <summary>The parsed compilation unit, or the text's positioned refusal.</summary>
+public union CSharpReadResult(CompilationUnitNode, InvalidCSharp);
+
+/// <summary>The text is outside the C# read table; <paramref name="Message"/> is the reader's positioned refusal.</summary>
+public sealed record InvalidCSharp(string Message);

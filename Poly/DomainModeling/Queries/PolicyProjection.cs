@@ -18,7 +18,7 @@ internal readonly record struct PolicyRow(string Scope, string Name, string Cond
 /// The printer is lazy: it is resolved only when a policy is printed, so a policy-free domain never needs a session.
 /// </summary>
 internal static class PolicyProjection {
-    public static IReadOnlyList<PolicyRow> For(Entity entity, Lazy<DomainDslPrinter> printer) {
+    public static IReadOnlyList<PolicyRow> For(Entity entity, Lazy<PrinterOutcome> printer) {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(printer);
 
@@ -44,13 +44,20 @@ internal static class PolicyProjection {
         return rows;
     }
 
-    private static PolicyRow Row(Entity entity, Policy policy, string scope, Lazy<DomainDslPrinter> printer) {
-        try {
-            return new PolicyRow(scope, policy.Name, printer.Value.PrintExpressionText(policy.Expression));
+    private static PolicyRow Row(Entity entity, Policy policy, string scope, Lazy<PrinterOutcome> printer) {
+        var outcome = printer.Value;
+        switch (outcome) {
+            case PrinterLoadFailure failure:
+                throw Unprintable(entity, policy, scope, failure.Error);
+            case ReadyPrinter ready:
+                return ready.Printer.TryPrintExpressionText(policy.Expression) switch {
+                    PrintedExpressionText text => new PolicyRow(scope, policy.Name, text.Text),
+                    ExpressionPrintFailure failure => throw Unprintable(entity, policy, scope, failure.Error),
+                };
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) {
-            throw new InvalidOperationException(
-                $"Cannot print the condition of policy {entity.Name}.{policy.Name} ({scope}): {ex.Message}", ex);
-        }
+        throw new UnreachableException("Unreachable printer outcome.");
     }
+
+    private static InvalidOperationException Unprintable(Entity entity, Policy policy, string scope, Exception cause) =>
+        new($"Cannot print the condition of policy {entity.Name}.{policy.Name} ({scope}): {cause.Message}", cause);
 }

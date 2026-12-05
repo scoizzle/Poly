@@ -452,12 +452,7 @@ internal static class ResolverErrorBaseline {
                 return "";
         }
 
-        try {
-            return DslGrammar.CanonicalText(kind);
-        }
-        catch (ArgumentOutOfRangeException) {
-            return null;
-        }
+        return DslGrammar.TryGetCanonicalText(kind) is CanonicalText canonical ? canonical.Text : null;
     }
 
     /// <summary>

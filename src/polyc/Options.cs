@@ -121,12 +121,8 @@ internal sealed class Options {
             error = "--artifact applies to build only.";
             return null;
         }
-        try {
-            if (options.Seed is { } seedName)
-                ExtensionCatalog.Seed(seedName);
-        }
-        catch (ArgumentException ex) {
-            error = ex.Message;
+        if (options.Seed is { } seedName && ExtensionCatalog.TrySeed(seedName) is SeedFailure seedFailure) {
+            error = seedFailure.Error.Message;
             return null;
         }
         return options;

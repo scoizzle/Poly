@@ -14,7 +14,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Poly.Compile;
 using Poly.Packs.Product;
 
-namespace Poly.Tests.TestHelpers;
+namespace Poly.IntegrationTests.TestHelpers;
 
 /// <summary>Knobs for one boot. The defaults are the production budgets; every override here exists for a
 /// harness test that must trip a bound or a guard deterministically (the slot wait and the HTTP timeout are

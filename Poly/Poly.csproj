@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
         <LangVersion>latest</LangVersion>
@@ -36,6 +36,7 @@
         <!-- Enables smoke / integration tests in Poly.Tests to reach internal RISC VM types during development and transition.
              No effect on public API surface or packaged consumers. -->
         <InternalsVisibleTo Include="Poly.Tests" />
+        <InternalsVisibleTo Include="Poly.IntegrationTests" />
         <InternalsVisibleTo Include="Poly.Mcp" />
         <InternalsVisibleTo Include="Poly.Packs.Product" />
         <InternalsVisibleTo Include="Poly.Compile" />

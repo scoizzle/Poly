@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 
 using Poly.Tests.Polyc;
 
-namespace Poly.Tests.TestHelpers;
+namespace Poly.IntegrationTests.TestHelpers;
 
 /// <summary>What to start. <see cref="Dll"/> is run as <c>dotnet &lt;Dll&gt; &lt;Args&gt;</c>.</summary>
 internal sealed record ChildSpec(string Dll, IReadOnlyList<string> Args) {
@@ -40,7 +40,7 @@ internal sealed class PolycTimeoutException(string message, int processId) : Pol
 /// <summary>A write to an MCP host's stdin failed; the message carries the host's stderr tail at that moment.</summary>
 internal sealed class McpWriteException(string message, Exception inner) : IOException(message, inner);
 
-/// <summary>The one place under Poly.Tests that starts a polyc/MCP/test-host child. Every path is
+/// <summary>The one place under Poly.IntegrationTests that starts a polyc/MCP/test-host child. Every path is
 /// acquire slot -> start -> drain (bounded, chunked) -> kill tree -> bounded wait -> release.</summary>
 internal static class PolycProcess {
     /// <summary>128 + SIGABRT(6): what .NET's Unix <see cref="Process.ExitCode"/> reports for an aborted child (measured).</summary>
@@ -116,7 +116,7 @@ internal static class PolycProcess {
         return RunAsync(PolycSpec(args, seed, target, null), ct);
     }
 
-    /// <summary>Runs <c>dotnet Poly.Tests.dll --treenode-filter ...</c>: no build, no <c>dotnet run</c> recursion.
+    /// <summary>Runs <c>dotnet Poly.IntegrationTests.dll --treenode-filter ...</c>: no build, no <c>dotnet run</c> recursion.
     /// A zero-match filter is non-zero (<c>--minimum-expected-tests 1</c>).</summary>
     public static Task<ProcessResult> RunTestInChildAsync(
         string treenodeFilter, IReadOnlyDictionary<string, string?>? env = null, CancellationToken ct = default) =>
@@ -151,9 +151,11 @@ internal static class PolycProcess {
         var beside = (Dll: Path.Combine(AppContext.BaseDirectory, name + ".dll"), Config: Path.Combine(AppContext.BaseDirectory, name + ".runtimeconfig.json"));
         if (File.Exists(beside.Dll) && File.Exists(beside.Config))
             return beside;
-        var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
+        var baseDirectory = new DirectoryInfo(AppContext.BaseDirectory);
+        var configuration = baseDirectory.Parent!.Name;
+        var framework = baseDirectory.Name;
         var project = name == "polyc" ? "src/polyc" : name;
-        var output = Path.Combine(PolycTestSupport.RepoRoot(), project, "bin", configuration, "net10.0");
+        var output = Path.Combine(PolycTestSupport.RepoRoot(), project, "bin", configuration, framework);
         var fallback = (Dll: Path.Combine(output, name + ".dll"), Config: Path.Combine(output, name + ".runtimeconfig.json"));
         if (File.Exists(fallback.Dll) && File.Exists(fallback.Config))
             return fallback;

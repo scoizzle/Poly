@@ -13,35 +13,6 @@ namespace Poly.Tests.DomainModeling.Parsing;
 /// previous rung's). The shapes are shared with <see cref="Poly.Tests.Polyc.RecursivePassDepthTests"/>.
 /// </summary>
 public partial class StatementLimitsTests {
-    /// <summary>
-    /// A document whose one action nests statements <paramref name="depth"/> deep. <c>nestif</c>: that many nested
-    /// <c>if</c> blocks. <c>elseif</c>: one <c>if</c> and <paramref name="depth"/> - 1 <c>else if</c> rungs.
-    /// <c>forif</c>: one <c>for</c> holding <paramref name="depth"/> - 1 nested <c>if</c> blocks. <c>combined</c>:
-    /// <c>nestif</c> whose innermost condition is 256 nested <c>not</c>s (the expression limit under the statement limit).
-    /// </summary>
-    internal static string StatementDocument(string shape, int depth) {
-        const string head = "domain D\nL: entity { N: Text }\nE: entity {\n  Flag: Boolean\n  Note: Text\n  Lines: many L\n";
-        return shape switch {
-            "nestif" => head + "  Go: action {\n    " + Ifs(depth) + "assign Note to \"x\"\n" + Closes(depth) + "\n  }\n}\n",
-            "elseif" => head + "  Go: action {\n    if (Flag) { assign Note to \"x\" }"
-                + string.Concat(Enumerable.Repeat(" else if (Flag) { assign Note to \"x\" }", depth - 1)) + "\n  }\n}\n",
-            "forif" => head + "  Go: action {\n    for l in Lines { " + Ifs(depth - 1) + "assign Note to \"x\"\n"
-                + Closes(depth - 1) + "}\n  }\n}\n",
-            "combined" => head + "  Go: action {\n    " + Ifs(depth - 1) + "if (" + ParserLimitsTests.Nots(DslLimits.MaxExpressionDepth)
-                + ") { assign Note to \"x\" }\n" + Closes(depth - 1) + "\n  }\n}\n",
-            _ => throw new InvalidOperationException(shape),
-        };
-
-        static string Ifs(int n) => string.Concat(Enumerable.Repeat("if (Flag) { ", n));
-        static string Closes(int n) => string.Concat(Enumerable.Repeat("} ", n));
-    }
-
-    [GeneratedRegex(@"\b(if|for) ")]
-    private static partial Regex StatementHead();
-
-    /// <summary>The zero-based offset of the <paramref name="ordinal"/>th (1-based) <c>if</c> or <c>for</c> head in document order.</summary>
-    internal static int HeadOffset(string document, int ordinal) => StatementHead().Matches(document)[ordinal - 1].Index;
-
     /// <summary>The nesting depth of an effect: 1 per <c>if</c> or <c>for</c>, plus the deepest body under it.</summary>
     internal static int Depth(Effect effect) => effect switch {
         ConditionalEffect c => 1 + c.ThenEffects.Concat(c.ElseEffects ?? []).Select(Depth).DefaultIfEmpty(0).Max(),
@@ -59,12 +30,6 @@ public partial class StatementLimitsTests {
         return new DomainDslPrinter().Print(result.Root!);
     }
 
-    /// <summary>The 1-based line and column of a zero-based offset.</summary>
-    internal static (int Line, int Column) Position(string document, int offset) {
-        var lineStart = document.LastIndexOf('\n', Math.Max(0, offset - 1)) + 1;
-        return (document.AsSpan(0, offset).Count('\n') + 1, offset - lineStart + 1);
-    }
-
     private const int Limit = DslLimits.MaxStatementDepth;
 
     // ── the limit: depth 64 parses to exactly that depth ─────────────────────────────────
@@ -75,7 +40,7 @@ public partial class StatementLimitsTests {
     [Arguments("forif")]
     [Arguments("combined")]
     public async Task Shape_AtTheLimit_ParsesToANestingOfExactlyThatDepth(string shape) {
-        var effects = ActionEffects(new PolyDslParser(StatementDocument(shape, Limit)).Parse());
+        var effects = ActionEffects(new PolyDslParser(StatementShapes.Document(shape, Limit)).Parse());
 
         await Assert.That(effects.Count).IsEqualTo(1);
         await Assert.That(Depth(effects[0])).IsEqualTo(Limit);
@@ -94,7 +59,7 @@ public partial class StatementLimitsTests {
     [Arguments("nestif", 1000)]
     [Arguments("elseif", 1000)]
     public async Task Shape_PastTheLimit_IsOnePositionedErrorOnThe65thStatementHead(string shape, int depth) {
-        var document = StatementDocument(shape, depth);
+        var document = StatementShapes.Document(shape, depth);
 
         GrammarException? caught = null;
         List<DomainChange>? parsed = null;
@@ -108,8 +73,8 @@ public partial class StatementLimitsTests {
         await Assert.That(parsed).IsNull();
         await Assert.That(caught).IsNotNull();
         await Assert.That(caught!.Detail).IsEqualTo(DslLimits.StatementDepthDetail);
-        var offset = HeadOffset(document, Limit + 1);
-        var (line, column) = Position(document, offset);
+        var offset = StatementShapes.HeadOffset(document, Limit + 1);
+        var (line, column) = StatementShapes.Position(document, offset);
         await Assert.That(caught.Offset).IsEqualTo(offset);
         await Assert.That(caught.Line).IsEqualTo(line);
         await Assert.That(caught.Column).IsEqualTo(column);
@@ -168,10 +133,10 @@ public partial class StatementLimitsTests {
         await Assert.That(caught).IsNotNull();
         await Assert.That(caught!.Detail).IsEqualTo(DslLimits.StatementDepthDetail);
         // Three blocks of 64 heads come first; the exit block's 65th `if` is head 4 * 64 + 1.
-        var offset = HeadOffset(document, 4 * Limit + 1);
+        var offset = StatementShapes.HeadOffset(document, 4 * Limit + 1);
         await Assert.That(caught.Offset).IsEqualTo(offset);
         await Assert.That(caught.Offset).IsGreaterThan(document.IndexOf("exit {", StringComparison.Ordinal));
-        var (line, column) = Position(document, offset);
+        var (line, column) = StatementShapes.Position(document, offset);
         await Assert.That(caught.Line).IsEqualTo(line);
         await Assert.That(caught.Column).IsEqualTo(column);
     }

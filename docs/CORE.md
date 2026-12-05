@@ -68,7 +68,7 @@ Neurosymbolic platform: author structured domain → lower to symbolic AST → a
 | One coherent path | Compose existing mechanisms |
 | Immutable domain boundary | `DomainEvolution`…`Apply` only |
 
-TFM: `net10.0`, nullable on, zero external deps in core `Poly/`. Policy: [`docs/decisions/2026-08-15-domain-library-extensions-mcp-harness.md`](decisions/2026-08-15-domain-library-extensions-mcp-harness.md).
+TFM: `net11.0`, nullable on, zero external deps in core `Poly/`. Policy: [`docs/decisions/2026-08-15-domain-library-extensions-mcp-harness.md`](decisions/2026-08-15-domain-library-extensions-mcp-harness.md).
 
 ---
 

@@ -32,7 +32,7 @@ dotnet run --project src/Poly.DslCompiler/Poly.DslCompiler.csproj -c Release -- 
 cat > "$OUT/Demo.csproj" <<'EOF'
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

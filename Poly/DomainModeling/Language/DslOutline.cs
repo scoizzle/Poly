@@ -1,3 +1,5 @@
+using Poly.Grammar;
+
 namespace Poly.DomainModeling.Language;
 
 /// <summary>
@@ -51,20 +53,31 @@ public sealed class DslOutline {
     /// </summary>
     public IReadOnlyList<OutlineNode> Declarations { get; }
 
-    public static DslOutline Build(string text) {
-        var tokens = new List<DslToken>();
-        var reader = new DslTokenReader(text);
-        while (true) {
-            var token = reader.Peek();
-            if (token.Kind == DslTokenKind.EndOfFile)
-                break;
-            tokens.Add(token);
-            reader.Consume(1);
-        }
+    public static DslOutline Build(string text) =>
+        TryBuild(text, out var outline, out var error) ? outline! : throw error!;
+
+    /// <summary>
+    /// The failure-returning form of <see cref="Build"/>: false with the tokenizer's positioned error
+    /// when the document does not lex, instead of throwing it past this entry.
+    /// </summary>
+    public static bool TryBuild(string text, out DslOutline? outline, out FormatException? error) {
+        ArgumentNullException.ThrowIfNull(text);
+        outline = null;
+        if (!DslTokenReader.TryReadAll(text, out var tokens, out error))
+            return false;
+        _ = DropEndOfStream(tokens);
 
         var builder = new Builder(text, tokens);
         var roots = builder.BuildDocument();
-        return new DslOutline(roots, builder.Declarations);
+        outline = new DslOutline(roots, builder.Declarations);
+        return true;
+    }
+
+    /// <summary>The outline builder reads real tokens only; the reader's end-of-stream marker is not one.</summary>
+    private static List<DslToken> DropEndOfStream(List<DslToken> tokens) {
+        if (tokens.Count > 0 && tokens[^1].Kind == DslTokenKind.EndOfFile)
+            tokens.RemoveAt(tokens.Count - 1);
+        return tokens;
     }
 
     /// <summary>
@@ -101,22 +114,10 @@ public sealed class DslOutline {
     /// returned positions are relative to the fragment, so they are never document lines.
     /// </summary>
     internal static SnippetShape Inspect(string fragment, bool topLevel) {
-        var tokens = new List<DslToken>();
-        try {
-            var reader = new DslTokenReader(fragment);
-            while (true) {
-                var token = reader.Peek();
-                if (token.Kind == DslTokenKind.EndOfFile)
-                    break;
-                tokens.Add(token);
-                reader.Consume(1);
-            }
-        }
-        catch (FormatException ex) {
-            return new SnippetShape(0, new SnippetFault(SnippetFaultKind.BadToken, 0, 0, ex.Message));
-        }
+        if (!DslTokenReader.TryReadAll(fragment, out var tokens, out var lexError))
+            return new SnippetShape(0, new SnippetFault(SnippetFaultKind.BadToken, 0, 0, lexError!.Message));
 
-        return new Builder(fragment, tokens).InspectFragment(topLevel);
+        return new Builder(fragment, DropEndOfStream(tokens)).InspectFragment(topLevel);
     }
 
     /// <summary>Every node, depth first.</summary>

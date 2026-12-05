@@ -497,8 +497,7 @@ public static partial class AbiEmitter {
     };
 
     private static object CopyCollection(int kind, object? source) {
-        if (source is null)
-            throw new ArgumentNullException(nameof(source));
+        ArgumentNullException.ThrowIfNull(source);
         var items = source as IEnumerable
             ?? throw new InvalidOperationException(
                 $"Collection constructor source '{source.GetType().Name}' is not IEnumerable.");

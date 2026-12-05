@@ -598,13 +598,8 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         var printer = context.GetTypeLookup()?.Domain is { } domain
             ? new Language.DomainDslPrinter(RuntimeAnalysisCache.Session(domain))
             : new Language.DomainDslPrinter();
-        try {
-            return printer.PrintExpressionText(expr);
-        }
-        catch (InvalidOperationException) {
-            // A library form with no print mapping in this session (a test pack's own literal).
-            return expr.GetType().Name;
-        }
+        // A library form with no print mapping in this session (a test pack's own literal) names its type.
+        return printer.TryPrintExpressionText(expr, out var text, out _) ? text! : expr.GetType().Name;
     }
 
     private void CheckBooleanOperands(

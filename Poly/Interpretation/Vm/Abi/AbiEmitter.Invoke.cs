@@ -1186,6 +1186,7 @@ public static partial class AbiEmitter {
             return null;
         }
         catch (Exception) when (outermost) {
+            // LOCAL: a refusal or out-of-stack stop at depth unwinds to the outermost link, which drops the pending set.
             // An exception thrown at depth (a compile refusal or an out-of-stack stop) unwinds through every
             // enclosing call. No handler runs below the outermost one: the stack is nearly spent, and a
             // per-level catch/rethrow would need stack to run exactly where there is none (#1115). The

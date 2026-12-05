@@ -11,7 +11,18 @@ namespace Poly.DomainModeling.Compile;
 public static class DomainCompilation {
     /// <summary>Applies the document's library meaning and returns its changes.</summary>
     public static List<DomainChange> Resolve(DslSyntaxTree tree, DomainSession session) =>
-        new DomainResolver(tree, session).Resolve();
+        TryResolve(tree, session, out var changes, out var error) ? changes! : throw error!;
+
+    /// <summary>
+    /// The failure-returning form of <see cref="Resolve"/>: false with the positioned grammar error when
+    /// the document does not resolve, so a host branches on the result instead of catching it.
+    /// </summary>
+    public static bool TryResolve(
+        DslSyntaxTree tree, DomainSession session, out List<DomainChange>? changes, out FormatException? error) {
+        ArgumentNullException.ThrowIfNull(tree);
+        ArgumentNullException.ThrowIfNull(session);
+        return new DomainResolver(tree, session).TryResolve(out changes, out error);
+    }
 
     /// <summary>
     /// If the change list already adds extensions, leave it. Otherwise append

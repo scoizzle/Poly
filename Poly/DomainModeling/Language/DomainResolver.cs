@@ -106,6 +106,25 @@ public sealed partial class DomainResolver : DslCursor {
         // DomainCompilation, PolyCompiler) parses statements on the shared large stack.
         DslLimits.RunOnParseStack(ResolveOnParseStack);
 
+    /// <summary>
+    /// The failure-returning form of <see cref="Resolve"/>: false with the same positioned grammar error
+    /// a malformed or unsupported document raises, so a host branches on the result instead of catching it.
+    /// </summary>
+    public bool TryResolve(out List<DomainChange>? changes, out FormatException? error) {
+        try {
+            changes = Resolve();
+            error = null;
+            return true;
+        }
+        // LOCAL: the resolver's grammar errors unwind to this entry point, which turns them into the
+        // failure state; they never cross this public API.
+        catch (FormatException ex) {
+            changes = null;
+            error = ex;
+            return false;
+        }
+    }
+
     private List<DomainChange> ResolveOnParseStack() {
         var changes = new List<DomainChange>();
 

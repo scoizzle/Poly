@@ -87,8 +87,7 @@ public static class CSharpScript {
         // Type declarations belong at unit scope. Parse the snippet as a unit
         // when it has one; statement-only snippets keep the block wrapper that
         // records their `var` locals.
-        try {
-            var unit = CSharpLanguage.Read(body);
+        if (CSharpLanguage.TryRead(body, out var unit)) {
             if (unit.Types.Count > 0) {
                 // Wrap the top-level statements before analysis, not after:
                 // the emitted root must be the node the analysis stamped.
@@ -100,9 +99,6 @@ public static class CSharpScript {
                     };
                 return unit;
             }
-        }
-        catch (FormatException) {
-            // Not a unit; the block wrapper below is the statement form.
         }
 
         return CSharpLanguage.Read("{ " + body + " }");

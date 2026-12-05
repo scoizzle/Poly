@@ -188,6 +188,26 @@ public sealed partial class DomainDslPrinter {
     }
 
     /// <summary>
+    /// The failure-returning form of <see cref="PrintExpressionText"/>: false with the printer's error
+    /// when the expression has no print mapping in this session, instead of throwing it to the caller.
+    /// </summary>
+    public bool TryPrintExpressionText(DomainExpression expression, out string? text, out Exception? error) {
+        ArgumentNullException.ThrowIfNull(expression);
+        try {
+            text = PrintExpression(expression);
+            error = null;
+            return true;
+        }
+        // LOCAL: a no-mapping error unwinds to this entry point, which turns it into the failure state;
+        // it never crosses the printer's public API.
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) {
+            text = null;
+            error = ex;
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Table print for a bound expression: Grammar <see cref="Printer{TToken,TTokenKind}"/>
     /// → <see cref="DslTokenWriter"/>. A binder-supplied fill carries the pack spelling
     /// (e.g. <c>MAGIC</c>, <c>12 days</c>); otherwise the built-in per-type fill supplies

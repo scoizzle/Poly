@@ -1333,16 +1333,7 @@ public partial class MinimalApiGeneratorTests {
             .IsLessThan(program.IndexOf("SeedAsync(db)", StringComparison.Ordinal));
     }
 
-    internal static MinimalApiGenerator GeneratorFor(string poly) {
-        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring))
-            .Compile(poly, "Counter.poly", CancellationToken.None);
-        var domain = result.Domain!;
-        var analysis = result.Analysis!;
-        var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)!.Storage;
-        var behavior = BehaviorMetadata.From(domain, analysis);
-        var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
-        return new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate);
-    }
+    internal static MinimalApiGenerator GeneratorFor(string poly) => MinimalApiGeneratorFixture.For(poly);
 
     private static string WithoutWhitespace(string text) => new(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
 

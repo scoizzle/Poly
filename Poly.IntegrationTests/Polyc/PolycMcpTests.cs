@@ -4,8 +4,9 @@ using System.Text.Json.Nodes;
 using Poly.Compile;
 using Poly.Mcp;
 using Poly.Packs.Product;
+using Poly.Tests.Polyc;
 
-namespace Poly.Tests.Polyc;
+namespace Poly.IntegrationTests.Polyc;
 
 /// <summary>Scripted stdio client against the one host, <c>polyc mcp</c>. Started through
 /// <see cref="PolycProcess.McpAsync"/>, so each host holds a gate slot and is killed as a tree on dispose.</summary>
@@ -170,9 +171,9 @@ public class PolycMcpTests {
     /// </summary>
     [Test]
     public async Task StatementNestingPastTheLimit_IsTheSameDsl0001AtEveryDoor() {
-        var text = Poly.Tests.DomainModeling.Parsing.StatementLimitsTests.StatementDocument("nestif", Poly.DomainModeling.Language.DslLimits.MaxStatementDepth + 1);
-        var offset = Poly.Tests.DomainModeling.Parsing.StatementLimitsTests.HeadOffset(text, Poly.DomainModeling.Language.DslLimits.MaxStatementDepth + 1);
-        var (line, column) = Poly.Tests.DomainModeling.Parsing.StatementLimitsTests.Position(text, offset);
+        var text = StatementShapes.Document("nestif", Poly.DomainModeling.Language.DslLimits.MaxStatementDepth + 1);
+        var offset = StatementShapes.HeadOffset(text, Poly.DomainModeling.Language.DslLimits.MaxStatementDepth + 1);
+        var (line, column) = StatementShapes.Position(text, offset);
 
         var compiled = new PolyCompiler(ProductCatalog.Model, new SessionOptions(ProductCatalog.Model, ProductCatalog.ImplicitIds)).Compile(text, "<workspace>");
         var expected = compiled.Diagnostics.Single(d => d.IsError);

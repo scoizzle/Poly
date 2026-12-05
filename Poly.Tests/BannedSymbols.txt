@@ -1,0 +1,2 @@
+T:System.Diagnostics.Process;Poly.Tests is in-process; a test that starts a process belongs in Poly.IntegrationTests (#1133)
+T:System.Diagnostics.ProcessStartInfo;Poly.Tests is in-process; a test that starts a process belongs in Poly.IntegrationTests (#1133)

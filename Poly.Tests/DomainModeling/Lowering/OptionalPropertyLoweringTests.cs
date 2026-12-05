@@ -75,7 +75,7 @@ public class OptionalPropertyLoweringTests {
 
         var note = Property(token, "Note");
         await Assert.That(note.MemberType).IsTypeOf<OptionalTypeReference>();
-        await Assert.That(note.Constraints is null || note.Constraints.Count == 0).IsTrue();
+        await Assert.That(note.Constraints).IsNull();
 
         var noteParam = CtorParameter(token, "note");
         await Assert.That(noteParam.TypeReference).IsTypeOf<OptionalTypeReference>();

@@ -1,4 +1,4 @@
-namespace Poly.Tests.Quality;
+namespace Poly.IntegrationTests.Quality;
 
 /// <summary>A golden domain that cannot be booted as an app: <paramref name="Issue"/> names the open issue,
 /// <paramref name="Owner"/> the slice that fixes it, and <paramref name="Reason"/> starts <c>#&lt;issue&gt;:</c>.</summary>

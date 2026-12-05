@@ -61,7 +61,8 @@ public class DomainModelingSurfaceCompletionTests {
             """);
         var analysis = DomainModelAnalyzer.Analyze(domain);
         var warnings = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning).ToList();
-        await Assert.That(warnings.Count).IsGreaterThanOrEqualTo(0);
+        await Assert.That(warnings.Count).IsEqualTo(2)
+            .Because(string.Join(" | ", warnings.Select(w => w.Message)));
         var item = domain.Types.OfType<Entity>().Single();
         var add = item.Actions.Single(a => a.Name == "Add");
         var meta = analysis.GetMetadata<DownstreamConstraintsMetadata>(add.Parameters[0]);

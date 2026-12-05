@@ -1377,7 +1377,7 @@ public class PolyDslRoundTripTests {
             """;
         var first = Apply(poly);
         var printed = new DomainDslPrinter().Print(first);
-        await Assert.That(printed.Contains("not (Total > 0)") || printed.Contains("not ((Total > 0))")).IsTrue();
+        await Assert.That(printed).Contains("not (Total > 0)");
         var second = Apply(printed);
         var expr = second.Types.OfType<Entity>().Single().Policies.Single().Expression;
         await Assert.That(expr).IsTypeOf<Poly.DomainModeling.Ontology.Not>();

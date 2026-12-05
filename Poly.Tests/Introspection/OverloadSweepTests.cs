@@ -37,6 +37,9 @@ public class OverloadSweepTests {
 
     private static readonly string[] SkippedDirectories = ["bin", "obj", ".git", ".t3", "node_modules", ".vs", "artifacts"];
 
+    /// <summary>The sweep is the same document set for every row that reads it, so the four rung rows share one run.</summary>
+    private static readonly Lazy<List<(string Key, string Body)>> Sweep = new(Run, LazyThreadSafetyMode.ExecutionAndPublication);
+
     /// <summary>
     /// Every difference from the baseline a slice causes, keyed by the entry it changes: the body text it replaces (found
     /// exactly once in that entry) and what stands there now. The baseline file is never rewritten for a behaviour change;
@@ -697,7 +700,7 @@ public class OverloadSweepTests {
 
     [Test]
     public async Task EveryBaselineEntry_BindsTheSameOverloads_AndNewEntriesAreListed() {
-        var run = Run();
+        var run = Sweep.Value;
         if (Environment.GetEnvironmentVariable("POLY_SWEEP_OUT") is { Length: > 0 } output) {
             await File.WriteAllTextAsync(output, Format(run));
             return;
@@ -732,7 +735,7 @@ public class OverloadSweepTests {
     // Each explained addition is a real identity of the run, absent from the baseline, of a method with one overload.
     [Test]
     public async Task ExplainedAdditions_AreNewSitesOfASingleOverloadMethod() {
-        var run = Run();
+        var run = Sweep.Value;
         var baseline = await File.ReadAllTextAsync(BaselinePath());
         foreach (var (identity, why) in ExplainedAdditions) {
             await Assert.That(run.Any(e => e.Body.Split('\n').Contains("  " + identity))).IsTrue().Because(why);
@@ -750,7 +753,7 @@ public class OverloadSweepTests {
     // Each explained site is a real identity of the run, of a method with one overload, so a line can only appear or move.
     [Test]
     public async Task ExplainedSites_AreSitesOfASingleOverloadMethod() {
-        var run = Run();
+        var run = Sweep.Value;
         foreach (var (identity, why) in ExplainedSites) {
             await Assert.That(run.Any(e => e.Body.Split('\n').Contains("  " + identity))).IsTrue().Because(why);
             var open = identity.IndexOf('(', StringComparison.Ordinal);
@@ -786,7 +789,7 @@ public class OverloadSweepTests {
 
     [Test]
     public async Task Sweep_CoversEnoughSites_ToBeAnInstrument() {
-        var run = Run();
+        var run = Sweep.Value;
         var identities = run.Sum(static e => e.Body.Split('\n').Count(static l => l.StartsWith("  ", StringComparison.Ordinal) && !l.StartsWith("  errors:", StringComparison.Ordinal) && !l.StartsWith("  status:", StringComparison.Ordinal)));
         await Assert.That(run.Count(static e => e.Key.StartsWith("poly ", StringComparison.Ordinal))).IsGreaterThan(40);
         await Assert.That(run.Count(static e => e.Key.StartsWith("csharp ", StringComparison.Ordinal))).IsGreaterThan(20);

@@ -40,10 +40,9 @@ public class ForEachEnumeratorDisposeTests {
             item,
             new Constant(coll),
             new ThrowStatement(new New(TypeReference.To<InvalidOperationException>(), new Constant("x"))));
-        try {
+        await Assert.That(() => {
             using var exec = Interpreter.Execute(Interpreter.Compile(node));
-        }
-        catch (InvalidOperationException) { }
+        }).Throws<InvalidOperationException>();
         await Assert.That(coll.EnumeratorDisposed).IsTrue();
     }
 

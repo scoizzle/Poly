@@ -3,9 +3,8 @@ using System.Text.RegularExpressions;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
-using Poly.Tests.DomainModeling.Lowering;
 
-namespace Poly.Tests.Quality;
+namespace Poly.IntegrationTests.Quality;
 
 /// <summary>
 /// The pack oracle request matrix (theme #691, slice Q-07): every <see cref="GoldenDomains.Compilable"/> domain is
@@ -104,7 +103,7 @@ public class PackOracleMatrixTests {
         foreach (var domain in covered.Concat(noBoot).Where(n => GoldenDomains.Compilable.All(g => g.Name != n)))
             problems.Add($"'{domain}': not a Compilable golden domain.");
         foreach (var n in GoldenPackDomains.NoBoot) {
-            if (n.Issue <= 0 || !DomainParityLedgerTests.IsSliceId(n.Owner) || n.Reason.Length < 20
+            if (n.Issue <= 0 || !SliceIdFormat.IsSliceId(n.Owner) || n.Reason.Length < 20
                 || !n.Reason.StartsWith($"#{n.Issue}:", StringComparison.Ordinal))
                 problems.Add($"NoBoot '{n.Domain}': needs Issue > 0, a slice-id Owner and a Reason of at least 20 characters starting '#{n.Issue}:'.");
         }
@@ -180,7 +179,7 @@ public class PackOracleMatrixTests {
         foreach (var row in all) {
             if (row.Issue <= 0)
                 problems.Add($"{row.Domain} {row.Probe}: Issue must be a real issue number.");
-            if (!DomainParityLedgerTests.IsSliceId(row.Owner))
+            if (!SliceIdFormat.IsSliceId(row.Owner))
                 problems.Add($"#{row.Issue}: Owner '{row.Owner}' is not a slice id.");
             if (row.Provider != GoldenPackDomains.Provider)
                 problems.Add($"#{row.Issue}: Provider '{row.Provider}' is not 'sqlite'.");
@@ -196,15 +195,15 @@ public class PackOracleMatrixTests {
 
     [Test]
     public async Task IsSliceId_SharedWithQ06_MatchesTheShape() {
-        await Assert.That(DomainParityLedgerTests.IsSliceId("P-12")).IsTrue();
-        await Assert.That(DomainParityLedgerTests.IsSliceId("QQ-07")).IsTrue();
-        await Assert.That(DomainParityLedgerTests.IsSliceId("p-12")).IsFalse();
-        await Assert.That(DomainParityLedgerTests.IsSliceId("P-1")).IsFalse();
-        await Assert.That(DomainParityLedgerTests.IsSliceId("PPP-12")).IsFalse();
-        await Assert.That(DomainParityLedgerTests.IsSliceId("P-12\n")).IsFalse();
-        await Assert.That(DomainParityLedgerTests.IsSliceId("T-09b")).IsTrue();
-        await Assert.That(DomainParityLedgerTests.IsSliceId("T-09B")).IsFalse();
-        await Assert.That(DomainParityLedgerTests.IsSliceId("T-09ab")).IsFalse();
+        await Assert.That(SliceIdFormat.IsSliceId("P-12")).IsTrue();
+        await Assert.That(SliceIdFormat.IsSliceId("QQ-07")).IsTrue();
+        await Assert.That(SliceIdFormat.IsSliceId("p-12")).IsFalse();
+        await Assert.That(SliceIdFormat.IsSliceId("P-1")).IsFalse();
+        await Assert.That(SliceIdFormat.IsSliceId("PPP-12")).IsFalse();
+        await Assert.That(SliceIdFormat.IsSliceId("P-12\n")).IsFalse();
+        await Assert.That(SliceIdFormat.IsSliceId("T-09b")).IsTrue();
+        await Assert.That(SliceIdFormat.IsSliceId("T-09B")).IsFalse();
+        await Assert.That(SliceIdFormat.IsSliceId("T-09ab")).IsFalse();
     }
 
     [Test]
@@ -241,7 +240,7 @@ public class PackOracleMatrixTests {
     [Test]
     [Category("OracleSubset")]
     [Timeout(300_000)]
-    [DependsOn(typeof(Poly.Tests.DomainModeling.Packs.PackOracleTests), ProceedOnFailure = true)]
+    [DependsOn(typeof(Poly.IntegrationTests.DomainModeling.Packs.PackOracleTests), ProceedOnFailure = true)]
     [MethodDataSource(nameof(SubsetDomains))]
     public async Task Boot_SubsetDomain_BaselineMatrix_MatchesLedger(string domain, CancellationToken cancellationToken) {
         _ = cancellationToken;
@@ -251,7 +250,7 @@ public class PackOracleMatrixTests {
     [Test]
     [Category("OracleFull")]
     [Timeout(300_000)]
-    [DependsOn(typeof(Poly.Tests.DomainModeling.Packs.PackOracleTests), ProceedOnFailure = true)]
+    [DependsOn(typeof(Poly.IntegrationTests.DomainModeling.Packs.PackOracleTests), ProceedOnFailure = true)]
     [MethodDataSource(nameof(FullDomains))]
     public async Task Boot_FullSetDomain_BaselineMatrix_MatchesLedger(string domain, CancellationToken cancellationToken) {
         _ = cancellationToken;
@@ -261,7 +260,7 @@ public class PackOracleMatrixTests {
     [Test]
     [Category("OracleFull")]
     [Timeout(300_000)]
-    [DependsOn(typeof(Poly.Tests.DomainModeling.Packs.PackOracleTests), ProceedOnFailure = true)]
+    [DependsOn(typeof(Poly.IntegrationTests.DomainModeling.Packs.PackOracleTests), ProceedOnFailure = true)]
     public async Task Ledger_EveryEntry_StillDiverges(CancellationToken cancellationToken) {
         _ = cancellationToken;
         var problems = new List<string>();
@@ -297,7 +296,7 @@ public class PackOracleMatrixTests {
     [Test]
     [Category("OracleSubset")]
     [Timeout(300_000)]
-    [DependsOn(typeof(Poly.Tests.DomainModeling.Packs.PackOracleTests), ProceedOnFailure = true)]
+    [DependsOn(typeof(Poly.IntegrationTests.DomainModeling.Packs.PackOracleTests), ProceedOnFailure = true)]
     public async Task Library_PostThenGetById_RoundTripsOnSqlite(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await AssertProbeMatchesLedgerOrContract("mcp-library", "Patron.CreateValid", "status=201;location=yes");
@@ -309,7 +308,7 @@ public class PackOracleMatrixTests {
     [Test]
     [Category("OracleFull")]
     [Timeout(300_000)]
-    [DependsOn(typeof(Poly.Tests.DomainModeling.Packs.PackOracleTests), ProceedOnFailure = true)]
+    [DependsOn(typeof(Poly.IntegrationTests.DomainModeling.Packs.PackOracleTests), ProceedOnFailure = true)]
     public async Task DecimalRange_PostValidValue_Succeeds(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await AssertProbeMatchesLedgerOrContract("crm", "Product.CreateValid", "status=201");
@@ -318,7 +317,7 @@ public class PackOracleMatrixTests {
     [Test]
     [Category("OracleFull")]
     [Timeout(300_000)]
-    [DependsOn(typeof(Poly.Tests.DomainModeling.Packs.PackOracleTests), ProceedOnFailure = true)]
+    [DependsOn(typeof(Poly.IntegrationTests.DomainModeling.Packs.PackOracleTests), ProceedOnFailure = true)]
     public async Task NoBoot_EveryEntry_StillFailsToBoot(CancellationToken cancellationToken) {
         _ = cancellationToken;
         var problems = new List<string>();

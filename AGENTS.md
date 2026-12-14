@@ -66,6 +66,7 @@ Owner ruling, 2026-12-14 (decided in the backcast thread; cite the issue comment
 
 `Grammar` → `Introspection` → `Ast` → `Analysis` → `Interpretation` → `DomainModeling` → platform packs (`CSharp`, `Sql.Sqlite`, `Sql.Oracle`, `PlSql`) → hosts (`Poly.Mcp`, LSP, build) → the `poly` command.
 
+- Front ends are not limited to source languages: IL, assembly and machine instructions are front ends on the same seam, and agents are expected to write many of them. The shared AST and Interpretation must leave room for a low-level instruction/basic-block shape, not only expressions and statements.
 - A module never references one to its right. `Interpretation` is the procedural foundation; `DomainModeling` lowers onto it and never the reverse.
 - `DomainModeling` is platform-neutral: no CLR, SQL or C# names in its public surface. C# is a pack, not the default.
 - Facets reach the model only through the public projection contract on `SessionBuilder`. `polyc` and the MCP host load packs, not a fixed catalog.

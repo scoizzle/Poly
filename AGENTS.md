@@ -46,6 +46,62 @@ The lowered operation module is the domain. Depth: [`docs/decisions/2026-09-05-l
 
 Compilation unit = library. Interpreter sim and C# print share the Syntax module body. When they diverge, fix Lower. Put meaning in the operation AST. Prove it on that body (VM on bound `This`, or generated CLR). Lower subs, OnEntry/OnExit, and entity policies into the module. Simulation is the interpreter host on the module dictionary; there is no instance runtime type. A bag handle (`ModuleInstance`, id + entity + dictionary) is the host's index into that dictionary, not a runtime type: it carries no behaviour.
 
+## Platform refactor charter (temporary)
+
+Owner ruling, 2026-12-14 (decided in the backcast thread; cite the issue comment once filed). Scope: split the engine into one-way modules, and open the seams for language front ends, facets and deploy/storage targets. This section overrides the rules it names until the stream lands on master; then it is deleted in that same merge and `docs/CORE.md` describes the result. Depth: the platform backcast (filed as a GitHub issue before the stream starts).
+
+**Product shape.** The customer gets container images or binaries, never source. One platform-neutral domain definition, written with agents or imported by a front end, builds into software for N deploy/storage targets through the one C# generator. A second code generator (for example PL/SQL inside the database) is out of scope.
+
+### Suspended for this refactor (each with its replacement)
+
+| Rule today | Replacement while the charter stands | Enforced by |
+|---|---|---|
+| Workstreams: one at a time, plus at most one filler | The refactor is one stream, `stream/platform`. Its slices, feature or split, may run in parallel whenever they share no files (owner decision 2026-12-14). | Brief lists allowed paths; verifier checks the diff stays inside them |
+| Placement (`Poly/Ast/`, `Poly/Analysis/`, … in one project) | Modules and direction below; a type goes in the lowest module that can own it | Architecture test + `ProjectReference` graph |
+| CORE updated in the same change | Same, per slice that changes a mechanism; pure file moves update CORE once per extracted module | pr1 gate step checks CORE for each module PR |
+| "No dialects" | A platform pack (front end, type system, storage target) is not a dialect: it contributes facets and analyzers through the pack seams and never changes what a core node means | Core modules reference no pack (architecture test) |
+| Import: a form that cannot be understood fails the file | Owner ruling 2026-12-14: imported source may load with a per-member "not understood" ledger; nothing in the ledger is ever executed or generated | Ledger test per front end: every unsupported construct shows up as a ledger entry, never as a silent skip |
+
+### Module direction
+
+`Grammar` → `Introspection` → `Ast` → `Analysis` → `Interpretation` → `DomainModeling` → platform packs (`CSharp`, `Sql.Sqlite`, `Sql.Oracle`, `PlSql`) → hosts (`Poly.Mcp`, LSP, build) → the `poly` command.
+
+- A module never references one to its right. `Interpretation` is the procedural foundation; `DomainModeling` lowers onto it and never the reverse.
+- `DomainModeling` is platform-neutral: no CLR, SQL or C# names in its public surface. C# is a pack, not the default.
+- Facets reach the model only through the public projection contract on `SessionBuilder`. `polyc` and the MCP host load packs, not a fixed catalog.
+- **One entry point: `poly`.** Every host is a subcommand, with the `dotnet` CLI's experience: `poly new`, `poly check`, `poly build`, `poly run`, `poly publish` (container image), `poly mcp`, `poly lsp`, `poly import <language>`, `poly --info`, and `--help` on every level. Packs contribute their own subcommands (for example `poly import plsql`) through the pack seam; the command knows no platform.
+- The command lives in its own host project (today's `src/polyc`, renamed `src/Poly.Cli`) with `ToolCommandName` `poly`. Argument parsing uses `System.CommandLine` (owner-approved 2026-12-14; already pinned in `Directory.Packages.props`), replacing today's hand-written parser. Its assembly and package keep a distinct name (`Poly.Cli`): `poly.dll` beside `Poly.dll` collides on case-insensitive file systems, and NuGet ids ignore case, so a `poly` package would collide with the `Poly` library. The `Poly` library still gains no `Main`.
+- **`Poly` package (owner decision 2026-12-14):** once split, `Poly` becomes an umbrella package with no code that references the core libraries (`Poly.Grammar` through `Poly.DomainModeling`), so existing `PackageReference Include="Poly"` users keep working. Enforced by: a pack check that `Poly.nupkg` contains no assembly and depends on exactly the core modules.
+- `polyc` is removed in the same change, with no alias: no one depends on it yet (owner decision 2026-12-14). The `Poly.Polyc` package stops shipping.
+
+Enforced by: one architecture test (lands first, before any move) that fails on a reverse edge; after extraction, `ProjectReference` makes the edge a compile error.
+
+### New rules
+
+| Rule | Enforced by |
+|---|---|
+| Every host is reached through `poly <subcommand>`; no other executable ships | Test enumerates the root command's subcommands against the host list; packaging builds one tool |
+| A model change that the running software's database cannot follow is refused at build time, or ships with a generated migration | Migration test on `hotel.poly`: v1 data survives a v2 image |
+| Runtime errors and traces name the `ElementPath` of the DSL element that caused them | Test: a violated rule in the built app reports its `ElementPath` |
+| The Interpreter simulation and the shipped binary agree | Decision-table test run on both for each corpus domain |
+| Analysis answers state their coverage; nothing claims completeness it does not have | Totality test per index walk: every node and effect kind is walked or listed as excluded |
+
+### Kept unchanged (load-bearing for the product)
+
+Frozen core; analyze fails closed; semantic reads go through `AnalysisResult`; one Interpreter as the simulation; shipped ⊆ lowerable; no consumer-specific lowering flag; no host-escape keyword; no interim rule without the row that removes it; a red build is an incomplete task; "behaviour that runs today" goes to the owner before a slice rejects it; minimal diffs and placement of tests.
+
+### Order and entry condition
+
+1. The open stacks (#1142 → #1147 → #1153/#1156/#1155 → #1158 → #1132) land first; mass moves conflict with them.
+2. Architecture test pinning the direction, no moves.
+3. Move the C# type system out of the core; cut the cheap edges.
+4. Extract `Grammar`, then up the stack.
+5. Storage meaning out of the internal `StorageAnalyzer` and `TypeMappingRegistry` into the projection contract; Oracle storage pack proves it.
+
+Today's step ("who writes this property") and migrations do not wait for this charter.
+
+Exit: every module extracted, the architecture test green, the stream merged to master, this section deleted.
+
 ## Ops
 
 - **TFM:** `net10.0`, nullable on.

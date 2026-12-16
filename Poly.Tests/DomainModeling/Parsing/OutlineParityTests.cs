@@ -81,15 +81,12 @@ public sealed class OutlineParityTests {
 
     // ── the frozen file ──────────────────────────────────────────────────────────────
 
-    private static List<string> ComputeRows() {
-        var rows = new List<string>();
-        foreach (var (key, text) in ParityDocuments.All) {
-            foreach (var d in Differences(OutlineHeads(text), ResolverHeads(text)))
-                rows.Add($"H\t{key}\t{d}");
-        }
+    /// <summary>Every document's differences, computed once for every test of the class.</summary>
+    private static readonly Lazy<List<(string Key, List<string> Differences)>> DocumentDifferences = new(() =>
+        [.. ParityDocuments.All.Select(d => (d.Key, Differences(OutlineHeads(d.Text), ResolverHeads(d.Text))))]);
 
-        return rows;
-    }
+    private static List<string> ComputeRows() =>
+        [.. DocumentDifferences.Value.SelectMany(d => d.Differences.Select(difference => $"H\t{d.Key}\t{difference}"))];
 
     private static List<string> ReadRows() =>
         [.. File.ReadAllLines(Path.Combine(GuideBlocks.RepoRoot(), FilePath)).Where(l => l.StartsWith("H\t", StringComparison.Ordinal))];
@@ -130,8 +127,8 @@ public sealed class OutlineParityTests {
     public async Task EveryDifference_BelongsToAKnownClassAndEveryClassStillHasOne() {
         var counts = DifferenceClasses.ToDictionary(c => c.Class, _ => 0, StringComparer.Ordinal);
         var unclassified = new List<string>();
-        foreach (var (key, text) in ParityDocuments.All) {
-            var (docCounts, left) = Classify(Differences(OutlineHeads(text), ResolverHeads(text)));
+        foreach (var (key, differences) in DocumentDifferences.Value) {
+            var (docCounts, left) = Classify(differences);
             foreach (var (name, count) in docCounts)
                 counts[name] += count;
             unclassified.AddRange(left.Select(l => key + ": " + l));

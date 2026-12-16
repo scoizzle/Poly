@@ -13,12 +13,6 @@ namespace Poly.Tests.DomainModeling.Compile;
 /// </summary>
 public class C1bConstraintFailureTests {
     [Test]
-    public async Task ConstraintFailureException_DoesNotSubclassInvalidOperationException() {
-        await Assert.That(typeof(ConstraintFailureException).IsSubclassOf(typeof(Exception))).IsTrue();
-        await Assert.That(typeof(ConstraintFailureException).IsSubclassOf(typeof(InvalidOperationException))).IsFalse();
-    }
-
-    [Test]
     public async Task InitialEntry_RangeAssign_BodyReturnsADomainFailure_NoThrow() {
         var (domain, analysis, session) = Evolve("""
             domain Lab

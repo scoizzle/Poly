@@ -1,5 +1,3 @@
-using System.Reflection;
-
 using Poly.Interpretation.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
@@ -76,50 +74,7 @@ public class TypeSystemTests {
         await Assert.That(rules.Find<IOtherProbeRule>()).IsSameReferenceAs(both);
     }
 
-    // ── Guards: the type system's surface is decided, and rules sit on one base outside Introspection ──
-
-    private static readonly string[] DecidedTypeSystemMembers = [
-        "Target", "Sources", "Resolve", "Bind", "Spell", "IsSame", "NullableOf", "ElementType",
-        "IsAssignableWithoutConversion", "Conversion", "Operator", "Rule",
-    ];
-
-    private const BindingFlags Declared = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public
-        | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-
-    // A property's or an event's accessor is that member, not another; every other method counts, operators included.
-    private static bool IsAccessor(MemberInfo member) =>
-        member is MethodInfo { IsSpecialName: true } method
-        && (method.Name.StartsWith("get_", StringComparison.Ordinal) || method.Name.StartsWith("set_", StringComparison.Ordinal)
-            || method.Name.StartsWith("add_", StringComparison.Ordinal) || method.Name.StartsWith("remove_", StringComparison.Ordinal));
-
-    [Test]
-    public async Task ITypeSystem_IsExactlyTheDecidedMembers() {
-        var declared = typeof(ITypeSystem).GetMembers(Declared)
-            .Where(static member => !IsAccessor(member))
-            .Select(static member => member.Name);
-
-        await Assert.That(declared).IsEquivalentTo(DecidedTypeSystemMembers)
-            .Because("a member is added only by editing the decided list, citing the type-system decision");
-    }
-
-    [Test]
-    public async Task ITypeSystem_ClassifiesNothing() => await Assert.That(Classifying(typeof(ITypeSystem))).IsEmpty();
-
-    [Test]
-    public async Task ITypeSystemRule_ClassifiesNothing() =>
-        await Assert.That(Classifying(typeof(ITypeSystemRule))).IsEmpty();
-
-    [Test]
-    public async Task Rules_AreConstrainedToTheBase() {
-        MethodInfo[] doors = [
-            typeof(ITypeSystem).GetMethod(nameof(ITypeSystem.Rule))!,
-            typeof(TypeSystemRules).GetMethod(nameof(TypeSystemRules.Add))!,
-            typeof(TypeSystemRules).GetMethod(nameof(TypeSystemRules.Find))!,
-        ];
-        foreach (var door in doors)
-            await Assert.That(door.GetGenericArguments().Single().GetGenericParameterConstraints()).Contains(typeof(ITypeSystemRule))
-                .Because($"'{door.DeclaringType!.Name}.{door.Name}' accepts only a rule that implements the base");
-    }
+    // ── Guard: rules sit outside Introspection (the surface itself is the PublicAPI baseline) ──
 
     [Test]
     public async Task Introspection_DeclaresNoRule() {
@@ -129,20 +84,6 @@ public class TypeSystemTests {
             .Select(static type => type.FullName);
 
         await Assert.That(declared).IsEmpty().Because("a rule's owner declares it, outside Introspection");
-    }
-
-    // A member that answers what kind one definition is: a property of a classifying type, or a method taking exactly
-    // one definition and returning one.
-    private static List<string> Classifying(Type contract) {
-        static bool Classifies(Type type) => type == typeof(bool) || type == typeof(int) || type.IsEnum
-            || Nullable.GetUnderlyingType(type) is { } underlying && Classifies(underlying);
-        return [
-            .. contract.GetProperties(Declared).Where(static property => Classifies(property.PropertyType)).Select(static property => property.Name),
-            .. contract.GetMethods(Declared)
-                .Where(static method => !IsAccessor(method) && Classifies(method.ReturnType)
-                    && method.GetParameters() is [{ ParameterType: var only }] && only == typeof(ITypeDefinition))
-                .Select(static method => method.Name),
-        ];
     }
 
     private static string Describe(ITypeConversion? conversion) => conversion is null

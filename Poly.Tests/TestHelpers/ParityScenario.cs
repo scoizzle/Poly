@@ -131,12 +131,8 @@ public sealed class ParityScenario {
     static ParityScenario Build(
         string simulateDsl, string printedDsl, string assemblyName,
         string[]? recordedExceptions, bool recordPostThrowState, bool recordGraph) {
-        var simulate = EvolvedDomain.FromDsl(simulateDsl).Domain;
+        var simulate = EvolvedDomain.Executable(simulateDsl).Domain;
         var ids = simulate.Extensions.Count > 0 ? simulate.Extensions : ExtensionCatalog.ProductAuthoring;
-
-        var simulateSession = ParitySessions.Create(ids);
-        RuntimeAnalysisCache.Bind(simulate, simulateSession);
-        _ = ModuleExec.For(simulate);
 
         var printed = PrintedModule.Get(printedDsl, ids);
         return new(simulate, printed.Domain, printed.Assembly.Value,

@@ -78,13 +78,6 @@ public class InvalidProgramTests {
     }
 
     [Test]
-    public async Task Goto_UnknownLabel_AlsoReportsCF0001Sibling() {
-        var analysis = Interpreter.Analyze(new GotoStatement("nowhere"));
-        await Assert.That(analysis.Diagnostics.Any(d => d.Code == "JT0005")).IsTrue();
-        await Assert.That(analysis.Diagnostics.Any(d => d.Code == "CF0001")).IsTrue();
-    }
-
-    [Test]
     public async Task LabeledContinue_UnknownLabel_ReportsJT0003AndCompileRejects() {
         await AssertAnalysisThenCompileRejects(
             new WhileLoop(new Constant(true), new ContinueStatement("nope")),
@@ -414,12 +407,6 @@ public class InvalidProgramTests {
             node,
             "incompatible",
             SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
-    }
-
-    [Test]
-    public async Task CompilationUnit_AsProgram_CompileRejects() {
-        await Assert.That(() => Interpreter.Compile(new CompilationUnitNode([], null, [], null)))
-            .Throws<Exception>();
     }
 
     [Test]

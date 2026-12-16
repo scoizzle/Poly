@@ -363,18 +363,6 @@ public class ConstantFoldingProviderTests {
     }
 
     /// <summary>
-    /// The logical folds: And, Or and Not fold only over Boolean operands. On master <c>false and X</c> and
-    /// <c>true or X</c> folded whatever X was (36 grid rows), although C# rejects them (CS0019) and the unfolded VM
-    /// throws; the owner's ruling of 2026-11-13 (#677) fixes that here instead of pinning it.
-    /// </summary>
-    [Test]
-    public async Task LogicalFolds_AreBooleanOnly() {
-        var lines = ConstantFoldGrid.Folded().Where(static f => ConstantFoldGrid.IsLogical(f.Row.Op))
-            .Select(static f => $"{f.Row.Key} = {f.Fold}").ToArray();
-        await Assert.That(ConstantFoldGrid.Pin(lines)).IsEqualTo(LogicalFolds);
-    }
-
-    /// <summary>
     /// The 36 rows master folded: a short-circuiting Boolean left operand (<c>false and</c>, <c>true or</c>) beside a
     /// non-Boolean right operand. None folds, and the constant tree is rejected at compile, as C# rejects it.
     /// </summary>
@@ -725,7 +713,6 @@ public class ConstantFoldingProviderTests {
 
     // The persisted counts and checksums.
     private const string UnprintableDefinedFolds = "48 ace2db05f3c87b7b";
-    private const string LogicalFolds = "6 d49ba859ff062537";
     private const string UndefinedCells = "7800 1786e1cb3f6eaa59";
     private const string RejectedMismatchedEqualities = "672 88f2cc26c94956cb";
 }

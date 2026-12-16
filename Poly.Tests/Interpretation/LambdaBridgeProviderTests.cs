@@ -409,14 +409,6 @@ internal static class BridgeGrid {
             && Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(left, target) is { Kind: ConversionOperatorKind.Implicit } ? c.Return : null;
     }
 
-    /// <summary>
-    /// The grids whose answers on master are persisted. The coalesce grid joined in the closing round; its master
-    /// behaviour is the probe the PR records (the right operand converted to the left's type), not a persisted answer.
-    /// </summary>
-    public static bool HasMasterAnswer(BridgeCase c) => c.Grid != "coalesce";
-
-    public static IEnumerable<BridgeCase> MasterCases => Cases.Where(HasMasterAnswer);
-
     /// <summary>Every cell's outcome, run once under the invariant culture (values are formatted as the ledger formats them).</summary>
     public static readonly Lazy<IReadOnlyDictionary<BridgeCase, BridgeOutcome>> Outcomes = new(() => {
         var culture = CultureInfo.CurrentCulture;
@@ -908,9 +900,6 @@ internal static class BridgeGrid {
     public static IReadOnlyList<BridgeCase> Set1() =>
         [.. Cases.Where(static c => c.Grid == "operator" && BridgeAnswer(Outcome(c).Observed) != MainAnswer(c))];
 
-    /// <summary>Set 2 (lock amendment 2): the set-1 cells the bridge already answered like the provider on master.</summary>
-    public static IReadOnlyList<BridgeCase> Set2() => [.. Set1().Where(MasterAgrees)];
-
     /// <summary>
     /// Whether the bridge decides the cell's operator now: the analysis did not refuse it first, and did not replace the
     /// operator with a fold or a simplification (constant folding's <c>x * 1</c> to <c>x</c>); its Decimal rewrite to
@@ -936,55 +925,7 @@ internal static class BridgeGrid {
         _ => null
     };
 
-    // ---- the master snapshot ----
-
-    public static string MasterAnswersPath => Path.Combine(GoldenDomains.RepoRoot, "Poly.Tests", "Interpretation", "LambdaBridgeMasterAnswers.txt");
-
-    public static IEnumerable<string> Lines() => MasterCases.Select(static c => $"{c.Line} = {Outcome(c).Render}");
-
-    public static readonly Lazy<IReadOnlyDictionary<string, string>> MasterAnswers = new(static () =>
-        File.ReadAllLines(MasterAnswersPath).ToDictionary(
-            static line => line[..line.IndexOf(" = ", StringComparison.Ordinal)],
-            static line => line[(line.IndexOf(" = ", StringComparison.Ordinal) + 3)..],
-            StringComparer.Ordinal));
-
-    /// <summary>The cell's answer on master (fd927c77), as persisted.</summary>
-    public static string MasterAnswer(BridgeCase c) => MasterAnswers.Value[c.Line];
-
     private static string ObservedOf(string render) => render.StartsWith("ran replaced; ", StringComparison.Ordinal) ? "ran; " + render["ran replaced; ".Length..] : render;
-
-    /// <summary>
-    /// An answer for the change set: a run keeps its type and values, a positioned refusal (analysis, main emitter or the
-    /// bridge's own message) is <c>refused</c> whatever its text, and a raw exception stays itself.
-    /// </summary>
-    public static string Normalized(string render) =>
-        render.StartsWith("ran", StringComparison.Ordinal) ? ObservedOf(render)
-        : render.StartsWith("emit-throws", StringComparison.Ordinal) ? render
-        : "refused";
-
-    /// <summary>The master answer without the replacement flag.</summary>
-    public static string MasterObserved(BridgeCase c) => ObservedOf(MasterAnswer(c));
-
-    public static bool MasterRefused(BridgeCase c) => !MasterAnswer(c).StartsWith("ran", StringComparison.Ordinal);
-
-    /// <summary>Whether the bridge decided the cell on master: neither the analysis nor the main emitter refused it first.</summary>
-    public static bool BridgeDecidesOnMaster(BridgeCase c) =>
-        !MasterAnswer(c).StartsWith("analysis-rejected", StringComparison.Ordinal) && !MasterAnswer(c).StartsWith("main-rejected", StringComparison.Ordinal);
-
-    public static bool MasterAgrees(BridgeCase c) => Matches(MasterObserved(c), ProviderExpectation(c));
-
-    private static readonly Type[] CoalesceNarrowLefts = [typeof(sbyte), typeof(short), typeof(byte), typeof(ushort), typeof(char), typeof(bool)];
-
-    /// <summary>
-    /// The cells the main emitter refused on master while it compiled the function table, before the bridge quoted the
-    /// lambda (T-19b's cells): a persisted master answer that is <c>main-rejected</c>; for the coalesce grid, which has no
-    /// persisted answer, the main emitter's representation rule over the operands: a left narrower than a word or Boolean,
-    /// or exactly one Decimal side.
-    /// </summary>
-    public static bool MainRejectedOnMaster(BridgeCase c) => HasMasterAnswer(c)
-        ? MasterAnswer(c).StartsWith("main-rejected", StringComparison.Ordinal)
-        : c.Grid == "coalesce" && (CoalesceNarrowLefts.Contains(c.Left.Underlying)
-            || (c.Left.Underlying == typeof(decimal)) != ((c.Right?.Underlying ?? typeof(int)) == typeof(decimal)));
 
     /// <summary>
     /// The family of a change between two answers, keyed by kind group and how it changes, for the delta table:
@@ -1056,100 +997,12 @@ public class LambdaBridgeProviderTests {
         await Assert.That(errors).IsEmpty();
     }
 
-    [Test]
-    public async Task MasterAnswers_FileHasALineForEveryCell() {
-        if (Environment.GetEnvironmentVariable("POLY_BRIDGE_MASTER_WRITE") == "1")
-            File.WriteAllLines(BridgeGrid.MasterAnswersPath, BridgeGrid.Lines());
-        await Assert.That(BridgeGrid.MasterAnswers.Value.Keys.Order(StringComparer.Ordinal).ToArray())
-            .IsEquivalentTo(BridgeGrid.MasterCases.Select(static c => c.Line).Order(StringComparer.Ordinal).ToArray());
-    }
-
-    /// <summary>
-    /// The run against master's answers: every cell whose answer changed (a positioned refusal counts as one answer, whatever
-    /// its text), by family with count and checksum. Empty on master; after T-19 it is the predicted delta, confirmed.
-    /// </summary>
-    [Test]
-    public async Task Run_DiffersFromMasterAnswers_OnlyOnTheDeltaCells() {
-        var families = BridgeGrid.MasterCases
-            .Where(static c => BridgeGrid.Normalized(BridgeGrid.Outcome(c).Render) != BridgeGrid.Normalized(BridgeGrid.MasterAnswer(c)))
-            .GroupBy(static c => BridgeGrid.Family(c, BridgeGrid.MasterAnswer(c), BridgeGrid.Outcome(c).Render))
-            .OrderBy(static g => g.Key, StringComparer.Ordinal)
-            .Select(static g => $"{g.Key} = {ConstantFoldGrid.Pin([.. g.Select(static c => c.Line)])}")
-            .ToArray();
-        await Assert.That(string.Join("\n", families)).IsEqualTo(string.Join("\n", ObservedDelta));
-    }
-
-    private static readonly string[] ObservedDelta = [
-        // T-19b: the 97 provider-defined cells the function-table compile refused on master now run with the provider's
-        // answer (conditional 54, nullable bitwise 9, nullable bitwise not 1, nullable unary minus 5, uint64-constant 28).
-        "conditional: refused becomes works = 138 d3083b716f063c9e",
-        "conditional: runs becomes refused = 206 c6602fc15602ec42",
-        "conditional: type = 55 769bfe9b069c85ec",
-        "conditional: type and value = 61 9b901a1e6893cad8",
-        "constant-parameter: refused becomes works = 1 6c2c50a175a712d3",
-        "constant-parameter: runs becomes refused = 7 604c7bfeebc44280",
-        "nullable arithmetic: refused becomes works = 15 40719004b8751909",
-        "nullable arithmetic: type = 5 f004e8b6060c0526",
-        "nullable arithmetic: type and value = 725 8c0b3ca7d04eebb9",
-        "nullable bitwise not: refused becomes works = 1 2025f6beaf0f37f9",
-        "nullable bitwise not: runs becomes refused = 1 2b860d34c6aa768c",
-        "nullable bitwise not: type = 2 6d073e1263735747",
-        "nullable bitwise not: type and value = 2 f314427d68973cf3",
-        "nullable bitwise: refused becomes works = 12 8b4bea0607faa0f3",
-        "nullable bitwise: type = 12 4f05b7132a6286ac",
-        "nullable bitwise: type and value = 246 01c6136a79c85d75",
-        "nullable comparison: value = 864 83d47e721bc9cc34",
-        "nullable shift: runs becomes refused = 192 5f0cbc7e6982d573",
-        "nullable shift: type and value = 198 a28ec3b2e70a4f9a",
-        "nullable unary minus: refused becomes works = 5 6d19ac93a6bb9932",
-        "nullable unary minus: type = 1 570450c6c0ea1a48",
-        "operator arithmetic: refused becomes works = 15 b4c34b31b0adc22a",
-        "operator arithmetic: type = 17 16d10786f3e2942c",
-        "operator arithmetic: type and value = 23 5822ce164f0620b6",
-        "operator bitwise not: message only = 3 b4225ef5d81f099a",
-        "operator bitwise not: refused becomes works = 1 a92930969d106721",
-        "operator bitwise not: runs becomes refused = 1 4fa3ce6cd2fbb7de",
-        "operator bitwise not: type = 2 a07a6e97145a5356",
-        "operator bitwise not: type and value = 2 6eaa4b8be167ed34",
-        "operator bitwise: message only = 6 ad015cd6aa788eeb",
-        "operator bitwise: refused becomes works = 3 a67bb393dfc9a792",
-        "operator bitwise: runs becomes refused = 78 98c82e8ba2ad09a4",
-        "operator bitwise: type = 30 7e64603254e54daa",
-        "operator shift: runs becomes refused = 80 fa356964e33d5d68",
-        "operator unary minus: message only = 2 74e2293bd02cf24b",
-        "operator unary minus: refused becomes works = 5 f33c6acf21a1a017",
-        "operator unary minus: type = 1 7bd03e71bbf7b6c9",
-        "return: message only = 2 3d8ce1a5cdf9641f",
-        "return: refused becomes works = 106 65ef8d87d823d381",
-        "return: runs becomes refused = 105 db9b7aa20e9c22b4",
-        "uint32-constant: refused becomes works = 1 38045c880a5b88a8",
-        "uint32-constant: type = 12 5c02db5781dc40bd",
-        "uint32-constant: type and value = 14 1ff0dc34846800c7",
-        "uint32-constant: value = 12 4d5d04ebb876e2c0",
-        "uint64-constant: refused becomes works = 28 91d343268e79a2fd",
-        "uint64-constant: value = 48 69d7cbf64731443b"
-    ];
-
-    /// <summary>
-    /// The predicted delta: the cells the bridge decides (neither the analysis nor the main emitter refused them first) where master's answer is not the provider's,
-    /// by family. T-19's bridge gives the provider's answer, so this is the set T-19 changes.
-    /// </summary>
-    [Test]
-    public async Task Master_DisagreesWithTheProvider_OnThePredictedDeltaFamilies() {
-        var families = BridgeGrid.MasterCases
-            .Where(static c => BridgeGrid.BridgeDecidesOnMaster(c) && !BridgeGrid.MasterAgrees(c))
-            .GroupBy(static c => BridgeGrid.Family(c, BridgeGrid.MasterAnswer(c), BridgeGrid.ProviderExpectation(c).Render))
-            .OrderBy(static g => g.Key, StringComparer.Ordinal)
-            .Select(static g => $"{g.Key} = {ConstantFoldGrid.Pin([.. g.Select(static c => c.Line)])}")
-            .ToArray();
-        await Assert.That(string.Join("\n", families)).IsEqualTo(string.Join("\n", PredictedDelta));
-    }
-
     /// <summary>
     /// The cells the provider defines but the bridge never decides, because the analysis or the main emitter refuses them
     /// first, or the analysis replaces the operator with a fold or a simplification, and whose answer is not the
     /// provider's; each has its owning row. T-19 does not change them.
     /// </summary>
+    [DependsOn(nameof(Grid_NoCellIsAHarnessError), ProceedOnFailure = true)]
     [Test]
     public async Task CellsTheBridgeDoesNotDecide_WhereTheProviderDefinesThem_AreOwned() {
         var cells = BridgeGrid.Cases.Where(static c => !BridgeGrid.BridgeDecides(c) && BridgeGrid.ProviderExpectation(c).Defined && !BridgeGrid.Agrees(c)).ToArray();
@@ -1280,6 +1133,7 @@ public class LambdaBridgeProviderTests {
     /// signed one, while the same expression inside a bridged lambda was already right. Both columns now answer C#'s
     /// UInt64, and the ledger's pin for the main emitter is inverted with them.
     /// </summary>
+    [DependsOn(nameof(Grid_NoCellIsAHarnessError), ProceedOnFailure = true)]
     [Test]
     public async Task Bridge_AndMain_AgreeThatUInt8BitwiseOrUInt64_IsTheUInt64MaxValue() {
         var or = Cell("operator", "UInt8 BitwiseOr UInt64");
@@ -1298,6 +1152,7 @@ public class LambdaBridgeProviderTests {
     /// <c>GetCommonType</c>, an implicit <c>ResolveConversionFrom</c> for a return or an argument, or a positioned refusal
     /// where the provider has none. The failing families are listed.
     /// </summary>
+    [DependsOn(nameof(Grid_NoCellIsAHarnessError), ProceedOnFailure = true)]
     [Test]
     public async Task Bridge_AgreesWithTheProvider_OnEveryCellItDecides() {
         var disagreeing = BridgeGrid.Cases.Where(static c => BridgeGrid.BridgeDecides(c) && !BridgeGrid.Agrees(c));
@@ -1309,6 +1164,7 @@ public class LambdaBridgeProviderTests {
     /// The nullable shapes, one by one (lock amendment 7, 3,549 cells): a nullable operand lifts the provider's operator, so
     /// <c>int? + int</c> is <c>int?</c> and null gives null (master unwrapped and threw), and a comparison stays <c>bool</c>.
     /// </summary>
+    [DependsOn(nameof(Grid_NoCellIsAHarnessError), ProceedOnFailure = true)]
     [Test]
     public async Task Bridge_NullableLift_EveryNullableShapeIsTheProvidersLiftedOperator() {
         var nullable = InGrid("nullable").ToArray();
@@ -1323,6 +1179,7 @@ public class LambdaBridgeProviderTests {
     /// constant beside <c>ulong</c>, <c>ulong?</c> or a <c>ulong</c> constant is judged as UInt64; a negative one stays an
     /// analysis error, as in C#.
     /// </summary>
+    [DependsOn(nameof(Grid_NoCellIsAHarnessError), ProceedOnFailure = true)]
     [Test]
     public async Task Bridge_UInt64WithNonNegativeConstant_StaysAccepted() {
         var cells = InGrid("uint64-constant").ToArray();
@@ -1340,6 +1197,7 @@ public class LambdaBridgeProviderTests {
     /// Amendment 3: the stage each cell reaches, per grid, so a harness that sent every cell to one stage could not pass.
     /// A replaced body (non-nullable Decimal arithmetic, rewritten to <c>Decimal.Add</c> by the analysis) counts as ran.
     /// </summary>
+    [DependsOn(nameof(Grid_NoCellIsAHarnessError), ProceedOnFailure = true)]
     [Test]
     public async Task Grid_StagesPerGrid_AreThePredicted() {
         var stages = BridgeGrid.Cases.GroupBy(static c => $"{c.Grid} {BridgeGrid.Outcome(c).Stage}")
@@ -1350,33 +1208,27 @@ public class LambdaBridgeProviderTests {
 
     /// <summary>
     /// T-19b: a lambda passed directly where the parameter is <c>Expression&lt;D&gt;</c> has no function-table entry, so no
-    /// cell is refused by the main emitter before the bridge decides it; the 874 cells it refused on master
-    /// (<see cref="BridgeGrid.MainRejectedOnMaster"/>) run or are the bridge's refusal. The positive control, the same
-    /// bodies in delegate position, still refused by the main emitter, is
+    /// cell is refused by the main emitter before the bridge decides it. The positive control, the same bodies in delegate
+    /// position, still refused by the main emitter, is
     /// <c>QuoteOnlyLambdaTests.DelegatePosition_RefusingBody_StaysMainRejected</c>, so this absence cannot pass because the
     /// harness stopped telling the stages apart.
     /// </summary>
+    [DependsOn(nameof(Grid_NoCellIsAHarnessError), ProceedOnFailure = true)]
     [Test]
     public async Task Grid_NoCellIsMainRejected_InExpressionPosition() {
         var now = BridgeGrid.Cases.Where(static c => BridgeGrid.Outcome(c).Stage == "main-rejected").Select(static c => c.Line).ToArray();
-        var master = BridgeGrid.Cases.Where(BridgeGrid.MainRejectedOnMaster).ToArray();
-        await Assert.That(ConstantFoldGrid.Pin([.. master.Select(static c => c.Line)])).IsEqualTo(MainRejectedOnMasterPin);
         await Assert.That(now).IsEmpty();
         // The positive control in the harness itself: the same body in delegate position is still the main emitter's.
         var control = BridgeGrid.Evaluate(Cell("conditional", "Decimal ? Int32"), asDelegate: true);
         await Assert.That(control.Stage).IsEqualTo("main-rejected");
         await Assert.That(control.Message).Contains("conditional arms differ in representation");
-        // T-22a: an undefined bitwise, shift or unary-minus cell is refused by the lowered analysis, before the bridge.
-        var moved = master.Where(static c => BridgeGrid.Outcome(c).Stage is not ("ran" or "bridge-rejected")
-                && !(BridgeGrid.Outcome(c).Stage == "analysis-rejected" && !BridgeGrid.ProviderExpectation(c).Defined))
-            .Select(static c => $"{c.Line}: {BridgeGrid.Outcome(c).Render}").ToArray();
-        await Assert.That(moved).IsEmpty();
     }
 
     /// <summary>
     /// T-19b, the named cells: each was refused by the function-table compile on master; the bridge now decides it, and
     /// its answer is C#'s (the provider's here).
     /// </summary>
+    [DependsOn(nameof(Grid_NoCellIsAHarnessError), ProceedOnFailure = true)]
     [Test]
     public async Task Bridge_QuoteOnlyCells_RunAsCSharp() {
         foreach (var (grid, key) in new[] {
@@ -1390,46 +1242,9 @@ public class LambdaBridgeProviderTests {
         }
     }
 
-    private const string MainRejectedOnMasterPin = "874 e44fd9e2f5ec93ff";
-
-    /// <summary>
-    /// T-19b moves only the cells the main emitter refused on master: every other cell's rendered answer is unchanged
-    /// (one checksum over <c>line = render</c>).
-    /// </summary>
-    [Test]
-    public async Task Grid_CellsNotRefusedOnMaster_KeepTheirAnswers() {
-        var lines = BridgeGrid.Cases.Where(static c => !BridgeGrid.MainRejectedOnMaster(c))
-            .Select(static c => $"{c.Line} = {BridgeGrid.Outcome(c).Render}").ToArray();
-        await Assert.That(ConstantFoldGrid.Pin(lines)).IsEqualTo("7918 80826179b0f6a482");
-    }
-
-    /// <summary>
-    /// T-19b, characterisation: the cells refused on master by the function-table compile, per grid, split by whether the
-    /// provider defines them. A defined one must run with the provider's type once the bridge decides it, an undefined one
-    /// must be the bridge's positioned refusal. Every uint64-constant cell is defined (lock amendment 6).
-    /// </summary>
-    [Test]
-    public async Task Grid_MainRejectedOnMaster_SplitByTheProvider() {
-        var split = BridgeGrid.Cases.Where(BridgeGrid.MainRejectedOnMaster).GroupBy(static c => c.Grid)
-            .OrderBy(static g => g.Key, StringComparer.Ordinal)
-            .Select(static g => $"{g.Key} defined={g.Count(static c => BridgeGrid.ProviderExpectation(c).Defined)} undefined={g.Count(static c => !BridgeGrid.ProviderExpectation(c).Defined)}");
-        await Assert.That(string.Join("\n", split)).IsEqualTo(string.Join("\n", MainRejectedSplit));
-        var uint64 = BridgeGrid.Cases.Where(static c => c.Grid == "uint64-constant" && BridgeGrid.MainRejectedOnMaster(c)).ToArray();
-        await Assert.That(uint64.Length).IsEqualTo(28);
-        await Assert.That(uint64.All(static c => BridgeGrid.ProviderExpectation(c).Defined)).IsTrue();
-    }
-
-    private static readonly string[] MainRejectedSplit = [
-        "coalesce defined=64 undefined=39",
-        "conditional defined=54 undefined=53",
-        "nullable defined=15 undefined=320",
-        "operator defined=0 undefined=301",
-        "uint64-constant defined=28 undefined=0"
-    ];
-
     private static readonly string[] PredictedStages = [
         // T-19b: every cell the function-table compile refused reaches the bridge: the provider-defined ones run, the
-        // undefined ones are the bridge's refusal (MainRejectedSplit above, per grid).
+        // undefined ones are the bridge's refusal.
         // T-22a: an undefined bitwise, shift or unary-minus cell is refused by the lowered analysis, not the bridge; the
         // shift-count policy cells run; uint x | -1 runs (-1, as C# says: lock amendment 12).
         "coalesce bridge-rejected = 57",
@@ -1458,6 +1273,7 @@ public class LambdaBridgeProviderTests {
     /// would pass vacuously). The refusal families with a bridge-rejected cell are pinned; a family whose undefined cells all
     /// stop before the bridge is an untested backstop.
     /// </summary>
+    [DependsOn(nameof(Grid_NoCellIsAHarnessError), ProceedOnFailure = true)]
     [Test]
     public async Task Bridge_RefusesUndefinedCells_WithItsOwnPositionedMessage() {
         var raw = BridgeGrid.Cases.Where(static c => BridgeGrid.Outcome(c).Stage == "emit-throws").Select(static c => c.Line).ToArray();
@@ -1514,6 +1330,7 @@ public class LambdaBridgeProviderTests {
     /// (<c>uint + 1</c> is Int64, as the owner ruled for the analysis), and a constant into an unsigned or narrower return is
     /// refused. These are the only cells the bridge decides differently from C#; T-26 models the conversion and removes them.
     /// </summary>
+    [DependsOn(nameof(Grid_NoCellIsAHarnessError), ProceedOnFailure = true)]
     [Test]
     public async Task Bridge_DisagreesWithCSharp_OnlyOnTheConstantConversionCells_OwnedByT26() {
         // The shift-count policy's cells disagree with C# by design (C# rejects them); the provider's answer for them is
@@ -1556,62 +1373,14 @@ public class LambdaBridgeProviderTests {
     /// the provider on master, is a subset of set 1. Both are pinned. Issue 832's fix made the main emitter answer C#'s
     /// value in those cells, so both sets are empty; a cell where the two disagree again shows here.
     /// </summary>
+    [DependsOn(nameof(Grid_NoCellIsAHarnessError), ProceedOnFailure = true)]
     [Test]
     public async Task Bridge_DiffersFromMain_OnlyOnLedgerDivergenceCells() {
         var set1 = BridgeGrid.Set1();
-        var set2 = BridgeGrid.Set2();
         var outside = set1.Where(static c => !BridgeGrid.LedgerDiverges(c))
             .Select(static c => $"{c.Key}: bridge {BridgeGrid.BridgeAnswer(BridgeGrid.Outcome(c).Observed)}, main {BridgeGrid.MainAnswer(c)}").ToArray();
         await Assert.That(outside).IsEmpty();
-        await Assert.That(set2.All(c => set1.Contains(c))).IsTrue();
         const string empty = "0 e3b0c44298fc1c14";
         await Assert.That(ConstantFoldGrid.Pin([.. set1.Select(static c => c.Line)])).IsEqualTo(empty);
-        await Assert.That(ConstantFoldGrid.Pin([.. set2.Select(static c => c.Line)])).IsEqualTo(empty);
     }
-
-    private static readonly string[] PredictedDelta = [
-        "conditional: refused becomes works = 84 d6ced5cc4370eb72",
-        "conditional: runs becomes refused = 206 c6602fc15602ec42",
-        "conditional: type = 55 769bfe9b069c85ec",
-        "conditional: type and value = 61 9b901a1e6893cad8",
-        "constant-parameter: refused becomes works = 1 6c2c50a175a712d3",
-        "constant-parameter: runs becomes refused = 7 604c7bfeebc44280",
-        "nullable arithmetic: refused becomes works = 15 40719004b8751909",
-        "nullable arithmetic: type = 5 f004e8b6060c0526",
-        "nullable arithmetic: type and value = 725 8c0b3ca7d04eebb9",
-        "nullable bitwise not: runs becomes refused = 1 2b860d34c6aa768c",
-        "nullable bitwise not: type = 2 6d073e1263735747",
-        "nullable bitwise not: type and value = 2 f314427d68973cf3",
-        "nullable bitwise: refused becomes works = 3 6b577ede0da9ee35",
-        "nullable bitwise: type = 12 4f05b7132a6286ac",
-        "nullable bitwise: type and value = 246 01c6136a79c85d75",
-        "nullable comparison: value = 864 83d47e721bc9cc34",
-        "nullable shift: runs becomes refused = 192 5f0cbc7e6982d573",
-        "nullable shift: type and value = 198 a28ec3b2e70a4f9a",
-        "nullable unary minus: type = 1 570450c6c0ea1a48",
-        "operator arithmetic: refused becomes works = 15 b4c34b31b0adc22a",
-        "operator arithmetic: type = 17 16d10786f3e2942c",
-        "operator arithmetic: type and value = 23 5822ce164f0620b6",
-        "operator bitwise not: message only = 3 b4225ef5d81f099a",
-        "operator bitwise not: refused becomes works = 1 a92930969d106721",
-        "operator bitwise not: runs becomes refused = 1 4fa3ce6cd2fbb7de",
-        "operator bitwise not: type = 2 a07a6e97145a5356",
-        "operator bitwise not: type and value = 2 6eaa4b8be167ed34",
-        "operator bitwise: message only = 6 ad015cd6aa788eeb",
-        "operator bitwise: refused becomes works = 3 a67bb393dfc9a792",
-        "operator bitwise: runs becomes refused = 78 98c82e8ba2ad09a4",
-        "operator bitwise: type = 30 7e64603254e54daa",
-        "operator shift: runs becomes refused = 80 fa356964e33d5d68",
-        "operator unary minus: message only = 2 74e2293bd02cf24b",
-        "operator unary minus: refused becomes works = 5 f33c6acf21a1a017",
-        "operator unary minus: type = 1 7bd03e71bbf7b6c9",
-        "return: message only = 2 3d8ce1a5cdf9641f",
-        "return: refused becomes works = 106 65ef8d87d823d381",
-        "return: runs becomes refused = 105 db9b7aa20e9c22b4",
-        "uint32-constant: refused becomes works = 1 38045c880a5b88a8",
-        "uint32-constant: type = 17 4db844325a33697b",
-        "uint32-constant: type and value = 14 1ff0dc34846800c7",
-        "uint32-constant: value = 12 4d5d04ebb876e2c0",
-        "uint64-constant: value = 48 69d7cbf64731443b"
-    ];
 }

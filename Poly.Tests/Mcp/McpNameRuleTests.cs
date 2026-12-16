@@ -1,3 +1,5 @@
+using Poly.DomainModeling;
+using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 
 namespace Poly.Tests.Mcp;
@@ -23,10 +25,21 @@ public class McpNameRuleTests {
 
     private static readonly PolySurfaceHarness Surface = McpTestTools.Surface;
 
-    private static bool Parses(string template, string name) {
-        var sessionId = Surface.Open("Probe");
-        return Surface.Define(sessionId, template.Replace("NAME", name)).Success;
+    /// <summary>Whether the DSL parser and evolution accept the document: the path MCP <c>define</c> takes, without a session per row.</summary>
+    private static bool Accepts(string poly) {
+        try {
+            return new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(poly).Parse()).Succeeded;
+        }
+        catch (FormatException) {
+            return false;
+        }
     }
+
+    private static bool Parses(string template, string name) => Accepts(template.Replace("NAME", name));
+
+    private static readonly IReadOnlySet<string> Primitives =
+        new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(EntityTemplate.Replace("NAME", "E")).Parse())
+            .Root!.Types.OfType<PrimitiveType>().Select(t => t.Name).ToHashSet();
 
     [Test]
     [MethodDataSource(nameof(IdentifierCases))]
@@ -44,13 +57,9 @@ public class McpNameRuleTests {
     [Test]
     [MethodDataSource(nameof(PropertyNameCases))]
     public async Task IsPropertyName_AgreesWithTheDslParser(string name, string typeName) {
-        var sessionId = Surface.Open("Probe");
-        McpTestTools.Store.TryGet(sessionId, out var state);
-        var primitives = state.Domain.Types.OfType<PrimitiveType>().Select(t => t.Name).ToHashSet();
+        var parsed = Accepts(PropertyTemplate.Replace("NAME", name).Replace("TYPE", typeName));
 
-        var parsed = Surface.Define(sessionId, PropertyTemplate.Replace("NAME", name).Replace("TYPE", typeName)).Success;
-
-        await Assert.That(DslTokenReader.IsPropertyName(name, typeName, primitives.Contains)).IsEqualTo(parsed);
+        await Assert.That(DslTokenReader.IsPropertyName(name, typeName, Primitives.Contains)).IsEqualTo(parsed);
     }
 
     // Primitive keyword types, a known primitive name (Date), and a non-primitive entity.

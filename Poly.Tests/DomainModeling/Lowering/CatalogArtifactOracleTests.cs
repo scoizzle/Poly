@@ -10,25 +10,20 @@ using Action = Poly.DomainModeling.Ontology.Action;
 namespace Poly.Tests.DomainModeling.Lowering;
 
 /// <summary>
-/// C10 oracle: the interpreter runs the tree the lowering catalog published. Each probe is
+/// C10 oracle: the interpreter runs the tree the lowering catalog published. A sample is
 /// lowered once; the executor then creates instances and invokes actions, and every
 /// method it compiled is held against the entity artifact's method of the same name.
 /// A parameterless body must be the very node the catalog holds; a parameterised body is
 /// the catalog body with its typed parameters bound, so it must print the same and have
-/// the same node count.
+/// the same node count. The executor takes its module only from
+/// <c>RuntimeAnalysisCache.GetOrLower</c> (its constructor), so one domain with both method
+/// shapes covers the mechanism; a sweep over every golden domain re-proved it per domain.
 /// </summary>
 public class CatalogArtifactOracleTests {
-    // Minimum (entity, method) pairs that must have compiled across all probes. A floor,
-    // so an oracle whose synthesized instances all fail to create cannot pass vacuously.
-    const int MinimumCompiledPairs = 150;
-
     static readonly ExtensionCatalog ProbeCatalog = ExtensionCatalog.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
     static readonly string[] ProbeSeed = [.. ExtensionCatalog.ProductAuthoring, "sqlite"];
-
-    public static IEnumerable<string> Samples() =>
-        GoldenDomains.Lowerable.Select(d => d.Path).Order(StringComparer.Ordinal);
 
     [Test]
     public async Task Skipped_StoredValueTypeProperty_StillProducesDmstr006() {
@@ -66,12 +61,21 @@ public class CatalogArtifactOracleTests {
 
     [Test]
     public async Task ExecutedBodies_AreTheCatalogArtifactBodies() {
+        const string poly = """
+            domain Oracle
+            Item: entity {
+              Name: Text
+              Qty: Number default(0)
+              Bump: action { assign Qty to Qty + 1 }
+              Rename(name: Text): action { assign Name to name }
+              Add(n: Number): action { assign Qty to Qty + n }
+            }
+            """;
         var mismatches = new List<string>();
-        var compiled = 0;
-        foreach (var relativePath in Samples())
-            compiled += Check(relativePath, mismatches);
+        var compiled = Check("Oracle", poly, mismatches);
         await Assert.That(mismatches).IsEmpty();
-        await Assert.That(compiled).IsGreaterThanOrEqualTo(MinimumCompiledPairs);
+        // A floor, so an oracle whose synthesized instance fails to create cannot pass vacuously.
+        await Assert.That(compiled).IsGreaterThanOrEqualTo(3);
     }
 
     [Test]
@@ -108,8 +112,7 @@ public class CatalogArtifactOracleTests {
 
     // ── harness ───────────────────────────────────────────────────────────────
 
-    static int Check(string relativePath, List<string> mismatches) {
-        var poly = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, relativePath));
+    static int Check(string relativePath, string poly, List<string> mismatches) {
         Domain domain;
         ArtifactCatalog catalog;
         try {

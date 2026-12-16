@@ -55,18 +55,13 @@ public class PolicyFindingDedupeTests {
     // ── R1 / R2: the #483 repro, one finding per code ─────────────
 
     [Test]
-    public async Task RequireReferencedPolicy_ReportsDMSEM005Once() {
+    public async Task RequireReferencedPolicy_ReportsDMSEM005AndDMREL002Once() {
         var r = Parse(SelfReferential("Fire: action require NoReports { }"));
 
         var errors = Findings(r, DomainModelDiagnosticCodes.SemanticReferenceResolution, UnknownQuantifier);
         await Assert.That(r.Succeeded).IsFalse();
         await Assert.That(errors.Count).IsEqualTo(1);
         await Assert.That(errors[0].Severity).IsEqualTo(Poly.Analysis.DiagnosticSeverity.Error);
-    }
-
-    [Test]
-    public async Task RequireReferencedPolicy_ReportsDMREL002Once() {
-        var r = Parse(SelfReferential("Fire: action require NoReports { }"));
 
         var warnings = Findings(r, DomainModelDiagnosticCodes.UnwrittenRelationship, "'Employee.reports'");
         await Assert.That(warnings.Count).IsEqualTo(1);

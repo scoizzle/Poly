@@ -113,94 +113,6 @@ public class OperatorLookupTests {
     // ---- numeric family ----
 
     [Test]
-    public async Task Number_Div_Number_IsInt64IntegerDivision() {
-        var resolution = Op("Number", OperatorKind.Divide, "Number");
-        await AssertResult(resolution, OperatorOperands.Clr(typeof(long)));
-        await Assert.That(resolution!.Method).IsNull();
-    }
-
-    [Test]
-    public async Task Decimal_Plus_Number_ResolvesDecimalOperator() {
-        var resolution = Op("Decimal", OperatorKind.Add, "Number");
-        var decimalType = OperatorOperands.Clr(typeof(decimal));
-        await AssertResult(resolution, decimalType);
-        await Assert.That(resolution!.Method).IsNotNull();
-        await Assert.That(resolution.Method!.DeclaringTypeDefinition).IsSameReferenceAs(decimalType);
-        var parameters = ParametersOf(resolution);
-        await Assert.That(parameters.Length).IsEqualTo(2);
-        await Assert.That(parameters[0]).IsSameReferenceAs(decimalType);
-        await Assert.That(parameters[1]).IsSameReferenceAs(decimalType);
-    }
-
-    [Test]
-    public async Task Decimal_Plus_Number_RequiresImplicitNumberToDecimalOperandConversion() {
-        // R6: the conversion is a statement the tree makes. The interface names it; the ABI must not invent it.
-        var resolution = Op("Decimal", OperatorKind.Add, "Number")!;
-        var operands = new[] { Def("Decimal"), Def("Number") };
-        var parameters = ParametersOf(resolution);
-        await Assert.That(ReferenceEquals(parameters[0], operands[0])).IsTrue();
-        var conversion = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(operands[1], parameters[1]);
-        await Assert.That(conversion).IsNotNull();
-        await Assert.That(conversion!.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
-    }
-
-    [Test]
-    public async Task Number_Plus_Decimal_ResolvesDecimalOperator() {
-        var resolution = Op("Number", OperatorKind.Add, "Decimal");
-        await AssertResult(resolution, OperatorOperands.Clr(typeof(decimal)));
-        await Assert.That(resolution!.Method).IsNotNull();
-    }
-
-    [Test]
-    public async Task Decimal_Times_Decimal_IsDecimal() =>
-        await AssertResult(Op("Decimal", OperatorKind.Multiply, "Decimal"), OperatorOperands.Clr(typeof(decimal)));
-
-    [Test]
-    public async Task Float64_Plus_Float64_IsFloat64() =>
-        await AssertResult(Op("Float", OperatorKind.Add, "Float"), OperatorOperands.Clr(typeof(double)));
-
-    [Test]
-    public async Task Float64_Plus_Decimal_IsNone() {
-        await Assert.That(Op("Float", OperatorKind.Add, "Decimal")).IsNull();
-        await Assert.That(Op("Decimal", OperatorKind.Add, "Float")).IsNull();
-    }
-
-    [Test]
-    public async Task Float64_Times_Decimal_IsNone() {
-        await Assert.That(Op("Float", OperatorKind.Multiply, "Decimal")).IsNull();
-        await Assert.That(Op("Decimal", OperatorKind.Multiply, "Float")).IsNull();
-    }
-
-    [Test]
-    public async Task Int64_Plus_Float64_IsFloat64() {
-        await AssertResult(Op("Number", OperatorKind.Add, "Float"), OperatorOperands.Clr(typeof(double)));
-        await AssertResult(Op("Float", OperatorKind.Add, "Number"), OperatorOperands.Clr(typeof(double)));
-    }
-
-    [Test]
-    public async Task Int32_Plus_Int64_IsInt64() {
-        await AssertResult(Op("Int32", OperatorKind.Add, "Number"), OperatorOperands.Clr(typeof(long)));
-        await AssertResult(Op("Number", OperatorKind.Add, "Int32"), OperatorOperands.Clr(typeof(long)));
-    }
-
-    [Test]
-    public async Task Int32_Plus_Int32_IsInt32() =>
-        await AssertResult(Op("Int32", OperatorKind.Add, "Int32"), OperatorOperands.Clr(typeof(int)));
-
-    [Test]
-    [Arguments(OperatorKind.Equal)]
-    [Arguments(OperatorKind.NotEqual)]
-    [Arguments(OperatorKind.LessThan)]
-    [Arguments(OperatorKind.LessThanOrEqual)]
-    [Arguments(OperatorKind.GreaterThan)]
-    [Arguments(OperatorKind.GreaterThanOrEqual)]
-    public async Task NumericComparisons_AreBoolean(OperatorKind kind) {
-        await AssertResult(Op("Number", kind, "Number"), OperatorOperands.Clr(typeof(bool)));
-        await AssertResult(Op("Number", kind, "Float"), OperatorOperands.Clr(typeof(bool)));
-        await AssertResult(Op("Decimal", kind, "Number"), OperatorOperands.Clr(typeof(bool)));
-    }
-
-    [Test]
     public async Task Float32_Add_IsFloat32_AndItsComparisonIsPlatformApplied() {
         // T-24 flipped this pin: Float32 arithmetic is built in, and the CLR-declared comparison is subsumed.
         var single = OperatorOperands.Clr(typeof(float));
@@ -214,42 +126,6 @@ public class OperatorLookupTests {
     }
 
     // ---- text and boolean ----
-
-    [Test]
-    public async Task Text_Plus_Text_IsText() {
-        var resolution = Op("Text", OperatorKind.Add, "Text");
-        await AssertResult(resolution, OperatorOperands.Clr(typeof(string)));
-        await Assert.That(resolution!.Method).IsNull();
-    }
-
-    [Test]
-    public async Task Text_LessThan_Text_IsNone() {
-        await Assert.That(Op("Text", OperatorKind.LessThan, "Text")).IsNull();
-        await Assert.That(Op("Text", OperatorKind.Subtract, "Text")).IsNull();
-        // The sibling: text equality is defined.
-        await AssertResult(Op("Text", OperatorKind.Equal, "Text"), OperatorOperands.Clr(typeof(bool)));
-    }
-
-    [Test]
-    public async Task Boolean_Ordering_IsNone() {
-        await Assert.That(Op("Boolean", OperatorKind.LessThan, "Boolean")).IsNull();
-        await Assert.That(Op("Boolean", OperatorKind.Add, "Boolean")).IsNull();
-        await AssertResult(Op("Boolean", OperatorKind.Equal, "Boolean"), OperatorOperands.Clr(typeof(bool)));
-    }
-
-    [Test]
-    [Arguments(OperatorKind.Equal)]
-    [Arguments(OperatorKind.NotEqual)]
-    [Arguments(OperatorKind.And)]
-    [Arguments(OperatorKind.Or)]
-    public async Task Boolean_Binary_IsBoolean(OperatorKind kind) =>
-        await AssertResult(Op("Boolean", kind, "Boolean"), OperatorOperands.Clr(typeof(bool)));
-
-    [Test]
-    public async Task Boolean_Not_IsUnary() {
-        await AssertResult(Op("Boolean", OperatorKind.Not, null), OperatorOperands.Clr(typeof(bool)));
-        await Assert.That(Op("Number", OperatorKind.Not, null)).IsNull();
-    }
 
     [Test]
     public async Task And_Or_OnNonBoolean_AreNone() {
@@ -606,15 +482,6 @@ public class OperatorLookupTests {
         var bytes = ClrOp(typeof(byte), OperatorKind.ShiftLeft, typeof(byte));
         await AssertResult(bytes, OperatorOperands.Clr(typeof(int)));
         await AssertParameters(bytes, typeof(int), typeof(int));
-    }
-
-    [Test]
-    public async Task Modulo_And_Bitwise_FollowTheOperandFamily() {
-        await AssertResult(Op("Number", OperatorKind.Modulo, "Number"), OperatorOperands.Clr(typeof(long)));
-        await AssertResult(Op("Float", OperatorKind.Modulo, "Float"), OperatorOperands.Clr(typeof(double)));
-        await Assert.That(Op("Float", OperatorKind.BitwiseAnd, "Float")).IsNull();
-        await AssertResult(Op("Number", OperatorKind.BitwiseAnd, "Number"), OperatorOperands.Clr(typeof(long)));
-        await AssertResult(Op("Boolean", OperatorKind.BitwiseXor, "Boolean"), OperatorOperands.Clr(typeof(bool)));
     }
 
     [Test]

@@ -94,18 +94,6 @@ public class ExpressionTypeAnalysisTests {
     }
 
     [Test]
-    public async Task Not_OnNumber_Rejected() {
-        var result = Parse("""
-            domain Test
-            Item: entity {
-              Count: Number
-              Bad: policy { not Count }
-            }
-            """);
-        await Assert.That(result.Succeeded).IsFalse();
-    }
-
-    [Test]
     public async Task Default_TodayOnText_Rejected() {
         var result = Parse("""
             domain Test

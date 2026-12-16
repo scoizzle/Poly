@@ -657,13 +657,7 @@ public class FailureTypingTests {
     }
 
     [Test]
-    [Arguments(StageGateDsl, "Visit", "CheckIn", 2, DomainFailureKind.Stage, "Visit.CheckIn", "Scheduled")]
-    [Arguments(PolicyDsl, "Item", "Go", 1, DomainFailureKind.Policy, "Item.Go", "IsOk")]
-    [Arguments(PolicyDsl, "Item", "Skip", 1, DomainFailureKind.Policy, "Item.Skip", "IsOk")]
-    [Arguments(StageRequireDsl, "Item", "Go", 1, DomainFailureKind.Policy, "Item.Go", "RoomFree")]
-    [Arguments(LinkDsl, "Parent", "AddKid", 2, DomainFailureKind.Link, "Parent.kid", null)]
-    [Arguments(InvokeUnlinkedDsl, "Parent", "Go", 1, DomainFailureKind.Required, "Parent.kid", null)]
-    [Arguments(PathPrefixDsl, "Reservation", "CheckIn", 1, DomainFailureKind.Policy, "Reservation.CheckIn", "RoomFree")]
+    // The other action kinds are ActionKinds_OnBothSides rows, which read the printed assembly's failure too.
     [Arguments(EnsureUniqueDsl, "Widget", null, 1, DomainFailureKind.Constraint, "Widget", null)]
     public async Task ActionKinds_PrintedAssembly_CarryKindPathGuard(
         string dsl, string entity, string? action, int times,

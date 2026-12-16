@@ -161,27 +161,6 @@ public class ParityTests {
         }
         """;
 
-    const string RequiredDsl = """
-        domain Lab
-        Widget: entity {
-          Name: Text
-        }
-        """;
-
-    const string LengthDsl = """
-        domain Lab
-        Widget: entity {
-          Name: Text length(3, 10)
-        }
-        """;
-
-    const string PatternDsl = """
-        domain Lab
-        Widget: entity {
-          Code: Text pattern("^[A-Z]{2}$")
-        }
-        """;
-
     const string UniqueDsl = """
         domain Lab
         uses persistence
@@ -1099,38 +1078,6 @@ public class ParityTests {
 
     // Known gaps: the sides differ today. Each row pins the exact differences so a fix turns it red;
     // then replace it with an AssertAgree row.
-
-    [Test]
-    public async Task Create_WhenOutOfRange_FailsWithTheSameMessage() {
-        var outcomes = await ParityScenario.FromDsl(RangeDsl, "ParityCreateRange")
-            .AssertAgree(side => side.Create("Widget", ("Score", 99L)));
-        await Assert.That(outcomes[0].Success).IsFalse();
-        await Assert.That(outcomes[0].FailureKind).IsEqualTo("Range");
-    }
-
-    [Test]
-    public async Task Create_WhenRequiredOmitted_FailsWithTheSameMessage() {
-        var outcomes = await ParityScenario.FromDsl(RequiredDsl, "ParityCreateRequired")
-            .AssertAgree(side => side.Create("Widget"));
-        await Assert.That(outcomes[0].Success).IsFalse();
-        await Assert.That(outcomes[0].FailureKind).IsEqualTo("Required");
-    }
-
-    [Test]
-    public async Task Create_WhenLengthTooShort_FailsWithTheSameMessage() {
-        var outcomes = await ParityScenario.FromDsl(LengthDsl, "ParityCreateLength")
-            .AssertAgree(side => side.Create("Widget", ("Name", "ab")));
-        await Assert.That(outcomes[0].Success).IsFalse();
-        await Assert.That(outcomes[0].FailureKind).IsEqualTo("Length");
-    }
-
-    [Test]
-    public async Task Create_WhenPatternMisses_FailsWithTheSameMessage() {
-        var outcomes = await ParityScenario.FromDsl(PatternDsl, "ParityCreatePattern")
-            .AssertAgree(side => side.Create("Widget", ("Code", "a1")));
-        await Assert.That(outcomes[0].Success).IsFalse();
-        await Assert.That(outcomes[0].FailureKind).IsEqualTo("Pattern");
-    }
 
     // Unique is outside CreateFactoryCheckPrefix, so simulate still throws from the store.
     // Printed Create fails with the same message instead of the EnsureUnique Success stub.

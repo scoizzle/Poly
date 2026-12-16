@@ -35,8 +35,8 @@ public static class GoldenDomains {
     public static string SwarmDirectory { get; } =
         System.IO.Path.Combine(RepoRoot, "Poly.Tests", "Corpus", "swarm");
 
-    // The set EmitGoldenTests emits. Editing this list moves the goldens, which is
-    // why GoldenDomainsTests pins it.
+    // The set EmitGoldenTests emits. Editing this list moves the goldens: each
+    // domain is compared against its own golden directory.
     private static readonly string[] EmitGoldenPaths = [
         "docs/probes/fleet-eval/09-transport/warehouse.poly",
         "docs/probes/fleet-eval/09-transport/orders.poly",

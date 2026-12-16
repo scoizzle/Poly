@@ -984,16 +984,26 @@ public partial class MinimalApiGeneratorTests {
     private static readonly IReadOnlyList<string> KnownRefusals = [];
 
     /// <summary>The documents each corpus has that do not compile for a host (their verdicts are pinned by their own
-    /// corpus tests). Named, so a shipped document that stops or starts compiling fails this test by name.</summary>
+    /// corpus tests). Named, so a shipped document that stops or starts compiling fails this test by name. The host
+    /// compile is the one <c>DslCompiler().Load(HttpLibrary).Compile(All, Sqlite)</c> runs, so this sweep is also #857's
+    /// gate: every shipped <c>*.poly</c> compiles for the HTTP host, and each file skip is a deliberate fixture.</summary>
     private static readonly IReadOnlyDictionary<string, string[]> KnownSkips = new Dictionary<string, string[]> {
         ["files"] = [
+            // Historical probe: records the ambiguous back-reference shape from the 2026-10-13 mission.
             "docs/missions/evolve-2026-10-13/ambig-backref.poly",
+            // Historical probe: reproduces the Number truncation (F15) from the 2026-10-13 mission.
             "docs/missions/evolve-2026-10-13/billing.poly",
+            // Historical probe: reproduces the C# keyword export failure (F19) from the 2026-10-13 mission.
             "docs/missions/evolve-2026-10-13/claims.poly",
+            // Historical probe: reproduces the value-type storage failure (F20-F22) from the 2026-10-13 mission.
             "docs/missions/evolve-2026-10-13/disputes.poly",
+            // Historical probe: reproduces the Program-entity HTTP failure (F11) from the 2026-10-13 mission.
             "docs/missions/evolve-2026-10-13/university-http.poly",
+            // Historical probe: reproduces the second-unique-dropped failure (F10) from the 2026-10-13 mission.
             "docs/missions/evolve-2026-10-13/university.poly",
+            // Invalid by design: the nested-invoke type mismatch (DMSEM003) is the repro this fixture records.
             "docs/probes/dogfood/nested-invoke-type-mismatch.poly",
+            // Historical probe: records a domain value type stored as an entity property (DMEFF011+DMSTR006).
             "docs/probes/scratch-2026-10-14/restaurant.poly",
         ],
         ["guide"] = [

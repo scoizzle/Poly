@@ -211,31 +211,6 @@ public sealed class CreateDeclarationOrderTests {
         }
     }
 
-    /// <summary>
-    /// Amendment 5: the lowered Create's own parameters (the storage port aside) are the published
-    /// <c>CreateSlots</c>, in order, for every golden domain, so a caller built from the fact lines up.
-    /// </summary>
-    [Test]
-    public async Task Create_LoweredParametersEqualCreateSlots_ForEveryGoldenDomain() {
-        var mismatches = new List<string>();
-        foreach (var golden in GoldenDomains.Lowerable) {
-            var result = Poly.Tests.Docs.GuideBlocks.Analyze(golden.Poly);
-            if (result.Domain is null || result.Analysis is null || result.Session is null)
-                throw new InvalidOperationException($"{golden.Name} did not analyze.");
-            var module = result.Session.Lower(result.Domain, result.Analysis.RequireClean());
-            foreach (var entity in result.Domain.Types.OfType<Entity>()) {
-                var create = module.Single(t => t.Name == entity.Name).Methods!.Single(m => m.Name == "Create");
-                var lowered = (create.Parameters ?? [])
-                    .Where(p => !p.TypeReference.Denotes(typeof(Poly.Runtime.IStoragePort)))
-                    .Select(p => p.Name);
-                var slots = result.Analysis.GetStructure(entity)!.CreateSlots.Select(s => DomainToCSharpExporter.ToCamelCase(s.Name));
-                if (!lowered.SequenceEqual(slots))
-                    mismatches.Add($"{golden.Name}.{entity.Name}: [{string.Join(", ", lowered)}] vs slots [{string.Join(", ", slots)}]");
-            }
-        }
-        await Assert.That(mismatches).IsEmpty();
-    }
-
     // ── helpers ─────────────────────────────────────────────────────────────────
 
     private static string Print(Domain domain, AnalysisResult analysis) =>

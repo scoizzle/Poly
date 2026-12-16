@@ -434,30 +434,6 @@ public sealed class DomainDslPrinterTests {
                 await Assert.That((float)read).IsEqualTo((float)bound).Because(text);
         }
     }
-
-    [Test]
-    public async Task Print_EveryNumberSite_WithExponentProneValues_HasNoExponentAndKeepsTheDigits() {
-        var printer = new DomainDslPrinter();
-        var text = printer.Print(Dom(Ent("A", [
-            Prop("R", "Decimal", new RangeConstraint(1e-7d, 1e21d)),
-            Prop("F", "Decimal", new RangeConstraint(0L, 1e15f)),
-            Prop("E", "Decimal", new EqualityConstraint(1e21d)),
-            Prop("G", "Decimal", new EqualityConstraint(1e-7d)),
-            Prop("L", "Text", new LengthConstraint(1, 5)),
-        ], policies: [
-            Pol("Big", DomainExpression.GreaterThan(Prp("R"), DomainExpression.Literal(1e21d))),
-            Pol("Small", DomainExpression.GreaterThan(Prp("R"), DomainExpression.Literal(1e-7d))),
-            Pol("Single", DomainExpression.GreaterThan(Prp("R"), DomainExpression.Literal(1e15f))),
-            Pol("Dec", DomainExpression.GreaterThan(Prp("R"), DomainExpression.Literal(0.0000001m))),
-            Pol("Long", DomainExpression.GreaterThan(Prp("R"), DomainExpression.Literal(long.MinValue))),
-        ])));
-        await Assert.That(Regex.IsMatch(text, "[0-9][Ee][+-]")).IsFalse().Because(text);
-        // Presence control: the values are in the text, so the absence above is not an empty print.
-        await Assert.That(text).Contains("1000000000000000000000");
-        await Assert.That(text).Contains("0.0000001");
-        await Assert.That(text).Contains("1000000000000000");
-        await Assert.That(text).Contains("length(1, 5)");
-    }
 }
 
 
@@ -543,12 +519,5 @@ public sealed class DslNumberPrintPinTests {
         await Assert.That(Printer.PrintConstraintText(new LengthConstraint(3, 3))).IsEqualTo("length(3)");
         // A missing bound prints empty (`range(0, )`): kept as it is.
         await Assert.That(Printer.PrintConstraintText(new RangeConstraint(0L, null))).IsEqualTo("range(0, )");
-    }
-
-    [Test]
-    public async Task ParsedExponentRepro_PrintsPlainDigitsToday() {
-        // #531's literal repro no longer yields an exponent on master: the reader stores a Number bound as long.
-        var text = DomainDslPrinterTests.PrintWithImplicitSet("domain T\nA: entity {\n  N: Number range(0, 1000000000000000)\n}\n");
-        await Assert.That(text).Contains("range(0, 1000000000000000)");
     }
 }

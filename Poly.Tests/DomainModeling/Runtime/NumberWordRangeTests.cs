@@ -72,7 +72,7 @@ public class NumberWordRangeTests {
             throw new InvalidOperationException(string.Join("; ", analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        _ = RuntimeAnalysisCache.GetOrLower(domain, session, analysis);
+        _ = RuntimeAnalysisCache.GetOrLower(domain, session, analysis.RequireClean());
         return domain;
     }
 }

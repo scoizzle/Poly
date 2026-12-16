@@ -52,7 +52,7 @@ public class CreateInWatchedStageTests {
         await Assert.That(exec.Invoke(user, "Start").Succeeded).IsTrue();
         await Assert.That(user.Bag["OpenCount"]).IsEqualTo(1L);
 
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         var createJobs = ExportedCSharp.ExtractMethod(cs, "DomainResult<Job> CreateJobs(");
         await Assert.That(CountOccurrences(createJobs, "job.NotifyOpenSubscribers()")).IsEqualTo(1);
     }
@@ -65,7 +65,7 @@ public class CreateInWatchedStageTests {
         await Assert.That(exec.Invoke(user, "Start").Succeeded).IsTrue();
         await Assert.That(user.Bag["OpenCount"]).IsEqualTo(0L);
 
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         var createJobs = ExportedCSharp.ExtractMethod(cs, "DomainResult<Job> CreateJobs(");
         await Assert.That(CountOccurrences(createJobs, "job.NotifyOpenSubscribers()")).IsEqualTo(0);
     }
@@ -75,7 +75,7 @@ public class CreateInWatchedStageTests {
         // A when-each notifier has no previous-stage parameter; create-in passes no
         // argument (D12). The when-all path keeps the nullable parameter.
         var (domain, analysis) = Evolve(Positive);
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         await Assert.That(cs).Contains("NotifyOpenSubscribers()");
         await Assert.That(cs).DoesNotContain("NotifyOpenSubscribers(JobStage?");
     }

@@ -39,7 +39,7 @@ public class WhenAnySimulatePrintAgreeTests {
             """;
         var (domain, analysis, session) = Evolve(poly);
         var exec = ModuleExec.For(domain);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var patronType = module.First(t => t.Name == "Patron");
         var handler = patronType.Methods?.FirstOrDefault(m => m.Name == "WhenAnyLoanOverdue");
         await Assert.That(handler).IsNotNull();
@@ -56,7 +56,7 @@ public class WhenAnySimulatePrintAgreeTests {
 
         var printed = new CSharpGenerator().Generate(handler.Body!);
         await Assert.That(printed.Contains("__linkedMatched", StringComparison.Ordinal)).IsTrue();
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         var patronCs = files.First(f => f.FileName == "Patron.cs").Source;
         await Assert.That(patronCs.Contains("WhenAnyLoanOverdue", StringComparison.Ordinal)).IsTrue();
         await Assert.That(patronCs.Contains("if (!__linkedMatched)", StringComparison.Ordinal)).IsTrue();
@@ -128,7 +128,7 @@ public class WhenAnySimulatePrintAgreeTests {
         await Assert.That(exec.Invoke(loan3, "Overdue").Succeeded).IsTrue();
         await Assert.That(patron.Bag["Fires"]).IsEqualTo(3L);
 
-        var types = session.Lower(domain, analysis);
+        var types = session.Lower(domain, analysis.RequireClean());
         var cs = new CSharpGenerator().Generate(types);
         var asm = CompileGenerated(cs, "WhenAnyPrintAgree");
         var printedFires = RunPrintedAnyScenario(asm);

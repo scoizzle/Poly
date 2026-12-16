@@ -3,6 +3,7 @@ using System.Diagnostics;
 
 using Poly.Analysis;
 using Poly.Ast;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Language;
@@ -257,7 +258,7 @@ public sealed class PolyCompiler {
         IReadOnlyList<(string FileName, string Source)> files = [];
         Exception? refusal = null;
         try {
-            files = session.Emit(domain, analysis).ToList();
+            files = session.Emit(domain, analysis.RequireClean()).ToList();
         }
         catch (OperationCanceledException) {
             throw;

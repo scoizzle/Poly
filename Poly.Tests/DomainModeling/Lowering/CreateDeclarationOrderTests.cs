@@ -222,7 +222,7 @@ public sealed class CreateDeclarationOrderTests {
             var result = Poly.Tests.Docs.GuideBlocks.Analyze(golden.Poly);
             if (result.Domain is null || result.Analysis is null || result.Session is null)
                 throw new InvalidOperationException($"{golden.Name} did not analyze.");
-            var module = result.Session.Lower(result.Domain, result.Analysis);
+            var module = result.Session.Lower(result.Domain, result.Analysis.RequireClean());
             foreach (var entity in result.Domain.Types.OfType<Entity>()) {
                 var create = module.Single(t => t.Name == entity.Name).Methods!.Single(m => m.Name == "Create");
                 var lowered = (create.Parameters ?? [])
@@ -239,10 +239,10 @@ public sealed class CreateDeclarationOrderTests {
     // ── helpers ─────────────────────────────────────────────────────────────────
 
     private static string Print(Domain domain, AnalysisResult analysis) =>
-        new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
 
     private static TypeDefinitionNode TypeNode(Domain domain, AnalysisResult analysis, string name) =>
-        DomainProgramProjection.ToSyntax(domain, analysis).Single(t => t.Name == name);
+        DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).Single(t => t.Name == name);
 
     private static MethodDefinitionNode CreateMethod(Domain domain, AnalysisResult analysis, string entityName) =>
         TypeNode(domain, analysis, entityName).Methods!.Single(m => m.Name == "Create");

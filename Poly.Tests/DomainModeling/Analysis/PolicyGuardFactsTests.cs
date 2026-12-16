@@ -686,7 +686,7 @@ public class PolicyGuardFactsTests {
         var order = EntityNamed(domain, "Order");
         var open = order.Stages.Single();
         var cs = new Poly.Interpretation.CSharp.CSharpGenerator().Generate(
-            Poly.DomainModeling.Lowering.DomainProgramProjection.ToSyntax(domain, analysis));
+            Poly.DomainModeling.Lowering.DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         var rows = new List<string>();
         foreach (var name in new[] { "Peek", "Lift", "Keep" }) {
             var action = ActionNamed(order, name);

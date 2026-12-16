@@ -31,7 +31,7 @@ public class GuardClosedAssignElisionTests {
     [Test]
     public async Task QualifyingPair_VerdictAndPostStateUnchanged() {
         var (domain, analysis, session) = Build(NumberQualifying);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var exec = ModuleExec.For(domain);
         var instance = exec.Create("Item", new Dictionary<string, object?> { ["Qty"] = 7.0 }).Instance!;
 
@@ -44,7 +44,7 @@ public class GuardClosedAssignElisionTests {
     [Test]
     public async Task CannotHideViolation_OutOfRangeSourceIsRejectedBySourcesOwnGuard() {
         var (domain, analysis, session) = Build(NumberQualifying);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var exec = ModuleExec.For(domain);
 
         var tooHigh = exec.Create("Item", new Dictionary<string, object?> { ["Qty"] = 99.0 });
@@ -72,7 +72,7 @@ public class GuardClosedAssignElisionTests {
             }
             """;
         var (domain, analysis, session) = Build(poly);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var item = domain.Types.OfType<Entity>().Single();
         await Assert.That(analysis.GetStructure(item)!.GuardClosedPropertyNames!.Contains("Qty")).IsFalse();
         await Assert.That(CopyBody(poly, "Item", "Copy")).Contains("'Score' must be");
@@ -251,7 +251,7 @@ public class GuardClosedAssignElisionTests {
     [Test]
     public async Task Widening_ChainedCopy_CannotHideViolation_SourcesGuardStillFires() {
         var (domain, analysis, session) = Build(Chain);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var exec = ModuleExec.For(domain);
 
         var tooHigh = exec.Create("Item", new Dictionary<string, object?> { ["Qty"] = 99.0 });
@@ -299,7 +299,7 @@ public class GuardClosedAssignElisionTests {
 
     private static string CopyBody(string poly, string entityName, string actionName) {
         var (domain, analysis, session) = Build(poly);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         if (!ActionBodies.TryGetModuleBody(domain, entityName, actionName, out var method)
             || method?.Body is null)
             throw new InvalidOperationException($"No module body for {entityName}.{actionName}.");

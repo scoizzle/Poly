@@ -100,7 +100,7 @@ public sealed class ContractToleranceTests {
         await Assert.That(finding.Severity).IsEqualTo(DiagnosticSeverity.Error);
         await Assert.That(Tolerance(domain, analysis) is null).IsTrue();
 
-        var refused = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        var refused = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
         await Assert.That(refused.Message).IsEqualTo(finding.Message);
     }
 
@@ -118,7 +118,7 @@ public sealed class ContractToleranceTests {
         await Assert.That(fact.Code).IsEqualTo("DMCON013");
         await Assert.That(fact.ElementPath).IsEqualTo("Shop/ChargeOrder");
 
-        var refused = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        var refused = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
         await Assert.That(refused.Message).Contains("DMCON013").And.Contains("Shop/ChargeOrder");
     }
 
@@ -134,7 +134,7 @@ public sealed class ContractToleranceTests {
 
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Analysis.HasErrors).IsFalse();
-        Assert.Throws<InvalidOperationException>(() => session.Lower(result.Root!, result.Analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(result.Root!, result.Analysis.RequireClean()));
     }
 
     [Test]
@@ -154,7 +154,7 @@ public sealed class ContractToleranceTests {
         await Assert.That(surface.PinMatched).IsFalse();
         await Assert.That(Tolerance(domain, analysis)!.Facts.Single().Code).IsEqualTo("DMCON010");
 
-        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
     }
 
     [Test]
@@ -171,7 +171,7 @@ public sealed class ContractToleranceTests {
         await Assert.That(Single(analysis, DomainModelDiagnosticCodes.ContractReferenceUnresolved).Severity)
             .IsEqualTo(DiagnosticSeverity.Warning);
         await Assert.That(Tolerance(domain, analysis)!.Facts.Single().Code).IsEqualTo("DMCON005");
-        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
     }
 
     [Test]
@@ -189,7 +189,7 @@ public sealed class ContractToleranceTests {
         await Assert.That(Single(analysis, DomainModelDiagnosticCodes.PlatformTargetMismatch).Severity)
             .IsEqualTo(DiagnosticSeverity.Warning);
         await Assert.That(Tolerance(domain, analysis)!.Facts.Single().ElementPath).IsEqualTo("Shop/Posix");
-        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
     }
 
     [Test]
@@ -215,7 +215,7 @@ public sealed class ContractToleranceTests {
         var facts = Tolerance(domain, analysis)!.Facts;
         await Assert.That(facts.Count).IsEqualTo(1);
         await Assert.That(facts[0].Code).IsEqualTo("DMCON002");
-        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
     }
 
     [Test]
@@ -234,7 +234,7 @@ public sealed class ContractToleranceTests {
         await Assert.That(Single(analysis, DomainModelDiagnosticCodes.PublicMemberOnInternalOwner).Severity)
             .IsEqualTo(DiagnosticSeverity.Warning);
         await Assert.That(Tolerance(domain, analysis)!.Facts.Single().Code).IsEqualTo("DMCON003");
-        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
     }
 
     [Test]
@@ -251,7 +251,7 @@ public sealed class ContractToleranceTests {
             await Assert.That(Single(analysis, DomainModelDiagnosticCodes.UnusedDiagnosticAllowance).Severity)
                 .IsEqualTo(DiagnosticSeverity.Error);
             await Assert.That(Tolerance(domain, analysis) is null).IsTrue();
-            Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+            Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
         }
     }
 
@@ -276,7 +276,7 @@ public sealed class ContractToleranceTests {
         await Assert.That(Single(ambiguousAnalysis, DomainModelDiagnosticCodes.UnusedDiagnosticAllowance).Severity)
             .IsEqualTo(DiagnosticSeverity.Error);
         await Assert.That(Tolerance(ambiguousDomain, ambiguousAnalysis) is null).IsTrue();
-        Assert.Throws<InvalidOperationException>(() => ambiguousSession.Lower(ambiguousDomain, ambiguousAnalysis));
+        Assert.Throws<InvalidOperationException>(() => ambiguousSession.Lower(ambiguousDomain, ambiguousAnalysis.RequireClean()));
 
         // DMCON001: package metadata is not an unresolved proposal.
         var badSurface = new ImportedContract("Billing", ContractSourceKind.ExternalProvider, "billing", "", []);
@@ -293,7 +293,7 @@ public sealed class ContractToleranceTests {
         await Assert.That(Tolerance(badDomain, badAnalysis) is null).IsTrue();
         await Assert.That(Single(badAnalysis, DomainModelDiagnosticCodes.UnusedDiagnosticAllowance).Severity)
             .IsEqualTo(DiagnosticSeverity.Error);
-        Assert.Throws<InvalidOperationException>(() => badSession.Lower(badDomain, badAnalysis));
+        Assert.Throws<InvalidOperationException>(() => badSession.Lower(badDomain, badAnalysis.RequireClean()));
     }
 
     [Test]
@@ -315,7 +315,7 @@ public sealed class ContractToleranceTests {
         await Assert.That(analysis.HasErrors).IsFalse();
         await Assert.That(Single(analysis, "DMEFF008").Severity).IsEqualTo(DiagnosticSeverity.Warning);
         await Assert.That(Tolerance(domain, analysis) is null).IsTrue();
-        await Assert.That(session.Lower(domain, analysis).Count).IsGreaterThan(0);
+        await Assert.That(session.Lower(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
     }
 
     [Test]
@@ -324,7 +324,7 @@ public sealed class ContractToleranceTests {
 
         await Assert.That(analysis.HasErrors).IsFalse();
         await Assert.That(Tolerance(domain, analysis) is null).IsTrue();
-        await Assert.That(session.Lower(domain, analysis).Count).IsGreaterThan(0);
+        await Assert.That(session.Lower(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
     }
 
     [Test]
@@ -332,12 +332,12 @@ public sealed class ContractToleranceTests {
         var (domain, session, analysis) = Analyze(
             MissingEndpointDsl, Billing(), [Allow("DMCON013", "Shop/ChargeOrder")]);
 
-        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
-        Assert.Throws<InvalidOperationException>(() => session.Emit(domain, analysis));
-        Assert.Throws<InvalidOperationException>(() => session.Compile(domain, analysis));
-        Assert.Throws<InvalidOperationException>(() => DomainProgramProjection.ToSyntax(domain, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
+        Assert.Throws<InvalidOperationException>(() => session.Emit(domain, analysis.RequireClean()));
+        Assert.Throws<InvalidOperationException>(() => session.Compile(domain, analysis.RequireClean()));
+        Assert.Throws<InvalidOperationException>(() => DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         // No cache escape: the refused Lower above must not have stored a module for the next call.
-        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
     }
 
     [Test]

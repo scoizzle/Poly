@@ -225,7 +225,7 @@ public class ConstraintAssignLoweringTests {
               }
             }
             """);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         await Assert.That(ActionBodies.TryGetModuleBody(
             domain, "Widget", "SetScore", out var method)).IsTrue();
         await Assert.That(method?.Body).IsNotNull();
@@ -451,7 +451,7 @@ public class ConstraintAssignLoweringTests {
               }
             }
             """);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         await Assert.That(ActionBodies.TryGetModuleBody(
             domain, "Widget", "SetStatus", out var method)).IsTrue();
         await Assert.That(method?.Body).IsNotNull();
@@ -608,7 +608,7 @@ public class ConstraintAssignLoweringTests {
             """, session).Parse();
         var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         await Assert.That(evolved.Succeeded).IsTrue();
-        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
+        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
         var errors = Poly.Tests.TestHelpers.ExportedCSharp.CompileWithWarningsAsErrors("T06aWarn",
             [("T06aWarn.cs", "#nullable enable\n" + Poly.Tests.TestHelpers.ExportedCSharp.MissingPolyRuntimeUsings(cs) + cs)]);
         await Assert.That(string.Join("\n", errors.Select(e => e.ToString()))).IsEqualTo("");

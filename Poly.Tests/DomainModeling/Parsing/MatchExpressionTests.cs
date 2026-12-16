@@ -171,7 +171,7 @@ public class MatchExpressionTests {
         var analysis = DomainModelAnalyzer.Analyze(domain);
         var exec = ModuleExec.For(domain);
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var orderType = asm.GetType("Order")!;
 
         foreach (var qty in new long[] { 500, 101, 100, 50, 11, 10, 1, 0 }) {

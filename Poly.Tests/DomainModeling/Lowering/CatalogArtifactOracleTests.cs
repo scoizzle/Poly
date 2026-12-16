@@ -155,7 +155,7 @@ public class CatalogArtifactOracleTests {
                 outcome.Analysis.Diagnostics
                     .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                     .Select(d => d.Message)));
-        _ = session.Lower(outcome.Root!, outcome.Analysis);
+        _ = session.Lower(outcome.Root!, outcome.Analysis.RequireClean());
         return (outcome.Root!, session.ArtifactCatalog);
     }
 

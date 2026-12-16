@@ -43,7 +43,7 @@ public class ActionScopeTouchScaleBenchmark {
         var result = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException($"Scale domain does not analyze: {result.FailureSummary}");
-        RuntimeAnalysisCache.GetOrLower(result.Root, session, result.Analysis);
+        RuntimeAnalysisCache.GetOrLower(result.Root, session, result.Analysis.RequireClean());
         _executor = new ModuleInstanceExecutor(result.Root);
         _owner = _executor.Create("Owner", new Dictionary<string, object?>()).Instance!;
         for (var i = 0; i < Children; i++) {

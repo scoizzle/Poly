@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -366,7 +367,7 @@ public sealed class ArtifactCatalogTests {
         });
         await Assert.That(type.GetInterfaces()).IsEmpty();
         await Assert.That(type.GetProperty(nameof(ArtifactCatalog.Artifacts))!.PropertyType)
-            .IsEqualTo(typeof(IReadOnlyList<Artifact>));
+            .IsEqualTo(typeof(ImmutableList<Artifact>));
     }
 
     [Test]

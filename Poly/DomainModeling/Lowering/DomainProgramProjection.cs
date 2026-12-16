@@ -16,10 +16,9 @@ public static class DomainProgramProjection {
     /// for downstream consumers where analysis is required.
     /// </summary>
     public static IReadOnlyList<TypeDefinitionNode> ToSyntax(
-        Domain domain, AnalysisResult analysis) {
+        Domain domain, CleanAnalysis analysis) {
         ArgumentNullException.ThrowIfNull(analysis);
-        DomainModelAnalyzer.ThrowIfHasErrors(analysis);
-        return ToSyntax(domain, (INodeMetadataProvider)analysis);
+        return ToSyntax(domain, (INodeMetadataProvider)analysis.Result);
     }
 
     /// <summary>

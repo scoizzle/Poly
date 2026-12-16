@@ -52,7 +52,7 @@ public class PolicyGuardEmissionTests {
 
     private static string ClaimBody(string dsl) {
         var (domain, analysis) = EvolvedDomain.FromDsl(dsl);
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         return ExportedCSharp.ExtractMethod(cs, "private DomainResult __BodyOfClaim()");
     }
 

@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
@@ -24,7 +25,7 @@ public class EnumCreateMessageAgreeTests {
 
     private static string PrintMember() {
         var (domain, analysis) = EvolvedDomain.FromDsl(Dsl);
-        return new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        return new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
     }
 
     /// <summary>The printed factory must compile warning-free (hosts use TreatWarningsAsErrors).</summary>

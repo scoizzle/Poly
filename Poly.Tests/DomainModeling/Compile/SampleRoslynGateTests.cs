@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Ontology;
@@ -56,7 +57,7 @@ public sealed class SampleRoslynGateTests {
 
         IReadOnlyList<(string FileName, string Source)> files;
         try {
-            files = session.Emit(outcome.Root, outcome.Analysis);
+            files = session.Emit(outcome.Root, outcome.Analysis.RequireClean());
         }
         catch (InvalidOperationException ex) {
             return new Row(relativePath, [$"Emit refused: {ex.Message}"]);

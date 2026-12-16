@@ -2,6 +2,7 @@ using System.Collections;
 using System.Reflection;
 using System.Text.RegularExpressions;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
@@ -62,7 +63,7 @@ public class ActionScopeEmitTests {
             throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
+        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
         return (cs, ExportedCSharp.CompileAndLoad(cs, assemblyName));
     }
 
@@ -134,7 +135,7 @@ public class ActionScopeEmitTests {
         // The lowered module (what the simulator executes) carries the same split: the wrapper opens the
         // scope and calls the private body method, which does not open one.
         var (domain, analysis) = EvolvedDomain.FromDsl(Dsl);
-        var group = DomainProgramProjection.ToSyntax(domain, analysis).Single(t => t.Name == "Group");
+        var group = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).Single(t => t.Name == "Group");
         var wrapper = group.Methods!.Single(m => m.Name == "Bump");
         var body = group.Methods!.Single(m => m.Name == ActionBodies.Prefix + "Bump");
         await Assert.That(new CSharpGenerator().Generate(wrapper.Body!)).Contains("ActionScope.Begin(");

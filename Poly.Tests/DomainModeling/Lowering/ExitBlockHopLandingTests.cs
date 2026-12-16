@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 
 namespace Poly.Tests.DomainModeling.Lowering;
@@ -147,7 +148,7 @@ public class ExitBlockHopLandingTests {
             }
             """;
         var (domain, analysis) = EvolvedDomain.FromDsl(dsl);
-        var types = DomainProgramProjection.ToSyntax(domain, analysis);
+        var types = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
         var z = types.Single(t => t.Name == "Z");
         var leave = (MethodDefinitionNode)z.Methods!.Single(m => m.Name == ActionBodies.Prefix + "Leave");
         var nodes = Descendants(leave.Body!).ToList();
@@ -277,7 +278,7 @@ public class ExitBlockHopLandingTests {
             }
             """;
         var (domain, analysis) = EvolvedDomain.FromDsl(dsl);
-        var z = DomainProgramProjection.ToSyntax(domain, analysis).Single(t => t.Name == "Z");
+        var z = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).Single(t => t.Name == "Z");
         var landings = z.Methods!.OfType<MethodDefinitionNode>()
             .Where(m => m.Body is not null)
             .SelectMany(m => Descendants(m.Body!))

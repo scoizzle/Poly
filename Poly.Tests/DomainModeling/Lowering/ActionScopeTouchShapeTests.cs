@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Libraries.Http;
@@ -48,7 +49,7 @@ public class ActionScopeTouchShapeTests {
             throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        return new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
+        return new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
     }
 
     /// <summary>One method's text by a signature fragment, without its body partner.</summary>
@@ -119,7 +120,7 @@ public class ActionScopeTouchShapeTests {
     [Test]
     public async Task Handler_TouchIsInTheModuleBodyTheSimulatorRuns() {
         var (domain, analysis) = EvolvedDomain.FromDsl(Dsl);
-        var shelf = DomainProgramProjection.ToSyntax(domain, analysis).Single(t => t.Name == "Shelf");
+        var shelf = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).Single(t => t.Name == "Shelf");
         var handler = shelf.Methods!.Single(m => m.Name.StartsWith("WhenEach", StringComparison.Ordinal));
 
         await Assert.That(new CSharpGenerator().Generate(handler.Body!)).Contains("ActionScope.Touch(this)");
@@ -210,7 +211,7 @@ public class ActionScopeTouchShapeTests {
             throw new InvalidOperationException(string.Join("; ", outcome.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        _ = session.Lower(outcome.Root!, outcome.Analysis);
+        _ = session.Lower(outcome.Root!, outcome.Analysis.RequireClean());
         return session.ArtifactCatalog.Artifacts
             .Where(a => a.Descriptor.Id.Type == DomainSession.EntityType && a.Payload is IEnumerable<TypeDefinitionNode>)
             .SelectMany(a => (IEnumerable<TypeDefinitionNode>)a.Payload!);

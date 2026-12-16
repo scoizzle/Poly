@@ -142,7 +142,7 @@ public class GeneralForExecutionTests {
         // that ran before the failure is restored and no record keeps a mark, as on the simulator; where the loop
         // stopped is no longer visible in the state, because nothing the action did survives it.
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var lineType = asm.GetType("Line")!;
         var invoiceType = asm.GetType("Invoice")!;
         var lines = Array.CreateInstance(lineType, 3);
@@ -169,7 +169,7 @@ public class GeneralForExecutionTests {
         await Assert.That(exec.Invoke(invoice, "Touch").Succeeded).IsTrue();
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var lineType = asm.GetType("Line")!;
         var invoiceType = asm.GetType("Invoice")!;
         var lines = Array.CreateInstance(lineType, 2);

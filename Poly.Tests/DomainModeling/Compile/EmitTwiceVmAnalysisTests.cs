@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 
@@ -27,8 +28,8 @@ public sealed class EmitTwiceVmAnalysisTests {
     public async Task Emit_Twice_ReusesVmAnalysis() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Spotless);
 
-        var first = session.Emit(domain, analysis);
-        var second = session.Emit(domain, analysis);
+        var first = session.Emit(domain, analysis.RequireClean());
+        var second = session.Emit(domain, analysis.RequireClean());
 
         await Assert.That(session.VmAnalysisCount).IsEqualTo(1);
         await Assert.That(first.Count).IsGreaterThan(0);
@@ -41,9 +42,9 @@ public sealed class EmitTwiceVmAnalysisTests {
     [Test]
     public async Task Emit_DifferentDomainAnalysis_AnalyzesAgain() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Spotless);
-        session.Emit(domain, analysis);
+        session.Emit(domain, analysis.RequireClean());
         var again = session.Analyze(domain);
-        session.Emit(domain, again);
+        session.Emit(domain, again.RequireClean());
 
         await Assert.That(ReferenceEquals(analysis, again)).IsFalse();
         await Assert.That(session.VmAnalysisCount).IsEqualTo(2);
@@ -55,8 +56,8 @@ public sealed class EmitTwiceVmAnalysisTests {
         var alpha = Apply(session, Spotless);
         var other = Apply(session, Beta);
 
-        session.Emit(alpha.Root, alpha.Analysis);
-        session.Emit(other.Root, other.Analysis);
+        session.Emit(alpha.Root, alpha.Analysis.RequireClean());
+        session.Emit(other.Root, other.Analysis.RequireClean());
 
         await Assert.That(session.VmAnalysisCount).IsEqualTo(2);
     }
@@ -64,7 +65,7 @@ public sealed class EmitTwiceVmAnalysisTests {
     [Test]
     public async Task Lower_DoesNotRunVmAnalysis() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Spotless);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
 
         await Assert.That(session.VmAnalysisCount).IsEqualTo(0);
         await Assert.That(session.ArtifactCatalog.Find(ArtifactId.Create(["Spotless"], "vm-analysis-report")))

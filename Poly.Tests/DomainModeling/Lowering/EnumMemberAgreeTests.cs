@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
@@ -21,7 +22,7 @@ public class EnumMemberAgreeTests {
         var active = exec.Create((entity).Name, new Dictionary<string, object?>()).Instance!;
         var suspended = exec.Create((entity).Name, new Dictionary<string, object?> { ["Status"] = "Suspended" }).Instance!;
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var printedActive = ExportedCSharp.CreateEntity(asm, "Patron");
         var printedSuspended = ExportedCSharp.CreateEntity(asm, "Patron",
             ("status", Enum.Parse(asm.GetType("PatronStatus")!, "Suspended")));
@@ -50,7 +51,7 @@ public class EnumMemberAgreeTests {
         var active = exec.Create((entity).Name, new Dictionary<string, object?>()).Instance!;
         var suspended = exec.Create((entity).Name, new Dictionary<string, object?> { ["Status"] = "Suspended" }).Instance!;
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var printedActive = ExportedCSharp.CreateEntity(asm, "Patron");
         var printedSuspended = ExportedCSharp.CreateEntity(asm, "Patron",
             ("status", Enum.Parse(asm.GetType("PatronStatus")!, "Suspended")));
@@ -82,7 +83,7 @@ public class EnumMemberAgreeTests {
         await Assert.That((string)patron.Bag["Status"]!).IsEqualTo("Suspended");
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var printed = ExportedCSharp.CreateEntity(asm, "Patron");
         var statusType = asm.GetType("PatronStatus")!;
         var result = printed.GetType().GetMethod("SetStatus", PrintedMembers.Any)!
@@ -109,7 +110,7 @@ public class EnumMemberAgreeTests {
         await Assert.That((string)patron.Bag["Status"]!).IsEqualTo("Suspended");
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var printed = ExportedCSharp.CreateEntity(asm, "Patron");
         var result = printed.GetType().GetMethod("Suspend", PrintedMembers.Any)!.Invoke(printed, null)!;
         await Assert.That((bool)result.GetType().GetProperty("IsSuccess", PrintedMembers.Any)!.GetValue(result)!).IsTrue();
@@ -137,7 +138,7 @@ public class EnumMemberAgreeTests {
         await Assert.That((long)item.Bag["Count"]!).IsEqualTo(1L);
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var printed = ExportedCSharp.CreateEntity(asm, "Item");
         var result = printed.GetType().GetMethod("Submit", PrintedMembers.Any)!.Invoke(printed, null)!;
         await Assert.That((bool)result.GetType().GetProperty("IsSuccess", PrintedMembers.Any)!.GetValue(result)!).IsTrue();

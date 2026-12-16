@@ -80,7 +80,7 @@ public sealed class PolicyNamespaceTests {
         var analysis = DomainModelAnalyzer.Analyze(domain);
 
         await Assert.That(Duplicates(analysis).Count).IsEqualTo(0);
-        var item = DomainProgramProjection.ToSyntax(domain, analysis).Single(t => t.Name == "Item");
+        var item = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).Single(t => t.Name == "Item");
         await Assert.That(item.Methods!.Count(m => m.Name == "Ok")).IsEqualTo(1);
     }
 }

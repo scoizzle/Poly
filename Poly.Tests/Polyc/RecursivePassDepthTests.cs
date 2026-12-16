@@ -1,4 +1,5 @@
 using Poly.Compile;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
@@ -283,7 +284,7 @@ public class RecursivePassDepthTests {
                                 var produced = PolyCompiler.Produce(result.Session!, result.Domain!, result.Analysis!);
                                 return produced.Succeeded ? "ok" : Outcome(produced);
                             case "lower":
-                                _ = result.Session!.Lower(result.Domain!, result.Analysis!);
+                                _ = result.Session!.Lower(result.Domain!, result.Analysis!.RequireClean());
                                 return "ok";
                             case "print":
                                 _ = new DomainDslPrinter(result.Session!).Print(result.Domain!);
@@ -370,7 +371,7 @@ public class RecursivePassDepthTests {
         // (its module is not in the cache yet), so the small stack really does the lowering.
         var (_, analyzed) = Analyzed(body);
         var (_, fresh) = Analyzed(body);
-        var module = analyzed.Session!.Lower(analyzed.Domain!, analyzed.Analysis!);
+        var module = analyzed.Session!.Lower(analyzed.Domain!, analyzed.Analysis!.RequireClean());
         return OnStack(stackKb * 1024, () => {
             try {
                 switch (door) {
@@ -378,7 +379,7 @@ public class RecursivePassDepthTests {
                         _ = DomainSession.AnalyzeModule(module);
                         break;
                     case "lower":
-                        _ = fresh.Session!.Lower(fresh.Domain!, fresh.Analysis!);
+                        _ = fresh.Session!.Lower(fresh.Domain!, fresh.Analysis!.RequireClean());
                         break;
                     case "print":
                         _ = new DomainDslPrinter(analyzed.Session!).Print(analyzed.Domain!);

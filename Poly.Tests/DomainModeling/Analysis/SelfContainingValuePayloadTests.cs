@@ -159,6 +159,6 @@ public sealed class SelfContainingValuePayloadTests {
             throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
                 .Where(d => d.Severity == DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        return session.Lower(result.Root!, result.Analysis);
+        return session.Lower(result.Root!, result.Analysis.RequireClean());
     }
 }

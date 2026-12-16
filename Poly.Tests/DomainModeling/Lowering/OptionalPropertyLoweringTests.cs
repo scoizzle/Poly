@@ -29,7 +29,7 @@ public class OptionalPropertyLoweringTests {
     }
 
     private static TypeDefinitionNode EntityType(Domain domain, AnalysisResult analysis, string name) =>
-        DomainProgramProjection.ToSyntax(domain, analysis).Single(t => t.Name == name);
+        DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).Single(t => t.Name == name);
 
     private static PropertyDefinitionNode Property(TypeDefinitionNode type, string name) =>
         type.Properties!.Single(p => p.Name == name);
@@ -182,7 +182,7 @@ public class OptionalPropertyLoweringTests {
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
         await Assert.That(outcome.Succeeded).IsTrue();
 
-        var files = session.Emit(outcome.Root!, outcome.Analysis);
+        var files = session.Emit(outcome.Root!, outcome.Analysis.RequireClean());
 
         var token = files.Single(f => f.FileName == "Token.cs").Source;
         await Assert.That(token).Contains("string? note = default");

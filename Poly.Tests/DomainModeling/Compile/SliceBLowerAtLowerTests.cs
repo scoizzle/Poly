@@ -25,7 +25,7 @@ public class SliceBLowerAtLowerTests {
             }
             """);
         var exec = ModuleExec.For(domain);
-        _ = session.Lower(domain, analysis);
+        _ = session.Lower(domain, analysis.RequireClean());
 
         var permitE = domain.Types.OfType<Entity>().First(e => e.Name == "Permit");
         var adult = exec.Create((permitE).Name, new Dictionary<string, object?> { ["Age"] = 25L }).Instance!;
@@ -49,7 +49,7 @@ public class SliceBLowerAtLowerTests {
             }
             """);
         var exec = ModuleExec.For(domain);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var lotType = module.First(t => t.Name == "Lot");
         var mark = lotType.Methods?.FirstOrDefault(m => m.Name == "Mark");
         await Assert.That(mark?.Body).IsNotNull();

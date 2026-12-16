@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 
@@ -211,7 +212,7 @@ public class InitialEntryFailureTests {
         var changes = new PolyDslParser(EntryForms[form], session).Parse();
         var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         await Assert.That(evolved.Succeeded).IsTrue();
-        var cs = new Poly.Interpretation.CSharp.CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
+        var cs = new Poly.Interpretation.CSharp.CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
 
         var diagnostics = ExportedCSharp.CompileWithWarningsAsErrors("EntryForm" + form, [("N.cs", cs)]);
 

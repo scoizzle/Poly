@@ -146,7 +146,7 @@ public class NumericBuiltinParityTests {
                 .Where(d => d.Severity == DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
         return new Poly.Interpretation.CSharp.CSharpGenerator()
-            .Generate(session.Lower(evolved.Root!, evolved.Analysis));
+            .Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
     }
 
     private static string SingleError(string dsl) =>

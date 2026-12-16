@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Reflection;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.Interpretation.CSharp;
 
@@ -25,7 +26,7 @@ public sealed class CollectionNavigationReadOnlyTests {
     private static Assembly Print() {
         var (domain, analysis) = EvolvedDomain.FromDsl(Dsl);
         return ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
     }
 
     [Test]

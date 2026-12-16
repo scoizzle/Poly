@@ -36,7 +36,7 @@ public sealed class LowerTreesTests {
     public async Task Lower_RegistersAScaffoldingTreeAndOneTreePerEntity() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Parking);
 
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
 
         var catalog = session.ArtifactCatalog;
         await Assert.That(catalog.ToText()).IsEqualTo(
@@ -61,7 +61,7 @@ public sealed class LowerTreesTests {
     public async Task Lower_TreesTogetherAreTheWholeModule() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Parking);
 
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
 
         var inTrees = session.ArtifactCatalog.Artifacts.Where(IsTree).SelectMany(TypeNames).Order(StringComparer.Ordinal);
         await Assert.That(inTrees.SequenceEqual(module.Select(t => t.Name).Order(StringComparer.Ordinal))).IsTrue();
@@ -71,7 +71,7 @@ public sealed class LowerTreesTests {
     [MethodDataSource(nameof(SampleDomains))]
     public async Task Lower_EveryTreeArtifact_PointsAtASourceElementThatExists(string relativePath) {
         var (session, domain, analysis) = EmitGoldenTests.AnalyzeSampleFile(relativePath);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var catalog = session.ArtifactCatalog;
 
         await Assert.That(catalog.FindDanglingOrWrongType()).IsEmpty();
@@ -102,7 +102,7 @@ public sealed class LowerTreesTests {
     [Test]
     public async Task RemovingAnEntityFromTheDomain_MakesTheDanglingCheckReportItsTree() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Parking);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var withoutGarage = domain with {
             Types = [.. domain.Types.Where(t => t is not Entity { Name: "Garage" })],
         };
@@ -124,7 +124,7 @@ public sealed class LowerTreesTests {
     public async Task Lower_DomainNameWithWhitespace_Throws() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Parking);
 
-        var ex = Assert.Throws<FormatException>(() => session.Lower(domain with { Name = "My Domain" }, analysis));
+        var ex = Assert.Throws<FormatException>(() => session.Lower(domain with { Name = "My Domain" }, analysis.RequireClean()));
 
         await Assert.That(ex.Message).Contains("My Domain").And.Contains("no whitespace");
     }
@@ -133,7 +133,7 @@ public sealed class LowerTreesTests {
     public async Task Emit_WritesOneFilePerEntityTreeThenTheScaffolding() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Parking);
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
 
         await Assert.That(files.Select(f => f.FileName).SequenceEqual(["Permit.cs", "Garage.cs", "Poly.Types.cs"])).IsTrue();
     }
@@ -163,7 +163,7 @@ public sealed class LowerTreesTests {
         Parallel.For(0, 8, new ParallelOptions { MaxDegreeOfParallelism = 8 }, worker => {
             for (var i = 0; i < 150; i++) {
                 var useA = (worker + i) % 2 == 0;
-                var files = useA ? session.Emit(domainA, analysisA) : session.Emit(domainB, analysisB);
+                var files = useA ? session.Emit(domainA, analysisA.RequireClean()) : session.Emit(domainB, analysisB.RequireClean());
                 string[] expected = useA ? ["Alpha.cs", "Poly.Types.cs"] : ["Beta.cs", "Gamma.cs", "Poly.Types.cs"];
                 if (!files.Select(f => f.FileName).SequenceEqual(expected))
                     Interlocked.Increment(ref wrong);
@@ -209,7 +209,7 @@ public sealed class LowerTreesTests {
             }
             """);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
 
         await Assert.That(ex.Message).Contains("PermitStage").And.Contains("belongs to the trees");
     }
@@ -236,7 +236,7 @@ public sealed class LowerTreesTests {
         // R1: the module scaffolding keeps enums and value types only.
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Parking);
 
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
 
         var scaffolding = session.ArtifactCatalog.Find(ArtifactId.Create([domain.Name], "scaffolding"))!;
         var names = TypeNames(scaffolding);
@@ -250,7 +250,7 @@ public sealed class LowerTreesTests {
         // the header alone — no usings, no body.
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Parking);
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
 
         var types = files.Single(f => f.FileName == "Poly.Types.cs");
         await Assert.That(types.Source).IsEqualTo("#nullable enable");
@@ -265,7 +265,7 @@ public sealed class LowerTreesTests {
             Program: entity { Name: Text }
             """);
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
 
         var program = files.Single(f => f.FileName == "Program.Entity.cs").Source;
         await Assert.That(program).Contains("namespace Entry;");
@@ -282,7 +282,7 @@ public sealed class LowerTreesTests {
         // twins leave it too — this is what makes ModuleInstanceExecutor's skip dead.
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Parking);
 
-        var module = RuntimeAnalysisCache.GetOrLower(domain, session, analysis);
+        var module = RuntimeAnalysisCache.GetOrLower(domain, session, analysis.RequireClean());
 
         var names = module.Select(t => t.Name).ToList();
         await Assert.That(names).DoesNotContain("DomainResult");

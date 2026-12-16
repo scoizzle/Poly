@@ -160,7 +160,7 @@ public class PrintedSubsetVmTests {
         var (domain, analysis) = ParseAndAnalyze(AuditDsl);
         await Assert.That(analysis.HasErrors).IsFalse();
         var awaits = new List<Await>();
-        foreach (var type in DomainProgramProjection.ToSyntax(domain, analysis))
+        foreach (var type in DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()))
             Collect(type, awaits);
         await Assert.That(awaits).IsEmpty()
             .Because("a lowering that emits Await must extend this audit");

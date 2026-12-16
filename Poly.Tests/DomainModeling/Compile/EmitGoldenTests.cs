@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Ontology;
@@ -146,9 +147,9 @@ public sealed class EmitGoldenTests {
         await AssertSameOutput(first, second);
 
         var (session, domain, analysis) = AnalyzeSample(poly);
-        var once = session.Emit(domain, analysis);
+        var once = session.Emit(domain, analysis.RequireClean());
         var catalogOnce = CatalogText(session);
-        var twice = session.Emit(domain, analysis);
+        var twice = session.Emit(domain, analysis.RequireClean());
         var catalogTwice = CatalogText(session);
         await AssertSameOutput((once, catalogOnce), (twice, catalogTwice));
     }
@@ -156,7 +157,7 @@ public sealed class EmitGoldenTests {
     private static (IReadOnlyList<(string FileName, string Source)> Files, string CatalogText)
         CompileSample(string poly) {
         var (session, domain, analysis) = AnalyzeSample(poly);
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         return (files, CatalogText(session));
     }
 

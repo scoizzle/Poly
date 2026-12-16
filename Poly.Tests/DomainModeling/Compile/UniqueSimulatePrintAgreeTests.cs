@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
@@ -43,7 +44,7 @@ public class UniqueSimulatePrintAgreeTests {
 
         // Print: compile the same lowered module and invoke the action with a
         // real IStoragePort implementation.
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var source = new CSharpGenerator().Generate(module);
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(source, "UniqueParity");
         var port = new InMemoryStoragePort();
@@ -71,7 +72,7 @@ public class UniqueSimulatePrintAgreeTests {
         var lot = exec.Create((lotEntity).Name, new Dictionary<string, object?>()).Instance!;
         var simulate = exec.Invoke(lot, "Double", new Dictionary<string, object?> { ["code"] = "A" });
 
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var source = new CSharpGenerator().Generate(module);
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(source, "UniqueParityNested");
         var port = new InMemoryStoragePort();
@@ -119,7 +120,7 @@ public class UniqueSimulatePrintAgreeTests {
         var collide = exec.Invoke(second, "Relabel", new Dictionary<string, object?> { ["code"] = "C" });
         var freed = exec.Invoke(second, "Relabel", new Dictionary<string, object?> { ["code"] = "A" });
 
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var source = new CSharpGenerator().Generate(module);
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(source, "UniqueAssignParity");
         var port = new InMemoryStoragePort();

@@ -28,17 +28,17 @@ public sealed class CoreLibraryTests {
         var domain = DomainFactory.Create("D");
         var analysis = DomainSession.ForExtensions([]).Analyze(domain);
 
-        await Assert.That(() => bare.Compile(domain, analysis))
+        await Assert.That(() => bare.Compile(domain, analysis.RequireClean()))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("core");
         await Assert.That(() => bare.Analyze(domain))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("core");
-        await Assert.That(() => bare.Lower(domain, analysis))
+        await Assert.That(() => bare.Lower(domain, analysis.RequireClean()))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("core");
         var untouchedCatalog = bare.ArtifactCatalog;
-        await Assert.That(() => bare.Emit(domain, analysis))
+        await Assert.That(() => bare.Emit(domain, analysis.RequireClean()))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("core");
         // Emit refuses before replacing the catalog; pin the guard's placement, not only its message.

@@ -3,6 +3,7 @@ using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Libraries.Tests;
 using Poly.DomainModeling.Ontology;
@@ -87,7 +88,7 @@ public sealed class TestsArtifactContributorTests {
     public async Task Emit_UsesTests_CatalogDeclaresAndReportsTestArtifacts() {
         var (domain, analysis, session) = Evolve(Shop);
 
-        session.Emit(domain, analysis);
+        session.Emit(domain, analysis.RequireClean());
 
         var catalog = session.ArtifactCatalog;
         var file = catalog.Find(ArtifactId.Create(["Shop", "Order"], TestFile.Type));
@@ -105,7 +106,7 @@ public sealed class TestsArtifactContributorTests {
     public async Task Emit_UsesTests_DoesNotAppendTestsToTheFileList() {
         var (domain, analysis, session) = Evolve(Shop);
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
 
         await Assert.That(files.Select(f => f.FileName).SequenceEqual(["Order.cs", "Poly.Types.cs"])).IsTrue();
     }
@@ -114,7 +115,7 @@ public sealed class TestsArtifactContributorTests {
     public async Task Emit_WithoutUsesTests_RegistersNoTestArtifacts() {
         var (domain, analysis, session) = Evolve(NoDoor);
 
-        session.Emit(domain, analysis);
+        session.Emit(domain, analysis.RequireClean());
 
         await Assert.That(session.ArtifactCatalog.Artifacts.Any(a => a.Descriptor.Id.Type.StartsWith("test-", StringComparison.Ordinal)))
             .IsFalse();
@@ -218,7 +219,7 @@ public sealed class TestsArtifactContributorTests {
     public async Task Emit_EntityTheProducerCannotHandle_IsDeclaredUnsupported_NotAnEmptyFile() {
         var (domain, analysis, session) = Evolve(Unsupported);
 
-        session.Emit(domain, analysis);
+        session.Emit(domain, analysis.RequireClean());
 
         var catalog = session.ArtifactCatalog;
         await Assert.That(catalog.Find(ArtifactId.Create(["Gauge", "Reading"], TestFile.Type))).IsNull();
@@ -231,7 +232,7 @@ public sealed class TestsArtifactContributorTests {
 
     private static string TestText(string poly) {
         var (domain, analysis, session) = Evolve(poly);
-        session.Emit(domain, analysis);
+        session.Emit(domain, analysis.RequireClean());
         return string.Join(
             "\n---\n",
             session.ArtifactCatalog.Artifacts
@@ -244,7 +245,7 @@ public sealed class TestsArtifactContributorTests {
     /// <summary>Compiles the Emit output plus the generated suite plus a TUnit stub and runs every test method; returns failed method names.</summary>
     private static (int Ran, List<string> Failures) RunGeneratedSuite(string poly, Func<string, string>? mutate) {
         var (domain, analysis, session) = Evolve(poly);
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         var sources = files.Select(f => (f.FileName, Source: mutate is null ? f.Source : mutate(f.Source))).ToList();
         foreach (var artifact in session.ArtifactCatalog.Artifacts.Where(a => a.Descriptor.Id.Type == TestFile.Type))
             sources.Add(($"{artifact.Descriptor.Id.Segments[^1]}.Tests.cs", TestFile.Text(artifact)));

@@ -107,7 +107,7 @@ internal sealed record McpSessionState(
             // Publish the pair before lowering: lowering refuses a domain whose execution analysis has
             // errors, and a caller that catches the throw still needs this analysis to report why.
             _execution = (session, analysis);
-            RuntimeAnalysisCache.GetOrLower(Domain, session, analysis);
+            RuntimeAnalysisCache.GetOrLower(Domain, session, analysis.RequireClean());
             return _execution.Value;
         });
     }

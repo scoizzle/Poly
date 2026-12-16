@@ -21,8 +21,8 @@ public class PipelineTransformationTests {
               }
             }
             """);
-        var module = session.Lower(domain, analysis);
-        var again = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
+        var again = session.Lower(domain, analysis.RequireClean());
         await Assert.That(ReferenceEquals(module, again)).IsTrue();
         var lot = module.First(t => t.Name == "Lot");
         await Assert.That(lot.Methods?.Any(m => m.Name == "Issue")).IsTrue();
@@ -41,7 +41,7 @@ public class PipelineTransformationTests {
               }
             }
             """);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var lot = module.First(t => t.Name == "Lot");
         var issue = lot.Methods?.FirstOrDefault(m => m.Name == "Issue");
         await Assert.That(issue).IsNotNull();
@@ -63,7 +63,7 @@ public class PipelineTransformationTests {
             }
             """);
         var exec = ModuleExec.For(domain);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var lotType = module.First(t => t.Name == "Lot");
         var before = lotType.Methods?.First(m => m.Name == "Issue").Body;
         await Assert.That(before).IsNotNull();
@@ -94,7 +94,7 @@ public class PipelineTransformationTests {
             }
             """);
         var exec = ModuleExec.For(domain);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var lotType = module.First(t => t.Name == "Lot");
         if (lotType.Methods is not IList<MethodDefinitionNode> methods)
             throw new InvalidOperationException("Module methods must be a mutable list.");
@@ -133,7 +133,7 @@ public class PipelineTransformationTests {
             }
             """);
         var exec = ModuleExec.For(domain);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var lotType = module.First(t => t.Name == "Lot");
         if (lotType.Methods is not IList<MethodDefinitionNode> methods)
             throw new InvalidOperationException("Module methods must be a mutable list.");
@@ -218,7 +218,7 @@ public class PipelineTransformationTests {
             ChargeOrder: bind Stripe Charge to Pay request
             """);
         var exec = ModuleExec.For(domain);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var orderE = domain.Types.OfType<Entity>().First(e => e.Name == "Order");
         var order = exec.Create((orderE).Name, new Dictionary<string, object?>()).Instance!;
         var request = new Dictionary<string, object?> { ["Amount"] = 10L, ["Currency"] = "USD" };
@@ -242,14 +242,14 @@ public class PipelineTransformationTests {
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.NestedDirectEffectDropped)).IsFalse();
 
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var itemType = module.First(t => t.Name == "Item");
         var maybe = itemType.Methods.BodyMethod("Maybe");
         await Assert.That(maybe?.Body).IsNotNull();
         var bodyCs = new CSharpGenerator().Generate(maybe!.Body!);
         await Assert.That(bodyCs).Contains("Inc()");
 
-        var types = DomainProgramProjection.ToSyntax(domain, analysis);
+        var types = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
         var cs = new CSharpGenerator().Generate(new CompilationUnitNode([], null, types, null));
         await Assert.That(cs).Contains("this.Inc()");
 
@@ -281,7 +281,7 @@ public class PipelineTransformationTests {
         var exec = ModuleExec.For(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.NestedDirectEffectDropped)).IsFalse();
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
 
         var parserE = domain.Types.OfType<Entity>().First(e => e.Name == "Parser");
         var quiet = exec.Create(parserE.Name, new Dictionary<string, object?>()).Instance!;

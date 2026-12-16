@@ -93,7 +93,7 @@ public class QuantifierLoopTests {
               HasOverdue: policy { any loans where Status is "Overdue" }
             }
             """);
-        var types = DomainProgramProjection.ToSyntax(domain, analysis);
+        var types = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
         var cs = new CSharpGenerator().Generate(types);
         var method = ExportedCSharp.ExtractMethod(cs, "bool HasOverdue(");
         await Assert.That(method).Contains("LoanStatus.Overdue");
@@ -140,7 +140,7 @@ public class QuantifierLoopTests {
 
         // Printed: the same shapes built from the exported, compiled types.
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         object Make(string type, params (string Name, object? Value)[] args) =>
             ExportedCSharp.CreateEntity(asm, type, args);
         Array ListOf(string type, object[] items) {
@@ -219,7 +219,7 @@ public class QuantifierLoopTests {
         await Assert.That((bool)bin.Bag["Active"]!).IsTrue();
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var widgetType = asm.GetType("Widget")!;
         var binType = asm.GetType("Bin")!;
         var widget = ExportedCSharp.CreateEntity(widgetType, ("active", true));
@@ -252,7 +252,7 @@ public class QuantifierLoopTests {
         var exec = ModuleExec.For(domain);
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var widgetType = asm.GetType("Widget")!;
         var binType = asm.GetType("Bin")!;
 
@@ -310,7 +310,7 @@ public class QuantifierLoopTests {
         var (domain, analysis) = Evolve(ExistsPredicateDsl);
         var exec = ModuleExec.For(domain);
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var widgetType = asm.GetType("Widget")!;
         var binType = asm.GetType("Bin")!;
 
@@ -385,7 +385,7 @@ public class QuantifierLoopTests {
         await Assert.That(Convert.ToInt64(bin.Bag["N"])).IsEqualTo(1L);
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var widgetType = asm.GetType("Widget")!;
         var binType = asm.GetType("Bin")!;
         var printedWidgets = Array.CreateInstance(widgetType, 2);
@@ -418,7 +418,7 @@ public class QuantifierLoopTests {
         await Assert.That(exec.LinkedTargets("widgets", bin).Count).IsEqualTo(2);
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var widgetType = asm.GetType("Widget")!;
         var binType = asm.GetType("Bin")!;
         var widgets = Array.CreateInstance(widgetType, 1);
@@ -458,7 +458,7 @@ public class QuantifierLoopTests {
         await Assert.That(Flatten(ifs.Condition).OfType<ForEachLoop>().Any()).IsFalse();
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var widgetType = asm.GetType("Widget")!;
         var binType = asm.GetType("Bin")!;
         var widgets = Array.CreateInstance(widgetType, 1);
@@ -502,7 +502,7 @@ public class QuantifierLoopTests {
         await Assert.That((bool)idle.Bag["Flag"]!).IsTrue();
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var widgetType = asm.GetType("Widget")!;
         var binType = asm.GetType("Bin")!;
         var printedWidgets = Array.CreateInstance(widgetType, 2);
@@ -539,7 +539,7 @@ public class QuantifierLoopTests {
         var simActive = (bool)sim.Instance!.Bag["Active"]!;
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var widgetType = asm.GetType("Widget")!;
         var binType = asm.GetType("Bin")!;
         var widgets = Array.CreateInstance(widgetType, 1);
@@ -585,7 +585,7 @@ public class QuantifierLoopTests {
         await Assert.That(simFalse).IsFalse();
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var workerType = asm.GetType("Worker")!;
         var teamType = asm.GetType("Team")!;
         var deptType = asm.GetType("Dept")!;
@@ -644,7 +644,7 @@ public class QuantifierLoopTests {
         await Assert.That(simFalse).IsFalse();
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var workerType = asm.GetType("Worker")!;
         var teamType = asm.GetType("Team")!;
         var deptType = asm.GetType("Dept")!;
@@ -710,7 +710,7 @@ public class QuantifierLoopTests {
         await Assert.That(simFalse).IsFalse();
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var workerType = asm.GetType("Worker")!;
         var teamType = asm.GetType("Team")!;
         var orgType = asm.GetType("Org")!;
@@ -767,7 +767,7 @@ public class QuantifierLoopTests {
         await Assert.That(simFalse).IsFalse();
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var teamType = asm.GetType("Team")!;
         var deptType = asm.GetType("Dept")!;
         var teamStateType = asm.GetType("TeamState")!;
@@ -815,7 +815,7 @@ public class QuantifierLoopTests {
         await Assert.That(simOpen).IsTrue();
         await Assert.That(simClosed).IsFalse();
 
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         var asm = ExportedCSharp.CompileAndLoad(cs);
         var lineType = asm.GetType("Line")!;
         var ticketType = asm.GetType("Ticket")!;
@@ -866,7 +866,7 @@ public class QuantifierLoopTests {
         await Assert.That(Convert.ToInt64(binLow.Bag["N"])).IsEqualTo(0L);
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var widgetType = asm.GetType("Widget")!;
         var binType = asm.GetType("Bin")!;
         object PrintBin() {
@@ -921,7 +921,7 @@ public class QuantifierLoopTests {
         await Assert.That((bool)withoutOpen.Bag["Flag"]!).IsFalse();
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var partType = asm.GetType("Part")!;
         var widgetType = asm.GetType("Widget")!;
         var binType = asm.GetType("Bin")!;

@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.Interpretation.CSharp;
@@ -88,7 +89,7 @@ public class UniqueModuleNamesOnlyStoragePortTests {
             throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        return new CSharpGenerator().Generate(session.Lower(result.Root!, result.Analysis));
+        return new CSharpGenerator().Generate(session.Lower(result.Root!, result.Analysis.RequireClean()));
     }
 
     private static bool Success(object result) =>

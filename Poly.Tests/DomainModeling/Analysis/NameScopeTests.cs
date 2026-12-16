@@ -145,7 +145,7 @@ public sealed class NameScopeTests {
         var domain = evolved.Root!;
         var analysis = DomainModelAnalyzer.Analyze(domain);
 
-        var entityTypes = DomainProgramProjection.ToSyntax(domain, analysis)
+        var entityTypes = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())
             .Where(t => t.Form != Poly.Ast.Nodes.TypeDeclarationForm.Enum)
             .ToList();
         await Assert.That(string.Join(",", entityTypes.Select(t => t.Name).Order(StringComparer.Ordinal)))
@@ -429,7 +429,7 @@ public sealed class NameScopeTests {
         await Assert.That(AllErrors(analysis).Count).IsEqualTo(0);
 
         var group = domain.Types.OfType<Entity>().First(e => e.Name == "Group");
-        var typeDef = DomainProgramProjection.ToSyntax(domain, analysis).First(t => t.Name == "Group");
+        var typeDef = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).First(t => t.Name == "Group");
 
         var authored = new HashSet<string>(StringComparer.Ordinal) { "Group" };
         authored.UnionWith(group.Properties.Select(p => p.Name));
@@ -727,7 +727,7 @@ public sealed class NameScopeTests {
         await Assert.That(AllErrors(analysis).Count).IsEqualTo(0);
 
         var group = domain.Types.OfType<Entity>().First(e => e.Name == "Group");
-        var typeDef = DomainProgramProjection.ToSyntax(domain, analysis).First(t => t.Name == "Group");
+        var typeDef = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).First(t => t.Name == "Group");
         var emitted = new HashSet<string>(StringComparer.Ordinal);
         emitted.UnionWith(typeDef.Properties?.Select(p => p.Name) ?? []);
         emitted.UnionWith(typeDef.Methods?.Select(m => m.Name) ?? []);
@@ -883,7 +883,7 @@ public sealed class NameScopeTests {
                 $"Probe domain has errors: {string.Join("; ", outcome.Analysis.Diagnostics
                     .Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Message))}");
         analysis = outcome.Analysis;
-        var files = session.Emit(outcome.Root!, outcome.Analysis);
+        var files = session.Emit(outcome.Root!, outcome.Analysis.RequireClean());
         return ExportedCSharp.CompileWithWarningsAsErrors("S02Probe", files);
     }
 

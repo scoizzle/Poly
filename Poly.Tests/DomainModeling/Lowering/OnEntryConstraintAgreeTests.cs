@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
@@ -29,7 +30,7 @@ public class OnEntryConstraintAgreeTests {
         await Assert.That(created.Failure!.Kind).IsEqualTo(Poly.Runtime.DomainFailureKind.Range);
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var printed = ExportedCSharp.InvokeCreate(asm.GetType("Widget")!);
         var printedType = printed.GetType();
         await Assert.That((bool)printedType.GetProperty("IsSuccess")!.GetValue(printed)!).IsFalse();

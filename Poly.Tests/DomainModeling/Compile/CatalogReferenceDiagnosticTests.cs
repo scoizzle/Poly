@@ -1,3 +1,5 @@
+using Poly.DomainModeling.Analysis;
+
 using Artifact = Poly.DomainModeling.Compile.Artifact;
 
 namespace Poly.Tests.DomainModeling.Compile;
@@ -57,7 +59,7 @@ public sealed class CatalogReferenceDiagnosticTests {
     [Test]
     public async Task Lower_Parking_RegistersEmptyCatalogReferenceReport() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Parking);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var catalog = session.ArtifactCatalog;
 
         await Assert.That(catalog.FindDanglingOrWrongType()).IsEmpty();
@@ -73,7 +75,7 @@ public sealed class CatalogReferenceDiagnosticTests {
     [Test]
     public async Task Emit_Parking_RegistersEmptyCatalogReferenceReport() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Parking);
-        session.Emit(domain, analysis);
+        session.Emit(domain, analysis.RequireClean());
         var catalog = session.ArtifactCatalog;
 
         await Assert.That(catalog.FindDanglingOrWrongType()).IsEmpty();
@@ -89,7 +91,7 @@ public sealed class CatalogReferenceDiagnosticTests {
     [Test]
     public async Task EmitThenRegisterWrongTypeFile_CatalogReferenceFindings_IsOneError() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Parking);
-        session.Emit(domain, analysis);
+        session.Emit(domain, analysis.RequireClean());
         var catalog = session.ArtifactCatalog;
         await Assert.That(catalog.FindDanglingOrWrongType()).IsEmpty();
 

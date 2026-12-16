@@ -1181,7 +1181,7 @@ public sealed class ModuleInstanceExecutorTests {
             throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        _ = RuntimeAnalysisCache.GetOrLower(result.Root!, session, result.Analysis);
+        _ = RuntimeAnalysisCache.GetOrLower(result.Root!, session, result.Analysis.RequireClean());
         return result.Root!;
     }
 }

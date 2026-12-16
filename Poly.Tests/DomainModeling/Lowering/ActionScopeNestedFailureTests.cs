@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Reflection;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.Interpretation.CSharp;
@@ -47,7 +48,7 @@ public class ActionScopeNestedFailureTests {
             throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
+        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
         return (cs, ExportedCSharp.CompileAndLoad(cs, assemblyName));
     }
 
@@ -60,7 +61,7 @@ public class ActionScopeNestedFailureTests {
             throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        return new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
+        return new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
     }
 
     private static string StrictDiagnostics(string cs, string name) =>

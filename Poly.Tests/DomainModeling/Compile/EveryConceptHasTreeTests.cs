@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
 
@@ -46,7 +47,7 @@ public sealed class EveryConceptHasTreeTests {
     [MethodDataSource(nameof(SampleDomains))]
     public async Task Lower_EveryConcept_HasItsTreeByName(string relativePath) {
         var (session, domain, analysis) = EmitGoldenTests.AnalyzeSampleFile(relativePath);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var catalog = session.ArtifactCatalog;
         var gaps = LoadGaps();
         var missing = new List<string>();

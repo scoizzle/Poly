@@ -21,7 +21,7 @@ public class FailureTypingTests {
             throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        return new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
+        return new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
     }
 
     [Test]
@@ -645,7 +645,7 @@ public class FailureTypingTests {
         var propagations = 0;
         foreach (var domain in GoldenDomains.Compilable) {
             var (session, root, analysis) = Poly.Tests.DomainModeling.Compile.EmitGoldenTests.AnalyzeSampleFile(domain.Path);
-            foreach (var (fileName, source) in session.Emit(root, analysis)) {
+            foreach (var (fileName, source) in session.Emit(root, analysis.RequireClean())) {
                 foreach (var line in source.Split('\n')) {
                     var text = line.Trim();
                     if (text.Contains(".Failure(", StringComparison.Ordinal) && !text.StartsWith("public static ", StringComparison.Ordinal))

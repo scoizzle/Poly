@@ -26,9 +26,9 @@ public class SliceASharedModuleBodyTests {
         var exec = ModuleExec.For(domain);
 
         // 1) Lower once via session.Lower / GetOrLower.
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var again = RuntimeAnalysisCache.GetOrLower(
-            domain, RuntimeAnalysisCache.Session(domain), analysis);
+            domain, RuntimeAnalysisCache.Session(domain), analysis.RequireClean());
         await Assert.That(ReferenceEquals(module, again)).IsTrue();
 
         var lotType = module.First(t => t.Name == "Lot");
@@ -58,7 +58,7 @@ public class SliceASharedModuleBodyTests {
         // 3) C# print of the SAME method body (no second EffectLoweringPass / UseThis flag).
         var printedFromModule = new CSharpGenerator().Generate(body);
         await Assert.That(printedFromModule.Length).IsGreaterThan(0);
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         var lotCs = files.First(f => f.FileName == "Lot.cs").Source;
         await Assert.That(lotCs.Contains("Issue", StringComparison.Ordinal)).IsTrue();
         foreach (var line in printedFromModule.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -81,7 +81,7 @@ public class SliceASharedModuleBodyTests {
             }
             """);
         var exec = ModuleExec.For(domain);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var ticket = module.First(t => t.Name == "Ticket");
         // D10: the body stays in the runtime cache; the printed type no longer
         // carries the dead OnExitDraft member.

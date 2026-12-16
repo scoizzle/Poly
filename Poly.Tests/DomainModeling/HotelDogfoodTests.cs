@@ -19,7 +19,6 @@ public class HotelDogfoodTests {
 
     private static (Domain Domain, AnalysisResult Analysis) Evolve() => EvolvedDomain.FromDsl(PolyText());
 
-
     [Test]
     public async Task Hotel_Runtime_WalksStayFolioAndMeetingAirwall() {
         var (domain, _) = Evolve();

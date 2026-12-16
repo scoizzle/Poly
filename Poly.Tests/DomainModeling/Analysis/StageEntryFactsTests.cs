@@ -609,6 +609,4 @@ public class StageEntryFactsTests {
         Path.GetRelativePath(root, path)
             .Split(Path.DirectorySeparatorChar)
             .Any(segment => segment is "bin" or "obj" or "node_modules" or ".git");
-
-
 }

@@ -212,7 +212,6 @@ internal static class NodeFactCorpus {
         return line.Length <= 60 ? line : line[..60] + "…";
     }
 
-
     /// <summary>
     /// Self-contained programs for the kinds no corpus text can carry: the VM-only statements
     /// and markers, and the kinds whose parsed representative is too contextual to compile.

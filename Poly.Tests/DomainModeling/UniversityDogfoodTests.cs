@@ -22,7 +22,6 @@ public class UniversityDogfoodTests {
 
     private static (Domain Domain, AnalysisResult Analysis) Evolve() => EvolvedDomain.FromDsl(PolyText());
 
-
     [Test]
     public async Task University_Runtime_WalksEnrollConfirmDropAndGuards() {
         var (domain, _) = Evolve();

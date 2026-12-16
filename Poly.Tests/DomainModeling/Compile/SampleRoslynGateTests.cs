@@ -81,6 +81,4 @@ public sealed class SampleRoslynGateTests {
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .Order(StringComparer.Ordinal);
     }
-
-
 }

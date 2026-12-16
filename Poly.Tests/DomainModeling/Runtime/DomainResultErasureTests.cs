@@ -184,6 +184,4 @@ public sealed class DomainResultErasureTests {
         await Assert.That(vm.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Error)).IsEqualTo(0);
         await Assert.That(vm.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Warning)).IsEqualTo(0);
     }
-
-
 }

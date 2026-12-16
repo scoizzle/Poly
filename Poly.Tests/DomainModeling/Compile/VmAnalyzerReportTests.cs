@@ -112,6 +112,4 @@ public sealed class VmAnalyzerReportTests {
             return new Row(relativePath, $"load failed: {ex.GetType().Name}", 0, 0, 0, "");
         }
     }
-
-
 }

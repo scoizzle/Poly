@@ -27,7 +27,6 @@ public class NumericBuiltinParityTests {
         {{declarations}}
         """;
 
-
     static readonly (string Expression, string Target)[] RowKeys = [
         ("Round(Bal * 0.015, 2)", "Out"),
         ("Round(1.005, 2)", "Out"),

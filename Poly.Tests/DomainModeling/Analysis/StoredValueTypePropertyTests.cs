@@ -112,6 +112,4 @@ public sealed class StoredValueTypePropertyTests {
         await Assert.That(Errors(analysis, DomainModelDiagnosticCodes.StoredValueTypeProperty)).IsEmpty();
         await Assert.That(analysis.HasErrors).IsFalse();
     }
-
-
 }

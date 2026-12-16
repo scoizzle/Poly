@@ -215,6 +215,4 @@ public sealed class CascadingErrorReportTests {
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .Order(StringComparer.Ordinal);
     }
-
-
 }

@@ -183,6 +183,4 @@ public partial class PerfResultsTests {
 
     [GeneratedRegex(@"(?:results/)?(results_\d{8}_\d{6})\.csv")]
     private static partial Regex ResultsCsv();
-
-
 }

@@ -135,6 +135,4 @@ public sealed class DiagnosticElementGapTests {
             .Where(p => !InvalidProbes.Contains(Path.GetFileName(p)))
             .Order(StringComparer.Ordinal);
     }
-
-
 }

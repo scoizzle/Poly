@@ -401,7 +401,6 @@ public class DbContextNavigationRequirednessTests {
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────────
 
-
     private static string Scalar(EfModel m, string sql) {
         using var c = m.Connection.CreateCommand();
         c.CommandText = sql;

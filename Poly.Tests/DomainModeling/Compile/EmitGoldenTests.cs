@@ -219,6 +219,4 @@ public sealed class EmitGoldenTests {
 
     private static string GoldenRoot() =>
         Path.Combine(GoldenDomains.RepoRoot, "Poly.Tests", "DomainModeling", "Compile", "EmitGolden");
-
-
 }

@@ -105,6 +105,4 @@ public class PolyRuntimePackageTests {
 
     private static string? ProjectProperty(XDocument project, string name) =>
         project.Descendants(name).Select(element => element.Value.Trim()).FirstOrDefault();
-
-
 }

@@ -393,6 +393,4 @@ public sealed class EveryConceptHasTreeTests {
     }
 
     private sealed record Gap(string Kind, string Key);
-
-
 }

@@ -68,6 +68,4 @@ public partial class RelativeDocLinkTests {
 
     [GeneratedRegex("^[a-z][a-z0-9+.-]*:")]
     private static partial Regex Scheme();
-
-
 }

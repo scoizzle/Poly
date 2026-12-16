@@ -19,7 +19,6 @@ public class CrmDogfoodTests {
 
     private static (Domain Domain, AnalysisResult Analysis) Evolve() => EvolvedDomain.FromDsl(PolyText());
 
-
     [Test]
     public async Task Crm_Runtime_WalksAccountContactOpportunityPipeline() {
         var (domain, _) = Evolve();

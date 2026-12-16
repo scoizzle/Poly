@@ -79,7 +79,6 @@ public class PathPrefixRequireFailureTests {
         await Assert.That(cs).Contains("this.Room!");
     }
 
-
     [Test]
     public async Task Confirm_RequireNot_UnlinkedSection_Runs() {
         // #936: `not (absent >= 1)` is true, as `not (OptDue < Today)` is true while the optional date is absent.
@@ -118,7 +117,6 @@ public class PathPrefixRequireFailureTests {
         await Assert.That(ModuleReads.Stage(en)).IsEqualTo("Confirmed");
     }
 
-
     [Test]
     public async Task Escalate_MultiHop_UnlinkedReporter_FailsClosed() {
         var (domain, _) = Evolve("""
@@ -143,7 +141,6 @@ public class PathPrefixRequireFailureTests {
         await Assert.That(result.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
         await Assert.That(result.FailedGuards).Contains("FromBlueTeam");
     }
-
 
     [Test]
     public async Task EmptyBody_Require_PolicyFalse_FailsClosed() {

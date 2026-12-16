@@ -338,7 +338,6 @@ public class CSharpLanguageTests {
             .OrderBy(p => p, StringComparer.Ordinal);
     }
 
-
     // ── keyword-named types in expression position (E-10a, #924) ─────────────
 
     [Test]

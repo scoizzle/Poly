@@ -342,7 +342,6 @@ public class PolicyGuardFactsTests {
         return instance;
     }
 
-
     /// <summary>The flagged loop, transition and write-back creates can fail at runtime with the guard held at
     /// entry: each runs with boundary input (<c>Qty</c> at the guard's edge, or the loop's zero-record case).</summary>
     [Test]

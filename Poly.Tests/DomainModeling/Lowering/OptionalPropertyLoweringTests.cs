@@ -20,12 +20,7 @@ public class OptionalPropertyLoweringTests {
             throw new InvalidOperationException(string.Join("; ",
                 result.Analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                     .Select(d => d.Message)));
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
-        if (analysis.HasErrors)
-            throw new InvalidOperationException(string.Join("; ",
-                analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                    .Select(d => d.Message)));
-        return (result.Root!, analysis);
+        return (result.Root!, result.Analysis);
     }
 
     private static TypeDefinitionNode EntityType(Domain domain, AnalysisResult analysis, string name) =>

@@ -27,7 +27,7 @@ public sealed class EmitGoldenTests {
     [Test]
     [MethodDataSource(nameof(SampleDomains))]
     public async Task Emit_MatchesGolden(string relativePath) {
-        var poly = await File.ReadAllTextAsync(Path.Combine(FindRepoRoot(), relativePath));
+        var poly = await File.ReadAllTextAsync(Path.Combine(GoldenDomains.RepoRoot, relativePath));
         var (files, catalogText) = CompileSample(poly);
         var produced = files.ToDictionary(
             f => f.FileName + ".golden",
@@ -42,7 +42,7 @@ public sealed class EmitGoldenTests {
     [Test]
     public async Task Crm_DslCompilerHostFiles_MatchGolden() {
         var poly = await File.ReadAllTextAsync(
-            Path.Combine(FindRepoRoot(), "docs/probes/dogfood/crm.poly"));
+            Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/crm.poly"));
         var result = new Compiler()
             .Load(new HttpLibrary())
             .Compile(poly, CompileMode.All, DbmsPack.Sqlite);
@@ -73,7 +73,7 @@ public sealed class EmitGoldenTests {
     [Test]
     public async Task Crm_DslCompiler_LoadOrderTemporalThenSqlite_KeepsDateAsText() {
         var poly = await File.ReadAllTextAsync(
-            Path.Combine(FindRepoRoot(), "docs/probes/dogfood/crm.poly"));
+            Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/crm.poly"));
         var result = new Compiler()
             .Load(new HttpLibrary())
             .Compile(poly, CompileMode.All, DbmsPack.Sqlite);
@@ -95,7 +95,7 @@ public sealed class EmitGoldenTests {
     [Test]
     public async Task Hotel_DslCompiler_LoadOrderTemporalThenSqlite_KeepsDateAsText() {
         var poly = await File.ReadAllTextAsync(
-            Path.Combine(FindRepoRoot(), "docs/probes/dogfood/hotel.poly"));
+            Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/hotel.poly"));
         var result = new Compiler()
             .Load(new HttpLibrary())
             .Compile(poly, CompileMode.All, DbmsPack.Sqlite);
@@ -115,7 +115,7 @@ public sealed class EmitGoldenTests {
     // (the compiler writes demo/Library/; the files are renamed to Poly.RestApi/).
     [Test]
     public async Task LibraryDemo_DslCompilerOutput_MatchesCheckedInDemo() {
-        var demoDir = Path.Combine(FindRepoRoot(), "demo", "Poly.RestApi");
+        var demoDir = Path.Combine(GoldenDomains.RepoRoot, "demo", "Poly.RestApi");
         var poly = await File.ReadAllTextAsync(Path.Combine(demoDir, "library.poly"));
         var result = new Compiler()
             .Load(new HttpLibrary())
@@ -140,7 +140,7 @@ public sealed class EmitGoldenTests {
     [Test]
     [MethodDataSource(nameof(SampleDomains))]
     public async Task Emit_IsReproducible(string relativePath) {
-        var poly = await File.ReadAllTextAsync(Path.Combine(FindRepoRoot(), relativePath));
+        var poly = await File.ReadAllTextAsync(Path.Combine(GoldenDomains.RepoRoot, relativePath));
 
         var first = CompileSample(poly);
         var second = CompileSample(poly);
@@ -163,7 +163,7 @@ public sealed class EmitGoldenTests {
 
     internal static (DomainSession Session, Domain Domain, AnalysisResult Analysis)
         AnalyzeSampleFile(string relativePath) {
-        var poly = File.ReadAllText(Path.Combine(FindRepoRoot(), relativePath));
+        var poly = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, relativePath));
         return AnalyzeSample(poly);
     }
 
@@ -218,16 +218,5 @@ public sealed class EmitGoldenTests {
     private static string Normalize(string text) => text.Replace("\r\n", "\n");
 
     private static string GoldenRoot() =>
-        Path.Combine(FindRepoRoot(), "Poly.Tests", "DomainModeling", "Compile", "EmitGolden");
-
-    private static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "Poly.sln"))
-                || File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
-    }
+        Path.Combine(GoldenDomains.RepoRoot, "Poly.Tests", "DomainModeling", "Compile", "EmitGolden");
 }

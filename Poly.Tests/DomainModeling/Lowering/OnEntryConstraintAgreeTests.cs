@@ -10,7 +10,7 @@ public class OnEntryConstraintAgreeTests {
     public async Task OnEntryRangeViolation_FailsClosed_OnSimulateAndPrintedCsharp() {
         // Score is range(1, 10); the entry assigns from Bump, whose value is only
         // known at run time, so the violation is not a static-analysis error.
-        var (domain, analysis) = EvolvedDomain.FromDsl("""
+        var (domain, analysis, exec) = EvolvedDomain.Executable("""
             domain Lab
             Widget: entity {
               Score: Number range(1, 10) default(5)
@@ -20,7 +20,6 @@ public class OnEntryConstraintAgreeTests {
               }
             }
             """);
-        var exec = ModuleExec.For(domain);
         var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Widget");
 
         // L-04a: Create RETURNS the entry's failure on both hosts (it threw ConstraintFailureException before).

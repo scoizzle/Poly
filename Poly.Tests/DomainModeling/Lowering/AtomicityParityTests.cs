@@ -24,16 +24,8 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// </remarks>
 public class AtomicityParityTests {
     private static (string Cs, Assembly Assembly) Print(string dsl, string assemblyName) {
-        var session = ParitySessions.Create(ExtensionCatalog.ProductAuthoring);
-        var changes = new PolyDslParser(dsl, session).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(changes, session: session);
-        if (!evolved.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        var cs = new Poly.Interpretation.CSharp.CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
-        return (cs, ExportedCSharp.CompileAndLoad(cs, assemblyName));
+        var module = PrintedModule.For(dsl);
+        return (module.Cs, module.Assembly.Value);
     }
 
     internal delegate void Steps(ParitySide side, Action<string, (string Name, object? Value)[]> fail);
@@ -832,8 +824,7 @@ public class AtomicityParityTests {
                 ActionScope.Rollback(token);
         }
 
-        var (domain, _) = EvolvedDomain.FromDsl(OrderDsl);
-        var exec = ModuleExec.For(domain);
+        var (domain, _, exec) = EvolvedDomain.Executable(OrderDsl);
         var simToken = ActionScope.Begin(null);
         IReadOnlyList<string> simulated;
         try {
@@ -951,8 +942,7 @@ public class AtomicityParityTests {
         await Assert.That(ReferenceEquals(recorded[0].Instance, printed)).IsTrue();
         await Assert.That(recorded[0].Entity).IsEqualTo("Item");
 
-        var (domain, _) = EvolvedDomain.FromDsl(CreatedDsl);
-        var exec = ModuleExec.For(domain);
+        var (domain, _, exec) = EvolvedDomain.Executable(CreatedDsl);
         var simToken = ActionScope.Begin(null);
         Poly.DomainModeling.Runtime.ModuleOutcome created;
         try {

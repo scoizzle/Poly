@@ -79,7 +79,7 @@ public sealed class ModuleInstanceExecutorTests {
 
     [Test]
     public async Task Storage_IsScopedToTheExecutor() {
-        var domain = Lower(Unique);
+        var domain = StorageDomain.Lowered(Unique);
         var one = new ModuleInstanceExecutor(domain);
         var other = new ModuleInstanceExecutor(domain);
 
@@ -865,7 +865,7 @@ public sealed class ModuleInstanceExecutorTests {
 
     [Test]
     public async Task Invoke_PolicyFailureWithoutGuard_ProjectsNoGuards() {
-        var domain = Lower(PolicyBlockDsl);
+        var domain = StorageDomain.Lowered(PolicyBlockDsl);
         var executor = new ModuleInstanceExecutor(domain);
         var person = executor.Create("Person", Values(("Age", 30L))).Instance!;
         ReplaceBody(domain, "Person", "Activate",
@@ -880,7 +880,7 @@ public sealed class ModuleInstanceExecutorTests {
 
     [Test]
     public async Task Invoke_RequiredOutsideANavigationPath_ProjectsNoGuards() {
-        var domain = Lower(PolicyBlockDsl);
+        var domain = StorageDomain.Lowered(PolicyBlockDsl);
         var executor = new ModuleInstanceExecutor(domain);
         var person = executor.Create("Person", Values(("Age", 30L))).Instance!;
         ReplaceBody(domain, "Person", "Activate",
@@ -1143,7 +1143,7 @@ public sealed class ModuleInstanceExecutorTests {
     }
 
     private static ModuleInstanceExecutor ExecutorFor(string poly) =>
-        new(Lower(poly));
+        new(StorageDomain.Lowered(poly));
 
     private static Dictionary<string, object?> Values(params (string Name, object? Value)[] values) =>
         values.ToDictionary(v => v.Name, v => v.Value, StringComparer.Ordinal);
@@ -1154,21 +1154,5 @@ public sealed class ModuleInstanceExecutorTests {
             : null;
 
     /// <summary>Analyzed domain with the storage library loaded and the module cached.</summary>
-    private static Domain Lower(string poly) {
-        var builder = SessionBuilder.CreateEmpty();
-        builder.LoadCore();
-        foreach (var id in ExtensionCatalog.ProductAuthoring)
-            builder.Load(ExtensionCatalog.Core.Resolve(id));
-        builder.Load(new PersistenceEmitLibrary());
-        var session = builder.Build();
-        var changes = new PolyDslParser(poly, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(changes, session: session);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        _ = RuntimeAnalysisCache.GetOrLower(result.Root!, session, result.Analysis.RequireClean());
-        return result.Root!;
-    }
+
 }

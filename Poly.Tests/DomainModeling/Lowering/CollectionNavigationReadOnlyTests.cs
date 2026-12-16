@@ -23,11 +23,7 @@ public sealed class CollectionNavigationReadOnlyTests {
         }
         """;
 
-    private static Assembly Print() {
-        var (domain, analysis) = EvolvedDomain.FromDsl(Dsl);
-        return ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
-    }
+    private static Assembly Print() => PrintedModule.For(Dsl).Assembly.Value;
 
     [Test]
     public async Task CollectionNavigation_Getter_ReturnsACopyThatCannotMutateTheAggregate() {

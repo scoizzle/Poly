@@ -140,7 +140,7 @@ public sealed class CreateDeclarationOrderTests {
     public async Task Create_PositionalArgsInDeclarationOrder_BindToDeclaredProperties() {
         // #558's minimal reproduction, unchanged: the equal ranges mean a swap is
         // silent in everything but the bound values.
-        var (domain, analysis) = EvolvedDomain.FromDsl("""
+        var (domain, analysis, exec) = EvolvedDomain.Executable("""
             domain Commerce
             uses persistence
             Product: entity {
@@ -166,7 +166,7 @@ public sealed class CreateDeclarationOrderTests {
 
         // The simulator takes the same declared values by name; both sides hold the
         // same state, so the printed order is the only variable here.
-        var outcome = ModuleExec.For(domain).Create("Product", new Dictionary<string, object?> {
+        var outcome = exec.Create("Product", new Dictionary<string, object?> {
             ["Sku"] = "A",
             ["Price"] = 95L,
             ["OnHand"] = 5L,

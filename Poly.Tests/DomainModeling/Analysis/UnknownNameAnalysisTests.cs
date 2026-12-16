@@ -16,7 +16,7 @@ public class UnknownNameAnalysisTests {
     }
 
     private static AnalysisResult Analyze(EvolutionResult result) =>
-        result.Succeeded ? DomainModelAnalyzer.Analyze(result.Root!) : result.Analysis;
+        result.Analysis;
 
     private static bool HasError(AnalysisResult analysis, string code) =>
         analysis.Diagnostics.Any(d =>

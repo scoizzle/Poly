@@ -296,14 +296,7 @@ public class StoreBindUniqueTests {
             if (nl >= 0)
                 poly = poly[..(nl + 1)] + "uses persistence\n" + poly[(nl + 1)..];
         }
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ",
-                result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
-                    .Select(d => d.Message)));
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
-        return (result.Root!, analysis);
+        return EvolvedDomain.FromDsl(poly);
     }
 
     private static IEnumerable<Node> Flatten(Node node) {

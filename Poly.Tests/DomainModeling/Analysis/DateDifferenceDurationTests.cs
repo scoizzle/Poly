@@ -25,7 +25,7 @@ public class DateDifferenceDurationTests {
 
     private static string PrintTemporal(string dsl) {
         var result = ParseTemporal(dsl);
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
+        var analysis = result.Analysis;
         var types = DomainProgramProjection.ToSyntax(result.Root!, analysis.RequireClean());
         return new CSharpGenerator().Generate(types);
     }

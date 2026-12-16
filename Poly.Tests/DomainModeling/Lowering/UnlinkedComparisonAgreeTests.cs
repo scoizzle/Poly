@@ -24,7 +24,7 @@ public class UnlinkedComparisonAgreeTests {
 
     [Test]
     public async Task UnlinkedAdvisorComparisons_AnswerTheAbsentRule_OnSimulateAndPrintedCsharp() {
-        var (domain, analysis) = EvolvedDomain.FromDsl("""
+        var (domain, analysis, exec) = EvolvedDomain.Executable("""
             domain Shop
             Advisor: entity {
               Name: Text
@@ -46,7 +46,6 @@ public class UnlinkedComparisonAgreeTests {
               NotYounger: policy { not (Age < advisor Age) }
             }
             """);
-        var exec = ModuleExec.For(domain);
         Entity E(string name) => domain.Types.OfType<Entity>().First(e => e.Name == name);
         var customerE = E("Customer");
         var customer = exec.Create((customerE).Name, new Dictionary<string, object?> { ["Name"] = "Pat", ["Age"] = 20L }).Instance!;
@@ -78,8 +77,7 @@ public class UnlinkedComparisonAgreeTests {
 
     [Test]
     public async Task UnlinkedAdvisorGuard_BlocksAction_OnSimulateAndPrintedCsharp() {
-        var (domain, analysis) = EvolvedDomain.FromDsl(AdvisorDsl);
-        var exec = ModuleExec.For(domain);
+        var (domain, analysis, exec) = EvolvedDomain.Executable(AdvisorDsl);
         Entity E(string name) => domain.Types.OfType<Entity>().First(e => e.Name == name);
         var customer = exec.Create("Customer", new Dictionary<string, object?> { ["Age"] = 20L, ["Ready"] = false }).Instance!;
         var policy = E("Customer").Policies.First(p => p.Name == "YoungerThanAdvisor");
@@ -120,8 +118,7 @@ public class UnlinkedComparisonAgreeTests {
 
     [Test]
     public async Task MultiHopValuePath_UnlinkedInnerHop_IsFalse_OnSimulateAndPrintedCsharp() {
-        var (domain, analysis) = EvolvedDomain.FromDsl(MultiHopDsl);
-        var exec = ModuleExec.For(domain);
+        var (domain, analysis, exec) = EvolvedDomain.Executable(MultiHopDsl);
         Entity E(string name) => domain.Types.OfType<Entity>().First(e => e.Name == name);
         var asm = ExportedCSharp.CompileAndLoad(
             new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
@@ -172,7 +169,7 @@ public class UnlinkedComparisonAgreeTests {
 
     [Test]
     public async Task HopReachedTwice_IsGuardedOnce_AndIsFalseWhenInnerHopUnlinked() {
-        var (domain, analysis) = EvolvedDomain.FromDsl("""
+        var (domain, analysis, exec) = EvolvedDomain.Executable("""
             domain Shop
             Mentor: entity {
               Age: Number
@@ -187,7 +184,6 @@ public class UnlinkedComparisonAgreeTests {
               YoungerThanBoth: policy { Age < advisor Age + advisor mentor Age }
             }
             """);
-        var exec = ModuleExec.For(domain);
         Entity E(string name) => domain.Types.OfType<Entity>().First(e => e.Name == name);
         var source = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         var policyLine = source.Split('\n').First(l => l.Contains("bool YoungerThanBoth()"));
@@ -214,7 +210,7 @@ public class UnlinkedComparisonAgreeTests {
     [Arguments("Ready is (advisor Active or Ready)", true)]
     public async Task HopInsideLogicalOperand_AnswersTheAbsentRule_OnSimulateAndPrintedCsharp(
         string condition, bool expected) {
-        var (domain, analysis) = EvolvedDomain.FromDsl($$"""
+        var (domain, analysis, exec) = EvolvedDomain.Executable($$"""
             domain Shop
             Advisor: entity {
               Active: Boolean default(false)
@@ -225,7 +221,6 @@ public class UnlinkedComparisonAgreeTests {
               P: policy { {{condition}} }
             }
             """);
-        var exec = ModuleExec.For(domain);
         var customerE = domain.Types.OfType<Entity>().First(e => e.Name == "Customer");
         var customer = exec.Create((customerE).Name, new Dictionary<string, object?>()).Instance!;
         var sim = exec.EvaluatePolicy(customer, (customerE.Policies.First(p => p.Name == "P")).Name);
@@ -252,7 +247,7 @@ public class UnlinkedComparisonAgreeTests {
     [Arguments("Age < (advisor where Age + mentor Age)", true, true, true)]
     public async Task HopInsideNavigationTargetArithmetic_AgreesOnSimulateAndPrintedCsharp(
         string condition, bool linkAdvisor, bool linkMentor, bool expected) {
-        var (domain, analysis) = EvolvedDomain.FromDsl($$"""
+        var (domain, analysis, exec) = EvolvedDomain.Executable($$"""
             domain Shop
             Mentor: entity {
               Age: Number
@@ -267,7 +262,6 @@ public class UnlinkedComparisonAgreeTests {
               P: policy { {{condition}} }
             }
             """);
-        var exec = ModuleExec.For(domain);
         Entity E(string name) => domain.Types.OfType<Entity>().First(e => e.Name == name);
         var mentor = exec.Create("Mentor", new Dictionary<string, object?> { ["Age"] = 30L }).Instance!;
         var advisor = exec.Create("Advisor", new Dictionary<string, object?> { ["Age"] = 25L }).Instance!;

@@ -1179,7 +1179,7 @@ public class ParityTests {
 
     [Test]
     public async Task Invoke_FirstStageEntryTransition_SimulateAndPrintedAgree() {
-        var dsl = await File.ReadAllTextAsync(Path.Combine(FindRepoRoot(), "docs/probes/dogfood/entry-transition-in-first-stage.poly"));
+        var dsl = await File.ReadAllTextAsync(Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/entry-transition-in-first-stage.poly"));
         var outcomes = await ParityScenario.FromDsl(dsl, "ParityEntryTransition")
             .AssertAgree(side => side.Create("Z", ("Tag", "t")));
         await Assert.That(outcomes[0].Success).IsTrue();
@@ -1408,7 +1408,7 @@ public class ParityTests {
     static readonly string[] ProbeSeed = [.. ExtensionCatalog.ProductAuthoring, "sqlite"];
 
     public static IEnumerable<string> PrintableProbes() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         return Directory.EnumerateFiles(Path.Combine(root, "docs/probes"), "*.poly", SearchOption.AllDirectories)
             .Where(path => !InvalidProbes.Contains(Path.GetFileName(path)))
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
@@ -1432,7 +1432,7 @@ public class ParityTests {
 
     // CompileAndLoad throws with the compiler errors when the printed code does not compile.
     static async Task<System.Reflection.Assembly> Print(string relativePath, string assemblyName) {
-        var poly = await File.ReadAllTextAsync(Path.Combine(FindRepoRoot(), relativePath));
+        var poly = await File.ReadAllTextAsync(Path.Combine(GoldenDomains.RepoRoot, relativePath));
         var (domain, analysis) = LoadProbe(poly);
         var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         return ExportedCSharp.CompileAndLoad(cs, assemblyName);
@@ -1450,14 +1450,4 @@ public class ParityTests {
         return (outcome.Root!, outcome.Analysis);
     }
 
-    static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "Poly.sln"))
-                || File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
-    }
 }

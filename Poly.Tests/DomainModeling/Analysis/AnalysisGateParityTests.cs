@@ -1,3 +1,5 @@
+using System.Reflection;
+
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
@@ -498,10 +500,9 @@ public class AnalysisGateParityTests {
     [Arguments("a path-prefixed Date + Number", "Go: action { assign OutD to part Due + A }", null, "date property or parameter")]
     [Arguments("a path-prefixed DateTime + Number", "Go: action { assign OutT to part Stamp + A }", null, "date property or parameter")]
     public async Task TemporalOffset_EveryDoorAgreesOrAnalysisRefuses(string row, string members, string? args, string refusal) {
-        var steps = members.Contains("policy", StringComparison.Ordinal)
-            ? new[] { SimStep.Create("Item", OffsetItem, "i"), SimStep.Evaluate("Item", "Go", "i") }
-            : [SimStep.Create("Item", OffsetItem, "i"), SimStep.Invoke("i", "Go", args)];
-        var result = GateParity.Check(OffsetDocument(members), steps);
+        var result = refusal.Length == 0 && !HasParameters(members) && AcceptedOffsets.Value.Holds
+            ? AcceptedOffsets.Value
+            : GateParity.Check(OffsetDocument(members), OffsetSteps(members, "Go", args));
 
         if (refusal.Length == 0) {
             await Assert.That(result.Analysis).IsTrue().Because($"{row}: {result}");
@@ -511,6 +512,33 @@ public class AnalysisGateParityTests {
         await Assert.That(result.Analysis).IsFalse().Because($"{row}: {result}");
         await Assert.That(result.AnalysisSummary).Contains(refusal).Because($"{row}: {result}");
     }
+
+    private static bool HasParameters(string members) => members.StartsWith("Go: action (", StringComparison.Ordinal);
+
+    private static SimStep[] OffsetSteps(string members, string name, string? args) =>
+        members.Contains("policy", StringComparison.Ordinal)
+            ? [SimStep.Create("Item", OffsetItem, "i"), SimStep.Evaluate("Item", name, "i")]
+            : [SimStep.Create("Item", OffsetItem, "i"), SimStep.Invoke("i", name, args)];
+
+    /// <summary>
+    /// Every accepted <see cref="TemporalOffset_EveryDoorAgreesOrAnalysisRefuses"/> row without action parameters in one
+    /// document, the row's member renamed <c>R{i}</c>, with the row's steps after one create. Built once for those rows.
+    /// Rows with parameters keep their own document: with all of them in one, the VM refused <c>s + l</c> as
+    /// <c>DateTime</c> and <c>TimeSpan</c>, which none of them does alone. When it holds,
+    /// every row's member was accepted and ran on every door; when it does not, each accepted row checks its own
+    /// document instead, so a failure names its row.
+    /// </summary>
+    private static readonly Lazy<GateParityResult> AcceptedOffsets = new(() => {
+        var rows = typeof(AnalysisGateParityTests).GetMethod(nameof(TemporalOffset_EveryDoorAgreesOrAnalysisRefuses))!
+            .GetCustomAttributes<ArgumentsAttribute>()
+            .Select(a => (Members: (string)a.Values[1]!, Args: (string?)a.Values[2], Refusal: (string)a.Values[3]!))
+            .Where(r => r.Refusal.Length == 0 && !HasParameters(r.Members))
+            .ToArray();
+        var members = rows.Select((r, i) => $"R{i}:" + r.Members["Go:".Length..]);
+        var steps = rows.SelectMany((r, i) => OffsetSteps(r.Members, $"R{i}", r.Args).Skip(1));
+        return GateParity.Check(OffsetDocument(string.Join("\n  ", members)),
+            [SimStep.Create("Item", OffsetItem, "i"), .. steps]);
+    });
 
     /// <summary>R6: two Date properties subtracted lower to <c>TimeSpan.FromDays(l.DayNumber - r.DayNumber)</c>; both hosts answer the day count.</summary>
     [Test]
@@ -642,7 +670,7 @@ public class AnalysisGateParityTests {
         // equal (the clock moves between the host's read and the test's), so it has less and greater only; the other
         // required values are constants of the document or fixed offsets from them, and `Today` is equal within a UTC day.
         object?[] presentValues = [Shift(requiredValue, -1), .. required == "Now" ? [] : new[] { requiredValue }, Shift(requiredValue, 1), null];
-        var scenario = ParityScenario.FromDsl(dsl, $"T21dGrid{family}{required.GetHashCode():X}");
+        var scenario = gate.Scenario!;
         foreach (var opt in presentValues) {
             var outcomes = await scenario.AssertAgree(side => {
                 var props = new List<(string, object?)> { ("Due", due), ("Stamp", stamp), ("Stamp2", stamp2), ("Opens", new TimeOnly(9, 0)), ("Len", TimeSpan.FromHours(1)) };

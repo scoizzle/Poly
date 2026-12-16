@@ -16,7 +16,7 @@ namespace Poly.Tests.Docs;
 public partial class RelativeDocLinkTests {
     [Test]
     public async Task RelativeLinks_EveryMarkdownFile_Resolve() {
-        var root = RepoRoot();
+        var root = GoldenDomains.RepoRoot;
         var files = Directory.EnumerateFiles(root, "*.md", SearchOption.AllDirectories)
             .Where(file => !IsBuildOutput(root, file))
             .OrderBy(file => file, StringComparer.Ordinal)
@@ -68,15 +68,4 @@ public partial class RelativeDocLinkTests {
 
     [GeneratedRegex("^[a-z][a-z0-9+.-]*:")]
     private static partial Regex Scheme();
-
-    private static string RepoRoot() {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir.FullName, "AGENTS.md"))
-                && Directory.Exists(Path.Combine(dir.FullName, "docs")))
-                return dir.FullName;
-            dir = dir.Parent;
-        }
-        throw new InvalidOperationException("Repo root with AGENTS.md and docs/ not found.");
-    }
 }

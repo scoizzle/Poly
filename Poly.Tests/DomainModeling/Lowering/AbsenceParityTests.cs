@@ -239,7 +239,7 @@ public class AbsenceParityTests {
         var gate = GateParity.Check(dsl, SimStep.Create("AbxScn", """{"Flag":false,"Opt":4,"Opt2":5}""", "o"), SimStep.Invoke("o", "Run"));
         await Assert.That(gate.Analysis).IsTrue().Because(gate.ToString());
         await Assert.That(gate.Holds).IsTrue().Because(gate.ToString());
-        var outcomes = await ParityScenario.FromDsl(dsl, "AbsenceScn_" + id).AssertAgree(side => {
+        var outcomes = await gate.Scenario!.AssertAgree(side => {
             foreach (var qty in qtys ?? [3L])
                 foreach (var (flag, present) in Scenarios) {
                     if (present)

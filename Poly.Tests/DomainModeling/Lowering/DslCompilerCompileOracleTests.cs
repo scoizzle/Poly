@@ -133,7 +133,7 @@ public class DslCompilerCompileOracleTests {
     [Arguments("docs/probes/dogfood/simulate-create-in.poly")]
     [Arguments("docs/probes/dogfood/simulate-create-create-in.poly")]
     public async Task Compile_All_DemoDomains_EmitCompilableSolution(string relativePath) {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         var poly = await File.ReadAllTextAsync(Path.Combine(root, relativePath));
         await AssertSolutionCompiles(poly);
     }
@@ -190,16 +190,5 @@ public class DslCompilerCompileOracleTests {
               OptDue: Date optional
             }
             """);
-    }
-
-    private static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "Poly.sln"))
-                || File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
     }
 }

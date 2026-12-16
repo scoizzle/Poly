@@ -21,8 +21,7 @@ public class StageNotifyDispatchTests {
 
     [Test]
     public async Task ActionNamedNotifyAllSubscribers_IsNotTreatedAsStageNotify() {
-        var (domain, analysis) = EvolvedDomain.FromDsl(Dsl);
-        var exec = ModuleExec.For(domain);
+        var (domain, analysis, exec) = EvolvedDomain.Executable(Dsl);
         var bin = exec.Create("Bin", new Dictionary<string, object?>()).Instance!;
         var widget = exec.Create("Widget", new Dictionary<string, object?>()).Instance!;
         exec.Link("widgets", bin, widget);
@@ -64,8 +63,7 @@ public class StageNotifyDispatchTests {
               }
             }
             """;
-        var (domain, _) = EvolvedDomain.FromDsl(poly);
-        var exec = ModuleExec.For(domain);
+        var (domain, _, exec) = EvolvedDomain.Executable(poly);
         var bin = exec.Create("Bin", new Dictionary<string, object?> { ["Fires"] = 0L }).Instance!;
         var kept = exec.Create("Widget", new Dictionary<string, object?>()).Instance!;
         var dropped = exec.Create("Widget", new Dictionary<string, object?>()).Instance!;
@@ -111,8 +109,7 @@ public class StageNotifyDispatchTests {
               }
             }
             """;
-        var (domain, _) = EvolvedDomain.FromDsl(poly);
-        var exec = ModuleExec.For(domain);
+        var (domain, _, exec) = EvolvedDomain.Executable(poly);
         var bin = exec.Create("Bin", new Dictionary<string, object?> { ["Fires"] = 0L }).Instance!;
         var first = exec.Create("Widget", new Dictionary<string, object?>()).Instance!;
         var second = exec.Create("Widget", new Dictionary<string, object?>()).Instance!;

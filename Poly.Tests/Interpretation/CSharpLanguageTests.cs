@@ -332,20 +332,10 @@ public class CSharpLanguageTests {
     }
 
     public static IEnumerable<string> GoldenFiles() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         return Directory
             .GetFiles(Path.Combine(root, "Poly.Tests", "DomainModeling", "Compile", "EmitGolden"), "*.cs.golden", SearchOption.AllDirectories)
             .OrderBy(p => p, StringComparer.Ordinal);
-    }
-
-    private static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
     }
 
     // ── keyword-named types in expression position (E-10a, #924) ─────────────

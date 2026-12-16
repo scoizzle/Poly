@@ -39,11 +39,7 @@ public sealed partial class LanguageSurfaceTests {
         }
         """;
 
-    private static (Domain Domain, AnalysisResult Analysis) InitialStageEvolve(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        return (result.Root!, result.Analysis);
-    }
+    private static (Domain Domain, AnalysisResult Analysis) InitialStageEvolve(string poly) => EvolvedDomain.FromDsl(poly);
 
     private static string InitialStagePrint(Domain domain) => new DomainDslPrinter().Print(domain);
 

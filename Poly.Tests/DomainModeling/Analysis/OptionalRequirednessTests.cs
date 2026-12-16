@@ -11,37 +11,16 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// assignment still supply a value, so they are not missing-create errors.
 /// </summary>
 public class OptionalRequirednessTests {
-    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ",
-                result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
-                    .Select(d => d.Message)));
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
-        return (result.Root!, analysis);
-    }
+    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) => EvolvedDomain.FromDsl(poly);
 
     /// <summary>Evolves a domain that is EXPECTED to fail analysis; returns its error diagnostics.</summary>
-    private static IReadOnlyList<Diagnostic> EvolveExpectingErrorDiagnostics(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (result.Succeeded)
-            throw new InvalidOperationException("Expected evolution to fail, but it succeeded.");
-        return result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
-    }
+    private static IReadOnlyList<Diagnostic> EvolveExpectingErrorDiagnostics(string poly) =>
+        EvolvedDomain.ErrorsOf(poly);
 
     /// <summary>Evolves a domain that is EXPECTED to fail analysis; returns the
     /// concatenated error messages.</summary>
-    private static string EvolveExpectingError(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (result.Succeeded)
-            throw new InvalidOperationException("Expected evolution to fail, but it succeeded.");
-        return string.Join("; ",
-            result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
-                .Select(d => d.Message));
-    }
+    private static string EvolveExpectingError(string poly) =>
+        string.Join("; ", EvolvedDomain.ErrorsOf(poly).Select(d => d.Message));
 
     [Test]
     public async Task Create_BareCreate_OmittingRequiredProperty_ReportsDMEFF011() {

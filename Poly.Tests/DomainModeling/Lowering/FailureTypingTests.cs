@@ -12,17 +12,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// instead of a bare string. Each case prints the lowered module and reads the failure call.
 /// </summary>
 public class FailureTypingTests {
-    private static string Print(string dsl) => Print(dsl, ParitySessions.Create());
-
-    private static string Print(string dsl, DomainSession session) {
-        var changes = new PolyDslParser(dsl, session).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
-        if (!evolved.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        return new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
-    }
+    private static string Print(string dsl) => PrintedModule.Source(dsl);
 
     [Test]
     [Arguments("Score: Number range(1, 10)", "Range(\"'Score' must be >= 1.\", \"Widget.Score\")")]

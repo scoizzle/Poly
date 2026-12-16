@@ -73,7 +73,7 @@ public sealed class VmAnalyzerReportTests {
     }
 
     private static IEnumerable<string> SampleDomains() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         return SampleRoots
             .Select(r => Path.Combine(root, r))
             .Where(Directory.Exists)
@@ -86,7 +86,7 @@ public sealed class VmAnalyzerReportTests {
 
     private static Row Measure(string relativePath) {
         try {
-            var poly = File.ReadAllText(Path.Combine(FindRepoRoot(), relativePath));
+            var poly = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, relativePath));
             var session = DomainSession.ForSource(poly, Seed, Catalog);
             var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), Seed);
             var outcome = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
@@ -111,15 +111,5 @@ public sealed class VmAnalyzerReportTests {
             // A report keeps going: the failure shows in this domain's row.
             return new Row(relativePath, $"load failed: {ex.GetType().Name}", 0, 0, 0, "");
         }
-    }
-
-    private static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
     }
 }

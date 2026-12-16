@@ -55,16 +55,8 @@ public class ActionScopeEmitTests {
         BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     private static (string Cs, Assembly Assembly) Print(string dsl, string assemblyName) {
-        var session = ParitySessions.Create(ExtensionCatalog.ProductAuthoring);
-        var changes = new PolyDslParser(dsl, session).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(changes, session: session);
-        if (!evolved.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
-        return (cs, ExportedCSharp.CompileAndLoad(cs, assemblyName));
+        var module = PrintedModule.For(dsl);
+        return (module.Cs, module.Assembly.Value);
     }
 
     private static object Create(Assembly assembly, string type, params (string Name, object? Value)[] named) =>
@@ -160,7 +152,7 @@ public class ActionScopeEmitTests {
     public async Task Vm_DecimalMatchWithElse_NeverLeaksTheScopeToken() {
         // #605 is a known simulator bug (the match yields nothing); the wrapper must not change what
         // it yields: the wrapper's own frame values (the scope token) must never reach a member.
-        var (domain, _) = EvolvedDomain.FromDsl("""
+        var (domain, _, exec) = EvolvedDomain.Executable("""
             domain P
 
             Inv: entity {
@@ -171,7 +163,6 @@ public class ActionScopeEmitTests {
               }
             }
             """);
-        var exec = ModuleExec.For(domain);
         var created = exec.Create("Inv", new Dictionary<string, object?>());
         await Assert.That(created.Succeeded).IsTrue();
         _ = exec.Invoke(created.Instance!, "Price");

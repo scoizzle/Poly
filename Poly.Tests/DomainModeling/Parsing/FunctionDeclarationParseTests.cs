@@ -39,13 +39,7 @@ public sealed class FunctionDeclarationParseTests {
         new PolyDslParser(PolicyDoc(expression)).Parse()
             .OfType<AddPolicyToEntityChange>().First().Policy.Expression;
 
-    private static Domain Apply(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (!result.Succeeded)
-            throw new InvalidOperationException("Apply failed: " + result.FailureSummary);
-        return result.Root!;
-    }
+    private static Domain Apply(string poly) => EvolvedDomain.FromDsl(poly).Domain;
 
     [Test]
     public async Task Parse_FunctionDeclaration_ProducesDomainFunctionWithBoundParameters() {

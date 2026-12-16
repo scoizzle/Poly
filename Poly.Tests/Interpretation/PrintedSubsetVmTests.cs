@@ -193,6 +193,6 @@ public class PrintedSubsetVmTests {
                 .Select(d => d.Message));
             throw new InvalidOperationException($"Evolution failed: {errors}");
         }
-        return (result.Root!, DomainModelAnalyzer.Analyze(result.Root!));
+        return (result.Root!, result.Analysis);
     }
 }

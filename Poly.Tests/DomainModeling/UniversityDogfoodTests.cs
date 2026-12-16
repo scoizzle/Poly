@@ -16,39 +16,12 @@ namespace Poly.Tests.DomainModeling;
 /// </summary>
 public class UniversityDogfoodTests {
     private static string PolyText() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         return File.ReadAllText(Path.Combine(root, "docs/probes/dogfood/university.poly"));
     }
 
-    private static (Domain Domain, AnalysisResult Analysis) Evolve() {
-        var changes = new PolyDslParser(PolyText()).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (!result.Succeeded) {
-            var errors = string.Join("; ", result.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message));
-            throw new InvalidOperationException($"Evolution failed: {errors}");
-        }
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
-        if (analysis.HasErrors) {
-            var errors = string.Join("; ", analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message));
-            throw new InvalidOperationException($"Analysis failed: {errors}");
-        }
-        return (result.Root!, analysis);
-    }
+    private static (Domain Domain, AnalysisResult Analysis) Evolve() => EvolvedDomain.FromDsl(PolyText());
 
-    private static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "Poly.sln"))
-                || File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
-    }
 
     [Test]
     public async Task University_Runtime_WalksEnrollConfirmDropAndGuards() {

@@ -72,8 +72,9 @@ public class PolicyGuardFactsTests {
     }
 
     private static ModuleInstanceExecutor Simulator(string dsl, out Domain domain) {
-        (domain, _) = EvolvedDomain.FromDsl(dsl);
-        return ModuleExec.For(domain);
+        ModuleInstanceExecutor exec;
+        (domain, _, exec) = EvolvedDomain.Executable(dsl);
+        return exec;
     }
 
     private static ModuleInstance Make(ModuleInstanceExecutor exec, string entity, params (string Name, object? Value)[] values) {

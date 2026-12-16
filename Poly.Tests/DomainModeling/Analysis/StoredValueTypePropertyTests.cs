@@ -16,7 +16,7 @@ public sealed class StoredValueTypePropertyTests {
     private static AnalysisResult Analyze(string dsl) {
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
             new PolyDslParser(dsl).Parse());
-        return result.Succeeded ? DomainModelAnalyzer.Analyze(result.Root!) : result.Analysis;
+        return result.Analysis;
     }
 
     private static IReadOnlyList<Diagnostic> Errors(AnalysisResult analysis, string code) =>
@@ -106,21 +106,12 @@ public sealed class StoredValueTypePropertyTests {
     public async Task ContractValueType_AsPayloadAndBoundParameter_StaysLegal() {
         // crm.poly declares `ChargeRequest: value` inside a contract and binds it to an
         // action parameter. That stays legal — only stored entity properties are rejected.
-        var poly = File.ReadAllText(Path.Combine(FindRepoRoot(), "docs/probes/dogfood/crm.poly"));
+        var poly = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/crm.poly"));
         var analysis = Analyze(poly);
 
         await Assert.That(Errors(analysis, DomainModelDiagnosticCodes.StoredValueTypeProperty)).IsEmpty();
         await Assert.That(analysis.HasErrors).IsFalse();
     }
 
-    private static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "Poly.sln"))
-                || File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
-    }
+
 }

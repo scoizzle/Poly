@@ -14,13 +14,7 @@ public sealed partial class LanguageSurfaceTests {
     private static GrammarException ParseFails(string dsl) =>
         Assert.Throws<GrammarException>(() => new PolyDslParser(dsl).Parse())!;
 
-    private static Domain Apply(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
-        if (!result.Succeeded || result.Root is null)
-            throw new InvalidOperationException("the document did not apply");
-        return result.Root;
-    }
+    private static Domain Apply(string dsl) => EvolvedDomain.FromDsl(dsl).Domain;
 
     private static Entity EntityNamed(Domain root, string name) =>
         root.Types.OfType<Entity>().Single(e => e.Name == name);

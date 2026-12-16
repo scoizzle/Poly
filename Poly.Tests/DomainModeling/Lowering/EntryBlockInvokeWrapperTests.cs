@@ -28,8 +28,7 @@ public class EntryBlockInvokeWrapperTests {
 
     [Test]
     public async Task EntryBlockInvoke_WhenTheInvokedActionFails_MakeReturnsTheFailureAndRollsBack() {
-        var (domain, _) = EvolvedDomain.FromDsl(Dsl("Fails"));
-        var exec = ModuleExec.For(domain);
+        var (domain, _, exec) = EvolvedDomain.Executable(Dsl("Fails"));
         var holder = exec.Create("Holder", new Dictionary<string, object?>()).Instance!;
 
         var make = exec.Invoke(holder, "Make");
@@ -48,8 +47,7 @@ public class EntryBlockInvokeWrapperTests {
     // #825's simulator half: a bare Create used to succeed with the failure dropped.
     [Test]
     public async Task EntryBlockInvoke_WhenTheInvokedActionFails_BareCreateReturnsTheFailure() {
-        var (domain, _) = EvolvedDomain.FromDsl(Dsl("Fails"));
-        var exec = ModuleExec.For(domain);
+        var (domain, _, exec) = EvolvedDomain.Executable(Dsl("Fails"));
 
         var created = exec.Create("Kid", new Dictionary<string, object?>());
 
@@ -90,8 +88,7 @@ public class EntryBlockInvokeWrapperTests {
     /// cannot pass because entry invoke is broken altogether.</summary>
     [Test]
     public async Task EntryBlockInvoke_WhenTheInvokedActionSucceeds_CreatesTheKid() {
-        var (domain, _) = EvolvedDomain.FromDsl(Dsl("Works"));
-        var exec = ModuleExec.For(domain);
+        var (domain, _, exec) = EvolvedDomain.Executable(Dsl("Works"));
         var holder = exec.Create("Holder", new Dictionary<string, object?>()).Instance!;
 
         var make = exec.Invoke(holder, "Make");

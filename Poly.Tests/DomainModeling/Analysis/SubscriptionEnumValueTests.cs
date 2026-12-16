@@ -49,7 +49,7 @@ public class SubscriptionEnumValueTests {
         if (!result.Succeeded)
             throw new InvalidOperationException("Evolution failed: " + string.Join("; ",
                 result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Message)));
-        return (result.Root!, DomainModelAnalyzer.Analyze(result.Root!));
+        return (result.Root!, result.Analysis);
     }
 
     private static List<Diagnostic> BindingWarnings(Domain domain) =>

@@ -19,7 +19,7 @@ public class ForeignRootedHopAgreeTests {
     [Arguments(true)]
     public async Task QuantifierBodyHop_IsGuardedOnTheItem(bool outerHasProduct) {
         var outerProduct = outerHasProduct ? "product: Product optional" : "";
-        var (domain, analysis) = EvolvedDomain.FromDsl($$"""
+        var (domain, analysis, exec) = EvolvedDomain.Executable($$"""
             domain Shop
             Product: entity {
               Stock: Number
@@ -34,7 +34,6 @@ public class ForeignRootedHopAgreeTests {
               HasShortItem: policy { (count items where Qty < product Stock) > 0 }
             }
             """);
-        var exec = ModuleExec.For(domain);
         Entity E(string name) => domain.Types.OfType<Entity>().First(e => e.Name == name);
 
         var product = exec.Create("Product", new Dictionary<string, object?> { ["Stock"] = 10L }).Instance!;
@@ -63,7 +62,7 @@ public class ForeignRootedHopAgreeTests {
     [Arguments(true)]
     public async Task SubscriptionBinderOperand_IsNotGuardedAsAnOuterHop(bool outerHasOrder) {
         var outerOrder = outerHasOrder ? "order: Order optional" : "";
-        var (domain, analysis) = EvolvedDomain.FromDsl($$"""
+        var (domain, analysis, exec) = EvolvedDomain.Executable($$"""
             domain Shop
             Order: entity {
               Total: Number
@@ -83,7 +82,6 @@ public class ForeignRootedHopAgreeTests {
               }
             }
             """);
-        var exec = ModuleExec.For(domain);
 
         var order = exec.Create("Order", new Dictionary<string, object?> { ["Total"] = 10L }).Instance!;
         var customer = exec.Create("Customer", new Dictionary<string, object?> { ["Balance"] = 5L }).Instance!;
@@ -107,7 +105,7 @@ public class ForeignRootedHopAgreeTests {
     [Arguments(true)]
     public async Task ConditionNavigationOperand_IsGuardedOnItsOwnHop(bool outerHasMentor) {
         var outerMentor = outerHasMentor ? "mentor: Mentor optional" : "";
-        var (domain, analysis) = EvolvedDomain.FromDsl($$"""
+        var (domain, analysis, exec) = EvolvedDomain.Executable($$"""
             domain Shop
             Mentor: entity {
               Age: Number
@@ -123,7 +121,6 @@ public class ForeignRootedHopAgreeTests {
               ReadyMatchesAdvisor: policy { Ready is (advisor where Age < mentor Age) }
             }
             """);
-        var exec = ModuleExec.For(domain);
         Entity E(string name) => domain.Types.OfType<Entity>().First(e => e.Name == name);
 
         var mentor = exec.Create("Mentor", new Dictionary<string, object?> { ["Age"] = 50L }).Instance!;

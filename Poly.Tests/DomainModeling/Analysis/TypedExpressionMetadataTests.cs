@@ -242,7 +242,7 @@ public class TypedExpressionMetadataTests {
 
         await Assert.That(result.Analysis).IsTrue().Because(result.ToString());
         await Assert.That(result.Holds).IsTrue().Because(result.ToString());
-        var (simulated, printed) = ParityScenario.FromDsl(dsl, "Dmnum001").Run(side => {
+        var (simulated, printed) = result.Scenario!.Run(side => {
             side.Create("E", ("D", 0m));
             side.Invoke("Go");
             side.EvaluatePolicy("Stored");

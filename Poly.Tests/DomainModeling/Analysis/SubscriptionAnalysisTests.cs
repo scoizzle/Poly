@@ -202,7 +202,7 @@ public class SubscriptionAnalysisTests {
         await Assert.That(result.Succeeded).IsTrue();
 
         // Analyze the evolved domain
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
+        var analysis = result.Analysis;
         await Assert.That(analysis.HasErrors).IsFalse();
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionContractMismatch)).IsFalse();

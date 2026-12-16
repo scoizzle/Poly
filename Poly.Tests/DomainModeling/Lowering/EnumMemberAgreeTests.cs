@@ -8,7 +8,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 public class EnumMemberAgreeTests {
     [Test]
     public async Task DomainEnumMemberInPolicy_AgreesOnSimulateAndPrintedCsharp() {
-        var (domain, analysis) = EvolvedDomain.FromDsl("""
+        var (domain, analysis, exec) = EvolvedDomain.Executable("""
             domain Shop
             PatronStatus: enum { Active, Suspended }
             Patron: entity {
@@ -16,7 +16,6 @@ public class EnumMemberAgreeTests {
               IsActive: policy { Status is "Active" }
             }
             """);
-        var exec = ModuleExec.For(domain);
         var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Patron");
         var policy = entity.Policies.First(p => p.Name == "IsActive");
         var active = exec.Create((entity).Name, new Dictionary<string, object?>()).Instance!;
@@ -37,7 +36,7 @@ public class EnumMemberAgreeTests {
 
     [Test]
     public async Task DomainEnumMemberBareInPolicy_AgreesOnSimulateAndPrintedCsharp() {
-        var (domain, analysis) = EvolvedDomain.FromDsl("""
+        var (domain, analysis, exec) = EvolvedDomain.Executable("""
             domain Shop
             PatronStatus: enum { Active, Suspended }
             Patron: entity {
@@ -45,7 +44,6 @@ public class EnumMemberAgreeTests {
               IsActive: policy { Status is Active }
             }
             """);
-        var exec = ModuleExec.For(domain);
         var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Patron");
         var policy = entity.Policies.First(p => p.Name == "IsActive");
         var active = exec.Create((entity).Name, new Dictionary<string, object?>()).Instance!;
@@ -66,7 +64,7 @@ public class EnumMemberAgreeTests {
 
     [Test]
     public async Task AssignEnumMemberFromParameter_AgreesOnSimulateAndPrintedCsharp() {
-        var (domain, analysis) = EvolvedDomain.FromDsl("""
+        var (domain, analysis, exec) = EvolvedDomain.Executable("""
             domain Shop
             PatronStatus: enum { Active, Suspended }
             Patron: entity {
@@ -76,7 +74,6 @@ public class EnumMemberAgreeTests {
               }
             }
             """);
-        var exec = ModuleExec.For(domain);
         var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Patron");
         var patron = exec.Create((entity).Name, new Dictionary<string, object?>()).Instance!;
         await Assert.That(exec.Invoke(patron, "SetStatus", new Dictionary<string, object?> { ["status"] = "Suspended" }).Succeeded).IsTrue();
@@ -95,7 +92,7 @@ public class EnumMemberAgreeTests {
 
     [Test]
     public async Task DomainEnumMemberInAction_AgreesOnSimulateAndPrintedCsharp() {
-        var (domain, analysis) = EvolvedDomain.FromDsl("""
+        var (domain, analysis, exec) = EvolvedDomain.Executable("""
             domain Shop
             PatronStatus: enum { Active, Suspended }
             Patron: entity {
@@ -103,7 +100,6 @@ public class EnumMemberAgreeTests {
               Suspend: action { assign Status to Suspended }
             }
             """);
-        var exec = ModuleExec.For(domain);
         var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Patron");
         var patron = exec.Create((entity).Name, new Dictionary<string, object?>()).Instance!;
         await Assert.That(exec.Invoke(patron, "Suspend").Succeeded).IsTrue();
@@ -120,7 +116,7 @@ public class EnumMemberAgreeTests {
 
     [Test]
     public async Task StageEnumMemberInAction_AgreesOnSimulateAndPrintedCsharp() {
-        var (domain, analysis) = EvolvedDomain.FromDsl("""
+        var (domain, analysis, exec) = EvolvedDomain.Executable("""
             domain Lab
             Item: entity {
               Count: Number default(0)
@@ -130,7 +126,6 @@ public class EnumMemberAgreeTests {
               Placed: stage {}
             }
             """);
-        var exec = ModuleExec.For(domain);
         var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Item");
         var item = exec.Create((entity).Name, new Dictionary<string, object?>()).Instance!;
         await Assert.That(exec.Invoke(item, "Submit").Succeeded).IsTrue();

@@ -88,18 +88,5 @@ public class CreateInWatchedStageTests {
     private static int CountOccurrences(string text, string value) =>
         text.Split(value, StringSplitOptions.None).Length - 1;
 
-    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ",
-                result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
-                    .Select(d => d.Message)));
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
-        if (analysis.HasErrors)
-            throw new InvalidOperationException(string.Join("; ",
-                analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
-                    .Select(d => d.Message)));
-        return (result.Root!, analysis);
-    }
+    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) => EvolvedDomain.FromDsl(poly);
 }

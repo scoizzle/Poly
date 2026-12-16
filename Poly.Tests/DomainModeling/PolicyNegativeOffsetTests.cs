@@ -30,14 +30,7 @@ public class PolicyNegativeOffsetTests {
                 .Select(d => d.Message));
             throw new InvalidOperationException($"Evolution failed: {errors}");
         }
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
-        if (analysis.HasErrors) {
-            var errors = string.Join("; ", analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message));
-            throw new InvalidOperationException($"Analysis failed: {errors}");
-        }
-        return (result.Root!, analysis);
+        return (result.Root!, result.Analysis);
     }
 
     private static (ModuleInstanceExecutor Exec, ModuleInstance Instance) Clock(DateTime seenAt) {

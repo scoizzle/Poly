@@ -27,10 +27,48 @@ public class NumericBuiltinParityTests {
         {{declarations}}
         """;
 
-    static void Apply(ParitySide side) {
+
+    static readonly (string Expression, string Target)[] RowKeys = [
+        ("Round(Bal * 0.015, 2)", "Out"),
+        ("Round(1.005, 2)", "Out"),
+        ("Round(Neg, 2)", "Out"),
+        ("Abs(Neg)", "Out"),
+        ("Floor(Bal)", "Out"),
+        ("Ceiling(Bal)", "Out"),
+        ("Min(Low, High)", "Out"),
+        ("Max(Low, High)", "Out"),
+        ("Min(Bal, 100)", "Out"),
+        ("Max(Bal, 100)", "Out"),
+        ("Round(Whole, 2)", "Whole"),
+        ("Floor(Whole)", "Whole"),
+        ("Ceiling(Whole)", "Whole"),
+        ("Abs(Whole)", "Whole"),
+    ];
+
+    static readonly Lazy<string> CombinedDsl = new(() => $$"""
+        domain Money
+        Invoice: entity {
+          Bal: Decimal range(-1000, 1000)
+          Neg: Decimal range(-1000, 1000)
+          Low: Decimal range(-1000, 1000)
+          High: Decimal range(-1000, 1000)
+          Whole: Number range(-1000, 1000)
+          Out: Decimal range(-1000, 1000)
+          {{string.Join("\n  ", RowKeys.Select((row, i) => $"R{i}: action {{ assign {row.Target} to {row.Expression} }}"))}}
+        }
+        """);
+
+    static string ActionFor(string expression, string target) {
+        var index = Array.FindIndex(RowKeys, row => row.Expression == expression && row.Target == target);
+        if (index < 0)
+            throw new InvalidOperationException($"No numeric builtin row for '{expression}' -> {target}.");
+        return "R" + index;
+    }
+
+    static void Apply(ParitySide side, string action = "Apply") {
         side.Create("Invoice",
             ("Bal", 123.45m), ("Neg", -1.005m), ("Low", 3.5m), ("High", 7.25m), ("Whole", 7L), ("Out", 0m));
-        side.Invoke("Apply");
+        side.Invoke(action);
     }
 
     [Test]
@@ -50,8 +88,8 @@ public class NumericBuiltinParityTests {
     [Arguments("Abs(Whole)", "Whole", "7")]
     public async Task Invoke_WhenNumericBuiltin_BothSidesAgreeOnTheValue(
         string expression, string target, string expected) {
-        var outcomes = await ParityScenario.FromDsl(Dsl(expression, target), "ParityNumericBuiltin")
-            .AssertAgree(Apply);
+        var outcomes = await ParityScenario.FromDsl(CombinedDsl.Value, "ParityNumericBuiltin")
+            .AssertAgree(side => Apply(side, ActionFor(expression, target)));
         await Assert.That(outcomes[0].Success).IsTrue();
         await Assert.That(outcomes[1].Success).IsTrue();
         await Assert.That(outcomes[1].State[target]).IsEqualTo(expected);
@@ -81,7 +119,7 @@ public class NumericBuiltinParityTests {
         var declarations = "function Round(a: Decimal, b: Number): Decimal = a";
         var outcomes = await ParityScenario.FromDsl(
                 Dsl("Round(Bal, 2)", declarations: declarations), "ParityNumericBuiltinDeclared")
-            .AssertAgree(Apply);
+            .AssertAgree(side => Apply(side));
         await Assert.That(outcomes[1].State["Out"]).IsEqualTo("123.45");
     }
 
@@ -133,21 +171,7 @@ public class NumericBuiltinParityTests {
         new DomainEvolution(DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse()).Analysis.Diagnostics;
 
-    private static string Print(string dsl) {
-        var builder = SessionBuilder.CreateEmpty();
-        builder.LoadCore();
-        builder.Load(new Poly.DomainModeling.Libraries.Storage.PersistenceEmitLibrary());
-        var session = builder.Build();
-        var changes = new PolyDslParser(dsl, session).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(changes, session: session);
-        if (!evolved.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
-                .Where(d => d.Severity == DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        return new Poly.Interpretation.CSharp.CSharpGenerator()
-            .Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
-    }
+    private static string Print(string dsl) => PrintedModule.Source(dsl);
 
     private static string SingleError(string dsl) =>
         Diagnostics(dsl)

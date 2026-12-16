@@ -497,17 +497,67 @@ public class AnalysisGateParityTests {
     [Arguments("a literal offset + Number", "Go: action { assign OutD to (Due + 3 Days) + A }", null, "date property or parameter")]
     [Arguments("a path-prefixed Date + Number", "Go: action { assign OutD to part Due + A }", null, "date property or parameter")]
     [Arguments("a path-prefixed DateTime + Number", "Go: action { assign OutT to part Stamp + A }", null, "date property or parameter")]
+    /// <summary>The accepted temporal-offset rows share one document with one action or policy per row.</summary>
+    static readonly Lazy<GateParityResult> AcceptedOffsetGate = new(() => {
+        var members = AcceptedOffsetRows.Select((row, i) =>
+            (row.Members.StartsWith("Go:", StringComparison.Ordinal) ? $"R{i}:" + row.Members[3..] : row.Members));
+        var steps = new List<SimStep> { SimStep.Create("Item", OffsetItem, "i") };
+        for (var i = 0; i < AcceptedOffsetRows.Length; i++) {
+            var row = AcceptedOffsetRows[i];
+            steps.Add(row.Policy
+                ? SimStep.Evaluate("Item", $"R{i}", "i")
+                : SimStep.Invoke("i", $"R{i}", row.ArgsJson));
+        }
+        return GateParity.Check(OffsetDocument(string.Join("\n  ", members)), [.. steps]);
+    });
+
+    static readonly (string Members, string? ArgsJson, bool Policy)[] AcceptedOffsetRows = [
+        ("Go: action { assign OutD to Due + 3 Days }", null, false),
+        ("Go: action { assign OutD to Due - 3 Days }", null, false),
+        ("Go: action { assign OutT to Stamp + 3 Hours }", null, false),
+        ("Go: action { assign OutD to Today + 3 Days }", null, false),
+        ("Go: action { assign OutT to Now + 3 Hours }", null, false),
+        ("Go: action { assign OutD to Due + A }", null, false),
+        ("Go: action { assign OutD to Due - A }", null, false),
+        ("Go: action { assign OutT to Stamp + A }", null, false),
+        ("Go: action { assign OutT to Stamp - A }", null, false),
+        ("Go: action { assign OutD to Due + 1 }", null, false),
+        ("Go: action { assign OutD to Due + OptA }", null, false),
+        ("Go: action (s: Date, n: Number) { assign OutD to s + n }", """{"s":"2026-01-01","n":2}""", false),
+        ("Go: action (s: Date) { assign OutD to s + 3 Days }", """{"s":"2026-01-01"}""", false),
+        ("Go: action { assign Len to 30 Minutes }", null, false),
+        ("Go: action { assign Gap to 2 Hours }", null, false),
+        ("Go: policy { Len > 1 Hours }", null, true),
+        ("Go: policy { 1 Hours < Len }", null, true),
+        ("Go: policy { Len == 60 Minutes }", null, true),
+        ("Go: policy { (Stamp2 - Stamp) > 1 Hours }", null, true),
+        ("Go: policy { 1 Hours < 2 Hours }", null, true),
+        ("Go: action { assign OutD to Due + 2 Months }", null, false),
+        ("Go: action { assign OutM to Opens + 2 Hours }", null, false),
+        ("Go: action { assign OutM to Opens - 30 Minutes }", null, false),
+        ("Go: action { assign Gap to Stamp - Stamp2 }", null, false),
+        ("Go: action { assign Gap to Due2 - Due }", null, false),
+        ("Go: policy { (Due - Due2) == (Due - Due2) }", null, true),
+        ("Go: action (s: Date, t: Date) { assign Gap to s - t }", """{"s":"2026-01-05","t":"2026-01-01"}""", false),
+        ("Go: policy { (Due2 - Due) > 1 Days }", null, true),
+        ("Go: action { assign OutT to Stamp + Len }", null, false),
+        ("Go: action { assign OutT to Stamp - Len }", null, false),
+        ("Go: action { assign OutT to Stamp + (Stamp2 - Stamp) }", null, false),
+        ("Go: action (s: DateTime, l: Duration) { assign OutT to s + l }", """{"s":"2026-01-01T00:00:00Z","l":"01:00:00"}""", false),
+        ("Go: action { assign OutT to Now + Len }", null, false),
+    ];
+
     public async Task TemporalOffset_EveryDoorAgreesOrAnalysisRefuses(string row, string members, string? args, string refusal) {
+        if (refusal.Length == 0) {
+            var accepted = AcceptedOffsetGate.Value;
+            await Assert.That(accepted.Analysis).IsTrue().Because($"{row}: {accepted}");
+            await Assert.That(accepted.Holds).IsTrue().Because($"{row}: {accepted}");
+            return;
+        }
         var steps = members.Contains("policy", StringComparison.Ordinal)
             ? new[] { SimStep.Create("Item", OffsetItem, "i"), SimStep.Evaluate("Item", "Go", "i") }
             : [SimStep.Create("Item", OffsetItem, "i"), SimStep.Invoke("i", "Go", args)];
         var result = GateParity.Check(OffsetDocument(members), steps);
-
-        if (refusal.Length == 0) {
-            await Assert.That(result.Analysis).IsTrue().Because($"{row}: {result}");
-            await Assert.That(result.Holds).IsTrue().Because($"{row}: {result}");
-            return;
-        }
         await Assert.That(result.Analysis).IsFalse().Because($"{row}: {result}");
         await Assert.That(result.AnalysisSummary).Contains(refusal).Because($"{row}: {result}");
     }
@@ -642,7 +692,7 @@ public class AnalysisGateParityTests {
         // equal (the clock moves between the host's read and the test's), so it has less and greater only; the other
         // required values are constants of the document or fixed offsets from them, and `Today` is equal within a UTC day.
         object?[] presentValues = [Shift(requiredValue, -1), .. required == "Now" ? [] : new[] { requiredValue }, Shift(requiredValue, 1), null];
-        var scenario = ParityScenario.FromDsl(dsl, $"T21dGrid{family}{required.GetHashCode():X}");
+        var scenario = gate.Scenario!;
         foreach (var opt in presentValues) {
             var outcomes = await scenario.AssertAgree(side => {
                 var props = new List<(string, object?)> { ("Due", due), ("Stamp", stamp), ("Stamp2", stamp2), ("Opens", new TimeOnly(9, 0)), ("Len", TimeSpan.FromHours(1)) };

@@ -42,8 +42,7 @@ public class EnumCreateMessageAgreeTests {
 
     [Test]
     public async Task Create_NonMemberValue_NamesTheValue_AgreesOnSimulateAndPrintedCsharp() {
-        var (domain, _) = EvolvedDomain.FromDsl(Dsl);
-        var exec = ModuleExec.For(domain);
+        var (domain, _, exec) = EvolvedDomain.Executable(Dsl);
         var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Member");
 
         var thrown = exec.Create(entity.Name, new Dictionary<string, object?> { ["Name"] = "Cy", ["Level"] = "Gold" });
@@ -63,8 +62,7 @@ public class EnumCreateMessageAgreeTests {
 
     [Test]
     public async Task Create_EnumOmitted_ReadsRequired_AgreesOnSimulateAndPrintedCsharp() {
-        var (domain, _) = EvolvedDomain.FromDsl(Dsl);
-        var exec = ModuleExec.For(domain);
+        var (domain, _, exec) = EvolvedDomain.Executable(Dsl);
         var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Member");
 
         var thrown = exec.Create(entity.Name, new Dictionary<string, object?> { ["Name"] = "Ada" });

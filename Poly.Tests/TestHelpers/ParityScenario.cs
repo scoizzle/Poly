@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 
 using Poly.DomainModeling;
@@ -116,24 +117,29 @@ public sealed class ParityScenario {
     /// <paramref name="recordGraph"/> opts a scenario into the <see cref="GraphState"/> members of every outcome and the
     /// <c>graph</c> difference field (L-03c). It is off by default, so no existing row compares graphs.
     /// </summary>
+    static readonly ConcurrentDictionary<(string Simulate, string Printed, string Exceptions, bool PostThrow, bool Graph), Lazy<ParityScenario>> Scenarios = new();
+
     public static ParityScenario FromDsls(
         string simulateDsl, string printedDsl, string assemblyName,
         string[]? recordedExceptions = null, bool recordPostThrowState = false, bool recordGraph = false) {
+        var exceptions = recordedExceptions is null ? "" : string.Join("\u001f", recordedExceptions.Order(StringComparer.Ordinal));
+        var key = (simulateDsl, printedDsl, exceptions, recordPostThrowState, recordGraph);
+        return Scenarios.GetOrAdd(key, _ => new Lazy<ParityScenario>(() =>
+            Build(simulateDsl, printedDsl, assemblyName, recordedExceptions, recordPostThrowState, recordGraph))).Value;
+    }
+
+    static ParityScenario Build(
+        string simulateDsl, string printedDsl, string assemblyName,
+        string[]? recordedExceptions, bool recordPostThrowState, bool recordGraph) {
         var simulate = EvolvedDomain.FromDsl(simulateDsl).Domain;
         var ids = simulate.Extensions.Count > 0 ? simulate.Extensions : ExtensionCatalog.ProductAuthoring;
 
         var simulateSession = ParitySessions.Create(ids);
         RuntimeAnalysisCache.Bind(simulate, simulateSession);
+        _ = ModuleExec.For(simulate);
 
-        var printedSession = ParitySessions.Create(ids);
-        var changes = new PolyDslParser(printedDsl, printedSession).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: printedSession);
-        if (!evolved.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        var cs = new CSharpGenerator().Generate(printedSession.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
-        return new(simulate, evolved.Root!, ExportedCSharp.CompileAndLoad(cs, assemblyName),
+        var printed = PrintedModule.Get(printedDsl, ids);
+        return new(simulate, printed.Domain, printed.Assembly.Value,
             new HashSet<string>(recordedExceptions ?? [], StringComparer.Ordinal), recordPostThrowState, recordGraph);
     }
 
@@ -146,7 +152,7 @@ public sealed class ParityScenario {
     public static ParityScenario FromDomain(Domain domain, string assemblyName) {
         var analysis = DomainModelAnalyzer.Analyze(domain);
         var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
-        return new(domain, domain, ExportedCSharp.CompileAndLoad(cs, assemblyName), new HashSet<string>(StringComparer.Ordinal), false);
+        return new(domain, domain, PrintedModule.CompileForTest(cs), new HashSet<string>(StringComparer.Ordinal), false);
     }
 
     public (IReadOnlyList<ParityOutcome> Simulate, IReadOnlyList<ParityOutcome> Printed) Run(Action<ParitySide> steps) {

@@ -76,21 +76,7 @@ public class UniqueModuleNamesOnlyStoragePortTests {
         await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(widget)).IsEqualTo("A");
     }
 
-    private static string Lower(string poly) {
-        var builder = SessionBuilder.CreateEmpty();
-        builder.LoadCore();
-        foreach (var id in ExtensionCatalog.ProductAuthoring)
-            builder.Load(ExtensionCatalog.Core.Resolve(id));
-        builder.Load(new PersistenceEmitLibrary());
-        var session = builder.Build();
-        var changes = new PolyDslParser(poly, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        return new CSharpGenerator().Generate(session.Lower(result.Root!, result.Analysis.RequireClean()));
-    }
+    private static string Lower(string poly) => StorageDomain.Printed(poly);
 
     private static bool Success(object result) =>
         (bool)result.GetType().GetProperty("IsSuccess", PrintedMembers.Any)!.GetValue(result)!;

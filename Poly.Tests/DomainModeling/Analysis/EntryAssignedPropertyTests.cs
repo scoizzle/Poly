@@ -481,7 +481,7 @@ public sealed class EntryAssignedPropertyTests {
     /// </summary>
     [Test]
     public async Task Corpus_NoPolyFileReportsDMEFF019() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         var offenders = new List<string>();
         var skipped = new List<string>();
         var analyzed = 0;
@@ -525,13 +525,5 @@ public sealed class EntryAssignedPropertyTests {
             .Split(Path.DirectorySeparatorChar)
             .Any(segment => segment is "bin" or "obj" or "node_modules" or ".git");
 
-    private static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
-    }
+
 }

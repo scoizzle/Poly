@@ -149,21 +149,8 @@ public class UniqueSimulatePrintAgreeTests {
         await Assert.That(CodeOf(printedSecond)).IsEqualTo("A");
     }
 
-    private static (Domain Domain, Poly.Analysis.AnalysisResult Analysis, DomainSession Session) Evolve(string poly) {
-        var builder = SessionBuilder.CreateEmpty();
-        builder.LoadCore();
-        foreach (var id in ExtensionCatalog.ProductAuthoring)
-            builder.Load(ExtensionCatalog.Core.Resolve(id));
-        builder.Load(new PersistenceEmitLibrary());
-        var session = builder.Build();
-        var changes = new PolyDslParser(poly, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        return (result.Root!, result.Analysis, session);
-    }
+    private static (Domain Domain, Poly.Analysis.AnalysisResult Analysis, DomainSession Session) Evolve(string poly) =>
+        StorageDomain.FromDsl(poly);
 
     private static object Invoke(object instance, string name, params (string Name, object? Value)[] arguments) {
         var method = instance.GetType().GetMethod(name, PrintedMembers.Any)

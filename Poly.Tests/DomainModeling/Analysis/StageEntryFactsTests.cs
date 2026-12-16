@@ -248,7 +248,7 @@ public class StageEntryFactsTests {
     // or apply are recorded and capped, so the sweep cannot pass by skipping the corpus.
     [Test]
     public async Task EntryAssignedProperties_IsSupersetOfFlatHelper_AcrossCorpus() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         var mismatches = new List<string>();
         var skipped = new List<string>();
         var entities = 0;
@@ -472,7 +472,7 @@ public class StageEntryFactsTests {
     // entity of every corpus file that analyzes. The counts keep the pass from being vacuous.
     [Test]
     public async Task LifecyclePropertyName_MatchesAnalyzer_AcrossCorpus() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         var mismatches = new List<string>();
         var staged = 0;
         var withLifecycle = 0;
@@ -572,7 +572,7 @@ public class StageEntryFactsTests {
     // set, i.e. the models whose verdict changes when S-14 consumes the fact.
     [Test]
     public async Task EntryAssignedProperties_CorpusDelta_AgainstOnEntryChainOnly() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         var delta = new List<string>();
         var entities = 0;
 
@@ -610,13 +610,5 @@ public class StageEntryFactsTests {
             .Split(Path.DirectorySeparatorChar)
             .Any(segment => segment is "bin" or "obj" or "node_modules" or ".git");
 
-    private static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
-    }
+
 }

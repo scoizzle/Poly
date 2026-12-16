@@ -251,7 +251,7 @@ public class DbContextNavigationRequirednessTests {
     [Test]
     public async Task ShippedHotel_OneToOnePair_BuildsAndTheFolioHoldsTheKey() {
         // Hotel's Reservation.folio / Folio.reservation pair did not build before (#791: EF could not pick a dependent side).
-        var hotel = await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "docs/probes/dogfood/hotel.poly"));
+        var hotel = await File.ReadAllTextAsync(Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/hotel.poly"));
         using var m = await Build(hotel, "hotel");
         var fk = m.Fk("Folio", "Reservation");
         await Assert.That(fk.IsRequired).IsTrue();
@@ -262,7 +262,7 @@ public class DbContextNavigationRequirednessTests {
     public async Task ShippedCrm_Contact_HasExactlyOneAccountForeignKey() {
         // crm: Account.opportunities and Account.tickets declare `via account` into other entities; before the resolver fix
         // Account.contacts and Contact.account did not pair, and explicit statements would have added AccountId1.
-        var crm = await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "docs/probes/dogfood/crm.poly"));
+        var crm = await File.ReadAllTextAsync(Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/crm.poly"));
         using var m = await Build(crm, "crm");
         var contact = m.Entity("Contact");
         await Assert.That(contact.GetForeignKeys().Count(fk => fk.PrincipalEntityType.ClrType.Name == "Account")).IsEqualTo(1);
@@ -401,12 +401,6 @@ public class DbContextNavigationRequirednessTests {
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────────
 
-    private static string RepoRoot() {
-        var root = AppContext.BaseDirectory;
-        while (!File.Exists(Path.Combine(root, "Poly.slnx")))
-            root = Path.GetDirectoryName(root)!;
-        return root;
-    }
 
     private static string Scalar(EfModel m, string sql) {
         using var c = m.Connection.CreateCommand();

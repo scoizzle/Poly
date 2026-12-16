@@ -42,11 +42,8 @@ public sealed class DslNumberTextTests {
 
     internal static object? ReadBack(string text, string type = "Decimal") {
         var poly = $"domain T\nA: entity {{\n  P: {type} range({text}, {text})\n}}\n";
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(new PolyDslParser(poly).Parse());
-        if (!result.Succeeded)
-            throw new InvalidOperationException(result.FailureSummary);
-        return result.Root!.Types.OfType<Entity>().Single().Properties.Single().Constraints.OfType<RangeConstraint>().Single().Minimum;
+        return EvolvedDomain.FromDsl(poly).Domain.Types.OfType<Entity>().Single().Properties.Single()
+            .Constraints.OfType<RangeConstraint>().Single().Minimum;
     }
 
     [Test]

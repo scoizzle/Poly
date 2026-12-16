@@ -5,27 +5,17 @@ namespace Poly.Tests.DomainModeling;
 /// Repo-root probes/ must not return after 66f8eeb0.
 /// </summary>
 public class ProbePlacementGateTests {
-    private static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "Poly.sln"))
-                || File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
-    }
 
     [Test]
     public async Task RepoRoot_ProbesDirectory_MustNotExist() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         var probesRoot = Path.Combine(root, "probes");
         await Assert.That(Directory.Exists(probesRoot)).IsFalse();
     }
 
     [Test]
     public async Task StrayRepoRootProbesPoly_MustBeEmpty() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         var allowedPrefixes = new[] {
             Path.Combine(root, "docs", "probes") + Path.DirectorySeparatorChar,
             Path.Combine(root, "docs", "plans", "archive", "probes-2026-08") + Path.DirectorySeparatorChar,
@@ -59,7 +49,7 @@ public class ProbePlacementGateTests {
 
     [Test]
     public async Task SimulateCreateProbes_LiveUnderDocsProbesDogfood() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         foreach (var name in new[] {
             "simulate-create-type.poly",
             "simulate-create-in.poly",

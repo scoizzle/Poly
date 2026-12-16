@@ -200,16 +200,7 @@ internal static class GuideBlocks {
 
     private static readonly Regex UsesPattern = new(@"^\s*uses\b", RegexOptions.Compiled);
 
-    public static string RepoRoot() {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir.FullName, "AGENTS.md"))
-                && Directory.Exists(Path.Combine(dir.FullName, "docs")))
-                return dir.FullName;
-            dir = dir.Parent;
-        }
-        throw new InvalidOperationException("Repo root with AGENTS.md and docs/ not found.");
-    }
+    public static string RepoRoot() => GoldenDomains.RepoRoot;
 
     public static string GuidePath() => Path.Combine(RepoRoot(), "Poly.Mcp", "Docs", "poly-dsl-guide.md");
 

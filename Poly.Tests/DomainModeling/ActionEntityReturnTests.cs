@@ -11,16 +11,7 @@ namespace Poly.Tests.DomainModeling;
 /// P3: action <c>-&gt; Entity</c> requires create producer; runtime returns created instance.
 /// </summary>
 public class ActionEntityReturnTests {
-    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ",
-                result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
-                    .Select(d => d.Message)));
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
-        return (result.Root!, analysis);
-    }
+    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) => EvolvedDomain.FromDsl(poly);
 
     private static IEnumerable<Node> FlattenSyntax(Node node) {
         yield return node;
@@ -34,15 +25,8 @@ public class ActionEntityReturnTests {
 
     /// <summary>Evolves a domain that is EXPECTED to fail analysis; returns the
     /// concatenated error messages (fail-closed: evolution must reject it).</summary>
-    private static string EvolveExpectingError(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (result.Succeeded)
-            throw new InvalidOperationException("Expected evolution to fail, but it succeeded.");
-        return string.Join("; ",
-            result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
-                .Select(d => d.Message));
-    }
+    private static string EvolveExpectingError(string poly) =>
+        string.Join("; ", EvolvedDomain.ErrorsOf(poly).Select(d => d.Message));
 
     [Test]
     public async Task Analyze_ReturnTypeWithoutCreate_ReportsDMEFF009() {

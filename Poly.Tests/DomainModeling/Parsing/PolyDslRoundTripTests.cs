@@ -46,7 +46,7 @@ public class PolyDslRoundTripTests {
         await Assert.That(e2.Properties.Count).IsEqualTo(e1.Properties.Count);
         await Assert.That(e2.Stages.Count).IsEqualTo(e1.Stages.Count);
 
-        var analysis = DomainModelAnalyzer.Analyze(applyResult2.Root);
+        var analysis = applyResult2.Analysis;
         await Assert.That(analysis.HasErrors).IsFalse();
     }
 
@@ -563,7 +563,7 @@ public class PolyDslRoundTripTests {
         var pending = tracker.Stages.Single(s => s.Name == "Pending");
         await Assert.That(pending.Subscriptions.Count).IsEqualTo(1);
 
-        var analysis = DomainModelAnalyzer.Analyze(result.Root);
+        var analysis = result.Analysis;
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionContractMismatch)).IsFalse();
 
@@ -1288,7 +1288,7 @@ public class PolyDslRoundTripTests {
             .Single(a => a.Name == "Promote").Parameters.Count).IsEqualTo(1);
         await Assert.That(result2.Relationships().Single(r => r.Name == "passport").SourceOwnsTarget).IsTrue();
 
-        var analysis = DomainModelAnalyzer.Analyze(result2.Root);
+        var analysis = result2.Analysis;
         await Assert.That(analysis.HasErrors).IsFalse();
     }
 
@@ -1463,13 +1463,7 @@ public class PolyDslRoundTripTests {
         await Assert.That(eq.ExpectedValue).IsEqualTo("Active");
     }
 
-    private static Domain Apply(string poly) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(new PolyDslParser(poly).Parse());
-        if (!result.Succeeded)
-            throw new InvalidOperationException(result.FailureSummary ?? "evolution failed");
-        return result.Root!;
-    }
+    private static Domain Apply(string poly) => EvolvedDomain.FromDsl(poly).Domain;
 
     [Test]
     public async Task ProduceFillPrintParse_FilledInternalContract_RoundTripsValueTypesAndEndpoints() {

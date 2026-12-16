@@ -108,23 +108,6 @@ public class StageRequireInvariantTests {
             : null;
 
     /// <summary>Analyzed domain with the product libraries loaded and the module cached.</summary>
-    private static Domain Lower(string poly) {
-        var builder = SessionBuilder.CreateEmpty();
-        builder.LoadCore();
-        foreach (var id in ExtensionCatalog.ProductAuthoring)
-            builder.Load(ExtensionCatalog.Core.Resolve(id));
-        builder.Load(new PersistenceEmitLibrary());
-        var session = builder.Build();
-        var changes = new PolyDslParser(poly, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(changes, session: session);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        _ = RuntimeAnalysisCache.GetOrLower(result.Root!, session, result.Analysis.RequireClean());
-        return result.Root!;
-    }
 
-    private static ModuleInstanceExecutor ExecutorFor(string poly) => new(Lower(poly));
+    private static ModuleInstanceExecutor ExecutorFor(string poly) => new(StorageDomain.Lowered(poly));
 }

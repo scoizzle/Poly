@@ -23,12 +23,8 @@ public partial class StatementLimitsTests {
     private static IReadOnlyList<Effect> ActionEffects(List<DomainChange> changes) =>
         [.. changes.OfType<AddEffectToActionChange>().Select(c => c.Effect)];
 
-    private static string ParseAndPrint(string document) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(document).Parse());
-        if (!result.Succeeded)
-            throw new InvalidOperationException("did not analyze: " + result.FailureSummary);
-        return new DomainDslPrinter().Print(result.Root!);
-    }
+    private static string ParseAndPrint(string document) =>
+        new DomainDslPrinter().Print(EvolvedDomain.FromDsl(document).Domain);
 
     private const int Limit = DslLimits.MaxStatementDepth;
 

@@ -40,17 +40,7 @@ public class ActionScopeTouchShapeTests {
         }
         """;
 
-    private static string Print(string dsl) {
-        var session = ParitySessions.Create(ExtensionCatalog.ProductAuthoring);
-        var changes = new PolyDslParser(dsl, session).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(changes, session: session);
-        if (!evolved.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        return new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
-    }
+    private static string Print(string dsl) => PrintedModule.Source(dsl);
 
     /// <summary>One method's text by a signature fragment, without its body partner.</summary>
     private static string Method(string cs, string signature) {

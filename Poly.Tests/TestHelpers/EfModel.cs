@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.Loader;
 
@@ -23,10 +24,12 @@ namespace Poly.Tests.TestHelpers;
 /// </summary>
 public sealed class EfModel : IDisposable {
     private static int _sequence;
-    private readonly AssemblyLoadContext _context;
+    private static readonly ConcurrentDictionary<string, Lazy<(Assembly Assembly, Type ContextType)>> CompiledFixtures =
+        new(StringComparer.Ordinal);
+    private readonly AssemblyLoadContext? _context;
     private bool _created;
 
-    private EfModel(DbContext db, SqliteConnection connection, Assembly assembly, AssemblyLoadContext context) {
+    private EfModel(DbContext db, SqliteConnection connection, Assembly assembly, AssemblyLoadContext? context) {
         Db = db;
         Connection = connection;
         Assembly = assembly;
@@ -72,13 +75,16 @@ public sealed class EfModel : IDisposable {
         Entity(dependent).GetForeignKeys().Single(fk => fk.PrincipalEntityType.ClrType.Name == principal);
 
     public static EfModel Create(string poly, string name = "Probe") {
-        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring))
-            .Compile(poly, name + ".poly");
-        if (!result.Succeeded) {
-            throw new InvalidOperationException(
-                "polyc refused the fixture: " + string.Join("; ", result.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
-        }
-        return Build(result.Files);
+        var compiled = CompiledFixtures.GetOrAdd(poly, _ => new Lazy<(Assembly Assembly, Type ContextType)>(() => {
+            var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring))
+                .Compile(poly, name + ".poly");
+            if (!result.Succeeded) {
+                throw new InvalidOperationException(
+                    "polyc refused the fixture: " + string.Join("; ", result.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
+            }
+            return Compile(result.Files);
+        })).Value;
+        return Instantiate(compiled.Assembly, compiled.ContextType);
     }
 
     /// <summary>
@@ -101,6 +107,11 @@ public sealed class EfModel : IDisposable {
     }
 
     private static EfModel Build(IReadOnlyList<(string FileName, string Source)> files) {
+        var (assembly, contextType) = Compile(files);
+        return Instantiate(assembly, contextType);
+    }
+
+    private static (Assembly Assembly, Type ContextType) Compile(IReadOnlyList<(string FileName, string Source)> files) {
         var trees = files
             // The host (Program.cs) needs the ASP.NET Core shared framework, which the test process does not load;
             // the entities and the DbContext are all the EF model needs.
@@ -125,20 +136,23 @@ public sealed class EfModel : IDisposable {
         var context = new AssemblyLoadContext(assemblyName, isCollectible: true);
         var assembly = context.LoadFromStream(stream);
         var contextType = assembly.GetTypes().Single(t => !t.IsAbstract && typeof(DbContext).IsAssignableFrom(t));
+        return (assembly, contextType);
+    }
 
+    private static EfModel Instantiate(Assembly assembly, Type contextType) {
         var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
         var optionsType = typeof(DbContextOptionsBuilder<>).MakeGenericType(contextType);
         var builder = (DbContextOptionsBuilder)Activator.CreateInstance(optionsType)!;
         builder.UseSqlite(connection);
         var db = (DbContext)Activator.CreateInstance(contextType, builder.Options)!;
-        return new EfModel(db, connection, assembly, context);
+        return new EfModel(db, connection, assembly, context: null);
     }
 
     public void Dispose() {
         Db.Dispose();
         Connection.Dispose();
-        _context.Unload();
+        _context?.Unload();
     }
 
     private const string ImplicitUsings = """

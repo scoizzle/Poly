@@ -21,8 +21,7 @@ public class P4SubscriptionQuantifierDslTests {
                 .Select(d => d.Message));
             throw new InvalidOperationException($"Evolution failed: {errors}");
         }
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
-        return (result.Root!, analysis);
+        return (result.Root!, result.Analysis);
     }
 
     private static (ModuleInstance Patron, ModuleInstance[] Loans, ModuleInstanceExecutor Store)

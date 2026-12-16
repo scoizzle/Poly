@@ -18,7 +18,7 @@ public sealed class NameScopeTests {
     private static AnalysisResult Analyze(string dsl) {
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
             new PolyDslParser(dsl).Parse());
-        return result.Succeeded ? DomainModelAnalyzer.Analyze(result.Root!) : result.Analysis;
+        return result.Analysis;
     }
 
     private static IReadOnlyList<Diagnostic> Errors(AnalysisResult analysis, string code) =>

@@ -98,7 +98,7 @@ public sealed class DiagnosticElementGapTests {
 
     private static IEnumerable<Domain> FixtureDomains() {
         foreach (var relative in SampleDomainPaths()) {
-            var poly = File.ReadAllText(Path.Combine(FindRepoRoot(), relative));
+            var poly = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, relative));
             if (TryEvolve(poly, out var domain) && domain is not null)
                 yield return domain;
         }
@@ -126,7 +126,7 @@ public sealed class DiagnosticElementGapTests {
     }
 
     private static IEnumerable<string> SampleDomainPaths() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         return SampleRoots
             .Select(r => Path.Combine(root, r))
             .Where(Directory.Exists)
@@ -136,13 +136,5 @@ public sealed class DiagnosticElementGapTests {
             .Order(StringComparer.Ordinal);
     }
 
-    private static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
-    }
+
 }

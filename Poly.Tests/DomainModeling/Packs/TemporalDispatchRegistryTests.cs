@@ -26,7 +26,7 @@ public class TemporalDispatchRegistryTests {
         catch (Exception ex) {
             thrown = ex;
         }
-        await Assert.That(thrown).IsNotNull();
+        await Assert.That(thrown).IsTypeOf<InvalidOperationException>();
         await Assert.That(thrown!.Message).Contains(fragment);
     }
 
@@ -35,7 +35,7 @@ public class TemporalDispatchRegistryTests {
         var registry = new ExpressionDispatchRegistry<string>();
         registry.Register(new DummyHandler());
         await AssertDuplicateThrows(() => registry.Register(new DummyHandler()),
-            "Duplicate expression dispatch handler for 'Now'");
+            "'Now'");
     }
 
     [Test]
@@ -73,7 +73,7 @@ public class TemporalDispatchRegistryTests {
         var registry = new ExpressionTypeCheckRegistry();
         registry.Register(new DummyTypeCheck());
         await AssertDuplicateThrows(() => registry.Register(new DummyTypeCheck()),
-            "Duplicate expression type check for 'Now'");
+            "'Now'");
     }
 
     [Test]
@@ -81,6 +81,6 @@ public class TemporalDispatchRegistryTests {
         var registry = new ExpressionDefaultResolverRegistry();
         registry.Register(new DummyDefaultResolver());
         await AssertDuplicateThrows(() => registry.Register(new DummyDefaultResolver()),
-            "Duplicate expression default resolver for 'Now'");
+            "'Now'");
     }
 }

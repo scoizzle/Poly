@@ -1,5 +1,6 @@
 using System.Text;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Ontology;
@@ -861,7 +862,7 @@ public class OverloadSweepTests {
                 text.Append("  status: analysis-errors ").Append(string.Join(',', codes)).Append('\n');
                 return text.ToString();
             }
-            var compiled = session.Compile(outcome.Root, outcome.Analysis);
+            var compiled = session.Compile(outcome.Root, outcome.Analysis.RequireClean());
             AppendIdentities(text, compiled.VmAnalysis);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) {

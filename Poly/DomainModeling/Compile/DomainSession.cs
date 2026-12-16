@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
@@ -280,13 +281,12 @@ public sealed partial class DomainSession {
     /// <summary>
     /// Stage 3: one operation module (type definitions, action bodies,
     /// policy methods, subscription handlers, and OnEntry/OnExit bodies).
-    /// Simulate and print consume this result. Throws <see cref="InvalidOperationException"/>
-    /// naming the first analysis error before the catalog is replaced. Throws
+    /// Simulate and print consume this result. Only a <see cref="CleanAnalysis"/> reaches it. Throws
     /// <see cref="FormatException"/> when a domain or entity name cannot be part of an
     /// artifact id, and <see cref="InvalidOperationException"/> when two lowered types
     /// would collide (see <c>RegisterTrees</c>).
     /// </summary>
-    public IReadOnlyList<TypeDefinitionNode> Lower(Domain domain, AnalysisResult analysis) {
+    public IReadOnlyList<TypeDefinitionNode> Lower(Domain domain, CleanAnalysis analysis) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
         RequireCoreLoaded();
@@ -296,17 +296,15 @@ public sealed partial class DomainSession {
         return module;
     }
 
-    // Lower and Emit both refuse here, before any catalog exists. Emit uses the catalog
-    // returned here, not the ArtifactCatalog property, which another Lower or Emit on
-    // this session may replace at any time.
+    // Emit uses the catalog returned here, not the ArtifactCatalog property, which another
+    // Lower or Emit on this session may replace at any time.
     private (IReadOnlyList<TypeDefinitionNode> Module, ArtifactCatalog Catalog) LowerToCatalog(
-        Domain domain, AnalysisResult analysis) {
-        DomainModelAnalyzer.ThrowIfHasErrors(analysis);
+        Domain domain, CleanAnalysis analysis) {
         var module = RuntimeAnalysisCache.GetOrLower(domain, this, analysis);
         var catalog = new ArtifactCatalog();
         RegisterSourceElements(catalog, domain);
         RegisterTrees(catalog, domain, module);
-        RegisterAnalysisReport(catalog, domain, analysis);
+        RegisterAnalysisReport(catalog, domain, analysis.Result);
         catalog.DeclareType(GeneratedTree.Type, mayPointAt: []);
         catalog.DeclareType(ContributedFile.Type, mayPointAt: [EntityType, ScaffoldingType, GeneratedTree.Type]);
         return (module, catalog);
@@ -357,21 +355,21 @@ public sealed partial class DomainSession {
         if (twice is not null)
             throw new InvalidOperationException($"The lowered module defines type '{twice.Key.Name}' more than once.");
         foreach (var entity in entities) {
-            var trees = module.Where(t => Belongs(t, entity)).ToArray();
+            var trees = module.Where(t => Belongs(t, entity)).ToImmutableArray();
             catalog.Register(new Artifact(
                 new ArtifactDescriptor(
                     ArtifactId.Create([domain.Name, entity.Name], EntityType),
                     LowerProducer,
                     [ArtifactId.Create([domain.Name, entity.Name], SourceEntityType)]),
-                Payload: trees.AsReadOnly()));
+                Payload: trees));
         }
-        var scaffolding = module.Where(t => !entities.Any(e => Belongs(t, e))).ToArray();
+        var scaffolding = module.Where(t => !entities.Any(e => Belongs(t, e))).ToImmutableArray();
         catalog.Register(new Artifact(
             new ArtifactDescriptor(
                 ArtifactId.Create([domain.Name], ScaffoldingType),
                 LowerProducer,
                 [ArtifactId.Create([domain.Name], SourceDomainType)]),
-            Payload: scaffolding.AsReadOnly()));
+            Payload: scaffolding));
     }
 
     /// <summary>
@@ -380,12 +378,12 @@ public sealed partial class DomainSession {
     /// domain, domain analysis, and module reference returns the cached object and
     /// does not run VM analysis again.
     /// </summary>
-    internal CompiledDomain Compile(Domain domain, AnalysisResult analysis) {
+    internal CompiledDomain Compile(Domain domain, CleanAnalysis analysis) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
         RequireCoreLoaded();
         var module = RuntimeAnalysisCache.GetOrLower(domain, this, analysis);
-        return VmAnalysisOf(domain, analysis, module);
+        return VmAnalysisOf(domain, analysis.Result, module);
     }
 
     /// <summary>

@@ -20,46 +20,6 @@ public class CompileRefusesErrorsTests {
     }
 
     [Test]
-    public async Task Lower_OnErrorAnalysis_ThrowsAndCatalogStaysEmpty() {
-        var (domain, analysis, first) = DomainWithUnknownType();
-        var session = DomainSession.Open(domain);
-        await Assert.That(session.ArtifactCatalog.Artifacts).IsEmpty();
-
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
-        await Assert.That(ex!.Message).IsEqualTo(first);
-        await Assert.That(session.ArtifactCatalog.Artifacts).IsEmpty();
-    }
-
-    [Test]
-    public async Task Emit_OnErrorAnalysis_ThrowsFirstErrorAndCatalogStaysEmpty() {
-        var (domain, analysis, first) = DomainWithUnknownType();
-        var session = DomainSession.Open(domain);
-
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Emit(domain, analysis));
-        await Assert.That(ex!.Message).IsEqualTo(first);
-        await Assert.That(session.ArtifactCatalog.Artifacts).IsEmpty();
-    }
-
-    [Test]
-    public async Task ToSyntax_OnErrorAnalysis_Throws() {
-        var (domain, analysis, first) = DomainWithUnknownType();
-
-        var ex = Assert.Throws<InvalidOperationException>(
-            () => DomainProgramProjection.ToSyntax(domain, analysis));
-        await Assert.That(ex!.Message).IsEqualTo(first);
-    }
-
-    [Test]
-    public async Task GetOrLower_OnErrorAnalysis_Throws() {
-        var (domain, analysis, first) = DomainWithUnknownType();
-        var session = DomainSession.Open(domain);
-
-        var ex = Assert.Throws<InvalidOperationException>(
-            () => RuntimeAnalysisCache.GetOrLower(domain, session, analysis));
-        await Assert.That(ex!.Message).IsEqualTo(first);
-    }
-
-    [Test]
     public async Task Create_OnDomainWithErrors_Throws() {
         var (domain, _, first) = DomainWithUnknownType();
 
@@ -80,18 +40,19 @@ public class CompileRefusesErrorsTests {
     }
 
     /// <summary>
-    /// The 2-arg <c>ToSyntax(domain, INodeMetadataProvider)</c> has no HasErrors.
-    /// Product callers reach the internal projection only through a checked door:
-    /// the AnalysisResult overload (after <see cref="DomainModelAnalyzer.ThrowIfHasErrors"/>)
-    /// or <see cref="RuntimeAnalysisCache.GetOrLower"/> (same check). This row pins that
-    /// the AnalysisResult door is the one Export uses.
+    /// Lower, Emit, ToSyntax and GetOrLower take a <see cref="CleanAnalysis"/>, so the refusal is decided
+    /// once, at analysis: an analysis with Errors is a <see cref="FailedAnalysis"/> naming the first one.
     /// </summary>
     [Test]
-    public async Task Export_GoesThroughAnalysisResultToSyntax_WhichRefusesErrors() {
-        var (domain, analysis, first) = DomainWithUnknownType();
+    public async Task Outcome_OnErrorAnalysis_IsFailedNamingTheFirstError() {
+        var (_, analysis, first) = DomainWithUnknownType();
 
-        var ex = Assert.Throws<InvalidOperationException>(
-            () => DomainProgramProjection.ToSyntax(domain, analysis));
+        var named = analysis.Outcome switch {
+            FailedAnalysis failed => failed.FirstError,
+            CleanAnalysis => null,
+        };
+        await Assert.That(named).IsEqualTo(first);
+        var ex = Assert.Throws<InvalidOperationException>(() => analysis.RequireClean());
         await Assert.That(ex!.Message).IsEqualTo(first);
     }
 }

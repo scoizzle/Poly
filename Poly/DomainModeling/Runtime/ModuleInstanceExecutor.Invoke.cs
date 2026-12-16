@@ -68,10 +68,8 @@ public sealed partial class ModuleInstanceExecutor {
                 if (ran.Value is not IDomainResult result)
                     throw new InvalidOperationException(
                         $"Action '{actionName}' on '{target.EntityName}' did not return a DomainResult.");
-                if (!result.IsSuccess)
-                    return MapFailure(target.EntityName, action, result.Error
-                        ?? throw new InvalidOperationException(
-                            $"Action '{actionName}' on '{target.EntityName}' failed without a DomainFailure."));
+                if (result.Error is { } failure)
+                    return MapFailure(target.EntityName, action, failure);
 
                 var created = AdoptCreatedChildren();
                 ModuleInstance? returned = null;

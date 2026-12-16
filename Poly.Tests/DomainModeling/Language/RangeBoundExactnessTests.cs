@@ -57,7 +57,7 @@ public class RangeBoundExactnessTests {
     [Test]
     public async Task CSharpExport_KeepsExactBounds_AndRejectsOutOfRange() {
         var (domain, analysis, session) = Evolve(Dsl);
-        var source = new CSharpGenerator().Generate(session.Lower(domain, analysis));
+        var source = new CSharpGenerator().Generate(session.Lower(domain, analysis.RequireClean()));
 
         await Assert.That(source).Contains("9223372036854775806");
 
@@ -242,7 +242,7 @@ public class RangeBoundExactnessTests {
         var above = new Dictionary<string, object?> { ["v"] = 9223372036854775807L };
         var simulated = exec.Invoke(instance.Instance!, "Bump", above);
 
-        var source = new CSharpGenerator().Generate(session.Lower(domain, analysis));
+        var source = new CSharpGenerator().Generate(session.Lower(domain, analysis.RequireClean()));
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(source, "DecimalBoundGuard");
         var printed = TryCreate(assembly, "D", ("db", (object?)new InMemoryStoragePort()));
         var printedBump = TryInvoke(printed.Instance!, "Bump", ("v", 9223372036854775807L));

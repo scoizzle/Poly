@@ -136,7 +136,7 @@ public class ProvableGuardTests {
         var (session, domain, analysis) = Run(Doc(stage));
         await Assert.That(Of(analysis, "DMEFF014").Count()).IsEqualTo(0);
         await Assert.That(analysis.HasErrors).IsFalse();
-        await Assert.That(session.Lower(domain, analysis).Count).IsGreaterThan(0);
+        await Assert.That(session.Lower(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
 
         var open = domain.Types.OfType<Entity>().Single().Stages.Single();
         await Assert.That(open.Policies.Select(p => p.Name).ToList()).IsEquivalentTo(["HasNote"]);
@@ -174,7 +174,7 @@ public class ProvableGuardTests {
             """));
         await Assert.That(analysis.HasErrors).IsFalse();
         var cs = new Poly.Interpretation.CSharp.CSharpGenerator().Generate(
-            Poly.DomainModeling.Lowering.DomainProgramProjection.ToSyntax(domain, analysis));
+            Poly.DomainModeling.Lowering.DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         await Assert.That(cs).DoesNotContain("not_HasNote");
         Poly.Tests.TestHelpers.ExportedCSharp.CompileAndLoad(cs);
     }
@@ -192,7 +192,7 @@ public class ProvableGuardTests {
             }
             """));
         await Assert.That(Of(analysis, "DMEFF015").Count()).IsGreaterThan(0);
-        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
     }
 
     private const string ChainedEntryHead = """
@@ -221,7 +221,7 @@ public class ProvableGuardTests {
             """);
         var finding = Of(analysis, "DMEFF014").Single();
         await Assert.That(finding.Node).IsTypeOf<AssignEffect>();
-        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
     }
 
     [Test]
@@ -256,7 +256,7 @@ public class ProvableGuardTests {
             }
             """);
         await Assert.That(Of(valid.Analysis, "DMEFF014").Count()).IsEqualTo(0);
-        await Assert.That(valid.Session.Lower(valid.Domain, valid.Analysis).Count).IsGreaterThan(0);
+        await Assert.That(valid.Session.Lower(valid.Domain, valid.Analysis.RequireClean()).Count).IsGreaterThan(0);
     }
 
     [Test]
@@ -277,7 +277,7 @@ public class ProvableGuardTests {
             """));
         var finding = Of(analysis, "DMEFF014").Single();
         await Assert.That(finding.Node).IsTypeOf<AssignEffect>();
-        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
     }
 
     [Test]
@@ -423,7 +423,7 @@ public class ProvableGuardTests {
         var finding = Of(analysis, "DMEFF015").Single();
         await Assert.That(finding.Severity).IsEqualTo(DiagnosticSeverity.Error);
         await Assert.That(finding.Node).IsTypeOf<AssignEffect>();
-        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
     }
 
     [Test]
@@ -579,7 +579,7 @@ public class ProvableGuardTests {
         var (session, domain, analysis) = Run(Doc("Copy: action { assign Memo to Note }"));
         var finding = Of(analysis, "DMEFF014").Single();
         await Assert.That(finding.Severity).IsEqualTo(DiagnosticSeverity.Error);
-        var lower = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        var lower = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
         await Assert.That(lower.Message).IsEqualTo(finding.Message);
     }
 
@@ -642,7 +642,7 @@ public class ProvableGuardTests {
         var refused = Of(analysis, "DMALW002").Single();
         await Assert.That(refused.Severity).IsEqualTo(DiagnosticSeverity.Error);
         await Assert.That(Of(analysis, "DMALW001").Count()).IsEqualTo(0);
-        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
 
         var (_, _, both) = Run(
             WidthAndNullabilityDomain, [NotesFlow],

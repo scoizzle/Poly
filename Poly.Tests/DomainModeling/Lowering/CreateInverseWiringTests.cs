@@ -1,5 +1,6 @@
 using System.Reflection;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.Interpretation.CSharp;
 
@@ -14,7 +15,7 @@ public sealed class CreateInverseWiringTests {
     private static Assembly Print(string dsl) {
         var (domain, analysis) = EvolvedDomain.FromDsl(dsl);
         return ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
     }
 
     [Test]

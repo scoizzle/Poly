@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
@@ -57,7 +58,7 @@ public class OptionalUniqueCreateParityTests {
         var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         await Assert.That(evolved.Succeeded).IsTrue();
 
-        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
+        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
         var errors = ExportedCSharp.CompileWithWarningsAsErrors("OptionalUniqueCreate",
             [("M.cs", "#nullable enable\n" + ExportedCSharp.MissingPolyRuntimeUsings(cs) + cs)]);
 

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -107,19 +108,6 @@ public sealed class ArtifactCatalogTests {
     [Test]
     public async Task Register_Null_Throws() {
         await Assert.That(() => new ArtifactCatalog().Register(null!)).Throws<ArgumentNullException>();
-    }
-
-    [Test]
-    public async Task Artifacts_CannotBeEmptiedOrChangedThroughACast() {
-        var catalog = NewCatalog();
-        catalog.Register(Make("Hotel", "module"));
-
-        var list = (IList<Artifact>)catalog.Artifacts;
-
-        await Assert.That(() => list.Clear()).Throws<NotSupportedException>();
-        await Assert.That(() => list.RemoveAt(0)).Throws<NotSupportedException>();
-        await Assert.That(() => list[0] = Make("Other", "module")).Throws<NotSupportedException>();
-        await Assert.That(catalog.Artifacts.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -379,7 +367,7 @@ public sealed class ArtifactCatalogTests {
         });
         await Assert.That(type.GetInterfaces()).IsEmpty();
         await Assert.That(type.GetProperty(nameof(ArtifactCatalog.Artifacts))!.PropertyType)
-            .IsEqualTo(typeof(IReadOnlyList<Artifact>));
+            .IsEqualTo(typeof(ImmutableList<Artifact>));
     }
 
     [Test]

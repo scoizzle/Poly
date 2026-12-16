@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
@@ -29,7 +30,7 @@ public class C1bConstraintFailureTests {
               }
             }
             """);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var widget = module.First(t => t.Name == "Widget");
         var ctor = widget.Constructors!.First(c => c.Parameters is { Count: > 0 });
         var entry = widget.Methods!.Single(m => m.Name == DomainToCSharpExporter.EnterInitialStageMethodName);
@@ -62,7 +63,7 @@ public class C1bConstraintFailureTests {
               }
             }
             """);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var handler = module.First(t => t.Name == "Patron").Methods!
             .First(m => m.Name.StartsWith("WhenEach", StringComparison.Ordinal));
         await Assert.That(HasConstraintFailureThrow(handler.Body!)).IsFalse();
@@ -96,7 +97,7 @@ public class C1bConstraintFailureTests {
               }
             }
             """);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var handler = module.First(t => t.Name == "Patron").Methods!
             .First(m => m.Name.StartsWith("WhenEach", StringComparison.Ordinal));
         await Assert.That(handler.ReturnType is NamedTypeReference { TypeName: "DomainResult" }).IsTrue();
@@ -117,7 +118,7 @@ public class C1bConstraintFailureTests {
             }
             """);
         var exec = ModuleExec.For(domain);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Z");
         var inst = exec.Create((entity).Name, new Dictionary<string, object?> { ["Ready"] = true }).Instance!;
 

@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Poly.DomainModeling.Compile;
 
 /// <summary>
@@ -7,22 +9,24 @@ namespace Poly.DomainModeling.Compile;
 /// Each finding names the element it points at by id path (for example
 /// <c>Hotel/Reservation/Confirm</c>).
 /// </summary>
-public sealed record AnalysisReport(IReadOnlyList<AnalysisFinding> Findings) {
-    /// <summary>The findings in analysis order. Cannot be changed by a caller.</summary>
-    public IReadOnlyList<AnalysisFinding> Findings { get; } = CopyOf(Findings);
+public sealed record AnalysisReport {
+    /// <summary>Copies <paramref name="findings"/>; throws when it is null or holds a null finding.</summary>
+    public AnalysisReport(IEnumerable<AnalysisFinding> findings) {
+        ArgumentNullException.ThrowIfNull(findings);
+        var copy = findings.ToImmutableArray();
+        if (copy.Any(f => f is null))
+            throw new ArgumentException("Findings must not contain null.", nameof(findings));
+        Findings = copy;
+    }
+
+    /// <summary>The findings in analysis order.</summary>
+    public ImmutableArray<AnalysisFinding> Findings { get; }
 
     public bool Equals(AnalysisReport? other) =>
         other is not null && Findings.SequenceEqual(other.Findings);
 
     public override int GetHashCode() =>
         Findings.Aggregate(0, HashCode.Combine);
-
-    private static IReadOnlyList<AnalysisFinding> CopyOf(IReadOnlyList<AnalysisFinding> findings) {
-        ArgumentNullException.ThrowIfNull(findings);
-        if (findings.Any(f => f is null))
-            throw new ArgumentException("Findings must not contain null.", nameof(findings));
-        return findings.ToArray().AsReadOnly();
-    }
 }
 
 /// <summary>

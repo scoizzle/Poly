@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.Interpretation.CSharp;
 
 using static Poly.Tests.TestHelpers.ContractContributions;
@@ -44,7 +45,7 @@ public sealed class ContractSpliceLoweringTests {
     [Test]
     public async Task ContributedBody_VoidAction_SplicesOnSimulateAndPrintedCsharp() {
         var (domain, session, analysis) = Evolve(VoidDsl, StripeLibrary());
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
 
         var exec = ModuleExec.For(domain);
         var order = exec.Create("Order", new Dictionary<string, object?>()).Instance!;
@@ -72,7 +73,7 @@ public sealed class ContractSpliceLoweringTests {
     [Test]
     public async Task ContributedBody_TypedAction_KeepsTheTypedFailureGuard() {
         var (domain, session, analysis) = Evolve(TypedDsl, StripeLibrary());
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
 
         var exec = ModuleExec.For(domain);
         var order = exec.Create("Order", new Dictionary<string, object?>()).Instance!;
@@ -115,7 +116,7 @@ public sealed class ContractSpliceLoweringTests {
                 name: "Stripe", source: "stripe"),
             bodies);
         var (domain, session, analysis) = Evolve(VoidDsl, library);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
 
         var exec = ModuleExec.For(domain);
         var order = exec.Create("Order", new Dictionary<string, object?>()).Instance!;

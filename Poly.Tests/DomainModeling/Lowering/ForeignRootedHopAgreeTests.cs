@@ -1,5 +1,6 @@
 using System.Reflection;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
@@ -44,7 +45,7 @@ public class ForeignRootedHopAgreeTests {
         var sim = exec.EvaluatePolicy(order, (E("Order").Policies.First(p => p.Name == "HasShortItem")).Name);
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var printedProduct = ExportedCSharp.CreateEntity(asm, "Product", ("stock", 10L));
         var printedItem = ExportedCSharp.CreateEntity(asm, "Item", ("qty", 1L));
         printedItem.GetType().GetProperty("Product", PrintedMembers.Any)!.SetValue(printedItem, printedProduct);
@@ -91,7 +92,7 @@ public class ForeignRootedHopAgreeTests {
         await Assert.That((bool)customer.Bag["Flag"]!).IsTrue();
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var printedOrder = ExportedCSharp.CreateEntity(asm, "Order", ("total", 10L));
         var printedCustomer = ExportedCSharp.CreateEntity(asm, "Customer", ("balance", 5L));
         printedCustomer.GetType().GetMethod("AttachOrders", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
@@ -133,7 +134,7 @@ public class ForeignRootedHopAgreeTests {
         var sim = exec.EvaluatePolicy(customer, (E("Customer").Policies.First(p => p.Name == "ReadyMatchesAdvisor")).Name);
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var printedMentor = ExportedCSharp.CreateEntity(asm, "Mentor", ("age", 50L));
         var printedAdvisor = ExportedCSharp.CreateEntity(asm, "Advisor", ("age", 40L));
         printedAdvisor.GetType().GetProperty("Mentor", PrintedMembers.Any)!.SetValue(printedAdvisor, printedMentor);

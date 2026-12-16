@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.Interpretation.CSharp;
 
 using CompileMode = Poly.DslCompiler.CompileMode;
@@ -44,7 +45,7 @@ public sealed class EmitFileReferenceTests {
     public async Task Emit_RegistersEachCsFile_WithAReferenceToItsTree() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Parking);
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         var catalog = session.ArtifactCatalog;
 
         await Assert.That(catalog.FindDanglingOrWrongType()).IsEmpty();
@@ -107,7 +108,7 @@ public sealed class EmitFileReferenceTests {
     [Test]
     public async Task Emit_FilePointingAtTheWrongTreeType_FailsTheDanglingCheck() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Parking);
-        session.Emit(domain, analysis);
+        session.Emit(domain, analysis.RequireClean());
         var catalog = session.ArtifactCatalog;
         await Assert.That(catalog.FindDanglingOrWrongType()).IsEmpty();
 

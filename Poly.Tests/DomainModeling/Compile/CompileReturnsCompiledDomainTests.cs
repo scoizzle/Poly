@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.Interpretation.CSharp;
 
 namespace Poly.Tests.DomainModeling.Compile;
@@ -19,9 +20,9 @@ public sealed class CompileReturnsCompiledDomainTests {
     public async Task Compile_ReturnsCompiledDomain_PrintIsItsConsumer() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Spotless);
 
-        var compiled = session.Compile(domain, analysis);
-        var module = session.Lower(domain, analysis);
-        var again = session.Compile(domain, analysis);
+        var compiled = session.Compile(domain, analysis.RequireClean());
+        var module = session.Lower(domain, analysis.RequireClean());
+        var again = session.Compile(domain, analysis.RequireClean());
 
         await Assert.That(compiled.Domain).IsSameReferenceAs(domain);
         await Assert.That(compiled.DomainAnalysis).IsSameReferenceAs(analysis);
@@ -29,7 +30,7 @@ public sealed class CompileReturnsCompiledDomainTests {
         await Assert.That(again).IsSameReferenceAs(compiled);
         await Assert.That(again.VmAnalysis).IsSameReferenceAs(compiled.VmAnalysis);
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         var written = FilesFrom(session, compiled);
 
         await Assert.That(files.Count).IsGreaterThan(0);

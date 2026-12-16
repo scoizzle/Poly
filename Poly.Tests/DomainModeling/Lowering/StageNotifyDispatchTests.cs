@@ -1,5 +1,6 @@
 using System.Reflection;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.Interpretation.CSharp;
 
@@ -30,7 +31,7 @@ public class StageNotifyDispatchTests {
         await Assert.That((long)widget.Bag["Count"]!).IsEqualTo(1L);
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var printedBin = ExportedCSharp.CreateEntity(asm, "Bin");
         var printedWidget = ExportedCSharp.CreateEntity(asm, "Widget");
         var widgets = printedBin.GetType()

@@ -147,7 +147,7 @@ public sealed class ContractToleranceMetadata : IAnalysisMetadata {
 /// #422: Lower, Emit, and the internal Compile refuse while a contract finding is acknowledged.
 /// This is not the deleted #430 flow-contradiction gate: it reads a fact written only by an
 /// acknowledged contract finding, covers contract findings only, and does not re-derive severity.
-/// <see cref="DomainModelAnalyzer.ThrowIfHasErrors"/> stays the only severity gate.
+/// <see cref="AnalysisOutcome"/> stays the only severity gate.
 /// </summary>
 internal static class ContractToleranceGate {
     public static void ThrowIfAny(Domain domain, INodeMetadataProvider? metadata) {

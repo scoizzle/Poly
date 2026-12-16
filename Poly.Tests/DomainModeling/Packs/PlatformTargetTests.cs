@@ -66,7 +66,7 @@ public sealed class PlatformTargetTests {
             .Contains("posix")
             .And.Contains("windows");
 
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(new Domain("Shop", []), analysis));
+        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(new Domain("Shop", []), analysis.RequireClean()));
         await Assert.That(ex.Message).Contains("windows");
     }
 

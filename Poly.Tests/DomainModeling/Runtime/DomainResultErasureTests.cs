@@ -122,7 +122,7 @@ public sealed class DomainResultErasureTests {
     private static (int Errors, int Warnings, IReadOnlyList<TypeDefinitionNode> Module)
         ModuleReport(string poly) {
         var (domain, analysis, session) = LowerWithSession(poly);
-        var module = RuntimeAnalysisCache.GetOrLower(domain, session, analysis);
+        var module = RuntimeAnalysisCache.GetOrLower(domain, session, analysis.RequireClean());
         var vm = DomainSession.AnalyzeModule(module);
 
         return (
@@ -173,7 +173,7 @@ public sealed class DomainResultErasureTests {
         // Seam pin: the seam registers DomainResultTypeProvider as the analysis' own source, so the
         // lowered module, which declares none of the result family, analyzes clean.
         var (domain, analysis, session) = LowerWithSession(McpLibraryPoly());
-        var module = RuntimeAnalysisCache.GetOrLower(domain, session, analysis);
+        var module = RuntimeAnalysisCache.GetOrLower(domain, session, analysis.RequireClean());
         var withoutTwins = module
             .Where(t => t.Name is not ("DomainResult" or "ConstraintFailureException"))
             .ToList();
@@ -200,7 +200,7 @@ public sealed class DomainResultErasureTests {
             throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        _ = RuntimeAnalysisCache.GetOrLower(result.Root!, session, result.Analysis);
+        _ = RuntimeAnalysisCache.GetOrLower(result.Root!, session, result.Analysis.RequireClean());
         return (result.Root!, result.Analysis, session);
     }
 }

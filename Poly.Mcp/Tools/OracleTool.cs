@@ -87,7 +87,7 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         // One compilation unit, not the per-entity files joined: `poly_export csharp` returns a single
         // .cs artifact, and concatenated units put a `using` after a type and a second file-scoped
         // namespace in it (CS1529/CS8954, #489).
-        return execution.Session.TryEmitSingleUnit(state.Domain, execution.Analysis) switch {
+        return execution.Session.TryEmitSingleUnit(state.Domain, execution.Analysis.RequireClean()) switch {
             EmitRefusal refusal => ExportFailure(state, sessionId, refusal.Errors[0]),
             GeneratedSource generated => new DomainToolResponse(Success: true, Message: $"Domain exported to C#: {files.Count} file(s).", SessionId: sessionId, Data: new { csharp = generated.Source, fileCount = files.Count, files = files.Select(f => f.FileName).ToArray() }, Affordances: ["get_domain_overview", "get_entity_detail", "apply_dsl"]),
         };

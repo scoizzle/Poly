@@ -67,7 +67,7 @@ public class Item4FailBeforeMutateTests {
             }
             """);
         var exec = ModuleExec.For(domain);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         await Assert.That(ActionBodies.TryGetModuleBody(
             domain, "Guest", "Book", out var book)).IsTrue();
         await Assert.That(book?.Body).IsNotNull();

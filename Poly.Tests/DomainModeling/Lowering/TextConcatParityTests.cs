@@ -59,7 +59,7 @@ public class TextConcatParityTests {
         var first = analysis.Diagnostics.First(d => d.Severity == DiagnosticSeverity.Error).Message;
 
         var exportEx = Assert.Throws<InvalidOperationException>(
-            () => DomainProgramProjection.ToSyntax(domain, analysis));
+            () => DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         await Assert.That(exportEx!.Message).IsEqualTo(first);
 
         var entityForCreate = domain.Types.OfType<Entity>().Single();

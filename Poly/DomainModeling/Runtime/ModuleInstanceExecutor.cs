@@ -22,7 +22,7 @@ namespace Poly.DomainModeling.Runtime;
 /// The executor adds what a host owns: argument coercion, a session
 /// <see cref="IStoragePort"/>, snapshot/rollback around every operation, discovery of
 /// children an action created, and link/unlink over the relationship fields.
-/// Bind the domain with <see cref="RuntimeAnalysisCache.GetOrLower(Domain, DomainSession, AnalysisResult)"/>
+/// Bind the domain with <see cref="RuntimeAnalysisCache.GetOrLower(Domain, DomainSession, CleanAnalysis)"/>
 /// (the lowering session that carries the storage library) before constructing.
 /// </summary>
 public sealed partial class ModuleInstanceExecutor {

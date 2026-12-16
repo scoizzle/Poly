@@ -54,7 +54,7 @@ public sealed class EmitRefusesVmErrorsTests {
             EmitGoldenTests.AnalyzeSampleFile("docs/probes/smoke/smoke.poly");
 
         // First Emit caches the lowered module and succeeds.
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         await Assert.That(files.Count).IsGreaterThan(0);
 
         // Replace the cached module with one whose method body is Not(Constant(42)),
@@ -73,7 +73,7 @@ public sealed class EmitRefusesVmErrorsTests {
                 new CompilationUnitNode([], null, [broken], null))
             .Diagnostics.First(d => d.Severity == DiagnosticSeverity.Error).Message;
 
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Emit(domain, analysis));
+        var ex = Assert.Throws<InvalidOperationException>(() => session.Emit(domain, analysis.RequireClean()));
         await Assert.That(ex!.Message).IsEqualTo(firstVmError);
 
         // The report is registered on the session before the throw.

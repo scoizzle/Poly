@@ -32,7 +32,7 @@ public class AtomicityParityTests {
             throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        var cs = new Poly.Interpretation.CSharp.CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
+        var cs = new Poly.Interpretation.CSharp.CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
         return (cs, ExportedCSharp.CompileAndLoad(cs, assemblyName));
     }
 

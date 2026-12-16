@@ -167,7 +167,7 @@ public sealed class ModuleWithoutDeiSpikeTests {
             }
             var domain = result.Root!;
             var analysis = result.Analysis;
-            var module = RuntimeAnalysisCache.GetOrLower(domain, session, analysis);
+            var module = RuntimeAnalysisCache.GetOrLower(domain, session, analysis.RequireClean());
 
             // The AST definitions capture this context's scope at construction, so
             // the CLR DomainResult pair must be in the context before the module types

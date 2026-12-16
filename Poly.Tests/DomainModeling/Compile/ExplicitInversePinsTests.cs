@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
@@ -160,7 +161,7 @@ public sealed class ExplicitInversePinsTests {
         await Assert.That(simulated.Failure?.Message).IsEqualTo("'borrower' is required.");
 
         // Printed host: the generated Create with a null borrower.
-        var cs = new CSharpGenerator().Generate(session.Lower(domain, analysis));
+        var cs = new CSharpGenerator().Generate(session.Lower(domain, analysis.RequireClean()));
         var asm = WhenAnySimulatePrintAgreeTests.CompileGenerated(cs, "NullNavPin");
         var printed = PrintedCreateFailure(asm, "Loan", ("code", "L1"));
         await Assert.That(printed?.Kind).IsEqualTo(Poly.Runtime.DomainFailureKind.Required);
@@ -243,7 +244,7 @@ public sealed class ExplicitInversePinsTests {
 
     private static (string Printed, string Simulated) PrintedAndSimulated(string dsl, bool borrowerAtCreate = false) {
         var (domain, analysis, session) = Evolve(dsl);
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         var printed = string.Join("\n// ----\n", files.OrderBy(f => f.FileName, StringComparer.Ordinal)
             .Select(f => $"// {f.FileName}\n{f.Source}"));
         var exec = ModuleExec.For(domain);

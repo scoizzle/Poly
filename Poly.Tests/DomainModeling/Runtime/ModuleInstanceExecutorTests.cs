@@ -882,7 +882,7 @@ public sealed class ModuleInstanceExecutorTests {
         var executor = new ModuleInstanceExecutor(domain);
         var person = executor.Create("Person", Values(("Age", 30L))).Instance!;
         ReplaceBody(domain, "Person", "Activate",
-            new Constant(new FixedResult(DomainFailure.Policy("blocked", "Person.Activate"))));
+            new Constant(Poly.Runtime.DomainResult.Failure(DomainFailure.Policy("blocked", "Person.Activate"))));
 
         var blocked = executor.Invoke(person, "Activate");
 
@@ -897,7 +897,7 @@ public sealed class ModuleInstanceExecutorTests {
         var executor = new ModuleInstanceExecutor(domain);
         var person = executor.Create("Person", Values(("Age", 30L))).Instance!;
         ReplaceBody(domain, "Person", "Activate",
-            new Constant(new FixedResult(DomainFailure.Required("'Age' is required.", "Person.Age"))));
+            new Constant(Poly.Runtime.DomainResult.Failure(DomainFailure.Required("'Age' is required.", "Person.Age"))));
 
         var blocked = executor.Invoke(person, "Activate");
 
@@ -906,36 +906,7 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(blocked.FailedGuards.Count).IsEqualTo(0);
     }
 
-    [Test]
-    public async Task Invoke_FailedResultWithoutError_ThrowsRatherThanFabricatingAFailure() {
-        var domain = Lower(PolicyBlockDsl);
-        var executor = new ModuleInstanceExecutor(domain);
-        var person = executor.Create("Person", Values(("Age", 30L))).Instance!;
-        ReplaceBody(domain, "Person", "Activate", new Constant(new FixedResult(null)));
-
-        var thrown = Assert.Throws<InvalidOperationException>(() => executor.Invoke(person, "Activate"));
-
-        await Assert.That(thrown.Message).Contains("failed without a DomainFailure");
-    }
-
-    [Test]
-    public async Task Create_FailedResultWithoutError_ThrowsRatherThanFabricatingAFailure() {
-        var domain = Lower(PolicyBlockDsl);
-        var executor = new ModuleInstanceExecutor(domain);
-        ReplaceBody(domain, "Person", "Create", new Constant(new FixedResult(null)));
-
-        var thrown = Assert.Throws<InvalidOperationException>(() => executor.Create("Person", Values()));
-
-        await Assert.That(thrown.Message).Contains("failed without a DomainFailure");
-    }
-
-    /// <summary>A hand-written result, so a test can return a state the lowered module never produces.</summary>
-    private sealed record FixedResult(DomainFailure? Error) : IDomainResult {
-        public bool IsSuccess => false;
-        public string? ErrorMessage => Error?.Render();
-    }
-
-    /// <summary>Swaps one module method's body in the domain's cached module, the seam a hand-written result needs.</summary>
+    /// <summary>Swaps one module method's body in the domain's cached module, the seam a fixed typed failure needs.</summary>
     private static void ReplaceBody(Domain domain, string entity, string method, Node body) {
         RuntimeAnalysisCache.TryGetModule(domain, out var module);
         RuntimeAnalysisCache.ReplaceModule(domain, [.. module.Select(t => t.Name != entity ? t : t with {
@@ -1210,7 +1181,7 @@ public sealed class ModuleInstanceExecutorTests {
             throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        _ = RuntimeAnalysisCache.GetOrLower(result.Root!, session, result.Analysis);
+        _ = RuntimeAnalysisCache.GetOrLower(result.Root!, session, result.Analysis.RequireClean());
         return result.Root!;
     }
 }

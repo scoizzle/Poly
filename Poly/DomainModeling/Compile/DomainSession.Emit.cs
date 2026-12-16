@@ -1,4 +1,5 @@
 // DomainSession emit path: module printing and contributed artifacts.
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
 
@@ -25,7 +26,7 @@ public sealed partial class DomainSession {
     /// on this session. Contributors run once per call, against that call's catalog,
     /// so a second Emit of the same compilation lists each host file once.
     /// </summary>
-    public IReadOnlyList<(string FileName, string Source)> Emit(Domain domain, AnalysisResult analysis) {
+    public IReadOnlyList<(string FileName, string Source)> Emit(Domain domain, CleanAnalysis analysis) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
         RequireCoreLoaded();
@@ -54,7 +55,7 @@ public sealed partial class DomainSession {
             ? writer.Write(scaffoldingTypes)
             : writer.Write(Unit(ns, scaffoldingTypes));
         AddPrintedFile(catalog, domain, files, "Poly.Types.cs", scaffoldingSource, scaffolding);
-        RegisterContributedArtifacts(domain, analysis, catalog, files);
+        RegisterContributedArtifacts(domain, analysis.Result, catalog, files);
         RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
         return files;
     }
@@ -66,7 +67,7 @@ public sealed partial class DomainSession {
     /// C# export as one <c>.cs</c> file (#489): a <c>using</c> after a type, or a second file-scoped
     /// namespace, is CS1529/CS8954.
     /// </summary>
-    public string EmitSingleUnit(Domain domain, AnalysisResult analysis) {
+    public string EmitSingleUnit(Domain domain, CleanAnalysis analysis) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
         RequireCoreLoaded();
@@ -86,7 +87,7 @@ public sealed partial class DomainSession {
     /// carrying every error message. The catalog and the VM report stay on the session for inspection, as
     /// the throwing form leaves them.
     /// </summary>
-    public SingleUnitResult TryEmitSingleUnit(Domain domain, AnalysisResult analysis) {
+    public SingleUnitResult TryEmitSingleUnit(Domain domain, CleanAnalysis analysis) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
         RequireCoreLoaded();
@@ -117,7 +118,7 @@ public sealed partial class DomainSession {
     /// analysis report, and refuse a module the VM rejects (leaving the reference report registered, as
     /// before). Returns the writer bound to that analysis and the catalog it printed from.
     /// </summary>
-    private (CSharpWriter Writer, ArtifactCatalog Catalog) LowerAndPrint(Domain domain, AnalysisResult analysis) =>
+    private (CSharpWriter Writer, ArtifactCatalog Catalog) LowerAndPrint(Domain domain, CleanAnalysis analysis) =>
         TryLowerAndPrint(domain, analysis) switch {
             LoweredPrint printed => (printed.Writer, printed.Catalog),
             EmitRefusal refusal => throw new InvalidOperationException(
@@ -129,7 +130,7 @@ public sealed partial class DomainSession {
     /// error messages, after the refusal report is registered on this call's catalog.
     /// </summary>
     private LoweredPrintResult TryLowerAndPrint(
-        Domain domain, AnalysisResult analysis) {
+        Domain domain, CleanAnalysis analysis) {
         var (_, lowered) = LowerToCatalog(domain, analysis);
         ArtifactCatalog = lowered;
         var compiled = Compile(domain, analysis);

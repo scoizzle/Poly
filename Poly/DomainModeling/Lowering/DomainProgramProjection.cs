@@ -16,10 +16,9 @@ public static class DomainProgramProjection {
     /// for downstream consumers where analysis is required.
     /// </summary>
     public static IReadOnlyList<TypeDefinitionNode> ToSyntax(
-        Domain domain, AnalysisResult analysis) {
+        Domain domain, CleanAnalysis analysis) {
         ArgumentNullException.ThrowIfNull(analysis);
-        DomainModelAnalyzer.ThrowIfHasErrors(analysis);
-        return ToSyntax(domain, (INodeMetadataProvider)analysis);
+        return ToSyntax(domain, (INodeMetadataProvider)analysis.Result);
     }
 
     /// <summary>
@@ -27,7 +26,7 @@ public static class DomainProgramProjection {
     /// enums, value types, lowered operations; the result family is Poly.Runtime's). Called from
     /// <see cref="DomainSession.Lower"/>.
     /// </summary>
-    public static IReadOnlyList<TypeDefinitionNode> ToSyntax(
+    internal static IReadOnlyList<TypeDefinitionNode> ToSyntax(
         Domain domain, INodeMetadataProvider metadata) =>
         ToSyntax(domain, metadata, policyBodies: null, subscriptionBodies: null);
 

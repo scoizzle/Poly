@@ -132,7 +132,7 @@ public sealed class ParityScenario {
             throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        var cs = new CSharpGenerator().Generate(printedSession.Lower(evolved.Root!, evolved.Analysis));
+        var cs = new CSharpGenerator().Generate(printedSession.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
         return new(simulate, evolved.Root!, ExportedCSharp.CompileAndLoad(cs, assemblyName),
             new HashSet<string>(recordedExceptions ?? [], StringComparer.Ordinal), recordPostThrowState, recordGraph);
     }
@@ -145,7 +145,7 @@ public sealed class ParityScenario {
     /// <summary>For domains built or edited through the API, which the DSL cannot always express. No storage library: such a domain holds no unique key.</summary>
     public static ParityScenario FromDomain(Domain domain, string assemblyName) {
         var analysis = DomainModelAnalyzer.Analyze(domain);
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         return new(domain, domain, ExportedCSharp.CompileAndLoad(cs, assemblyName), new HashSet<string>(StringComparer.Ordinal), false);
     }
 

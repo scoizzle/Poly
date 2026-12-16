@@ -118,7 +118,7 @@ public sealed class ContractBoundaryConstraintTests {
         var boundary = Boundary(domain, analysis);
         await Assert.That(boundary.Precondition).IsEqualTo(ContractBoundaryVerdict.Proven);
         await Assert.That(boundary.Compatibility).IsEqualTo(ContractCompatibility.Satisfies);
-        await Assert.That(session.Lower(domain, analysis).Count).IsGreaterThan(0);
+        await Assert.That(session.Lower(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
     }
 
     [Test]
@@ -130,7 +130,7 @@ public sealed class ContractBoundaryConstraintTests {
         await Assert.That(finding.Message).Contains("range");
         await Assert.That(Boundary(domain, analysis).Precondition)
             .IsEqualTo(ContractBoundaryVerdict.Violated);
-        await Assert.That(() => session.Lower(domain, analysis)).Throws<InvalidOperationException>();
+        await Assert.That(() => session.Lower(domain, analysis.RequireClean())).Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -144,7 +144,7 @@ public sealed class ContractBoundaryConstraintTests {
         await Assert.That(WithCode(analysis, "DMCON015")).IsNotEmpty();
         await Assert.That(Boundary(domain, analysis).Precondition)
             .IsEqualTo(ContractBoundaryVerdict.Unknown);
-        await Assert.That(session.Lower(domain, analysis).Count).IsGreaterThan(0);
+        await Assert.That(session.Lower(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
     }
 
     /// <summary>
@@ -200,7 +200,7 @@ public sealed class ContractBoundaryConstraintTests {
         await Assert.That(analysis.HasErrors).IsFalse();
         await Assert.That(Boundary(domain, analysis).Precondition)
             .IsEqualTo(ContractBoundaryVerdict.Unknown);
-        await Assert.That(session.Lower(domain, analysis).Count).IsGreaterThan(0);
+        await Assert.That(session.Lower(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
     }
 
     /// <summary>
@@ -337,7 +337,7 @@ public sealed class ContractBoundaryConstraintTests {
         await Assert.That(boundary.Postcondition).IsEqualTo(ContractBoundaryVerdict.Unknown);
         var warning = WithCode(analysis, "DMCON015").Single();
         await Assert.That(warning.Message).Contains("Charge");
-        await Assert.That(session.Emit(domain, analysis).Count).IsGreaterThan(0);
+        await Assert.That(session.Emit(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
     }
 
     // ── The postcondition half walks the contributed body ───────────────────
@@ -365,7 +365,7 @@ public sealed class ContractBoundaryConstraintTests {
         await Assert.That(finding.Message).Contains("range");
         await Assert.That(Boundary(domain, analysis).Postcondition)
             .IsEqualTo(ContractBoundaryVerdict.Violated);
-        await Assert.That(() => session.Lower(domain, analysis)).Throws<InvalidOperationException>();
+        await Assert.That(() => session.Lower(domain, analysis.RequireClean())).Throws<InvalidOperationException>();
     }
 
     /// <summary>
@@ -392,7 +392,7 @@ public sealed class ContractBoundaryConstraintTests {
         await Assert.That(finding.Message).Contains("required");
         await Assert.That(Boundary(domain, analysis).Postcondition)
             .IsEqualTo(ContractBoundaryVerdict.Violated);
-        await Assert.That(() => session.Lower(domain, analysis)).Throws<InvalidOperationException>();
+        await Assert.That(() => session.Lower(domain, analysis.RequireClean())).Throws<InvalidOperationException>();
     }
 
     /// <summary>
@@ -419,7 +419,7 @@ public sealed class ContractBoundaryConstraintTests {
         await Assert.That(warning.Message).Contains("Amount");
         await Assert.That(Boundary(domain, analysis).Postcondition)
             .IsEqualTo(ContractBoundaryVerdict.Unknown);
-        await Assert.That(session.Lower(domain, analysis).Count).IsGreaterThan(0);
+        await Assert.That(session.Lower(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
     }
 
     /// <summary>
@@ -444,7 +444,7 @@ public sealed class ContractBoundaryConstraintTests {
         await Assert.That(WithCode(analysis, "DMCON015")).IsEmpty();
         await Assert.That(Boundary(domain, analysis).Postcondition)
             .IsEqualTo(ContractBoundaryVerdict.Proven);
-        await Assert.That(session.Lower(domain, analysis).Count).IsGreaterThan(0);
+        await Assert.That(session.Lower(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
     }
 
     private static Invoke GatewayCharge() =>
@@ -956,7 +956,7 @@ public sealed class ContractBoundaryConstraintTests {
 
         var violated = AnalyzeParameterPrecondition(GreaterThan(0), [new RangeConstraint(-5, -1)]);
         await Assert.That(WithCode(violated.Analysis, "DMCON014")).IsNotEmpty();
-        await Assert.That(() => violated.Session.Lower(violated.Domain, violated.Analysis))
+        await Assert.That(() => violated.Session.Lower(violated.Domain, violated.Analysis.RequireClean()))
             .Throws<InvalidOperationException>();
 
         await Assert.That(ParameterVerdict(GreaterThan(10), [ten]))

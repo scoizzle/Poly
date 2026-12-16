@@ -585,7 +585,7 @@ public partial class MinimalApiGeneratorTests {
 
         var analysis = DomainModelAnalyzer.Analyze(filled);
         var session = DomainSession.Open(filled);
-        session.Lower(filled, analysis);
+        session.Lower(filled, analysis.RequireClean());
 
         var contributor = new MinimalApiHostArtifactContributor();
         var files = contributor.Contribute(filled, analysis, session.ArtifactCatalog);

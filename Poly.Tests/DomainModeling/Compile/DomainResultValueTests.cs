@@ -1,4 +1,5 @@
 using System.Reflection;
+using Poly.DomainModeling.Analysis;
 
 namespace Poly.Tests.DomainModeling.Compile;
 
@@ -17,7 +18,7 @@ public sealed class DomainResultValueTests {
     [Test]
     public async Task ItemCreate_FailedResult_IsTheRuntimeType_AndValueThrows() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Dsl);
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         var asm = ExportedCSharp.CompileAndLoad(files, "DomainResultValue");
         var item = asm.GetType("Spot.Item")!;
 
@@ -57,7 +58,7 @@ public sealed class DomainResultValueTests {
               }
             }
             """);
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         var asm = ExportedCSharp.CompileAndLoad(files, "ConstraintFailure");
         var widget = asm.GetType("Lab.Widget")!;
 

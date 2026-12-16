@@ -69,7 +69,7 @@ public class PathPrefixRequireFailureTests {
               InHouse: stage { }
             }
             """);
-        var types = DomainProgramProjection.ToSyntax(domain, analysis);
+        var types = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
         var unit = new CompilationUnitNode([], null, types, null);
         var cs = new CSharpGenerator().Generate(unit);
 

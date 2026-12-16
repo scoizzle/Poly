@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
@@ -50,7 +51,7 @@ public class UnlinkedComparisonAgreeTests {
         var customerE = E("Customer");
         var customer = exec.Create((customerE).Name, new Dictionary<string, object?> { ["Name"] = "Pat", ["Age"] = 20L }).Instance!;
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var printed = ExportedCSharp.CreateEntity(asm, "Customer", ("name", "Pat"), ("age", 20L));
 
         // #936: a read through the unlinked advisor is absent, and the guide's optional-value rule decides
@@ -90,7 +91,7 @@ public class UnlinkedComparisonAgreeTests {
         await Assert.That((bool)customer.Bag["Ready"]!).IsFalse();
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var printed = ExportedCSharp.CreateEntity(asm, "Customer", ("age", 20L), ("ready", false));
         var printPolicy = (bool)printed.GetType().GetMethod("YoungerThanAdvisor", PrintedMembers.Any)!.Invoke(printed, null)!;
         await Assert.That(printPolicy).IsFalse();
@@ -123,7 +124,7 @@ public class UnlinkedComparisonAgreeTests {
         var exec = ModuleExec.For(domain);
         Entity E(string name) => domain.Types.OfType<Entity>().First(e => e.Name == name);
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
 
         var mentor = exec.Create("Mentor", new Dictionary<string, object?> { ["Age"] = 30L }).Instance!;
         var advisor = exec.Create("Advisor", new Dictionary<string, object?> { ["Age"] = 25L }).Instance!;
@@ -188,7 +189,7 @@ public class UnlinkedComparisonAgreeTests {
             """);
         var exec = ModuleExec.For(domain);
         Entity E(string name) => domain.Types.OfType<Entity>().First(e => e.Name == name);
-        var source = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var source = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         var policyLine = source.Split('\n').First(l => l.Contains("bool YoungerThanBoth()"));
         await Assert.That(policyLine.Split("this.Advisor != null").Length - 1).IsEqualTo(1).Because(policyLine);
 
@@ -230,7 +231,7 @@ public class UnlinkedComparisonAgreeTests {
         var sim = exec.EvaluatePolicy(customer, (customerE.Policies.First(p => p.Name == "P")).Name);
 
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var printed = ExportedCSharp.CreateEntity(asm, "Customer");
         var print = (bool)printed.GetType().GetMethod("P", PrintedMembers.Any)!.Invoke(printed, null)!;
 
@@ -272,7 +273,7 @@ public class UnlinkedComparisonAgreeTests {
         var advisor = exec.Create("Advisor", new Dictionary<string, object?> { ["Age"] = 25L }).Instance!;
         var customer = exec.Create("Customer", new Dictionary<string, object?> { ["Age"] = 20L }).Instance!;
         var asm = ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var printedMentor = ExportedCSharp.CreateEntity(asm, "Mentor", ("age", 30L));
         var printedAdvisor = ExportedCSharp.CreateEntity(asm, "Advisor", ("age", 25L));
         var printedCustomer = ExportedCSharp.CreateEntity(asm, "Customer", ("age", 20L));

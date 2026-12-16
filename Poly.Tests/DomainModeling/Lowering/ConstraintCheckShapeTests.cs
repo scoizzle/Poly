@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
@@ -152,7 +153,7 @@ public class ConstraintCheckShapeTests {
         // .NET '$' also matches before a final newline, so the author's anchored
         // pattern accepted "ABC\n". The simulator and the printed factory share
         // one lowered guard, so both must reject it with the one existing message.
-        var printedCs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var printedCs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
 
         var sim = ModuleExec.For(domain).Create(
             "E", new Dictionary<string, object?> { ["S"] = "ABC\n" });
@@ -267,7 +268,7 @@ public class ConstraintCheckShapeTests {
     }
 
     private static string PrintCreate(Domain domain, AnalysisResult analysis, string entityName) {
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         return ExportedCSharp.ExtractMethod(cs, $"internal static DomainResult<{entityName}> Create(");
     }
 

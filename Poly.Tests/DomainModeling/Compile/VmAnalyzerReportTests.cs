@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Ontology;
@@ -94,7 +95,7 @@ public sealed class VmAnalyzerReportTests {
                 return new Row(relativePath, "domain has Errors", 0, 0, 0, "");
 
             // These two calls mirror the start of DomainSession.Emit.
-            var types = session.Lower(outcome.Root, outcome.Analysis);
+            var types = session.Lower(outcome.Root, outcome.Analysis.RequireClean());
             var vm = DomainSession.AnalyzeModule(types);
 
             var errors = vm.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Error);

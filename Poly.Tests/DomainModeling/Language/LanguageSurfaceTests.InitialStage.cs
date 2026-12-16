@@ -291,7 +291,7 @@ public sealed partial class LanguageSurfaceTests {
     [Test]
     public async Task InitialStage_Designated_PrintedCreateAssignsDesignatedStage() {
         var (domain, analysis) = InitialStageEvolve(DesignatedDocument);
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
 
         await Assert.That(cs).Contains("this.CurrentStage = OrderStage.Active;");
         await Assert.That(cs).Contains("entered_active").Because("the designated stage's entry effects run (in __EnterInitialStage, which Create calls)");

@@ -26,7 +26,7 @@ public class ConstraintMergeTests {
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);
         if (result.Succeeded)
-            session.Lower(result.Root!, result.Analysis);
+            session.Lower(result.Root!, result.Analysis.RequireClean());
         return result;
     }
 

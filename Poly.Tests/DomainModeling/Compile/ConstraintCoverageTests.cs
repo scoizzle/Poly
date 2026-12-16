@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 
 using Poly.Compile;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
@@ -124,7 +125,7 @@ public class ConstraintCoverageTests {
         builder.Load(new PersistenceEmitLibrary());
         var session = builder.Build();
         var analysis = session.Analyze(domain);
-        var module = DomainProgramProjection.ToSyntax(domain, analysis);
+        var module = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
 
         var thrown = Assert.Throws<InvalidOperationException>(() => ConstraintCompilation.Apply(
             module, domain, analysis, [new BuiltinConstraintCompiler()]));

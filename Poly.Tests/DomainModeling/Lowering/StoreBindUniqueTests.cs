@@ -48,7 +48,7 @@ public class StoreBindUniqueTests {
         // the DEI runtime.
         var domain = ValidDomain.Create("Parking", [entity], extensions: ["persistence"]);
         var analysis = DomainModelAnalyzer.Analyze(domain);
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         var create = ExportedCSharp.ExtractMethod(cs, "static DomainResult<Permit> Create(");
         await Assert.That(create).Contains("var __created = new Permit(");
         await Assert.That(create).DoesNotContain("CheckUnique");
@@ -79,7 +79,7 @@ public class StoreBindUniqueTests {
         if (!evolved.Succeeded)
             throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
                 .Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Message)));
-        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
+        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
 
         await Assert.That(cs).DoesNotContain("public DomainResult EnsureUnique");
         await Assert.That(cs).Contains("private DomainResult EnsureUnique(string propertyName");

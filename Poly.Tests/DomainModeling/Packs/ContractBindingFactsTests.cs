@@ -95,7 +95,7 @@ public sealed class ContractBindingFactsTests {
         await Assert.That(surface.PinKind).IsEqualTo(ContractPinKind.None);
         await Assert.That(surface.PinMatched).IsTrue();
         await Assert.That(surface.LibraryId).IsEqualTo("billing");
-        await Assert.That(session.Lower(domain, analysis).Count).IsGreaterThan(0);
+        await Assert.That(session.Lower(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
     }
 
     [Test]
@@ -313,7 +313,7 @@ public sealed class ContractBindingFactsTests {
         await Assert.That(facts.Endpoint).IsEqualTo("Charge__Small");
         await Assert.That(facts.Status).IsEqualTo(ContractBindingStatus.Bound);
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         var order = files.Single(file => file.FileName == "Order.cs").Source;
         await Assert.That(order).Contains("Contract endpoint 'Billing.Charge__Small' request:");
         await Assert.That(order.Contains("Contract endpoint 'Billing.Charge__Amount' request:", StringComparison.Ordinal)).IsFalse();
@@ -390,7 +390,7 @@ public sealed class ContractBindingFactsTests {
 
         await Assert.That(analysis.HasErrors).IsTrue();
         await Assert.That(facts!.Status).IsNotEqualTo(ContractBindingStatus.Bound);
-        await Assert.That(() => session.Emit(domain, analysis)).Throws<InvalidOperationException>();
+        await Assert.That(() => session.Emit(domain, analysis.RequireClean())).Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -412,7 +412,7 @@ public sealed class ContractBindingFactsTests {
             """;
         var (domain, session, analysis) = Analyze(poly, StripeLibrary());
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         var order = files.Single(file => file.FileName == "Order.cs").Source;
         await Assert.That(order).Contains("adapterResult0");
         await Assert.That(order).Contains("adapterResult1");

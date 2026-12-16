@@ -2336,7 +2336,7 @@ E: entity {{
         var recursive = new EffectLoweringPass(entity, LoweringFixtures.Context(new ThisReference(), entity))
             .TryLowerVmNode(new InvokeActionEffect("Tick", []));
         await Assert.That(recursive).IsNotNull();
-        var module = RuntimeAnalysisCache.GetOrLower(state.Domain, state.Execution.Session, state.Execution.Analysis);
+        var module = RuntimeAnalysisCache.GetOrLower(state.Domain, state.Execution.Session, state.Execution.Analysis.RequireClean());
         RuntimeAnalysisCache.ReplaceModule(state.Domain, [.. module.Select(type => type.Name != "Loop" ? type : type with {
             Methods = [.. type.Methods!.Select(m => m.Name == "Tick" ? m with { Body = recursive } : m)],
         })]);

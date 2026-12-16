@@ -27,12 +27,12 @@ public class CacheSessionGuardTests {
     [Test]
     public async Task BindingASessionWithDifferentLibraries_OverACachedModule_Throws() {
         var (domain, sessionA, analysisA) = Build(withPersistence: true);
-        var moduleA = RuntimeAnalysisCache.GetOrLower(domain, sessionA, analysisA);
+        var moduleA = RuntimeAnalysisCache.GetOrLower(domain, sessionA, analysisA.RequireClean());
         await Assert.That(moduleA.Count).IsGreaterThan(0);
 
         var (_, sessionB, analysisB) = Rebuild(domain, withPersistence: false);
 
-        await Assert.That(() => RuntimeAnalysisCache.GetOrLower(domain, sessionB, analysisB))
+        await Assert.That(() => RuntimeAnalysisCache.GetOrLower(domain, sessionB, analysisB.RequireClean()))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("already has a module");
     }
@@ -44,10 +44,10 @@ public class CacheSessionGuardTests {
     [Test]
     public async Task RefusedRebind_LeavesTheCachedModuleInPlace() {
         var (domain, sessionA, analysisA) = Build(withPersistence: true);
-        var moduleA = RuntimeAnalysisCache.GetOrLower(domain, sessionA, analysisA);
+        var moduleA = RuntimeAnalysisCache.GetOrLower(domain, sessionA, analysisA.RequireClean());
 
         var (_, sessionB, analysisB) = Rebuild(domain, withPersistence: false);
-        await Assert.That(() => RuntimeAnalysisCache.GetOrLower(domain, sessionB, analysisB))
+        await Assert.That(() => RuntimeAnalysisCache.GetOrLower(domain, sessionB, analysisB.RequireClean()))
             .Throws<InvalidOperationException>();
 
         await Assert.That(RuntimeAnalysisCache.TryGetModule(domain, out var stillThere)).IsTrue();
@@ -63,10 +63,10 @@ public class CacheSessionGuardTests {
     [Test]
     public async Task ReopeningFromTheDomain_OverACachedModule_IsRefused() {
         var (domain, sessionA, analysisA) = Build(withPersistence: true);
-        RuntimeAnalysisCache.GetOrLower(domain, sessionA, analysisA);
+        RuntimeAnalysisCache.GetOrLower(domain, sessionA, analysisA.RequireClean());
 
         var reopened = sessionA.WithDomain(domain);
-        await Assert.That(() => RuntimeAnalysisCache.GetOrLower(domain, reopened, analysisA))
+        await Assert.That(() => RuntimeAnalysisCache.GetOrLower(domain, reopened, analysisA.RequireClean()))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("already has a module");
     }
@@ -74,8 +74,8 @@ public class CacheSessionGuardTests {
     [Test]
     public async Task RebindingTheSameSession_IsAllowed() {
         var (domain, sessionA, analysisA) = Build(withPersistence: true);
-        var moduleA = RuntimeAnalysisCache.GetOrLower(domain, sessionA, analysisA);
-        var again = RuntimeAnalysisCache.GetOrLower(domain, sessionA, analysisA);
+        var moduleA = RuntimeAnalysisCache.GetOrLower(domain, sessionA, analysisA.RequireClean());
+        var again = RuntimeAnalysisCache.GetOrLower(domain, sessionA, analysisA.RequireClean());
         await Assert.That(ReferenceEquals(again, moduleA)).IsTrue();
     }
 
@@ -106,7 +106,7 @@ public class CacheSessionGuardTests {
     [Test]
     public async Task EvolveWithoutASession_AfterLower_ReusesTheCompilationSession() {
         var (domain, session, analysis) = Build(withPersistence: true);
-        RuntimeAnalysisCache.GetOrLower(domain, session, analysis);
+        RuntimeAnalysisCache.GetOrLower(domain, session, analysis.RequireClean());
 
         // No session argument: the gate must reuse the bound one, not open a fresh session over a
         // domain that already has a module (which Bind refuses).

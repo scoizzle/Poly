@@ -41,7 +41,7 @@ public class StageEntryFactsParityTests {
     }
 
     private static HashSet<string> LowerOracle(Domain domain, AnalysisResult analysis, Entity entity) {
-        var type = DomainProgramProjection.ToSyntax(domain, analysis).Single(t => t.Name == entity.Name);
+        var type = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).Single(t => t.Name == entity.Name);
         var ctor = type.Constructors!.Single(c => c.Body is not null);
         var ctorParameters = (ctor.Parameters ?? []).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         var methods = (type.Methods ?? []).ToLookup(m => m.Name, StringComparer.Ordinal);

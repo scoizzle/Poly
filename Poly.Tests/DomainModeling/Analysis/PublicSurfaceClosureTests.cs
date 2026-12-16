@@ -11,7 +11,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// #417 (epic #427, spike #413 decision 12): a public member is the exported contract,
 /// so its signature must be closed. A parameter, result, or public value-type field
 /// that names a type internal to the declaring domain is <c>DMCON002</c> and refuses
-/// <c>Lower</c> through the existing <c>ThrowIfHasErrors</c> door.
+/// <c>Lower</c>: its analysis is never a <c>CleanAnalysis</c>.
 /// <para>
 /// #418: a public action must also be reachable through public. A public action on an
 /// internal entity is <c>DMCON003</c>, because a public entity exports its name and its
@@ -386,7 +386,7 @@ public sealed class PublicSurfaceClosureTests {
             """);
 
         await Assert.That(analysis.HasErrors).IsTrue();
-        await Assert.That(() => session.Lower(domain, analysis))
+        await Assert.That(() => session.Lower(domain, analysis.RequireClean()))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("Pay");
     }
@@ -419,7 +419,7 @@ public sealed class PublicSurfaceClosureTests {
         var (domain, analysis, session) = Evolve(InternalParameterDsl);
 
         await Assert.That(analysis.HasErrors).IsTrue();
-        await Assert.That(() => session.Lower(domain, analysis))
+        await Assert.That(() => session.Lower(domain, analysis.RequireClean()))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("Money");
     }
@@ -443,7 +443,7 @@ public sealed class PublicSurfaceClosureTests {
         var (domain, analysis, session) = Evolve(FixedDsl);
 
         await Assert.That(analysis.HasErrors).IsFalse();
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         await Assert.That(module.Count).IsGreaterThan(0);
     }
 

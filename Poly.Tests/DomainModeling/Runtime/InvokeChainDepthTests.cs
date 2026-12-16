@@ -72,8 +72,7 @@ public class InvokeChainDepthTests {
         var outcome = executor.Invoke(created.Instance!, "A1");
 
         await Assert.That(outcome.Succeeded).IsFalse();
-        await Assert.That(outcome.Error).Contains("invoke chain is too deep");
-        await Assert.That(outcome.Error).Contains("Shorten the chain");
+        await Assert.That(outcome.DepthStop).IsEqualTo(ModuleDepthStop.InvokeChainTooDeep);
     }
 
     /// <summary>The initial stage's entry invokes the chain, so the refusal must surface from <c>Create</c>.</summary>
@@ -83,8 +82,7 @@ public class InvokeChainDepthTests {
         var created = executor.Create("A", new Dictionary<string, object?>());
 
         await Assert.That(created.Succeeded).IsFalse();
-        await Assert.That(created.Error).Contains("invoke chain is too deep");
-        await Assert.That(created.Error).Contains("Shorten the chain");
+        await Assert.That(created.DepthStop).IsEqualTo(ModuleDepthStop.InvokeChainTooDeep);
     }
 
     [Test]

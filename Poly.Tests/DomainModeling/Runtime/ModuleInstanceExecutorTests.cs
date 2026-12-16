@@ -51,7 +51,7 @@ public sealed class ModuleInstanceExecutorTests {
 
         await Assert.That(first.Succeeded).IsTrue();
         await Assert.That(second.Succeeded).IsFalse();
-        await Assert.That(second.Error).Contains("Unique constraint violated");
+        await Assert.That(second.Failure!.Kind).IsEqualTo(DomainFailureKind.Unique);
         await Assert.That(executor.Instances.Count).IsEqualTo(1);
         await Assert.That(executor.Storage.Exists("Widget", "Code", "A")).IsTrue();
     }
@@ -73,7 +73,7 @@ public sealed class ModuleInstanceExecutorTests {
 
         await Assert.That(first.Succeeded).IsTrue();
         await Assert.That(second.Succeeded).IsFalse();
-        await Assert.That(second.Error).Contains("Unique constraint violated");
+        await Assert.That(second.Failure!.Kind).IsEqualTo(DomainFailureKind.Unique);
         await Assert.That(executor.Storage.Exists("Thing", "K", "9")).IsTrue();
     }
 
@@ -138,7 +138,7 @@ public sealed class ModuleInstanceExecutorTests {
         var outcome = executor.Invoke(a, "Relabel", Values(("code", "B")));
 
         await Assert.That(outcome.Succeeded).IsFalse();
-        await Assert.That(outcome.Error).Contains("Unique constraint violated");
+        await Assert.That(outcome.Failure!.Kind).IsEqualTo(DomainFailureKind.Unique);
         await Assert.That(a.Bag["Code"]).IsEqualTo("A");
         await Assert.That(executor.Storage.Exists("Widget", "Code", "A")).IsTrue();
     }
@@ -390,7 +390,7 @@ public sealed class ModuleInstanceExecutorTests {
         var outcome = executor.Invoke(lot, "IssueTwice");
 
         await Assert.That(outcome.Succeeded).IsFalse();
-        await Assert.That(outcome.Error).Contains("Unique constraint violated");
+        await Assert.That(outcome.Failure!.Kind).IsEqualTo(DomainFailureKind.Unique);
         await Assert.That(lot.Bag["Issued"]).IsEqualTo(0L);
         await Assert.That(((System.Collections.IList)lot.Bag["_permits"]!).Count).IsEqualTo(0);
         await Assert.That(executor.Instances.Count).IsEqualTo(1);
@@ -666,7 +666,8 @@ public sealed class ModuleInstanceExecutorTests {
 
         await Assert.That(blocked.Succeeded).IsFalse();
         await Assert.That(blocked.FailedGuards).Contains("IsAdult");
-        await Assert.That(blocked.Error).Contains("blocked by policy 'IsAdult'");
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(blocked.Failure.Guard).IsEqualTo("IsAdult");
         await Assert.That(Stage(minor)).IsEqualTo("Draft");
     }
 
@@ -711,7 +712,6 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
         await Assert.That(blocked.Failure.Guard).IsEqualTo("IsAdult");
         await Assert.That(blocked.Failure.ElementPath).IsEqualTo("Person.Activate");
-        await Assert.That(blocked.Failure.Message).Contains("blocked by policy 'IsAdult'");
         await Assert.That(Stage(minor)).IsEqualTo("Draft");
     }
 
@@ -724,7 +724,6 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(second.Succeeded).IsFalse();
         await Assert.That(second.Failure!.Kind).IsEqualTo(DomainFailureKind.Unique);
         await Assert.That(second.Failure.ElementPath).IsEqualTo("Widget.Code");
-        await Assert.That(second.Failure.Message).Contains("Unique constraint violated");
         await Assert.That(executor.Instances.Count).IsEqualTo(1);
         await Assert.That(executor.Storage.Exists("Widget", "Code", "A")).IsTrue();
     }
@@ -1074,7 +1073,8 @@ public sealed class ModuleInstanceExecutorTests {
 
         await Assert.That(ReferenceEquals(((System.Collections.IList)order.Bag["_lines"]!)[0], good.Bag)).IsTrue();
         await Assert.That(outcome.Succeeded).IsFalse();
-        await Assert.That(outcome.Error).Contains("blocked by policy 'IsPositive'");
+        await Assert.That(outcome.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(outcome.Failure.Guard).IsEqualTo("IsPositive");
         await Assert.That(good.Bag["Qty"]).IsEqualTo(5L);
         await Assert.That(bad.Bag["Qty"]).IsEqualTo(0L);
         await Assert.That(order.Bag["Note"]).IsNull();
@@ -1112,7 +1112,8 @@ public sealed class ModuleInstanceExecutorTests {
         var outcome = executor.Invoke(widget, "Go");
 
         await Assert.That(outcome.Succeeded).IsFalse();
-        await Assert.That(outcome.Error).Contains("must be <= 10");
+        await Assert.That(outcome.Failure!.Kind).IsEqualTo(DomainFailureKind.Range);
+        await Assert.That(outcome.Failure.ElementPath).IsEqualTo("Widget.Score");
         await Assert.That(Stage(widget)).IsEqualTo("Draft");
         await Assert.That(widget.Bag["Score"]).IsEqualTo(5L);
         await Assert.That(watcher.Bag["Hits"]).IsEqualTo(0L);

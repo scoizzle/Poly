@@ -258,7 +258,9 @@ public sealed partial class ModuleInstanceExecutor {
 
     // ── transactions ──────────────────────────────────────────────────────────
 
-    private sealed class HostException(string message) : Exception(message);
+    private sealed class HostException(string message, ModuleDepthStop? depthStop = null) : Exception(message) {
+        public ModuleDepthStop? DepthStop { get; } = depthStop;
+    }
 
     /// <param name="constraintThrows">
     /// Void contexts throw <see cref="ConstraintFailureException"/> instead of returning
@@ -278,7 +280,7 @@ public sealed partial class ModuleInstanceExecutor {
             // LOCAL: a host-call failure unwinds inside this executor to its transaction entry, which turns
             // it into a ModuleOutcome; it never crosses the public API.
             Restore(state);
-            return ModuleOutcome.Fail(ex.Message);
+            return ModuleOutcome.Fail(ex.Message) with { DepthStop = ex.DepthStop };
         }
         catch (ConstraintFailureException) when (constraintThrows) {
             if (!keepConstraintMutations)
@@ -604,8 +606,8 @@ public sealed partial class ModuleInstanceExecutor {
     /// </summary>
     private static HostException CompileFailureHost(RunOutcome outcome, string stackBudgetMessage) =>
         outcome switch {
-            InvokeChainTooDeep refusal => new HostException(refusal.Message),
-            StackBudgetSpent => new HostException(stackBudgetMessage),
+            InvokeChainTooDeep refusal => new HostException(refusal.Message, ModuleDepthStop.InvokeChainTooDeep),
+            StackBudgetSpent => new HostException(stackBudgetMessage, ModuleDepthStop.StackBudgetSpent),
             CompileRejected refusal => throw Rethrown(refusal.Exception),
             Ran => throw new InvalidOperationException("A run outcome is not a compile failure."),
         };

@@ -414,7 +414,9 @@ public static class PolyEdit {
             if (marked)
                 return DslGrammar.IsValueWord(first) ? "value" : "entity";
             if (At(1).Kind == DslTokenKind.Colon)
+#pragma warning disable POLYTOK002 // reviewed unchecked-kind read (G-13c)
                 return DslTokenText.Word(At(2)) switch {
+#pragma warning restore POLYTOK002
                     "enum" => "enum",
                     "value" => "value",
                     "contract" => "contract",

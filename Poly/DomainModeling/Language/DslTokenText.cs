@@ -24,6 +24,7 @@ internal static class DslTokenText {
     /// canonical spelling, and <c>""</c> for every other kind. A string literal is not a word, so
     /// <c>X: "enum"</c> is not an enum and <c>Red "abc"</c> in an enum body is not a reserved word.
     /// </summary>
+    [Obsolete("Check the kind and read Name()/TextEquals; reviewed call sites suppress this", DiagnosticId = "POLYTOK002")]
     public static string Word(DslToken token) => token.Kind switch {
         DslTokenKind.Identifier => token.Name(),
         DslTokenKind.StringLiteral or DslTokenKind.Number or DslTokenKind.EndOfFile => "",

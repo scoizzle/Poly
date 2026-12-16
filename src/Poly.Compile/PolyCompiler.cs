@@ -352,7 +352,9 @@ public sealed class PolyCompiler {
         DiagnosticBuilder build, DslSyntaxTree tree, string id, int occurrence, string severity, string code, string message) {
         var count = 0;
         for (var i = 0; i + 1 < tree.Tokens.Count; i++) {
+#pragma warning disable POLYTOK002 // reviewed unchecked-kind read (G-13c)
             if (tree.Tokens[i].Kind != DslTokenKind.Uses || DslTokenText.Word(tree.Tokens[i + 1]) != id)
+#pragma warning restore POLYTOK002
                 continue;
             if (++count == occurrence) {
                 var token = tree.Tokens[i + 1];

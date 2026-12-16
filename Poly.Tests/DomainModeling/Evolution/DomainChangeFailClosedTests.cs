@@ -25,6 +25,24 @@ public class DomainChangeFailClosedTests {
         await Assert.That(unclassified).IsEmpty()
             .Because("every targeted DomainChange needs a missing-target row: " + string.Join(", ", unclassified));
 
+        await AssertAllRolledBack(start, rows);
+    }
+
+    [Test]
+    public async Task EveryChildTargetedChange_WithMissingChildOnExistingParent_FailsAndRollsBack() {
+        var start = new Domain("Test", [
+            new Entity("Order",
+                [new Property("Existing", new DomainTypeReference("Text"), [])],
+                [new Poly.DomainModeling.Ontology.Action("Submit", InvocationResult.Void, [], [], [])],
+                [new Policy("Guard", DomainExpression.Literal(true))],
+                [new Stage("Active", [], [], [], [])]),
+        ]);
+
+        await AssertAllRolledBack(start, MissingChildTargetChanges());
+    }
+
+    private static async Task AssertAllRolledBack(
+        Domain start, IReadOnlyList<(string Name, DomainChange Change)> rows) {
         var failures = new List<string>();
         foreach (var (name, change) in rows) {
             var result = new DomainEvolution(start).Apply([change]);
@@ -50,6 +68,28 @@ public class DomainChangeFailClosedTests {
         typeof(AddImportedContractChange),
         typeof(AddContractBindingChange),
     ];
+
+    private static IReadOnlyList<(string Name, DomainChange Change)> MissingChildTargetChanges() {
+        const string missing = "Missing";
+        var type = new DomainTypeReference("Missing");
+        var policy = new Policy("P", DomainExpression.Literal(true));
+        var effect = new StageTransitionEffect(new StageReference("Missing"));
+        var constraint = new RequiredConstraint();
+
+        return [
+            ("RemovePropertyFromEntityChange", new RemovePropertyFromEntityChange("Order", missing)),
+            ("RemoveStageChange", new RemoveStageChange("Order", missing)),
+            ("RemoveActionChange", new RemoveActionChange("Order", missing)),
+            ("RemovePolicyFromEntityChange", new RemovePolicyFromEntityChange("Order", missing)),
+            ("AddActionToStageChange", new AddActionToStageChange("Order", "MissingStage", "Submit")),
+            ("AddPolicyToStageChange", new AddPolicyToStageChange("Order", "MissingStage", policy)),
+            ("RemovePolicyFromStageChange", new RemovePolicyFromStageChange("Order", "MissingStage", "Guard")),
+            ("AddOnEntryEffectToStageChange", new AddOnEntryEffectToStageChange("Order", "MissingStage", effect)),
+            ("ChangePropertyTypeChange", new ChangePropertyTypeChange("Order", "MissingProperty", type)),
+            ("AddConstraintToPropertyChange",
+                new AddConstraintToPropertyChange("Order", "MissingProperty", constraint)),
+        ];
+    }
 
     private static IReadOnlyList<(string Name, DomainChange Change)> MissingTargetChanges() {
         const string missing = "Missing";

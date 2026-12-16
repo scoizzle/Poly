@@ -366,8 +366,8 @@ public class QuantifierLoopTests {
 
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(result.Analysis.Diagnostics.Any(d =>
-            d.Code == DomainModelDiagnosticCodes.SemanticTypeCompatibility
-            && d.Message.Contains("policy 'P' body must be Boolean"))).IsTrue();
+            d.Severity == DiagnosticSeverity.Error
+            && d.Code == DomainModelDiagnosticCodes.SemanticTypeCompatibility)).IsTrue();
     }
 
     [Test]

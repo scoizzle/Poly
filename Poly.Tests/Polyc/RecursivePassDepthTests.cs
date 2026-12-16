@@ -338,10 +338,11 @@ public class RecursivePassDepthTests {
     /// compiler doors call behind their hop (<c>DomainSession.AnalyzeModule</c>, <c>DomainSession.Lower</c>,
     /// <c>DomainDslPrinter.Print</c>). How much stack a door needs depends on the platform and on how warm the process
     /// is (cold JIT and first-use static initialisation run on the same thread), so no single size is "too small"
-    /// everywhere: on Linux x64 a warm 128 KB thread completes print and lower. Each door therefore walks up a ladder
-    /// of stack sizes from below the runtime's sufficient-stack probe floor to the 16 MB parse stack: it must fail typed
-    /// on the smallest rung, complete on the parse stack, and never regress to failure once it has completed. An abort
-    /// anywhere on the ladder kills the run.
+    /// everywhere: on Linux x64 a warm 128 KB thread completes print and lower. The exact crossing size varies with
+    /// JIT tiering and static initialisation and is not monotonic across independent fresh-stack threads, so each door
+    /// walks a ladder of stack sizes from below the runtime's sufficient-stack probe floor to the 16 MB parse stack:
+    /// every rung must be either the typed failure or "ok", the smallest rung (64 KB) must fail typed, and the largest
+    /// rung (16 MB) must complete. An abort or any other exception type anywhere on the ladder fails the run.
     /// </summary>
     [Test]
     [Arguments("analyze")]
@@ -351,12 +352,9 @@ public class RecursivePassDepthTests {
         var outcomes = StackLadderKb.Select(kb => (Kb: kb, Outcome: DirectDoorCell(door, kb))).ToList();
         var ladder = string.Join(", ", outcomes.Select(o => $"{o.Kb} KB: {o.Outcome}"));
 
+        await Assert.That(outcomes.All(o => o.Outcome is TypedStackFailure or "ok")).IsTrue().Because(ladder);
         await Assert.That(outcomes[0].Outcome).IsEqualTo(TypedStackFailure).Because(ladder);
         await Assert.That(outcomes[^1].Outcome).IsEqualTo("ok").Because(ladder);
-        var firstOk = outcomes.FindIndex(o => o.Outcome == "ok");
-        await Assert.That(firstOk).IsGreaterThan(-1).Because(ladder);
-        await Assert.That(outcomes.Take(firstOk).All(o => o.Outcome == TypedStackFailure)).IsTrue().Because(ladder);
-        await Assert.That(outcomes.Skip(firstOk).All(o => o.Outcome == "ok")).IsTrue().Because(ladder);
     }
 
     /// <summary>From below the runtime's sufficient-stack probe floor up to the 16 MB parse stack.</summary>

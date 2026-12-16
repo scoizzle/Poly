@@ -51,15 +51,11 @@ public sealed class BenchmarkDecisionSmokeTests {
 
     [Test]
     public async Task DecisionBenchmarks_RunOneIteration() {
-        var analysisCases = AnalysisBenchmark.Cases().ToList();
-        await Assert.That(analysisCases.Count).IsGreaterThan(0)
-            .Because("the analysis argument source must enumerate every golden document");
-        var analysis = new AnalysisBenchmark();
-        foreach (var entry in analysisCases) {
-            var result = analysis.Analysis_DomainGate(entry);
-            await Assert.That(result.HasErrors).IsFalse()
-                .Because($"{entry} must analyze clean; a row over an error tree measures nothing");
-        }
+        // One analysis case: the document list is tied to GoldenDomains.Compilable above, and the goldens' clean
+        // analysis is the golden suites' to prove; walking every golden here repeats that work.
+        var analysisEntry = AnalysisBenchmark.Cases().First();
+        await Assert.That(new AnalysisBenchmark().Analysis_DomainGate(analysisEntry).HasErrors).IsFalse()
+            .Because($"{analysisEntry} must analyze clean; a row over an error tree measures nothing");
 
         var simulator = new SimulatorInvokeBenchmark();
         var simulatorCases = SimulatorInvokeBenchmark.Cases().ToList();

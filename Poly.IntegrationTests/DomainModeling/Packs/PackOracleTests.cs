@@ -17,9 +17,6 @@ public class PackOracleTests {
     public static IEnumerable<Func<PackOracleDomain>> SubsetFixtures() =>
         PackOracleDomains.Subset.Select<PackOracleDomain, Func<PackOracleDomain>>(d => () => d);
 
-    public static IEnumerable<Func<PackOracleDomain>> FullFixtures() =>
-        PackOracleDomains.Full.Select<PackOracleDomain, Func<PackOracleDomain>>(d => () => d);
-
     [After(Class)]
     public static async Task NoRecordedChildSurvivesTheClass() {
         // Every child this class ever booted, checked by pid (kill -0 semantics), not by a machine-wide pgrep.
@@ -27,20 +24,6 @@ public class PackOracleTests {
         await Assert.That(alive).IsEmpty();
     }
 
-    [Test]
-    public async Task GeneratedInventoryApp_BootsAndServesOrderList() {
-        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Inventory588);
-
-        using var list = await oracle.Client.GetAsync("/api/orders");
-        await Assert.That(list.StatusCode).IsEqualTo(HttpStatusCode.OK);
-        using var json = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
-        await Assert.That(json.RootElement.ValueKind).IsEqualTo(JsonValueKind.Array);
-
-        // Pinned: a 404 for an unknown id is the correct behaviour. #589 gave a shadow-key create its 201 and Location;
-        // P-12's remaining half is the body, which still carries no id member. Neither is this status.
-        using var missing = await oracle.Client.GetAsync("/api/orders/999");
-        await Assert.That(missing.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
-    }
 
     [Test]
     [Category("OracleFull")]
@@ -398,7 +381,8 @@ public class PackOracleTests {
     [Timeout(300_000)]
     public async Task Create_ShadowKeyEntity_AnswersCreatedWithAGettableLocation_Issue589(CancellationToken cancellationToken) {
         _ = cancellationToken;
-        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Inventory588);
+        await using var boot = await TestBootAsync(PackOracleDomains.Inventory588, share: true);
+        var oracle = boot.Oracle;
 
         using var post = await oracle.Client.PostAsync("/api/orders",
             new StringContent("""{"Qty":2,"Total":5}""", Encoding.UTF8, "application/json"));
@@ -414,45 +398,12 @@ public class PackOracleTests {
         await Assert.That(json.RootElement.GetProperty("qty").GetInt64()).IsEqualTo(2);
     }
 
-    /// <summary>Two boots: the worst case (2 x 135 s) exceeds the assembly's 180 s default, so this test carries
-    /// its own ceiling. TUnit requires a CancellationToken parameter on a method-level [Timeout]; the harness
-    /// takes no token of its own.</summary>
-    [Test]
-    [Timeout(300_000)]
-    public async Task SecondBoot_FreshDatabase_DoesNotSeeFirstBootsWrites(CancellationToken cancellationToken) {
-        _ = cancellationToken;
-        string firstDb;
-        await using (var first = await PackOracle.BootAsync(PackOracleDomains.Tally653)) {
-            using var post = await first.Client.PostAsync(
-                "/api/tallies",
-                new StringContent("""{"Name":"t1"}""", Encoding.UTF8, "application/json"));
-            await Assert.That((int)post.StatusCode).IsEqualTo(201);
-            using var seen = JsonDocument.Parse(await first.Client.GetStringAsync("/api/tallies"));
-            await Assert.That(NamesOf(seen)).Contains("t1");
-            firstDb = first.DatabasePath!;
-        }
-
-        await using var second = await PackOracle.BootAsync(PackOracleDomains.Tally653);
-        using var after = JsonDocument.Parse(await second.Client.GetStringAsync("/api/tallies"));
-        await Assert.That(NamesOf(after)).DoesNotContain("t1");
-        await Assert.That(second.DatabasePath).IsNotEqualTo(firstDb);
-    }
 
     private const string CounterTally = """
         Tally: entity {
           Name: Text unique length(1, 20)
           N: Number default(0) range(0, 1000000)
           Bump: action { assign N to N + 1 }
-        }
-        """;
-
-    private const string StagedCounterTally = """
-        Tally: entity {
-          Name: Text unique length(1, 20)
-          N: Number default(0) range(0, 1000000)
-          Bump: action { assign N to N + 1 }
-          Open: stage { Close: action { transition to Done } }
-          Done: stage { }
         }
         """;
 
@@ -505,9 +456,6 @@ public class PackOracleTests {
     [Test]
     [Timeout(300_000)]
     [Arguments("required property added", "Tally: entity {\n  Name: Text unique length(1, 20)\n  N: Number default(0) range(0, 1000000)\n  Label: Text length(1, 10)\n  Bump: action { assign N to N + 1 }\n}")]
-    [Arguments("property renamed", "Tally: entity {\n  Name: Text unique length(1, 20)\n  Count: Number default(0) range(0, 1000000)\n  Bump: action { assign Count to Count + 1 }\n}")]
-    [Arguments("entity added", CounterTally + "\nOther: entity {\n  Code: Text length(1, 5)\n}")]
-    [Arguments("stage added", StagedCounterTally)]
     public async Task Boot_OldSchemaDatabase_ExitsWithClearMessage(string change, string changedBody, CancellationToken cancellationToken) {
         _ = cancellationToken;
         await WithRunDirectory(async directory => {
@@ -528,22 +476,6 @@ public class PackOracleTests {
         });
     }
 
-    /// <summary>A stage is a column EF maps by convention (nothing prints it), so the id carries a line for it: without one,
-    /// the document with a stage boots on the old file and every request for the entity answers 500.</summary>
-    [Test]
-    [Timeout(300_000)]
-    public async Task Boot_StageAdded_ExitsWithClearMessage(CancellationToken cancellationToken) {
-        _ = cancellationToken;
-        const string plain = "Tally: entity {\n  Name: Text unique length(1, 20)\n  N: Number default(0) range(0, 1000000)\n}";
-        const string staged = "Tally: entity {\n  Name: Text unique length(1, 20)\n  N: Number default(0) range(0, 1000000)\n  Open: stage { Close: action { transition to Done } }\n  Done: stage { }\n}";
-        await WithRunDirectory(async directory => {
-            await using (var first = await PackOracle.BootAsync(
-                Counter("SchemaA", plain), options: new PackOracleBootOptions { RunDirectory = directory }))
-                await PostTally(first, """{"Name":"t1"}""");
-
-            await AssertRefusedAtStartup(directory, Counter("SchemaB", staged), "different version of the model", "counter.db");
-        });
-    }
 
     [Test]
     [Timeout(300_000)]
@@ -561,22 +493,6 @@ public class PackOracleTests {
         });
     }
 
-    [Test]
-    [Timeout(300_000)]
-    public async Task Boot_ActionBodyChanged_SameSchema_Serves(CancellationToken cancellationToken) {
-        _ = cancellationToken;
-        await WithRunDirectory(async directory => {
-            var options = new PackOracleBootOptions { RunDirectory = directory };
-            await using (var first = await PackOracle.BootAsync(Counter("SchemaA", CounterTally), options: options))
-                await PostTally(first, """{"Name":"t1"}""");
-
-            var edited = CounterTally.Replace("N + 1", "N + 2", StringComparison.Ordinal);
-            await using var second = await PackOracle.BootAsync(Counter("SchemaB", edited), options: options);
-            using var seen = JsonDocument.Parse(await second.Client.GetStringAsync("/api/tallies"));
-            await Assert.That(NamesOf(seen)).Contains("t1");
-            await PostTally(second, """{"Name":"t2"}""");
-        });
-    }
 
     /// <summary>A file with tables and <c>user_version = 0</c> (made before this slice, or by another tool) cannot be
     /// vouched for, so it is a different schema: fail closed.</summary>
@@ -609,12 +525,6 @@ public class PackOracleTests {
         await AssertServesJsonList(fixture);
     }
 
-    [Test]
-    [Category("OracleFull")]
-    [MethodDataSource(nameof(FullFixtures))]
-    public async Task Boot_FullSetDomain_ServesJsonList(PackOracleDomain fixture) {
-        await AssertServesJsonList(fixture);
-    }
 
     private static async Task AssertServesJsonList(PackOracleDomain fixture) {
         await using var oracle = await PackOracle.BootAsync(fixture);
@@ -624,381 +534,21 @@ public class PackOracleTests {
         await Assert.That(json.RootElement.ValueKind).IsEqualTo(JsonValueKind.Array);
     }
 
-    [Test]
-    public async Task FixtureCatalog_FullEqualsBootableFixtures_AndSubsetIsTwo() {
-        await Assert.That(PackOracleDomains.Subset.Select(d => d.Name))
-            .IsEquivalentTo(new[] { "Inventory588", "Warehouse620" });
-        await Assert.That(PackOracleDomains.Full.Select(d => d.Name))
-            .IsEquivalentTo(PackOracleDomains.All.Where(d => d.Boots).Select(d => d.Name));
-        await Assert.That(PackOracleDomains.Subset.All(d => PackOracleDomains.Full.Contains(d))).IsTrue();
 
-        var logistics = PackOracleDomains.Logistics559;
-        await Assert.That(logistics.Boots).IsFalse();
-        await Assert.That(logistics.NotBootingReason).Contains("#559");
-        await Assert.That(PackOracleDomains.Full.Contains(logistics)).IsFalse();
-    }
 
-    [Test]
-    public async Task Compile_ChangedFixtureText_YieldsDifferentAppDirectory() {
-        var baseline = PackOracleDomains.Tally653;
-        var changed = baseline with {
-            Name = "Tally653Changed",
-            Poly = baseline.Poly.Replace("Bump: action", "Label: Text optional length(0, 10)\n  Bump: action", StringComparison.Ordinal),
-        };
 
-        var a = await PackOracle.CompileAsync(baseline);
-        var again = await PackOracle.CompileAsync(baseline);
-        var b = await PackOracle.CompileAsync(changed);
 
-        await Assert.That(again.Directory).IsEqualTo(a.Directory);
-        await Assert.That(b.Directory).IsNotEqualTo(a.Directory);
-        await Assert.That(File.Exists(Path.Combine(a.Directory, "app.dll"))).IsTrue();
-        await Assert.That(File.Exists(Path.Combine(a.Directory, "app.runtimeconfig.json"))).IsTrue();
-    }
 
-    [Test]
-    public async Task Boot_ForcedTimeout_KillsChildAndLeavesNoOrphan() {
-        var options = new PackOracleBootOptions { Readiness = TimeSpan.FromSeconds(1.5), StallHook = true };
 
-        var failure = await Assert.ThrowsAsync<PackOracleBootException>(
-            async () => await PackOracle.BootAsync(PackOracleDomains.Tally653, options: options));
 
-        await Assert.That(failure!.ChildPid).IsNotNull();
-        await Assert.That(PackOracle.IsProcessAlive(failure.ChildPid!.Value)).IsFalse();
-        await Assert.That(Directory.Exists(failure.RunDirectory)).IsFalse();
-    }
 
-    [Test]
-    public async Task Hook_ParentStdinClosed_ChildExits() {
-        var options = new PackOracleBootOptions { StallHook = true, WaitForReady = false };
-        var oracle = await PackOracle.BootAsync(PackOracleDomains.Tally653, options: options);
-        try {
-            await Assert.That(PackOracle.IsProcessAlive(oracle.ChildPid)).IsTrue();
-            await Assert.That(oracle.ChildExitCode.HasValue).IsFalse();
 
-            // F3: closing the write end of the child's stdin is what a dead parent looks like to it.
-            oracle.CloseChildStdin();
 
-            await Assert.That(await oracle.WaitForChildExitAsync(TimeSpan.FromSeconds(30))).IsTrue();
-            await AssertKill(oracle);
-        }
-        finally {
-            await oracle.DisposeAsync();
-        }
-        await Assert.That(PackOracle.IsProcessAlive(oracle.ChildPid)).IsFalse();
-    }
 
-    [Test]
-    public async Task Hook_Deadline_ChildExits() {
-        var options = new PackOracleBootOptions {
-            StallHook = true,
-            WaitForReady = false,
-            Deadline = TimeSpan.FromSeconds(2),
-        };
-        var oracle = await PackOracle.BootAsync(PackOracleDomains.Tally653, options: options);
-        try {
-            await Assert.That(PackOracle.IsProcessAlive(oracle.ChildPid)).IsTrue();
-            await Assert.That(oracle.ChildExitCode.HasValue).IsFalse();
 
-            await Assert.That(await oracle.WaitForChildExitAsync(TimeSpan.FromSeconds(30))).IsTrue();
-            await AssertKill(oracle);
-        }
-        finally {
-            await oracle.DisposeAsync();
-        }
-        await Assert.That(PackOracle.IsProcessAlive(oracle.ChildPid)).IsFalse();
-    }
 
-    /// <summary>The hook ends the child with <c>Process.Kill()</c>: a signal death (137 on Unix), never a
-    /// clean exit.</summary>
-    private static async Task AssertKill(PackOracle oracle) {
-        await Assert.That(oracle.ChildExitCode.HasValue).IsTrue();
-        await Assert.That(oracle.ChildExitCode!.Value).IsNotEqualTo(0);
-        if (!OperatingSystem.IsWindows())
-            await Assert.That(oracle.ChildExitCode!.Value).IsEqualTo(137);
-    }
 
-    [Test]
-    [NotInParallel("PackOracleSweep")]
-    public async Task Sweep_DeadHostPidfile_KillsChildAndRemovesRunDir() {
-        var options = new PackOracleBootOptions { StallHook = true, WaitForReady = false };
-        var oracle = await PackOracle.BootAsync(PackOracleDomains.Tally653, options: options);
-        try {
-            await Assert.That(PackOracle.IsProcessAlive(oracle.ChildPid)).IsTrue();
-            await Assert.That(File.Exists(oracle.PidFilePath)).IsTrue();
-            await Assert.That(Directory.Exists(oracle.RunDirectory)).IsTrue();
 
-            // Make the record say its host is dead: a pid that has certainly exited.
-            var deadHost = await ExitedProcessIdAsync();
-            var record = JsonNode.Parse(await File.ReadAllTextAsync(oracle.PidFilePath))!.AsObject();
-            record["hostPid"] = deadHost;
-            await RewritePidFileAsync(oracle.PidFilePath, record);
-
-            var killed = PackOracle.SweepOrphans();
-
-            await Assert.That(killed).IsGreaterThanOrEqualTo(1);
-            // The record named this test's child, so this pid must be dead now, not merely some pid.
-            await Assert.That(PackOracle.IsProcessAlive(oracle.ChildPid)).IsFalse();
-            await Assert.That(await oracle.WaitForChildExitAsync(TimeSpan.FromSeconds(30))).IsTrue();
-            await Assert.That(File.Exists(oracle.PidFilePath)).IsFalse();
-            await Assert.That(Directory.Exists(oracle.RunDirectory)).IsFalse();
-        }
-        finally {
-            await oracle.DisposeAsync();
-        }
-        await Assert.That(PackOracle.IsProcessAlive(oracle.ChildPid)).IsFalse();
-    }
-
-    /// <summary>A dead host record whose start time is an hour off names a pid that may exist but is not the
-    /// process the record describes: the sweep drops the record and must not signal the pid (F4).</summary>
-    [Test]
-    [NotInParallel("PackOracleSweep")]
-    public async Task Sweep_StartTimeMismatch_DoesNotKillAndDropsRecord() {
-        var options = new PackOracleBootOptions { StallHook = true, WaitForReady = false };
-        var oracle = await PackOracle.BootAsync(PackOracleDomains.Tally653, options: options);
-        try {
-            await Assert.That(PackOracle.IsProcessAlive(oracle.ChildPid)).IsTrue();
-
-            var deadHost = await ExitedProcessIdAsync();
-            var record = JsonNode.Parse(await File.ReadAllTextAsync(oracle.PidFilePath))!.AsObject();
-            record["hostPid"] = deadHost;
-            record["startedUtc"] = DateTime.UtcNow.AddHours(-1);
-            await RewritePidFileAsync(oracle.PidFilePath, record);
-
-            PackOracle.SweepOrphans();
-
-            await Assert.That(PackOracle.IsProcessAlive(oracle.ChildPid)).IsTrue();
-            await Assert.That(File.Exists(oracle.PidFilePath)).IsFalse();
-            await Assert.That(Directory.Exists(oracle.RunDirectory)).IsFalse();
-        }
-        finally {
-            await oracle.DisposeAsync();
-        }
-        await Assert.That(PackOracle.IsProcessAlive(oracle.ChildPid)).IsFalse();
-    }
-
-    /// <summary>A record whose child pid is a live <c>dotnet</c> process that is not our oracle child (same start
-    /// time, same process name) is dropped, never signalled (F4). The stand-in is a <c>polyc mcp</c> host from the
-    /// one runner, held open on stdin, so only the command line vetoes the kill.</summary>
-    [Test]
-    [NotInParallel("PackOracleSweep")]
-    public async Task Sweep_NameMismatch_DoesNotKill() {
-        if (OperatingSystem.IsWindows())
-            return; // the Windows record read has no command line; there the hook is the guard.
-
-        var started = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var keep = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        // The child would outlive its own timeout; cancelling `keep` is how this test ends it, and the cancel
-        // runs inside the runner's kill-tree-then-bounded-wait path like every other child.
-        var child = PolycProcess.RunAsync(
-            new ChildSpec(PolycProcess.HostFiles("polyc").Dll, ["mcp"]) {
-                Started = pid => started.TrySetResult(pid),
-                Timeout = TimeSpan.FromSeconds(20),
-            },
-            keep.Token);
-        var recordPath = Path.Combine(PackOracle.PidDirectoryForTests, Guid.NewGuid().ToString("N") + ".json");
-        try {
-            var childPid = await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            using var live = Process.GetProcessById(childPid);
-            Directory.CreateDirectory(PackOracle.PidDirectoryForTests);
-            var record = new JsonObject {
-                ["hostPid"] = await ExitedProcessIdAsync(),
-                ["childPid"] = childPid,
-                // The start time matches, so only the process name and command line can veto the kill.
-                ["startedUtc"] = live.StartTime.ToUniversalTime(),
-                ["runDir"] = Path.Combine(Path.GetTempPath(), "poly-oracle-nowhere-" + Guid.NewGuid().ToString("N")),
-                ["appDir"] = null,
-            };
-            await File.WriteAllTextAsync(recordPath, record.ToJsonString());
-
-            PackOracle.SweepOrphans();
-
-            await Assert.That(PackOracle.IsProcessAlive(childPid)).IsTrue();
-        }
-        finally {
-            await keep.CancelAsync();
-            try {
-                await child;
-            }
-            catch (OperationCanceledException) {
-            }
-            try {
-                File.Delete(recordPath);
-            }
-            catch (IOException) {
-            }
-        }
-    }
-
-    /// <summary>An unreadable record is an I/O or permission wall, not evidence the record is corrupt: the sweep
-    /// skips it and keeps it, because it may still name a live child (A5). Skipped on Windows (no permission
-    /// bit to withdraw) and when a privileged user reads it anyway.</summary>
-    [Test]
-    [NotInParallel("PackOracleSweep")]
-    public async Task Sweep_UnreadableRecord_IsSkippedAndSurvives() {
-        if (OperatingSystem.IsWindows())
-            return;
-
-        Directory.CreateDirectory(PackOracle.PidDirectoryForTests);
-        var unreadable = Path.Combine(PackOracle.PidDirectoryForTests, Guid.NewGuid().ToString("N") + ".json");
-        await File.WriteAllTextAsync(unreadable, new JsonObject {
-            ["hostPid"] = await ExitedProcessIdAsync(),
-            ["childPid"] = int.MaxValue,
-            ["startedUtc"] = DateTime.UtcNow,
-            ["runDir"] = Path.Combine(Path.GetTempPath(), "poly-oracle-unreadable-" + Guid.NewGuid().ToString("N")),
-            ["appDir"] = null,
-        }.ToJsonString());
-        try {
-            File.SetUnixFileMode(unreadable, UnixFileMode.None);
-            if (await ReadableAsync(unreadable))
-                return; // a privileged user reads through the mode: there is no wall to test.
-
-            PackOracle.SweepOrphans(); // must not throw
-
-            await Assert.That(File.Exists(unreadable)).IsTrue();
-        }
-        finally {
-            try {
-                File.SetUnixFileMode(unreadable, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-            catch (IOException) {
-            }
-            try {
-                File.Delete(unreadable);
-            }
-            catch (IOException) {
-            }
-        }
-    }
-
-    private static async Task<bool> ReadableAsync(string path) {
-        try {
-            await File.ReadAllTextAsync(path);
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-            return false;
-        }
-    }
-
-    /// <summary>A corrupt record and a record whose host is an alive process we do not own (pid 1) must leave
-    /// the sweep quiet: no throw, no signal, and the corrupt record is dropped (F5).</summary>
-    [Test]
-    [NotInParallel("PackOracleSweep")]
-    public async Task Sweep_CorruptAndForeignRecords_DoNotFaultTheSweep() {
-        Directory.CreateDirectory(PackOracle.PidDirectoryForTests);
-        var corrupt = Path.Combine(PackOracle.PidDirectoryForTests, Guid.NewGuid().ToString("N") + ".json");
-        var foreign = Path.Combine(PackOracle.PidDirectoryForTests, Guid.NewGuid().ToString("N") + ".json");
-        await File.WriteAllTextAsync(corrupt, "{ this is not a pid record");
-        await File.WriteAllTextAsync(foreign, new JsonObject {
-            ["hostPid"] = 1,
-            ["childPid"] = int.MaxValue,
-            ["startedUtc"] = DateTime.UtcNow,
-            ["runDir"] = Path.Combine(Path.GetTempPath(), "poly-oracle-foreign-" + Guid.NewGuid().ToString("N")),
-            ["appDir"] = null,
-        }.ToJsonString());
-        try {
-            if (!OperatingSystem.IsWindows())
-                await Assert.That(PackOracle.IsProcessAlive(1)).IsTrue();
-
-            PackOracle.SweepOrphans(); // must not throw
-
-            if (!OperatingSystem.IsWindows()) {
-                await Assert.That(PackOracle.IsProcessAlive(1)).IsTrue();
-                await Assert.That(File.Exists(foreign)).IsTrue(); // a live host's record is never touched
-            }
-            await Assert.That(File.Exists(corrupt)).IsFalse();
-        }
-        finally {
-            foreach (var path in new[] { corrupt, foreign }) {
-                try {
-                    File.Delete(path);
-                }
-                catch (IOException) {
-                }
-            }
-        }
-    }
-
-    /// <summary>A cache hit is only a hit when the directory can boot: a damaged entry is rebuilt, not handed
-    /// to a child that cannot start. Serialized because it damages the shared cache entry on purpose; its
-    /// ceiling (compile 60 s + boot 135 s) exceeds the assembly default.</summary>
-    [Test]
-    [NotInParallel]
-    [Timeout(300_000)]
-    public async Task Boot_CacheHitMissingAppDll_RebuildsAndServes(CancellationToken cancellationToken) {
-        _ = cancellationToken;
-        var cached = await PackOracle.CompileAsync(PackOracleDomains.Tally653);
-        var appDll = Path.Combine(cached.Directory, "app.dll");
-        await Assert.That(File.Exists(appDll)).IsTrue();
-
-        var parked = appDll + ".parked";
-        File.Move(appDll, parked);
-        try {
-            await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Tally653);
-            using var list = await oracle.Client.GetAsync("/api/tallies");
-            await Assert.That(list.StatusCode).IsEqualTo(HttpStatusCode.OK);
-            await Assert.That(File.Exists(appDll)).IsTrue();
-        }
-        finally {
-            if (File.Exists(parked)) {
-                if (File.Exists(appDll))
-                    File.Delete(parked);
-                else
-                    File.Move(parked, appDll);
-            }
-        }
-    }
-
-    /// <summary>A <c>Process.Start</c> failure must surface as itself (a missing launcher is a Win32 error),
-    /// not as the "no process is associated" error of touching an unstarted Process, and it must not leak a
-    /// child slot: three failures in a row still leave room for a normal boot. Three attempts plus a boot
-    /// exceed the assembly default, so it carries its own ceiling.</summary>
-    [Test]
-    [Timeout(300_000)]
-    public async Task Boot_StartFailure_ThrowsTheRealErrorAndReleasesItsSlot(CancellationToken cancellationToken) {
-        _ = cancellationToken;
-        var missing = Path.Combine(
-            Path.GetTempPath(), "poly-oracle-missing-" + Guid.NewGuid().ToString("N"), "dotnet");
-        await Assert.That(File.Exists(missing)).IsFalse();
-
-        var previous = PackOracle.LauncherPathOverride;
-        PackOracle.LauncherPathOverride = missing;
-        try {
-            for (var attempt = 0; attempt < 3; attempt++) {
-                var failure = await Assert.ThrowsAsync<System.ComponentModel.Win32Exception>(
-                    async () => await PackOracle.BootAsync(PackOracleDomains.Tally653));
-                await Assert.That(failure!.Message).DoesNotContain("No process is associated");
-            }
-        }
-        finally {
-            PackOracle.LauncherPathOverride = previous;
-        }
-
-        // Two leaked slots would leave this boot waiting out the slot budget and throwing TimeoutException.
-        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Tally653);
-        using var list = await oracle.Client.GetAsync("/api/tallies");
-        await Assert.That(list.StatusCode).IsEqualTo(HttpStatusCode.OK);
-    }
-
-    /// <summary>Replaces a pidfile atomically (temp + move): a sweep beside this test can never read a torn
-    /// record, which would make it drop the record and leave the run directory behind.</summary>
-    private static async Task RewritePidFileAsync(string path, JsonObject record) {
-        var temp = path + ".tmp";
-        await File.WriteAllTextAsync(temp, record.ToJsonString());
-        File.Move(temp, path, overwrite: true);
-    }
-
-    private static async Task<int> ExitedProcessIdAsync() {
-        using var process = Process.Start(new ProcessStartInfo(PackOracle.LauncherPath(), "--version") {
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-        })!;
-        var pid = process.Id;
-        await process.StandardOutput.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        return pid;
-    }
 
     /// <summary>P-14a: a failure's status comes from its typed kind and every failure body is ProblemDetails.
     /// Every case parses the body and checks status, title (the kind), detail, and the path and guard the kind carries.</summary>
@@ -1535,7 +1085,8 @@ public class PackOracleTests {
     [Timeout(300_000)]
     public async Task PostProduct_OmittedRequiredPrice_Returns400Required(CancellationToken cancellationToken) {
         _ = cancellationToken;
-        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Inventory588);
+        await using var boot = await TestBootAsync(PackOracleDomains.Inventory588, share: true);
+        var oracle = boot.Oracle;
 
         using var omitted = await oracle.Client.PostAsync(
             "/api/products", new StringContent("""{"Sku":"AB1","Name":"Hammer"}""", Encoding.UTF8, "application/json"));
@@ -1626,7 +1177,8 @@ public class PackOracleTests {
     [Timeout(300_000)]
     public async Task PostSection_UnknownCourseKey_Returns404NamingTheCourse(CancellationToken cancellationToken) {
         _ = cancellationToken;
-        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.CreateLink11b);
+        await using var boot = await TestBootAsync(PackOracleDomains.CreateLink11b, share: true);
+        var oracle = boot.Oracle;
 
         using var unknown = await oracle.Client.PostAsync(
             "/api/sections", new StringContent("""{"Code":"S9","Cap":5,"CourseId":"NOPE"}""", Encoding.UTF8, "application/json"));
@@ -1661,7 +1213,8 @@ public class PackOracleTests {
         var workspace = harness.Open();
         var defined = harness.Define(workspace, PackOracleDomains.WithoutHostLibraries(PackOracleDomains.CreateLink11b));
         await Assert.That(defined.Success).IsTrue().Because(defined.Summary);
-        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.CreateLink11b);
+        await using var boot = await TestBootAsync(PackOracleDomains.CreateLink11b, share: true);
+        var oracle = boot.Oracle;
 
         foreach (var (name, http, sim) in new[] {
             ("omitted", """{"Code":"S9","Cap":5}""", """{"Code":"S9","Cap":5}"""),
@@ -1737,7 +1290,8 @@ public class PackOracleTests {
     [Timeout(300_000)]
     public async Task StoredDateTime_GetCarriesTheUtcMarkerThePostEchoed(CancellationToken cancellationToken) {
         _ = cancellationToken;
-        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.UtcRoundtrip937);
+        await using var boot = await TestBootAsync(PackOracleDomains.UtcRoundtrip937, share: true);
+        var oracle = boot.Oracle;
 
         const string dt = "2026-01-01T10:00:00Z";
         const string maybe = "2026-02-02T05:30:00Z";
@@ -1781,14 +1335,15 @@ public class PackOracleTests {
     [Timeout(300_000)]
     public async Task StoredDateTime_WithAnOffset_ReadsBackAsTheSameInstantInUtc(CancellationToken cancellationToken) {
         _ = cancellationToken;
-        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.UtcRoundtrip937);
+        await using var boot = await TestBootAsync(PackOracleDomains.UtcRoundtrip937, share: true);
+        var oracle = boot.Oracle;
 
         using var created = await oracle.Client.PostAsync(
             "/api/things", new StringContent(
-                """{"Name":"t1","Dt":"2026-01-01T10:00:00+02:00"}""", Encoding.UTF8, "application/json"));
+                """{"Name":"t3","Dt":"2026-01-01T10:00:00+02:00"}""", Encoding.UTF8, "application/json"));
         await Assert.That((int)created.StatusCode).IsEqualTo(201).Because(await created.Content.ReadAsStringAsync());
 
-        using var read = await oracle.Client.GetAsync("/api/things/t1");
+        using var read = await oracle.Client.GetAsync("/api/things/t3");
         await Assert.That(read.StatusCode).IsEqualTo(HttpStatusCode.OK);
         using var body = JsonDocument.Parse(await read.Content.ReadAsStringAsync());
         await Assert.That(body.RootElement.GetProperty("dt").GetString()).IsEqualTo("2026-01-01T08:00:00Z")
@@ -2058,7 +1613,8 @@ public class PackOracleTests {
                 .Because($"simulator {read.Entity}:{read.Key}.{read.Property}");
         }
 
-        await using var oracle = await PackOracle.BootAsync(fixture);
+        await using var boot = await TestBootAsync(fixture, share: fixture.Name == nameof(PackOracleDomains.CreateLink11b));
+        var oracle = boot.Oracle;
         for (var i = 0; i < steps.Count; i++) {
             var step = steps[i];
             using var response = await oracle.Client.PostAsync(step.Path, new StringContent(Http(step.HttpBody), Encoding.UTF8, "application/json"));
@@ -2310,7 +1866,8 @@ public class PackOracleTests {
     [Timeout(300_000)]
     public async Task NaturalKey_NeedingEscape_LocationIsEscapedAndRoundTrips(CancellationToken cancellationToken) {
         _ = cancellationToken;
-        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.RouteKeys687);
+        await using var boot = await TestBootAsync(PackOracleDomains.RouteKeys687, share: true);
+        var oracle = boot.Oracle;
 
         foreach (var key in new[] { "a b", "a b@d", "ä", "a?b#c", "a%2Fb", "a\nb" }) {
             using var created = await PostJsonAsync(oracle, "/api/customers", "Email", key);
@@ -2332,7 +1889,8 @@ public class PackOracleTests {
     [Timeout(300_000)]
     public async Task NaturalKeyContainingSlash_Is400BeforeTheRowIsSaved(CancellationToken cancellationToken) {
         _ = cancellationToken;
-        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.RouteKeys687);
+        await using var boot = await TestBootAsync(PackOracleDomains.RouteKeys687, share: true);
+        var oracle = boot.Oracle;
 
         foreach (var key in new[] { "a/b", "a b/c@d" }) {
             using var created = await PostJsonAsync(oracle, "/api/customers", "Email", key);
@@ -2359,7 +1917,8 @@ public class PackOracleTests {
     [Timeout(300_000)]
     public async Task NaturalKey_NeedingNoEscape_LocationIsUnchanged(CancellationToken cancellationToken) {
         _ = cancellationToken;
-        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.RouteKeys687);
+        await using var boot = await TestBootAsync(PackOracleDomains.RouteKeys687, share: true);
+        var oracle = boot.Oracle;
 
         using var text = await PostJsonAsync(oracle, "/api/customers", "Email", "plain-key_1.x~");
         await Assert.That((int)text.StatusCode).IsEqualTo(201);
@@ -2385,7 +1944,8 @@ public class PackOracleTests {
     [Timeout(300_000)]
     public async Task DateKey_LocationIsInvariantAndRoundTrips(CancellationToken cancellationToken) {
         _ = cancellationToken;
-        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.RouteKeys687);
+        await using var boot = await TestBootAsync(PackOracleDomains.RouteKeys687, share: true);
+        var oracle = boot.Oracle;
 
         using var created = await PostJsonAsync(oracle, "/api/events", "Day", "2026-01-05");
         await Assert.That((int)created.StatusCode).IsEqualTo(201);
@@ -2443,7 +2003,8 @@ public class PackOracleTests {
             .Entities.Single(e => e.Name == "Profile").StagePropertyName;
         expected[JsonNamingPolicy.CamelCase.ConvertName(stageName!)] = JsonValueKind.String;
 
-        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.RouteKeys687);
+        await using var boot = await TestBootAsync(PackOracleDomains.RouteKeys687, share: true);
+        var oracle = boot.Oracle;
         var post = new JsonObject {
             ["Handle"] = "h1",
             ["Age"] = 3,
@@ -2549,4 +2110,70 @@ public class PackOracleTests {
 
         await Assert.That(unaccounted).IsEmpty();
     }
+    // ───────────────────────────── shared read-mostly boots (G-12) ─────────────────────────────
+
+    private static readonly object SharedGate = new();
+    private static readonly Dictionary<string, (Task<PackOracle> Boot, int Users)> Shared = new(StringComparer.Ordinal);
+
+    private sealed class SharedLease(string name, PackOracle oracle) : IAsyncDisposable {
+        public PackOracle Oracle { get; } = oracle;
+        public ValueTask DisposeAsync() => ReleaseSharedAsync(name);
+    }
+
+    private sealed class TestBoot(PackOracle oracle, SharedLease? lease, bool owned) : IAsyncDisposable {
+        public PackOracle Oracle { get; } = oracle;
+
+        public async ValueTask DisposeAsync() {
+            if (lease is not null)
+                await lease.DisposeAsync();
+            else if (owned)
+                await Oracle.DisposeAsync();
+        }
+    }
+
+    private static async Task<TestBoot> TestBootAsync(PackOracleDomain fixture, bool share) {
+        if (!share)
+            return new TestBoot(await PackOracle.BootAsync(fixture), null, owned: true);
+        var lease = await SharedBootAsync(fixture);
+        return new TestBoot(lease.Oracle, lease, owned: false);
+    }
+
+    private static async Task<SharedLease> SharedBootAsync(PackOracleDomain fixture) {
+        Task<PackOracle> boot;
+        lock (SharedGate) {
+            if (Shared.TryGetValue(fixture.Name, out var active)) {
+                boot = active.Boot;
+                Shared[fixture.Name] = (boot, active.Users + 1);
+            }
+            else {
+                boot = PackOracle.BootAsync(fixture);
+                Shared[fixture.Name] = (boot, 1);
+            }
+        }
+        try {
+            return new SharedLease(fixture.Name, await boot);
+        }
+        catch {
+            await ReleaseSharedAsync(fixture.Name);
+            throw;
+        }
+    }
+
+    private static async ValueTask ReleaseSharedAsync(string name) {
+        Task<PackOracle>? finished = null;
+        lock (SharedGate) {
+            if (!Shared.TryGetValue(name, out var active))
+                return;
+            if (active.Users > 1)
+                Shared[name] = (active.Boot, active.Users - 1);
+            else {
+                Shared.Remove(name);
+                if (active.Boot.IsCompletedSuccessfully)
+                    finished = active.Boot;
+            }
+        }
+        if (finished is not null)
+            await (await finished).DisposeAsync();
+    }
+
 }

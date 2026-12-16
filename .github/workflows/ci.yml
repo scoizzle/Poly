@@ -69,7 +69,7 @@ jobs:
           DOTNET_GCConserveMemory: '7'
         run: >
           scripts/run-with-deadline.sh 630
-          dotnet run --project Poly.Tests/Poly.Tests.csproj --no-restore --
+          dotnet run --project Poly.Tests/Poly.Tests.csproj --no-restore --no-build --
           --timeout 10m
           --diagnostic --diagnostic-output-directory "$RUNNER_TEMP/test-diag" --diagnostic-synchronous-write
 
@@ -86,7 +86,7 @@ jobs:
           DOTNET_GCConserveMemory: '7'
         run: >
           scripts/run-with-deadline.sh 630
-          dotnet run --project Poly.IntegrationTests/Poly.IntegrationTests.csproj --no-restore --
+          dotnet run --project Poly.IntegrationTests/Poly.IntegrationTests.csproj --no-restore --no-build --
           --timeout 10m
 
       # Prints nothing on a healthy run and never fails the job: the kernel's own account of an

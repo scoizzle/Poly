@@ -741,16 +741,12 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
 
         var returnedType = action?.Result.Members.Count > 0 ? action.Result.Members[0].Type.TypeName : null;
         var errorMessage = outcome.Error;
-        IReadOnlyList<string>? failedGuards = null;
+        IReadOnlyList<string>? failedGuards = outcome.FailedGuards;
         var succeeded = outcome.Succeeded;
         if (succeeded && returnedType is not null && outcome.Instance is null) {
             succeeded = false;
             errorMessage = $"Action '{actionName}' declared return type '{returnedType}' but no create/create-in " +
                 "produced an instance of that type during this invoke.";
-        }
-        if (!succeeded && action is not null && MapGuardFailure(actionName, action, errorMessage) is { } mapped) {
-            failedGuards = mapped.Guards;
-            errorMessage = mapped.Message;
         }
 
         var returnInstanceId = succeeded ? outcome.Instance?.Id : null;
@@ -792,34 +788,5 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
         return state.ExecutionAnalysis.TryResolveAction(state.Domain, entity, stageBefore, actionName, out var resolved)
             ? resolved
             : null;
-    }
-
-    /// <summary>
-    /// The module reports a blocked guard as a Failure message. A policy block names the
-    /// guard (mapped to the action's own policy name); a failed path-prefix require
-    /// keeps its message and lists every guard on the action.
-    /// </summary>
-    private static (IReadOnlyList<string> Guards, string? Message)? MapGuardFailure(
-        string actionName, Poly.DomainModeling.Ontology.Action action, string? message) {
-        if (message is null)
-            return null;
-        const string blockedPrefix = "blocked by policy '";
-        var blockedIdx = message.IndexOf(blockedPrefix, StringComparison.Ordinal);
-        if (blockedIdx >= 0 && message.StartsWith($"'{actionName}'", StringComparison.Ordinal)) {
-            var start = blockedIdx + blockedPrefix.Length;
-            var end = message.IndexOf('\'', start);
-            if (end > start) {
-                var leaf = message[start..end];
-                var guard = action.Policies.Select(p => p.Name).FirstOrDefault(n =>
-                    string.Equals(n, leaf, StringComparison.Ordinal)
-                    || string.Equals(n, PolicyNegation.NameOf(leaf), StringComparison.Ordinal)) ?? leaf;
-                // The module's own failure text, not a second wording composed here: the generated C#
-                // says `'X' blocked by policy 'P'.`, so both hosts must (#622).
-                return ([guard], message);
-            }
-        }
-        if (message.Contains("requires a linked", StringComparison.Ordinal))
-            return ([.. action.Policies.Select(p => p.Name)], message);
-        return null;
     }
 }

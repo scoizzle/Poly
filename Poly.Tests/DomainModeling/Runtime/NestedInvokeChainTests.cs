@@ -38,15 +38,13 @@ public class NestedInvokeChainTests {
         });
         var created = executor.Create("A", new Dictionary<string, object?>());
         if (!created.Succeeded) {
-            await Assert.That(created.Error).Contains("invoke chain");
-            await Assert.That(created.Error).Contains("too deep");
+            await Assert.That(created.DepthStop).IsNotNull();
             await Assert.That(created.Error).DoesNotContain("thread with a larger stack");
             return "refused";
         }
         var outcome = executor.Invoke(created.Instance!, "A1");
         if (!outcome.Succeeded) {
-            await Assert.That(outcome.Error).Contains("invoke chain");
-            await Assert.That(outcome.Error).Contains("too deep");
+            await Assert.That(outcome.DepthStop).IsNotNull();
             await Assert.That(outcome.Error).DoesNotContain("thread with a larger stack");
             return "refused";
         }

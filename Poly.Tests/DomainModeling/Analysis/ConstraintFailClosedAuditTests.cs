@@ -96,7 +96,9 @@ public class ConstraintFailClosedAuditTests {
         var analysis = DomainModelAnalyzer.Analyze(Dom(entity));
 
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Severity == DiagnosticSeverity.Error && d.Message.Contains("is entirely outside constraint"))).IsTrue();
+            d.Severity == DiagnosticSeverity.Error
+            && d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation
+            && ReferenceEquals(d.Node, entity.Actions[0].Effects[0]))).IsTrue();
     }
 
     [Test]

@@ -801,7 +801,7 @@ public class AtomicityParityTests {
         var thrown = Assert.Throws<InvalidOperationException>(() =>
             ParityScenario.FromDsl(EntryAssignsUniqueDsl, "AtomicityEntryAssignsUnique", recordGraph: true));
 
-        await Assert.That(thrown!.Message).Contains("Cannot thread '__EnterInitialStage'");
+        await Assert.That(thrown!.Message).Contains("'__EnterInitialStage'");
     }
 
     // ── the creation order the scope records (lock amendment 5) ───────

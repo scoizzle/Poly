@@ -63,7 +63,7 @@ public sealed partial class ModuleInstanceExecutor {
                     // analyzer refuses every invoke cycle at define), so the message must not call it a cycle (#1115).
                     throw new HostException(
                         $"Action invoke depth exceeded while calling '{actionName}': the invoke chain is too deep for "
-                        + "the simulator's value stack. Nothing ran; shorten the chain.");
+                        + "the simulator's value stack. Nothing ran; shorten the chain.", ModuleDepthStop.ValueStackSpent);
                 }
                 if (ran.Value is not IDomainResult result)
                     throw new InvalidOperationException(

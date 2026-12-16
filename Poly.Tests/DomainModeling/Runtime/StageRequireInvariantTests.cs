@@ -48,8 +48,8 @@ public class StageRequireInvariantTests {
         var blocked = executor.Invoke(instance, "Clear");
 
         await Assert.That(blocked.Succeeded).IsFalse();
-        await Assert.That(blocked.Error).Contains("policy 'NotCleared'");
-        await Assert.That(blocked.Error).Contains("leave stage 'Open' invalid");
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(blocked.Failure.Guard).IsEqualTo("NotCleared");
         await Assert.That(Stage(instance)).IsEqualTo("Open");
         await Assert.That(instance.Bag["Cleared"] is false).IsTrue();
         // Still usable: the stage's own actions were not stranded.
@@ -67,7 +67,8 @@ public class StageRequireInvariantTests {
         var blocked = executor.Invoke(instance, "Bump");
 
         await Assert.That(blocked.Succeeded).IsFalse();
-        await Assert.That(blocked.Error).Contains("policy 'Small'");
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(blocked.Failure.Guard).IsEqualTo("Small");
         await Assert.That(instance.Bag["Points"]).IsEqualTo(0L);
 
         var kept = executor.Invoke(instance, "Ok");

@@ -385,7 +385,6 @@ public class OwnershipAggregateAnalysisTests {
         await Assert.That(errors[0].Message).Contains("Profile");
         await Assert.That(errors[0].Message).Contains("Customer.profile");
         await Assert.That(errors[0].Message).Contains("Supplier.profile");
-        await Assert.That(errors[0].Message).Contains("plain reference");
     }
 
     [Test]

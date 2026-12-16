@@ -226,9 +226,9 @@ public class NullableCharProofTests {
     /// <summary>A nullable char is still not concatenated with a number, nor compared with Text: those stay rejected.</summary>
     [Test]
     public async Task NullableChar_BesideText_IsStillRejected() {
-        await Assert.That(() => Interpreter.Compile(new Equal(Param<char?>("c"), Param<string>("s"))))
-            .Throws<InvalidOperationException>()
-            .WithMessage("VM compile rejected: comparison between incompatible types 'Nullable`1' and 'String': no Equal operator for these types");
+        var rejected = await Assert.That(() => Interpreter.Compile(new Equal(Param<char?>("c"), Param<string>("s"))))
+            .Throws<VmCompileRejectedException>();
+        await Assert.That(rejected!.Code).IsEqualTo(Poly.Interpretation.Analysis.Semantics.SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
     /// <summary>Count and key checksum per class over every cell the rule decides.</summary>

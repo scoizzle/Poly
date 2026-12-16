@@ -58,7 +58,7 @@ public class OptionalRequirednessTests {
             """);
         await Assert.That(errors.Any(d =>
             d.Code == DomainModelDiagnosticCodes.CreateMissingRequiredProperty
-            && d.Message.Contains("required property 'Lexeme'", StringComparison.Ordinal))).IsTrue();
+            && d.Message.Contains("'Lexeme'", StringComparison.Ordinal))).IsTrue();
     }
 
     [Test]
@@ -102,8 +102,7 @@ public class OptionalRequirednessTests {
         var token = domain.Types.OfType<Entity>().Single(e => e.Name == "Token");
         await Assert.That(analysis.GetStructure(token)!.RequiredPropertyNames.Contains("Lexeme")).IsTrue();
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Severity == DiagnosticSeverity.Error
-            && d.Message.Contains("required property", StringComparison.Ordinal))).IsFalse();
+            d.Code == DomainModelDiagnosticCodes.CreateMissingRequiredProperty)).IsFalse();
     }
 
     [Test]
@@ -127,8 +126,7 @@ public class OptionalRequirednessTests {
         var token = domain.Types.OfType<Entity>().Single(e => e.Name == "Token");
         await Assert.That(analysis.GetStructure(token)!.RequiredPropertyNames.Contains("Frozen")).IsTrue();
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Severity == DiagnosticSeverity.Error
-            && d.Message.Contains("required property", StringComparison.Ordinal))).IsFalse();
+            d.Code == DomainModelDiagnosticCodes.CreateMissingRequiredProperty)).IsFalse();
     }
 
     [Test]
@@ -158,8 +156,7 @@ public class OptionalRequirednessTests {
         await Assert.That(analysis.GetStructure(token)!.RequiredPropertyNames.Contains("Lexeme")).IsFalse();
         await Assert.That(analysis.HasErrors).IsFalse();
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Severity == DiagnosticSeverity.Error
-            && d.Message.Contains("required property", StringComparison.Ordinal))).IsFalse();
+            d.Code == DomainModelDiagnosticCodes.CreateMissingRequiredProperty)).IsFalse();
     }
 
     [Test]
@@ -484,7 +481,6 @@ public class OptionalRequirednessTests {
             """);
         var refused = errors.Where(d => d.Code == DomainModelDiagnosticCodes.InvalidKeyDesignation).ToList();
         await Assert.That(refused.Count).IsEqualTo(1);
-        await Assert.That(refused[0].Message).Contains("key member 'customer' is a navigation");
-        await Assert.That(refused[0].Message).Contains("not supported yet");
+        await Assert.That(refused[0].Message).Contains("'customer'");
     }
 }

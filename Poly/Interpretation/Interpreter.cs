@@ -137,7 +137,7 @@ public static class Interpreter {
     private static void FailLoudOnAnalysisErrors(AnalysisResult analysis) {
         foreach (var d in analysis.Diagnostics) {
             if (d.Severity != DiagnosticSeverity.Error) continue;
-            throw new InvalidOperationException($"VM compile rejected: {d.Message}");
+            throw new VmCompileRejectedException(d);
         }
     }
 
@@ -153,7 +153,7 @@ public static class Interpreter {
                 continue;
             if (!ReferenceEquals(node, root) && !ContainsNode(root, node))
                 continue;
-            throw new InvalidOperationException($"VM compile rejected: {diagnostic.Message}");
+            throw new VmCompileRejectedException(diagnostic);
         }
     }
 

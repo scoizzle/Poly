@@ -249,7 +249,7 @@ public class ParityTests {
         var outcomes = await ParityScenario.FromDsl(CreateFailDsl, "ParityCreateFail")
             .AssertAgree(side => side.Create("Widget"));
         await Assert.That(outcomes[0].Success).IsFalse();
-        await Assert.That(outcomes[0].Message).Contains("must be <= 10");
+        await Assert.That(outcomes[0].FailureKind).IsEqualTo("Range");
     }
 
     const string SiblingContractDsl = """
@@ -1071,7 +1071,8 @@ public class ParityTests {
                 side.Invoke("Go");
             });
         await Assert.That(outcomes[5].Success).IsFalse();
-        await Assert.That(outcomes[5].Message).Contains("blocked by policy 'Ready'");
+        await Assert.That(outcomes[5].FailureKind).IsEqualTo("Policy");
+        await Assert.That(outcomes[5].FailureGuard).IsEqualTo("Ready");
     }
 
     [Test]
@@ -1092,7 +1093,8 @@ public class ParityTests {
                 side.Invoke("Go");
             });
         await Assert.That(outcomes[1].Success).IsFalse();
-        await Assert.That(outcomes[1].Message).Contains("blocked by policy 'Ok'");
+        await Assert.That(outcomes[1].FailureKind).IsEqualTo("Policy");
+        await Assert.That(outcomes[1].FailureGuard).IsEqualTo("Ok");
     }
 
     // Known gaps: the sides differ today. Each row pins the exact differences so a fix turns it red;
@@ -1103,7 +1105,7 @@ public class ParityTests {
         var outcomes = await ParityScenario.FromDsl(RangeDsl, "ParityCreateRange")
             .AssertAgree(side => side.Create("Widget", ("Score", 99L)));
         await Assert.That(outcomes[0].Success).IsFalse();
-        await Assert.That(outcomes[0].Message).IsEqualTo("'Score' must be <= 10.");
+        await Assert.That(outcomes[0].FailureKind).IsEqualTo("Range");
     }
 
     [Test]
@@ -1111,7 +1113,7 @@ public class ParityTests {
         var outcomes = await ParityScenario.FromDsl(RequiredDsl, "ParityCreateRequired")
             .AssertAgree(side => side.Create("Widget"));
         await Assert.That(outcomes[0].Success).IsFalse();
-        await Assert.That(outcomes[0].Message).IsEqualTo("'Name' is required.");
+        await Assert.That(outcomes[0].FailureKind).IsEqualTo("Required");
     }
 
     [Test]
@@ -1119,7 +1121,7 @@ public class ParityTests {
         var outcomes = await ParityScenario.FromDsl(LengthDsl, "ParityCreateLength")
             .AssertAgree(side => side.Create("Widget", ("Name", "ab")));
         await Assert.That(outcomes[0].Success).IsFalse();
-        await Assert.That(outcomes[0].Message).IsEqualTo("'Name' must be at least 3 characters.");
+        await Assert.That(outcomes[0].FailureKind).IsEqualTo("Length");
     }
 
     [Test]
@@ -1127,7 +1129,7 @@ public class ParityTests {
         var outcomes = await ParityScenario.FromDsl(PatternDsl, "ParityCreatePattern")
             .AssertAgree(side => side.Create("Widget", ("Code", "a1")));
         await Assert.That(outcomes[0].Success).IsFalse();
-        await Assert.That(outcomes[0].Message).IsEqualTo("'Code' does not match the required pattern.");
+        await Assert.That(outcomes[0].FailureKind).IsEqualTo("Pattern");
     }
 
     // Unique is outside CreateFactoryCheckPrefix, so simulate still throws from the store.

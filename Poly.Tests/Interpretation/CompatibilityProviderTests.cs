@@ -278,9 +278,8 @@ public class CompatibilityProviderTests {
         await Assert.That(errors[0].Code).IsEqualTo(Poly.Interpretation.Analysis.Semantics.SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
         await Assert.That(errors[0].Message).IsEqualTo(row.Message);
         await Assert.That(ReferenceEquals(errors[0].Node, left)).IsTrue();
-        await Assert.That(() => Interpreter.Compile(row.Rejected().Node))
-            .Throws<InvalidOperationException>()
-            .WithMessage("VM compile rejected: " + row.Message);
+        var rejected = await Assert.That(() => Interpreter.Compile(row.Rejected().Node)).Throws<VmCompileRejectedException>();
+        await Assert.That(rejected!.Code).IsEqualTo(Poly.Interpretation.Analysis.Semantics.SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
     [Test]

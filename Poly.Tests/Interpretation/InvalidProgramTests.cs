@@ -755,8 +755,7 @@ public class InvalidProgramTests {
             await Assert.That(errors.Any(d => d.Code == expectedCode)).IsTrue();
 
         await Assert.That(() => Interpreter.Compile(node))
-            .Throws<InvalidOperationException>()
-            .WithMessageContaining("VM compile rejected");
+            .Throws<VmCompileRejectedException>();
     }
 
     private static async Task AssertCompileRejectsReadable(Node node, string messageNeedle) {

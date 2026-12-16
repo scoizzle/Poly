@@ -107,13 +107,13 @@ public static partial class AbiEmitter {
         }
 
         if (a.Destination is not Variable destVar) {
-            throw new InvalidOperationException(
-                $"VM compile rejected: assignment destination must be a Variable, Member, or IndexAccess, got {a.Destination.GetType().Name}.");
+            throw new VmCompileRejectedException(
+                $"assignment destination must be a Variable, Member, or IndexAccess, got {a.Destination.GetType().Name}.");
         }
 
         var destination = ctx.Resolve(destVar)
-            ?? throw new InvalidOperationException(
-                $"VM compile rejected: assignment destination '{destVar.Name}' is not declared in any scope.");
+            ?? throw new VmCompileRejectedException(
+                $"assignment destination '{destVar.Name}' is not declared in any scope.");
         var value = ctx.OpenRing();
         var compiled = CacheDefinition(a, destVar, ctx) ?? CompileNode(a.Value, ctx);
         int valueIndex = ctx.RingDepth - 1;
@@ -747,10 +747,10 @@ public static partial class AbiEmitter {
     private static Expression EmitSuspendNode(SuspendNode sn, Context ctx) {
         if (!ctx.IsRootBody)
             throw new UnresumableBodyRejection(
-                $"VM compile rejected: SuspendNode '{sn}' is only executable in the compilation-unit body; a compiled function or lambda body emits no resume dispatch.");
+                $"SuspendNode '{sn}' is only executable in the compilation-unit body; a compiled function or lambda body emits no resume dispatch.");
         if (ctx.InUnresumable)
-            throw new InvalidOperationException(
-                $"VM compile rejected: SuspendNode '{sn}' cannot resume inside try, catch, finally, using, or foreach.");
+            throw new VmCompileRejectedException(
+                $"SuspendNode '{sn}' cannot resume inside try, catch, finally, using, or foreach.");
         int step = ctx.StepCounter++;
         ctx.RecordStepNode(step, sn);
         var resumeLabel = ctx.RegisterOrGetResumeLabel(step);
@@ -796,16 +796,16 @@ public static partial class AbiEmitter {
     private static Expression EmitYield(YieldStatement ys, Context ctx) {
         if (!ctx.IsIteratorBody)
             throw new UnresumableBodyRejection(
-                $"VM compile rejected: '{ys}' is only executable in the body of an iterator method returning IEnumerable<T>.");
+                $"'{ys}' is only executable in the body of an iterator method returning IEnumerable<T>.");
         if (ys.Value is null)
             return Block(
                 Assign(ctx.FrameSlotRead(ctx.IteratorMovedSlot), Constant(0L)),
                 Goto(ctx.IteratorLeaveLabel));
         if (ctx.InUnresumable)
-            throw new InvalidOperationException(
-                $"VM compile rejected: '{ys}' cannot resume inside a catch clause or a try that has one; only try/finally, using and foreach around a yield are resumable.");
+            throw new VmCompileRejectedException(
+                $"'{ys}' cannot resume inside a catch clause or a try that has one; only try/finally, using and foreach around a yield are resumable.");
         var region = ctx.CurrentRegion
-            ?? throw new InvalidOperationException($"VM compile rejected: '{ys}' has no enclosing resume region.");
+            ?? throw new VmCompileRejectedException($"'{ys}' has no enclosing resume region.");
         var element = ctx.IteratorElement!;
 
         var ring = ctx.OpenRing();
@@ -887,8 +887,8 @@ public static partial class AbiEmitter {
         if (lambda.LambdaIndex < 0)
             throw new InvalidOperationException("Lambda.LambdaIndex not set during lambda collection");
         if (ctx.QuoteOnlyLambdas.Contains(lambda))
-            throw new InvalidOperationException(
-                "VM compile rejected: the lambda is quoted for an Expression<> parameter, so it has no function-table entry, "
+            throw new VmCompileRejectedException(
+                "the lambda is quoted for an Expression<> parameter, so it has no function-table entry, "
                 + "but this call compiles it as a closure value (a module method whose body does not compile is dispatched by name).");
         var captures = FindBodyCaptures(lambda, ctx.Analysis);
         int arrLen = 1 + captures.Count;
@@ -927,8 +927,8 @@ public static partial class AbiEmitter {
                     Assign(ArrayAccess(cellVar, Constant(0)), ParameterValue(bound, ctx)));
             }
             if (!ctx.IsCellBacked(v))
-                throw new InvalidOperationException(
-                    $"VM compile rejected: captured variable '{v.Name}' has no upvalue cell.");
+                throw new VmCompileRejectedException(
+                    $"captured variable '{v.Name}' has no upvalue cell.");
             return Assign(cellVar, RingCodec.CellArray(ctx.HeapLocal, ctx.VariableReadRaw(v)));
         }
         return Block(
@@ -1079,16 +1079,16 @@ public static partial class AbiEmitter {
 
         var declaredClr = ctx.Analysis?.GetResolvedType(fel.DeclaredType)?.GetRuntimeType();
         if (declaredClr is null)
-            throw new InvalidOperationException(
-                $"VM compile rejected: cannot resolve the foreach declared type '{fel.DeclaredType}'.");
+            throw new VmCompileRejectedException(
+                $"cannot resolve the foreach declared type '{fel.DeclaredType}'.");
         if (elementClr is null)
-            throw new InvalidOperationException(
-                $"VM compile rejected: cannot resolve the element type of the foreach collection '{fel.Collection}'.");
+            throw new VmCompileRejectedException(
+                $"cannot resolve the element type of the foreach collection '{fel.Collection}'.");
 
         var slot = RingCodec.WriteAs(current, elementClr, ctx.HeapLocal);
         if (!IsScalarSlot(elementClr) || !IsScalarSlot(declaredClr))
-            throw new InvalidOperationException(
-                $"VM compile rejected: cannot convert each '{elementClr.Name}' element to the foreach loop type '{declaredClr.Name}'.");
+            throw new VmCompileRejectedException(
+                $"cannot convert each '{elementClr.Name}' element to the foreach loop type '{declaredClr.Name}'.");
         bool elementIeee = elementClr == typeof(double) || elementClr == typeof(float);
         bool declaredIeee = declaredClr == typeof(double) || declaredClr == typeof(float);
         if (declaredIeee == elementIeee)
@@ -1283,8 +1283,8 @@ public static partial class AbiEmitter {
         if (ctx.IsIteratorBody) {
             // C# rejects a value return in an iterator; a bare return finishes it, as yield break does.
             if (ret.Value is not null)
-                throw new InvalidOperationException(
-                    "VM compile rejected: an iterator method cannot return a value; use yield return / yield break.");
+                throw new VmCompileRejectedException(
+                    "an iterator method cannot return a value; use yield return / yield break.");
             return Block(
                 Assign(ctx.FrameSlotRead(ctx.IteratorMovedSlot), Constant(0L)),
                 Goto(ctx.IteratorLeaveLabel));

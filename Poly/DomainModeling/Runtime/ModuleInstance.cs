@@ -26,6 +26,17 @@ public enum LinkChange {
     NotLinked
 }
 
+/// <summary>The depth stop behind a failed <see cref="ModuleOutcome"/>: an invoke chain too deep to compile or run.
+/// Nothing ran.</summary>
+internal enum ModuleDepthStop {
+    /// <summary>The emitter's counted inline depth refused the invoke chain (#1115).</summary>
+    InvokeChainTooDeep,
+    /// <summary>The compile spent the parse thread's declared stack budget (#1115).</summary>
+    StackBudgetSpent,
+    /// <summary>The run's value-stack depth guard stopped a legal chain (#1115).</summary>
+    ValueStackSpent,
+}
+
 /// <summary>
 /// Result of a <see cref="ModuleInstanceExecutor"/> operation. A failed outcome has
 /// already been rolled back: bags, links and the storage port are as they were.
@@ -49,6 +60,9 @@ public sealed record ModuleOutcome(
     LinkChange? Change = null) {
     /// <summary>The legacy failure text; null on success.</summary>
     public string? Error => Failure?.Render();
+
+    /// <summary>The depth stop that failed the operation; null for any other outcome.</summary>
+    internal ModuleDepthStop? DepthStop { get; init; }
 
     internal static ModuleOutcome Ok(
         ModuleInstance? instance = null, IReadOnlyList<ModuleInstance>? created = null,

@@ -328,9 +328,10 @@ public class ConstantFoldingProviderTests {
         foreach (var row in rows) {
             var a = new Parameter("a", TypeReference.To(row.Left.Clr!));
             var b = new Parameter("b", TypeReference.To(row.Right!.Clr!));
-            await Assert.That(ConstantFoldGrid.UnfoldedVm(row)).IsEqualTo("throws InvalidOperationException");
-            await Assert.That(() => Interpreter.Compile(ConstantFoldGrid.Build(row.Op, a, b)))
-                .Throws<InvalidOperationException>().WithMessageContaining("comparison between incompatible types");
+            await Assert.That(ConstantFoldGrid.UnfoldedVm(row)).IsEqualTo($"throws {nameof(VmCompileRejectedException)}");
+            var rejected = await Assert.That(() => Interpreter.Compile(ConstantFoldGrid.Build(row.Op, a, b)))
+                .Throws<VmCompileRejectedException>();
+            await Assert.That(rejected!.Code).IsEqualTo(Poly.Interpretation.Analysis.Semantics.SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
         }
     }
 

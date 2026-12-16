@@ -123,7 +123,6 @@ public class UnverifiedWriteTests {
         await Assert.That(findings.Count).IsEqualTo(1);
         await Assert.That(findings[0].Code).IsEqualTo(DomainModelDiagnosticCodes.EffectConstraintViolation);
         await Assert.That(findings[0].Severity).IsEqualTo(DiagnosticSeverity.Warning);
-        await Assert.That(findings[0].Message).Contains("can fall outside");
         await Assert.That(Facts(result).Unverified.Single().Reason).IsEqualTo(UnverifiedReason.PossibleViolation);
     }
 

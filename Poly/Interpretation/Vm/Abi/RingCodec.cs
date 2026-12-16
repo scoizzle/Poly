@@ -64,8 +64,8 @@ internal static class RingCodec {
     /// type (a <c>bool</c>, a <c>decimal</c>) keeps the word it has always had.</para></summary>
     public static Type IntegerArithmeticWidth(Type? left, Type? right) {
         if (left is null || right is null)
-            throw new InvalidOperationException(
-                "VM compile rejected: cannot resolve the integer width of an arithmetic "
+            throw new VmCompileRejectedException(
+                "cannot resolve the integer width of an arithmetic "
                 + $"operand (left={left?.Name ?? "unresolved"}, right={right?.Name ?? "unresolved"}).");
         if (IsInt64Width(left) || IsInt64Width(right))
             return typeof(long);
@@ -133,8 +133,8 @@ internal static class RingCodec {
     /// <c>default</c>.</summary>
     public static Expression UnboxToNullable(Expression handle, Type nullableType, Expression heap) {
         var underlying = Nullable.GetUnderlyingType(nullableType)
-            ?? throw new InvalidOperationException(
-                $"VM compile rejected: '{nullableType}' is not a nullable value.");
+            ?? throw new VmCompileRejectedException(
+                $"'{nullableType}' is not a nullable value.");
         // The boxed value may be a wider integer than T (a long word passed to
         // int?). ReadNullable converts to T; a direct cast to Nullable<T> does not.
         var word = ToWord(handle);
@@ -203,8 +203,8 @@ internal static class RingCodec {
                 return false;
         }
         var type = analysis?.GetResolvedType(node)
-            ?? throw new InvalidOperationException(
-                $"VM compile rejected: cannot tell whether argument '{node}' is a scalar or a reference.");
+            ?? throw new VmCompileRejectedException(
+                $"cannot tell whether argument '{node}' is a scalar or a reference.");
         return type.GetRuntimeType() is { IsValueType: true };
     }
 
@@ -253,8 +253,8 @@ internal static class RingCodec {
     /// A word whose type is unknown has no object form: it fails closed.</summary>
     private static Expression AsElementObject(Expression word, Type? source, Expression heap) =>
         source is null
-            ? throw new InvalidOperationException(
-                "VM compile rejected: cannot store a value of unresolved type into an array element.")
+            ? throw new VmCompileRejectedException(
+                "cannot store a value of unresolved type into an array element.")
             : Convert(LocalType.Decode(word, source, source, heap), typeof(object));
 
     /// <summary>Allocate a value on the heap and return its ring handle. Use for
@@ -472,8 +472,8 @@ internal static class RingCodec {
         if (elementIeee == valueIsIeee)
             return value;
         if (!elementIeee)
-            throw new InvalidOperationException(
-                $"VM compile rejected: cannot store a floating-point value into a '{elementClr.Name}' array element.");
+            throw new VmCompileRejectedException(
+                $"cannot store a floating-point value into a '{elementClr.Name}' array element.");
         return ToIeee(Convert(value, typeof(double)));
     }
 

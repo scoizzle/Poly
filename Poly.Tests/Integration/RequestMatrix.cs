@@ -1,8 +1,7 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Poly.IntegrationTests.Quality;
+namespace Poly.Tests.Integration;
 
 /// <summary>An action to invoke on a created row; <paramref name="Rejected"/> is null when no argument can be rejected.</summary>
 public sealed record ActionProbe(string Name, JsonObject? Valid, JsonObject? Rejected);
@@ -143,76 +142,5 @@ public static class RequestMatrix {
     private static ProbeObservation Observe(string probe, HttpOutcome outcome, bool passed) {
         return new ProbeObservation(probe, passed,
             $"status={(outcome.Status < 0 ? "err" : outcome.Status.ToString(System.Globalization.CultureInfo.InvariantCulture))};location={(outcome.Location is null ? "none" : "yes")}");
-    }
-}
-
-/// <summary>One memoised observation per <c>(provider, domain)</c>, so every test reads the same boot.</summary>
-public static class MatrixObservations {
-    private static readonly ConcurrentDictionary<string, Lazy<Task<DomainObservation>>> Runs = new();
-    private static readonly ConcurrentBag<int> Booted = new();
-
-    /// <summary>The children this matrix booted. <c>PackOracle.RecordedChildPids</c> is process-wide, so another class's live child must not fail this class.</summary>
-    public static IReadOnlyCollection<int> BootedChildPids => Booted;
-
-    public static Task<DomainObservation> ObserveAsync(string provider, GoldenDomain golden) =>
-        Runs.GetOrAdd($"{provider}/{golden.Name}", _ => new Lazy<Task<DomainObservation>>(() => RunCoreAsync(provider, golden))).Value;
-
-    private static async Task<DomainObservation> RunCoreAsync(string provider, GoldenDomain golden) {
-        var phase = "compile";
-        try {
-            var fixture = GoldenPackDomains.FromGolden(golden);
-            _ = await PackOracle.CompileAsync(fixture);
-            phase = "boot";
-            PackOracle oracle;
-            try {
-                oracle = await PackOracle.BootAsync(fixture, provider);
-            }
-            catch (PackOracleBootException failure) when (failure.ChildPid is int failedPid) {
-                Booted.Add(failedPid);
-                throw;
-            }
-            await using var owned = oracle;
-            Booted.Add(oracle.ChildPid);
-            phase = "probe";
-            var probes = await RequestMatrix.RunAsync(HttpSide.On(oracle), RequestMatrix.For(golden.Name));
-            return new DomainObservation(provider, golden.Name, null, probes);
-        }
-        catch (Exception ex) {
-            var message = ex.Message.ReplaceLineEndings(" ");
-            return new DomainObservation(provider, golden.Name,
-                $"{phase}: {ex.GetType().Name}: {(message.Length > 300 ? message[..300] : message)}", []);
-        }
-    }
-}
-
-/// <summary>The one comparison every matrix test uses: the live observation against a domain's ledger rows.</summary>
-public static class PackDivergenceSet {
-    public static IReadOnlyList<ParityDrift> Compare(
-        IReadOnlyList<KnownPackDivergence> expected, DomainObservation live, IReadOnlyList<string> probeNames) {
-        if (live.Fault is not null)
-            return [new ParityDrift(ParityDriftKind.Widened, $"{live.Domain}: the domain did not run ({live.Fault})")];
-
-        var drifts = new List<ParityDrift>();
-        var byProbe = live.Probes.ToDictionary(p => p.Probe, StringComparer.Ordinal);
-        foreach (var name in probeNames)
-            if (!byProbe.ContainsKey(name))
-                drifts.Add(new(ParityDriftKind.Deleted, $"{live.Domain} {name}: the probe did not run"));
-
-        foreach (var row in expected) {
-            if (!byProbe.TryGetValue(row.Probe, out var got)) {
-                if (probeNames.Contains(row.Probe))
-                    continue;
-                drifts.Add(new(ParityDriftKind.Deleted, $"#{row.Issue} {live.Domain} {row.Probe}: the probe is not in the matrix"));
-            }
-            else if (got.Passed)
-                drifts.Add(new(ParityDriftKind.Stale, $"#{row.Issue} {live.Domain} {row.Probe}: now passes; delete the row"));
-            else if (!string.Equals(got.Observed, row.Observed, StringComparison.Ordinal))
-                drifts.Add(new(ParityDriftKind.ValueChanged, $"#{row.Issue} {live.Domain} {row.Probe}: '{row.Observed}' is now '{got.Observed}'"));
-        }
-
-        var listed = expected.Select(r => r.Probe).ToHashSet(StringComparer.Ordinal);
-        foreach (var got in live.Probes.Where(p => !p.Passed && !listed.Contains(p.Probe)))
-            drifts.Add(new(ParityDriftKind.Widened, $"{live.Domain} {got.Probe}: '{got.Observed}' is unlisted"));
-        return drifts;
     }
 }

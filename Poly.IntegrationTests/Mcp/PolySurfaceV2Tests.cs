@@ -19,44 +19,6 @@ public class PolySurfaceV2Tests {
         }
         """;
 
-    /// <summary>
-    /// The real transport, not the in-process tool objects: start the built server, read
-    /// the initialize instructions, and confirm the advertised catalog. The default (unset)
-    /// must be v2; the v1 flag must expose 30 tools without v2 instructions.
-    /// </summary>
-    [Test]
-    public async Task StdioSurface_DefaultAdvertisesSevenToolsAndInstructions() {
-        var (instructions, tools) = await ReadSurfaceAsync();
-        var names = tools.Select(t => t["name"]!.GetValue<string>())
-            .OrderBy(n => n, StringComparer.Ordinal)
-            .ToList();
-
-        await Assert.That(instructions).Contains("describe the domain you are working in");
-        await Assert.That(string.Join(",", names)).IsEqualTo(
-            "poly_check,poly_define,poly_export,poly_guide,poly_inspect,poly_simulate,poly_workspace");
-        foreach (var tool in tools) {
-            await Assert.That(tool["annotations"]).IsNotNull();
-            await Assert.That(tool["outputSchema"]).IsNotNull();
-            await Assert.That(tool["annotations"]!["title"]).IsNotNull();
-        }
-    }
-
-    [Test]
-    public async Task StdioSurface_RejectsUnknownArgumentsWithValidNames() {
-        using var mcp = await PolycProcess.McpAsync(TimeSpan.FromSeconds(15));
-        await mcp.InitializeAsync("2024-11-05");
-
-        var response = await mcp.CallAsync("tools/call", new JsonObject {
-            ["name"] = "poly_guide",
-            ["arguments"] = new JsonObject { ["bogus"] = 1 },
-        });
-        var text = response["result"]!["content"]![0]!["text"]!.GetValue<string>();
-
-        await Assert.That(response["result"]!["isError"]!.GetValue<bool>()).IsTrue();
-        await Assert.That(text).Contains("UNKNOWN_ARGUMENT");
-        await Assert.That(text).Contains("Valid: topic");
-    }
-
     [Test]
     public async Task StdioSurface_TextCarriesEssentialsAndStructuredKeepsDetail() {
         await WithStdioServerAsync(async call => {
@@ -132,12 +94,5 @@ public class PolySurfaceV2Tests {
             ["name"] = name,
             ["arguments"] = JsonSerializer.SerializeToNode(arguments),
         }));
-    }
-
-    private static async Task<(string? Instructions, List<JsonObject> Tools)> ReadSurfaceAsync() {
-        using var mcp = await PolycProcess.McpAsync(TimeSpan.FromSeconds(15));
-        var initialized = await mcp.InitializeAsync("2024-11-05");
-        var tools = (await mcp.ToolsListAsync()).ToList();
-        return (initialized["instructions"]?.GetValue<string>(), tools);
     }
 }

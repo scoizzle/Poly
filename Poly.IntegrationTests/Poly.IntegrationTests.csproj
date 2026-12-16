@@ -43,5 +43,8 @@
 		<Compile Include="..\Poly.Tests\TestHelpers\MinimalApiGeneratorFixture.cs" Link="Shared\MinimalApiGeneratorFixture.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\StatementShapes.cs" Link="Shared\StatementShapes.cs" />
 		<Compile Include="..\Poly.Tests\Polyc\PolycTestSupport.cs" Link="Shared\PolycTestSupport.cs" />
+		<Compile Include="..\Poly.Tests\Integration\GoldenPackDomains.cs" Link="Shared\GoldenPackDomains.cs" />
+		<Compile Include="..\Poly.Tests\Integration\HttpSide.cs" Link="Shared\HttpSide.cs" />
+		<Compile Include="..\Poly.Tests\Integration\RequestMatrix.cs" Link="Shared\RequestMatrix.cs" />
 	</ItemGroup>
 </Project>

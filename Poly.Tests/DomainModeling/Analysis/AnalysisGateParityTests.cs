@@ -1,3 +1,5 @@
+using System.Reflection;
+
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
@@ -497,70 +499,46 @@ public class AnalysisGateParityTests {
     [Arguments("a literal offset + Number", "Go: action { assign OutD to (Due + 3 Days) + A }", null, "date property or parameter")]
     [Arguments("a path-prefixed Date + Number", "Go: action { assign OutD to part Due + A }", null, "date property or parameter")]
     [Arguments("a path-prefixed DateTime + Number", "Go: action { assign OutT to part Stamp + A }", null, "date property or parameter")]
-    /// <summary>The accepted temporal-offset rows share one document with one action or policy per row.</summary>
-    static readonly Lazy<GateParityResult> AcceptedOffsetGate = new(() => {
-        var members = AcceptedOffsetRows.Select((row, i) =>
-            (row.Members.StartsWith("Go:", StringComparison.Ordinal) ? $"R{i}:" + row.Members[3..] : row.Members));
-        var steps = new List<SimStep> { SimStep.Create("Item", OffsetItem, "i") };
-        for (var i = 0; i < AcceptedOffsetRows.Length; i++) {
-            var row = AcceptedOffsetRows[i];
-            steps.Add(row.Policy
-                ? SimStep.Evaluate("Item", $"R{i}", "i")
-                : SimStep.Invoke("i", $"R{i}", row.ArgsJson));
-        }
-        return GateParity.Check(OffsetDocument(string.Join("\n  ", members)), [.. steps]);
-    });
-
-    static readonly (string Members, string? ArgsJson, bool Policy)[] AcceptedOffsetRows = [
-        ("Go: action { assign OutD to Due + 3 Days }", null, false),
-        ("Go: action { assign OutD to Due - 3 Days }", null, false),
-        ("Go: action { assign OutT to Stamp + 3 Hours }", null, false),
-        ("Go: action { assign OutD to Today + 3 Days }", null, false),
-        ("Go: action { assign OutT to Now + 3 Hours }", null, false),
-        ("Go: action { assign OutD to Due + A }", null, false),
-        ("Go: action { assign OutD to Due - A }", null, false),
-        ("Go: action { assign OutT to Stamp + A }", null, false),
-        ("Go: action { assign OutT to Stamp - A }", null, false),
-        ("Go: action { assign OutD to Due + 1 }", null, false),
-        ("Go: action { assign OutD to Due + OptA }", null, false),
-        ("Go: action (s: Date, n: Number) { assign OutD to s + n }", """{"s":"2026-01-01","n":2}""", false),
-        ("Go: action (s: Date) { assign OutD to s + 3 Days }", """{"s":"2026-01-01"}""", false),
-        ("Go: action { assign Len to 30 Minutes }", null, false),
-        ("Go: action { assign Gap to 2 Hours }", null, false),
-        ("Go: policy { Len > 1 Hours }", null, true),
-        ("Go: policy { 1 Hours < Len }", null, true),
-        ("Go: policy { Len == 60 Minutes }", null, true),
-        ("Go: policy { (Stamp2 - Stamp) > 1 Hours }", null, true),
-        ("Go: policy { 1 Hours < 2 Hours }", null, true),
-        ("Go: action { assign OutD to Due + 2 Months }", null, false),
-        ("Go: action { assign OutM to Opens + 2 Hours }", null, false),
-        ("Go: action { assign OutM to Opens - 30 Minutes }", null, false),
-        ("Go: action { assign Gap to Stamp - Stamp2 }", null, false),
-        ("Go: action { assign Gap to Due2 - Due }", null, false),
-        ("Go: policy { (Due - Due2) == (Due - Due2) }", null, true),
-        ("Go: action (s: Date, t: Date) { assign Gap to s - t }", """{"s":"2026-01-05","t":"2026-01-01"}""", false),
-        ("Go: policy { (Due2 - Due) > 1 Days }", null, true),
-        ("Go: action { assign OutT to Stamp + Len }", null, false),
-        ("Go: action { assign OutT to Stamp - Len }", null, false),
-        ("Go: action { assign OutT to Stamp + (Stamp2 - Stamp) }", null, false),
-        ("Go: action (s: DateTime, l: Duration) { assign OutT to s + l }", """{"s":"2026-01-01T00:00:00Z","l":"01:00:00"}""", false),
-        ("Go: action { assign OutT to Now + Len }", null, false),
-    ];
-
     public async Task TemporalOffset_EveryDoorAgreesOrAnalysisRefuses(string row, string members, string? args, string refusal) {
+        var result = refusal.Length == 0 && !HasParameters(members) && AcceptedOffsets.Value.Holds
+            ? AcceptedOffsets.Value
+            : GateParity.Check(OffsetDocument(members), OffsetSteps(members, "Go", args));
+
         if (refusal.Length == 0) {
-            var accepted = AcceptedOffsetGate.Value;
-            await Assert.That(accepted.Analysis).IsTrue().Because($"{row}: {accepted}");
-            await Assert.That(accepted.Holds).IsTrue().Because($"{row}: {accepted}");
+            await Assert.That(result.Analysis).IsTrue().Because($"{row}: {result}");
+            await Assert.That(result.Holds).IsTrue().Because($"{row}: {result}");
             return;
         }
-        var steps = members.Contains("policy", StringComparison.Ordinal)
-            ? new[] { SimStep.Create("Item", OffsetItem, "i"), SimStep.Evaluate("Item", "Go", "i") }
-            : [SimStep.Create("Item", OffsetItem, "i"), SimStep.Invoke("i", "Go", args)];
-        var result = GateParity.Check(OffsetDocument(members), steps);
         await Assert.That(result.Analysis).IsFalse().Because($"{row}: {result}");
         await Assert.That(result.AnalysisSummary).Contains(refusal).Because($"{row}: {result}");
     }
+
+    private static bool HasParameters(string members) => members.StartsWith("Go: action (", StringComparison.Ordinal);
+
+    private static SimStep[] OffsetSteps(string members, string name, string? args) =>
+        members.Contains("policy", StringComparison.Ordinal)
+            ? [SimStep.Create("Item", OffsetItem, "i"), SimStep.Evaluate("Item", name, "i")]
+            : [SimStep.Create("Item", OffsetItem, "i"), SimStep.Invoke("i", name, args)];
+
+    /// <summary>
+    /// Every accepted <see cref="TemporalOffset_EveryDoorAgreesOrAnalysisRefuses"/> row without action parameters in one
+    /// document, the row's member renamed <c>R{i}</c>, with the row's steps after one create. Built once for those rows.
+    /// Rows with parameters keep their own document: with all of them in one, the VM refused <c>s + l</c> as
+    /// <c>DateTime</c> and <c>TimeSpan</c>, which none of them does alone. When it holds,
+    /// every row's member was accepted and ran on every door; when it does not, each accepted row checks its own
+    /// document instead, so a failure names its row.
+    /// </summary>
+    private static readonly Lazy<GateParityResult> AcceptedOffsets = new(() => {
+        var rows = typeof(AnalysisGateParityTests).GetMethod(nameof(TemporalOffset_EveryDoorAgreesOrAnalysisRefuses))!
+            .GetCustomAttributes<ArgumentsAttribute>()
+            .Select(a => (Members: (string)a.Values[1]!, Args: (string?)a.Values[2], Refusal: (string)a.Values[3]!))
+            .Where(r => r.Refusal.Length == 0 && !HasParameters(r.Members))
+            .ToArray();
+        var members = rows.Select((r, i) => $"R{i}:" + r.Members["Go:".Length..]);
+        var steps = rows.SelectMany((r, i) => OffsetSteps(r.Members, $"R{i}", r.Args).Skip(1));
+        return GateParity.Check(OffsetDocument(string.Join("\n  ", members)),
+            [SimStep.Create("Item", OffsetItem, "i"), .. steps]);
+    });
 
     /// <summary>R6: two Date properties subtracted lower to <c>TimeSpan.FromDays(l.DayNumber - r.DayNumber)</c>; both hosts answer the day count.</summary>
     [Test]

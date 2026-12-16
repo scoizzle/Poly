@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 using Poly.DomainModeling.Analysis;
 
 namespace Poly.DomainModeling.Ontology.Constraints;
@@ -196,10 +198,17 @@ internal static class ConstraintKinds {
         describe: r => $"{RelationalConstraint.Symbol(r.Orderings)} {r.Other}",
         print: null);
 
-    /// <summary>Every registered kind.</summary>
-    public static IReadOnlyCollection<ConstraintKind> All { get; } = [
-        Range, Length, Required, Optional, Equality, Pattern, Unique, DefaultValue, Relational,
-    ];
+    /// <summary>
+    /// Every registered kind, derived from the exhaustive <see cref="Of"/> switch so the list
+    /// cannot fall out of step with it.
+    /// </summary>
+    public static IReadOnlyCollection<ConstraintKind> All { get; } = BuildAll();
+
+    private static ConstraintKind[] BuildAll() =>
+        [.. typeof(Constraint).Assembly.GetTypes()
+            .Where(type => !type.IsAbstract && typeof(Constraint).IsAssignableFrom(type))
+            .OrderBy(type => type.Name, StringComparer.Ordinal)
+            .Select(type => Of((Constraint)RuntimeHelpers.GetUninitializedObject(type)))];
 
     /// <summary>The kind row for <paramref name="constraint"/>.</summary>
     public static ConstraintKind Of(Constraint constraint) {

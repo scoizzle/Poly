@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
@@ -288,11 +289,17 @@ internal static class ConstraintCheckWriter {
     private static readonly Coverage RelationalCoverage = Coverage.NoGuard(
         "marker: an analysis-derived relation between two properties (#367 A-6); policies lower the guard, not this fact");
 
-    /// <summary>Every coverage row, one per <see cref="Constraint"/> record.</summary>
-    internal static IReadOnlyList<Coverage> AllCoverage { get; } = [
-        RequiredCoverage, RangeCoverage, LengthCoverage, PatternCoverage, EqualityCoverage,
-        UniqueCoverage, OptionalCoverage, DefaultValueCoverage, RelationalCoverage,
-    ];
+    /// <summary>
+    /// Every coverage row, one per <see cref="Constraint"/> record, derived from the exhaustive
+    /// <see cref="CoverageOf"/> switch so the list cannot fall out of step with it.
+    /// </summary>
+    internal static IReadOnlyList<Coverage> AllCoverage { get; } = BuildAllCoverage();
+
+    private static Coverage[] BuildAllCoverage() =>
+        [.. typeof(Constraint).Assembly.GetTypes()
+            .Where(type => !type.IsAbstract && typeof(Constraint).IsAssignableFrom(type))
+            .OrderBy(type => type.Name, StringComparer.Ordinal)
+            .Select(type => CoverageOf((Constraint)RuntimeHelpers.GetUninitializedObject(type)))];
 
     /// <summary>
     /// The writer's coverage of <paramref name="constraint"/>. Exhaustive over the closed

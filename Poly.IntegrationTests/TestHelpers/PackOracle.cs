@@ -167,7 +167,6 @@ public sealed class PackOracle : IAsyncDisposable {
     public static async Task<PackOracle> BootAsync(
         PackOracleDomain fixture, string provider = "sqlite", PackOracleBootOptions? options = null) {
         ArgumentNullException.ThrowIfNull(fixture);
-        PolycProcess.GuardDepth("PackOracle");
         options ??= new PackOracleBootOptions();
         if (!string.Equals(provider, "sqlite", StringComparison.OrdinalIgnoreCase))
             throw new NotSupportedException($"PackOracle boots 'sqlite' only; '{provider}' arrives with its own slice.");
@@ -319,7 +318,7 @@ public sealed class PackOracle : IAsyncDisposable {
     }
 
     /// <summary>The same scrub as <see cref="PolycProcess.Children"/>: nothing that steers the runtime or the
-    /// harness crosses into the app, so an ambient <c>POLY_CHILD_DEPTH</c> or GC knob cannot change its behaviour.
+    /// harness crosses into the app, so an ambient GC knob cannot change its behaviour.
     /// The oracle sets its own <c>POLY_ORACLE_*</c> after the scrub.</summary>
     private static bool IsRuntimeSteering(string key) =>
         key.StartsWith("CORECLR_", StringComparison.OrdinalIgnoreCase)

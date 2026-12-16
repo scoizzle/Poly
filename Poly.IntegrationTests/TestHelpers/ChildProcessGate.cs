@@ -1,6 +1,6 @@
 namespace Poly.IntegrationTests.TestHelpers;
 
-/// <summary>The process-wide cap on live children, whatever their kind (polyc, MCP host, child test host, oracle
+/// <summary>The process-wide cap on live children, whatever their kind (polyc, MCP host, oracle
 /// app). Every spawn path acquires before it starts and releases only after the child is killed and waited for.
 /// <see cref="PackOracle"/> waits on <see cref="Slots"/> directly, so both draw from the same two slots.
 /// The semaphore is the only count: an earlier <c>LiveChildren</c>/<c>PeakLiveChildren</c> pair was read by nothing

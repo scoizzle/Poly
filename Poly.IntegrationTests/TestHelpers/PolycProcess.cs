@@ -17,11 +17,6 @@ internal sealed record ChildSpec(string Dll, IReadOnlyList<string> Args) {
     public TimeSpan? Timeout { get; init; }
     /// <summary>Called with the pid right after the start, still inside the slot.</summary>
     public Action<int>? Started { get; init; }
-    /// <summary>Test seam: replaces the launcher so a start failure can be provoked.</summary>
-    internal string? Launcher { get; init; }
-    /// <summary>Test seam: the depth-1 registry probe must start exactly one real child to prove the exit reap;
-    /// every other start under a child host is the fork bomb <see cref="PolycProcess.GuardDepth"/> refuses.</summary>
-    internal bool InChildProbe { get; init; }
 }
 
 internal sealed record ProcessResult(
@@ -40,7 +35,7 @@ internal sealed class PolycTimeoutException(string message, int processId) : Pol
 /// <summary>A write to an MCP host's stdin failed; the message carries the host's stderr tail at that moment.</summary>
 internal sealed class McpWriteException(string message, Exception inner) : IOException(message, inner);
 
-/// <summary>The one place under Poly.IntegrationTests that starts a polyc/MCP/test-host child. Every path is
+/// <summary>The one place under Poly.IntegrationTests that starts a polyc or MCP child. Every path is
 /// acquire slot -> start -> drain (bounded, chunked) -> kill tree -> bounded wait -> release.</summary>
 internal static class PolycProcess {
     /// <summary>128 + SIGABRT(6): what .NET's Unix <see cref="Process.ExitCode"/> reports for an aborted child (measured).</summary>
@@ -51,13 +46,7 @@ internal static class PolycProcess {
     public static readonly TimeSpan BatchTimeout = TimeSpan.FromSeconds(120);
     private static readonly TimeSpan _killWait = TimeSpan.FromSeconds(10);
 
-    internal static void GuardDepth(string harness = "PolycProcess") {
-        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("POLY_CHILD_DEPTH")))
-            throw new InvalidOperationException($"{harness} inside a child (POLY_CHILD_DEPTH=1): a harness child that starts its own child is a fork bomb, not a test.");
-    }
-
     public static async Task<ProcessResult> RunAsync(ChildSpec spec, CancellationToken ct = default) {
-        GuardDepth();
         using var linked = Link(ct);
         var timeout = spec.Timeout ?? BatchTimeout;
         using var child = await ManagedChild.StartAsync(spec, linked.Token);
@@ -116,23 +105,8 @@ internal static class PolycProcess {
         return RunAsync(PolycSpec(args, seed, target, null), ct);
     }
 
-    /// <summary>Runs <c>dotnet Poly.IntegrationTests.dll --treenode-filter ...</c>: no build, no <c>dotnet run</c> recursion.
-    /// A zero-match filter is non-zero (<c>--minimum-expected-tests 1</c>).</summary>
-    public static Task<ProcessResult> RunTestInChildAsync(
-        string treenodeFilter, IReadOnlyDictionary<string, string?>? env = null, CancellationToken ct = default) =>
-        RunAsync(TestChildSpec(treenodeFilter, env), ct);
-
-    internal static ChildSpec TestChildSpec(string treenodeFilter, IReadOnlyDictionary<string, string?>? env = null) {
-        var merged = Children.Env(env);
-        merged["POLY_CHILD_DEPTH"] = "1";
-        return new ChildSpec(
-            typeof(PolycProcess).Assembly.Location,
-            ["--treenode-filter", treenodeFilter, "--minimum-expected-tests", "1", "--no-ansi"]) { Env = merged };
-    }
-
     /// <summary>The one MCP host: <c>polyc mcp</c>. It holds a gate slot and is killed as a tree on dispose.</summary>
     public static async Task<McpClient> McpAsync(TimeSpan? readTimeout = null, CancellationToken ct = default) {
-        GuardDepth();
         var (dll, _) = HostFiles("polyc");
         using var linked = Link(ct);
         var child = await ManagedChild.StartAsync(new ChildSpec(dll, ["mcp"]) { Env = Children.Env(null) }, linked.Token);
@@ -277,12 +251,10 @@ internal static class PolycProcess {
         public int Pid { get; }
 
         public static async Task<ManagedChild> StartAsync(ChildSpec spec, CancellationToken ct) {
-            if (!spec.InChildProbe)
-                GuardDepth();
             await ChildProcessGate.AcquireAsync(ct);
             ManagedChild? child = null;
             try {
-                var info = new ProcessStartInfo(spec.Launcher ?? PackOracle.LauncherPath()) {
+                var info = new ProcessStartInfo(PackOracle.LauncherPath()) {
                     UseShellExecute = false,
                     RedirectStandardInput = true,
                     RedirectStandardOutput = true,

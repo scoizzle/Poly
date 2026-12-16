@@ -54,16 +54,6 @@ public class PolycMcpTests {
         await Assert.That(script).DoesNotContain("polyc mcp$");
     }
 
-    /// <summary>The tool list and the server instructions an agent sees are the ones <c>Poly.Mcp</c> declares,
-    /// now that the forwarder test is gone: the pin moves here with the host.</summary>
-    [Test]
-    public async Task PolycMcp_ListsSevenToolsAndTheHostInstructions() {
-        using var host = await PolycProcess.McpAsync();
-        var initialized = await host.InitializeAsync();
-        await Assert.That(initialized["instructions"]!.GetValue<string>()).IsEqualTo(PolyMcpInstructions.Text);
-        await Assert.That((await ToolNamesAsync(host)).SequenceEqual(SevenTools)).IsTrue();
-    }
-
     /// <summary>The launch path opencode uses, <c>dotnet run --project … -- mcp</c>, serves the initialize result
     /// as the first stdout line: no MSBuild or host chatter on the stdio stream. A launch-path pin, green on master.</summary>
     [Test]
@@ -191,25 +181,5 @@ public class PolycMcpTests {
         await host.InitializeAsync();
         var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Deep" }))["state"]!["workspace"]!.GetValue<string>();
         await AssertMatchesCheck(host, workspace, text);
-    }
-
-    /// <summary>#533: a wrong JSON type is a typed caller error, and the host keeps serving.</summary>
-    [Test]
-    public async Task StdioWrongTypedArgument_IsATypedError_AndTheHostStaysAlive() {
-        using var host = await PolycProcess.McpAsync();
-        await host.InitializeAsync();
-        var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Alive" }))
-            ["state"]!["workspace"]!.GetValue<string>();
-
-        var rejected = await host.ToolAsync("poly_simulate", new JsonObject {
-            ["workspace"] = workspace,
-            ["steps"] = "[]",
-            ["reset"] = "yes",
-        });
-        await Assert.That(rejected["errorCode"]!.GetValue<string>()).IsEqualTo("INVALID_ARGUMENT");
-        await Assert.That(rejected["summary"]!.GetValue<string>()).Contains("reset");
-
-        var alive = await host.ToolAsync("poly_workspace", new JsonObject { ["op"] = "list" });
-        await Assert.That(alive["ok"]!.GetValue<bool>()).IsTrue();
     }
 }

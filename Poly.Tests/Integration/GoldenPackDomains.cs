@@ -1,8 +1,6 @@
-namespace Poly.IntegrationTests.Quality;
+using Poly.Tests.TestHelpers;
 
-/// <summary>A golden domain that cannot be booted as an app: <paramref name="Issue"/> names the open issue,
-/// <paramref name="Owner"/> the slice that fixes it, and <paramref name="Reason"/> starts <c>#&lt;issue&gt;:</c>.</summary>
-public sealed record NoBootDomain(string Domain, int Issue, string Owner, string Reason);
+namespace Poly.Tests.Integration;
 
 /// <summary>
 /// The golden corpus as <see cref="PackOracleDomain"/> fixtures. A golden domain declares neither
@@ -13,16 +11,12 @@ public sealed record NoBootDomain(string Domain, int Issue, string Owner, string
 public static class GoldenPackDomains {
     public const string Provider = "sqlite";
 
-    /// <summary>Domains that cannot boot as an app; each names its open issue and owner slice.</summary>
-    public static IReadOnlyList<NoBootDomain> NoBoot { get; } = [];
-
     /// <summary>The PR-tier boot set: exactly two golden domains, both with a unique-key root entity and an action.</summary>
     public static IReadOnlyList<GoldenDomain> Subset { get; } =
         [.. GoldenDomains.Compilable.Where(d => d.Name is "mcp-library" or "warehouse")];
 
     /// <summary>Every <see cref="GoldenDomains.Compilable"/> domain that boots.</summary>
-    public static IReadOnlyList<GoldenDomain> Full { get; } =
-        [.. GoldenDomains.Compilable.Where(d => NoBoot.All(n => n.Domain != d.Name))];
+    public static IReadOnlyList<GoldenDomain> Full { get; } = [.. GoldenDomains.Compilable];
 
     public static PackOracleDomain FromGolden(GoldenDomain golden, IReadOnlyList<DomainMatrix>? matrices = null) {
         ArgumentNullException.ThrowIfNull(golden);

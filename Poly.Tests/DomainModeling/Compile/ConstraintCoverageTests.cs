@@ -221,30 +221,6 @@ public class ConstraintCoverageTests {
         await Assert.That(result.Diagnostics.Any(d => d.IsError)).IsFalse();
     }
 
-    /// <summary>
-    /// (d) The evolve path is the same analysis gate as `poly_define`: adding `unique` to a
-    /// session that loaded only `storage` is refused with DMLIB001 and writes nothing.
-    /// </summary>
-    [Test]
-    public async Task McpEvolve_AddUnique_ToAStorageOnlySession_IsRejectedWithDMLIB001_AndKeepsTheRevision() {
-        var (sessionId, _) = McpTestTools.Store.Create("EvolveStorage");
-        var applied = McpTestTools.Dsl.ApplyDsl(
-            sessionId, "domain EvolveStorage\nuses storage\n\nAgent: entity {\n  Name: Text\n}\n");
-        await Assert.That(applied.Success).IsTrue();
-        await Assert.That(McpTestTools.Store.TryGet(sessionId, out var before)).IsTrue();
-
-        var added = McpTestTools.Evolve.Add(sessionId, "constraint",
-            """{"entityName":"Agent","propertyName":"Name","type":"Unique"}""");
-
-        await Assert.That(added.Success).IsFalse();
-        // The evolve tool flattens analysis errors to their messages (DomainTools.Evolve), so the
-        // code itself is not observable here; `poly_define` and PolyCompiler carry it (tests above).
-        await Assert.That(added.Message).Contains("has no compiler");
-        await Assert.That(added.Message).Contains("uses persistence");
-        await Assert.That(McpTestTools.Store.TryGet(sessionId, out var after)).IsTrue();
-        await Assert.That(after.Revision).IsEqualTo(before.Revision);
-    }
-
     private static List<string> ErrorCodes(CompileResult result) =>
         [.. result.Diagnostics.Where(d => d.IsError).Select(d => d.Code)];
 

@@ -22,7 +22,6 @@ internal static class McpTestTools {
 
     public static readonly SessionTool Session = new(Store, NullLogger<SessionTool>.Instance);
     public static readonly QueryTool Query = new(Store, NullLogger<QueryTool>.Instance);
-    public static readonly EvolveTool Evolve = new(Store, NullLogger<EvolveTool>.Instance);
     public static readonly PolicyTool Policy = new(Store, NullLogger<PolicyTool>.Instance);
     public static readonly DslTool Dsl = new(Store, NullLogger<DslTool>.Instance);
     public static readonly OracleTool Oracle = new(Store, NullLogger<OracleTool>.Instance);

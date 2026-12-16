@@ -892,10 +892,20 @@ public class SurfaceExtensionDogfoodTests {
     [Test]
     public async Task ExportDomainToCSharp_AfterRejectedEdit_ExportsTheKeptDomain() {
         var (sessionId, _) = McpTestTools.Store.Create("ExportAfterRejectedEdit");
-        await Assert.That(McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Widget"}""").Success).IsTrue();
-        await Assert.That(McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Widget","name":"Label","typeName":"Text"}""").Success).IsTrue();
+        await Assert.That(McpTestTools.Surface.Define(sessionId, """
+            domain ExportAfterRejectedEdit
+            Widget: entity {
+              Label: Text
+            }
+            """).Success).IsTrue();
 
-        var rejected = McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Widget","name":"Broken","typeName":"Nope"}""");
+        var rejected = McpTestTools.Surface.Define(sessionId, """
+            domain ExportAfterRejectedEdit
+            Widget: entity {
+              Label: Text
+              Broken: Nope
+            }
+            """);
         await Assert.That(rejected.Success).IsFalse();
 
         var export = McpTestTools.Oracle.ExportDomainToCSharp(sessionId);

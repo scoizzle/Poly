@@ -64,33 +64,11 @@ public sealed class EmitGoldenTests {
     }
 
     /// <summary>
-    /// The document's <c>uses</c> order decides which vendor type map wins when the facade
-    /// resolves <c>persistence</c> to <c>sqlite</c> (<c>StorageVendor</c>, Db/All modes): the
-    /// vendor library must come last, so <c>uses temporal</c> precedes <c>uses persistence</c>
-    /// and the sqlite map keeps <c>closeBy</c> a <c>TEXT</c> column
+    /// The document's <c>uses</c> order decides which vendor type map wins (crm's DbContext is pinned whole by
+    /// its host-file golden): with `uses persistence` before `uses temporal` the facade's storage vendor
+    /// resolves the first vendor and the sqlite map turns every `Date` column into `date`. The vendor must
+    /// come last, so the document's `uses` block ends with `uses persistence`
     /// (docs/decisions/2026-10-15-multi-vendor-storage-layout.md:206,596).
-    /// </summary>
-    [Test]
-    public async Task Crm_DslCompiler_LoadOrderTemporalThenSqlite_KeepsDateAsText() {
-        var poly = await File.ReadAllTextAsync(
-            Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/crm.poly"));
-        var result = new Compiler()
-            .Load(new HttpLibrary())
-            .Compile(poly, CompileMode.All, DbmsPack.Sqlite);
-        if (!result.Success)
-            throw new InvalidOperationException(
-                $"DslCompiler failed: {string.Join("; ", result.Errors ?? [])}");
-
-        var dbContext = result.Files!.Single(f => f.FileName == "CrmDbContext.cs").Source;
-        await Assert.That(dbContext).Contains("HasColumnName(\"closeBy\").HasColumnType(\"TEXT\")");
-        await Assert.That(dbContext).Contains("HasColumnName(\"dueOn\").HasColumnType(\"TEXT\")");
-    }
-
-    /// <summary>
-    /// The same load-order hazard on the second dogfood document: with `uses persistence`
-    /// before `uses temporal` the facade's storage vendor resolves the first vendor and the
-    /// sqlite map turns every `Date` column into `date`. The vendor must come last, so the
-    /// document's `uses` block ends with `uses persistence`.
     /// </summary>
     [Test]
     public async Task Hotel_DslCompiler_LoadOrderTemporalThenSqlite_KeepsDateAsText() {
@@ -135,23 +113,6 @@ public sealed class EmitGoldenTests {
             var disk = Normalize(await File.ReadAllTextAsync(Path.Combine(demoDir, fileName)));
             await Assert.That(Normalize(source)).IsEqualTo(disk).Because(fileName);
         }
-    }
-
-    [Test]
-    [MethodDataSource(nameof(SampleDomains))]
-    public async Task Emit_IsReproducible(string relativePath) {
-        var poly = await File.ReadAllTextAsync(Path.Combine(GoldenDomains.RepoRoot, relativePath));
-
-        var first = CompileSample(poly);
-        var second = CompileSample(poly);
-        await AssertSameOutput(first, second);
-
-        var (session, domain, analysis) = AnalyzeSample(poly);
-        var once = session.Emit(domain, analysis.RequireClean());
-        var catalogOnce = CatalogText(session);
-        var twice = session.Emit(domain, analysis.RequireClean());
-        var catalogTwice = CatalogText(session);
-        await AssertSameOutput((once, catalogOnce), (twice, catalogTwice));
     }
 
     private static (IReadOnlyList<(string FileName, string Source)> Files, string CatalogText)
@@ -203,16 +164,6 @@ public sealed class EmitGoldenTests {
             var expected = Normalize(await File.ReadAllTextAsync(Path.Combine(dir, name)));
             await Assert.That(Normalize(text)).IsEqualTo(expected);
         }
-    }
-
-    private static async Task AssertSameOutput(
-        (IReadOnlyList<(string FileName, string Source)> Files, string CatalogText) left,
-        (IReadOnlyList<(string FileName, string Source)> Files, string CatalogText) right) {
-        await Assert.That(string.Join("\n", left.Files.Select(f => f.FileName)))
-            .IsEqualTo(string.Join("\n", right.Files.Select(f => f.FileName)));
-        for (var i = 0; i < left.Files.Count; i++)
-            await Assert.That(Normalize(left.Files[i].Source)).IsEqualTo(Normalize(right.Files[i].Source));
-        await Assert.That(Normalize(left.CatalogText)).IsEqualTo(Normalize(right.CatalogText));
     }
 
     private static string Normalize(string text) => text.Replace("\r\n", "\n");

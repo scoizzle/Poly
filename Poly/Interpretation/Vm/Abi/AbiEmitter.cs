@@ -384,8 +384,14 @@ public static partial class AbiEmitter {
             IndexAccess n => EmitIndexAccess(n, ctx),
             StridedSetBits ssb => EmitStridedSetBits(ssb, ctx),
             SwitchStatement sw => EmitSwitch(sw, ctx),
-            _ => throw new NotSupportedException(
-                $"AbiEmitter: unsupported node type {node.GetType().Name}")
+            AttributeNode or AttributedNode or BaseConstructorInvocationNode or CollectionTypeReference
+                or CompilationUnitNode or ConstructorDefinitionNode or FieldDefinitionNode
+                or MapTypeReference or MethodDefinitionNode or OptionalTypeReference
+                or PropertyDefinitionNode or PropertyGetterDefinitionNode
+                or PropertyInitializerDefinitionNode or PropertySetterDefinitionNode
+                or ResolvedTypeReference or TypeDefinitionNode or UnionTypeReference
+                or Poly.DomainModeling.Ontology.DomainObject =>
+                throw new NotSupportedException($"AbiEmitter: unsupported node type {node.GetType().Name}")
         };
     }
 

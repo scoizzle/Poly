@@ -156,6 +156,105 @@ public static class NodeFacts {
     };
 
     /// <summary>
+    /// The fact row for <paramref name="node"/>. The switch is exhaustive over the closed
+    /// <see cref="Node"/> hierarchy, so a new AST kind without a row does not compile (CS8509).
+    /// Domain objects are not AST nodes; they have no row and answer Throws (fail closed).
+    /// </summary>
+    public static NodeFact FactFor(Node node) {
+        ArgumentNullException.ThrowIfNull(node);
+        return node switch {
+            Add => All[typeof(Add)],
+            And => All[typeof(And)],
+            Assignment => All[typeof(Assignment)],
+            Comment => All[typeof(Comment)],
+            AttributeNode => All[typeof(AttributeNode)],
+            AttributedNode => All[typeof(AttributedNode)],
+            Await => All[typeof(Await)],
+            BaseConstructorInvocationNode => All[typeof(BaseConstructorInvocationNode)],
+            BitwiseAnd => All[typeof(BitwiseAnd)],
+            BitwiseNot => All[typeof(BitwiseNot)],
+            BitwiseOr => All[typeof(BitwiseOr)],
+            BitwiseXor => All[typeof(BitwiseXor)],
+            Block => All[typeof(Block)],
+            BreakStatement => All[typeof(BreakStatement)],
+            Coalesce => All[typeof(Coalesce)],
+            CollectionTypeReference => All[typeof(CollectionTypeReference)],
+            CompilationUnitNode => All[typeof(CompilationUnitNode)],
+            Conditional => All[typeof(Conditional)],
+            Constant => All[typeof(Constant)],
+            ConstructorDefinitionNode => All[typeof(ConstructorDefinitionNode)],
+            ContinueStatement => All[typeof(ContinueStatement)],
+            Default => All[typeof(Default)],
+            Divide => All[typeof(Divide)],
+            DoWhileLoop => All[typeof(DoWhileLoop)],
+            Equal => All[typeof(Equal)],
+            FieldDefinitionNode => All[typeof(FieldDefinitionNode)],
+            ForEachLoop => All[typeof(ForEachLoop)],
+            ForLoop => All[typeof(ForLoop)],
+            GotoStatement => All[typeof(GotoStatement)],
+            GreaterThan => All[typeof(GreaterThan)],
+            GreaterThanOrEqual => All[typeof(GreaterThanOrEqual)],
+            IfStatement => All[typeof(IfStatement)],
+            IndexAccess => All[typeof(IndexAccess)],
+            InterpolatedString => All[typeof(InterpolatedString)],
+            Invoke => All[typeof(Invoke)],
+            LabelDeclaration => All[typeof(LabelDeclaration)],
+            Lambda => All[typeof(Lambda)],
+            LessThan => All[typeof(LessThan)],
+            LessThanOrEqual => All[typeof(LessThanOrEqual)],
+            MapTypeReference => All[typeof(MapTypeReference)],
+            Member => All[typeof(Member)],
+            MethodDefinitionNode => All[typeof(MethodDefinitionNode)],
+            Modulo => All[typeof(Modulo)],
+            Multiply => All[typeof(Multiply)],
+            NamedTypeReference => All[typeof(NamedTypeReference)],
+            New => All[typeof(New)],
+            NewArray => All[typeof(NewArray)],
+            Not => All[typeof(Not)],
+            NotEqual => All[typeof(NotEqual)],
+            NullForgiving => All[typeof(NullForgiving)],
+            OptionalTypeReference => All[typeof(OptionalTypeReference)],
+            Or => All[typeof(Or)],
+            Parameter => All[typeof(Parameter)],
+            ParameterReference => All[typeof(ParameterReference)],
+            PopCount => All[typeof(PopCount)],
+            PropertyDefinitionNode => All[typeof(PropertyDefinitionNode)],
+            PropertyGetterDefinitionNode => All[typeof(PropertyGetterDefinitionNode)],
+            PropertyInitializerDefinitionNode => All[typeof(PropertyInitializerDefinitionNode)],
+            PropertySetterDefinitionNode => All[typeof(PropertySetterDefinitionNode)],
+            ResolvedTypeReference => All[typeof(ResolvedTypeReference)],
+            Return => All[typeof(Return)],
+            ShiftLeft => All[typeof(ShiftLeft)],
+            ShiftRight => All[typeof(ShiftRight)],
+            StridedSetBits => All[typeof(StridedSetBits)],
+            Subtract => All[typeof(Subtract)],
+            SuspendNode => All[typeof(SuspendNode)],
+            SwitchStatement => All[typeof(SwitchStatement)],
+            ThisReference => All[typeof(ThisReference)],
+            ThrowExpression => All[typeof(ThrowExpression)],
+            ThrowStatement => All[typeof(ThrowStatement)],
+            TryCatchFinally => All[typeof(TryCatchFinally)],
+            TypeAs => All[typeof(TypeAs)],
+            TypeCast => All[typeof(TypeCast)],
+            TypeDefinitionNode => All[typeof(TypeDefinitionNode)],
+            TypeDefinitionReference => All[typeof(TypeDefinitionReference)],
+            TypeIs => All[typeof(TypeIs)],
+            TypeOf => All[typeof(TypeOf)],
+            TypeReference => All[typeof(TypeReference)],
+            UnaryMinus => All[typeof(UnaryMinus)],
+            UnionTypeReference => All[typeof(UnionTypeReference)],
+            UsingStatement => All[typeof(UsingStatement)],
+            Variable => All[typeof(Variable)],
+            YieldStatement => All[typeof(YieldStatement)],
+            WhileLoop => All[typeof(WhileLoop)],
+            Poly.DomainModeling.Ontology.DomainObject => DomainObjectFact,
+        };
+    }
+
+    private static readonly NodeFact DomainObjectFact =
+        new(nameof(Poly.DomainModeling.Ontology.DomainObject), Producers.None, NodeEffect.Throws);
+
+    /// <summary>
     /// True when executing <paramref name="node"/> can throw: the node's row says so, or a descendant
     /// does. A descendant walk stops at a <see cref="Lambda"/> or <see cref="TypeDefinitionNode"/>,
     /// because those bodies execute in their own scope. An unknown kind answers true.
@@ -176,7 +275,7 @@ public static class NodeFacts {
     /// </summary>
     public static NodeEffect Effects(Node node) {
         ArgumentNullException.ThrowIfNull(node);
-        return All.TryGetValue(node.GetType(), out var fact) ? fact.Effects : NodeEffect.Throws;
+        return FactFor(node).Effects;
     }
 
     /// <summary>True when the kind can throw; an unknown kind answers true.</summary>

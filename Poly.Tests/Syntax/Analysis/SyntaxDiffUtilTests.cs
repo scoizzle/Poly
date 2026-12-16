@@ -8,19 +8,15 @@ public class SyntaxDiffUtilTests {
         var removedId = NodeId.NewId();
         var addedId = NodeId.NewId();
 
-        var before = new TestBranch(
-            Name: "root",
-            ChildrenList: [
-                new TestLeaf("shared", 1) { Id = sharedChildId },
-                new TestLeaf("removed", 10) { Id = removedId }
-            ]) { Id = sharedRootId };
+        var before = new Block([
+            new Constant(1) { Id = sharedChildId },
+            new Constant(10) { Id = removedId }
+        ]) { Id = sharedRootId };
 
-        var after = new TestBranch(
-            Name: "root",
-            ChildrenList: [
-                new TestLeaf("shared", 2) { Id = sharedChildId },
-                new TestLeaf("added", 20) { Id = addedId }
-            ]) { Id = sharedRootId };
+        var after = new Block([
+            new Constant(2) { Id = sharedChildId },
+            new Constant(20) { Id = addedId }
+        ]) { Id = sharedRootId };
 
         var diff = NodeDiffUtil.Compare(before, after, GetNodeName, BuildFingerprint);
 
@@ -34,14 +30,12 @@ public class SyntaxDiffUtilTests {
         var sharedRootId = NodeId.NewId();
         var changedId = NodeId.NewId();
 
-        var before = new TestBranch(
-            Name: "root",
-            ChildrenList: [new TestLeaf("shared", 1) { Id = changedId }]) { Id = sharedRootId };
+        var before = new Block([
+            new Constant(1) { Id = changedId }
+        ]) { Id = sharedRootId };
 
-        var afterLeaf = new TestLeaf("shared", 2) { Id = changedId };
-        var after = new TestBranch(
-            Name: "root",
-            ChildrenList: [afterLeaf]) { Id = sharedRootId };
+        var afterLeaf = new Constant(2) { Id = changedId };
+        var after = new Block([afterLeaf]) { Id = sharedRootId };
 
         var beforeSnapshot = NodeDiffUtil.CaptureSnapshot(before, GetNodeName, BuildFingerprint);
         var afterSnapshot = NodeDiffUtil.CaptureSnapshot(after, GetNodeName, BuildFingerprint);
@@ -57,20 +51,13 @@ public class SyntaxDiffUtilTests {
     }
 
     private static string GetNodeName(Node node) => node switch {
-        TestLeaf leaf => leaf.Name,
-        TestBranch branch => branch.Name,
+        Constant constant => constant.Value?.ToString() ?? "null",
         _ => node.GetType().Name
     };
 
     private static string BuildFingerprint(Node node) => node switch {
-        TestLeaf leaf => $"Leaf|{leaf.Name}|{leaf.Value}",
-        TestBranch branch => $"Branch|{branch.Name}|children:{branch.ChildrenList.Count}",
+        Constant constant => $"Constant|{constant.Value}",
+        Block block => $"Block|children:{block.Nodes.Count}",
         _ => node.GetType().Name
     };
-
-    private sealed record TestLeaf(string Name, int Value) : Node;
-
-    private sealed record TestBranch(string Name, IReadOnlyList<Node> ChildrenList) : Node {
-        public override IEnumerable<Node?> Children => ChildrenList;
-    }
 }

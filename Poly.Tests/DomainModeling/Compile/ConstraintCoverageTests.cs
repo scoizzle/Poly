@@ -85,20 +85,18 @@ public class ConstraintCoverageTests {
 
     [Test]
     public async Task EveryRegisteredConstraintKind_IsClaimedMarkerOrCompiledBySomeLibrary() {
-        var records = ConstraintSamples.Records();
-        await Assert.That(records.Count).IsGreaterThan(0);
+        await Assert.That(ConstraintSamples.All.Count).IsGreaterThan(0);
 
-        foreach (var record in records) {
-            var (_, sample) = ConstraintSamples.For(record);
+        foreach (var (_, sample) in ConstraintSamples.All) {
             var kinds = ConstraintCheckWriter.KindsFor(sample);
-            ConstraintCheckWriter.CoverageByConstraint.TryGetValue(record, out var coverage);
+            var coverage = ConstraintCheckWriter.CoverageOf(sample);
             var covered = kinds.Count > 0
-                || coverage is { Marker: true }
+                || coverage.Marker
                 || ProductCatalog.Catalog.ProvidersOf(sample).Count > 0;
 
             await Assert.That(covered).IsTrue()
-                .Because($"'{record.Name}' emits no writer kind, is not a marker, and no catalog library "
-                    + "compiles it: Lower would drop it. Add a CoverageByConstraint row marked "
+                .Because($"'{sample.GetType().Name}' emits no writer kind, is not a marker, and no catalog library "
+                    + "compiles it: Lower would drop it. Add a CoverageOf row marked "
                     + "'marker: <why no guard exists>' or a library compiler.");
         }
     }

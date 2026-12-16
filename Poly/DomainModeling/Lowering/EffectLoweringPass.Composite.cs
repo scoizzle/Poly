@@ -11,19 +11,16 @@ public sealed partial class EffectLoweringPass {
     /// fail-closed error, never a silent drop. Mixed if+create lowers on the
     /// runtime path via instance factories (not ExecuteStructured).
     /// </summary>
-    protected override Node? Composite(CompositeEffect c) {
+    protected override Node Composite(CompositeEffect c) {
         var nodes = new List<Node>();
         var variables = new List<Node>();
         foreach (var sub in c.Effects) {
             var lowered = Route(sub);
-            if (lowered is null)
-                throw new InvalidOperationException(
-                    $"Cannot lower effect '{DescribeEffect(sub)}' to a Syntax AST node.");
             CollectNode(nodes, variables, lowered);
         }
         return new Block(nodes, variables);
     }
-    protected override Node? Conditional(ConditionalEffect c) {
+    protected override Node Conditional(ConditionalEffect c) {
         var condition = _expressionPass.LowerCondition(c.Condition, Subject);
         var canTransition = CanChangeStage(c.ThenEffects)
             || (c.ElseEffects is { Count: > 0 } && CanChangeStage(c.ElseEffects));
@@ -32,9 +29,6 @@ public sealed partial class EffectLoweringPass {
         var thenVars = new List<Node>();
         foreach (var sub in c.ThenEffects) {
             var lowered = Route(sub);
-            if (lowered is null)
-                throw new InvalidOperationException(
-                    $"Cannot lower effect '{DescribeEffect(sub)}' to a Syntax AST node.");
             CollectNode(thenNodes, thenVars, lowered);
         }
 
@@ -52,9 +46,6 @@ public sealed partial class EffectLoweringPass {
         var elseVars = new List<Node>();
         foreach (var sub in c.ElseEffects) {
             var lowered = Route(sub);
-            if (lowered is null)
-                throw new InvalidOperationException(
-                    $"Cannot lower effect '{DescribeEffect(sub)}' to a Syntax AST node.");
             CollectNode(elseNodes, elseVars, lowered);
         }
 

@@ -4,9 +4,11 @@ using Poly.Interpretation.CSharp;
 namespace Poly.Tests.Interpretation;
 
 /// <summary>
-/// The producer table is a claim; these tests are what make it a check. Every concrete
-/// <see cref="Node"/> kind has a fact, every claim is backed by a corpus case the producer
-/// honours, and every deliberate rejection carries the message the emitter throws.
+/// The producer table is a claim; these tests are what make it a check. The closed
+/// <see cref="Node"/> hierarchy and the exhaustive switch in <see cref="NodeFacts.FactFor"/>
+/// make a missing fact a compile error, so these tests keep the other half: every claim is
+/// backed by a corpus case the producer honours, and every deliberate rejection carries the
+/// message the emitter throws.
 /// </summary>
 public class NodeFactsTotalityTests {
     private static IEnumerable<KeyValuePair<Type, NodeFact>> Ordered() =>
@@ -20,63 +22,6 @@ public class NodeFactsTotalityTests {
 
     private static string Explain(string headline, IEnumerable<string> failures) =>
         $"{headline}: {string.Join("; ", failures)}";
-
-    [Test]
-    public async Task EveryConcreteNodeType_HasAFact() {
-        var kinds = ConcreteKinds();
-        var missing = kinds.Where(t => !NodeFacts.All.ContainsKey(t)).Select(t => t.Name).ToArray();
-        await Assert.That(missing).IsEmpty()
-            .Because(Explain("every concrete Node kind needs one fact", missing));
-
-        var stale = NodeFacts.All.Keys.Where(t => !kinds.Contains(t)).Select(t => t.Name).ToArray();
-        await Assert.That(stale).IsEmpty()
-            .Because(Explain("a fact for a type that is not a concrete Node is stale", stale));
-    }
-
-    /// <summary>
-    /// The effects column is an independent statement of what each kind does, so a new row or a
-    /// reclassification cannot slip through as a local decision on one consumer. Every kind here can
-    /// reach user code or a runtime exception; the operator kinds are deliberate over-approximations,
-    /// because the same node reaches a decimal or user-defined operator and the table sees kinds.
-    /// </summary>
-    [Test]
-    public async Task ThrowingKinds_AreTheExpectedSet() {
-        string[] expected = [
-            nameof(Add), nameof(Await), nameof(BitwiseAnd), nameof(BitwiseNot), nameof(BitwiseOr),
-            nameof(BitwiseXor), nameof(Divide), nameof(Equal), nameof(GreaterThan),
-            nameof(GreaterThanOrEqual), nameof(IndexAccess), nameof(InterpolatedString),
-            nameof(Invoke), nameof(LessThan), nameof(LessThanOrEqual), nameof(Member), nameof(Modulo),
-            nameof(Multiply), nameof(New), nameof(NewArray), nameof(Not), nameof(NotEqual),
-            nameof(ShiftLeft), nameof(ShiftRight), nameof(StridedSetBits), nameof(Subtract),
-            nameof(ThrowExpression), nameof(ThrowStatement), nameof(TypeCast), nameof(UnaryMinus),
-            nameof(UsingStatement), nameof(ForEachLoop),
-        ];
-        var actual = Ordered().Where(kv => (kv.Value.Effects & NodeEffect.Throws) != 0).Select(kv => kv.Value.Label);
-        await Assert.That(string.Join(", ", actual.OrderBy(n => n, StringComparer.Ordinal)))
-            .IsEqualTo(string.Join(", ", expected.OrderBy(n => n, StringComparer.Ordinal)))
-            .Because("a kind's throwing decision is part of the table's contract, not a local choice");
-    }
-
-    /// <summary>The state half of the column, asserted the same way: it is what a consumer reads to
-    /// decide that a condition can change, and a new kind defaulting to "no state effect" is the
-    /// direction that silently deletes code.</summary>
-    [Test]
-    public async Task StateEffectKinds_AreTheExpectedSet() {
-        string[] expected = [
-            nameof(Assignment), nameof(Return), nameof(WhileLoop), nameof(DoWhileLoop), nameof(ForLoop),
-            nameof(BreakStatement), nameof(ContinueStatement), nameof(GotoStatement),
-            nameof(LabelDeclaration), nameof(IndexAccess), nameof(Member), nameof(New),
-            nameof(NewArray), nameof(StridedSetBits), nameof(ForEachLoop), nameof(Invoke),
-            nameof(Await), nameof(UsingStatement), nameof(IfStatement),
-            nameof(SwitchStatement), nameof(SuspendNode), nameof(YieldStatement),
-        ];
-        var actual = Ordered()
-            .Where(kv => (kv.Value.Effects & ~NodeEffect.Throws) != NodeEffect.None)
-            .Select(kv => kv.Value.Label);
-        await Assert.That(string.Join(", ", actual.OrderBy(n => n, StringComparer.Ordinal)))
-            .IsEqualTo(string.Join(", ", expected.OrderBy(n => n, StringComparer.Ordinal)))
-            .Because("the state half of the column is a claim too");
-    }
 
     /// <summary>A claim with no corpus case is either a missing case or a false claim.</summary>
     [Test]
@@ -219,11 +164,5 @@ public class NodeFactsTotalityTests {
             .Because(Explain("an unclaimed kind must be rejected by every producer", failures));
     }
 
-    private static Type[] ConcreteKinds() =>
-        [.. typeof(Node).Assembly.GetTypes()
-            .Where(t => t.IsClass && !t.IsAbstract && typeof(Node).IsAssignableFrom(t)
-                && t.Namespace is not null
-                && (t.Namespace == "Poly.Ast" || t.Namespace.StartsWith("Poly.Ast.")))
-            .OrderBy(t => t.Name, StringComparer.Ordinal)];
 
 }

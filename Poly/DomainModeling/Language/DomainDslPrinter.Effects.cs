@@ -23,7 +23,6 @@ public sealed partial class DomainDslPrinter {
             _printer = printer;
         }
 
-        protected override object? Default() => null;
 
         public static void Run(StringBuilder sb, DomainDslPrinter printer, Effect effect, string indent) {
             var ep = new EffectPrinter(sb, printer) { _indent = indent };

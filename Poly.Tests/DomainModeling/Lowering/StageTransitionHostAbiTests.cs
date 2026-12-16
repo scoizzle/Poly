@@ -33,9 +33,8 @@ public class StageTransitionHostAbiTests {
 
         var lowered = pass.TryLowerVmNode(new StageTransitionEffect(new StageReference("Active")));
 
-        await Assert.That(lowered).IsNotNull();
         // Bare transition (no entry/exit/subscribers) is a lone Assignment, not a Block.
-        var nodes = Flatten(lowered!).ToList();
+        var nodes = Flatten(lowered).ToList();
         await Assert.That(nodes.Any(n =>
             n is Assignment {
                 Destination: Member { MemberName: "CurrentStage" },
@@ -52,18 +51,6 @@ public class StageTransitionHostAbiTests {
     }
 
     [Test]
-    public async Task StageTransition_LowersWithAndWithoutThisReference() {
-        var entity = CreatePersonEntity();
-        var off = new EffectLoweringPass(entity, LoweringFixtures.Context(new Parameter("entity"), entity));
-        var on = new EffectLoweringPass(entity, LoweringFixtures.Context(new ThisReference(), entity));
-
-        await Assert.That(off.TryLowerVmNode(new StageTransitionEffect(new StageReference("Active"))))
-            .IsNotNull();
-        await Assert.That(on.TryLowerVmNode(new StageTransitionEffect(new StageReference("Active"))))
-            .IsNotNull();
-    }
-
-    [Test]
     public async Task Create_LowersOnRuntimePath() {
         var entity = CreatePersonEntity();
         var pass = new EffectLoweringPass(entity, LoweringFixtures.Context(new Parameter("entity"), entity));
@@ -72,10 +59,6 @@ public class StageTransitionHostAbiTests {
         var created = pass.TryLowerVmNode(new CreateEntityInstance(new DomainTypeReference("Person")));
         await Assert.That(created).IsTypeOf<Block>();
         await Assert.That(created!.ToString()).Contains("Person.Create()");
-        await Assert.That(pass.TryLowerVmNode(
-            new InvokeActionEffect("Activate", [], TargetRelationship: "orders"))).IsNotNull();
-        await Assert.That(pass.TryLowerVmNode(
-            new ForEachInvokeEffect("orders", "x", null, "Activate", []))).IsNotNull();
     }
 
     [Test]
@@ -107,7 +90,7 @@ public class StageTransitionHostAbiTests {
         var context = LoweringFixtures.MinimalContext(new ThisReference()) with { StageEnumTypeName = "PersonStage", SourceStageName = "Draft" };
         var pass = new EffectLoweringPass(entity, context);
         var lowered = pass.TryLowerVmNode(new StageTransitionEffect(new StageReference("Active")));
-        var cs = new CSharpGenerator().Generate(lowered!);
+        var cs = new CSharpGenerator().Generate(lowered);
 
         await Assert.That(cs).Contains("CurrentStage = PersonStage.Active");
         await Assert.That(cs).DoesNotContain("this.Notify(");

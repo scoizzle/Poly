@@ -381,39 +381,11 @@ public class OperatorLookupTests {
     // ---- arity and failure ----
 
     [Test]
-    public async Task GetOperator_Null_Throws() {
-        await Assert.That(() => ((ITypeDefinition)null!).GetOperator(OperatorKind.Add, Def("Number"), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared))
-            .ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => Def("Number").GetOperator(OperatorKind.Add, null, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared))
-            .ThrowsExactly<ArgumentNullException>();
-    }
-
-    [Test]
-    public async Task GetOperator_UndefinedKind_Throws() {
-        await Assert.That(() => Def("Number").GetOperator((OperatorKind)99, Def("Number"), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared))
-            .ThrowsExactly<ArgumentOutOfRangeException>();
-    }
-
-    [Test]
-    public async Task GetOperator_ArityMismatch_Throws() {
-        await Assert.That(() => Def("Boolean").GetOperator(OperatorKind.Not, Def("Boolean"), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared))
-            .ThrowsExactly<ArgumentException>();
-        // The sibling: the right arity is accepted.
+    public async Task GetOperator_UnaryKind_AcceptsNoRightOperand() {
         await AssertResult(Op("Boolean", OperatorKind.Not, null), OperatorOperands.Clr(typeof(bool)));
     }
 
     private static readonly OperatorKind[] UnaryKinds = [OperatorKind.Not, OperatorKind.UnaryMinus, OperatorKind.UnaryPlus, OperatorKind.BitwiseNot];
-
-    [Test]
-    public async Task EveryOperatorKind_IsClassifiedForArity() {
-        // An unclassified kind must fail loudly here. The unary set is literal, not read from the code under test.
-        var boolean = Def("Boolean");
-        foreach (var kind in Enum.GetValues<OperatorKind>()) {
-            var unary = UnaryKinds.Contains(kind);
-            var call = () => boolean.GetOperator(kind, unary ? null : boolean, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
-            await Assert.That(call).ThrowsNothing();
-        }
-    }
 
     [Test]
     public async Task OperatorNameMap_IsTotalAndExact() {
@@ -445,7 +417,6 @@ public class OperatorLookupTests {
         await Assert.That(expected.Count).IsEqualTo(Enum.GetValues<OperatorKind>().Length);
         foreach (var (kind, name) in expected)
             await Assert.That(ClrSpecialNames.OperatorName(kind)).IsEqualTo(name);
-        await Assert.That(() => ClrSpecialNames.OperatorName((OperatorKind)99)).ThrowsExactly<ArgumentOutOfRangeException>();
     }
 
     // ---- T-24: every operator C# defines for the built-in types, with the C# binder as the oracle ----

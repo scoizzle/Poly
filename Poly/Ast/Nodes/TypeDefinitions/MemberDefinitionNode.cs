@@ -7,7 +7,7 @@ namespace Poly.Ast.Nodes;
 /// <param name="MemberType">The type of the member (property type, return type, field type).</param>
 /// <param name="IsStatic">Whether this is a static member.</param>
 /// <param name="AccessModifier">The access modifier for this member.</param>
-public abstract record MemberDefinitionNode(
+public closed record MemberDefinitionNode(
     string Name,
     Node MemberType,
     bool IsStatic = false,

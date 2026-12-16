@@ -13,7 +13,7 @@ public sealed partial class EffectLoweringPass {
     /// the loop variable and returns the caller's failure on the first failing record.
     /// Zero records — an empty collection or a <c>where</c> that matched none — is a no-op.
     /// </summary>
-    protected override Node? ForEach(ForEachEffect e) {
+    protected override Node ForEach(ForEachEffect e) {
         var navMember = new Member(Subject, DomainToCSharpExporter.ToPascalCase(e.RelationshipName));
         var loopVar = _names.Next("target");
 
@@ -55,9 +55,7 @@ public sealed partial class EffectLoweringPass {
                 new Block([new ContinueStatement()])));
         }
         foreach (var sub in e.Body) {
-            var lowered = bodyPass.Route(sub)
-                ?? throw new InvalidOperationException(
-                    $"Cannot lower effect '{DescribeEffect(sub)}' to a Syntax AST node.");
+            var lowered = bodyPass.Route(sub);
             CollectNode(loopBody, loopLocals, lowered);
         }
 

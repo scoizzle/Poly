@@ -8,7 +8,7 @@ namespace Poly.DomainModeling.Compile;
 /// for: required, range, length, pattern, and equality. The writer owns the
 /// condition, message, presence, order, and type gates; create and assign place
 /// the one guard. Claiming keeps a pack from compiling the same constraint a
-/// second time. The claim set is <see cref="ConstraintCheckWriter.CoverageByConstraint"/>.
+/// second time. The claim set is <see cref="ConstraintCheckWriter.AllCoverage"/>.
 /// </summary>
 public sealed class BuiltinConstraintCompiler : IConstraintCompiler {
     public string LibraryId => CoreLibrary.CoreId;
@@ -28,13 +28,13 @@ public sealed class BuiltinConstraintCompiler : IConstraintCompiler {
 
     /// <summary>
     /// True for a check kind some claimed constraint record emits. Derived from
-    /// <see cref="ConstraintCheckWriter.CoverageByConstraint"/>; the enum member
+    /// <see cref="ConstraintCheckWriter.AllCoverage"/>; the enum member
     /// kind is in no row, so it stays unclaimed.
     /// </summary>
     internal static bool Claims(ConstraintCheckWriter.Kind kind) => ClaimedKinds.Contains(kind);
 
     private static readonly HashSet<ConstraintCheckWriter.Kind> ClaimedKinds =
-        [.. ConstraintCheckWriter.CoverageByConstraint.Values.SelectMany(coverage => coverage.Kinds)];
+        [.. ConstraintCheckWriter.AllCoverage.SelectMany(coverage => coverage.Kinds)];
 
     /// <summary>
     /// The writer's checks for one property, in writer order. Enum member

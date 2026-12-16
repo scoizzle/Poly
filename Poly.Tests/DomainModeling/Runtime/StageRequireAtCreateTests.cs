@@ -47,13 +47,9 @@ public sealed class StageRequireAtCreateTests {
 
         var refused = executor.Create("Case", Values(("Cleared", true)));
 
+        // The refusal itself is Create_StageRequire_IsTheSameRefusalOnBothHosts. The create rolls back like any
+        // other failure: nothing was registered.
         await Assert.That(refused.Succeeded).IsFalse();
-        await Assert.That(refused.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
-        await Assert.That(refused.Failure.Message)
-            .IsEqualTo("'Create' blocked by policy 'NotCleared'. It would leave stage 'Open' invalid.");
-        await Assert.That(refused.Failure.ElementPath).IsEqualTo("Case.Create");
-        await Assert.That(refused.Failure.Guard).IsEqualTo("NotCleared");
-        // The create rolls back like any other failure: nothing was registered.
         await Assert.That(executor.Instances.Count).IsEqualTo(0);
     }
 

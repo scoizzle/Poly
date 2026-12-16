@@ -21,4 +21,8 @@
     <ProjectReference Include="../Poly.Packs.SqlServer/Poly.Packs.SqlServer.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="../../Poly/BannedSymbols.Lowering.txt" />
+  </ItemGroup>
 </Project>

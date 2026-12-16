@@ -10,8 +10,9 @@ namespace Poly.Ast.Nodes;
 /// </para>
 /// <para>
 /// <b>Never a lowering output.</b> Lowering models an effect or fails closed; it does not emit a
-/// comment to record what it could not lower. `Poly.Tests/Docs/InertStatementTests` fails if
-/// `Poly/DomainModeling` or `Poly.Mcp` constructs one.
+/// comment to record what it could not lower. The banned-API analyzer (`Poly/BannedSymbols.Lowering.txt`)
+/// fails the build of `Poly`, `Poly.Mcp` and every `src` project that constructs one; the C# reader is the one
+/// suppressed site.
 /// </para>
 /// </summary>
 /// <param name="Text">Comment body without the delimiters.</param>

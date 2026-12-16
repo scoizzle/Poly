@@ -714,7 +714,10 @@ public static class CSharpReader {
                 if (comment.Line > next.Line
                     || (comment.Line == next.Line && comment.Col >= next.Col))
                     return;
+                // The reader is the producer a Comment exists for (RS0030 bans it everywhere else).
+#pragma warning disable RS0030
                 nodes.Add(new Comment(comment.Text, comment.IsBlock));
+#pragma warning restore RS0030
                 _nextComment++;
             }
         }

@@ -68,10 +68,8 @@ public sealed partial class ModuleInstanceExecutor {
                     + "Nothing was created; shorten the chain.");
                 if (ran.Value is not IDomainResult result)
                     throw new InvalidOperationException($"Create on '{entityName}' did not return a DomainResult.");
-                if (!result.IsSuccess)
-                    return ModuleOutcome.Fail(result.Error
-                        ?? throw new InvalidOperationException(
-                            $"Create on '{entityName}' failed without a DomainFailure."));
+                if (result.Error is { } failure)
+                    return ModuleOutcome.Fail(failure);
                 if (result is not DomainResult<object> { Value: IDictionary<string, object?> bag })
                     throw new InvalidOperationException($"Create on '{entityName}' did not return a dictionary instance.");
 

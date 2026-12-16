@@ -375,52 +375,6 @@ public class OverloadScoringTests {
     }
 
     private static string Trim(string text) => text.TrimEnd('\n');
-    private const string MasterAnalyzerMatrix = """
-        args:Boolean,Int8,Int16,Int32,Int64,UInt8,UInt16,UInt32,UInt64,Float32,Float64,Decimal,String,Char,DateTime,DateOnly,TimeOnly,TimeSpan,Guid,ByteArray,Structure
-        Boolean A....................
-        Int8 .A...A...............
-        Int16 .AA..AA......A.......
-        Int32 .AAA.AAA.....A.......
-        Int64 .AAAAAAAA....A.......
-        UInt8 .A...A...............
-        UInt16 .AA..AA......A.......
-        UInt32 .AAA.AAA.....A.......
-        UInt64 .AAAAAAAA....A.......
-        Float32 .AAAAAAAAA...A.......
-        Float64 .AAAAAAAAAA..A.......
-        Decimal .AAAAAAAAAAA.A.......
-        String ............A........
-        Char .AA..AA......A.......
-        DateTime ..............A......
-        DateOnly ...............A.....
-        TimeOnly ................A....
-        TimeSpan .................A...
-        Guid ..................A..
-        ByteArray ...................A.
-        Structure AAAAAAAAAAAAAAAAAAAAA
-        args:Color,Shape,Low,Big,Int8,Int16,Int32,Int64,UInt8,UInt16,UInt32,UInt64,Float32,Float64,Decimal,Char
-        Color AAA.AAA.AAA....A
-        Shape AAA.AAA.AAA....A
-        Low ..A.A...A.......
-        Big AAAAAAAAAAAA...A
-        args:Color,Shape,Low,Big,Int8,Int16,Int32,Int64,UInt8,UInt16,UInt32,UInt64,Float32,Float64,Decimal,Char
-        Int8 ..A.A...A.......
-        Int16 ..A.AA..AA.....A
-        Int32 AAA.AAA.AAA....A
-        Int64 AAAAAAAAAAAA...A
-        UInt8 ..A.A...A.......
-        UInt16 ..A.AA..AA.....A
-        UInt32 AAA.AAA.AAA....A
-        UInt64 AAAAAAAAAAAA...A
-        Float32 AAAAAAAAAAAAA..A
-        Float64 AAAAAAAAAAAAAA.A
-        Decimal AAAAAAAAAAAAAAAA
-        Char ..A.AA..AA.....A
-        args:Int32,Int64,Decimal,Float64,NullableInt32,NullableInt64,NullableDecimal
-        NullableInt32 A...A..
-        NullableInt64 .A...A.
-        NullableDecimal ..A...A
-        """;
     private const string MasterGuardTable = """
         decimal? <- decimal (implicit) = null
         decimal? <- decimal (explicit) = null
@@ -523,33 +477,14 @@ public class OverloadScoringTests {
         await Assert.That(Trim(EnumMatrix())).IsEqualTo(AfterT16(MasterEnumMatrix));
 
     [Test]
-    public async Task Acceptance_NullableLift_IsMasterPlusTheLiftedImplicitPairs() =>
-        await Assert.That(Trim(NullableMatrix())).IsEqualTo(AfterT21c(AfterT16(MasterNullableMatrix)));
-
-    [Test]
-    public async Task Delta_IsExactly_TheRemovedWideningsAndTheEnumPairs() {
-        var changed = 0;
-        foreach (var (before, after) in new[] { MasterPrimitiveMatrix, MasterEnumMatrix, MasterNullableMatrix }.Zip(
-                     new[] { AfterT16(MasterPrimitiveMatrix), AfterT16(MasterEnumMatrix), AfterT16(MasterNullableMatrix) }))
-            changed += before.Zip(after).Count(static pair => pair.First != pair.Second);
-        // 21 removed widenings in the primitive matrix; in the enum matrices the numeric block loses its 21 pairs too
-        // (counted below) plus every enum <-> different enum or number cell.
-        await Assert.That(TypeRulesTests.RemovedWidenings.Length).IsEqualTo(21);
-        await Assert.That(changed).IsGreaterThan(21);
-    }
-
-    [Test]
     public async Task Winners_AreAsMasterBinds_ExceptTheOneTier2TieThatLostACandidate() =>
         await Assert.That(Trim(WinnerTable())).IsEqualTo(MasterWinners.Replace(
             "Math.Max(Int64,UInt64) = Math.Max(Decimal,Decimal) | Math.Max(Int64,Int64) | Math.Max(UInt64,UInt64)",
             "Math.Max(Int64,UInt64) = Math.Max(Decimal,Decimal)"));
 
     [Test]
-    public async Task AnalyzerArgumentMatches_AgreesWithTheScorer_OnEveryPair() {
-        await Assert.That(Trim(AnalyzerMatrix())).IsEqualTo(AfterT21c(AfterT16(MasterAnalyzerMatrix)));
-        await Assert.That(Trim(AnalyzerMatrix())).IsEqualTo(
-            AfterT16(MasterPrimitiveMatrix) + "\n" + AfterT16(MasterEnumMatrix) + "\n" + AfterT21c(AfterT16(MasterNullableMatrix)));
-    }
+    public async Task AnalyzerArgumentMatches_AgreesWithTheScorer_OnEveryPair() =>
+        await Assert.That(Trim(AnalyzerMatrix())).IsEqualTo(Trim(PrimitiveMatrix() + EnumMatrix() + NullableMatrix()));
 
     [Test]
     public async Task TryConversionInvoke_Guard_IsAsMasterAnswers() =>

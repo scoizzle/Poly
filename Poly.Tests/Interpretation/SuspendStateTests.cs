@@ -13,8 +13,7 @@ namespace Poly.Tests.Interpretation;
 /// </summary>
 public class SuspendStateTests {
     private static async Task AssertSuspendRejected(Node node) {
-        var error = Assert.Throws<InvalidOperationException>(() => Interpreter.Compile(node));
-        await Assert.That(error.Message).StartsWith("VM compile rejected:");
+        var error = Assert.Throws<VmCompileRejectedException>(() => Interpreter.Compile(node));
         await Assert.That(error.Message).Contains("SuspendNode");
     }
 

@@ -47,7 +47,7 @@ public class RejectedBodyFailClosedTests {
             new P().Run();
             """);
 
-        await Assert.That(ex.Message).Contains("VM compile rejected")
+        await Assert.That(ex).IsTypeOf<VmCompileRejectedException>()
             .Because($"the failure should be a compile reject, was: {ex.Message}");
         await Assert.That(ex.Message).Contains("has no compilable body")
             .Because($"the reject should name the method that failed, was: {ex.Message}");
@@ -71,7 +71,7 @@ public class RejectedBodyFailClosedTests {
 
         await Assert.That(ex.Message).DoesNotContain("does not define method")
             .Because($"a wrong-arity call must not fall through to a host lookup, was: {ex.Message}");
-        await Assert.That(ex.Message.Contains("VM compile rejected") || ex.Message.Contains("parameter(s)"))
+        await Assert.That(ex is VmCompileRejectedException || ex.Message.Contains("parameter(s)"))
             .IsTrue()
             .Because($"the reject should name the arity problem, was: {ex.Message}");
     }

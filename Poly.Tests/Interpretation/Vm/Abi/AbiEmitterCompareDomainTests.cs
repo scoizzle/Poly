@@ -90,25 +90,22 @@ public class AbiEmitterCompareDomainTests {
     /// <summary>The platform defines no <c>decimal == double</c> (C# CS0019; issue 815), so the lowered analysis rejects it (T-18).</summary>
     [Test]
     public async Task DecimalParameter_Equal_DoubleParameter_IsCompileRejected() {
-        await Assert.That(() => Interpreter.Compile(new Equal(Param<decimal>("amount"), Param<double>("width"))))
-            .Throws<InvalidOperationException>()
-            .WithMessage("VM compile rejected: comparison between incompatible types 'Decimal' and 'Double': no Equal operator for these types");
+        var rejected = await Assert.That(() => Interpreter.Compile(new Equal(Param<decimal>("amount"), Param<double>("width")))).Throws<VmCompileRejectedException>();
+        await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
     /// <summary>The platform defines no <c>decimal == float</c> (C# CS0019; issue 815), so the lowered analysis rejects it (T-18).</summary>
     [Test]
     public async Task DecimalParameter_Equal_FloatParameter_IsCompileRejected() {
-        await Assert.That(() => Interpreter.Compile(new Equal(Param<decimal>("amount"), Param<float>("width"))))
-            .Throws<InvalidOperationException>()
-            .WithMessage("VM compile rejected: comparison between incompatible types 'Decimal' and 'Single': no Equal operator for these types");
+        var rejected = await Assert.That(() => Interpreter.Compile(new Equal(Param<decimal>("amount"), Param<float>("width")))).Throws<VmCompileRejectedException>();
+        await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
     /// <summary>Was a value test of the same pair with different values; the pair is rejected before any value is read (T-18).</summary>
     [Test]
     public async Task DecimalParameter_Equal_DoubleParameter_DifferentValues_IsCompileRejected() {
-        await Assert.That(() => Interpreter.Compile(new Equal(Param<decimal>("amount"), Param<double>("width"))))
-            .Throws<InvalidOperationException>()
-            .WithMessage("VM compile rejected: comparison between incompatible types 'Decimal' and 'Double': no Equal operator for these types");
+        var rejected = await Assert.That(() => Interpreter.Compile(new Equal(Param<decimal>("amount"), Param<double>("width")))).Throws<VmCompileRejectedException>();
+        await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
     [Test]
@@ -141,9 +138,8 @@ public class AbiEmitterCompareDomainTests {
     /// </summary>
     [Test]
     public async Task ULongParameter_Equal_SignedMinusOne_IsCompileRejected() {
-        await Assert.That(() => Interpreter.Compile(new Equal(new Constant(-1), Param<ulong>("count"))))
-            .Throws<InvalidOperationException>()
-            .WithMessage("VM compile rejected: comparison between incompatible types 'Int32' and 'UInt64': no Equal operator for these types");
+        var rejected = await Assert.That(() => Interpreter.Compile(new Equal(new Constant(-1), Param<ulong>("count")))).Throws<VmCompileRejectedException>();
+        await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
     [Test]
@@ -185,9 +181,8 @@ public class AbiEmitterCompareDomainTests {
     [Test]
     public async Task DecimalParameter_Equal_DoubleConstant_IsCompileRejected() {
         const decimal exact = 9007199254740993m;
-        await Assert.That(() => Interpreter.Compile(new Equal(Param<decimal>("amount"), new Constant((double)exact))))
-            .Throws<InvalidOperationException>()
-            .WithMessage("VM compile rejected: comparison between incompatible types 'Decimal' and 'Double': no Equal operator for these types");
+        var rejected = await Assert.That(() => Interpreter.Compile(new Equal(Param<decimal>("amount"), new Constant((double)exact)))).Throws<VmCompileRejectedException>();
+        await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
     private enum Shade { Red, Blue }
@@ -230,8 +225,8 @@ public class AbiEmitterCompareDomainTests {
         var left = Param<bool>("left");
         var right = Param<bool>("right");
         await Assert.That(() => Interpreter.Compile(new GreaterThan(left, right)))
-            .Throws<InvalidOperationException>()
-            .WithMessage("VM compile rejected: ordering comparison of 'Boolean' is not supported.");
+            .Throws<VmCompileRejectedException>()
+            .WithMessageContaining("\'Boolean\'");
     }
 
     /// <summary>A constant pair must not fold away the rejection. C# has no
@@ -239,8 +234,8 @@ public class AbiEmitterCompareDomainTests {
     [Test]
     public async Task BoolConstants_Ordering_IsCompileRejected() {
         await Assert.That(() => Interpreter.Compile(new GreaterThan(new Constant(true), new Constant(false))))
-            .Throws<InvalidOperationException>()
-            .WithMessage("VM compile rejected: ordering comparison of 'Boolean' is not supported.");
+            .Throws<VmCompileRejectedException>()
+            .WithMessageContaining("\'Boolean\'");
     }
 
     [Test]
@@ -438,14 +433,14 @@ public class AbiEmitterCompareDomainTests {
         await BothOptional(DateTimeOffsetOps, new DateTimeOffset(2026, 1, 3, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 1, 5, 0, 0, 0, TimeSpan.Zero));
     }
 
-    private static string Refusal(Node body) {
+    private static VmCompileRejectedException? Refusal(Node body) {
         try {
             Interpreter.Compile(body);
         }
-        catch (InvalidOperationException e) {
-            return e.Message;
+        catch (VmCompileRejectedException e) {
+            return e;
         }
-        return "(accepted)";
+        return null;
     }
 
     /// <summary>
@@ -489,8 +484,11 @@ public class AbiEmitterCompareDomainTests {
         };
         foreach (var (op, make) in Operators.Where(static o => o.Name is "==" or "<"))
             foreach (var optionalLeft in new[] { true, false }) {
-                var message = Refusal(optionalLeft ? make(Opt(optional), Req(required)) : make(Req(required), Opt(optional)));
-                await Assert.That(message).StartsWith("VM compile rejected: comparison between incompatible types")
+                var left = optionalLeft ? Opt(optional) : Req(required);
+                var refusal = Refusal(optionalLeft ? make(left, Req(required)) : make(left, Opt(optional)));
+                await Assert.That(refusal?.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode)
+                    .Because($"{optional} {op} {required} optionalLeft={optionalLeft}");
+                await Assert.That(refusal!.At).IsSameReferenceAs(left)
                     .Because($"{optional} {op} {required} optionalLeft={optionalLeft}");
             }
     }
@@ -498,12 +496,12 @@ public class AbiEmitterCompareDomainTests {
     /// <summary>Optional-date arithmetic stays refused in the lowered analysis.</summary>
     [Test]
     public async Task OptionalTemporalArithmetic_StaysRefused() {
-        await Assert.That(Refusal(new Add(Optional<DateTime>("o"), Param<TimeSpan>("r"))))
-            .IsEqualTo("VM compile rejected: arithmetic operand is not numeric (got 'Nullable`1' and 'TimeSpan')");
-        await Assert.That(Refusal(new Subtract(Optional<DateTime>("o"), Param<DateTime>("r"))))
-            .IsEqualTo("VM compile rejected: arithmetic operand is not numeric (got 'Nullable`1' and 'DateTime')");
-        await Assert.That(Refusal(new Add(Optional<DateOnly>("o"), Param<int>("r"))))
-            .IsEqualTo("VM compile rejected: temporal offset requires a date type with AddDays (got 'Nullable`1')");
+        await Assert.That(Refusal(new Add(Optional<DateTime>("o"), Param<TimeSpan>("r")))?.Code)
+            .IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
+        await Assert.That(Refusal(new Subtract(Optional<DateTime>("o"), Param<DateTime>("r")))?.Code)
+            .IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
+        await Assert.That(Refusal(new Add(Optional<DateOnly>("o"), Param<int>("r")))?.Code)
+            .IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
     [Test]

@@ -310,8 +310,8 @@ internal abstract record LocalType(Type Clr) {
             nint p => p,
             nuint p => unchecked((long)p),
             Enum e => EnumToWord(e),
-            _ => throw new InvalidOperationException(
-                $"VM compile rejected: '{value.GetType()}' is not an inline word."),
+            _ => throw new VmCompileRejectedException(
+                $"'{value.GetType()}' is not an inline word."),
         };
 
         private static long EnumToWord(Enum value) {
@@ -361,8 +361,8 @@ internal abstract record LocalType(Type Clr) {
             nint p => p,
             nuint p => unchecked((long)p),
             Enum e => EnumToWord(e),
-            _ => throw new InvalidOperationException(
-                $"VM compile rejected: '{value.GetType()}' is not an inline word."),
+            _ => throw new VmCompileRejectedException(
+                $"'{value.GetType()}' is not an inline word."),
         };
 
         private static long EnumToWord(Enum value) {
@@ -382,8 +382,8 @@ internal abstract record LocalType(Type Clr) {
         public override long ToRing(object value, VmManagedObjectHeap heap) => value switch {
             float f => BitConverter.DoubleToInt64Bits(f),
             double d => BitConverter.DoubleToInt64Bits(d),
-            _ => throw new InvalidOperationException(
-                $"VM compile rejected: '{value.GetType()}' is not an IEEE value."),
+            _ => throw new VmCompileRejectedException(
+                $"'{value.GetType()}' is not an IEEE value."),
         };
 
         public override Expression FromWord(Expression word, Type target, Expression heap) {
@@ -476,8 +476,8 @@ internal abstract record LocalType(Type Clr) {
                 DateTime dateTime => dateTime.ToBinary(),
                 DateOnly date => date.DayNumber,
                 TimeOnly time => time.Ticks,
-                _ => throw new InvalidOperationException(
-                    $"VM compile rejected: '{value.GetType()}' is not a {Clr.Name}."),
+                _ => throw new VmCompileRejectedException(
+                    $"'{value.GetType()}' is not a {Clr.Name}."),
             };
         }
 
@@ -545,12 +545,12 @@ internal abstract record LocalType(Type Clr) {
         public override ValueRepresentationKind Kind => ValueRepresentationKind.Void;
 
         public override long ToRing(object value, VmManagedObjectHeap heap) =>
-            throw new InvalidOperationException("VM compile rejected: void has no frame word.");
+            throw new VmCompileRejectedException("void has no frame word.");
 
         public override Expression ToFrame(Expression value, Expression heap) =>
-            throw new InvalidOperationException("VM compile rejected: void has no frame word.");
+            throw new VmCompileRejectedException("void has no frame word.");
 
         public override Expression FromWord(Expression word, Type target, Expression heap) =>
-            throw new InvalidOperationException("VM compile rejected: void has no frame word.");
+            throw new VmCompileRejectedException("void has no frame word.");
     }
 }

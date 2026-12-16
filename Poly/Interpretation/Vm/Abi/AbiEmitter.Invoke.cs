@@ -134,8 +134,8 @@ public static partial class AbiEmitter {
                     // Reject it here so the failure is a deterministic compile reject, not a
                     // fall-through to a CLR lookup of the same name.
                     if (asyncReturn is null && ContainsAwait(astMethod.DefinitionNode.Body!))
-                        throw new InvalidOperationException(
-                            $"VM compile rejected: method '{astMethod.Name}' contains 'await' but is not an async method returning Task or Task<T>.");
+                        throw new VmCompileRejectedException(
+                            $"method '{astMethod.Name}' contains 'await' but is not an async method returning Task or Task<T>.");
                     var iteratorElement = IteratorElementType(astMethod, ctx);
                     var table = TryCompileAstCallable(
                         astMethod.DefinitionNode,
@@ -154,8 +154,8 @@ public static partial class AbiEmitter {
                     // nothing and reject here, while the reason is still in hand, rather
                     // than fail at runtime naming the storage type.
                     if (IsVmConstructedInstance(member.Value, ctx))
-                        throw new InvalidOperationException(
-                            $"VM compile rejected: AST method '{astMethod.Name}' has no compilable body and "
+                        throw new VmCompileRejectedException(
+                            $"AST method '{astMethod.Name}' has no compilable body and "
                             + "its receiver is an instance the VM constructs, so there is no host method to "
                             + $"dispatch to. {Reason(rejection)}");
                     // `this` in a module body is that same dictionary: an AST method that resolved on
@@ -165,11 +165,8 @@ public static partial class AbiEmitter {
                     // to compile too, where it used to run until the call site was reached; strictly more
                     // fail-closed. T-09 makes such bodies compile.
                     if (member.Value is ThisReference && rejection is not null)
-                        throw new InvalidOperationException(
-                            rejection.StartsWith("VM compile rejected:", StringComparison.Ordinal)
-                                ? rejection
-                                : $"VM compile rejected: {rejection}");
-                    astBodyReject = rejection;
+                        throw new VmCompileRejectedException(VmCompileRejectedException.ReasonOf(rejection));
+                    astBodyReject = rejection is null ? null : Reason(rejection);
                 }
             }
 
@@ -186,9 +183,9 @@ public static partial class AbiEmitter {
             if (astBodyReject is not null) {
                 foreach (var argument in invoke.Arguments) {
                     if (argument is Lambda quoted && ctx.QuoteOnlyLambdas.Contains(quoted))
-                        throw new InvalidOperationException(
-                            $"VM compile rejected: AST method '{member.MemberName}' has no compilable body, so the call is dispatched by name, "
-                            + $"which cannot pass a lambda quoted for its Expression<> parameter: {Reason(astBodyReject)}.");
+                        throw new VmCompileRejectedException(
+                            $"AST method '{member.MemberName}' has no compilable body, so the call is dispatched by name, "
+                            + $"which cannot pass a lambda quoted for its Expression<> parameter: {astBodyReject}.");
                 }
             }
 
@@ -242,8 +239,8 @@ public static partial class AbiEmitter {
 
         if (invoke.Delegate is Lambda lambda) {
             if (invoke.Arguments.Length > 0 && invoke.Arguments.Length != lambda.Parameters.Count)
-                throw new InvalidOperationException(
-                    $"VM compile rejected: lambda has {lambda.Parameters.Count} parameter(s) but invoke has {invoke.Arguments.Length} argument(s).");
+                throw new VmCompileRejectedException(
+                    $"lambda has {lambda.Parameters.Count} parameter(s) but invoke has {invoke.Arguments.Length} argument(s).");
             var ownParams = new HashSet<Parameter>(lambda.Parameters, ReferenceEqualityComparer.Instance);
             DeclareFreeParameters(lambda.Body, ctx, ownParams);
             foreach (var arg in invoke.Arguments) {
@@ -324,11 +321,11 @@ public static partial class AbiEmitter {
             return EmitInvokeIndirect(invoke, ctx);
 
         if (invoke.Delegate is TypeReference { TypeName: "nameof" })
-            throw new InvalidOperationException(
-                "VM compile rejected: 'nameof' was not folded to a constant.");
+            throw new VmCompileRejectedException(
+                "'nameof' was not folded to a constant.");
 
-        throw new InvalidOperationException(
-            $"VM compile rejected: Invoke target must be a member, lambda, or stored closure, got {invoke.Delegate.GetType().Name}.");
+        throw new VmCompileRejectedException(
+            $"Invoke target must be a member, lambda, or stored closure, got {invoke.Delegate.GetType().Name}.");
     }
 
     /// <summary>
@@ -409,8 +406,8 @@ public static partial class AbiEmitter {
                 return Convert(
                     Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ringVal, typeof(int))), typeof(object));
             else
-                throw new InvalidOperationException(
-                    $"VM compile rejected: interpolation hole '{hole}' has no value representation.");
+                throw new VmCompileRejectedException(
+                    $"interpolation hole '{hole}' has no value representation.");
         }
         return Convert(RingCodec.ToClr(ringVal, clrType, hole, ctx.Analysis, ctx.HeapLocal), typeof(object));
     }
@@ -420,8 +417,8 @@ public static partial class AbiEmitter {
             && StoredLambdaBinding.TryGet(analysis, invoke.Delegate, out var stored)
             && stored is not null
             && invoke.Arguments.Length != stored.Lambda.Parameters.Count)
-            throw new InvalidOperationException(
-                $"VM compile rejected: lambda has {stored.Lambda.Parameters.Count} parameter(s) but invoke has {invoke.Arguments.Length} argument(s).");
+            throw new VmCompileRejectedException(
+                $"lambda has {stored.Lambda.Parameters.Count} parameter(s) but invoke has {invoke.Arguments.Length} argument(s).");
         var ring = ctx.OpenRing();
         var targetSlot = ring.AddValue(CompileNode(invoke.Delegate, ctx));
         var argSlots = new Value[invoke.Arguments.Length];
@@ -752,12 +749,12 @@ public static partial class AbiEmitter {
             return RingCodec.ToFrame(Property(null, TaskCompletedTaskInfo), asyncReturn, ctx.HeapLocal);
         var resultType = asyncReturn.GetGenericArguments()[0];
         if (bodyValue is null)
-            throw new InvalidOperationException(
-                $"VM compile rejected: async method returning '{asyncReturn}' has no body result.");
+            throw new VmCompileRejectedException(
+                $"async method returning '{asyncReturn}' has no body result.");
         var yieldedClr = source is null ? null : ctx.Analysis?.GetResolvedType(source)?.GetRuntimeType();
         if (!IsTaskLike(resultType) && IsTaskLike(yieldedClr))
-            throw new InvalidOperationException(
-                $"VM compile rejected: async method returning '{asyncReturn}' yields '{yieldedClr}' — return the value, not the task.");
+            throw new VmCompileRejectedException(
+                $"async method returning '{asyncReturn}' yields '{yieldedClr}' — return the value, not the task.");
         var yielded = RingCodec.ToClr(bodyValue, resultType, source, ctx.Analysis, ctx.HeapLocal);
         var task = Call(TaskFromResultInfo.MakeGenericMethod(resultType), yielded);
         return RingCodec.ToFrame(task, asyncReturn, ctx.HeapLocal);
@@ -787,7 +784,7 @@ public static partial class AbiEmitter {
     /// <see cref="UnresumableBodyRejection"/> this is not a body-shape reject: no caller can fall back
     /// to a name dispatch and run the right body, so every enclosing compile rethrows it.
     /// </summary>
-    internal sealed class InvokeChainTooDeepException(string message) : InvalidOperationException(message);
+    internal sealed class InvokeChainTooDeepException(string reason) : VmCompileRejectedException(reason);
 
     // Slots this thread is compiling, outermost first. A recursive call finds its own
     // slot here; everything compiled under an outermost call is published together
@@ -933,11 +930,11 @@ public static partial class AbiEmitter {
         IReadOnlyList<IParameter> declaredParameters,
         string callee, List<Expression> seq, Context ctx) {
         if (arguments.Count > parameters.Count)
-            throw new InvalidOperationException(
-                $"VM compile rejected: {callee} has {parameters.Count} parameter(s) but the call has {arguments.Count} argument(s).");
+            throw new VmCompileRejectedException(
+                $"{callee} has {parameters.Count} parameter(s) but the call has {arguments.Count} argument(s).");
         if (declaredParameters.Count != parameters.Count)
-            throw new InvalidOperationException(
-                $"VM compile rejected: {callee} parameter metadata does not match its declaration.");
+            throw new VmCompileRejectedException(
+                $"{callee} parameter metadata does not match its declaration.");
 
         var values = new List<Expression>(parameters.Count);
         var ring = ctx.OpenRing();
@@ -976,8 +973,8 @@ public static partial class AbiEmitter {
         if (parameterClr is null)
             return Convert(Call(ctx.HeapLocal, HeapAllocate, Convert(ringVar, typeof(object))), typeof(long));
         var argumentClr = ctx.ClrTypeOf(argument)
-            ?? throw new InvalidOperationException(
-                $"VM compile rejected: cannot resolve the type of the argument for parameter '{declared.Name}' of {callee}.");
+            ?? throw new VmCompileRejectedException(
+                $"cannot resolve the type of the argument for parameter '{declared.Name}' of {callee}.");
         return argumentClr == parameterClr
             ? ringVar
             : RingCodec.ToFrame(RingCodec.FromFrame(ringVar, argumentClr, parameterClr, ctx.HeapLocal), parameterClr, ctx.HeapLocal);
@@ -1021,8 +1018,8 @@ public static partial class AbiEmitter {
             if (element is not null)
                 return element;
         }
-        throw new InvalidOperationException(
-            $"VM compile rejected: iterator method '{method.Name}' must be declared IEnumerable<T> with a resolvable element type to execute.");
+        throw new VmCompileRejectedException(
+            $"iterator method '{method.Name}' must be declared IEnumerable<T> with a resolvable element type to execute.");
     }
 
     private static bool ContainsYield(Node node) {
@@ -1105,7 +1102,7 @@ public static partial class AbiEmitter {
         IReadOnlyList<Parameter> parameters,
         Context caller,
         bool instanceSlot,
-        out string? rejection,
+        out Exception? rejection,
         Type? asyncReturn = null,
         Type? iteratorElement = null) {
         rejection = null;
@@ -1126,7 +1123,7 @@ public static partial class AbiEmitter {
         var depth = _astInlineDepth + 1;
         if (depth > MaxInlineInvokeFrames)
             throw new InvokeChainTooDeepException(
-                "VM compile rejected: the invoke chain is too deep — the simulator inlines invoked bodies and stops at "
+                "the invoke chain is too deep — the simulator inlines invoked bodies and stops at "
                 + $"{MaxInvokeChainActions} actions{CallableName(key)}. Shorten the chain.");
 
         var start = pending.Count;
@@ -1138,18 +1135,18 @@ public static partial class AbiEmitter {
             var lambdas = new List<Lambda>();
             CollectLambdas(body, lambdas);
             if (lambdas.Count > 0)
-                throw new InvalidOperationException(
-                    "VM compile rejected: a lambda inside an AST constructor or method is not yet compiled as its own frame.");
-            var unitAnalysis = caller.Analysis ?? throw new InvalidOperationException(
-                "VM compile rejected: emit requires the analysis of the compilation unit.");
+                throw new VmCompileRejectedException(
+                    "a lambda inside an AST constructor or method is not yet compiled as its own frame.");
+            var unitAnalysis = caller.Analysis ?? throw new VmCompileRejectedException(
+                "emit requires the analysis of the compilation unit.");
             var bodyAnalysis = AnalysisForAstBody(unitAnalysis, key);
             if (bodyAnalysis.HasErrors) {
                 var text = string.Join("; ", bodyAnalysis.Diagnostics
                     .Where(d => d.Severity == DiagnosticSeverity.Error)
                     .Take(8)
                     .Select(d => d.Message));
-                throw new InvalidOperationException(
-                    "VM compile rejected: AST member body analysis reported errors: " + text);
+                throw new VmCompileRejectedException(
+                    "AST member body analysis reported errors: " + text);
             }
             // Keep the full unit analysis on the frame. A nested callable must see
             // its own callee's diagnostics; handing it the narrowed copy would
@@ -1181,10 +1178,10 @@ public static partial class AbiEmitter {
             // A body that only forwards to a CLR static method (host jobs are built
             // this way) must not fall through to a CLR method of the same name.
             if (key is MethodDefinitionNode forwarder && ForwardsToClrStatic(body))
-                throw new InvalidOperationException(
-                    $"VM compile rejected: AST method '{forwarder.Name}' forwards to a CLR static method and could not be compiled. {ex.Message}",
+                throw new VmCompileRejectedException(
+                    $"AST method '{forwarder.Name}' forwards to a CLR static method and could not be compiled. {VmCompileRejectedException.ReasonOf(ex)}",
                     ex);
-            rejection = ex.Message;
+            rejection = ex;
             return null;
         }
         catch (Exception) when (outermost) {
@@ -1361,12 +1358,12 @@ public static partial class AbiEmitter {
     /// <summary>The compile reject behind a name-dispatched fallback, as a sentence to
     /// append to the runtime failure — or nothing at all when there was no reject.</summary>
     private static string Because(string? bodyReject) =>
-        bodyReject is null ? "" : $" (the AST method body did not compile: {Reason(bodyReject)})";
+        bodyReject is null ? "" : $" (the AST method body did not compile: {bodyReject})";
 
-    /// <summary>A reject's text without the prefix its own thrower added, so a message that
-    /// wraps another does not say "VM compile rejected" twice.</summary>
-    private static string Reason(string? rejection) =>
-        rejection is null ? "" : rejection.Replace("VM compile rejected: ", "", StringComparison.Ordinal).TrimEnd('.');
+    /// <summary>A reject's reason without the prefix its own thrower added, so a message that
+    /// wraps another states the prefix once.</summary>
+    private static string Reason(Exception? rejection) =>
+        rejection is null ? "" : VmCompileRejectedException.ReasonOf(rejection).TrimEnd('.');
 
     private static System.Collections.IEnumerator GetEnumeratorOrThrow(object? collection) {
         if (collection is null)
@@ -1424,7 +1421,7 @@ public static partial class AbiEmitter {
     /// <c>bool</c> arrives as a bool and a <c>double</c> as the double, not its IEEE bits.</summary>
     private static Expression ScalarArgument(Expression word, Type? clr, Context ctx) =>
         clr is null
-            ? throw new InvalidOperationException("VM compile rejected: cannot resolve the type of a name-dispatched argument.")
+            ? throw new VmCompileRejectedException("cannot resolve the type of a name-dispatched argument.")
             : Convert(LocalType.Decode(word, clr, clr, ctx.HeapLocal), typeof(object));
 
     private static bool TemporalWord(Type? clr) =>
@@ -1432,8 +1429,8 @@ public static partial class AbiEmitter {
 
     private static Expression MissingClrArgument(ParameterInfo parameter) {
         if (!parameter.HasDefaultValue)
-            throw new InvalidOperationException(
-                $"VM compile rejected: argument '{parameter.Name}' of '{parameter.Member.Name}' has no value.");
+            throw new VmCompileRejectedException(
+                $"argument '{parameter.Name}' of '{parameter.Member.Name}' has no value.");
         var value = parameter.DefaultValue;
         if (value is null
             && parameter.ParameterType.IsValueType

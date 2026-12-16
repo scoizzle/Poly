@@ -586,9 +586,8 @@ public class ConstantFoldingTests {
     public async Task SignedMinusOne_Equal_ULongMax_DeclinesToFold_AndCompileIsRejected() {
         var ast = new Equal(Wrap(-1), Wrap(ulong.MaxValue));
         await Assert.That(Fold(ast).IsConstant(ast)).IsFalse();
-        await Assert.That(() => Interpreter.Compile(ast))
-            .Throws<InvalidOperationException>()
-            .WithMessage("VM compile rejected: comparison between incompatible types 'Int32' and 'UInt64': no Equal operator for these types");
+        var rejected = await Assert.That(() => Interpreter.Compile(ast)).Throws<VmCompileRejectedException>();
+        await Assert.That(rejected!.Code).IsEqualTo(Poly.Interpretation.Analysis.Semantics.SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
     [Test]

@@ -86,12 +86,13 @@ internal sealed record BridgeCase(
 /// <summary>
 /// What a cell did. <see cref="Stage"/> is <c>ran</c>, <c>analysis-rejected</c> (an analysis error inside the lambda body),
 /// <c>main-rejected</c> (the main emitter refused the body while compiling the program's function table, before the bridge
-/// quotes it), <c>bridge-rejected</c> (the bridge's own <c>VM compile rejected: lambda bridge</c> message), <c>emit-throws</c>
+/// quotes it), <c>bridge-rejected</c> (the bridge's own <c>LambdaBridgeRefusalException</c>), <c>emit-throws</c>
 /// (any other exception while the bridge quotes the body, for example from <c>System.Linq.Expressions</c>) or
 /// <c>harness-error</c> (an analysis error outside the body, or no probe record: the grid itself is wrong). <see cref="Replaced"/>: the analysis replaced the body node,
-/// with a node of kind <see cref="ReplacedBy"/> (not rendered: the master answers predate it).
+/// with a node of kind <see cref="ReplacedBy"/> (not rendered: the master answers predate it). <see cref="RewrappedRaw"/>: the
+/// bridge refusal restates a raw exception from the body compile (<c>AbiEmitter.QuoteBodyRefusal</c>; not rendered).
 /// </summary>
-internal sealed record BridgeOutcome(string Stage, bool Replaced, string? Type, IReadOnlyList<string> Runs, string? Message, string? ReplacedBy = null) {
+internal sealed record BridgeOutcome(string Stage, bool Replaced, string? Type, IReadOnlyList<string> Runs, string? Message, string? ReplacedBy = null, bool RewrappedRaw = false) {
     public bool Refused => Stage is "analysis-rejected" or "main-rejected" or "bridge-rejected" or "emit-throws";
 
     /// <summary>The outcome without the replacement flag: what a caller observes.</summary>
@@ -484,8 +485,8 @@ internal static class BridgeGrid {
         try {
             program = Interpreter.Compile(call, analysis);
         }
-        catch (InvalidOperationException ex) when (ex.Message.StartsWith("VM compile rejected: lambda bridge", StringComparison.Ordinal)) {
-            return new("bridge-rejected", replaced, null, [], ex.Message, replacement?.GetType().Name);
+        catch (Poly.Interpretation.Vm.Abi.LambdaBridgeRefusalException ex) {
+            return new("bridge-rejected", replaced, null, [], ex.Message, replacement?.GetType().Name, RewrappedRaw: ex.InnerException is not null);
         }
         catch (Exception ex) when (!InTheBridge(ex)) {
             return new("main-rejected", replaced, null, [], $"{ex.GetType().Name}: {ex.Message}");
@@ -881,12 +882,6 @@ internal static class BridgeGrid {
     /// <summary>Whether the cell's answer is the provider's (<see cref="ProviderExpectation"/>).</summary>
     public static bool Agrees(BridgeCase c) => Matches(Outcome(c).Observed, ProviderExpectation(c));
 
-    /// <summary>A refusal the bridge made from a raw exception in the body compile (<c>AbiEmitter.QuoteBodyRefusal</c>).</summary>
-    public static bool RewrappedRaw(string? message) => message?.Contains("cannot quote the body", StringComparison.Ordinal) == true;
-
-    /// <summary>A message that says <c>VM compile rejected:</c> more than once.</summary>
-    public static bool DoublePrefixed(string? message) => message?.Split("VM compile rejected:").Length > 2;
-
     /// <summary>A rendered run's values, without its stage and type: <c>S1=…; S2=…</c>.</summary>
     public static string ValuesOf(string render) => string.Join("; ", render.Split("; ").Skip(2));
 
@@ -1251,7 +1246,6 @@ public class LambdaBridgeProviderTests {
         var outcomes = cells.Select(static c => (Cell: c, Outcome: BridgeGrid.Evaluate(c), Answer: BridgeGrid.NativeProviderAnswer(c))).ToArray();
         var violations = outcomes.Where(static o =>
                 o.Outcome.Stage is "emit-throws" or "harness-error" or "main-rejected"
-                || (o.Outcome.Stage == "bridge-rejected" && o.Outcome.Message?.StartsWith("VM compile rejected: lambda bridge", StringComparison.Ordinal) != true)
                 || (o.Outcome.Stage == "ran" && (o.Answer is null || o.Outcome.Type != BridgeGrid.TypeName(o.Answer))))
             .Select(static o => $"{o.Cell.Key}: {o.Outcome.Render}; provider {(o.Answer is null ? "none" : BridgeGrid.TypeName(o.Answer))}")
             .ToArray();
@@ -1259,8 +1253,7 @@ public class LambdaBridgeProviderTests {
         // The identity cells run whatever the provider knows: nint -> nint, nuint -> nuint, and the same-type conditionals.
         await Assert.That(outcomes.Count(static o => o.Outcome.Stage == "ran")).IsGreaterThanOrEqualTo(4);
         await Assert.That(outcomes.Count(static o => o.Outcome.Stage == "main-rejected")).IsEqualTo(0);
-        await Assert.That(outcomes.Where(static o => BridgeGrid.RewrappedRaw(o.Outcome.Message)).Select(static o => o.Cell.Key).ToArray()).IsEmpty();
-        await Assert.That(outcomes.Where(static o => BridgeGrid.DoublePrefixed(o.Outcome.Message)).Select(static o => o.Cell.Key).ToArray()).IsEmpty();
+        await Assert.That(outcomes.Where(static o => o.Outcome.RewrappedRaw).Select(static o => o.Cell.Key).ToArray()).IsEmpty();
         // T-18b defines the native operators: each (stage, provider answer) bucket is pinned by count. A positioned bridge
         // refusal of a provider-defined cell is T-21's (the ABI executes what the provider states or refuses it).
         var buckets = outcomes.GroupBy(static o => $"{o.Outcome.Stage}|{(o.Answer is null ? "undefined" : "defined")}")
@@ -1470,12 +1463,11 @@ public class LambdaBridgeProviderTests {
         var raw = BridgeGrid.Cases.Where(static c => BridgeGrid.Outcome(c).Stage == "emit-throws").Select(static c => c.Line).ToArray();
         await Assert.That(raw).IsEmpty();
         // T-19b's catch around the body compile turns a raw Expression API exception into a bridge refusal; it fires on
-        // no cell (so "emit-throws is empty" is not its doing), and no refusal says "VM compile rejected:" twice.
-        await Assert.That(BridgeGrid.Cases.Where(static c => BridgeGrid.RewrappedRaw(BridgeGrid.Outcome(c).Message)).Select(static c => c.Line).ToArray()).IsEmpty();
-        await Assert.That(BridgeGrid.Cases.Where(static c => BridgeGrid.DoublePrefixed(BridgeGrid.Outcome(c).Message)).Select(static c => c.Line).ToArray()).IsEmpty();
+        // no cell (so "emit-throws is empty" is not its doing).
+        await Assert.That(BridgeGrid.Cases.Where(static c => BridgeGrid.Outcome(c).RewrappedRaw).Select(static c => c.Line).ToArray()).IsEmpty();
         var undefined = BridgeGrid.Cases.Where(static c => !BridgeGrid.ProviderExpectation(c).Defined).ToArray();
         var notOwn = undefined.Where(static c => BridgeGrid.BridgeDecides(c)
-                && !(BridgeGrid.Outcome(c) is { Stage: "bridge-rejected", Message: { } m } && m.StartsWith("VM compile rejected: lambda bridge", StringComparison.Ordinal)))
+                && BridgeGrid.Outcome(c).Stage != "bridge-rejected")
             .Select(static c => $"{c.Line}: {BridgeGrid.Outcome(c).Render}").ToArray();
         await Assert.That(notOwn).IsEmpty();
         var families = undefined.Where(static c => BridgeGrid.Outcome(c).Stage == "bridge-rejected")

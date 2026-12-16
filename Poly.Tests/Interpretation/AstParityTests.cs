@@ -575,7 +575,7 @@ public class AstParityTests {
         // At the entry point both sides refuse it: the writer keeps the kind out of the reader's reach,
         // and the VM needs a declared array. Inside a block the writer prints it and both sides run it.
         [typeof(StridedSetBits)] = new(ParityDisposal.Rejected, ParityDisposal.Rejected,
-            "InvalidOperationException: VM compile rejected: Variable 'bits' is not declared in this scope",
+            "VmCompileRejectedException: VM compile rejected: Variable 'bits' is not declared in this scope",
             "writer refused:", Agrees: true),
         // The writer erases the marker and prints its child, so the VM signals while the printed side returns.
         [typeof(SuspendNode)] = new(ParityDisposal.Executed, ParityDisposal.Executed, "suspend", "long:7", Agrees: false),

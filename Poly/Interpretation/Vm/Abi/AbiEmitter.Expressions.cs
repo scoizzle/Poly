@@ -18,8 +18,8 @@ public static partial class AbiEmitter {
         var rv = ValueOf(right, ctx);
         bool eq = cf == Equal || cf == NotEqual;
         if (!eq && (IsNullConstant(left) || IsNullConstant(right)))
-            throw new InvalidOperationException(
-                "VM compile rejected: no ordering comparison with null.");
+            throw new VmCompileRejectedException(
+                "no ordering comparison with null.");
         if (Nullable.GetUnderlyingType(lv.Type) is not null
             || Nullable.GetUnderlyingType(rv.Type) is not null)
             return CompileNullableCompare(left, right, lv, rv, cf, eq, ctx);
@@ -35,8 +35,8 @@ public static partial class AbiEmitter {
                 return Block(otherVal, Constant(cf == NotEqual));
         }
         if (!eq && (IsBoolOperand(left, lv, ctx) || IsBoolOperand(right, rv, ctx)))
-            throw new InvalidOperationException(
-                "VM compile rejected: ordering comparison of 'Boolean' is not supported.");
+            throw new VmCompileRejectedException(
+                "ordering comparison of 'Boolean' is not supported.");
         if (TryDecimalCompare(left, right, lv, rv, cf, ctx) is { } decimalCompare)
             return decimalCompare;
         if (eq && AreHeapValues(ctx, left, right)) {
@@ -116,8 +116,8 @@ public static partial class AbiEmitter {
         if (rightType is null)
             rightType = leftType;
         if (leftType is null || rightType is null)
-            throw new InvalidOperationException(
-                "VM compile rejected: cannot resolve a nullable comparison.");
+            throw new VmCompileRejectedException(
+                "cannot resolve a nullable comparison.");
         if (SameEnumUnderlying(leftType, rightType) is { } enumUnderlying)
             leftType = rightType = enumUnderlying;
         Type promoted;
@@ -396,7 +396,7 @@ public static partial class AbiEmitter {
             result = op(value);
         }
         catch (InvalidOperationException) {
-            throw new InvalidOperationException($"VM compile rejected: no unary '{symbol}' operator for '{clr.Name}'.");
+            throw new VmCompileRejectedException($"no unary '{symbol}' operator for '{clr.Name}'.");
         }
         return SpillToRing(Block(compiled.Code, result), ctx);
     }
@@ -541,8 +541,8 @@ public static partial class AbiEmitter {
         var ctor = typeof(Poly.DomainModeling.Runtime.ConstraintFailureException)
             .GetConstructor([typeof(string)]);
         if (ctor is null)
-            throw new InvalidOperationException(
-                "VM compile rejected: ConstraintFailureException(string) is missing.");
+            throw new VmCompileRejectedException(
+                "ConstraintFailureException(string) is missing.");
         return Block([box],
             Assign(box, read.Type == typeof(object) ? read : Convert(read, typeof(object))),
             Condition(
@@ -586,8 +586,8 @@ public static partial class AbiEmitter {
         // reference, an unknown name, `void`) fails closed instead of testing against bool.
         var targetType = ResolveClrType(t.TargetTypeReference, t.TargetTypeReference, ctx);
         if (targetType is null || targetType == typeof(void)) {
-            throw new InvalidOperationException(
-                $"VM compile rejected: cannot resolve the type in '{t}'.");
+            throw new VmCompileRejectedException(
+                $"cannot resolve the type in '{t}'.");
         }
 
         // A scalar operand's static type is a value type, so the test is a compile-time
@@ -598,8 +598,8 @@ public static partial class AbiEmitter {
             case ValueRepresentationKind.StackScalar: {
                     var operandStatic = ctx.ClrTypeOf(t.Operand);
                     if (operandStatic is null) {
-                        throw new InvalidOperationException(
-                            $"VM compile rejected: cannot resolve the static type of '{t.Operand}' in '{t}'.");
+                        throw new VmCompileRejectedException(
+                            $"cannot resolve the static type of '{t.Operand}' in '{t}'.");
                     }
                     var answer = Ast.Nodes.TypeIs.StaticTypeIsMatch(operandStatic, targetType) ? 1L : 0L;
                     return ring.Then(Assign(resultSlot.Read, Constant(answer)));
@@ -612,8 +612,8 @@ public static partial class AbiEmitter {
                     return ring.Then(Assign(resultSlot.Read, result));
                 }
             default:
-                throw new InvalidOperationException(
-                    $"VM compile rejected: cannot tell whether '{t.Operand}' is a scalar or a reference in '{t}'.");
+                throw new VmCompileRejectedException(
+                    $"cannot tell whether '{t.Operand}' is a scalar or a reference in '{t}'.");
         }
     }
 
@@ -647,8 +647,8 @@ public static partial class AbiEmitter {
     private static Expression EmitAwait(Await await, Context ctx) {
         var operandType = ctx.Analysis?.GetResolvedType(await.Operand)?.GetRuntimeType();
         if (operandType is null)
-            throw new InvalidOperationException(
-                $"VM compile rejected: Await operand '{await.Operand}' has no resolved CLR type.");
+            throw new VmCompileRejectedException(
+                $"Await operand '{await.Operand}' has no resolved CLR type.");
 
         var ring = ctx.OpenRing();
         var slot = ring.AddValue(CompileNode(await.Operand, ctx));
@@ -691,11 +691,11 @@ public static partial class AbiEmitter {
     private static Expression EmitStructuralAwait(
         Await await, Expression operandObj, Context.RingRegion ring, Value slot, Context ctx) {
         var operandTypeDef = ctx.Analysis?.GetResolvedType(await.Operand)
-            ?? throw new InvalidOperationException(
-                $"VM compile rejected: Await operand '{await.Operand}' has no resolved type.");
+            ?? throw new VmCompileRejectedException(
+                $"Await operand '{await.Operand}' has no resolved type.");
         var binding = AwaitPattern.TryBind(operandTypeDef)
-            ?? throw new InvalidOperationException(
-                $"VM compile rejected: Await operand type '{operandTypeDef.FullName}' is not awaitable. "
+            ?? throw new VmCompileRejectedException(
+                $"Await operand type '{operandTypeDef.FullName}' is not awaitable. "
                 + "It needs a parameterless GetAwaiter(), and the awaiter needs IsCompleted, "
                 + "OnCompleted(Action) or UnsafeOnCompleted(Action), and GetResult().");
 
@@ -710,9 +710,9 @@ public static partial class AbiEmitter {
     /// <summary>TypeAs: heap object assignable to T keeps the handle; otherwise ABI null.</summary>
     private static Expression EmitTypeAs(TypeAs t, Context ctx) {
         var targetType = ResolveClrType(t.TargetTypeReference, t.TargetTypeReference, ctx)
-            ?? throw new InvalidOperationException("VM compile rejected: TypeAs target type is unresolved.");
+            ?? throw new VmCompileRejectedException("TypeAs target type is unresolved.");
         if (targetType.IsValueType)
-            throw new InvalidOperationException($"VM compile rejected: TypeAs target '{targetType}' is a value type.");
+            throw new VmCompileRejectedException($"TypeAs target '{targetType}' is a value type.");
         var ring = ctx.OpenRing();
         var slot = ring.AddValue(CompileNode(t.Operand, ctx));
         return ring.Then(
@@ -724,7 +724,7 @@ public static partial class AbiEmitter {
     /// Numeric and operator conversions are <c>Invoke</c> replacements.</summary>
     private static Expression EmitTypeCast(TypeCast t, Context ctx) {
         var targetType = ResolveClrType(t.TargetTypeReference, t, ctx)
-            ?? throw new InvalidOperationException("VM compile rejected: TypeCast target type is unresolved.");
+            ?? throw new VmCompileRejectedException("TypeCast target type is unresolved.");
         Type? sourceType = ctx.ClrTypeOf(t.Operand);
         if (sourceType is null && t.Operand is Constant c && c.Value is not null)
             sourceType = c.Value.GetType();
@@ -822,7 +822,7 @@ public static partial class AbiEmitter {
 
     private static Expression EmitTypeOf(TypeOf t, Context ctx) {
         var runtime = ResolveClrType(t.Type, t.Type, ctx)
-            ?? throw new InvalidOperationException("VM compile rejected: TypeOf type is unresolved.");
+            ?? throw new VmCompileRejectedException("TypeOf type is unresolved.");
         // The Type is known here, so its heap entry is seeded once per program (Build) and this
         // arm is a local read. Allocating inline made a typeof in a loop one heap entry per
         // iteration, and nothing recycles a type object.
@@ -875,8 +875,8 @@ public static partial class AbiEmitter {
     /// follows.</summary>
     private static Expression EmitVariable(Variable v, Context ctx) {
         if (ctx.Resolve(v) is null)
-            throw new InvalidOperationException(
-                $"VM compile rejected: variable '{v.Name}' is not declared in any scope.");
+            throw new VmCompileRejectedException(
+                $"variable '{v.Name}' is not declared in any scope.");
         int slot = ctx.AllocSlot();
         var slotType = ctx.SlotTypeOf(v);
         return Assign(ctx.RingVar(slot, slotType), ctx.VariableReadAs(v, slotType));

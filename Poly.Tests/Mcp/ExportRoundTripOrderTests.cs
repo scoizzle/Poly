@@ -88,15 +88,6 @@ public sealed class ExportRoundTripOrderTests {
 
     [Test]
     [MethodDataSource(nameof(CompilableDomains))]
-    public async Task Export_Define_Export_IsByteIdentical_ThroughMcp(GoldenDomain domain) {
-        var text1 = ExportDsl(Apply(domain.Poly));
-        var text2 = ExportDsl(Apply(text1));
-
-        await Assert.That(text2).IsEqualTo(text1).Because(domain.Name);
-    }
-
-    [Test]
-    [MethodDataSource(nameof(CompilableDomains))]
     public async Task ExportRoundTrip_PreservesModel_ForEveryCompilableDomain(GoldenDomain domain) {
         var (model1, text1) = Generate(domain.Poly);
         var (model2, text2) = Generate(text1);

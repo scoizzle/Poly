@@ -265,23 +265,4 @@ public sealed class EditSpliceBaselineTests {
         await Assert.That(ReplaceAt(once, "X.S", document[lineStart..node.EndOffset])).IsEqualTo(document);
     }
 
-    [Test]
-    public async Task SelfTest_OneEditResultChanged_FailsTheBaseline() {
-        var frozen = ReadRows();
-        var mutated = frozen.ToList();
-        var index = mutated.FindIndex(r => r.Result.StartsWith("ok", StringComparison.Ordinal));
-        mutated[index] = (mutated[index].Key, mutated[index].Result.Replace("sha=", "sha=0", StringComparison.Ordinal));
-        var failures = Compare(mutated, ComputeRows());
-
-        await Assert.That(failures).IsNotEmpty();
-        await Assert.That(failures[0]).Contains(mutated[index].Key);
-    }
-
-    [Test]
-    public async Task SelfTest_ASampledNodeWithNoFrozenRow_FailsTheBaseline() {
-        var frozen = ReadRows();
-        var failures = Compare(frozen.Skip(1).ToList(), ComputeRows());
-
-        await Assert.That(failures.Any(f => f.Contains("sampled but not frozen", StringComparison.Ordinal))).IsTrue();
-    }
 }

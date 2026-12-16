@@ -39,6 +39,8 @@ public sealed class LowerTreesTests {
         session.Lower(domain, analysis.RequireClean());
 
         var catalog = session.ArtifactCatalog;
+        foreach (var tree in catalog.Artifacts.Where(IsTree))
+            await Assert.That(tree.Payload is System.Collections.Immutable.ImmutableArray<TypeDefinitionNode>).IsTrue();
         await Assert.That(catalog.ToText()).IsEqualTo(
             "analysis-report|Parking|Analyze\n" +
             "catalog-reference-report|Parking|Lower\n" +

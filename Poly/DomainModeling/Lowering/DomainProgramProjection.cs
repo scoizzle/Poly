@@ -26,7 +26,7 @@ public static class DomainProgramProjection {
     /// enums, value types, lowered operations; the result family is Poly.Runtime's). Called from
     /// <see cref="DomainSession.Lower"/>.
     /// </summary>
-    public static IReadOnlyList<TypeDefinitionNode> ToSyntax(
+    internal static IReadOnlyList<TypeDefinitionNode> ToSyntax(
         Domain domain, INodeMetadataProvider metadata) =>
         ToSyntax(domain, metadata, policyBodies: null, subscriptionBodies: null);
 

@@ -522,7 +522,9 @@ public sealed partial class DomainResolver {
     /// is a known unsupported construct keyword. Otherwise returns without throwing.
     /// </summary>
     private static void CheckUnsupportedKeyword(string name, DslToken keyword) {
+#pragma warning disable POLYTOK002 // reviewed unchecked-kind read (G-13c)
         var word = DslTokenText.Word(keyword);
+#pragma warning restore POLYTOK002
         if (_unsupportedKeywords.Contains(word)) {
             throw GrammarError.Error(
                 $"'{word}' is not supported in Phase 1a (used as type for '{name}')",

@@ -13,15 +13,6 @@ namespace Poly.Tests.Runtime;
 /// </summary>
 public class PolyRuntimePackageTests {
     [Test]
-    public async Task StoragePortAndFailureException_LiveInPolyRuntimeAssembly() {
-        var portAssembly = typeof(IStoragePort).Assembly.GetName().Name;
-        await Assert.That(portAssembly).IsEqualTo("Poly.Runtime");
-
-        var failureAssembly = typeof(ConstraintFailureException).Assembly.GetName().Name;
-        await Assert.That(failureAssembly).IsEqualTo("Poly.Runtime");
-    }
-
-    [Test]
     public async Task PolyRuntime_ReferencesNothingBeyondTheBcl() {
         var runtime = typeof(IStoragePort).Assembly;
 
@@ -41,8 +32,10 @@ public class PolyRuntimePackageTests {
 
         // The reference set above only proves what the compiler emitted. The project file
         // is what stops a package or project edge from being added and silently followed.
+        // A build-only analyzer (PrivateAssets="all") is not an edge: it never reaches the package.
         var project = XDocument.Load(Path.Combine(RepoRoot(), "Poly.Runtime", "Poly.Runtime.csproj"));
-        await Assert.That(project.Descendants("PackageReference").Any()).IsFalse();
+        await Assert.That(project.Descendants("PackageReference")
+            .Any(reference => (string?)reference.Attribute("PrivateAssets") != "all")).IsFalse();
         await Assert.That(project.Descendants("ProjectReference").Any()).IsFalse();
     }
 

@@ -52,6 +52,7 @@ internal sealed class Options {
     /// not a seed); <c>ExtensionCatalog.Seed("authoring")</c> in the library API stays
     /// <c>[storage]</c>.
     /// </summary>
+#pragma warning disable RS0030 // the one construction in polyc (BannedSymbols.txt)
     internal static PolyCompiler CreateCompiler(string? seed) =>
         new PolyCompiler(
             ProductCatalog.Catalog,
@@ -60,6 +61,7 @@ internal sealed class Options {
                 seed is null || string.Equals(seed.Trim(), "authoring", StringComparison.OrdinalIgnoreCase)
                     ? ProductCatalog.ImplicitIds
                     : ExtensionCatalog.Seed(seed)));
+#pragma warning restore RS0030
 
     /// <summary>Returns null with <paramref name="error"/> set on a usage problem.</summary>
     public static Options? Parse(string[] args, out string? error) {

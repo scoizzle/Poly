@@ -1,7 +1,3 @@
-using System.Collections.Immutable;
-using System.Reflection;
-using System.Runtime.CompilerServices;
-
 using Artifact = Poly.DomainModeling.Compile.Artifact;
 
 namespace Poly.Tests.DomainModeling.Compile;
@@ -343,53 +339,4 @@ public sealed class ArtifactCatalogTests {
 
     private static string Describe(IEnumerable<ArtifactReferenceProblem> problems) =>
         string.Join(" ", problems.Select(p => $"{p.From}->{p.Target}"));
-
-    [Test]
-    public async Task PublicSurface_IsExactlyTheAllowList() {
-        var type = typeof(ArtifactCatalog);
-        var members = type
-            .GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            .Select(m => $"{m.MemberType} {m.Name}")
-            .Order(StringComparer.Ordinal)
-            .ToArray();
-
-        // Adding is the only way to change a catalog; a changed domain gets a new catalog.
-        // A new public member (a remove, a mutable collection, a static helper) must be added here on purpose.
-        await Assert.That(members).IsEquivalentTo(new[] {
-            "Constructor .ctor",
-            "Method DeclareType",
-            "Method Find",
-            "Method FindDanglingOrWrongType",
-            "Method Register",
-            "Method ToText",
-            "Method get_Artifacts",
-            "Property Artifacts",
-        });
-        await Assert.That(type.GetInterfaces()).IsEmpty();
-        await Assert.That(type.GetProperty(nameof(ArtifactCatalog.Artifacts))!.PropertyType)
-            .IsEqualTo(typeof(ImmutableList<Artifact>));
-    }
-
-    [Test]
-    public async Task DescriptorAndProblemRecords_ExposeOnlyFixedValueProperties() {
-        // Only these properties, no public fields, and no setter other than init: nothing to mutate after construction.
-        var expected = new Dictionary<Type, string[]> {
-            [typeof(ArtifactDescriptor)] = ["Id:ArtifactId", "Producer:String", "References:IReadOnlyList`1"],
-            [typeof(ArtifactReferenceProblem)] = ["From:ArtifactId", "Kind:ArtifactReferenceProblemKind", "Target:ArtifactId"],
-        };
-        foreach (var (type, properties) in expected) {
-            var actual = type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
-                .Select(p => $"{p.Name}:{p.PropertyType.Name}")
-                .Order(StringComparer.Ordinal)
-                .ToArray();
-            await Assert.That(actual).IsEquivalentTo(properties);
-            await Assert.That(type.GetFields(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)).IsEmpty();
-            var plainSetters = type.GetProperties().Where(p => p.SetMethod is { IsPublic: true } set
-                && !set.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(IsExternalInit)));
-            await Assert.That(plainSetters).IsEmpty();
-        }
-        await Assert.That(typeof(ArtifactDescriptor).GetProperty(nameof(ArtifactDescriptor.References))!.PropertyType)
-            .IsEqualTo(typeof(IReadOnlyList<ArtifactId>));
-        await Assert.That(Enum.GetNames<ArtifactReferenceProblemKind>()).IsEquivalentTo(new[] { "Dangling", "WrongType" });
-    }
 }

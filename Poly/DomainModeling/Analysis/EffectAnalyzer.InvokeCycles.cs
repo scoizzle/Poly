@@ -167,7 +167,7 @@ internal sealed partial class EffectAnalyzer {
                                 return true;
                             // The notify for the child's initial stage runs the creator's handler, which runs on
                             // this instance and may move it: the same site as the create-in cases below.
-                            if (createdEntity.InitialStage() is { } initial
+                            if (createdEntity.InitialStage is { } initial
                                 && CreatorWatchesCreatedStage(self, createIn.RelationshipName, initial.Name)
                                 && SubscribersMayChangeStage(self, createdEntity, initial.Name))
                                 return true;
@@ -232,7 +232,7 @@ internal sealed partial class EffectAnalyzer {
             ReachInitialEntry(self, entityName, new HashSet<string>(StringComparer.Ordinal));
 
         private bool ReachInitialEntry(Entity self, string entityName, HashSet<string> visited) =>
-            entities.TryGetValue(entityName, out var created) && created.InitialStage() is { } initial
+            entities.TryGetValue(entityName, out var created) && created.InitialStage is { } initial
                 && ReachEntryOf(self, entityName, initial.Name, visited);
 
         /// <summary>A stage entry reached by a transition: lowering inlines it right after the stage assignment, so
@@ -334,7 +334,7 @@ internal sealed partial class EffectAnalyzer {
                             && entities.TryGetValue(createdName, out var createdEntity)) {
                             if (ReachInitialEntry(self, createdName, visited))
                                 return true;
-                            if (createdEntity.InitialStage() is { } initial
+                            if (createdEntity.InitialStage is { } initial
                                 && CreatorWatchesCreatedStage(entity, createIn.RelationshipName, initial.Name)
                                 && SubscribersReachStageChange(self, createdEntity, initial.Name, visited))
                                 return true;
@@ -507,7 +507,7 @@ internal sealed partial class EffectAnalyzer {
                             // relationship, so a handler that moves this instance leaves it in any stage too.
                             if (ReachInitialEntry(entity, createdName)
                                 || (entities.TryGetValue(createdName, out var createdEntity)
-                                    && createdEntity.InitialStage() is { } initial
+                                    && createdEntity.InitialStage is { } initial
                                     && CreatorWatchesCreatedStage(entity, createIn.RelationshipName, initial.Name)
                                     && SubscribersMayChangeStage(entity, createdEntity, initial.Name)))
                                 stages = AllStages(entity);
@@ -546,7 +546,7 @@ internal sealed partial class EffectAnalyzer {
         }
 
         private void InitialEntry(string from, string entityName) {
-            if (entities.TryGetValue(entityName, out var created) && created.InitialStage() is { } initial)
+            if (entities.TryGetValue(entityName, out var created) && created.InitialStage is { } initial)
                 Edge(from, EntryNode(entityName, initial.Name));
         }
 

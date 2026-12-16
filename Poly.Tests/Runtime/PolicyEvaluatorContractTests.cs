@@ -75,21 +75,6 @@ public class PolicyEvaluatorContractTests {
     }
 
     [Test]
-    public async Task Evaluate_IsSynchronousReturningDomainResultOfBool() {
-        var methods = typeof(RuntimeIPolicyEvaluator).GetMethods();
-
-        await Assert.That(methods.Length).IsEqualTo(1);
-
-        var method = methods[0];
-        var parameters = method.GetParameters();
-        await Assert.That(method.Name).IsEqualTo("Evaluate");
-        await Assert.That(parameters.Length).IsEqualTo(1);
-        await Assert.That(parameters[0].ParameterType).IsEqualTo(typeof(RuntimePolicyRequest));
-        await Assert.That(method.ReturnType).IsEqualTo(typeof(RuntimeDomainResultOfBool));
-        await Assert.That(typeof(Task).IsAssignableFrom(method.ReturnType)).IsFalse();
-    }
-
-    [Test]
     public async Task PolicyRequest_CarriesPrincipalEntityInstancePolicyAndArguments() {
         var principal = new RuntimePrincipal("alice", ["approver"], new Dictionary<string, string> { ["team"] = "core" });
         var instance = new object();
@@ -183,17 +168,6 @@ public class PolicyEvaluatorContractTests {
         await Assert.That(() => new RuntimePrincipal("alice", ["reader", null!])).Throws<ArgumentException>();
         await Assert.That(() => new RuntimePrincipal("alice", null, new Dictionary<string, string> { ["role"] = null! }))
             .Throws<ArgumentException>();
-    }
-
-    [Test]
-    public async Task PolicyTypes_LiveInPolyRuntimeAssemblyAndNamespace() {
-        await Assert.That(typeof(RuntimePrincipal).Assembly.GetName().Name).IsEqualTo("Poly.Runtime");
-        await Assert.That(typeof(RuntimePolicyRequest).Assembly.GetName().Name).IsEqualTo("Poly.Runtime");
-        await Assert.That(typeof(RuntimeIPolicyEvaluator).Assembly.GetName().Name).IsEqualTo("Poly.Runtime");
-
-        await Assert.That(typeof(RuntimePrincipal).Namespace).IsEqualTo("Poly.Runtime");
-        await Assert.That(typeof(RuntimePolicyRequest).Namespace).IsEqualTo("Poly.Runtime");
-        await Assert.That(typeof(RuntimeIPolicyEvaluator).Namespace).IsEqualTo("Poly.Runtime");
     }
 
     /// <summary>A test double: approves iff the principal carries the <c>approver</c> role.</summary>

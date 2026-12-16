@@ -399,7 +399,9 @@ public sealed class DslOutline {
         private int TopLevel(int start, List<OutlineNode> nodes) {
             // TopLevel starts at IsNameColon, so the name is an identifier; the kind word is unchecked.
             var name = tokens[start].Name();
+#pragma warning disable POLYTOK002 // reviewed unchecked-kind read (G-13c)
             var word = start + 2 < tokens.Count ? DslTokenText.Word(tokens[start + 2]) : "";
+#pragma warning restore POLYTOK002
             var kind = _topKinds.Contains(word) ? word : "unknown";
             var end = start + 1;
             var open = -1;

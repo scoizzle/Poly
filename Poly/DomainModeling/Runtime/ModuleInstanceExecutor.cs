@@ -507,7 +507,7 @@ public sealed partial class ModuleInstanceExecutor {
     private static string? CurrentStageOf(Entity entity, ModuleInstance instance) =>
         instance.Bag.TryGetValue("CurrentStage", out var stage) && stage is not null
             ? Convert.ToString(stage, System.Globalization.CultureInfo.InvariantCulture)
-            : entity.InitialStage()?.Name;
+            : entity.InitialStage?.Name;
 
     private MethodDefinitionNode? FindMethod(string entityName, string methodName, bool isStatic) {
         var module = RuntimeAnalysisCache.GetOrLower(_domain);

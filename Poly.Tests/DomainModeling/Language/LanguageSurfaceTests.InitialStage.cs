@@ -213,8 +213,8 @@ public sealed partial class LanguageSurfaceTests {
         await Assert.That(((Entity)finding.Node!).Name).IsEqualTo("Order");
 
         var order = InitialStageEntity(domain, "Order");
-        await Assert.That(order.InitialStage()!.Name).IsEqualTo("Draft").Because("the accessor falls back to the first declared stage");
-        await Assert.That(ReferenceEquals(order.InitialStage(), order.Stages[0])).IsTrue();
+        await Assert.That(order.InitialStage!.Name).IsEqualTo("Draft").Because("the accessor falls back to the first declared stage");
+        await Assert.That(ReferenceEquals(order.InitialStage, order.Stages[0])).IsTrue();
     }
 
     [Test]
@@ -258,7 +258,7 @@ public sealed partial class LanguageSurfaceTests {
         var analysis = DomainModelAnalyzer.Analyze(removed.Root);
         var finding = analysis.Diagnostics.Single(d => d.Code == "DMINI001");
         await Assert.That(finding.Message).Contains("Active");
-        await Assert.That(InitialStageEntity(removed.Root, "Order").InitialStage()!.Name).IsEqualTo("Draft");
+        await Assert.That(InitialStageEntity(removed.Root, "Order").InitialStage!.Name).IsEqualTo("Draft");
     }
 
     [Test]

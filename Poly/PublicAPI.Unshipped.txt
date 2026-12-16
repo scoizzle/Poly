@@ -1,0 +1,71 @@
+#nullable enable
+*REMOVED*Poly.DomainModeling.Compile.AnalysisReport.AnalysisReport(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.AnalysisFinding!>! Findings) -> void
+*REMOVED*Poly.DomainModeling.Compile.AnalysisReport.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.AnalysisFinding!>! Findings) -> void
+*REMOVED*Poly.DomainModeling.Compile.AnalysisReport.Findings.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.AnalysisFinding!>!
+*REMOVED*Poly.DomainModeling.Compile.ArtifactCatalog.Artifacts.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.Artifact!>!
+*REMOVED*Poly.DomainModeling.Compile.ArtifactCatalog.FindDanglingOrWrongType() -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.ArtifactReferenceProblem!>!
+*REMOVED*Poly.DomainModeling.Compile.DomainSession.Emit(Poly.DomainModeling.Ontology.Domain! domain, Poly.Analysis.AnalysisResult! analysis) -> System.Collections.Generic.IReadOnlyList<(string! FileName, string! Source)>!
+*REMOVED*Poly.DomainModeling.Compile.DomainSession.EmitSingleUnit(Poly.DomainModeling.Ontology.Domain! domain, Poly.Analysis.AnalysisResult! analysis) -> string!
+*REMOVED*Poly.DomainModeling.Compile.DomainSession.Lower(Poly.DomainModeling.Ontology.Domain! domain, Poly.Analysis.AnalysisResult! analysis) -> System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>!
+*REMOVED*Poly.DomainModeling.Compile.DomainSession.TryEmitSingleUnit(Poly.DomainModeling.Ontology.Domain! domain, Poly.Analysis.AnalysisResult! analysis) -> Poly.DomainModeling.Compile.SingleUnitResult
+*REMOVED*Poly.DomainModeling.Lowering.EffectLoweringPass.TryLowerVmNode(Poly.DomainModeling.Ontology.Effect! effect) -> Poly.Ast.Node?
+*REMOVED*abstract Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.Default() -> TResult
+*REMOVED*static Poly.DomainModeling.Analysis.DomainModelAnalyzer.ThrowIfHasErrors(Poly.Analysis.AnalysisResult! analysis) -> void
+*REMOVED*static Poly.DomainModeling.Lowering.DomainProgramProjection.ToSyntax(Poly.DomainModeling.Ontology.Domain! domain, Poly.Analysis.AnalysisResult! analysis) -> System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>!
+*REMOVED*static Poly.DomainModeling.Lowering.DomainProgramProjection.ToSyntax(Poly.DomainModeling.Ontology.Domain! domain, Poly.Analysis.INodeMetadataProvider! metadata) -> System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>!
+*REMOVED*virtual Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.Assign(Poly.DomainModeling.Ontology.Effects.AssignEffect! e) -> TResult
+*REMOVED*virtual Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.Composite(Poly.DomainModeling.Ontology.Effects.CompositeEffect! e) -> TResult
+*REMOVED*virtual Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.Conditional(Poly.DomainModeling.Ontology.Effects.ConditionalEffect! e) -> TResult
+*REMOVED*virtual Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.CreateEntityInRelationship(Poly.DomainModeling.Ontology.Effects.CreateEntityInRelationshipEffect! e) -> TResult
+*REMOVED*virtual Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.CreateEntityInstance(Poly.DomainModeling.Ontology.Effects.CreateEntityInstance! e) -> TResult
+*REMOVED*virtual Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.ForEach(Poly.DomainModeling.Ontology.Effects.ForEachEffect! e) -> TResult
+*REMOVED*virtual Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.ForEachInvoke(Poly.DomainModeling.Ontology.Effects.ForEachInvokeEffect! e) -> TResult
+*REMOVED*virtual Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.InvokeAction(Poly.DomainModeling.Ontology.Effects.InvokeActionEffect! e) -> TResult
+*REMOVED*virtual Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.Link(Poly.DomainModeling.Ontology.Effects.LinkEffect! e) -> TResult
+*REMOVED*virtual Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.StageTransition(Poly.DomainModeling.Ontology.Effects.StageTransitionEffect! e) -> TResult
+*REMOVED*virtual Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.Unlink(Poly.DomainModeling.Ontology.Effects.UnlinkEffect! e) -> TResult
+Poly.DomainModeling.Analysis.AnalysisOutcome
+Poly.DomainModeling.Analysis.AnalysisOutcome.AnalysisOutcome() -> void
+Poly.DomainModeling.Analysis.AnalysisOutcome.AnalysisOutcome(Poly.DomainModeling.Analysis.CleanAnalysis! value) -> void
+Poly.DomainModeling.Analysis.AnalysisOutcome.AnalysisOutcome(Poly.DomainModeling.Analysis.FailedAnalysis! value) -> void
+Poly.DomainModeling.Analysis.AnalysisOutcome.Value.get -> object?
+Poly.DomainModeling.Analysis.AnalysisOutcomeExtensions
+Poly.DomainModeling.Analysis.AnalysisOutcomeExtensions.extension(Poly.Analysis.AnalysisResult!)
+Poly.DomainModeling.Analysis.AnalysisOutcomeExtensions.extension(Poly.Analysis.AnalysisResult!).Outcome.get -> Poly.DomainModeling.Analysis.AnalysisOutcome
+Poly.DomainModeling.Analysis.AnalysisOutcomeExtensions.extension(Poly.Analysis.AnalysisResult!).RequireClean() -> Poly.DomainModeling.Analysis.CleanAnalysis!
+Poly.DomainModeling.Analysis.CleanAnalysis
+Poly.DomainModeling.Analysis.CleanAnalysis.Result.get -> Poly.Analysis.AnalysisResult!
+Poly.DomainModeling.Analysis.FailedAnalysis
+Poly.DomainModeling.Analysis.FailedAnalysis.FirstError.get -> string!
+Poly.DomainModeling.Analysis.FailedAnalysis.Result.get -> Poly.Analysis.AnalysisResult!
+Poly.DomainModeling.Compile.AnalysisReport.AnalysisReport(System.Collections.Generic.IEnumerable<Poly.DomainModeling.Compile.AnalysisFinding!>! findings) -> void
+Poly.DomainModeling.Compile.AnalysisReport.Findings.get -> System.Collections.Immutable.ImmutableArray<Poly.DomainModeling.Compile.AnalysisFinding!>
+Poly.DomainModeling.Compile.ArtifactCatalog.Artifacts.get -> System.Collections.Immutable.ImmutableList<Poly.DomainModeling.Compile.Artifact!>!
+Poly.DomainModeling.Compile.ArtifactCatalog.FindDanglingOrWrongType() -> System.Collections.Immutable.ImmutableArray<Poly.DomainModeling.Compile.ArtifactReferenceProblem!>
+Poly.DomainModeling.Compile.DomainSession.Emit(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> System.Collections.Generic.IReadOnlyList<(string! FileName, string! Source)>!
+Poly.DomainModeling.Compile.DomainSession.EmitSingleUnit(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> string!
+Poly.DomainModeling.Compile.DomainSession.Lower(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>!
+Poly.DomainModeling.Compile.DomainSession.TryEmitSingleUnit(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> Poly.DomainModeling.Compile.SingleUnitResult
+Poly.DomainModeling.Lowering.EffectLoweringPass.TryLowerVmNode(Poly.DomainModeling.Ontology.Effect! effect) -> Poly.Ast.Node!
+Poly.Interpretation.VmCompileRejectedException
+Poly.Interpretation.VmCompileRejectedException.At.get -> Poly.Ast.Node?
+Poly.Interpretation.VmCompileRejectedException.Code.get -> string?
+Poly.Interpretation.VmCompileRejectedException.Reason.get -> string!
+Poly.Interpretation.VmCompileRejectedException.VmCompileRejectedException(Poly.Analysis.Diagnostic! diagnostic) -> void
+Poly.Interpretation.VmCompileRejectedException.VmCompileRejectedException(string! reason, System.Exception? innerException = null, Poly.Ast.Node? at = null, string? code = null) -> void
+abstract Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.Assign(Poly.DomainModeling.Ontology.Effects.AssignEffect! e) -> TResult
+abstract Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.Composite(Poly.DomainModeling.Ontology.Effects.CompositeEffect! e) -> TResult
+abstract Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.Conditional(Poly.DomainModeling.Ontology.Effects.ConditionalEffect! e) -> TResult
+abstract Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.CreateEntityInRelationship(Poly.DomainModeling.Ontology.Effects.CreateEntityInRelationshipEffect! e) -> TResult
+abstract Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.CreateEntityInstance(Poly.DomainModeling.Ontology.Effects.CreateEntityInstance! e) -> TResult
+abstract Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.ForEach(Poly.DomainModeling.Ontology.Effects.ForEachEffect! e) -> TResult
+abstract Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.ForEachInvoke(Poly.DomainModeling.Ontology.Effects.ForEachInvokeEffect! e) -> TResult
+abstract Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.InvokeAction(Poly.DomainModeling.Ontology.Effects.InvokeActionEffect! e) -> TResult
+abstract Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.Link(Poly.DomainModeling.Ontology.Effects.LinkEffect! e) -> TResult
+abstract Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.StageTransition(Poly.DomainModeling.Ontology.Effects.StageTransitionEffect! e) -> TResult
+abstract Poly.DomainModeling.Dispatch.EffectDispatch<TResult>.Unlink(Poly.DomainModeling.Ontology.Effects.UnlinkEffect! e) -> TResult
+static Poly.DomainModeling.Analysis.AnalysisOutcomeExtensions.RequireClean(this Poly.Analysis.AnalysisResult! analysis) -> Poly.DomainModeling.Analysis.CleanAnalysis!
+static Poly.DomainModeling.Analysis.AnalysisOutcomeExtensions.get_Outcome(Poly.Analysis.AnalysisResult! analysis) -> Poly.DomainModeling.Analysis.AnalysisOutcome
+static Poly.DomainModeling.Lowering.DomainProgramProjection.ToSyntax(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>!
+static Poly.Interpretation.NodeFacts.FactFor(Poly.Ast.Node! node) -> Poly.Interpretation.NodeFact!
+static Poly.Interpretation.VmCompileRejectedException.ReasonOf(System.Exception! exception) -> string!

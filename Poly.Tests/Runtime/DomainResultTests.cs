@@ -28,48 +28,33 @@ public class DomainResultTests {
         "Policy", "Link", "Arithmetic", "Argument", "Cascade", "Conflict", "Constraint",
     ];
 
-    [Test]
-    public async Task Kinds_AreTheContractSetInOrder() {
-        await Assert.That(string.Join(",", Enum.GetNames<RuntimeDomainFailureKind>()))
-            .IsEqualTo(string.Join(",", ContractKinds));
-        await Assert.That(Enum.GetValues<RuntimeDomainFailureKind>().Length).IsEqualTo(14);
-    }
+    /// <summary>Every factory of the #677 contract set, typed; the set and its order are the PublicAPI baseline.</summary>
+    static readonly (Func<string, string?, string?, RuntimeDomainFailure> Factory, RuntimeDomainFailureKind Kind)[] Factories = [
+        (RuntimeDomainFailure.Required, RuntimeDomainFailureKind.Required),
+        (RuntimeDomainFailure.Range, RuntimeDomainFailureKind.Range),
+        (RuntimeDomainFailure.Length, RuntimeDomainFailureKind.Length),
+        (RuntimeDomainFailure.Pattern, RuntimeDomainFailureKind.Pattern),
+        (RuntimeDomainFailure.Enum, RuntimeDomainFailureKind.Enum),
+        (RuntimeDomainFailure.Unique, RuntimeDomainFailureKind.Unique),
+        (RuntimeDomainFailure.Stage, RuntimeDomainFailureKind.Stage),
+        (RuntimeDomainFailure.Policy, RuntimeDomainFailureKind.Policy),
+        (RuntimeDomainFailure.Link, RuntimeDomainFailureKind.Link),
+        (RuntimeDomainFailure.Arithmetic, RuntimeDomainFailureKind.Arithmetic),
+        (RuntimeDomainFailure.Argument, RuntimeDomainFailureKind.Argument),
+        (RuntimeDomainFailure.Cascade, RuntimeDomainFailureKind.Cascade),
+        (RuntimeDomainFailure.Conflict, RuntimeDomainFailureKind.Conflict),
+        (RuntimeDomainFailure.Constraint, RuntimeDomainFailureKind.Constraint),
+    ];
 
     [Test]
-    [Arguments("Required")]
-    [Arguments("Range")]
-    [Arguments("Length")]
-    [Arguments("Pattern")]
-    [Arguments("Enum")]
-    [Arguments("Unique")]
-    [Arguments("Stage")]
-    [Arguments("Policy")]
-    [Arguments("Link")]
-    [Arguments("Arithmetic")]
-    [Arguments("Argument")]
-    [Arguments("Cascade")]
-    [Arguments("Conflict")]
-    [Arguments("Constraint")]
-    public async Task Factory_CarriesKindElementPathAndGuard(string kindName) {
-        var factory = typeof(RuntimeDomainFailure)
-            .GetMethod(kindName, BindingFlags.Public | BindingFlags.Static);
-        await Assert.That(factory).IsNotNull().Because($"DomainFailure.{kindName} is part of the contract");
-        await Assert.That(factory!.ReturnType).IsEqualTo(typeof(RuntimeDomainFailure));
-
-        var parameters = factory.GetParameters();
-        await Assert.That(parameters.Length).IsEqualTo(3);
-        await Assert.That(parameters[0].ParameterType).IsEqualTo(typeof(string));
-        await Assert.That(parameters[1].ParameterType).IsEqualTo(typeof(string));
-        await Assert.That(parameters[2].ParameterType).IsEqualTo(typeof(string));
-        await Assert.That(parameters[1].IsOptional).IsTrue();
-        await Assert.That(parameters[2].IsOptional).IsTrue();
-
-        var failure = (RuntimeDomainFailure)factory.Invoke(null,
-            ["bad value", "Reservation.Qty", "QtyInRange"])!;
-        await Assert.That(failure.Kind.ToString()).IsEqualTo(kindName);
-        await Assert.That(failure.Message).IsEqualTo("bad value");
-        await Assert.That(failure.ElementPath).IsEqualTo("Reservation.Qty");
-        await Assert.That(failure.Guard).IsEqualTo("QtyInRange");
+    public async Task Factory_CarriesKindElementPathAndGuard() {
+        foreach (var (factory, kind) in Factories) {
+            var failure = factory("bad value", "Reservation.Qty", "QtyInRange");
+            await Assert.That(failure.Kind).IsEqualTo(kind);
+            await Assert.That(failure.Message).IsEqualTo("bad value");
+            await Assert.That(failure.ElementPath).IsEqualTo("Reservation.Qty");
+            await Assert.That(failure.Guard).IsEqualTo("QtyInRange");
+        }
     }
 
     [Test]

@@ -268,7 +268,9 @@ public sealed partial class DomainResolver : DslCursor {
             or TokenKind.Text or TokenKind.NumberType or TokenKind.BooleanType
             or TokenKind.EndOfFile)
             return "";
+#pragma warning disable POLYTOK002 // reviewed unchecked-kind read (G-13c)
         var word = DslTokenText.Word(token);
+#pragma warning restore POLYTOK002
         return word.Length > 0 && char.IsLetter(word[0]) ? word : "";
     }
 

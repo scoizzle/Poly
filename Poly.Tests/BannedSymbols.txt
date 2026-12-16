@@ -1,2 +1,3 @@
 T:System.Diagnostics.Process;Poly.Tests is in-process; a test that starts a process belongs in Poly.IntegrationTests (#1133)
 T:System.Diagnostics.ProcessStartInfo;Poly.Tests is in-process; a test that starts a process belongs in Poly.IntegrationTests (#1133)
+M:Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(System.String,Microsoft.CodeAnalysis.MetadataReferenceProperties,Microsoft.CodeAnalysis.DocumentationProvider);take references from TestHelpers/RoslynReferences: a reference set built per compilation re-reads every platform assembly and shares no metadata

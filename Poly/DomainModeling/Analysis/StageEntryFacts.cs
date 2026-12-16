@@ -68,7 +68,7 @@ internal static class StageEntryFacts {
     }
 
     private static CreateWalk? WalkInitialEntry(Entity entity, Domain domain) {
-        if (entity.InitialStage() is not { } initial || EntityStructureAnalyzer.IsImplicitStage(entity, domain))
+        if (entity.InitialStage is not { } initial || EntityStructureAnalyzer.IsImplicitStage(entity, domain))
             return null;
         var walk = new CreateWalk(entity, LifecyclePropertyName(entity, domain));
         walk.Effects(initial.OnEntryEffects);
@@ -80,7 +80,7 @@ internal static class StageEntryFacts {
     /// overwritten by <paramref name="entity"/>'s entry chain.
     /// </summary>
     public static string CannotSupplyMessage(Entity entity, string propertyName) =>
-        $"'{propertyName}' may be set by the entry or exit chain reached from initial stage '{entity.InitialStage()?.Name}' of entity " +
+        $"'{propertyName}' may be set by the entry or exit chain reached from initial stage '{entity.InitialStage?.Name}' of entity " +
         $"'{entity.Name}' and cannot be supplied on create; omit it (a required property needs default(...) or " +
         "optional to be omittable).";
 
@@ -119,7 +119,7 @@ internal static class StageEntryFacts {
         private HashSet<string> _entering = new(StringComparer.Ordinal);
         private HashSet<string> _exiting = new(StringComparer.Ordinal);
         private readonly HashSet<string> _invoked = new(StringComparer.Ordinal);
-        private string? _cursor = entity.InitialStage()!.Name;
+        private string? _cursor = entity.InitialStage!.Name;
 
         public HashSet<string> Names { get; } = new(StringComparer.Ordinal);
 

@@ -69,7 +69,7 @@ internal static class ProvableGuards {
 
     /// <summary>Runs every in-tree nullable-copy check for one entity.</summary>
     public static void Validate(AnalysisContext context, Domain domain, Entity entity) {
-        var initial = entity.InitialStage();
+        var initial = entity.InitialStage;
         var hits = CollectEntries(entity);
 
         var entryProven = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);

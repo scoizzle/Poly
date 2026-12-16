@@ -4,7 +4,7 @@ namespace Poly.DomainModeling.Analysis;
 
 /// <summary>
 /// #675: an entity's <c>initial(Stage)</c> designation must name one of its own stages. The name is
-/// metadata on <see cref="Entity.InitialStageName"/> and <see cref="EntityStages.InitialStage"/> falls
+/// metadata on <see cref="Entity.InitialStageName"/> and <see cref="Entity.InitialStage"/> falls
 /// back to the first declared stage, so every create path still works; this pass is what makes a wrong
 /// designation visible, and it is what the accessor's contract points at when it promises an error.
 /// The finding is placed at the entity declaration, the DMSTR007 precedent.

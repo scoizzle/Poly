@@ -33,4 +33,12 @@
         <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
     </PropertyGroup>
 
+    <!-- The public surface is the baseline in PublicAPI.Shipped.txt: a change to it fails the build
+         (RS0016/RS0017) until the baseline changes with it, so the surface is reviewed on that diff. -->
+    <ItemGroup>
+        <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+        <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+        <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    </ItemGroup>
+
 </Project>

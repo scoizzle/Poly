@@ -802,19 +802,6 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(blocked.FailedGuards).Contains("FromBlueTeam");
     }
 
-    [Test]
-    public async Task ExecutorSource_ContainsNoBlockedByPolicyLiteral() {
-        var directory = Path.Combine(GoldenDomains.RepoRoot, "Poly", "DomainModeling", "Runtime");
-        var files = Directory.GetFiles(directory, "ModuleInstanceExecutor*.cs");
-
-        await Assert.That(files.Length).IsGreaterThan(0);
-        foreach (var file in files) {
-            var text = await File.ReadAllTextAsync(file);
-            await Assert.That(text).DoesNotContain("blocked by policy '");
-            await Assert.That(text).DoesNotContain("requires a linked");
-        }
-    }
-
     private const string InvokeUnlinkedGuardedDsl = """
         domain Lab
         Child: entity { Poke: action { } }

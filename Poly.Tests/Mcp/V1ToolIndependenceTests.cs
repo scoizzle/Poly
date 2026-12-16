@@ -36,8 +36,6 @@ public partial class V1ToolIndependenceTests {
         // M-06
         new("Mcp/OracleToolTests.cs", "McpTestTools.Oracle", 8, "M-06"),
         // M-07: no entries; Q-05 moved the runtime tests onto the harness
-        // M-09
-        new("DomainModeling/Runtime/ModuleInstanceExecutorTests.cs", "RuntimeTool", 1, "M-09"),
         // M-10
         new("DomainModeling/Compile/ArtifactContributorCallerTests.cs", "McpTestTools.Oracle", 2, "M-10"),
         new("Mcp/DomainReportToolTests.cs", "McpTestTools.Query", 2, "M-10"),

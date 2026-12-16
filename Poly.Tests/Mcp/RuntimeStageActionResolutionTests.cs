@@ -44,7 +44,7 @@ public class RuntimeStageActionResolutionTests {
         var result = McpTestTools.Surface.Invoke(sessionId, id, "Cancel").Result;
 
         await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(string.Join(",", result.FailedGuards)).IsEqualTo("not_Ready");
+        await Assert.That(string.Join(",", result.FailedGuards)).IsEqualTo("Ready");
     }
 
     private const string SiblingGuardDsl = """

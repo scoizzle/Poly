@@ -355,21 +355,19 @@ public class QuantifierLoopTests {
     }
 
     [Test]
-    public async Task NumberValuedPolicy_SimulatesAsNonzero_AndPrintDoesNotCompile() {
-        // Analysis accepts a policy whose body is a Number. Simulate treats any
-        // nonzero value as true; the printed `bool P() => this.N` is a C# type error.
-        var (domain, analysis) = Evolve("""
+    public async Task NumberValuedPolicy_Analyze_RefusesNonBooleanBody() {
+        var changes = new PolyDslParser("""
             domain Yard
             Bin: entity { N: Number default(0)  P: policy { N } }
-            """);
-        var exec = ModuleExec.For(domain);
-        var bin = exec.Create((domain.Types.OfType<Entity>().First(e => e.Name == "Bin")).Name, new Dictionary<string, object?> { ["N"] = 2L }).Instance!;
-        var policy = domain.Types.OfType<Entity>().First(e => e.Name == "Bin").Policies.First(p => p.Name == "P");
-        await Assert.That(exec.EvaluatePolicy(bin, (policy).Name)).IsTrue();
+            """).Parse();
 
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
-        await Assert.That(() => ExportedCSharp.CompileAndLoad(cs)).Throws<InvalidOperationException>()
-            .WithMessageContaining("CS0029");
+        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+            .ApplyAndAnalyze(changes);
+
+        await Assert.That(result.Succeeded).IsFalse();
+        await Assert.That(result.Analysis.Diagnostics.Any(d =>
+            d.Severity == DiagnosticSeverity.Error
+            && d.Code == DomainModelDiagnosticCodes.SemanticTypeCompatibility)).IsTrue();
     }
 
     [Test]

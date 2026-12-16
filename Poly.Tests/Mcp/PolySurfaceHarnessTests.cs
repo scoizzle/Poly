@@ -430,7 +430,7 @@ public class PolySurfaceHarnessTests {
         await Assert.That(run.Step(1).Result.NewStage).IsEqualTo("Active");
         await Assert.That(run.Step(2).Ok).IsFalse();
         await Assert.That(run.Step(2).Result.Succeeded).IsFalse();
-        await Assert.That(string.Join(",", run.Step(2).Result.FailedGuards)).IsEqualTo("not_Ready");
+        await Assert.That(string.Join(",", run.Step(2).Result.FailedGuards)).IsEqualTo("Ready");
         await Assert.That(run.Step(2).Summary).IsNotEmpty();
     }
 
@@ -498,7 +498,7 @@ public class PolySurfaceHarnessTests {
         await Assert.That(activated.Ok).IsTrue().Because(activated.Summary);
         await Assert.That(activated.Result.NewStage).IsEqualTo("Active");
         await Assert.That(blocked.Ok).IsFalse();
-        await Assert.That(string.Join(",", blocked.Result.FailedGuards)).IsEqualTo("not_Ready");
+        await Assert.That(string.Join(",", blocked.Result.FailedGuards)).IsEqualTo("Ready");
         await Assert.That(fetched.Op).IsEqualTo("get");
         await Assert.That(fetched.Data!["instance"]!["currentStage"]!.GetValue<string>()).IsEqualTo("Active");
         await Assert.That(listed.Op).IsEqualTo("list");

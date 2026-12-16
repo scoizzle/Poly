@@ -100,9 +100,15 @@ internal sealed class DomainMutationContext {
     /// <summary>
     /// Finds the first element in <paramref name="list"/> matching <paramref name="match"/>,
     /// applies <paramref name="transform"/>, replaces it in-place, and records it in <see cref="ModifiedNodes"/>.
-    /// Returns true if a match was found and transformed.
+    /// Records <paramref name="notFoundMessage"/> when no element matches.
     /// </summary>
-    public bool ReplaceInList<T>(List<T> list, Func<T, bool> match, Func<T, T> transform) where T : Node {
+    public void ReplaceInList<T>(
+        List<T> list, Func<T, bool> match, Func<T, T> transform, string notFoundMessage) where T : Node {
+        if (!TryReplaceInList(list, match, transform))
+            Errors.Add(notFoundMessage);
+    }
+
+    private bool TryReplaceInList<T>(List<T> list, Func<T, bool> match, Func<T, T> transform) where T : Node {
         for (int i = 0; i < list.Count; i++) {
             if (match(list[i])) {
                 var result = transform(list[i]);
@@ -116,9 +122,18 @@ internal sealed class DomainMutationContext {
 
     /// <summary>
     /// Finds an entity by name, checks <paramref name="hasTarget"/>, applies <paramref name="rebuildEntity"/>,
-    /// and replaces the entity in-place. Returns true if the entity was found and the target existed.
+    /// and replaces the entity in-place. Records <paramref name="notFoundMessage"/> when the entity or
+    /// <paramref name="hasTarget"/> is absent.
     /// </summary>
-    public bool ReplaceInEntity(string entityName, Func<Entity, bool> hasTarget, Func<Entity, Entity> rebuildEntity) {
+    public void ReplaceInEntity(
+        string entityName, Func<Entity, bool> hasTarget, Func<Entity, Entity> rebuildEntity,
+        string notFoundMessage) {
+        if (!TryReplaceInEntity(entityName, hasTarget, rebuildEntity))
+            Errors.Add(notFoundMessage);
+    }
+
+    private bool TryReplaceInEntity(
+        string entityName, Func<Entity, bool> hasTarget, Func<Entity, Entity> rebuildEntity) {
         for (int i = 0; i < Types.Count; i++) {
             if (Types[i] is Entity e && string.Equals(e.Name, entityName, StringComparison.Ordinal)) {
                 if (!hasTarget(e)) return false;
@@ -133,73 +148,83 @@ internal sealed class DomainMutationContext {
 
     // --- Convenience wrappers (thin, tested) ---
 
-    public bool UpdateEntity(string name, Func<Entity, Entity> transform) =>
-        ReplaceInList(Types, t => t is Entity e && string.Equals(e.Name, name, StringComparison.Ordinal), t => transform((Entity)t));
+    public void UpdateEntity(string name, Func<Entity, Entity> transform, string notFoundMessage) =>
+        ReplaceInList(Types, t => t is Entity e && string.Equals(e.Name, name, StringComparison.Ordinal),
+            t => transform((Entity)t), notFoundMessage);
 
-    public bool UpdateType(string name, Func<DomainType, DomainType> transform) =>
-        ReplaceInList(Types, t => string.Equals(t.Name, name, StringComparison.Ordinal), t => transform(t));
+    public void UpdateType(string name, Func<DomainType, DomainType> transform, string notFoundMessage) =>
+        ReplaceInList(Types, t => string.Equals(t.Name, name, StringComparison.Ordinal),
+            t => transform(t), notFoundMessage);
 
-    public bool UpdateRelationship(string sourceEntityName, string name, Func<Relationship, Relationship> transform) =>
+    public void UpdateRelationship(
+        string sourceEntityName, string name, Func<Relationship, Relationship> transform, string notFoundMessage) =>
         ReplaceInEntity(sourceEntityName,
             e => e.Navigations.Any(r => string.Equals(r.Name, name, StringComparison.Ordinal)),
             e => e with {
                 Navigations = e.Navigations.Select(r =>
                     string.Equals(r.Name, name, StringComparison.Ordinal) ? transform(r) : r).ToList()
-            });
+            }, notFoundMessage);
 
-    public bool UpdateImportedContract(string name, Func<ImportedContract, ImportedContract> transform) =>
-        ReplaceInList(ImportedContracts, c => string.Equals(c.Name, name, StringComparison.Ordinal), c => transform(c));
+    public void UpdateImportedContract(
+        string name, Func<ImportedContract, ImportedContract> transform, string notFoundMessage) =>
+        ReplaceInList(ImportedContracts, c => string.Equals(c.Name, name, StringComparison.Ordinal),
+            c => transform(c), notFoundMessage);
 
-    public bool UpdateContractBinding(string name, Func<ContractBinding, ContractBinding> transform) =>
-        ReplaceInList(ContractBindings, b => string.Equals(b.Name, name, StringComparison.Ordinal), b => transform(b));
+    public void UpdateContractBinding(
+        string name, Func<ContractBinding, ContractBinding> transform, string notFoundMessage) =>
+        ReplaceInList(ContractBindings, b => string.Equals(b.Name, name, StringComparison.Ordinal),
+            b => transform(b), notFoundMessage);
 
     // ── Append-child helpers (coh-v1: dedupe near-identical Append shapes) ──
 
     /// <summary>
     /// Appends <paramref name="child"/> to an entity collection (e.g. Properties,
     /// Stages, Actions, Policies, Subscriptions) via the getter/rebuilder pair.
-    /// Returns true when the entity was found and replaced (fail-loud via
-    /// <c>RequireUpdate</c> when false — same contract as <see cref="UpdateEntity"/>).
+    /// Records <paramref name="notFoundMessage"/> when the entity is absent — same
+    /// fail-closed contract as <see cref="UpdateEntity"/>.
     /// </summary>
-    public bool AppendChildToEntity<T>(
+    public void AppendChildToEntity<T>(
         string entityName,
         Func<Entity, IReadOnlyList<T>> getChildren,
         Func<Entity, IReadOnlyList<T>, Entity> rebuild,
-        T child) =>
-        UpdateEntity(entityName, e => rebuild(e, getChildren(e).Append(child).ToList()));
+        T child,
+        string notFoundMessage) =>
+        UpdateEntity(entityName, e => rebuild(e, getChildren(e).Append(child).ToList()), notFoundMessage);
 
     /// <summary>
     /// Appends <paramref name="child"/> to a stage collection (Policies, Effects,
     /// Subscriptions) on an entity. Same fail-loud contract as
     /// <see cref="UpdateStage"/>.
     /// </summary>
-    public bool AppendChildToStage<T>(
+    public void AppendChildToStage<T>(
         string entityName,
         string stageName,
         Func<Stage, IReadOnlyList<T>> getChildren,
         Func<Stage, IReadOnlyList<T>, Stage> rebuild,
-        T child) =>
-        UpdateStage(entityName, stageName, s => rebuild(s, getChildren(s).Append(child).ToList()));
+        T child,
+        string notFoundMessage) =>
+        UpdateStage(entityName, stageName, s => rebuild(s, getChildren(s).Append(child).ToList()), notFoundMessage);
 
     /// <summary>
     /// Appends <paramref name="child"/> to an action collection (Effects, Policies,
     /// Parameters). Same fail-loud contract as <see cref="UpdateAction"/>.
     /// </summary>
-    public bool AppendChildToAction<T>(
+    public void AppendChildToAction<T>(
         string entityName,
         string actionName,
         Func<Action, IReadOnlyList<T>> getChildren,
         Func<Action, IReadOnlyList<T>, Action> rebuild,
         T child,
+        string notFoundMessage,
         bool searchStages = false,
         string? stageName = null) =>
         UpdateAction(entityName, actionName,
-            a => rebuild(a, getChildren(a).Append(child).ToList()), searchStages, stageName);
+            a => rebuild(a, getChildren(a).Append(child).ToList()), notFoundMessage, searchStages, stageName);
 
-    public bool UpdateAction(string entityName, string actionName, Func<Action, Action> transform,
-        bool searchStages = false, string? stageName = null) {
+    public void UpdateAction(string entityName, string actionName, Func<Action, Action> transform,
+        string notFoundMessage, bool searchStages = false, string? stageName = null) {
         if (stageName is not null) {
-            return ReplaceInEntity(entityName,
+            ReplaceInEntity(entityName,
                 e => e.Stages.Any(s =>
                     string.Equals(s.Name, stageName, StringComparison.Ordinal)
                     && s.Actions.Any(a => string.Equals(a.Name, actionName, StringComparison.Ordinal))),
@@ -212,25 +237,29 @@ internal sealed class DomainMutationContext {
                                         ? transform(a) : a).ToList()
                             }
                             : s).ToList()
-                });
+                }, notFoundMessage);
+            return;
         }
 
         // Try entity-level actions first
-        if (ReplaceInEntity(entityName,
+        if (TryReplaceInEntity(entityName,
                 e => e.Actions.Any(a => string.Equals(a.Name, actionName, StringComparison.Ordinal)),
                 e => e with {
                     Actions = e.Actions.Select(a =>
                     string.Equals(a.Name, actionName, StringComparison.Ordinal) ? transform(a) : a).ToList()
                 }))
-            return true;
+            return;
 
-        if (!searchStages) return false;
+        if (!searchStages) {
+            Errors.Add(notFoundMessage);
+            return;
+        }
 
         // Fall back to stage-level actions. Without StageName this updates every
         // same-named action (legacy incremental API). Parser-authored stage
         // actions must pass StageName so a second Cancel does not append onto
         // the first stage's Cancel.
-        return ReplaceInEntity(entityName,
+        ReplaceInEntity(entityName,
             e => e.Stages.Any(s => s.Actions.Any(a => string.Equals(a.Name, actionName, StringComparison.Ordinal))),
             e => e with {
                 Stages = e.Stages.Select(s => s.Actions.Any(a =>
@@ -240,31 +269,37 @@ internal sealed class DomainMutationContext {
                         string.Equals(a.Name, actionName, StringComparison.Ordinal) ? transform(a) : a).ToList()
                     }
                     : s).ToList()
-            });
+            }, notFoundMessage);
     }
 
-    public bool UpdateStage(string entityName, string stageName, Func<Stage, Stage> transform) {
+    public void UpdateStage(
+        string entityName, string stageName, Func<Stage, Stage> transform, string notFoundMessage) {
         var status = ResolveStage(entityName, stageName, out _);
-        if (status is ResolveStatus.MissingEntity or ResolveStatus.MissingStage or ResolveStatus.AmbiguousStage)
-            return false;
+        if (status is ResolveStatus.MissingEntity or ResolveStatus.MissingStage or ResolveStatus.AmbiguousStage) {
+            Errors.Add(notFoundMessage);
+            return;
+        }
 
-        return ReplaceInEntity(entityName,
+        ReplaceInEntity(entityName,
             e => e.Stages.Any(s => string.Equals(s.Name, stageName, StringComparison.Ordinal)),
             e => e with {
                 Stages = e.Stages.Select(s =>
                 string.Equals(s.Name, stageName, StringComparison.Ordinal) ? transform(s) : s).ToList()
-            });
+            }, notFoundMessage);
     }
 
-    public bool UpdateProperty(string entityName, string propertyName, Func<Property, Property> transform) =>
+    public void UpdateProperty(
+        string entityName, string propertyName, Func<Property, Property> transform, string notFoundMessage) =>
         ReplaceInEntity(entityName,
             e => e.Properties.Any(p => string.Equals(p.Name, propertyName, StringComparison.Ordinal)),
             e => e with {
                 Properties = e.Properties.Select(p =>
                 string.Equals(p.Name, propertyName, StringComparison.Ordinal) ? transform(p) : p).ToList()
-            });
+            }, notFoundMessage);
 
-    public bool UpdateRelationshipStage(string sourceEntityName, string relationshipName, string stageName, Func<Stage, Stage> transform) =>
+    public void UpdateRelationshipStage(
+        string sourceEntityName, string relationshipName, string stageName, Func<Stage, Stage> transform,
+        string notFoundMessage) =>
         ReplaceInEntity(sourceEntityName,
             e => e.Navigations.Any(r =>
                 string.Equals(r.Name, relationshipName, StringComparison.Ordinal)
@@ -277,9 +312,10 @@ internal sealed class DomainMutationContext {
                             string.Equals(s.Name, stageName, StringComparison.Ordinal) ? transform(s) : s).ToList()
                         }
                         : r).ToList()
-            });
+            }, notFoundMessage);
 
-    public bool AddPolicyToRelationship(string sourceEntityName, string name, Policy policy) =>
+    public void AddPolicyToRelationship(
+        string sourceEntityName, string name, Policy policy, string notFoundMessage) =>
         ReplaceInEntity(sourceEntityName,
             e => e.Navigations.Any(r => string.Equals(r.Name, name, StringComparison.Ordinal)),
             e => e with {
@@ -287,9 +323,10 @@ internal sealed class DomainMutationContext {
                     string.Equals(r.Name, name, StringComparison.Ordinal)
                         ? r with { Policies = r.Policies.Append(policy).ToList() }
                         : r).ToList()
-            });
+            }, notFoundMessage);
 
-    public bool RemovePolicyFromRelationship(string sourceEntityName, string name, string policyName) =>
+    public void RemovePolicyFromRelationship(
+        string sourceEntityName, string name, string policyName, string notFoundMessage) =>
         ReplaceInEntity(sourceEntityName,
             e => e.Navigations.Any(r =>
                 string.Equals(r.Name, name, StringComparison.Ordinal)
@@ -299,7 +336,7 @@ internal sealed class DomainMutationContext {
                     string.Equals(r.Name, name, StringComparison.Ordinal)
                         ? r with { Policies = r.Policies.Where(p => !string.Equals(p.Name, policyName, StringComparison.Ordinal)).ToList() }
                         : r).ToList()
-            });
+            }, notFoundMessage);
 
     public void AddType(DomainType type) {
         Types.Add(type);
@@ -422,16 +459,6 @@ internal sealed class DomainMutationContext {
 
         action = actionMatches[0];
         return ResolveStatus.Found;
-    }
-
-    /// <summary>
-    /// If <paramref name="updateResult"/> is false, records a descriptive error
-    /// message. Called by <c>ApplyTo</c> methods after Update* returns false.
-    /// The error causes <see cref="ApplyChanges"/> to produce a structural failure.
-    /// </summary>
-    public void RequireUpdate(bool updateResult, string failureMessage) {
-        if (!updateResult)
-            Errors.Add(failureMessage);
     }
 
     /// <summary>

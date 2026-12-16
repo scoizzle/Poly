@@ -861,7 +861,6 @@ public sealed class ModuleInstanceExecutorTests {
     /// X-01b ruling (a): a callee's path-prefix <c>Required</c>, rewrapped through <c>At</c> into a path
     /// of more than two segments, projects <c>[]</c>. The caller's policies did not fail; the old text
     /// parser listed them only because the callee's message contained the linked-target phrase.
-    /// The MCP mapper keeps listing the caller's policies until M-09 (see the cross-parser pin).
     /// </summary>
     [Test]
     public async Task Invoke_RewrappedCalleeRequired_ProjectsNoGuards() {
@@ -943,39 +942,6 @@ public sealed class ModuleInstanceExecutorTests {
         RuntimeAnalysisCache.ReplaceModule(domain, [.. module.Select(t => t.Name != entity ? t : t with {
             Methods = [.. t.Methods!.Select(m => m.Name == method ? m with { Body = body } : m)],
         })]);
-    }
-
-    /// <summary>
-    /// Until M-09 the executor's typed <c>GuardsFor</c> and the MCP text mapper implement one rule twice.
-    /// This pins where they agree (an own policy block, a path-prefix require) and the one named split:
-    /// a <c>require not X</c> block is <c>[X]</c> in the executor and <c>[not_X]</c> in MCP.
-    /// </summary>
-    [Test]
-    [Arguments(PolicyBlockDsl, "Person", "Activate", 10L, "IsAdult", "IsAdult")]
-    // The unlinked-section row is gone: since #936 `require not SectionFull` is true when the hop is absent,
-    // so there is no failure to project. The `not_` naming stays covered by the linked row below.
-    [Arguments(SectionDsl, "Enrollment", "Confirm", 1L, "SectionFull", "not_SectionFull")]
-    public async Task FailedGuards_ExecutorAndMcpMapper_AgreeExceptOnRequireNotPolicyBlocks(
-        string dsl, string entityName, string actionName, long? seats, string executorGuard, string mcpGuard) {
-        var domain = Lower(dsl);
-        var executor = new ModuleInstanceExecutor(domain);
-        var subject = executor.Create(entityName, entityName == "Person" ? Values(("Age", 10L)) : Values()).Instance!;
-        if (entityName == "Enrollment" && seats is { } taken) {
-            var section = executor.Create("Section", Values()).Instance!;
-            executor.Link("section", subject, section);
-            section.Bag["SeatsTaken"] = taken;
-        }
-
-        var blocked = executor.Invoke(subject, actionName);
-
-        var entity = domain.Types.OfType<Entity>().Single(e => e.Name == entityName);
-        var action = entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions)).Single(a => a.Name == actionName);
-        var mapped = ((IReadOnlyList<string> Guards, string? Message)?)typeof(RuntimeTool)
-            .GetMethod("MapGuardFailure", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, [actionName, action, blocked.Error]);
-
-        await Assert.That(string.Join(",", blocked.FailedGuards)).IsEqualTo(executorGuard);
-        await Assert.That(mapped is { } m ? string.Join(",", m.Guards) : null).IsEqualTo(mcpGuard);
     }
 
     private const string OwnedKidDsl = """

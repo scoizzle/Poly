@@ -1159,7 +1159,8 @@ publisher's instance widens the stage set, and the `invoke` after the transition
 Require gates reference **named policies** defined on the entity.
 Named policies are predicates — they do **not** automatically gate every action.
 An action is blocked by a policy only when it lists `require PolicyName`.
-`require not PolicyName` negates the policy.
+`require not PolicyName` negates the policy; a `require not P` refusal reports the real policy name `P`
+(not `not_P`) as its guard.
 
 <!-- poly-verify: fragment:entity wrapper:policy-gate -->
 ```poly

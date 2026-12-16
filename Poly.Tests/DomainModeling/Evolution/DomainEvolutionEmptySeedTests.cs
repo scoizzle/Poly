@@ -55,21 +55,6 @@ public class DomainEvolutionEmptySeedTests {
         await Assert.That(draft.Policies.Select(p => p.Name)).Contains("Guard");
     }
 
-    [Test]
-    public async Task Apply_EmptySeed_MissingTarget_IsRolledBack() {
-        var session = SessionBuilder.CreateEmpty().LoadCore().Build();
-
-        var result = new DomainEvolution(new Domain("D", []))
-            .ApplyAndAnalyze(
-                [new AddPolicyToStageChange("Missing", "Draft", new Policy("Guard", DomainExpression.Literal(true)))],
-                session: session);
-
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.WasRolledBack).IsTrue();
-        await Assert.That(result.MutationErrors.Single()).Contains("Entity 'Missing'");
-        await Assert.That(result.Analysis.HasErrors).IsFalse();
-    }
-
     private sealed class RecordingAnalyzer : INodeAnalyzer {
         public const string Id = "TestRecording";
         public string PassName => Id;

@@ -216,7 +216,7 @@ internal static class OperatorOracle {
             Order: entity { Total: Decimal }
             E: entity {
               {{properties}}
-              P: policy { {{expression}} }
+              P: policy { ({{expression}}) == ({{expression}}) }
             }
             """;
         try {

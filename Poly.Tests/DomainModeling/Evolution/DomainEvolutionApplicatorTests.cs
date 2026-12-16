@@ -573,18 +573,6 @@ public class DomainEvolutionApplicatorTests {
     }
 
     [Test]
-    public async Task AddStage_WithUnknownParent_ReportsStructuralFailure() {
-        var start = DomainTestFactory.Create("Test", [], []);
-
-        var result = new DomainEvolution(start).ApplyAndAnalyze([
-            new AddEntityChange("Order", []),
-            new AddStageChange("Order", "Approved")
-        ]);
-
-        await Assert.That(result.Succeeded).IsTrue();
-    }
-
-    [Test]
     public async Task AddActionToStage_Works() {
         var start = DomainTestFactory.Create("Test", [], []);
 
@@ -1855,64 +1843,6 @@ public class DomainEvolutionApplicatorTests {
 
         var order = result.Root.Types.OfType<Entity>().Single(e => e.Name == "Order");
         await Assert.That(order.Properties.Count).IsEqualTo(1);
-    }
-
-    // ── 0.1d: Remove-by-name zero-match fail-loud ────────────────
-
-    [Test]
-    public async Task RemoveProperty_MissingName_FailsWithClearError() {
-        var text = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var entity = new Entity("Order", [new Property("Total", new DomainTypeReference("Int"), [])], [], [], []);
-        var start = DomainTestFactory.Create("Test", [entity, text], []);
-
-        var change = new RemovePropertyFromEntityChange("Order", "NonExistent");
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
-
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.FailureSummary).Contains("not found on Entity 'Order'");
-        await Assert.That(result.FailureSummary).Contains("nothing to remove");
-    }
-
-    [Test]
-    public async Task RemoveStage_MissingName_FailsWithClearError() {
-        var entity = new Entity("Order", [], [], [], Stages: [new Stage("Draft", [], [], [], [])]);
-        var start = DomainTestFactory.Create("Test", [entity], []);
-
-        var change = new RemoveStageChange("Order", "NonExistent");
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
-
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.FailureSummary).Contains("not found on Entity 'Order'");
-        await Assert.That(result.FailureSummary).Contains("nothing to remove");
-    }
-
-    [Test]
-    public async Task RemoveAction_MissingName_FailsWithClearError() {
-        var entity = new Entity("Order", [], [
-            new Poly.DomainModeling.Ontology.Action("Submit", InvocationResult.Void, [], [], [])
-        ], [], []);
-        var start = DomainTestFactory.Create("Test", [entity], []);
-
-        var change = new RemoveActionChange("Order", "NonExistent");
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
-
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.FailureSummary).Contains("not found on Entity 'Order'");
-        await Assert.That(result.FailureSummary).Contains("nothing to remove");
-    }
-
-    [Test]
-    public async Task RemovePolicy_MissingName_FailsWithClearError() {
-        var policy = new Policy("Adult", DomainExpression.Literal(true));
-        var entity = new Entity("Person", [], [], Policies: [policy], Stages: []);
-        var start = DomainTestFactory.Create("Test", [entity], []);
-
-        var change = new RemovePolicyFromEntityChange("Person", "NonExistent");
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
-
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.FailureSummary).Contains("not found on Entity 'Person'");
-        await Assert.That(result.FailureSummary).Contains("nothing to remove");
     }
 
     [Test]

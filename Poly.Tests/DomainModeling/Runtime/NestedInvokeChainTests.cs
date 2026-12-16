@@ -60,41 +60,16 @@ public class NestedInvokeChainTests {
     private static string ExpectedOutcome(int links, int nest) =>
         (links, nest) is (120, 5) or (256, 0) ? "ran" : "refused";
 
-    // A 256-link chain at every nesting depth the DSL's statement limit allows in the small.
+    // The rows that each prove a different point: the cheapest and the deepest nested refusal, the ran/refused edge
+    // at nesting 5 (which aborted Release builds before the fix), and the plain chain at the counted limit and one
+    // past it. The other nesting depths hit the same per-node stack-budget probe with the same typed refusal.
     [Test]
     [Arguments(256, 1)]
-    [Arguments(256, 2)]
-    [Arguments(256, 3)]
-    [Arguments(256, 4)]
-    [Arguments(256, 5)]
-    [Arguments(256, 6)]
-    [Arguments(256, 7)]
-    [Arguments(256, 8)]
-    [Arguments(256, 9)]
-    [Arguments(256, 10)]
-    [Arguments(256, 11)]
     [Arguments(256, 12)]
-    public async Task NestedInvokeChain_256Links_NeverAbortsTheRun(int links, int nest) =>
-        await Assert.That(await RunNested(links, nest)).IsEqualTo(ExpectedOutcome(links, nest));
-
-    // Around and past the counted limit at a nesting depth that aborted Release builds before the fix.
-    [Test]
     [Arguments(120, 5)]
     [Arguments(150, 5)]
-    [Arguments(250, 5)]
-    [Arguments(256, 5)]
-    [Arguments(257, 5)]
-    [Arguments(300, 5)]
-    public async Task NestedInvokeChain_LinkCounts_NeverAbortTheRun(int links, int nest) =>
+    [Arguments(256, 0)]
+    [Arguments(257, 0)]
+    public async Task InvokeChain_NeverAbortsTheRun(int links, int nest) =>
         await Assert.That(await RunNested(links, nest)).IsEqualTo(ExpectedOutcome(links, nest));
-
-    // A plain chain: the counted limit still refuses cheaply, and a long one must never abort. Round 4 makes the
-    // test analyze and lower every link for real, so the lengths stay inside the run budget; a 10 000-link
-    // row that used to stop in analysis now spends minutes in the passes and proves nothing the 1 000-link row does not.
-    [Test]
-    [Arguments(256)]
-    [Arguments(257)]
-    [Arguments(1000)]
-    public async Task PlainInvokeChain_NeverAbortsTheRun(int links) =>
-        await Assert.That(await RunNested(links, 0)).IsEqualTo(ExpectedOutcome(links, 0));
 }

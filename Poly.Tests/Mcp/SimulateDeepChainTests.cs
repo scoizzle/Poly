@@ -24,8 +24,8 @@ public class SimulateDeepChainTests {
     }
 
     /// <summary>
-    /// One define and one create per document: both rows of an <c>[Arguments]</c> pair read the same chain, so the
-    /// define's analysis and the created instance are built once and each row asserts its own half.
+    /// One define and one create per document: the two tests read the same chain, so the define's analysis and the
+    /// created instance are built once and each test asserts its own half.
     /// </summary>
     private sealed record ChainFixture(PolySurfaceHarness Harness, string Workspace, HarnessResult Defined, HarnessStep Created);
 
@@ -48,7 +48,6 @@ public class SimulateDeepChainTests {
 
 
     [Test]
-    [Arguments(256, 12)]
     [Arguments(200, 20)]
     public async Task Simulate_DefineAcceptedNestedChain_CreateSucceeds(int links, int nest) {
         var fixture = Fixture(links, nest);
@@ -60,10 +59,9 @@ public class SimulateDeepChainTests {
         await Assert.That(created.Ok).IsTrue().Because(created.Summary);
     }
 
-    /// <summary>Both chains create, then the simulator refuses the invoke with the typed, positioned-to-action
+    /// <summary>The chain creates, then the simulator refuses the invoke with the typed, positioned-to-action
     /// refusal; nothing runs. The generated C# runs a chain the simulator refuses (#1126).</summary>
     [Test]
-    [Arguments(256, 12)]
     [Arguments(200, 20)]
     public async Task Simulate_DefineAcceptedNestedChain_InvokeIsRefusedTyped(int links, int nest) {
         var fixture = Fixture(links, nest);

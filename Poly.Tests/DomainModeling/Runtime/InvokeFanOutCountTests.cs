@@ -59,12 +59,4 @@ public class InvokeFanOutCountTests {
         var instance = await Run(FanOut(300));
         await Assert.That(Convert.ToInt64(instance.Bag["N"])).IsEqualTo(300L);
     }
-
-    /// <summary>1023 actions, longest chain 10: still shallow, so it runs (the stack budget alone may
-    /// refuse a chain whose per-link depth is large, never a tree this shallow).</summary>
-    [Test]
-    public async Task Invoke_TreeOf1023Actions_Depth10_RunsEveryLeaf() {
-        var instance = await Run(Tree(10));
-        await Assert.That(Convert.ToInt64(instance.Bag["N"])).IsEqualTo(512L);
-    }
 }

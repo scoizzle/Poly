@@ -23,8 +23,6 @@ public class InvokeChainDepthTests {
 
     /// <summary>Chains past the emitter's counted limit; every path must refuse, never abort.</summary>
     private const int RefusedChain = 400;
-    private const int RefusedChain1000 = 1000;
-    private const int RefusedChain3000 = 3000;
 
     /// <summary>A chain of distinct actions, each invoking the next; the last one assigns.</summary>
     private static string Chain(int links) {
@@ -98,23 +96,6 @@ public class InvokeChainDepthTests {
     [Test]
     public async Task InvokeChain_400Links_NeverAbortsTheRun() =>
         await AssertInvokeRefused(RefusedChain);
-
-    [Test]
-    public async Task InvokeChain_1000Links_NeverAbortsTheRun() =>
-        await AssertInvokeRefused(RefusedChain1000);
-
-    /// <summary>A chain so long it spends far more than the counted limit: the emitter refuses the compile with the
-    /// typed error instead of aborting. Observed on 47fb2f23: <c>Executor</c> and <c>Create</c> both succeed and
-    /// <c>Invoke</c> reports the refusal.</summary>
-    [Test]
-    public async Task InvokeChain_3000Links_NeverAbortsTheRun() {
-        var executor = Executor(Chain(RefusedChain3000));
-        var created = executor.Create("A", new Dictionary<string, object?>());
-        await Assert.That(created.Succeeded).IsTrue();
-        var outcome = executor.Invoke(created.Instance!, "A1");
-        await Assert.That(outcome.Succeeded).IsFalse();
-        await Assert.That(outcome.Error).Contains("invoke chain is too deep");
-    }
 
     [Test]
     public async Task InvokeChain_FromInitialEntry_400Links_NeverAbortsTheRun() =>

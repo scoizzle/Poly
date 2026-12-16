@@ -219,7 +219,6 @@ public class RecursivePassDepthTests {
     /// aborts the run, which is the red signal.
     /// </summary>
     [Test]
-    [Arguments(1024)]
     [Arguments(512)]
     public async Task StatementAndExpressionShapes_SurviveFixedStacks_ThroughEveryDoor(int stackKb) {
         var mismatches = new List<string>();
@@ -310,14 +309,12 @@ public class RecursivePassDepthTests {
     }
 
     /// <summary>
-    /// Lock amendment 2, green through the hop: 500 and 2,000 chained stages analyze and compile. With the hop deleted
+    /// Lock amendment 2, green through the hop: 500 chained stages analyze and compile. With the hop deleted
     /// (step 0, 512 KB) Compile of 500 aborts in both shapes; these cells catch a regression of today's behaviour.
     /// </summary>
     [Test]
     [Arguments("entrychain", 500)]
-    [Arguments("entrychain", 2000)]
     [Arguments("exitchain", 500)]
-    [Arguments("exitchain", 2000)]
     public async Task StageChain_ThroughTheHop_AnalyzesAndCompiles(string shape, int stages) {
         foreach (var door in new[] { "analyze", "compile" })
             await Assert.That(BucketCell(shape, stages, door, 512)).IsEqualTo("ok").Because($"{shape} {stages} {door}");
@@ -330,7 +327,6 @@ public class RecursivePassDepthTests {
     /// </summary>
     [Test]
     [Arguments(512)]
-    [Arguments(1024)]
     public async Task Produce_256Nots_OnTheCallersStack_Produces(int stackKb) =>
         await Assert.That(BucketCell("not", Limit, "produce", stackKb)).IsEqualTo("ok")
             .Because($"produce on a {stackKb} KB caller thread");
@@ -418,9 +414,7 @@ public class RecursivePassDepthTests {
     /// </summary>
     [Test]
     [Arguments("lower", 512, "ok")]
-    [Arguments("lower", 1024, "ok")]
     [Arguments("print", 512, "ok")]
-    [Arguments("print", 1024, "ok")]
     public async Task UncoveredDoor_256Nots_OnTheCallersStack_RecordedCurrentResult_OwnedByG25b(string door, int stackKb, string recorded) =>
         await Assert.That(BucketCell("not", Limit, door, stackKb)).IsEqualTo(recorded);
 

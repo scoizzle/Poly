@@ -507,10 +507,13 @@ public class DomainSemanticLookupFailClosedTests {
     public async Task DescribeStage_ReturnsMissingMetadata_WhenEsmMissing() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r1.Success).IsTrue();
-        var r2 = McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Order","name":"Draft"}""");
-        await Assert.That(r2.Success).IsTrue();
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Draft: stage { }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var state = GetFreshState(sessionId)!;
         var order = state.Domain.Types.OfType<Entity>()
@@ -528,10 +531,13 @@ public class DomainSemanticLookupFailClosedTests {
     public async Task DescribeStage_ReturnsNotFound_WhenStageAbsentAndEsmPresent() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r1.Success).IsTrue();
-        var r2 = McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Order","name":"Draft"}""");
-        await Assert.That(r2.Success).IsTrue();
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Draft: stage { }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var desc = InspectPathTests.Describe(sessionId, "Order.NoSuchStage");
         await Assert.That(desc.Ok).IsFalse();
@@ -543,10 +549,13 @@ public class DomainSemanticLookupFailClosedTests {
     public async Task DescribeAction_ReturnsMissingMetadata_WhenCatalogMissing() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r1.Success).IsTrue();
-        var r2 = McpTestTools.Evolve.Add(sessionId, "action", """{"entityName":"Order","name":"Submit"}""");
-        await Assert.That(r2.Success).IsTrue();
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Submit: action { }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var state = GetFreshState(sessionId)!;
         AnalysisResultMetadata.ReplaceSessionAnalysis(sessionId,
@@ -562,10 +571,13 @@ public class DomainSemanticLookupFailClosedTests {
     public async Task DescribeAction_ReturnsNotFound_WhenActionAbsentAndCatalogPresent() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r1.Success).IsTrue();
-        var r2 = McpTestTools.Evolve.Add(sessionId, "action", """{"entityName":"Order","name":"Submit"}""");
-        await Assert.That(r2.Success).IsTrue();
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Submit: action { }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var desc = InspectPathTests.Describe(sessionId, "Order.NoSuchAction");
         await Assert.That(desc.Ok).IsFalse();
@@ -577,10 +589,13 @@ public class DomainSemanticLookupFailClosedTests {
     public async Task DescribeAction_UsesCatalog_WithoutEntityKeyedArm() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r1.Success).IsTrue();
-        var r2 = McpTestTools.Evolve.Add(sessionId, "action", """{"entityName":"Order","name":"Submit"}""");
-        await Assert.That(r2.Success).IsTrue();
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Submit: action { }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var state = GetFreshState(sessionId)!;
         var order = state.Domain.Types.OfType<Entity>()
@@ -596,12 +611,14 @@ public class DomainSemanticLookupFailClosedTests {
     public async Task DescribePolicy_ReturnsMissingMetadata_WhenCatalogMissing() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r1.Success).IsTrue();
-        var r1b = McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Order","name":"Age","typeName":"Number"}""");
-        await Assert.That(r1b.Success).IsTrue();
-        var r2 = McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Order","name":"Adult","expression":"Age >= 18"}""");
-        await Assert.That(r2.Success).IsTrue();
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Age: Number
+              Adult: policy { Age >= 18 }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var state = GetFreshState(sessionId)!;
         AnalysisResultMetadata.ReplaceSessionAnalysis(sessionId,
@@ -617,12 +634,14 @@ public class DomainSemanticLookupFailClosedTests {
     public async Task DescribePolicy_ReturnsNotFound_WhenPolicyAbsentAndCatalogPresent() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r1.Success).IsTrue();
-        var r1b = McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Order","name":"Age","typeName":"Number"}""");
-        await Assert.That(r1b.Success).IsTrue();
-        var r2 = McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Order","name":"Adult","expression":"Age >= 18"}""");
-        await Assert.That(r2.Success).IsTrue();
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Age: Number
+              Adult: policy { Age >= 18 }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var desc = InspectPathTests.Describe(sessionId, "Order.NoSuchPolicy");
         await Assert.That(desc.Ok).IsFalse();
@@ -634,12 +653,14 @@ public class DomainSemanticLookupFailClosedTests {
     public async Task DescribePolicy_UsesCatalog_WithoutDomainKeyedMti() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r1.Success).IsTrue();
-        var r1b = McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Order","name":"Age","typeName":"Number"}""");
-        await Assert.That(r1b.Success).IsTrue();
-        var r2 = McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Order","name":"Adult","expression":"Age >= 18"}""");
-        await Assert.That(r2.Success).IsTrue();
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Age: Number
+              Adult: policy { Age >= 18 }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var state = GetFreshState(sessionId)!;
         await Assert.That(state.LatestAnalysis!.GetMetadata<MutationTargetIndexMetadata>(state.Domain)).IsNull();
@@ -653,12 +674,14 @@ public class DomainSemanticLookupFailClosedTests {
     public async Task DescribeRelationship_ReturnsMissingMetadata_WhenCatalogMissing() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r1.Success).IsTrue();
-        var r2 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Line"}""");
-        await Assert.That(r2.Success).IsTrue();
-        var r3 = McpTestTools.Evolve.Add(sessionId, "relationship", """{"name":"Owns","source":"Order","target":"Line","cardinality":"OneToMany"}""");
-        await Assert.That(r3.Success).IsTrue();
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Owns: many Line
+            }
+            Line: entity { }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var state = GetFreshState(sessionId)!;
         AnalysisResultMetadata.ReplaceSessionAnalysis(sessionId,
@@ -674,12 +697,14 @@ public class DomainSemanticLookupFailClosedTests {
     public async Task DescribeRelationship_ReturnsNotFound_WhenRelationshipAbsentAndCatalogPresent() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r1.Success).IsTrue();
-        var r2 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Line"}""");
-        await Assert.That(r2.Success).IsTrue();
-        var r3 = McpTestTools.Evolve.Add(sessionId, "relationship", """{"name":"Owns","source":"Order","target":"Line","cardinality":"OneToMany"}""");
-        await Assert.That(r3.Success).IsTrue();
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Owns: many Line
+            }
+            Line: entity { }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var desc = InspectPathTests.Describe(sessionId, "Order.NoSuchRel");
         await Assert.That(desc.Ok).IsFalse();
@@ -691,12 +716,14 @@ public class DomainSemanticLookupFailClosedTests {
     public async Task DescribeRelationship_UsesCatalog_WhenRawRlmStripped() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r1.Success).IsTrue();
-        var r2 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Line"}""");
-        await Assert.That(r2.Success).IsTrue();
-        var r3 = McpTestTools.Evolve.Add(sessionId, "relationship", """{"name":"Owns","source":"Order","target":"Line","cardinality":"OneToMany"}""");
-        await Assert.That(r3.Success).IsTrue();
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Owns: many Line
+            }
+            Line: entity { }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var state = GetFreshState(sessionId)!;
         AnalysisResultMetadata.ReplaceSessionAnalysis(sessionId,
@@ -713,10 +740,13 @@ public class DomainSemanticLookupFailClosedTests {
     public async Task DescribeAction_ReturnsSuccess_WhenFound() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r1.Success).IsTrue();
-        var r2 = McpTestTools.Evolve.Add(sessionId, "action", """{"entityName":"Order","name":"Submit"}""");
-        await Assert.That(r2.Success).IsTrue();
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Submit: action { }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var desc = InspectPathTests.Describe(sessionId, "Order.Submit");
         await Assert.That(desc.Ok).IsTrue();
@@ -728,12 +758,14 @@ public class DomainSemanticLookupFailClosedTests {
     public async Task DescribeRelationship_ReturnsSuccess_WhenFound() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r1.Success).IsTrue();
-        var r2 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Line"}""");
-        await Assert.That(r2.Success).IsTrue();
-        var r3 = McpTestTools.Evolve.Add(sessionId, "relationship", """{"name":"Owns","source":"Order","target":"Line","cardinality":"OneToMany"}""");
-        await Assert.That(r3.Success).IsTrue();
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Owns: many Line
+            }
+            Line: entity { }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var desc = InspectPathTests.Describe(sessionId, "Order.Owns");
         await Assert.That(desc.Ok).IsTrue();

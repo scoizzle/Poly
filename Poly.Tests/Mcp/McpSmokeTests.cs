@@ -55,9 +55,13 @@ public class McpSmokeTests {
     public async Task GetDomainAnalysis_ReportsNoErrors_ForValidDomain() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
-        // Evolve a domain with valid structure
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Order","name":"Status","typeName":"Text"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Status: Text
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var response = McpTestTools.Query.GetDomainAnalysis(sessionId);
         await Assert.That(response.Success).IsTrue();
@@ -73,11 +77,17 @@ public class McpSmokeTests {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
         // Create a parent entity, child entity, and relationship
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Patron"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Patron","name":"Name","typeName":"Text"}""");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Loan"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Loan","name":"Amount","typeName":"Number"}""");
-        McpTestTools.Evolve.Add(sessionId, "relationship", """{"name":"Loans","source":"Patron","target":"Loan","cardinality":"OneToMany"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Patron: entity {
+              Name: Text
+              Loans: many Loan
+            }
+            Loan: entity {
+              Amount: Number
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var response = McpTestTools.Query.GetDomainAnalysis(sessionId);
         await Assert.That(response.Success).IsTrue();
@@ -219,26 +229,6 @@ public class McpSmokeTests {
     }
 
     [Test]
-    public async Task GetPolicyExpression_ReturnsDslText_NotTheAst() {
-        // S31: the tool's contract is the expression text; the AST record shape must not leak.
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        var dsl = McpTestTools.Dsl.ApplyDsl(sessionId, """
-            domain Demo
-
-            Tower: entity {
-              Height: Number default(0)
-              Tall: policy { Height > 100 }
-            }
-            """);
-        await Assert.That(dsl.Success).IsTrue();
-
-        var response = McpTestTools.Policy.GetPolicyExpression(sessionId, "Tower", "Tall");
-        await Assert.That(response.Success).IsTrue();
-        await Assert.That(response.Message).Contains("Height > 100");
-        await Assert.That(response.Message).DoesNotContain("Comparison {");
-    }
-
-    [Test]
     public async Task GetDomainAnalysis_WithStageSubscriptions_IncludesSubscriptionPlans() {
         // amu-w4: stages/entities with non-empty subscription dispatch plans surface as facts.
         var (sessionId, _) = McpTestTools.Store.Create("Test");
@@ -289,117 +279,6 @@ public class McpSmokeTests {
     }
 
     [Test]
-    public async Task Add_Entity_CreatesEntity() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-
-        var response = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(response.Success).IsTrue();
-        await Assert.That(response.Revision).IsEqualTo(1);
-
-        // Verify through query tool
-        var overviewResponse = McpTestTools.Query.GetDomainOverview(sessionId);
-        var data = (DomainOverviewData)overviewResponse.Data!;
-        await Assert.That(data.EntityCount).IsEqualTo(1);
-        await Assert.That(data.EntityNames).Contains("Order");
-    }
-
-    [Test]
-    public async Task Add_Entity_DuplicateName_RollsBack() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-
-        // First add succeeds
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r1.Success).IsTrue();
-
-        // Second add with same name rolls back
-        var r2 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r2.Success).IsFalse();
-        await Assert.That(r2.Diagnostics).IsNotNull();
-        await Assert.That(r2.Diagnostics!.Count).IsGreaterThan(0);
-
-        // Revision should NOT have been bumped on failure
-        await Assert.That(r2.Revision).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task Add_Property_AddsPropertyToEntity() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        var response = McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Order","name":"Status","typeName":"Text"}""");
-
-        await Assert.That(response.Success).IsTrue();
-
-        // Verify through entity detail
-        var detailResponse = McpTestTools.Query.GetEntityDetail(sessionId, "Order");
-        await Assert.That(detailResponse.Data).IsTypeOf<EntityDetailData>();
-        var detail = (EntityDetailData)detailResponse.Data!;
-        await Assert.That(detail.Properties.Count).IsEqualTo(1);
-        await Assert.That(detail.Properties[0].Name).IsEqualTo("Status");
-        await Assert.That(detail.Properties[0].TypeName).IsEqualTo("Text");
-    }
-
-    [Test]
-    public async Task FullAgentPath_CreateToEntityDetail() {
-        // Simulate an agent workflow: create → add entity → add property → add stage → add action → get detail
-        var (sessionId, _) = McpTestTools.Store.Create("Orders");
-
-        // Add entity
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(r1.Success).IsTrue();
-
-        // Add properties
-        var r2 = McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Order","name":"Status","typeName":"Text"}""");
-        await Assert.That(r2.Success).IsTrue();
-        await Assert.That(r2.Revision).IsEqualTo(2);
-
-        var r3 = McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Order","name":"Total","typeName":"Number"}""");
-        await Assert.That(r3.Success).IsTrue();
-
-        // Add stages
-        var r4 = McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Order","name":"Draft"}""");
-        await Assert.That(r4.Success).IsTrue();
-
-        var r5 = McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Order","name":"Submitted"}""");
-        await Assert.That(r5.Success).IsTrue();
-
-        // Add action
-        var r6 = McpTestTools.Evolve.Add(sessionId, "action", """{"entityName":"Order","name":"Submit"}""");
-        await Assert.That(r6.Success).IsTrue();
-        await Assert.That(r6.Revision).IsEqualTo(6);
-
-        var r7 = McpTestTools.Evolve.Add(sessionId, "stage_action", """{"entityName":"Order","stageName":"Draft","name":"Submit"}""");
-        await Assert.That(r7.Success).IsTrue();
-
-        // Get entity detail
-        var detailResponse = McpTestTools.Query.GetEntityDetail(sessionId, "Order");
-        await Assert.That(detailResponse.Data).IsTypeOf<EntityDetailData>();
-        var detail = (EntityDetailData)detailResponse.Data!;
-
-        await Assert.That(detail.Properties.Count).IsEqualTo(2);
-        await Assert.That(detail.Stages.Count).IsEqualTo(2);
-        await Assert.That(detail.Actions.Count).IsEqualTo(1);
-        await Assert.That(detail.Actions[0].Name).IsEqualTo("Submit");
-        await Assert.That(detail.Policies).IsEmpty();
-
-        // Final revision should be 7
-        await Assert.That(detailResponse.Revision).IsEqualTo(7);
-    }
-
-    [Test]
-    public async Task ListSessions_ReturnsActiveSessions() {
-        var (id1, _) = McpTestTools.Store.Create("A");
-        var (id2, _) = McpTestTools.Store.Create("B");
-
-        var response = McpTestTools.Session.ListSessions();
-        await Assert.That(response.Success).IsTrue();
-
-        // Should include both session IDs in the message or data
-        await Assert.That(response.Message).Contains(id1!);
-        await Assert.That(response.Message).Contains(id2!);
-    }
-
-    [Test]
     public async Task GetEntityDetail_MissingEntity_ReturnsFailureWithAffordances() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
@@ -419,127 +298,16 @@ public class McpSmokeTests {
     }
 
     [Test]
-    public async Task AddPropertyToMissingEntity_ReportsFailure_WithoutBumpingRevision() {
-        var (sessionId, state) = McpTestTools.Store.Create("Test");
-        var originalRevision = state.Revision;
-
-        var response = McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"NonExistent","name":"Status","typeName":"Text"}""");
-        await Assert.That(response.Success).IsFalse();
-        await Assert.That(response.Message).Contains("Evolution rolled back");
-        await Assert.That(response.Revision).IsEqualTo(originalRevision); // not bumped
-        await Assert.That(response.Affordances).IsNotNull();
-    }
-
-    [Test]
-    public async Task AddStageToMissingEntity_ReportsFailure() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-
-        // Add entity, then try adding a stage to a different entity that doesn't exist
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        var response = McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"NonExistent","name":"Draft"}""");
-
-        await Assert.That(response.Success).IsFalse();
-        await Assert.That(response.Message).Contains("Evolution rolled back");
-    }
-
-    [Test]
-    public async Task AddActionToMissingEntity_ReportsFailure() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        var response = McpTestTools.Evolve.Add(sessionId, "action", """{"entityName":"NonExistent","name":"Submit"}""");
-
-        await Assert.That(response.Success).IsFalse();
-        await Assert.That(response.Message).Contains("Evolution rolled back");
-    }
-
-    [Test]
-    public async Task GetPolicyExpression_FindsPolicyOnEntity() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-
-        // Build a domain with a policy
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Person"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Person","name":"Age","typeName":"Number"}""");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Person"}"""); // no-op duplicate handled
-
-        // Add policy via direct evolve — uses atomic Evolve for concurrency safety
-        McpTestTools.Store.Evolve(sessionId, (domain, session, _) =>
-            new DomainEvolution(domain).Evolve()
-                .AddPolicyToEntity("Person", "Adult",
-                    DomainExpression.GreaterThanOrEqual(
-                        DomainExpression.Property("Age"),
-                        DomainExpression.Literal(18)))
-                .Apply(session: session));
-
-        var response = McpTestTools.Policy.GetPolicyExpression(sessionId, "Person", "Adult");
-        await Assert.That(response.Success).IsTrue();
-        await Assert.That(response.Data).IsNotNull();
-    }
-
-    [Test]
-    public async Task GetPolicyExpression_MissingPolicy_ReturnsNotFound() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Person"}""");
-
-        var response = McpTestTools.Policy.GetPolicyExpression(sessionId, "Person", "NonExistent");
-        await Assert.That(response.Success).IsFalse();
-        await Assert.That(response.Message).Contains("not found");
-    }
-
-    [Test]
-    public async Task GetPolicyExpression_MissingEntity_ReturnsNotFound() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-
-        var response = McpTestTools.Policy.GetPolicyExpression(sessionId, "NonExistent", "Any");
-        await Assert.That(response.Success).IsFalse();
-        await Assert.That(response.Message).Contains("not found");
-    }
-
-    // ── policy / evaluate_policy MCP tools (Slice 3) ────────────
-
-    [Test]
-    public async Task AddPolicy_SimplePropertyComparison_Succeeds() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Person"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Person","name":"Age","typeName":"Number"}""");
-
-        var response = McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Person","name":"Adult","expression":"Age >= 18"}""");
-
-        await Assert.That(response.Success).IsTrue();
-        await Assert.That(response.Message).Contains("Adult");
-        await Assert.That(response.Affordances).Contains("evaluate_policy");
-
-        // Verify via get_policy_expression
-        var expr = McpTestTools.Policy.GetPolicyExpression(sessionId, "Person", "Adult");
-        await Assert.That(expr.Success).IsTrue();
-    }
-
-    [Test]
-    public async Task AddPolicy_ToMissingEntity_Fails() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-
-        var response = McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"NonExistent","name":"Any","expression":"Age >= 18"}""");
-
-        await Assert.That(response.Success).IsFalse();
-    }
-
-    [Test]
-    public async Task AddPolicy_InvalidExpression_Fails() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Person"}""");
-
-        var response = McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Person","name":"Bad","expression":"Age >="}""");
-
-        await Assert.That(response.Success).IsFalse();
-    }
-
-    [Test]
     public async Task EvaluatePolicy_AgeGuard_ReturnsTrueForAdult() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Person"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Person","name":"Age","typeName":"Number"}""");
-
-        McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Person","name":"Adult","expression":"Age >= 18"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Person: entity {
+              Age: Number
+              Adult: policy { Age >= 18 }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var adultId = RequireInstance(sessionId, "Person", "{\"Age\":25}");
         var adult = McpTestTools.Policy.EvaluatePolicy(sessionId, "Person", "Adult", adultId);
@@ -555,7 +323,11 @@ public class McpSmokeTests {
     [Test]
     public async Task EvaluatePolicy_MissingPolicy_ReturnsNotFound() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Person"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Person: entity { }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var response = McpTestTools.Policy.EvaluatePolicy(sessionId, "Person", "NonExistent", "unused");
         await Assert.That(response.Success).IsFalse();
@@ -565,9 +337,14 @@ public class McpSmokeTests {
     [Test]
     public async Task EvaluatePolicy_MissingInstanceId_FailsClosed() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Person"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Person","name":"Age","typeName":"Number"}""");
-        McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Person","name":"Adult","expression":"Age >= 18"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Person: entity {
+              Age: Number
+              Adult: policy { Age >= 18 }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var response = McpTestTools.Policy.EvaluatePolicy(sessionId, "Person", "Adult", "");
         await Assert.That(response.Success).IsFalse();
@@ -578,11 +355,15 @@ public class McpSmokeTests {
     public async Task EvaluatePolicy_MultiProperty_OrderTotalStatus_EvaluatesCorrectly() {
         // Proves evaluate_policy works with non-Age properties via JSON properties arg
         var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Order","name":"Total","typeName":"Number"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Order","name":"Status","typeName":"Text"}""");
-
-        McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Order","name":"LargeActive","expression":"(Total > 100) and (Status == \"Active\")"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Total: Number
+              Status: Text
+              LargeActive: policy { (Total > 100) and (Status == "Active") }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var pass = McpTestTools.Policy.EvaluatePolicy(sessionId, "Order", "LargeActive",
             RequireInstance(sessionId, "Order", "{\"Total\":200,\"Status\":\"Active\"}"));
@@ -603,10 +384,14 @@ public class McpSmokeTests {
     [Test]
     public async Task EvaluatePolicy_MultiProperty_ProductStock_EvaluatesCorrectly() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Product"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Product","name":"Stock","typeName":"Number"}""");
-
-        McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Product","name":"PositiveStock","expression":"Stock >= 0"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Product: entity {
+              Stock: Number
+              PositiveStock: policy { Stock >= 0 }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var pass = McpTestTools.Policy.EvaluatePolicy(sessionId, "Product", "PositiveStock",
             RequireInstance(sessionId, "Product", "{\"Stock\":10}"));
@@ -622,10 +407,14 @@ public class McpSmokeTests {
     [Test]
     public async Task EvaluatePolicy_InvalidProperty_ReturnsClearError() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Person"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Person","name":"Age","typeName":"Number"}""");
-
-        McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Person","name":"Adult","expression":"Age >= 18"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Person: entity {
+              Age: Number
+              Adult: policy { Age >= 18 }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var response = McpTestTools.Runtime.CreateInstance(sessionId, "Person",
             "{\"NonExistent\":42}");
@@ -638,10 +427,14 @@ public class McpSmokeTests {
     [Test]
     public async Task EvaluatePolicy_BooleanGuard_EqualsTrue_ReturnsTrue() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Flag"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Flag","name":"Enabled","typeName":"Boolean"}""");
-
-        McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Flag","name":"IsEnabled","expression":"Enabled == true"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Flag: entity {
+              Enabled: Boolean
+              IsEnabled: policy { Enabled == true }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var pass = McpTestTools.Policy.EvaluatePolicy(sessionId, "Flag", "IsEnabled",
             RequireInstance(sessionId, "Flag", "{\"Enabled\":true}"));
@@ -659,10 +452,14 @@ public class McpSmokeTests {
     [Test]
     public async Task EvaluatePolicy_GreaterThanOrEqual_MatchNumeric_ReturnsTrue() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Item"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Item","name":"Score","typeName":"Number"}""");
-
-        McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Item","name":"HighScore","expression":"Score >= 100"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Item: entity {
+              Score: Number
+              HighScore: policy { Score >= 100 }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var pass = McpTestTools.Policy.EvaluatePolicy(sessionId, "Item", "HighScore",
             RequireInstance(sessionId, "Item", "{\"Score\":100}"));
@@ -682,29 +479,20 @@ public class McpSmokeTests {
     [Test]
     public async Task AddPolicy_AllDslExpressionShapes_EvaluateCorrectly() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Person"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Person","name":"Age","typeName":"Number"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Person","name":"Active","typeName":"Boolean"}""");
-
-        // Comparison (>= operator)
-        var r1 = McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Person","name":"Adult","expression":"Age >= 18"}""");
-        await Assert.That(r1.Success).IsTrue();
-
-        // Boolean equality
-        var r2 = McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Person","name":"IsActive","expression":"Active == true"}""");
-        await Assert.That(r2.Success).IsTrue();
-
-        // Composite AND
-        var r3 = McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Person","name":"ActiveAdult","expression":"(Age >= 18) and (Active == true)"}""");
-        await Assert.That(r3.Success).IsTrue();
-
-        // Composite NOT
-        var r4 = McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Person","name":"NotAdult","expression":"not (Age >= 18)"}""");
-        await Assert.That(r4.Success).IsTrue();
-
-        // Literal
-        var r5 = McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Person","name":"Always","expression":"true"}""");
-        await Assert.That(r5.Success).IsTrue();
+        // Comparison (>=), boolean equality, composite AND, composite NOT, literal
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Person: entity {
+              Age: Number
+              Active: Boolean
+              Adult: policy { Age >= 18 }
+              IsActive: policy { Active == true }
+              ActiveAdult: policy { (Age >= 18) and (Active == true) }
+              NotAdult: policy { not (Age >= 18) }
+              Always: policy { true }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var pass = McpTestTools.Policy.EvaluatePolicy(sessionId, "Person", "Adult",
             RequireInstance(sessionId, "Person", "{\"Age\":25,\"Active\":true}"));
@@ -750,143 +538,6 @@ public class McpSmokeTests {
             RequireInstance(sessionId, "Person", "{\"Age\":0,\"Active\":true}"));
         await Assert.That(always.Success).IsTrue();
         await Assert.That(always.Message).Contains("true");
-    }
-
-    // ── Batch/plural evolve tools ─────────────────────────────────
-
-    [Test]
-    public async Task AddProperties_MultipleAddCalls_Succeeds() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Product"}""");
-
-        var r1 = McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Product","name":"SKU","typeName":"Text"}""");
-        var r2 = McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Product","name":"Price","typeName":"Number"}""");
-        var r3 = McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Product","name":"InStock","typeName":"Boolean"}""");
-        await Assert.That(r1.Success).IsTrue();
-        await Assert.That(r2.Success).IsTrue();
-        await Assert.That(r3.Success).IsTrue();
-
-        var detail = McpTestTools.Query.GetEntityDetail(sessionId, "Product");
-        await Assert.That(detail.Data).IsTypeOf<EntityDetailData>();
-        var d = (EntityDetailData)detail.Data!;
-        await Assert.That(d.Properties.Count).IsEqualTo(3);
-    }
-
-    [Test]
-    public async Task AddStages_MultipleAddCalls_Succeeds() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-
-        var r1 = McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Order","name":"Draft"}""");
-        var r2 = McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Order","name":"Confirmed"}""");
-        var r3 = McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Order","name":"Shipped"}""");
-        var r4 = McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Order","name":"Delivered"}""");
-        await Assert.That(r1.Success).IsTrue();
-        await Assert.That(r2.Success).IsTrue();
-        await Assert.That(r3.Success).IsTrue();
-        await Assert.That(r4.Success).IsTrue();
-
-        var detail = McpTestTools.Query.GetEntityDetail(sessionId, "Order");
-        var d = (EntityDetailData)detail.Data!;
-        await Assert.That(d.Stages.Count).IsEqualTo(4);
-        await Assert.That(d.Stages[0].Name).IsEqualTo("Draft");
-    }
-
-    [Test]
-    public async Task AddActionsToStages_MultipleAddCalls_Succeeds() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Order","name":"Draft"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Order","name":"Confirmed"}""");
-        McpTestTools.Evolve.Add(sessionId, "action", """{"entityName":"Order","name":"Submit"}""");
-        McpTestTools.Evolve.Add(sessionId, "action", """{"entityName":"Order","name":"Cancel"}""");
-
-        var r1 = McpTestTools.Evolve.Add(sessionId, "stage_action", """{"entityName":"Order","stageName":"Draft","name":"Submit"}""");
-        var r2 = McpTestTools.Evolve.Add(sessionId, "stage_action", """{"entityName":"Order","stageName":"Draft","name":"Cancel"}""");
-        await Assert.That(r1.Success).IsTrue();
-        await Assert.That(r2.Success).IsTrue();
-
-        var detail = McpTestTools.Query.GetEntityDetail(sessionId, "Order");
-        var d = (EntityDetailData)detail.Data!;
-        var draftStage = d.Stages.First(s => s.Name == "Draft");
-        await Assert.That(draftStage.Actions).Contains("Submit");
-        await Assert.That(draftStage.Actions).Contains("Cancel");
-    }
-
-    // ── Relationships ─────────────────────────────────────────────
-
-    [Test]
-    public async Task GetRelationships_All_ReturnsAllEdges() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Customer"}""");
-        McpTestTools.Evolve.Add(sessionId, "relationship", """{"name":"OrderCustomer","source":"Order","target":"Customer","cardinality":"ManyToOne"}""");
-
-        var response = McpTestTools.Query.GetRelationships(sessionId);
-        await Assert.That(response.Success).IsTrue();
-    }
-
-    [Test]
-    public async Task GetRelationships_FilteredByEntity_ReturnsOnlyMatching() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Customer"}""");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Product"}""");
-        McpTestTools.Evolve.Add(sessionId, "relationship", """{"name":"OrderCustomer","source":"Order","target":"Customer","cardinality":"ManyToOne"}""");
-        McpTestTools.Evolve.Add(sessionId, "relationship", """{"name":"OrderProduct","source":"Order","target":"Product"}""");
-
-        var response = McpTestTools.Query.GetRelationships(sessionId, entityName: "Customer");
-        await Assert.That(response.Success).IsTrue();
-    }
-
-    // ── Constraints ───────────────────────────────────────────────
-
-    [Test]
-    public async Task AddConstraint_Range_Succeeds() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Product"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Product","name":"Price","typeName":"Number"}""");
-
-        var response = McpTestTools.Evolve.Add(sessionId, "constraint",
-            """{"entityName":"Product","propertyName":"Price","type":"Range","min":0}""");
-
-        await Assert.That(response.Success).IsTrue();
-
-        var constraints = McpTestTools.Evolve.GetConstraints(sessionId, "Product");
-        await Assert.That(constraints.Success).IsTrue();
-    }
-
-    [Test]
-    public async Task AddConstraint_Required_Succeeds() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Customer"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Customer","name":"Name","typeName":"Text"}""");
-
-        var response = McpTestTools.Evolve.Add(sessionId, "constraint",
-            """{"entityName":"Customer","propertyName":"Name","type":"Required"}""");
-
-        await Assert.That(response.Success).IsTrue();
-
-        var constraints = McpTestTools.Evolve.GetConstraints(sessionId, "Customer");
-        await Assert.That(constraints.Success).IsTrue();
-    }
-
-    [Test]
-    public async Task GetConstraints_FiltersByProperty() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Product"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Product","name":"Price","typeName":"Number"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Product","name":"SKU","typeName":"Text"}""");
-        McpTestTools.Evolve.Add(sessionId, "constraint", """{"entityName":"Product","propertyName":"Price","type":"Range","min":0}""");
-        McpTestTools.Evolve.Add(sessionId, "constraint", """{"entityName":"Product","propertyName":"SKU","type":"Required"}""");
-
-        // All constraints
-        var all = McpTestTools.Evolve.GetConstraints(sessionId, "Product");
-        await Assert.That(all.Success).IsTrue();
-
-        // Filtered by property
-        var filtered = McpTestTools.Evolve.GetConstraints(sessionId, "Product", propertyName: "Price");
-        await Assert.That(filtered.Success).IsTrue();
     }
 
     // ── apply_dsl / export_dsl tools (Slice D) ────────────────────
@@ -1152,14 +803,20 @@ public class McpSmokeTests {
 
     [Test]
     public async Task ExportDsl_AfterAddRelationship_PrintsN1() {
-        // Build domain via micro-tools, then export
+        // Build the domain through the shipped door, then export
         var (sessionId, _) = McpTestTools.Store.Create("Test");
 
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Order","name":"Name","typeName":"Text"}""");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Tracker"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Tracker","name":"Status","typeName":"Text"}""");
-        McpTestTools.Evolve.Add(sessionId, "relationship", """{"name":"Tracks","source":"Tracker","target":"Order","cardinality":"OneToOne"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Order: entity {
+              Name: Text
+            }
+            Tracker: entity {
+              Status: Text
+              Tracks: one Order
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var response = McpTestTools.Dsl.ExportDsl(sessionId);
         await Assert.That(response.Success).IsTrue();
@@ -1182,139 +839,6 @@ public class McpSmokeTests {
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Relationships().Count).IsEqualTo(1);
         await Assert.That(result.Relationships()[0].Name).IsEqualTo("Tracks");
-    }
-
-    // ── Slice MR: MCP remove_* micro-tools ──────────────────────
-
-    [Test]
-    public async Task RemoveRelationship_RemovesAndUpdatesOverview() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-
-        // Build: two entities + relationship
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Customer"}""");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        McpTestTools.Evolve.Add(sessionId, "relationship", """{"name":"Places","source":"Customer","target":"Order","cardinality":"OneToMany"}""");
-
-        var before = McpTestTools.Query.GetDomainOverview(sessionId);
-        await Assert.That(before.Message).Contains("1 relationships");
-
-        // Remove
-        var response = McpTestTools.Evolve.Remove(sessionId, "relationship", """{"name":"Places"}""");
-        await Assert.That(response.Success).IsTrue();
-
-        var after = McpTestTools.Query.GetDomainOverview(sessionId);
-        await Assert.That(after.Message).Contains("0 relationships");
-    }
-
-    [Test]
-    public async Task RemoveRelationship_UnknownName_Fails() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-
-        var response = McpTestTools.Evolve.Remove(sessionId, "relationship", """{"name":"NonExistent"}""");
-        await Assert.That(response.Success).IsFalse();
-    }
-
-    [Test]
-    public async Task RemoveEntity_RemovesAndUpdatesOverview() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Product"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Product","name":"Name","typeName":"Text"}""");
-
-        var response = McpTestTools.Evolve.Remove(sessionId, "entity", """{"name":"Product"}""");
-        await Assert.That(response.Success).IsTrue();
-
-        var overview = McpTestTools.Query.GetDomainOverview(sessionId);
-        await Assert.That(overview.Message).Contains("0 entities");
-    }
-
-    [Test]
-    public async Task RemoveEntity_WithRelationship_Fails() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Customer"}""");
-        McpTestTools.Evolve.Add(sessionId, "relationship", """{"name":"Places","source":"Customer","target":"Order","cardinality":"OneToMany"}""");
-
-        var response = McpTestTools.Evolve.Remove(sessionId, "entity", """{"name":"Order"}""");
-        await Assert.That(response.Success).IsFalse();
-    }
-
-    [Test]
-    public async Task RemoveProperty_RemovesAndUpdatesDetail() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Item"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Item","name":"Name","typeName":"Text"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Item","name":"Price","typeName":"Number"}""");
-
-        var response = McpTestTools.Evolve.Remove(sessionId, "property", """{"entityName":"Item","name":"Price"}""");
-        await Assert.That(response.Success).IsTrue();
-
-        var detail = McpTestTools.Query.GetEntityDetail(sessionId, "Item");
-        await Assert.That(detail.Success).IsTrue();
-        var d = (EntityDetailData)detail.Data!;
-        await Assert.That(d.Properties.Count).IsEqualTo(1);
-        await Assert.That(d.Properties[0].Name).IsEqualTo("Name");
-    }
-
-    [Test]
-    public async Task RemoveStage_RemovesAndUpdatesDetail() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Process"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Process","name":"Draft"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Process","name":"Active"}""");
-
-        var response = McpTestTools.Evolve.Remove(sessionId, "stage", """{"entityName":"Process","name":"Draft"}""");
-        await Assert.That(response.Success).IsTrue();
-
-        var detail = McpTestTools.Query.GetEntityDetail(sessionId, "Process");
-        await Assert.That(detail.Success).IsTrue();
-        var d = (EntityDetailData)detail.Data!;
-        await Assert.That(d.Stages.Count).IsEqualTo(1);
-        await Assert.That(d.Stages[0].Name).IsEqualTo("Active");
-    }
-
-    [Test]
-    public async Task RemoveAction_RemovesAndUpdatesDetail() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Task"}""");
-        McpTestTools.Evolve.Add(sessionId, "action", """{"entityName":"Task","name":"DoIt"}""");
-        McpTestTools.Evolve.Add(sessionId, "action", """{"entityName":"Task","name":"Undo"}""");
-
-        var response = McpTestTools.Evolve.Remove(sessionId, "action", """{"entityName":"Task","name":"Undo"}""");
-        await Assert.That(response.Success).IsTrue();
-
-        var detail = McpTestTools.Query.GetEntityDetail(sessionId, "Task");
-        await Assert.That(detail.Success).IsTrue();
-        var d = (EntityDetailData)detail.Data!;
-        await Assert.That(d.Actions.Count).IsEqualTo(1);
-        await Assert.That(d.Actions[0].Name).IsEqualTo("DoIt");
-    }
-
-    [Test]
-    public async Task RemovePolicy_EntityScope_Removes() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Item"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Item","name":"Score","typeName":"Number"}""");
-        McpTestTools.Evolve.Add(sessionId, "policy", """{"entityName":"Item","name":"HighScore","expression":"Score >= 100"}""");
-
-        var response = McpTestTools.Evolve.Remove(sessionId, "policy", """{"entityName":"Item","name":"HighScore"}""");
-        await Assert.That(response.Success).IsTrue();
-    }
-
-    [Test]
-    public async Task RemoveActionFromStage_Removes() {
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Process"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Process","name":"Active"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage_action", """{"entityName":"Process","stageName":"Active","name":"DoIt"}""");
-
-        var response = McpTestTools.Evolve.Remove(sessionId, "stage_action", """{"entityName":"Process","stageName":"Active","name":"DoIt"}""");
-        await Assert.That(response.Success).IsTrue();
-
-        var detail = McpTestTools.Query.GetEntityDetail(sessionId, "Process");
-        await Assert.That(detail.Success).IsTrue();
-        var d = (EntityDetailData)detail.Data!;
-        var activeStage = d.Stages.First(s => s.Name == "Active");
-        await Assert.That(activeStage.Actions.Contains("DoIt")).IsFalse();
     }
 
     // ── P2.3: Dogfood golden path via MCP apply_dsl ─────────────
@@ -1529,9 +1053,14 @@ public class McpSmokeTests {
     [Test]
     public async Task CreateInstance_SimpleEntity_ReturnsSnapshot() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Widget"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Widget","name":"Name","typeName":"Text"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Widget","name":"Price","typeName":"Number"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Widget: entity {
+              Name: Text
+              Price: Number
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var response = McpTestTools.Runtime.CreateInstance(sessionId, "Widget",
             """{"Name":"Gadget","Price":2999}""");
@@ -1620,8 +1149,13 @@ public class McpSmokeTests {
     [Test]
     public async Task GetInstance_AfterCreate_ReturnsFullSnapshot() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Item"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Item","name":"Label","typeName":"Text"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Item: entity {
+              Label: Text
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var create = McpTestTools.Runtime.CreateInstance(sessionId, "Item",
             """{"Label":"Test Item"}""");
@@ -1649,8 +1183,13 @@ public class McpSmokeTests {
     [Test]
     public async Task ListInstances_AfterCreate_ReturnsCount() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Item"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Item","name":"Label","typeName":"Text"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Item: entity {
+              Label: Text
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var r1 = McpTestTools.Runtime.CreateInstance(sessionId, "Item", """{"Label":"A"}""");
         await Assert.That(r1.Success).IsTrue();
@@ -1766,8 +1305,13 @@ public class McpSmokeTests {
     [Test]
     public async Task InvokeAction_ActionNotFound_Fails() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Task"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Task","name":"Draft"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Task: entity {
+              Draft: stage { }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var create = McpTestTools.Runtime.CreateInstance(sessionId, "Task");
         await Assert.That(create.Success).IsTrue();
@@ -1837,9 +1381,14 @@ public class McpSmokeTests {
     [Test]
     public async Task CreateInstance_WitStages_SetsInitialStage() {
         var (sessionId, _) = McpTestTools.Store.Create("Test");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Process"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Process","name":"Draft"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Process","name":"Active"}""");
+        var applied = McpTestTools.Surface.Define(sessionId, """
+            domain Test
+            Process: entity {
+              Draft: stage { }
+              Active: stage { }
+            }
+            """);
+        await Assert.That(applied.Success).IsTrue();
 
         var create = McpTestTools.Runtime.CreateInstance(sessionId, "Process");
         await Assert.That(create.Success).IsTrue();
@@ -1885,219 +1434,6 @@ public class McpSmokeTests {
         if (doc.RootElement.TryGetProperty("instanceId", out var topId))
             return topId.GetString();
         return null;
-    }
-
-    // ═════════════════════════════════════════════════════════════
-    // SA — Stage-Action Semantics (Phase 3 §6e)
-    // ═════════════════════════════════════════════════════════════
-
-    [Test]
-    public async Task AddActionToStage_CopiesEntityActionEffects() {
-        // SA.2: AddActionToStage should copy effects/policies from entity-level
-        // action when one exists with the same name.
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-
-        // Build: entity action with transition effect, then add to stage
-        var r1 = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Task"}""");
-        await Assert.That(r1.Success).IsTrue();
-        var r2 = McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Task","name":"Name","typeName":"Text"}""");
-        await Assert.That(r2.Success).IsTrue();
-        var r3 = McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Task","name":"Draft"}""");
-        await Assert.That(r3.Success).IsTrue();
-        var r4 = McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Task","name":"Active"}""");
-        await Assert.That(r4.Success).IsTrue();
-
-        // Add entity-level action with transition effect
-        var r5 = McpTestTools.Evolve.Add(sessionId, "action", """{"entityName":"Task","name":"Start"}""");
-        await Assert.That(r5.Success).IsTrue();
-
-        // Manually add stage transition effect via evolution
-        var state = McpTestTools.Store.TryGet(sessionId, out var s) ? s : null;
-        await Assert.That(state).IsNotNull();
-        var evolveResult = McpTestTools.Store.Evolve(sessionId, (domain, session, _) =>
-            new DomainEvolution(domain).Evolve()
-                .AddStageTransitionEffect("Task", "Start", "Active")
-                .Apply(session: session));
-        await Assert.That(evolveResult).IsNotNull();
-        await Assert.That(evolveResult!.Succeeded).IsTrue();
-
-        // Now add action to stage — should copy the transition effect
-        var r6 = McpTestTools.Evolve.Add(sessionId, "stage_action", """{"entityName":"Task","stageName":"Draft","name":"Start"}""");
-        await Assert.That(r6.Success).IsTrue();
-
-        // Verify via MCP: create instance and call action from Draft stage
-        var create = McpTestTools.Runtime.CreateInstance(sessionId, "Task", """{"Name":"task"}""");
-        await Assert.That(create.Success).IsTrue();
-        await Assert.That(create.Message).Contains("Draft");
-
-        var instanceId = ExtractInstanceId(
-            System.Text.Json.JsonSerializer.Serialize(create.Data));
-
-        var call = McpTestTools.Runtime.InvokeAction(sessionId, instanceId!, "Start");
-        await Assert.That(call.Success).IsTrue();
-        await Assert.That(call.Message).Contains("Active");
-
-        var get = McpTestTools.Runtime.GetInstance(sessionId, instanceId!);
-        await Assert.That(get.Success).IsTrue();
-        await Assert.That(get.Message).Contains("Active");
-    }
-
-    [Test]
-    public async Task AddActionToStage_WithoutEntityAction_CreatesNew() {
-        // SA.2: When no entity-level action exists, AddActionToStage creates
-        // a fresh action (no effects, no policies) — same behavior as before.
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Task"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Task","name":"Draft"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Task","name":"Active"}""");
-
-        // Add action only to stage — no entity-level action
-        var r1 = McpTestTools.Evolve.Add(sessionId, "stage_action", """{"entityName":"Task","stageName":"Draft","name":"DoSomething"}""");
-        await Assert.That(r1.Success).IsTrue();
-
-        // Create instance and call the action — should succeed (no effects)
-        var create = McpTestTools.Runtime.CreateInstance(sessionId, "Task");
-        await Assert.That(create.Success).IsTrue();
-        var instanceId = ExtractInstanceId(
-            System.Text.Json.JsonSerializer.Serialize(create.Data));
-
-        var call = McpTestTools.Runtime.InvokeAction(sessionId, instanceId!, "DoSomething");
-        // Should succeed with no effects (no transition — still in Draft)
-        await Assert.That(call.Success).IsTrue();
-        await Assert.That(call.Message).Contains("Draft");
-    }
-
-    // ═════════════════════════════════════════════════════════════
-    // RT′ — Honesty & Safety Residuals (Phase 3 §6c)
-    // ═════════════════════════════════════════════════════════════
-
-    [Test]
-    public async Task GetDomainAnalysis_WithHints_SuggestsSuggestions() {
-        // RT′.1: GetDomainAnalysis should include hint count and affordance
-        // pointing to get_domain_suggestions.
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-
-        // Create entity with properties but no stages — triggers DMAS001 hints
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Person"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Person","name":"Name","typeName":"Text"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Person","name":"Age","typeName":"Number"}""");
-
-        var response = McpTestTools.Query.GetDomainAnalysis(sessionId);
-        await Assert.That(response.Success).IsTrue();
-
-        // Message should mention hints
-        await Assert.That(response.Message).Contains("hint");
-
-        // SA′.3: hintCount should be separate from infoCount
-        var dataJson = System.Text.Json.JsonSerializer.Serialize(response.Data);
-        await Assert.That(dataJson).Contains("hintCount");
-
-        // Affordances should include get_domain_suggestions
-        await Assert.That(response.Affordances).IsNotNull();
-        await Assert.That(response.Affordances!.Contains("get_domain_suggestions")).IsTrue();
-    }
-
-    [Test]
-    public async Task AddActionToStage_Order_StageBeforeEntityEffects_StillTransitions() {
-        // SA′.6: If stage is placed first, then entity-level effects added later,
-        // InvokeAction should still use the fallthrough path (empty stage + entity twin).
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Task"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Task","name":"Name","typeName":"Text"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Task","name":"Draft"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Task","name":"Active"}""");
-
-        // Step 1: Add action to stage FIRST (before entity-level action exists)
-        var r1 = McpTestTools.Evolve.Add(sessionId, "stage_action", """{"entityName":"Task","stageName":"Draft","name":"Go"}""");
-        await Assert.That(r1.Success).IsTrue();
-
-        // Step 2: Now add entity-level action with transition effect
-        var r2 = McpTestTools.Evolve.Add(sessionId, "action", """{"entityName":"Task","name":"Go"}""");
-        await Assert.That(r2.Success).IsTrue();
-
-        // Step 3: Add stage transition effect to entity-level action
-        var evolveResult = McpTestTools.Store.Evolve(sessionId, (domain, session, _) =>
-            new DomainEvolution(domain).Evolve()
-                .AddStageTransitionEffect("Task", "Go", "Active")
-                .Apply(session: session));
-        await Assert.That(evolveResult).IsNotNull();
-        await Assert.That(evolveResult!.Succeeded).IsTrue();
-
-        // Verify via MCP: create instance and call action — should transition
-        var create = McpTestTools.Runtime.CreateInstance(sessionId, "Task", """{"Name":"task"}""");
-        await Assert.That(create.Success).IsTrue();
-        await Assert.That(create.Message).Contains("Draft");
-
-        var instanceId = ExtractInstanceId(
-            System.Text.Json.JsonSerializer.Serialize(create.Data));
-
-        var call = McpTestTools.Runtime.InvokeAction(sessionId, instanceId!, "Go");
-        await Assert.That(call.Success).IsTrue();
-        await Assert.That(call.Message).Contains("Active");
-
-        var get = McpTestTools.Runtime.GetInstance(sessionId, instanceId!);
-        await Assert.That(get.Success).IsTrue();
-        await Assert.That(get.Message).Contains("Active");
-    }
-
-    [Test]
-    public async Task AddActionToStage_WithParameters_EntityEffectStillFallsThrough() {
-        // SA regression (B-1): a stage copy inherits the entity action's parameters
-        // (AddActionToStageChange copies Parameters), so the SA fallthrough predicate
-        // must NOT include a Parameters.Count check — otherwise a params-carrying
-        // stage copy with no effects silently no-ops instead of falling through to
-        // the entity action that carries the transition effect.
-        var (sessionId, _) = McpTestTools.Store.Create("Test");
-
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Task"}""");
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Task","name":"Name","typeName":"Text"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Task","name":"Draft"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Task","name":"Active"}""");
-
-        // Step 1: entity-level action (empty shell)
-        var r1 = McpTestTools.Evolve.Add(sessionId, "action", """{"entityName":"Task","name":"Submit"}""");
-        await Assert.That(r1.Success).IsTrue();
-
-        // Step 2: add a parameter to the entity action (entity-first)
-        var paramResult = McpTestTools.Store.Evolve(sessionId, (domain, session, _) =>
-            new DomainEvolution(domain).Evolve()
-                .AddParameterToAction("Task", "Submit",
-                    new Property("Note", new DomainTypeReference("Text"), []))
-                .Apply(session: session));
-        await Assert.That(paramResult).IsNotNull();
-        await Assert.That(paramResult!.Succeeded).IsTrue();
-
-        // Step 3: add action to stage — the stage copy carries the parameter
-        // but no effects (the entity action has none yet at copy time).
-        var r3 = McpTestTools.Evolve.Add(sessionId, "stage_action", """{"entityName":"Task","stageName":"Draft","name":"Submit"}""");
-        await Assert.That(r3.Success).IsTrue();
-
-        // Step 4: add the transition effect entity-only — the stage copy stays effect-less.
-        var evolveResult = McpTestTools.Store.Evolve(sessionId, (domain, session, _) =>
-            new DomainEvolution(domain).Evolve()
-                .AddStageTransitionEffect("Task", "Submit", "Active")
-                .Apply(session: session));
-        await Assert.That(evolveResult).IsNotNull();
-        await Assert.That(evolveResult!.Succeeded).IsTrue();
-
-        // Runtime: InvokeAction must fall through to the entity action and transition,
-        // not silently no-op on the params-carrying stage copy.
-        var create = McpTestTools.Runtime.CreateInstance(sessionId, "Task", """{"Name":"task"}""");
-        await Assert.That(create.Success).IsTrue();
-        await Assert.That(create.Message).Contains("Draft");
-
-        var instanceId = ExtractInstanceId(
-            System.Text.Json.JsonSerializer.Serialize(create.Data));
-
-        var call = McpTestTools.Runtime.InvokeAction(sessionId, instanceId!, "Submit", """{"Note":"ok"}""");
-        await Assert.That(call.Success).IsTrue();
-        await Assert.That(call.Message).Contains("Active");
-
-        var get = McpTestTools.Runtime.GetInstance(sessionId, instanceId!);
-        await Assert.That(get.Success).IsTrue();
-        await Assert.That(get.Message).Contains("Active");
     }
 
     // ═════════════════════════════════════════════════════════════

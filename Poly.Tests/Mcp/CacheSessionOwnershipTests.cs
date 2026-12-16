@@ -61,8 +61,13 @@ public class CacheSessionOwnershipTests {
         await Assert.That(McpTestTools.Store.TryGet(sessionId, out var before)).IsTrue();
         var oldDomain = before.Domain;
 
-        var accepted = McpTestTools.Evolve.Add(
-            sessionId, "property", """{"entityName":"Agent","name":"Memo","typeName":"Text"}""");
+        var accepted = McpTestTools.Surface.Define(sessionId, """
+            domain Owned
+            Agent: entity {
+              Handle: Text unique
+              Memo: Text
+            }
+            """);
         await Assert.That(accepted.Success).IsTrue();
 
         await Assert.That(McpTestTools.Store.TryGet(sessionId, out var after)).IsTrue();
@@ -79,8 +84,13 @@ public class CacheSessionOwnershipTests {
         await Assert.That(McpTestTools.Store.TryGet(sessionId, out var before)).IsTrue();
         var pair = before.Execution;
 
-        var rejected = McpTestTools.Evolve.Add(
-            sessionId, "property", """{"entityName":"Agent","name":"Bad","typeName":"Ghost"}""");
+        var rejected = McpTestTools.Surface.Define(sessionId, """
+            domain Owned
+            Agent: entity {
+              Handle: Text unique
+              Bad: Ghost
+            }
+            """);
         await Assert.That(rejected.Success).IsFalse();
 
         await Assert.That(McpTestTools.Store.TryGet(sessionId, out var after)).IsTrue();

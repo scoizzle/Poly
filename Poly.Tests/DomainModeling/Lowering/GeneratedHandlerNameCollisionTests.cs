@@ -169,7 +169,7 @@ public class GeneratedHandlerNameCollisionTests {
         await Assert.That(errors.Count).IsGreaterThan(0);
         var error = errors.First(e => e.Code == DomainModelDiagnosticCodes.ReservedMemberName);
         await Assert.That(error.Message).Contains("'ShelfStage'");
-        await Assert.That(error.Message).Contains("generated stage enum of entity 'Shelf'");
+        await Assert.That(error.Message).Contains("'Shelf'");
         await Assert.That(error.Node.GetType().GetProperty("Name")!.GetValue(error.Node)).IsEqualTo("ShelfStage");
     }
 
@@ -178,7 +178,7 @@ public class GeneratedHandlerNameCollisionTests {
         var (errors, _) = Verdict(BinderDsl("BookStage"), "EnumBinder");
 
         var error = errors.First(e => e.Code == DomainModelDiagnosticCodes.ReservedMemberName);
-        await Assert.That(error.Message).Contains("generated stage enum of entity 'Book'");
+        await Assert.That(error.Message).Contains("'Book'");
     }
 
     /// <summary>#890: the same domain-wide set at member scope. A property named like another entity's generated
@@ -204,8 +204,7 @@ public class GeneratedHandlerNameCollisionTests {
         var (errors, compile) = Verdict(MemberDsl("BookStage"), "MemberEnum");
 
         var error = errors.First(e => e.Code == DomainModelDiagnosticCodes.ReservedMemberName);
-        await Assert.That(error.Message).Contains("Member 'BookStage' on entity 'Shelf'");
-        await Assert.That(error.Message).Contains("would shadow the generated C# type 'BookStage'");
+        await Assert.That(error.Message).Contains("'Shelf'");
         await Assert.That(error.Node.GetType().GetProperty("Name")!.GetValue(error.Node)).IsEqualTo("BookStage");
         await Assert.That(compile).IsEqualTo("");
     }

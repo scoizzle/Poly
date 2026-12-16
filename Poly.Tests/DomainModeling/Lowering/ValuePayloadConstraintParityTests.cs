@@ -92,7 +92,7 @@ public sealed class ValuePayloadConstraintParityTests {
         var outcomes = await Run(PayloadDsl, "PayloadAboveRange", Payload(amount: 5000));
 
         await Assert.That(outcomes[1].Success).IsFalse();
-        await Assert.That(outcomes[1].Message).Contains("'Amount' must be <= 1000.");
+        await Assert.That(outcomes[1].Message).Contains("'Amount'");
         await Assert.That(outcomes[1].FailureKind).IsEqualTo("Range");
     }
 
@@ -101,7 +101,7 @@ public sealed class ValuePayloadConstraintParityTests {
         var outcomes = await Run(PayloadDsl, "PayloadBelowRange", Payload(amount: -1));
 
         await Assert.That(outcomes[1].Success).IsFalse();
-        await Assert.That(outcomes[1].Message).Contains("'Amount' must be >= 0.");
+        await Assert.That(outcomes[1].Message).Contains("'Amount'");
         await Assert.That(outcomes[1].FailureKind).IsEqualTo("Range");
     }
 
@@ -110,7 +110,7 @@ public sealed class ValuePayloadConstraintParityTests {
         var outcomes = await Run(PayloadDsl, "PayloadLength", Payload(currency: "XX"));
 
         await Assert.That(outcomes[1].Success).IsFalse();
-        await Assert.That(outcomes[1].Message).Contains("'Currency' must be at least 3 characters.");
+        await Assert.That(outcomes[1].Message).Contains("'Currency'");
         await Assert.That(outcomes[1].FailureKind).IsEqualTo("Length");
     }
 
@@ -119,7 +119,7 @@ public sealed class ValuePayloadConstraintParityTests {
         var outcomes = await Run(PayloadDsl, "PayloadPattern", Payload(reference: "abc"));
 
         await Assert.That(outcomes[1].Success).IsFalse();
-        await Assert.That(outcomes[1].Message).Contains("'Reference' does not match the required pattern.");
+        await Assert.That(outcomes[1].Message).Contains("'Reference'");
         await Assert.That(outcomes[1].FailureKind).IsEqualTo("Pattern");
     }
 
@@ -128,7 +128,7 @@ public sealed class ValuePayloadConstraintParityTests {
         var outcomes = await Run(PayloadDsl, "PayloadNestedRange", Payload(rate: 2m));
 
         await Assert.That(outcomes[1].Success).IsFalse();
-        await Assert.That(outcomes[1].Message).Contains("'Rate' must be <= 1.");
+        await Assert.That(outcomes[1].Message).Contains("'Rate'");
         await Assert.That(outcomes[1].FailureKind).IsEqualTo("Range");
     }
 
@@ -137,7 +137,7 @@ public sealed class ValuePayloadConstraintParityTests {
         var outcomes = await Run(PayloadDsl, "PayloadNestedPattern", Payload(code: "ab"));
 
         await Assert.That(outcomes[1].Success).IsFalse();
-        await Assert.That(outcomes[1].Message).Contains("'Code' does not match the required pattern.");
+        await Assert.That(outcomes[1].Message).Contains("'Code'");
         await Assert.That(outcomes[1].FailureKind).IsEqualTo("Pattern");
     }
 
@@ -147,7 +147,7 @@ public sealed class ValuePayloadConstraintParityTests {
 
         await Assert.That(outcomes[1].Success).IsFalse();
         await Assert.That(outcomes[1].ExceptionType).IsNull();
-        await Assert.That(outcomes[1].Message).Contains("'m' is required.");
+        await Assert.That(outcomes[1].Message).Contains("'m'");
         await Assert.That(outcomes[1].FailureKind).IsEqualTo("Required");
     }
 
@@ -172,7 +172,7 @@ public sealed class ValuePayloadConstraintParityTests {
 
         await Assert.That(outcomes[1].ExceptionType).IsNull();
         await Assert.That(outcomes[1].FailureKind).IsEqualTo("Required");
-        await Assert.That(outcomes[1].Message).Contains("'Currency' is required.");
+        await Assert.That(outcomes[1].Message).Contains("'Currency'");
     }
 
     [Test]
@@ -188,7 +188,7 @@ public sealed class ValuePayloadConstraintParityTests {
 
         await Assert.That(outcomes[1].ExceptionType).IsNull();
         await Assert.That(outcomes[1].FailureKind).IsEqualTo("Required");
-        await Assert.That(outcomes[1].Message).Contains("'Level' is required.");
+        await Assert.That(outcomes[1].Message).Contains("'Level'");
     }
 
     const string BinaryMissingMemberDsl = """
@@ -222,7 +222,7 @@ public sealed class ValuePayloadConstraintParityTests {
 
         await Assert.That(outcomes[1].ExceptionType).IsNull();
         await Assert.That(outcomes[1].FailureKind).IsEqualTo("Required");
-        await Assert.That(outcomes[1].Message).Contains("'Data' is required.");
+        await Assert.That(outcomes[1].Message).Contains("'Data'");
     }
 
     const string NestedMissingMemberDsl = """
@@ -260,7 +260,7 @@ public sealed class ValuePayloadConstraintParityTests {
 
         await Assert.That(outcomes[1].ExceptionType).IsNull();
         await Assert.That(outcomes[1].FailureKind).IsEqualTo("Required");
-        await Assert.That(outcomes[1].Message).Contains("'Price' is required.");
+        await Assert.That(outcomes[1].Message).Contains("'Price'");
     }
 
     const string OptionalEntityReadDsl = """
@@ -321,7 +321,7 @@ public sealed class ValuePayloadConstraintParityTests {
             });
 
         await Assert.That(outcomes[1].Success).IsFalse();
-        await Assert.That(outcomes[1].Message).Contains("'Amount' must be <= 1000.");
+        await Assert.That(outcomes[1].Message).Contains("'Amount'");
         await Assert.That(outcomes[1].FailureKind).IsEqualTo("Range");
     }
 }

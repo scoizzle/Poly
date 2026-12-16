@@ -25,4 +25,10 @@
     <ProjectReference Include="../../Poly.Mcp/Poly.Mcp.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="../../Poly/BannedSymbols.Lowering.txt" />
+    <AdditionalFiles Include="../BannedSymbols.ImplicitSet.txt" />
+    <AdditionalFiles Include="BannedSymbols.txt" />
+  </ItemGroup>
 </Project>

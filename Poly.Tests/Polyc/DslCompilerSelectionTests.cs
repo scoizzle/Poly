@@ -1,5 +1,3 @@
-using System.Reflection;
-using System.Text.RegularExpressions;
 
 using Poly.Compile;
 using Poly.Packs.Product;
@@ -161,17 +159,6 @@ public sealed class DslCompilerSelectionTests {
         await Assert.That(diagnostic.Message).Contains("temporal");
     }
 
-    /// <summary>The seed and hook overloads are gone; the catalog and the options are the whole input.</summary>
-    [Test]
-    public async Task PolyCompiler_Ctors_TakeSessionOptionsOnly() {
-        var ctors = typeof(PolyCompiler).GetConstructors(BindingFlags.Public | BindingFlags.Instance);
-        var parameters = ctors.SelectMany(c => c.GetParameters()).ToList();
-
-        await Assert.That(parameters.Any(p => p.ParameterType == typeof(string))).IsFalse();
-        await Assert.That(parameters.Any(p => p.ParameterType.Name == "CompileHooks")).IsFalse();
-        await Assert.That(typeof(PolyCompiler).Assembly.GetType("Poly.Compile.CompileHooks")).IsNull();
-    }
-
     /// <summary>A6: the catalog argument and the options' catalog are one catalog.</summary>
     [Test]
     public async Task PolyCompiler_CatalogDisagreeingWithOptions_FailsClosed() {
@@ -182,38 +169,6 @@ public sealed class DslCompilerSelectionTests {
         var compiled = compiler.Compile("domain D\nA: entity { N: Number }");
         await Assert.That(compiled.Succeeded).IsTrue()
             .Because(string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
-    }
-
-    /// <summary>
-    /// C-04: the facade has no selection rule of its own. The vendor ids appear once, in the
-    /// pack-to-vendor mapping and the host-vendor reader; every other id comes from the catalog.
-    /// </summary>
-    [Test]
-    public async Task DslCompilerSource_HasNoOwnSelectionRule() {
-        var dir = Path.Combine(PolycTestSupport.RepoRoot(), "src/Poly.DslCompiler");
-        var text = string.Concat(Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories)
-            .Where(p => !p.Replace('\\', '/').Contains("/obj/", StringComparison.Ordinal))
-            .Select(File.ReadAllText));
-
-        foreach (var name in new[] { "SwapPersistence", "SessionIds", "SeedFor", "LinkedVendor" })
-            await Assert.That(text.Contains(name, StringComparison.Ordinal)).IsFalse().Because(name);
-        await Assert.That(Regex.Matches(text, "\"persistence\"").Count).IsEqualTo(0);
-        await Assert.That(Regex.Matches(text, "\"mysql\"").Count).IsEqualTo(0);
-        await Assert.That(Regex.Matches(text, "\"sqlite\"").Count).IsLessThanOrEqualTo(2);
-        await Assert.That(Regex.Matches(text, "\"sqlserver\"").Count).IsLessThanOrEqualTo(2);
-    }
-
-    /// <summary>The three public factories that carried their own seed or authoring rule are gone.</summary>
-    [Test]
-    public async Task Factories_ForDocument_ForAuthoring_AreGone() {
-        var names = typeof(DomainSession)
-            .GetMethods(BindingFlags.Public | BindingFlags.Static)
-            .Select(m => m.Name)
-            .ToHashSet();
-
-        await Assert.That(names.Contains("ForDocument")).IsFalse();
-        await Assert.That(names.Contains("ForAuthoringDocument")).IsFalse();
-        await Assert.That(names.Contains("ForAuthoringSource")).IsFalse();
     }
 
     private static List<string> Sorted(IEnumerable<(string FileName, string Source)> files) =>

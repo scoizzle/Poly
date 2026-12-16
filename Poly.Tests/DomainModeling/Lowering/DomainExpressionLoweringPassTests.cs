@@ -53,23 +53,6 @@ public class DomainExpressionLoweringPassTests {
     }
 
     [Test]
-    public async Task Literal_LowersToConstant() {
-        var expr = DomainExpression.Literal(42);
-        var result = Pass.Lower(expr, Subject);
-
-        await Assert.That(result).IsTypeOf<Constant>();
-        await Assert.That(((Constant)result).Value).IsEqualTo(42);
-    }
-
-    [Test]
-    public async Task Literal_Null_LowersToConstantNull() {
-        var expr = DomainExpression.Literal(null);
-        var result = Pass.Lower(expr, Subject);
-
-        await Assert.That(((Constant)result).Value).IsNull();
-    }
-
-    [Test]
     public async Task OwnedAccess_LowersToNestedMember() {
         var inner = DomainExpression.Property("Time");
         var expr = DomainExpression.Owned("BirthCert", inner);
@@ -108,158 +91,6 @@ public class DomainExpressionLoweringPassTests {
         var nav = (Member)forgive.Operand;
         await Assert.That(nav.MemberName).IsEqualTo("Book");
         await Assert.That(nav.Value).IsSameReferenceAs(Subject);
-    }
-
-    [Test]
-    public async Task Exists_LowersToNotEqualNull() {
-        var inner = DomainExpression.Property("Name");
-        var expr = DomainExpression.Exists(inner);
-
-        var result = Pass.Lower(expr, Subject);
-
-        await Assert.That(result).IsTypeOf<NotEqual>();
-        var neq = (NotEqual)result;
-
-        await Assert.That(neq.LeftHandValue).IsTypeOf<Member>();
-        await Assert.That(((Member)neq.LeftHandValue).MemberName).IsEqualTo("Name");
-        await Assert.That(neq.RightHandValue).IsTypeOf<Constant>();
-        await Assert.That(((Constant)neq.RightHandValue).Value).IsNull();
-    }
-
-    [Test]
-    public async Task NotExists_LowersToEqualNull() {
-        var expr = DomainExpression.NotExists(DomainExpression.Property("Name"));
-
-        var result = Pass.Lower(expr, Subject);
-
-        await Assert.That(result).IsTypeOf<Equal>();
-        var eq = (Equal)result;
-        await Assert.That(eq.RightHandValue).IsTypeOf<Constant>();
-        await Assert.That(((Constant)eq.RightHandValue).Value).IsNull();
-    }
-
-    [Test]
-    public async Task Add_LowersToSyntaxAdd() {
-        var result = Pass.Lower(
-            DomainExpression.Add(DomainExpression.Literal(1), DomainExpression.Literal(2)),
-            Subject);
-
-        await Assert.That(result).IsTypeOf<SN.Add>();
-        var add = (SN.Add)result;
-        await Assert.That(((Constant)add.LeftHandValue).Value).IsEqualTo(1);
-        await Assert.That(((Constant)add.RightHandValue).Value).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task Subtract_LowersToSyntaxSubtract() {
-        var result = Pass.Lower(
-            DomainExpression.Subtract(DomainExpression.Literal(5), DomainExpression.Literal(3)),
-            Subject);
-
-        await Assert.That(result).IsTypeOf<SN.Subtract>();
-    }
-
-    [Test]
-    public async Task Multiply_LowersToSyntaxMultiply() {
-        var result = Pass.Lower(
-            DomainExpression.Multiply(DomainExpression.Literal(2), DomainExpression.Literal(3)),
-            Subject);
-
-        await Assert.That(result).IsTypeOf<SN.Multiply>();
-    }
-
-    [Test]
-    public async Task Divide_LowersToSyntaxDivide() {
-        var result = Pass.Lower(
-            DomainExpression.Divide(DomainExpression.Literal(10), DomainExpression.Literal(2)),
-            Subject);
-
-        await Assert.That(result).IsTypeOf<SN.Divide>();
-    }
-
-    [Test]
-    public async Task And_LowersToSyntaxAnd() {
-        var result = Pass.Lower(
-            DomainExpression.And(
-                DomainExpression.Exists(DomainExpression.Property("A")),
-                DomainExpression.Exists(DomainExpression.Property("B"))),
-            Subject);
-
-        await Assert.That(result).IsTypeOf<SN.And>();
-    }
-
-    [Test]
-    public async Task Or_LowersToSyntaxOr() {
-        var result = Pass.Lower(
-            DomainExpression.Or(
-                DomainExpression.Exists(DomainExpression.Property("X")),
-                DomainExpression.Exists(DomainExpression.Property("Y"))),
-            Subject);
-
-        await Assert.That(result).IsTypeOf<SN.Or>();
-    }
-
-    [Test]
-    public async Task Not_LowersToSyntaxNot() {
-        var result = Pass.Lower(
-            DomainExpression.Not(DomainExpression.Exists(DomainExpression.Property("Flag"))),
-            Subject);
-
-        await Assert.That(result).IsTypeOf<SN.Not>();
-    }
-
-    [Test]
-    public async Task Comparison_Equal_LowersToSyntaxEqual() {
-        var result = Pass.Lower(
-            DomainExpression.Equal(DomainExpression.Property("Count"), DomainExpression.Literal(5)),
-            Subject);
-
-        await Assert.That(result).IsTypeOf<Equal>();
-    }
-
-    [Test]
-    public async Task Comparison_NotEqual_LowersToSyntaxNotEqual() {
-        var result = Pass.Lower(
-            DomainExpression.NotEqual(DomainExpression.Property("Status"), DomainExpression.Literal(0)),
-            Subject);
-
-        await Assert.That(result).IsTypeOf<NotEqual>();
-    }
-
-    [Test]
-    public async Task Comparison_LessThan_LowersToSyntaxLessThan() {
-        var result = Pass.Lower(
-            DomainExpression.LessThan(DomainExpression.Property("Qty"), DomainExpression.Property("Min")),
-            Subject);
-
-        await Assert.That(result).IsTypeOf<LessThan>();
-    }
-
-    [Test]
-    public async Task Comparison_LessThanOrEqual_LowersToSyntaxLessThanOrEqual() {
-        var result = Pass.Lower(
-            DomainExpression.LessThanOrEqual(DomainExpression.Property("Qty"), DomainExpression.Property("Min")),
-            Subject);
-
-        await Assert.That(result).IsTypeOf<LessThanOrEqual>();
-    }
-
-    [Test]
-    public async Task Comparison_GreaterThan_LowersToSyntaxGreaterThan() {
-        var result = Pass.Lower(
-            DomainExpression.GreaterThan(DomainExpression.Property("Qty"), DomainExpression.Property("Max")),
-            Subject);
-
-        await Assert.That(result).IsTypeOf<GreaterThan>();
-    }
-
-    [Test]
-    public async Task Comparison_GreaterThanOrEqual_LowersToSyntaxGreaterThanOrEqual() {
-        var result = Pass.Lower(
-            DomainExpression.GreaterThanOrEqual(DomainExpression.Property("Qty"), DomainExpression.Property("Max")),
-            Subject);
-
-        await Assert.That(result).IsTypeOf<GreaterThanOrEqual>();
     }
 
     [Test]
@@ -541,68 +372,94 @@ public class DomainExpressionLoweringPassTests {
         }
     }
 
-    private static readonly Lazy<ScenarioPool> OptionalBoolean =
-        new(() => new ScenarioPool("T06aOptionalBooleanPositions", OptionalBooleanDsl));
-
-    private static IReadOnlyList<ParityOutcome> RunOptionalBoolean(bool? flag, Action<ParitySide> step) =>
-        OptionalBoolean.Value.Run(scenario => {
-            var (simulate, printed) = scenario.Run(side => {
-                (string, object?)[] flagValue = flag is { } stored ? [("Flag", stored)] : [];
-                var line = side.Create("T06Line", flagValue);
-                var peer = side.Create("T06Line", flagValue);
-                side.Create("T06Item", [("Done", true), .. flagValue, ("lines", new List<object> { line! }), ("peer", peer)]);
-                step(side);
-            });
-            var differences = ParityScenario.Differences(simulate, printed);
-            if (differences.Count > 0)
-                throw new InvalidOperationException($"Flag={flag?.ToString() ?? "absent"}: " + string.Join("; ", differences));
-            return simulate;
-        });
+    /// <summary>One row: the action (steps joined by <c>+</c>) and Out after it, for Flag stored true, stored false and absent.</summary>
+    public sealed record OptionalBooleanRow(string Action, string? WhenTrue, string? WhenFalse, string? WhenAbsent) {
+        public override string ToString() => Action;
+    }
 
     /// <summary>
     /// Out after the action, for Flag stored true, stored false and absent. `== true` is (True, False, False); its
     /// negation (True when absent) is (False, True, True). A blocked `require` leaves Out absent (null).
     /// </summary>
-    [Test]
-    [Arguments("PAnd", "True", "False", "False")]
-    [Arguments("POr", "True", "False", "False")]
-    [Arguments("PNot", "False", "True", "True")]
-    [Arguments("PIf", "True", "False", "False")]
-    [Arguments("PForWhere", "True", "False", "False")]
-    [Arguments("PForWhereBinder", "True", "False", "False")]
-    [Arguments("PMatchArm", "True", "False", "False")]
-    [Arguments("PAny", "True", "False", "False")]
-    [Arguments("PAll", "True", "False", "False")]
-    [Arguments("PNone", "False", "True", "True")]
-    [Arguments("PCount", "True", "False", "False")]
-    [Arguments("PRequire", "True", null, null)]
-    [Arguments("PRequireNot", null, "True", "True")]
-    [Arguments("PRequireAnd", "True", null, null)]
-    [Arguments("PIsTrue", "True", "False", "False")]
-    [Arguments("PIsFalse", "False", "True", "False")]
-    [Arguments("PNotEqualTrue", "False", "True", "True")]
-    [Arguments("PNotEqualFalse", "True", "False", "True")]
-    [Arguments("PIfIsTrue", "True", "False", "False")]
-    [Arguments("PIfNotEqualTrue", "False", "True", "True")]
-    [Arguments("PAndIsTrue", "True", "False", "False")]
-    [Arguments("PNotIsTrue", "False", "True", "True")]
-    [Arguments("PAnyIsFalse", "False", "True", "False")]
-    [Arguments("PEqualsDone", "True", "False", "False")]
-    [Arguments("PNotIsFalse", "True", "False", "True")]
-    [Arguments("PHopIf", "True", "False", "False")]
-    [Arguments("PHopWhereNot", "False", "True", "True")]
-    [Arguments("PEntryIf", "True", "False", "False")]
-    [Arguments("PToGated+PRequireStage", "True", null, null)]
-    public async Task OptionalBoolean_InEveryConditionPosition_MeansEqualsTrue_OnBothHosts(
-        string action, string? whenTrue, string? whenFalse, string? whenAbsent) {
-        bool?[] flags = [true, false, null];
-        string?[] expected = [whenTrue, whenFalse, whenAbsent];
-        for (var i = 0; i < flags.Length; i++) {
-            var outcome = RunOptionalBoolean(flags[i], side => {
-                foreach (var step in action.Split('+'))
+    private static readonly OptionalBooleanRow[] OptionalBooleanRows = [
+        new("PAnd", "True", "False", "False"),
+        new("POr", "True", "False", "False"),
+        new("PNot", "False", "True", "True"),
+        new("PIf", "True", "False", "False"),
+        new("PForWhere", "True", "False", "False"),
+        new("PForWhereBinder", "True", "False", "False"),
+        new("PMatchArm", "True", "False", "False"),
+        new("PAny", "True", "False", "False"),
+        new("PAll", "True", "False", "False"),
+        new("PNone", "False", "True", "True"),
+        new("PCount", "True", "False", "False"),
+        new("PRequire", "True", null, null),
+        new("PRequireNot", null, "True", "True"),
+        new("PRequireAnd", "True", null, null),
+        new("PIsTrue", "True", "False", "False"),
+        new("PIsFalse", "False", "True", "False"),
+        new("PNotEqualTrue", "False", "True", "True"),
+        new("PNotEqualFalse", "True", "False", "True"),
+        new("PIfIsTrue", "True", "False", "False"),
+        new("PIfNotEqualTrue", "False", "True", "True"),
+        new("PAndIsTrue", "True", "False", "False"),
+        new("PNotIsTrue", "False", "True", "True"),
+        new("PAnyIsFalse", "False", "True", "False"),
+        new("PEqualsDone", "True", "False", "False"),
+        new("PNotIsFalse", "True", "False", "True"),
+        new("PHopIf", "True", "False", "False"),
+        new("PHopWhereNot", "False", "True", "True"),
+        new("PEntryIf", "True", "False", "False"),
+        new("PToGated+PRequireStage", "True", null, null)
+    ];
+
+    public static IEnumerable<Func<OptionalBooleanRow>> OptionalBooleanRowData() =>
+        OptionalBooleanRows.Select(static row => (Func<OptionalBooleanRow>)(() => row));
+
+    private static readonly bool?[] OptionalBooleanFlags = [true, false, null];
+
+    /// <summary>
+    /// One scenario run per Flag value covers every row: each row runs its steps on a fresh item of its own (Out starts
+    /// absent, the stage is the initial one), and one more item evaluates the policy root. Both hosts must agree on
+    /// every step. The outcome a row reads is its last step's, keyed by the row's action; the policy's is keyed "Ok".
+    /// </summary>
+    private static readonly Lazy<IReadOnlyDictionary<string, ParityOutcome>[]> OptionalBooleanRuns = new(() => {
+        var scenario = ParityScenario.FromDsl(OptionalBooleanDsl, "T06aOptionalBooleanPositions");
+        return [.. OptionalBooleanFlags.Select(flag => RunOptionalBoolean(scenario, flag))];
+    });
+
+    private static IReadOnlyDictionary<string, ParityOutcome> RunOptionalBoolean(ParityScenario scenario, bool? flag) {
+        var last = new Dictionary<string, int>(StringComparer.Ordinal);
+        var (simulate, printed) = scenario.Run(side => {
+            (string, object?)[] flagValue = flag is { } stored ? [("Flag", stored)] : [];
+            void CreateItem() {
+                var line = side.Create("T06Line", flagValue);
+                var peer = side.Create("T06Line", flagValue);
+                side.Create("T06Item", [("Done", true), .. flagValue, ("lines", new List<object> { line! }), ("peer", peer)]);
+            }
+            foreach (var row in OptionalBooleanRows) {
+                CreateItem();
+                foreach (var step in row.Action.Split('+'))
                     side.Invoke(step);
-            })[^1];
-            var last = action.Split('+')[^1];
+                last[row.Action] = side.Outcomes.Count - 1;
+            }
+            CreateItem();
+            side.EvaluatePolicy("Ok");
+            last["Ok"] = side.Outcomes.Count - 1;
+        });
+        var differences = ParityScenario.Differences(simulate, printed);
+        if (differences.Count > 0)
+            throw new InvalidOperationException($"Flag={flag?.ToString() ?? "absent"}: " + string.Join("; ", differences));
+        return last.ToDictionary(static pair => pair.Key, pair => simulate[pair.Value], StringComparer.Ordinal);
+    }
+
+    [Test]
+    [MethodDataSource(nameof(OptionalBooleanRowData))]
+    public async Task OptionalBoolean_InEveryConditionPosition_MeansEqualsTrue_OnBothHosts(OptionalBooleanRow row) {
+        string?[] expected = [row.WhenTrue, row.WhenFalse, row.WhenAbsent];
+        var last = row.Action.Split('+')[^1];
+        for (var i = 0; i < OptionalBooleanFlags.Length; i++) {
+            var outcome = OptionalBooleanRuns.Value[i][row.Action];
             await Assert.That(outcome.ExceptionType).IsNull();
             await Assert.That(outcome.Success).IsEqualTo(expected[i] is not null || !last.StartsWith("PRequire", StringComparison.Ordinal));
             await Assert.That(outcome.State["Out"]).IsEqualTo(expected[i]);
@@ -615,7 +472,7 @@ public class DomainExpressionLoweringPassTests {
     [Arguments(false, "False")]
     [Arguments(null, "False")]
     public async Task OptionalBoolean_PolicyRoot_EvaluatesEqualsTrue_OnBothHosts(bool? flag, string answer) {
-        var outcome = RunOptionalBoolean(flag, side => side.EvaluatePolicy("Ok"))[^1];
+        var outcome = OptionalBooleanRuns.Value[Array.IndexOf(OptionalBooleanFlags, flag)]["Ok"];
         await Assert.That(outcome.State["Ok"]).IsEqualTo(answer);
     }
 

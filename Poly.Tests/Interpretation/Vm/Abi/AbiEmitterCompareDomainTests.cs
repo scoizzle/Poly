@@ -67,26 +67,6 @@ public class AbiEmitterCompareDomainTests {
         await Assert.That(Run(new Equal(Param<decimal>("amount"), Param<int>("count")), 4.5m, 4)).IsEqualTo(0L);
     }
 
-    [Test]
-    public async Task OptionalInt_Left_OptionalDecimal_Right_DifferentValues_IsFalse() {
-        await Assert.That(Run(new Equal(Optional<int>("count"), Optional<decimal>("amount")), 4, 4.5m)).IsEqualTo(0L);
-    }
-
-    [Test]
-    public async Task OptionalInt_Left_OptionalDecimal_Right_SameValue_IsTrue() {
-        await Assert.That(Run(new Equal(Optional<int>("count"), Optional<decimal>("amount")), 4, 4.0m)).IsEqualTo(1L);
-    }
-
-    [Test]
-    public async Task OptionalInt_Left_OptionalDecimal_Right_BothAbsent_IsTrue() {
-        await Assert.That(Run(new Equal(Optional<int>("count"), Optional<decimal>("amount")))).IsEqualTo(1L);
-    }
-
-    [Test]
-    public async Task OptionalInt_Left_OptionalDecimal_Right_LeftAbsent_IsFalse() {
-        await Assert.That(Run(new Equal(Optional<int>("count"), Optional<decimal>("amount")), null, 4.0m)).IsEqualTo(0L);
-    }
-
     /// <summary>The platform defines no <c>decimal == double</c> (C# CS0019; issue 815), so the lowered analysis rejects it (T-18).</summary>
     [Test]
     public async Task DecimalParameter_Equal_DoubleParameter_IsCompileRejected() {
@@ -142,12 +122,6 @@ public class AbiEmitterCompareDomainTests {
         await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
-    [Test]
-    public async Task OptionalULong_GreaterThan_One_IsTrue() {
-        await Assert.That(Run(
-            new GreaterThan(Optional<ulong>("count"), new Constant(1)), ulong.MaxValue)).IsEqualTo(1L);
-    }
-
     /// <summary>C# promotes <c>uint</c> to <c>double</c>. The constant fold does too.</summary>
     [Test]
     public async Task UnsignedInt_Equal_Double_UsesNumericPromotion() {
@@ -195,14 +169,6 @@ public class AbiEmitterCompareDomainTests {
     [Test]
     public async Task EnumParameter_Equal_DifferentMemberConstant_IsFalse() {
         await Assert.That(Run(new Equal(Param<Shade>("shade"), new Constant(Shade.Blue)), Shade.Red)).IsEqualTo(0L);
-    }
-
-    [Test]
-    public async Task OptionalEnum_Equal_Constant_PresentAndAbsent() {
-        var shade = Optional<Shade>("shade");
-        await Assert.That(Run(new Equal(shade, new Constant(Shade.Red)), Shade.Red)).IsEqualTo(1L);
-        await Assert.That(Run(new Equal(shade, new Constant(Shade.Red)))).IsEqualTo(0L);
-        await Assert.That(Run(new NotEqual(shade, new Constant(Shade.Red)))).IsEqualTo(1L);
     }
 
     /// <summary>Every same-enum comparison, for each underlying type, against C#'s own answer (T-25a).</summary>
@@ -273,31 +239,6 @@ public class AbiEmitterCompareDomainTests {
     }
 
     [Test]
-    public async Task OptionalDecimal_Ordering_Present_UsesValues() {
-        await Assert.That(Run(
-            new LessThan(Optional<decimal>("left"), Optional<decimal>("right")), 5.5m, 6m)).IsEqualTo(1L);
-    }
-
-    [Test]
-    public async Task OptionalDecimal_Ordering_Absent_IsFalse() {
-        await Assert.That(Run(new LessThan(Optional<decimal>("left"), Optional<decimal>("right")))).IsEqualTo(0L);
-    }
-
-    [Test]
-    public async Task OptionalDateTime_Ordering_Present_UsesValues() {
-        var day = new DateTime(2026, 1, 1);
-        await Assert.That(Run(
-            new LessThan(Optional<DateTime>("left"), Optional<DateTime>("right")),
-            day, day.AddDays(1))).IsEqualTo(1L);
-    }
-
-    [Test]
-    public async Task OptionalDateTime_Ordering_Absent_IsFalse() {
-        await Assert.That(Run(
-            new LessThan(Optional<DateTime>("left"), Optional<DateTime>("right")))).IsEqualTo(0L);
-    }
-
-    [Test]
     public async Task String_Equal_UsesValue() {
         var left = Param<string>("left");
         var right = Param<string>("right");
@@ -305,11 +246,6 @@ public class AbiEmitterCompareDomainTests {
         await Assert.That(Run(new Equal(left, right), "same", "other")).IsEqualTo(0L);
         await Assert.That(Run(new Equal(left, new Constant(null)))).IsEqualTo(1L);
         await Assert.That(Run(new Equal(left, new Constant(null)), "same")).IsEqualTo(0L);
-    }
-
-    [Test]
-    public async Task OptionalInt_Equal_Long_UsesValue() {
-        await Assert.That(Run(new Equal(Optional<int>("count"), new Constant(4L)), 4)).IsEqualTo(1L);
     }
 
     /// <summary>

@@ -54,7 +54,7 @@ public sealed partial class ModuleInstanceExecutor {
                     // entry effects own it), so naming it "unknown" is false: it is declared (#636).
                     var declared = entity.Properties.FirstOrDefault(p =>
                         string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase));
-                    var initialStage = entity.InitialStage();
+                    var initialStage = entity.InitialStage;
                     if (declared is not null && initialStage is not null
                         && EntityStructureAnalyzer.ComputeEntryAssignedPropertyNames(entity).Contains(declared.Name))
                         throw new HostException(

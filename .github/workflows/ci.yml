@@ -30,6 +30,27 @@ jobs:
         with:
           dotnet-version: 11.0.x
 
+      # Conventions stated once in production code, checked over tracked files only. Each grep
+      # prints its offenders and fails the step; comments that merely name a form are rare
+      # enough to fix by rewording.
+      #   - the initial stage is Entity.InitialStage, never a direct first-stage read (the one
+      #     allowed read is a merged stage-action group's own tuple field);
+      #   - the policy negation marker "not_" is stated only in PolicyNegation.cs;
+      #   - the generated stage enum name "{Entity}Stage" is stated only in StageEnumName.cs.
+      - name: Conventions
+        run: |
+          rc=0
+          if git grep -nE 'Stages(\[0\]|\??\.First(OrDefault)?\(\))' -- '*.cs' ':!Poly.Tests' ':!Poly/DomainModeling/Ontology/Entity.cs' | grep -v 'group\.Stages\[0\]'; then
+            echo "::error::read the initial stage through Entity.InitialStage"; rc=1
+          fi
+          if git grep -n '"not_' -- 'Poly/*.cs' 'Poly.Mcp/*.cs' 'Poly.Runtime/*.cs' 'src/*.cs' ':!Poly/DomainModeling/Analysis/PolicyNegation.cs' | grep -vE '^[^:]+:[0-9]+:\s*//'; then
+            echo "::error::use PolicyNegation instead of the literal \"not_\""; rc=1
+          fi
+          if git grep -nE '\}Stage"|(^|[^=])"Stage"' -- 'Poly/*.cs' 'Poly.Mcp/*.cs' 'Poly.Runtime/*.cs' 'src/*.cs' ':!Poly/DomainModeling/Analysis/StageEnumName.cs' | grep -vE '^[^:]+:[0-9]+:\s*//'; then
+            echo "::error::use StageEnumName instead of a literal stage enum name"; rc=1
+          fi
+          exit $rc
+
       - name: Restore
         run: dotnet restore --nologo -p:NuGetAudit=false
 

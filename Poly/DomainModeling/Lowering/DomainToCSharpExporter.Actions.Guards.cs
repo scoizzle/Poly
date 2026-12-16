@@ -293,7 +293,7 @@ public sealed partial class DomainToCSharpExporter {
         // A body that ends in its own return or a throw cannot reach them, so nothing is inserted.
         if (nodes.Count > 0 && nodes[^1] is Return) {
             var postStageName = stageEnumTypeName is null
-                ? policyStageName ?? sourceStageName ?? entity.InitialStage()?.Name
+                ? policyStageName ?? sourceStageName ?? entity.InitialStage?.Name
                 : null;
             nodes.InsertRange(nodes.Count - 1, StagePolicyGuards(
                 action, entity, postStageName, stageEnumTypeName, subject: new ThisReference(),

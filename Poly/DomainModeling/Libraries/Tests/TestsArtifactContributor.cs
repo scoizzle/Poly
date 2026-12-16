@@ -98,7 +98,7 @@ public sealed class TestsArtifactContributor : IArtifactContributor {
         // Every stage but the initial one is "later". The filter below compares *references*, so two
         // stages that happen to hold equal values are still told apart — a record's value equality
         // would drop a later stage that mirrors the initial.
-        var initial = entity.InitialStage()!;
+        var initial = entity.InitialStage!;
         var covered = initial.Actions.Select(a => a.Name)
             .Concat(entity.Actions.Select(a => a.Name))
             .ToHashSet(StringComparer.Ordinal);
@@ -110,7 +110,7 @@ public sealed class TestsArtifactContributor : IArtifactContributor {
     }
 
     private static CompilationUnitNode BuildUnit(Domain domain, Entity entity) {
-        var initial = entity.InitialStage()!;
+        var initial = entity.InitialStage!;
         var create = new Invoke(
             new Member(new TypeReference(DomainSession.QualifyForHost(domain, entity.Name)), "Create"),
             Arguments(entity.Name, entity.Properties));

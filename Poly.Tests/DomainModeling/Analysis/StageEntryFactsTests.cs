@@ -544,7 +544,7 @@ public class StageEntryFactsTests {
     // S-04's OnEntry-chain-only walk, kept test-local so the corpus delta can be computed.
     private static HashSet<string> OnEntryChainOnly(Entity entity) {
         var names = new HashSet<string>(StringComparer.Ordinal);
-        if (entity.InitialStage() is not { } initial)
+        if (entity.InitialStage is not { } initial)
             return names;
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var pending = new Queue<Stage>();

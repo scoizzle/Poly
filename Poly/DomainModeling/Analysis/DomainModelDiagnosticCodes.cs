@@ -39,7 +39,7 @@ internal static class DomainModelDiagnosticCodes {
 
     /// <summary>
     /// An entity's <c>initial(Stage)</c> designation (#675) names no stage of that entity, or the
-    /// entity declares none. <see cref="Ontology.EntityStages.InitialStage"/> falls back to the first
+    /// entity declares none. <see cref="Ontology.Entity.InitialStage"/> falls back to the first
     /// declared stage so create still works; this is the error that says the designation is wrong.
     /// </summary>
     public const string InvalidInitialStageDesignation = "DMINI001";

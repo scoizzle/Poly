@@ -260,7 +260,7 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
 
         // ── Never-entered stages (#616): syntactic, not reachability ──
         // Only stages that exist on the target (a missing one is already DMSS003 above).
-        var initialName = targetEntity.InitialStage()?.Name;
+        var initialName = targetEntity.InitialStage?.Name;
         var neverEntered = subscription.StageNames
             .Distinct(StringComparer.Ordinal)
             .Where(n => targetEntity.Stages.Any(s => string.Equals(s.Name, n, StringComparison.Ordinal))

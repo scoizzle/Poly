@@ -96,7 +96,7 @@ public sealed class AnalysisReportArtifactTests {
 
         var artifact = session.ArtifactCatalog.Find(ArtifactId.Create(["Spotless"], "analysis-report"))!;
         var report = (AnalysisReport)artifact.Payload!;
-        await Assert.That(report.Findings.Count).IsEqualTo(analysis.Diagnostics.Count);
+        await Assert.That(report.Findings.Length).IsEqualTo(analysis.Diagnostics.Count);
         await Assert.That(session.ArtifactCatalog.ToText()).Contains("analysis-report|Spotless|Analyze");
     }
 
@@ -108,14 +108,7 @@ public sealed class AnalysisReportArtifactTests {
         var report = new AnalysisReport(findings);
         findings.Add(new("X", DiagnosticSeverity.Error, "late", "Warehouse"));
 
-        await Assert.That(report.Findings.Count).IsEqualTo(1);
-        var list = (IList<AnalysisFinding>)report.Findings;
-        await Assert.That(list.IsReadOnly).IsTrue();
-        await Assert.That(() => list.Add(new("Y", DiagnosticSeverity.Hint, "no", "Warehouse")))
-            .Throws<NotSupportedException>();
-        await Assert.That(() => list.Clear()).Throws<NotSupportedException>();
-        await Assert.That(() => list[0] = new("Z", DiagnosticSeverity.Hint, "no", "Warehouse"))
-            .Throws<NotSupportedException>();
+        await Assert.That(report.Findings.Length).IsEqualTo(1);
     }
 
     [Test]

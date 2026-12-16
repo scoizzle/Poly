@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Poly.DomainModeling.Compile;
 
 /// <summary>
@@ -6,12 +8,12 @@ namespace Poly.DomainModeling.Compile;
 /// Every artifact type is declared first, together with the types it may point at.
 /// </summary>
 public sealed class ArtifactCatalog {
-    private readonly List<Artifact> _artifacts = [];
+    private ImmutableList<Artifact> _artifacts = [];
     private readonly Dictionary<ArtifactId, Artifact> _byId = [];
     private readonly Dictionary<string, HashSet<string>> _allowedTargets = [];
 
     /// <summary>The artifacts in the order they were registered.</summary>
-    public IReadOnlyList<Artifact> Artifacts => _artifacts.AsReadOnly();
+    public ImmutableList<Artifact> Artifacts => _artifacts;
 
     /// <summary>
     /// Declares an artifact type and the types its artifacts may point at. Call it once, before
@@ -51,7 +53,7 @@ public sealed class ArtifactCatalog {
                     $"Artifact '{id}' points at '{target}', but type '{id.Type}' may not point at type '{target.Type}'.");
         if (!_byId.TryAdd(id, artifact))
             throw new InvalidOperationException($"Artifact '{id}' is already registered.");
-        _artifacts.Add(artifact);
+        _artifacts = _artifacts.Add(artifact);
     }
 
     /// <summary>The artifact with this id, or null when none is registered.</summary>
@@ -72,7 +74,7 @@ public sealed class ArtifactCatalog {
     /// Paths are compared exactly, case included. Sorted ordinally by referrer id, then target id, so the
     /// list does not depend on registration order; a reference listed twice is reported twice.
     /// </summary>
-    public IReadOnlyList<ArtifactReferenceProblem> FindDanglingOrWrongType() {
+    public ImmutableArray<ArtifactReferenceProblem> FindDanglingOrWrongType() {
         var problems = new List<ArtifactReferenceProblem>();
         foreach (var artifact in _artifacts)
             foreach (var target in artifact.Descriptor.References) {
@@ -86,8 +88,7 @@ public sealed class ArtifactCatalog {
         return problems
             .OrderBy(p => p.From.ToString(), StringComparer.Ordinal)
             .ThenBy(p => p.Target.ToString(), StringComparer.Ordinal)
-            .ToArray()
-            .AsReadOnly();
+            .ToImmutableArray();
     }
 }
 

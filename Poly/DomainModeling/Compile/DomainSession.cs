@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
@@ -357,21 +358,21 @@ public sealed partial class DomainSession {
         if (twice is not null)
             throw new InvalidOperationException($"The lowered module defines type '{twice.Key.Name}' more than once.");
         foreach (var entity in entities) {
-            var trees = module.Where(t => Belongs(t, entity)).ToArray();
+            var trees = module.Where(t => Belongs(t, entity)).ToImmutableArray();
             catalog.Register(new Artifact(
                 new ArtifactDescriptor(
                     ArtifactId.Create([domain.Name, entity.Name], EntityType),
                     LowerProducer,
                     [ArtifactId.Create([domain.Name, entity.Name], SourceEntityType)]),
-                Payload: trees.AsReadOnly()));
+                Payload: trees));
         }
-        var scaffolding = module.Where(t => !entities.Any(e => Belongs(t, e))).ToArray();
+        var scaffolding = module.Where(t => !entities.Any(e => Belongs(t, e))).ToImmutableArray();
         catalog.Register(new Artifact(
             new ArtifactDescriptor(
                 ArtifactId.Create([domain.Name], ScaffoldingType),
                 LowerProducer,
                 [ArtifactId.Create([domain.Name], SourceDomainType)]),
-            Payload: scaffolding.AsReadOnly()));
+            Payload: scaffolding));
     }
 
     /// <summary>

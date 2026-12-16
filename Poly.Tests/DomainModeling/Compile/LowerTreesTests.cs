@@ -121,20 +121,6 @@ public sealed class LowerTreesTests {
     }
 
     [Test]
-    public async Task Lower_TreePayloadsCannotBeChangedByACaller() {
-        var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Parking);
-        var module = session.Lower(domain, analysis);
-
-        var tree = session.ArtifactCatalog.Find(ArtifactId.Create(["Parking", "Permit"], "entity"))!;
-
-        var payload = (IList<TypeDefinitionNode>)tree.Payload!;
-        await Assert.That(payload.IsReadOnly).IsTrue();
-        await Assert.That(() => payload.Add(module[0])).Throws<NotSupportedException>();
-        await Assert.That(() => payload.Clear()).Throws<NotSupportedException>();
-        await Assert.That(ReferenceEquals(payload, module)).IsFalse();
-    }
-
-    [Test]
     public async Task Lower_DomainNameWithWhitespace_Throws() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Parking);
 

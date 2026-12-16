@@ -97,7 +97,7 @@ public sealed class PolyIdeCompiler {
     }
 
     private static string FormatReport(AnalysisReport report) {
-        if (report.Findings.Count == 0)
+        if (report.Findings.IsEmpty)
             return "(no findings)";
         return string.Join('\n', report.Findings.Select(finding =>
             $"[{finding.Severity}] {finding.ElementPath}: {finding.Message}" +

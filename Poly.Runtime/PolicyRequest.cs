@@ -41,17 +41,14 @@ public sealed class PolicyRequest {
     /// is empty or whitespace.</exception>
     public PolicyRequest(Principal? principal, string entity, object instance, string policy,
         IReadOnlyList<object?>? arguments = null) {
-        if (entity is null)
-            throw new ArgumentNullException(nameof(entity));
+        ArgumentNullException.ThrowIfNull(entity);
 
         if (string.IsNullOrWhiteSpace(entity))
             throw new ArgumentException("An entity name is required.", nameof(entity));
 
-        if (instance is null)
-            throw new ArgumentNullException(nameof(instance));
+        ArgumentNullException.ThrowIfNull(instance);
 
-        if (policy is null)
-            throw new ArgumentNullException(nameof(policy));
+        ArgumentNullException.ThrowIfNull(policy);
 
         if (string.IsNullOrWhiteSpace(policy))
             throw new ArgumentException("A policy name is required.", nameof(policy));

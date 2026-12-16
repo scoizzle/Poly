@@ -48,6 +48,8 @@ Compilation unit = library. Interpreter sim and C# print share the Syntax module
 
 ## Platform refactor charter (temporary)
 
+Each charter rule's reason and enforcer are in `LESSONS.md`.
+
 Owner ruling, 2026-12-14 (decided in the backcast thread; cite the issue comment once filed). Scope: split the engine into one-way modules, and open the seams for language front ends, facets and deploy/storage targets. This section overrides the rules it names until the stream lands on master; then it is deleted in that same merge and `docs/CORE.md` describes the result. Depth: the platform backcast (filed as a GitHub issue before the stream starts).
 
 **Product shape.** The customer gets container images or binaries, never source. One platform-neutral domain definition, written with agents or imported by a front end, builds into software for N deploy/storage targets through the one C# generator. A second code generator (for example PL/SQL inside the database) is out of scope.
@@ -129,6 +131,7 @@ Exit: every module extracted, the architecture test green, the stream merged to 
 - Console-only work leaves the DSL parser, the exporter, and the golden corpus untouched.
 - Fail closed: a form that cannot execute soundly throws a positioned error; it never folds to a wrong shape.
 - Tests ship with the feature, `Write(Read(x))` stays idempotent, and every feature gets its fail-closed case.
+- Guard arguments with the built-in `ThrowIf*` helpers; add `CommunityToolkit.Diagnostics` only where they fall short. Broken internal state throws `InvalidOperationException` or `UnreachableException`, never a debug-only assert.
 
 ## Branching and PRs
 

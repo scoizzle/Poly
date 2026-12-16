@@ -40,7 +40,15 @@ jobs:
       - name: Conventions
         run: |
           rc=0
-          if git grep -nE 'Stages(\[0\]|\??\.First(OrDefault)?\(\))' -- '*.cs' ':!Poly.Tests' ':!Poly/DomainModeling/Ontology/Entity.cs' | grep -v 'group\.Stages\[0\]'; then
+          # The initial-stage read shapes deleted with InitialStageAccessorTests: indexing, the
+          # argument-less first-element LINQ calls, a local alias, a list pattern that binds the
+          # first, and a range that takes only the first. Predicate overloads and Stages[..] do
+          # not match. The only exempt read is the exact receiver group.Stages[0] in its one
+          # allow-listed file; (*SKIP)(*F) skips that occurrence so a second read on the same line
+          # still matches.
+          stage_read='(?:(?<receiver>[A-Za-z_]\w*)\s*)?\??\.\s*Stages\s*(?:;\s*|\[\s*0\s*\]|\[\s*\.\.\s*1\s*\]|is\s*\[|\??\.\s*(?:First(?:OrDefault)?\s*\(\s*\)|Single(?:OrDefault)?(?![ \t]*\((?![ \t]*\)))(?:\s*\(\s*\))?|Last(?:OrDefault)?(?![ \t]*\((?![ \t]*\)))(?:\s*\(\s*\))?|ElementAt\s*\(\s*0\s*\)|Skip\s*\(\s*1\s*\)|Take\s*\(\s*1\s*\)))'
+          if git grep -nP "$stage_read" -- '*.cs' ':!Poly.Tests' ':!Poly/DomainModeling/Ontology/Entity.cs' ':!Poly/DomainModeling/Lowering/DomainToCSharpExporter.Actions.cs' \
+            || git grep -nP "(?<![A-Za-z0-9_])group\s*\.\s*Stages\s*\[\s*0\s*\](*SKIP)(*F)|$stage_read" -- 'Poly/DomainModeling/Lowering/DomainToCSharpExporter.Actions.cs'; then
             echo "::error::read the initial stage through Entity.InitialStage"; rc=1
           fi
           if git grep -n '"not_' -- 'Poly/*.cs' 'Poly.Mcp/*.cs' 'Poly.Runtime/*.cs' 'src/*.cs' ':!Poly/DomainModeling/Analysis/PolicyNegation.cs' | grep -vE '^[^:]+:[0-9]+:\s*//'; then

@@ -27,21 +27,6 @@ public class CrossEntityInvokeHostAbiTests {
     }
 
     [Test]
-    public async Task CrossEntityInvoke_LowersToNavCall_NotGatedOnFlag() {
-        var (orchestrator, _, _) = CreateLinkedDomain();
-        var off = new EffectLoweringPass(orchestrator, LoweringFixtures.Context(new Parameter("entity"), orchestrator));
-        var on = new EffectLoweringPass(orchestrator, LoweringFixtures.Context(new ThisReference(), orchestrator));
-
-        var effect = new InvokeActionEffect("Process", [], TargetRelationship: "ServiceCall");
-        var loweredOff = off.TryLowerVmNode(effect);
-        var loweredOn = on.TryLowerVmNode(effect);
-
-        await Assert.That(loweredOff).IsNotNull();
-        await Assert.That(loweredOn).IsNotNull();
-        await Assert.That(off.TryLowerVmNode(new InvokeActionEffect("Process", []))).IsNotNull();
-    }
-
-    [Test]
     public async Task CrossEntityInvoke_Runtime_InvokesOnLinkedTarget() {
         var (orchestrator, service, domain) = CreateLinkedDomain();
         var exec = ModuleExec.For(domain);

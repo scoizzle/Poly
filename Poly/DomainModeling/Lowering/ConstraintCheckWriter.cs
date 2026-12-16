@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
@@ -16,7 +17,7 @@ namespace Poly.DomainModeling.Lowering;
 /// the enum slot/member checks. Call sites own only the failure node and whether
 /// length checks sit in a Block. <c>unique</c> stays storage-owned (create in
 /// <c>UniqueConstraintCompiler.Compile</c>, assign via its <c>AssignObligations</c>
-/// and <c>AfterApply</c>); <see cref="CoverageByConstraint"/> names that owner so
+/// and <c>AfterApply</c>); <see cref="CoverageOf"/> names that owner so
 /// it cannot bypass the one-writer claim silently.
 /// </summary>
 internal static class ConstraintCheckWriter {
@@ -274,47 +275,97 @@ internal static class ConstraintCheckWriter {
     internal static Check RequiredCheck(string name, Node value) =>
         new(Kind.Required, new Equal(value, new Constant(null)), null, new Constant($"'{name}' is required."));
 
+    private static readonly Coverage RequiredCoverage = Coverage.Checks(Kind.Required);
+    private static readonly Coverage RangeCoverage = Coverage.Checks(Kind.RangeMinimum, Kind.RangeMaximum);
+    private static readonly Coverage LengthCoverage = Coverage.Checks(Kind.LengthMinimum, Kind.LengthMaximum);
+    private static readonly Coverage PatternCoverage = Coverage.Checks(Kind.Pattern);
+    private static readonly Coverage EqualityCoverage = Coverage.Checks(Kind.Equality);
+    private static readonly Coverage UniqueCoverage = Coverage.OwnedBy(
+        "storage port: create guard in UniqueConstraintCompiler.Compile, assign via AssignObligations + AfterApply");
+    private static readonly Coverage OptionalCoverage = Coverage.NoGuard(
+        "marker: optionality is a requiredness fact, not a guard");
+    private static readonly Coverage DefaultValueCoverage = Coverage.NoGuard(
+        "marker: the default feeds requiredness and default lowering, not a guard");
+    private static readonly Coverage RelationalCoverage = Coverage.NoGuard(
+        "marker: an analysis-derived relation between two properties (#367 A-6); policies lower the guard, not this fact");
+
     /// <summary>
-    /// The writer's coverage of <see cref="Constraint"/> records. <see cref="Coverage.Kinds"/>
-    /// are the checks <see cref="ChecksFor"/> can emit for that record; an empty list means
-    /// this writer emits no guard, and <see cref="Coverage.Owner"/> must name the writer
-    /// that does (or, with a <c>marker:</c> prefix, say why no guard exists). A record with
-    /// neither fails <c>ConstraintWriterCoverageTests</c>, so a new constraint cannot bypass
-    /// this writer by adding another switch arm. A <see cref="Coverage.Marker"/> row is a
-    /// fact no guard can express, so it needs no library compiler; every other row with no
-    /// kinds names a writer whose library must be loaded (<c>DMLIB001</c> otherwise).
+    /// Every coverage row, one per <see cref="Constraint"/> record, derived from the exhaustive
+    /// <see cref="CoverageOf"/> switch so the list cannot fall out of step with it.
     /// </summary>
-    internal static readonly IReadOnlyDictionary<Type, Coverage> CoverageByConstraint =
-        new Dictionary<Type, Coverage> {
-            [typeof(RequiredConstraint)] = new([Kind.Required], null),
-            [typeof(RangeConstraint)] = new([Kind.RangeMinimum, Kind.RangeMaximum], null),
-            [typeof(LengthConstraint)] = new([Kind.LengthMinimum, Kind.LengthMaximum], null),
-            [typeof(PatternConstraint)] = new([Kind.Pattern], null),
-            [typeof(EqualityConstraint)] = new([Kind.Equality], null),
-            [typeof(UniqueConstraint)] = new([],
-                "storage port: create guard in UniqueConstraintCompiler.Compile, assign via AssignObligations + AfterApply"),
-            [typeof(OptionalConstraint)] = new([],
-                "marker: optionality is a requiredness fact, not a guard", Marker: true),
-            [typeof(DefaultValueConstraint)] = new([],
-                "marker: the default feeds requiredness and default lowering, not a guard", Marker: true),
-            [typeof(RelationalConstraint)] = new([],
-                "marker: an analysis-derived relation between two properties (#367 A-6); policies lower the guard, not this fact",
-                Marker: true),
+    internal static IReadOnlyList<Coverage> AllCoverage { get; } = BuildAllCoverage();
+
+    private static Coverage[] BuildAllCoverage() =>
+        [.. typeof(Constraint).Assembly.GetTypes()
+            .Where(type => !type.IsAbstract && typeof(Constraint).IsAssignableFrom(type))
+            .OrderBy(type => type.Name, StringComparer.Ordinal)
+            .Select(type => CoverageOf((Constraint)RuntimeHelpers.GetUninitializedObject(type)))];
+
+    /// <summary>
+    /// The writer's coverage of <paramref name="constraint"/>. Exhaustive over the closed
+    /// <see cref="Constraint"/> hierarchy, so a new constraint record without a coverage row is
+    /// CS8509. <see cref="Coverage.Kinds"/> are the checks <see cref="ChecksFor"/> can emit for
+    /// that record; an empty list means this writer emits no guard, and <see cref="Coverage.Owner"/>
+    /// names the writer that does (or, with a <c>marker:</c> prefix, says why no guard exists).
+    /// </summary>
+    internal static Coverage CoverageOf(Constraint constraint) {
+        ArgumentNullException.ThrowIfNull(constraint);
+        return constraint switch {
+            RequiredConstraint => RequiredCoverage,
+            RangeConstraint => RangeCoverage,
+            LengthConstraint => LengthCoverage,
+            PatternConstraint => PatternCoverage,
+            EqualityConstraint => EqualityCoverage,
+            UniqueConstraint => UniqueCoverage,
+            OptionalConstraint => OptionalCoverage,
+            DefaultValueConstraint => DefaultValueCoverage,
+            RelationalConstraint => RelationalCoverage,
         };
+    }
 
     /// <summary>
     /// One constraint record's check kinds, or the writer that owns its guard instead.
     /// <see cref="Marker"/> says the record is a fact no guard can express (optionality,
     /// a default, a derived relation), so no library has to compile it; a row with no
     /// kinds and no marker names a writer, and needs that writer's library loaded.
+    /// The factories make an invalid combination unrepresentable.
     /// </summary>
-    internal sealed record Coverage(IReadOnlyList<Kind> Kinds, string? Owner, bool Marker = false);
+    internal sealed record Coverage {
+        private Coverage(IReadOnlyList<Kind> kinds, string? owner, bool marker) {
+            Kinds = kinds;
+            Owner = owner;
+            Marker = marker;
+        }
+
+        public IReadOnlyList<Kind> Kinds { get; }
+        public string? Owner { get; }
+        public bool Marker { get; }
+
+        public static Coverage Checks(params Kind[] kinds) {
+            ArgumentNullException.ThrowIfNull(kinds);
+            if (kinds.Length == 0)
+                throw new ArgumentException("A checks row needs at least one kind.", nameof(kinds));
+            return new Coverage(kinds, null, false);
+        }
+
+        public static Coverage OwnedBy(string owner) {
+            ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+            if (owner.StartsWith("marker:", StringComparison.Ordinal))
+                throw new ArgumentException("A non-marker owner must not start with 'marker:'.", nameof(owner));
+            return new Coverage([], owner, false);
+        }
+
+        public static Coverage NoGuard(string owner) {
+            ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+            if (!owner.StartsWith("marker:", StringComparison.Ordinal))
+                throw new ArgumentException("A marker owner must start with 'marker:'.", nameof(owner));
+            return new Coverage([], owner, true);
+        }
+    }
 
     /// <summary>The checks this writer emits for <paramref name="constraint"/>, empty when another writer owns it.</summary>
     internal static IReadOnlyList<Kind> KindsFor(Constraint constraint) =>
-        CoverageByConstraint.TryGetValue(constraint.GetType(), out var coverage)
-            ? coverage.Kinds
-            : [];
+        CoverageOf(constraint).Kinds;
 
     /// <summary>
     /// Explicit so it runs before any member is used: every <see cref="Kind"/> has a failure kind and a pass rank.

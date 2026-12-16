@@ -16,7 +16,7 @@ public sealed partial class EffectLoweringPass {
     /// do not run and C# export does not CS0029 across <c>DomainResult</c> /
     /// <c>DomainResult&lt;T&gt;</c>. OneToMany fan-out uses the for-each lowering.
     /// </summary>
-    protected override Node? InvokeAction(InvokeActionEffect i) {
+    protected override Node InvokeAction(InvokeActionEffect i) {
         var loweredArgs = i.ParameterBindings
             .Select(binding => _expressionPass.LowerExpression(binding.Expression, Subject))
             .ToList();
@@ -82,7 +82,7 @@ public sealed partial class EffectLoweringPass {
     /// with the effect after the loop. The predicate is a named policy (bool method) or
     /// stage membership (<c>x.CurrentStage == TargetStage.X</c>) on the target entity.
     /// </summary>
-    protected override Node? ForEachInvoke(ForEachInvokeEffect e) {
+    protected override Node ForEachInvoke(ForEachInvokeEffect e) {
         var relName = e.RelationshipName;
         var navMember = new Member(Subject, DomainToCSharpExporter.ToPascalCase(relName));
 

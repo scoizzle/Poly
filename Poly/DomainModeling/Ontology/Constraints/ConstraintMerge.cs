@@ -55,7 +55,7 @@ public static class ConstraintMerge {
         ArgumentNullException.ThrowIfNull(other);
         if (self.GetType() != other.GetType())
             return ConstraintMergeResult.Unmergeable;
-        return ConstraintKinds.Of(self)?.Merge(self, other) ?? ConstraintMergeResult.Unmergeable;
+        return ConstraintKinds.Of(self).Merge(self, other);
     }
 
     /// <summary>
@@ -77,7 +77,7 @@ public static class ConstraintMerge {
         ArgumentNullException.ThrowIfNull(b);
         if (a.GetType() != b.GetType())
             return false;
-        return ConstraintKinds.Of(a)?.Identical(a, b) ?? false;
+        return ConstraintKinds.Of(a).Identical(a, b);
     }
 
     /// <summary>
@@ -114,7 +114,7 @@ public static class ConstraintMerge {
         ArgumentNullException.ThrowIfNull(other);
         if (self.GetType() != other.GetType())
             return null;
-        return ConstraintKinds.Of(self)?.Join(self, other);
+        return ConstraintKinds.Of(self).Join(self, other);
     }
 
     /// <summary>

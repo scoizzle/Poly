@@ -3,49 +3,45 @@ using Poly.DomainModeling.Ontology;
 namespace Poly.DomainModeling.Dispatch;
 
 /// <summary>
-/// Dispatch base for the <see cref="Effect"/> hierarchy.
-/// Subclasses override the methods for subtypes they handle.
+/// Dispatch base for the closed <see cref="Effect"/> hierarchy.
+/// Subclasses implement the method for every effect subtype; the abstract methods and the
+/// exhaustive <see cref="Route"/> switch make a new effect without a handler a compile error.
 /// Methods are named by the type they handle, not by the pattern.
 /// The concern (lower, print, execute) lives in the subclass name.
 /// </summary>
 public abstract class EffectDispatch<TResult> {
-    /// <summary>
-    /// Default result for Effect subtypes this concern does not handle.
-    /// </summary>
-    protected abstract TResult Default();
-
     // ── Methods named by the Effect subtype ──
 
-    protected virtual TResult StageTransition(StageTransitionEffect e) => Default();
-    protected virtual TResult Assign(AssignEffect e) => Default();
-    protected virtual TResult CreateEntityInstance(CreateEntityInstance e) => Default();
-    protected virtual TResult CreateEntityInRelationship(CreateEntityInRelationshipEffect e) => Default();
-    protected virtual TResult InvokeAction(InvokeActionEffect e) => Default();
-    protected virtual TResult ForEachInvoke(ForEachInvokeEffect e) => Default();
-    protected virtual TResult ForEach(ForEachEffect e) => Default();
-    protected virtual TResult Composite(CompositeEffect e) => Default();
-    protected virtual TResult Conditional(ConditionalEffect e) => Default();
-    protected virtual TResult Link(LinkEffect e) => Default();
-    protected virtual TResult Unlink(UnlinkEffect e) => Default();
+    protected abstract TResult StageTransition(StageTransitionEffect e);
+    protected abstract TResult Assign(AssignEffect e);
+    protected abstract TResult CreateEntityInstance(CreateEntityInstance e);
+    protected abstract TResult CreateEntityInRelationship(CreateEntityInRelationshipEffect e);
+    protected abstract TResult InvokeAction(InvokeActionEffect e);
+    protected abstract TResult ForEachInvoke(ForEachInvokeEffect e);
+    protected abstract TResult ForEach(ForEachEffect e);
+    protected abstract TResult Composite(CompositeEffect e);
+    protected abstract TResult Conditional(ConditionalEffect e);
+    protected abstract TResult Link(LinkEffect e);
+    protected abstract TResult Unlink(UnlinkEffect e);
 
     /// <summary>
-    /// Routes an <see cref="Effect"/> to the appropriate handler method.
-    /// A subtype missing from the switch fails at run time with <see cref="NotSupportedException"/>;
-    /// <c>EffectDispatchTotalityTests</c> routes every concrete subtype to catch that.
+    /// Routes an <see cref="Effect"/> to the appropriate handler method. The closed hierarchy
+    /// makes the switch exhaustive: a new subtype without an arm does not compile (CS8509).
     /// </summary>
-    public TResult Route(Effect effect) => effect switch {
-        StageTransitionEffect e => StageTransition(e),
-        AssignEffect e => Assign(e),
-        CreateEntityInstance e => CreateEntityInstance(e),
-        CreateEntityInRelationshipEffect e => CreateEntityInRelationship(e),
-        InvokeActionEffect e => InvokeAction(e),
-        ForEachInvokeEffect e => ForEachInvoke(e),
-        ForEachEffect e => ForEach(e),
-        CompositeEffect e => Composite(e),
-        ConditionalEffect e => Conditional(e),
-        LinkEffect e => Link(e),
-        UnlinkEffect e => Unlink(e),
-        _ => throw new NotSupportedException(
-            $"Effect type '{effect.GetType().Name}' is not handled by {GetType().Name}")
-    };
+    public TResult Route(Effect effect) {
+        ArgumentNullException.ThrowIfNull(effect);
+        return effect switch {
+            StageTransitionEffect e => StageTransition(e),
+            AssignEffect e => Assign(e),
+            CreateEntityInstance e => CreateEntityInstance(e),
+            CreateEntityInRelationshipEffect e => CreateEntityInRelationship(e),
+            InvokeActionEffect e => InvokeAction(e),
+            ForEachInvokeEffect e => ForEachInvoke(e),
+            ForEachEffect e => ForEach(e),
+            CompositeEffect e => Composite(e),
+            ConditionalEffect e => Conditional(e),
+            LinkEffect e => Link(e),
+            UnlinkEffect e => Unlink(e),
+        };
+    }
 }

@@ -29,7 +29,7 @@ public sealed partial class EffectLoweringPass {
     /// OnEntry transitions do not collide (CS0136) and <c>when all</c> sees the
     /// outer pre-stage. Not a host-ABI node.
     /// </summary>
-    protected override Node? StageTransition(StageTransitionEffect t) {
+    protected override Node StageTransition(StageTransitionEffect t) {
         if (!_entity.Stages.Any(s =>
             string.Equals(s.Name, t.TargetStage.StageName, StringComparison.Ordinal)))
             throw new InvalidOperationException(

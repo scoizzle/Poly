@@ -11,7 +11,7 @@ public sealed partial class EffectLoweringPass {
     /// <summary>
     /// Lowers a by-type create to <c>Type.Create(args…)</c> and unwraps Failure.
     /// </summary>
-    protected override Node? CreateEntityInstance(CreateEntityInstance cei) {
+    protected override Node CreateEntityInstance(CreateEntityInstance cei) {
         var target = ResolveEntity(cei.Type.TypeName);
         // No structure bag: the positional factory signature is unknown.
         if (target is null || _analysis.GetStructure(target) is null)
@@ -24,7 +24,7 @@ public sealed partial class EffectLoweringPass {
     /// child, so this call does not. OneToOne / ManyToOne prepend
     /// <c>if (this.Rel != null) return Failure(…)</c> before the call.
     /// </summary>
-    protected override Node? CreateEntityInRelationship(CreateEntityInRelationshipEffect cr) {
+    protected override Node CreateEntityInRelationship(CreateEntityInRelationshipEffect cr) {
         var runtimeTarget = _analysis.GetMetadata<ResolvedRelationshipTargetMetadata>(cr);
         var runtimeRel = runtimeTarget?.Relationship ?? ResolveRelationship(cr.RelationshipName);
         var runtimeEntity = runtimeTarget?.TargetEntity

@@ -10,37 +10,27 @@ internal enum ConstraintVerdict { Satisfied, Violated, Undecided }
 /// Used at analysis time to validate literal assignments and parameter-propagation chains.
 /// </summary>
 internal static class ConstraintValidation {
-    /// <summary>
-    /// Evaluates <paramref name="constraint"/> against a literal. A constraint kind this
-    /// validator does not model is <see cref="ConstraintVerdict.Undecided"/>, never
-    /// <see cref="ConstraintVerdict.Satisfied"/>: callers must decide what to do with it.
-    /// </summary>
+    /// <summary>Evaluates <paramref name="constraint"/> against a literal.</summary>
     public static ConstraintVerdict Evaluate(Constraint constraint, object? value) {
         ArgumentNullException.ThrowIfNull(constraint);
-        return ConstraintKinds.Of(constraint)?.Evaluate(constraint, value) ?? ConstraintVerdict.Undecided;
+        return ConstraintKinds.Of(constraint).Evaluate(constraint, value);
     }
 
     /// <summary>The flow-side default for a kind that has no decision: never Satisfied (fail closed).</summary>
     internal static ConstraintVerdict Undecided(Constraint constraint, AbstractValue value) =>
         ConstraintVerdict.Undecided;
 
-    /// <summary>
-    /// Decides whether a non-literal <paramref name="value"/> can satisfy <paramref name="constraint"/>.
-    /// An unregistered kind is Undecided (fail closed), exactly like <see cref="Evaluate"/>.
-    /// </summary>
+    /// <summary>Decides whether a non-literal <paramref name="value"/> can satisfy <paramref name="constraint"/>.</summary>
     internal static ConstraintVerdict Decide(Constraint constraint, AbstractValue value) {
         ArgumentNullException.ThrowIfNull(constraint);
         ArgumentNullException.ThrowIfNull(value);
-        return ConstraintKinds.Of(constraint)?.Decide(constraint, value) ?? ConstraintVerdict.Undecided;
+        return ConstraintKinds.Of(constraint).Decide(constraint, value);
     }
 
-    /// <summary>
-    /// Whether a non-literal write must be verified against <paramref name="constraint"/>. An unregistered
-    /// kind is relevant (fail closed): a kind nobody models warns instead of being skipped.
-    /// </summary>
+    /// <summary>Whether a non-literal write must be verified against <paramref name="constraint"/>.</summary>
     internal static bool IsWriteRelevant(Constraint constraint) {
         ArgumentNullException.ThrowIfNull(constraint);
-        return ConstraintKinds.Of(constraint)?.WriteRelevant ?? true;
+        return ConstraintKinds.Of(constraint).WriteRelevant;
     }
 
     /// <summary>Reports the shared DMCS003 warning for a constraint kind analysis does not model.</summary>
@@ -78,7 +68,8 @@ internal static class ConstraintValidation {
         satisfied ? ConstraintVerdict.Satisfied : ConstraintVerdict.Violated;
 
     public static string Describe(Constraint constraint) {
-        return ConstraintKinds.Of(constraint)?.Describe(constraint) ?? constraint.GetType().Name;
+        ArgumentNullException.ThrowIfNull(constraint);
+        return ConstraintKinds.Of(constraint).Describe(constraint);
     }
 
     internal static string FormatRange(RangeConstraint r) =>

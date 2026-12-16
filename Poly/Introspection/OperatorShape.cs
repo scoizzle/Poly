@@ -1,8 +1,8 @@
 namespace Poly.Introspection;
 
 /// <summary>
-/// How many operands an <see cref="OperatorKind"/> takes. An exhaustive switch with a throwing default,
-/// so a kind added later fails loudly until it is classified here.
+/// How many operands an <see cref="OperatorKind"/> takes. An exhaustive switch with no discard arm,
+/// so a kind added later does not compile (CS8509) until it is classified here.
 /// </summary>
 internal static class OperatorShape {
     public static int ArityOf(OperatorKind kind) => kind switch {
@@ -14,6 +14,5 @@ internal static class OperatorShape {
             or OperatorKind.And or OperatorKind.Or
             or OperatorKind.BitwiseAnd or OperatorKind.BitwiseOr or OperatorKind.BitwiseXor
             or OperatorKind.ShiftLeft or OperatorKind.ShiftRight => 2,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Operator kind has no arity.")
     };
 }

@@ -16,7 +16,7 @@ public sealed partial class DomainDslPrinter {
     }
 
     private string PrintConstraint(Constraint constraint) =>
-        ConstraintKinds.Of(constraint)?.Print?.Invoke(constraint, new PrintHost(this))
+        ConstraintKinds.Of(constraint).Print?.Invoke(constraint, new PrintHost(this))
         ?? $"?{constraint.GetType().Name}";
 
     private sealed class PrintHost(DomainDslPrinter printer) : IConstraintPrintHost {

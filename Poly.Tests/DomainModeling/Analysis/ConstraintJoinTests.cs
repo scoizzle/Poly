@@ -8,8 +8,6 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// only if it is true on BOTH arms; the meet keeps narrowings and calls disjoint ranges Empty.
 /// </summary>
 public class ConstraintJoinTests {
-    private sealed record UnregisteredConstraint : Constraint;
-
     private static bool Same(Constraint? actual, Constraint expected) =>
         actual is not null && ConstraintMerge.Identical(actual, expected);
 
@@ -151,10 +149,6 @@ public class ConstraintJoinTests {
         await Assert.That(joined.Constraints.Count).IsEqualTo(0);
     }
 
-    [Test]
-    public async Task Join_UnregisteredKind_DropsTheAxis() {
-        await Assert.That(new UnregisteredConstraint().Join(new UnregisteredConstraint())).IsNull();
-    }
 
     [Test]
     public async Task Join_DifferentConstraintTypes_NoFact() {

@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Poly.Interpretation;
 
 /// <summary>
@@ -68,92 +70,122 @@ public sealed record NodeFact(string Label, Producers Producers, NodeEffect Effe
 /// </para>
 /// </summary>
 public static class NodeFacts {
-    public static IReadOnlyDictionary<Type, NodeFact> All { get; } = new Dictionary<Type, NodeFact> {
-        [typeof(Add)] = Fact<Add>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
-        [typeof(And)] = Inert<And>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
-        [typeof(Assignment)] = Fact<Assignment>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
-        [typeof(Comment)] = Inert<Comment>(Producers.Vm | Producers.Writer | Producers.Reader),
-        [typeof(AttributeNode)] = Inert<AttributeNode>(Producers.Writer | Producers.Reader),
-        [typeof(AttributedNode)] = Inert<AttributedNode>(Producers.None),
-        [typeof(Await)] = Fact<Await>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.External | NodeEffect.Throws),
-        [typeof(BaseConstructorInvocationNode)] = Inert<BaseConstructorInvocationNode>(Producers.Writer | Producers.Reader),
-        [typeof(BitwiseAnd)] = Fact<BitwiseAnd>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
-        [typeof(BitwiseNot)] = Fact<BitwiseNot>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
-        [typeof(BitwiseOr)] = Fact<BitwiseOr>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
-        [typeof(BitwiseXor)] = Fact<BitwiseXor>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
-        [typeof(Block)] = Inert<Block>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
-        [typeof(BreakStatement)] = Fact<BreakStatement>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
-        [typeof(Coalesce)] = Inert<Coalesce>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
-        [typeof(CollectionTypeReference)] = Inert<CollectionTypeReference>(Producers.Writer | Producers.Reader),
-        [typeof(CompilationUnitNode)] = Inert<CompilationUnitNode>(Producers.Writer | Producers.Reader),
-        [typeof(Conditional)] = Inert<Conditional>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
-        [typeof(Constant)] = Inert<Constant>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
-        [typeof(ConstructorDefinitionNode)] = Inert<ConstructorDefinitionNode>(Producers.Writer | Producers.Reader),
-        [typeof(ContinueStatement)] = Fact<ContinueStatement>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
-        [typeof(Default)] = Inert<Default>(Producers.Vm | Producers.Writer | Producers.Reader),
-        [typeof(Divide)] = Fact<Divide>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
-        [typeof(DoWhileLoop)] = Fact<DoWhileLoop>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
-        [typeof(Equal)] = Fact<Equal>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
-        [typeof(FieldDefinitionNode)] = Inert<FieldDefinitionNode>(Producers.Writer | Producers.Reader),
-        [typeof(ForEachLoop)] = Fact<ForEachLoop>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Write | NodeEffect.Throws),
-        [typeof(ForLoop)] = Fact<ForLoop>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
-        [typeof(GotoStatement)] = Fact<GotoStatement>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
-        [typeof(GreaterThan)] = Fact<GreaterThan>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
-        [typeof(GreaterThanOrEqual)] = Fact<GreaterThanOrEqual>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
-        [typeof(IfStatement)] = Fact<IfStatement>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.External),
-        [typeof(IndexAccess)] = Fact<IndexAccess>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Read | NodeEffect.Throws),
-        [typeof(InterpolatedString)] = Fact<InterpolatedString>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
-        [typeof(Invoke)] = Fact<Invoke>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.External | NodeEffect.Throws),
-        [typeof(LabelDeclaration)] = Fact<LabelDeclaration>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
-        [typeof(Lambda)] = Inert<Lambda>(Producers.Vm | Producers.Writer | Producers.Reader),
-        [typeof(LessThan)] = Fact<LessThan>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
-        [typeof(LessThanOrEqual)] = Fact<LessThanOrEqual>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
-        [typeof(MapTypeReference)] = Inert<MapTypeReference>(Producers.Writer | Producers.Reader),
-        [typeof(Member)] = Fact<Member>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Read | NodeEffect.Throws),
-        [typeof(MethodDefinitionNode)] = Inert<MethodDefinitionNode>(Producers.Writer | Producers.Reader),
-        [typeof(Modulo)] = Fact<Modulo>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
-        [typeof(Multiply)] = Fact<Multiply>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
-        [typeof(NamedTypeReference)] = Inert<NamedTypeReference>(Producers.Writer | Producers.Reader, "Type name is not a VM value; use it as a Member/Invoke/New receiver."),
-        [typeof(New)] = Fact<New>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Allocate | NodeEffect.Throws),
-        [typeof(NewArray)] = Fact<NewArray>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Allocate | NodeEffect.Throws),
-        [typeof(Not)] = Fact<Not>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
-        [typeof(NotEqual)] = Fact<NotEqual>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
-        [typeof(NullForgiving)] = Inert<NullForgiving>(Producers.Vm | Producers.Writer | Producers.Reader),
-        [typeof(OptionalTypeReference)] = Inert<OptionalTypeReference>(Producers.Writer | Producers.Reader),
-        [typeof(Or)] = Inert<Or>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
-        [typeof(Parameter)] = Inert<Parameter>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
-        [typeof(ParameterReference)] = Inert<ParameterReference>(Producers.None, "ParameterReference is not a VM value; bind a Parameter."),
-        [typeof(PopCount)] = Inert<PopCount>(Producers.Vm | Producers.WriterExpanded),
-        [typeof(PropertyDefinitionNode)] = Inert<PropertyDefinitionNode>(Producers.Writer | Producers.Reader),
-        [typeof(PropertyGetterDefinitionNode)] = Inert<PropertyGetterDefinitionNode>(Producers.Writer | Producers.Reader | Producers.Mermaid),
-        [typeof(PropertyInitializerDefinitionNode)] = Inert<PropertyInitializerDefinitionNode>(Producers.Writer | Producers.Reader | Producers.Mermaid),
-        [typeof(PropertySetterDefinitionNode)] = Inert<PropertySetterDefinitionNode>(Producers.Writer | Producers.Reader | Producers.Mermaid),
-        [typeof(ResolvedTypeReference)] = Inert<ResolvedTypeReference>(Producers.None),
-        [typeof(Return)] = Fact<Return>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
-        [typeof(ShiftLeft)] = Fact<ShiftLeft>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
-        [typeof(ShiftRight)] = Fact<ShiftRight>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
-        [typeof(StridedSetBits)] = Fact<StridedSetBits>(Producers.Vm, NodeEffect.Write | NodeEffect.Throws),
-        [typeof(Subtract)] = Fact<Subtract>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
-        [typeof(SuspendNode)] = Fact<SuspendNode>(Producers.Vm, NodeEffect.External),
-        [typeof(SwitchStatement)] = Fact<SwitchStatement>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.External),
-        [typeof(ThisReference)] = Inert<ThisReference>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
-        [typeof(ThrowExpression)] = Fact<ThrowExpression>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
-        [typeof(ThrowStatement)] = Fact<ThrowStatement>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
-        [typeof(TryCatchFinally)] = Inert<TryCatchFinally>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
-        [typeof(TypeAs)] = Inert<TypeAs>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
-        [typeof(TypeCast)] = Fact<TypeCast>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
-        [typeof(TypeDefinitionNode)] = Inert<TypeDefinitionNode>(Producers.Writer | Producers.Reader),
-        [typeof(TypeDefinitionReference)] = Inert<TypeDefinitionReference>(Producers.None, "Type name is not a VM value; use it as a Member/Invoke/New receiver."),
-        [typeof(TypeIs)] = Inert<TypeIs>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
-        [typeof(TypeOf)] = Inert<TypeOf>(Producers.Vm | Producers.Writer | Producers.Reader),
-        [typeof(TypeReference)] = Inert<TypeReference>(Producers.Writer | Producers.Reader, "Type name is not a VM value; use it as a Member/Invoke/New receiver."),
-        [typeof(UnaryMinus)] = Fact<UnaryMinus>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
-        [typeof(UnionTypeReference)] = Inert<UnionTypeReference>(Producers.None),
-        [typeof(UsingStatement)] = Fact<UsingStatement>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.External | NodeEffect.Throws),
-        [typeof(Variable)] = Inert<Variable>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
-        [typeof(YieldStatement)] = Fact<YieldStatement>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Write),
-        [typeof(WhileLoop)] = Fact<WhileLoop>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
-    };
+    private static readonly NodeFact DomainObjectFact =
+        new(nameof(Poly.DomainModeling.Ontology.DomainObject), Producers.None, NodeEffect.Throws);
+
+    /// <summary>
+    /// Every AST kind's fact row, derived from the exhaustive <see cref="FactFor"/> switch so the
+    /// dictionary cannot fall out of step with it. Domain objects are not AST kinds and have no row.
+    /// </summary>
+    public static IReadOnlyDictionary<Type, NodeFact> All { get; } = BuildAll();
+
+    private static Dictionary<Type, NodeFact> BuildAll() {
+        var all = new Dictionary<Type, NodeFact>();
+        foreach (var type in typeof(Node).Assembly.GetTypes()) {
+            if (type.IsAbstract || !typeof(Node).IsAssignableFrom(type)
+                || type.Namespace is null
+                || (type.Namespace != "Poly.Ast" && !type.Namespace.StartsWith("Poly.Ast.", StringComparison.Ordinal)))
+                continue;
+            all[type] = FactFor((Node)RuntimeHelpers.GetUninitializedObject(type));
+        }
+        return all;
+    }
+
+    /// <summary>
+    /// The fact row for <paramref name="node"/>. The switch is exhaustive over the closed
+    /// <see cref="Node"/> hierarchy, so a new AST kind without a row does not compile (CS8509).
+    /// Domain objects are not AST nodes; they have no row and answer Throws (fail closed).
+    /// </summary>
+    public static NodeFact FactFor(Node node) {
+        ArgumentNullException.ThrowIfNull(node);
+        return node switch {
+            Add => Fact<Add>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            And => Inert<And>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
+            Assignment => Fact<Assignment>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
+            Comment => Inert<Comment>(Producers.Vm | Producers.Writer | Producers.Reader),
+            AttributeNode => Inert<AttributeNode>(Producers.Writer | Producers.Reader),
+            AttributedNode => Inert<AttributedNode>(Producers.None),
+            Await => Fact<Await>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.External | NodeEffect.Throws),
+            BaseConstructorInvocationNode => Inert<BaseConstructorInvocationNode>(Producers.Writer | Producers.Reader),
+            BitwiseAnd => Fact<BitwiseAnd>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
+            BitwiseNot => Fact<BitwiseNot>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
+            BitwiseOr => Fact<BitwiseOr>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
+            BitwiseXor => Fact<BitwiseXor>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
+            Block => Inert<Block>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
+            BreakStatement => Fact<BreakStatement>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
+            Coalesce => Inert<Coalesce>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
+            CollectionTypeReference => Inert<CollectionTypeReference>(Producers.Writer | Producers.Reader),
+            CompilationUnitNode => Inert<CompilationUnitNode>(Producers.Writer | Producers.Reader),
+            Conditional => Inert<Conditional>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
+            Constant => Inert<Constant>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
+            ConstructorDefinitionNode => Inert<ConstructorDefinitionNode>(Producers.Writer | Producers.Reader),
+            ContinueStatement => Fact<ContinueStatement>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
+            Default => Inert<Default>(Producers.Vm | Producers.Writer | Producers.Reader),
+            Divide => Fact<Divide>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            DoWhileLoop => Fact<DoWhileLoop>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
+            Equal => Fact<Equal>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            FieldDefinitionNode => Inert<FieldDefinitionNode>(Producers.Writer | Producers.Reader),
+            ForEachLoop => Fact<ForEachLoop>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Write | NodeEffect.Throws),
+            ForLoop => Fact<ForLoop>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
+            GotoStatement => Fact<GotoStatement>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
+            GreaterThan => Fact<GreaterThan>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            GreaterThanOrEqual => Fact<GreaterThanOrEqual>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            IfStatement => Fact<IfStatement>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.External),
+            IndexAccess => Fact<IndexAccess>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Read | NodeEffect.Throws),
+            InterpolatedString => Fact<InterpolatedString>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
+            Invoke => Fact<Invoke>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.External | NodeEffect.Throws),
+            LabelDeclaration => Fact<LabelDeclaration>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
+            Lambda => Inert<Lambda>(Producers.Vm | Producers.Writer | Producers.Reader),
+            LessThan => Fact<LessThan>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            LessThanOrEqual => Fact<LessThanOrEqual>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            MapTypeReference => Inert<MapTypeReference>(Producers.Writer | Producers.Reader),
+            Member => Fact<Member>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Read | NodeEffect.Throws),
+            MethodDefinitionNode => Inert<MethodDefinitionNode>(Producers.Writer | Producers.Reader),
+            Modulo => Fact<Modulo>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            Multiply => Fact<Multiply>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            NamedTypeReference => Inert<NamedTypeReference>(Producers.Writer | Producers.Reader, "Type name is not a VM value; use it as a Member/Invoke/New receiver."),
+            New => Fact<New>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Allocate | NodeEffect.Throws),
+            NewArray => Fact<NewArray>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Allocate | NodeEffect.Throws),
+            Not => Fact<Not>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            NotEqual => Fact<NotEqual>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            NullForgiving => Inert<NullForgiving>(Producers.Vm | Producers.Writer | Producers.Reader),
+            OptionalTypeReference => Inert<OptionalTypeReference>(Producers.Writer | Producers.Reader),
+            Or => Inert<Or>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
+            Parameter => Inert<Parameter>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
+            ParameterReference => Inert<ParameterReference>(Producers.None, "ParameterReference is not a VM value; bind a Parameter."),
+            PopCount => Inert<PopCount>(Producers.Vm | Producers.WriterExpanded),
+            PropertyDefinitionNode => Inert<PropertyDefinitionNode>(Producers.Writer | Producers.Reader),
+            PropertyGetterDefinitionNode => Inert<PropertyGetterDefinitionNode>(Producers.Writer | Producers.Reader | Producers.Mermaid),
+            PropertyInitializerDefinitionNode => Inert<PropertyInitializerDefinitionNode>(Producers.Writer | Producers.Reader | Producers.Mermaid),
+            PropertySetterDefinitionNode => Inert<PropertySetterDefinitionNode>(Producers.Writer | Producers.Reader | Producers.Mermaid),
+            ResolvedTypeReference => Inert<ResolvedTypeReference>(Producers.None),
+            Return => Fact<Return>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
+            ShiftLeft => Fact<ShiftLeft>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
+            ShiftRight => Fact<ShiftRight>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
+            StridedSetBits => Fact<StridedSetBits>(Producers.Vm, NodeEffect.Write | NodeEffect.Throws),
+            Subtract => Fact<Subtract>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            SuspendNode => Fact<SuspendNode>(Producers.Vm, NodeEffect.External),
+            SwitchStatement => Fact<SwitchStatement>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.External),
+            ThisReference => Inert<ThisReference>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
+            ThrowExpression => Fact<ThrowExpression>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Throws),
+            ThrowStatement => Fact<ThrowStatement>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            TryCatchFinally => Inert<TryCatchFinally>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
+            TypeAs => Inert<TypeAs>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
+            TypeCast => Fact<TypeCast>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            TypeDefinitionNode => Inert<TypeDefinitionNode>(Producers.Writer | Producers.Reader),
+            TypeDefinitionReference => Inert<TypeDefinitionReference>(Producers.None, "Type name is not a VM value; use it as a Member/Invoke/New receiver."),
+            TypeIs => Inert<TypeIs>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
+            TypeOf => Inert<TypeOf>(Producers.Vm | Producers.Writer | Producers.Reader),
+            TypeReference => Inert<TypeReference>(Producers.Writer | Producers.Reader, "Type name is not a VM value; use it as a Member/Invoke/New receiver."),
+            UnaryMinus => Fact<UnaryMinus>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            UnionTypeReference => Inert<UnionTypeReference>(Producers.None),
+            UsingStatement => Fact<UsingStatement>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.External | NodeEffect.Throws),
+            Variable => Inert<Variable>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
+            YieldStatement => Fact<YieldStatement>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Write),
+            WhileLoop => Fact<WhileLoop>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
+            Poly.DomainModeling.Ontology.DomainObject => DomainObjectFact,
+        };
+    }
 
     /// <summary>
     /// True when executing <paramref name="node"/> can throw: the node's row says so, or a descendant
@@ -176,7 +208,7 @@ public static class NodeFacts {
     /// </summary>
     public static NodeEffect Effects(Node node) {
         ArgumentNullException.ThrowIfNull(node);
-        return All.TryGetValue(node.GetType(), out var fact) ? fact.Effects : NodeEffect.Throws;
+        return FactFor(node).Effects;
     }
 
     /// <summary>True when the kind can throw; an unknown kind answers true.</summary>

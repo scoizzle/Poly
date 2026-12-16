@@ -7,7 +7,7 @@ namespace Poly.DomainModeling.Lowering;
 
 // AssignEffect and its assign-time constraint-check machinery.
 public sealed partial class EffectLoweringPass {
-    protected override Node? Assign(AssignEffect a) {
+    protected override Node Assign(AssignEffect a) {
         var target = _expressionPass.LowerExpression(a.Target, Subject);
         // The target property decides the value's type: enum members, string literals,
         // the default(...) fold, Decimal literals and clock/session folds all adapt here.

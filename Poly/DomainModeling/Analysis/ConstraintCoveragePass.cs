@@ -79,8 +79,8 @@ internal static class ConstraintCoverage {
     /// <summary>True when the writer table already answers for this record: a kind, or a marker.</summary>
     public static bool Claimed(Constraint constraint) {
         ArgumentNullException.ThrowIfNull(constraint);
-        return ConstraintCheckWriter.CoverageByConstraint.TryGetValue(constraint.GetType(), out var coverage)
-            && (coverage.Kinds.Count > 0 || coverage.Marker);
+        var coverage = ConstraintCheckWriter.CoverageOf(constraint);
+        return coverage.Kinds.Count > 0 || coverage.Marker;
     }
 
     /// <summary>

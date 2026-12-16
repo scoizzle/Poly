@@ -106,7 +106,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
             }
 
             foreach (var targetConstraint in target.Value.Property.Constraints) {
-                if (ConstraintKinds.Of(targetConstraint) is not { WriteRelevant: true })
+                if (!ConstraintKinds.Of(targetConstraint).WriteRelevant)
                     continue;
                 var sourceConstraint = source.Value.Property.Constraints
                     .FirstOrDefault(c => c.GetType() == targetConstraint.GetType());
@@ -475,7 +475,6 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
         string? peerBinding,
         IReadOnlyDictionary<string, string?>? forBinders = null)
         : EffectDispatch<object?> {
-        protected override object? Default() => null;
 
         private void RouteAll(IEnumerable<Effect> effects) {
             foreach (var effect in effects)

@@ -14,7 +14,6 @@ public class GeneralForLoweringTests {
 
         var node = Pass().TryLowerVmNode(effect);
 
-        await Assert.That(node).IsNotNull();
-        await Assert.That(((Block)node!).Nodes.Single()).IsTypeOf<ForEachLoop>();
+        await Assert.That(((Block)node).Nodes.Single()).IsTypeOf<ForEachLoop>();
     }
 }

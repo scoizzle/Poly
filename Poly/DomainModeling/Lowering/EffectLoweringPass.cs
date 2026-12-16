@@ -22,7 +22,7 @@ namespace Poly.DomainModeling.Lowering;
 /// The emitted tree is generic
 /// Syntax (Store calls, Assignment, …); it does not carry bag types.</para>
 /// </summary>
-public sealed partial class EffectLoweringPass : EffectDispatch<Node?> {
+public sealed partial class EffectLoweringPass : EffectDispatch<Node> {
     private readonly Entity _entity;
     private readonly Domain _domain;
     private readonly DomainExpressionLoweringPass _expressionPass;
@@ -164,27 +164,25 @@ public sealed partial class EffectLoweringPass : EffectDispatch<Node?> {
 
     /// <summary>
     /// Lowers <paramref name="effect"/> to a Syntax AST node suitable for VM
-    /// compilation, or returns <c>null</c> when the effect has no lowered form.
+    /// compilation. Every effect kind has a lowering or throws; there is no silent null default.
     /// </summary>
-    public Node? TryLowerVmNode(Effect effect) => Route(effect);
+    public Node TryLowerVmNode(Effect effect) => Route(effect);
 
-    protected override Node? Default() => null;
-
-    // Fail closed until L-13 lowers link/unlink: Default() is null, and a null here would be dropped silently.
-    protected override Node? Link(LinkEffect e) =>
+    // Fail closed until L-13 lowers link/unlink.
+    protected override Node Link(LinkEffect e) =>
         throw new InvalidOperationException($"Cannot lower effect '{CallerPath ?? _entity.Name}: {DescribeEffect(e)}': link is not lowerable yet (L-13).");
 
-    protected override Node? Unlink(UnlinkEffect e) =>
+    protected override Node Unlink(UnlinkEffect e) =>
         throw new InvalidOperationException($"Cannot lower effect '{CallerPath ?? _entity.Name}: {DescribeEffect(e)}': unlink is not lowerable yet (L-13).");
 
     /// <summary>
     /// The action body. Create-in is <c>this.Create{Nav}</c>. Constraint probes
     /// are not prefixed.
     /// </summary>
-    internal Node? LowerActionBody(IReadOnlyList<Effect> effects) =>
+    internal Node LowerActionBody(IReadOnlyList<Effect> effects) =>
         TryLowerVmNode(new CompositeEffect(effects));
 
-    private Node? RouteWithRuntimeCreate(Effect effect) =>
+    private Node RouteWithRuntimeCreate(Effect effect) =>
         Route(effect);
 
     // Loop binder name → loop variable, for `invoke binder.Action` inside a general `for` body.
@@ -198,14 +196,12 @@ public sealed partial class EffectLoweringPass : EffectDispatch<Node?> {
         if (effects.Count == 0)
             return;
         if (HasCreate(effects)) {
-            var body = TryLowerVmNode(new CompositeEffect(effects));
-            if (body is not null)
-                bodySink.Add(body);
+            bodySink.Add(TryLowerVmNode(new CompositeEffect(effects)));
             return;
         }
         foreach (var effect in effects) {
             var lowered = RouteWithRuntimeCreate(effect);
-            if (lowered is not null && lowered is not Block { Nodes.Count: 0 })
+            if (lowered is not Block { Nodes.Count: 0 })
                 bodySink.Add(lowered);
         }
     }

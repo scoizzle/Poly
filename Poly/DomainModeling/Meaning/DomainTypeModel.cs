@@ -20,10 +20,12 @@ internal sealed class DomainTypeModel {
         _system = system;
     }
 
-    public ExprType Resolve(string domainName) =>
-        _provider.GetTypeDefinition(domainName) is { } definition
+    public ExprType Resolve(string domainName) {
+        ArgumentException.ThrowIfNullOrEmpty(domainName);
+        return _provider.GetTypeDefinition(domainName) is { } definition
             ? new ExprType(definition, Optional: false, domainName, _provider.DeclarationOf(domainName))
             : ExprType.Unresolved;
+    }
 
     public ExprType OfProperty(Property property) {
         ArgumentNullException.ThrowIfNull(property);

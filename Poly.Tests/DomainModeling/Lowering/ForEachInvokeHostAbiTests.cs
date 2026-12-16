@@ -33,7 +33,6 @@ public class ForEachInvokeHostAbiTests {
         var off = new EffectLoweringPass(source, LoweringFixtures.Context(new Parameter("entity"), source));
         var lowered = off.TryLowerVmNode(
             new ForEachInvokeEffect("Items", "item", null, "Process", []));
-        await Assert.That(lowered).IsNotNull();
         await Assert.That(lowered).IsTypeOf<Block>();
     }
 

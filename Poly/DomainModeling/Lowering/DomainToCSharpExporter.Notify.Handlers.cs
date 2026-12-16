@@ -82,9 +82,7 @@ public sealed partial class DomainToCSharpExporter {
                         ActionResultType: new NamedTypeReference("DomainResult"));
                     var effectPass = new EffectLoweringPass(entity, context);
                     var composite = new CompositeEffect(subscriptionEffects);
-                    handlerBody = effectPass.TryLowerVmNode(composite)
-                        ?? throw new InvalidOperationException(
-                            "Subscription effects could not be lowered to a Syntax AST node.");
+                    handlerBody = effectPass.TryLowerVmNode(composite);
                     // A subscription is its own trigger for the automatic-transition loop guard.
                     if (EffectHelpers.HasAutomaticTransitions(entity))
                         handlerBody = Prefixed(

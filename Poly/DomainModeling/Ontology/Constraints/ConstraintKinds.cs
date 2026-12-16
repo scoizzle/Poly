@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 using Poly.DomainModeling.Analysis;
 
 namespace Poly.DomainModeling.Ontology.Constraints;
@@ -88,19 +90,141 @@ internal sealed class ConstraintKind {
 }
 
 /// <summary>
-/// The single registry of constraint kinds. Adding a kind means adding one row here; a
-/// constraint type with no row is Unmergeable, Undecided (DMCS003) and prints as
-/// <c>?TypeName</c> — it never silently falls through to a default that decides.
+/// The single registry of constraint kinds: an exhaustive switch over the closed
+/// <see cref="Constraint"/> hierarchy, so a new constraint record without a row does not compile.
 /// </summary>
 internal static class ConstraintKinds {
-    private static readonly Dictionary<Type, ConstraintKind> ByType = Build();
+    private static readonly ConstraintKind Range = Row<RangeConstraint>(
+        merge: ConstraintMerge.MergeRangeResult,
+        join: ConstraintMerge.JoinRange,
+        identical: (x, y) => ConstraintMerge.BoundsEqual(x.Minimum, y.Minimum) && ConstraintMerge.BoundsEqual(x.Maximum, y.Maximum) && Equals(x.Intervals, y.Intervals),
+        evaluate: (r, v) => ConstraintValidation.RangeVerdict(r, v),
+        describe: ConstraintValidation.FormatRange,
+        // A union has no DSL word; it prints as its hull, a sound widening.
+        print: (r, host) => $"range({host.Bound(r.Minimum)}, {host.Bound(r.Maximum)})",
+        decide: WriteVerification.DecideRange,
+        writeRelevant: true);
 
-    /// <summary>Every registered kind.</summary>
-    public static IReadOnlyCollection<ConstraintKind> All => ByType.Values;
+    private static readonly ConstraintKind Length = Row<LengthConstraint>(
+        merge: (a, b) => ConstraintMerge.MergeLength(a, b) is { } length
+            ? ConstraintMergeResult.Of(length)
+            : ConstraintMergeResult.Empty,
+        join: (a, b) => new LengthConstraint(Math.Min(a.MinLength, b.MinLength), Math.Max(a.MaxLength, b.MaxLength)),
+        identical: (x, y) => x.MinLength == y.MinLength && x.MaxLength == y.MaxLength,
+        evaluate: (l, v) => ConstraintValidation.Of(ConstraintValidation.IsValidLength(v, l.MinLength, l.MaxLength)),
+        describe: l => $"length({l.MinLength}, {l.MaxLength})",
+        print: (l, host) => l.MinLength == l.MaxLength
+            ? $"length({host.Number(l.MinLength)})"
+            : $"length({host.Number(l.MinLength)}, {host.Number(l.MaxLength)})",
+        decide: WriteVerification.DecideLength,
+        writeRelevant: true);
 
-    /// <summary>The kind row for <paramref name="constraint"/>, or null when unregistered.</summary>
-    public static ConstraintKind? Of(Constraint constraint) =>
-        ByType.GetValueOrDefault(constraint.GetType());
+    private static readonly ConstraintKind Required = Row<RequiredConstraint>(
+        merge: (_, _) => ConstraintMergeResult.Of(new RequiredConstraint()),
+        join: (_, _) => new RequiredConstraint(),
+        identical: (_, _) => true,
+        evaluate: (_, v) => ConstraintValidation.Of(v is not null),
+        describe: _ => "required (non-null)",
+        print: null);
+
+    private static readonly ConstraintKind Optional = Row<OptionalConstraint>(
+        merge: (_, _) => ConstraintMergeResult.Of(new OptionalConstraint()),
+        join: (_, _) => new OptionalConstraint(),
+        identical: (_, _) => true,
+        evaluate: (_, _) => ConstraintVerdict.Satisfied, // optional is the opt-out of requiredness; any value (incl. null) is legal
+        describe: _ => "optional",
+        print: (_, _) => "optional");
+
+    private static readonly ConstraintKind Equality = Row<EqualityConstraint>(
+        merge: (a, b) => Equals(a.ExpectedValue, b.ExpectedValue)
+            ? ConstraintMergeResult.Of(a)
+            : ConstraintMergeResult.Empty,
+        join: null,
+        identical: (x, y) => Equals(x.ExpectedValue, y.ExpectedValue),
+        evaluate: (eq, v) => ConstraintValidation.Of(Equals(v, eq.ExpectedValue)),
+        describe: eq => $"== {eq.ExpectedValue}",
+        print: (e, host) => $"equals({host.Literal(e.ExpectedValue)})",
+        decide: WriteVerification.DecideEquality,
+        writeRelevant: true);
+
+    private static readonly ConstraintKind Pattern = Row<PatternConstraint>(
+        // Two different patterns are a conjunction (a string can match both), not bottom:
+        // not one pattern, so Unmergeable; AbstractValue keeps both (ConstraintMerge.Coexists).
+        merge: (a, b) => string.Equals(a.Pattern, b.Pattern, StringComparison.Ordinal)
+            ? ConstraintMergeResult.Of(a)
+            : ConstraintMergeResult.Unmergeable,
+        join: null,
+        identical: (x, y) => string.Equals(x.Pattern, y.Pattern, StringComparison.Ordinal),
+        evaluate: (p, v) => ConstraintValidation.Of(ConstraintValidation.IsValidPattern(v, p.Pattern)),
+        describe: p => $"pattern({p.Pattern})",
+        print: (p, host) => $"pattern(\"{host.EscapeString(p.Pattern)}\")",
+        decide: WriteVerification.DecidePattern,
+        writeRelevant: true);
+
+    private static readonly ConstraintKind Unique = Row<UniqueConstraint>(
+        merge: (a, _) => ConstraintMergeResult.Of(a),
+        join: null,
+        identical: (_, _) => true,
+        evaluate: (_, _) => ConstraintVerdict.Satisfied, // cannot validate statically; requires instance set
+        describe: _ => "unique",
+        print: (_, _) => "unique");
+
+    private static readonly ConstraintKind DefaultValue = Row<DefaultValueConstraint>(
+        merge: (a, b) => ConstraintMerge.SameDefault(a.Expression, b.Expression)
+            ? ConstraintMergeResult.Of(a)
+            : ConstraintMergeResult.Empty,
+        join: null,
+        identical: (x, y) => ConstraintMerge.SameDefault(x.Expression, y.Expression),
+        evaluate: (_, _) => ConstraintVerdict.Satisfied, // default-expression does not constrain assignment
+        describe: _ => "default(...)",
+        print: (dv, host) => $"default({host.Expression(dv.Expression)})");
+
+    private static readonly ConstraintKind Relational = Row<RelationalConstraint>(
+        // Same pair: intersect the ordering sets (none left = bottom). A different pair is an
+        // independent fact: Unmergeable, kept beside it (ConstraintMerge.Coexists).
+        merge: (a, b) => !string.Equals(a.Other, b.Other, StringComparison.Ordinal)
+            ? ConstraintMergeResult.Unmergeable
+            : (a.Orderings & b.Orderings) is var both and not RelationalOrdering.None
+                ? ConstraintMergeResult.Of(a with { Orderings = both })
+                : ConstraintMergeResult.Empty,
+        // Same pair: union of the orderings; all three (no information) or a different pair drops the axis.
+        join: (a, b) => string.Equals(a.Other, b.Other, StringComparison.Ordinal)
+            && (a.Orderings | b.Orderings) is var either and not RelationalOrdering.All
+                ? a with { Orderings = either }
+                : null,
+        identical: (x, y) => string.Equals(x.Other, y.Other, StringComparison.Ordinal) && x.Orderings == y.Orderings,
+        // A relation needs the other property's value; a lone literal cannot decide it.
+        evaluate: (_, _) => ConstraintVerdict.Undecided,
+        describe: r => $"{RelationalConstraint.Symbol(r.Orderings)} {r.Other}",
+        print: null);
+
+    /// <summary>
+    /// Every registered kind, derived from the exhaustive <see cref="Of"/> switch so the list
+    /// cannot fall out of step with it.
+    /// </summary>
+    public static IReadOnlyCollection<ConstraintKind> All { get; } = BuildAll();
+
+    private static ConstraintKind[] BuildAll() =>
+        [.. typeof(Constraint).Assembly.GetTypes()
+            .Where(type => !type.IsAbstract && typeof(Constraint).IsAssignableFrom(type))
+            .OrderBy(type => type.Name, StringComparer.Ordinal)
+            .Select(type => Of((Constraint)RuntimeHelpers.GetUninitializedObject(type)))];
+
+    /// <summary>The kind row for <paramref name="constraint"/>.</summary>
+    public static ConstraintKind Of(Constraint constraint) {
+        ArgumentNullException.ThrowIfNull(constraint);
+        return constraint switch {
+            RangeConstraint => Range,
+            LengthConstraint => Length,
+            RequiredConstraint => Required,
+            OptionalConstraint => Optional,
+            EqualityConstraint => Equality,
+            PatternConstraint => Pattern,
+            UniqueConstraint => Unique,
+            DefaultValueConstraint => DefaultValue,
+            RelationalConstraint => Relational,
+        };
+    }
 
     private static ConstraintKind Row<T>(
         Func<T, T, ConstraintMergeResult> merge,
@@ -123,105 +247,4 @@ internal static class ConstraintKinds {
             print is null ? null : (c, host) => print((T)c, host),
             decide is null ? ConstraintValidation.Undecided : (c, v) => decide((T)c, v),
             writeRelevant);
-
-    private static Dictionary<Type, ConstraintKind> Build() {
-        var rows = new[] {
-            Row<RangeConstraint>(
-                merge: ConstraintMerge.MergeRangeResult,
-                join: ConstraintMerge.JoinRange,
-                identical: (x, y) => ConstraintMerge.BoundsEqual(x.Minimum, y.Minimum) && ConstraintMerge.BoundsEqual(x.Maximum, y.Maximum) && Equals(x.Intervals, y.Intervals),
-                evaluate: (r, v) => ConstraintValidation.RangeVerdict(r, v),
-                describe: ConstraintValidation.FormatRange,
-                // A union has no DSL word; it prints as its hull, a sound widening.
-                print: (r, host) => $"range({host.Bound(r.Minimum)}, {host.Bound(r.Maximum)})",
-                decide: WriteVerification.DecideRange,
-                writeRelevant: true),
-            Row<LengthConstraint>(
-                merge: (a, b) => ConstraintMerge.MergeLength(a, b) is { } length
-                    ? ConstraintMergeResult.Of(length)
-                    : ConstraintMergeResult.Empty,
-                join: (a, b) => new LengthConstraint(Math.Min(a.MinLength, b.MinLength), Math.Max(a.MaxLength, b.MaxLength)),
-                identical: (x, y) => x.MinLength == y.MinLength && x.MaxLength == y.MaxLength,
-                evaluate: (l, v) => ConstraintValidation.Of(ConstraintValidation.IsValidLength(v, l.MinLength, l.MaxLength)),
-                describe: l => $"length({l.MinLength}, {l.MaxLength})",
-                print: (l, host) => l.MinLength == l.MaxLength
-                    ? $"length({host.Number(l.MinLength)})"
-                    : $"length({host.Number(l.MinLength)}, {host.Number(l.MaxLength)})",
-                decide: WriteVerification.DecideLength,
-                writeRelevant: true),
-            Row<RequiredConstraint>(
-                merge: (_, _) => ConstraintMergeResult.Of(new RequiredConstraint()),
-                join: (_, _) => new RequiredConstraint(),
-                identical: (_, _) => true,
-                evaluate: (_, v) => ConstraintValidation.Of(v is not null),
-                describe: _ => "required (non-null)",
-                print: null),
-            Row<OptionalConstraint>(
-                merge: (_, _) => ConstraintMergeResult.Of(new OptionalConstraint()),
-                join: (_, _) => new OptionalConstraint(),
-                identical: (_, _) => true,
-                evaluate: (_, _) => ConstraintVerdict.Satisfied, // optional is the opt-out of requiredness; any value (incl. null) is legal
-                describe: _ => "optional",
-                print: (_, _) => "optional"),
-            Row<EqualityConstraint>(
-                merge: (a, b) => Equals(a.ExpectedValue, b.ExpectedValue)
-                    ? ConstraintMergeResult.Of(a)
-                    : ConstraintMergeResult.Empty,
-                join: null,
-                identical: (x, y) => Equals(x.ExpectedValue, y.ExpectedValue),
-                evaluate: (eq, v) => ConstraintValidation.Of(Equals(v, eq.ExpectedValue)),
-                describe: eq => $"== {eq.ExpectedValue}",
-                print: (e, host) => $"equals({host.Literal(e.ExpectedValue)})",
-                decide: WriteVerification.DecideEquality,
-                writeRelevant: true),
-            Row<PatternConstraint>(
-                // Two different patterns are a conjunction (a string can match both), not bottom:
-                // not one pattern, so Unmergeable; AbstractValue keeps both (ConstraintMerge.Coexists).
-                merge: (a, b) => string.Equals(a.Pattern, b.Pattern, StringComparison.Ordinal)
-                    ? ConstraintMergeResult.Of(a)
-                    : ConstraintMergeResult.Unmergeable,
-                join: null,
-                identical: (x, y) => string.Equals(x.Pattern, y.Pattern, StringComparison.Ordinal),
-                evaluate: (p, v) => ConstraintValidation.Of(ConstraintValidation.IsValidPattern(v, p.Pattern)),
-                describe: p => $"pattern({p.Pattern})",
-                print: (p, host) => $"pattern(\"{host.EscapeString(p.Pattern)}\")",
-                decide: WriteVerification.DecidePattern,
-                writeRelevant: true),
-            Row<UniqueConstraint>(
-                merge: (a, _) => ConstraintMergeResult.Of(a),
-                join: null,
-                identical: (_, _) => true,
-                evaluate: (_, _) => ConstraintVerdict.Satisfied, // cannot validate statically; requires instance set
-                describe: _ => "unique",
-                print: (_, _) => "unique"),
-            Row<DefaultValueConstraint>(
-                merge: (a, b) => ConstraintMerge.SameDefault(a.Expression, b.Expression)
-                    ? ConstraintMergeResult.Of(a)
-                    : ConstraintMergeResult.Empty,
-                join: null,
-                identical: (x, y) => ConstraintMerge.SameDefault(x.Expression, y.Expression),
-                evaluate: (_, _) => ConstraintVerdict.Satisfied, // default-expression does not constrain assignment
-                describe: _ => "default(...)",
-                print: (dv, host) => $"default({host.Expression(dv.Expression)})"),
-            Row<RelationalConstraint>(
-                // Same pair: intersect the ordering sets (none left = bottom). A different pair is an
-                // independent fact: Unmergeable, kept beside it (ConstraintMerge.Coexists).
-                merge: (a, b) => !string.Equals(a.Other, b.Other, StringComparison.Ordinal)
-                    ? ConstraintMergeResult.Unmergeable
-                    : (a.Orderings & b.Orderings) is var both and not RelationalOrdering.None
-                        ? ConstraintMergeResult.Of(a with { Orderings = both })
-                        : ConstraintMergeResult.Empty,
-                // Same pair: union of the orderings; all three (no information) or a different pair drops the axis.
-                join: (a, b) => string.Equals(a.Other, b.Other, StringComparison.Ordinal)
-                    && (a.Orderings | b.Orderings) is var either and not RelationalOrdering.All
-                        ? a with { Orderings = either }
-                        : null,
-                identical: (x, y) => string.Equals(x.Other, y.Other, StringComparison.Ordinal) && x.Orderings == y.Orderings,
-                // A relation needs the other property's value; a lone literal cannot decide it.
-                evaluate: (_, _) => ConstraintVerdict.Undecided,
-                describe: r => $"{RelationalConstraint.Symbol(r.Orderings)} {r.Other}",
-                print: null),
-        };
-        return rows.ToDictionary(r => r.Type);
-    }
 }

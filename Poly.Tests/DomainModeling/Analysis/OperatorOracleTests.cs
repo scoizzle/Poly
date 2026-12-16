@@ -571,24 +571,43 @@ public class OperatorOracleTests {
         await Assert.That(divergences.Length).IsEqualTo(expectedTotal);
     }
 
+    /// <summary>
+    /// Every slice that reads <see cref="OperatorOracle.Run"/> in one test: the grid is built once, here, and each
+    /// slice's assertions run and report together, so no sibling test sits in a parallel slot waiting on the grid.
+    /// </summary>
     [Test]
-    public async Task AnalyzerDisagrees_EveryDivergenceIsOwned_AndNoEntryIsStale() =>
+    public async Task Grid_EverySlice_IsAsOwned() {
+        using (Assert.Multiple()) {
+            await AnalyzerDisagrees_EveryDivergenceIsOwned_AndNoEntryIsStale();
+            await LoweredAnalysisDisagrees_EveryDivergenceIsOwned_AndNoEntryIsStale();
+            await AbiDivergesFromTree_EveryDivergenceIsOwned_AndNoEntryIsStale();
+            await AbiRejectsDefined_EveryDivergenceIsOwned_AndNoEntryIsStale();
+            await PolicyDefinesWhatCSharpRejects_IsExactlyTheShiftCountPolicy();
+            await Ledger_TheMasterGridCells_AreOwnedAsBeforeT18b();
+            await Ledger_CoversTheWholeGrid_WithinBudget_AndChecksEveryDefinedValue();
+            await Issue832_FixedValueCells_AnswerAtCSharpsTypeAndValue();
+            await Probe_Int32PlusInt32_TreeAndAbiBothSay32BitWrap();
+            await Probe_NumberOpNumber_IsIntegerTruncation_AndFloatPlusNumberLosesPrecisionAbove2Pow53();
+            await Probe_DecimalPlusDecimal_IsExact_AndDecimalPlusNumberConvertsWithoutATreeNode();
+            await Probe_Float64TimesDecimal_IsNoneInTheTree_RejectedByTheLoweredAnalysis();
+            await Probe_UInt8BitwiseOrUInt64_AnswersTheUInt64MaxValue();
+            await AnalyzerColumn_NeverSwallowsAnException();
+        }
+    }
+
+    private static async Task AnalyzerDisagrees_EveryDivergenceIsOwned_AndNoEntryIsStale() =>
         await AssertOwned(OracleKind.AnalyzerDisagrees, AnalyzerRules, 32);
 
-    [Test]
-    public async Task LoweredAnalysisDisagrees_EveryDivergenceIsOwned_AndNoEntryIsStale() =>
+    private static async Task LoweredAnalysisDisagrees_EveryDivergenceIsOwned_AndNoEntryIsStale() =>
         await AssertOwned(OracleKind.LoweredAnalysisDisagrees, LoweredRules, 102);
 
-    [Test]
-    public async Task AbiDivergesFromTree_EveryDivergenceIsOwned_AndNoEntryIsStale() =>
+    private static async Task AbiDivergesFromTree_EveryDivergenceIsOwned_AndNoEntryIsStale() =>
         await AssertOwned(OracleKind.AbiDivergesFromTree, AbiRules, 2351);
 
-    [Test]
-    public async Task AbiRejectsDefined_EveryDivergenceIsOwned_AndNoEntryIsStale() =>
+    private static async Task AbiRejectsDefined_EveryDivergenceIsOwned_AndNoEntryIsStale() =>
         await AssertOwned(OracleKind.AbiRejectsDefined, RejectedDefinedRules, 0);
 
-    [Test]
-    public async Task PolicyDefinesWhatCSharpRejects_IsExactlyTheShiftCountPolicy() =>
+    private static async Task PolicyDefinesWhatCSharpRejects_IsExactlyTheShiftCountPolicy() =>
         await AssertOwned(OracleKind.PolicyDefinesWhatCSharpRejects, PolicyRules, 110);
 
     /// <summary>
@@ -607,8 +626,7 @@ public class OperatorOracleTests {
 
     private static bool IsNative(string? operand) => operand is "NInt" or "NUInt";
 
-    [Test]
-    public async Task Ledger_TheMasterGridCells_AreOwnedAsBeforeT18b() {
+    private static async Task Ledger_TheMasterGridCells_AreOwnedAsBeforeT18b() {
         var (cells, _) = OperatorOracle.Run.Value;
         var problems = new List<string>();
         foreach (var (rules, master) in new[] { (LoweredRules, MasterLowered), (AbiRules, MasterAbi) }) {
@@ -624,8 +642,7 @@ public class OperatorOracleTests {
         await Assert.That(cells.Count(static c => !IsNative(c.Left) && !IsNative(c.Right))).IsEqualTo(8800);
     }
 
-    [Test]
-    public async Task Ledger_CoversTheWholeGrid_WithinBudget_AndChecksEveryDefinedValue() {
+    private static async Task Ledger_CoversTheWholeGrid_WithinBudget_AndChecksEveryDefinedValue() {
         var (cells, elapsed) = OperatorOracle.Run.Value;
         var binary = Enum.GetValues<OperatorKind>().Count(static k => OperatorShape.ArityOf(k) == 2);
         var unary = Enum.GetValues<OperatorKind>().Length - binary;
@@ -783,8 +800,7 @@ public class OperatorOracleTests {
     /// the type the tree states — so the value below is compared at C#'s type, not at a type the analysis invented. The
     /// VM's own answer then carries no value divergence: it is that value.
     /// </summary>
-    [Test]
-    public async Task Issue832_FixedValueCells_AnswerAtCSharpsTypeAndValue() {
+    private static async Task Issue832_FixedValueCells_AnswerAtCSharpsTypeAndValue() {
         var problems = new List<string>();
         foreach (var (leftName, kind, rightName) in FixedValueCells832) {
             var left = OperatorOracle.GridOperands.Single(o => o.Name == leftName);
@@ -807,8 +823,7 @@ public class OperatorOracleTests {
         await Assert.That(problems).IsEmpty();
     }
 
-    [Test]
-    public async Task Probe_Int32PlusInt32_TreeAndAbiBothSay32BitWrap() {
+    private static async Task Probe_Int32PlusInt32_TreeAndAbiBothSay32BitWrap() {
         // The T-03b seed said the VM returns long. With typed Int32 operands it does not: it wraps at 32 bits,
         // as the tree (C#) states. Only constants widen (ArithmeticNodeTests.Add_TwoIntegers).
         var cell = Cell("Int32", OperatorKind.Add, "Int32");
@@ -818,15 +833,13 @@ public class OperatorOracleTests {
         await Assert.That(cell.Divergences).IsEmpty();
     }
 
-    [Test]
-    public async Task Probe_NumberOpNumber_IsIntegerTruncation_AndFloatPlusNumberLosesPrecisionAbove2Pow53() {
+    private static async Task Probe_NumberOpNumber_IsIntegerTruncation_AndFloatPlusNumberLosesPrecisionAbove2Pow53() {
         await Assert.That(Cell("Number", OperatorKind.Divide, "Number").Abi).Contains("S1=1286742750677284");
         await Assert.That(Cell("Number", OperatorKind.Add, "Float").Abi).Contains("S1=9007199254740994");
         await Assert.That(Cell("Number", OperatorKind.Add, "Float").Tree).Contains("conv(Implicit/intrinsic,id)");
     }
 
-    [Test]
-    public async Task Probe_DecimalPlusDecimal_IsExact_AndDecimalPlusNumberConvertsWithoutATreeNode() {
+    private static async Task Probe_DecimalPlusDecimal_IsExact_AndDecimalPlusNumberConvertsWithoutATreeNode() {
         await Assert.That(Cell("Decimal", OperatorKind.Add, "Decimal").Abi).Contains("S1=0.3").And.Contains("Decimal;");
         var mixed = Cell("Decimal", OperatorKind.Add, "Number");
         await Assert.That(mixed.Tree).Contains("conv(id,Implicit/declared)");
@@ -834,8 +847,7 @@ public class OperatorOracleTests {
     }
 
     /// <summary>Issue 815: the platform defines no Float64 * Decimal, and the lowered analysis now says so (T-18); the ABI never runs it.</summary>
-    [Test]
-    public async Task Probe_Float64TimesDecimal_IsNoneInTheTree_RejectedByTheLoweredAnalysis() {
+    private static async Task Probe_Float64TimesDecimal_IsNoneInTheTree_RejectedByTheLoweredAnalysis() {
         var cell = Cell("Float", OperatorKind.Multiply, "Decimal");
         await Assert.That(cell.Tree).IsEqualTo("none");
         await Assert.That(cell.Lowered).StartsWith("error: arithmetic operand is not numeric (got 'Double' and 'Decimal')");
@@ -848,8 +860,7 @@ public class OperatorOracleTests {
     /// change fixes the uint arithmetic width plus the float and ulong answer shape. The operands are exactly
     /// representable and the text is the oracle's invariant-culture rendering, so the pin is the same on arm64 and x64.
     /// </summary>
-    [Test]
-    public async Task Probe_UInt8BitwiseOrUInt64_AnswersTheUInt64MaxValue() {
+    private static async Task Probe_UInt8BitwiseOrUInt64_AnswersTheUInt64MaxValue() {
         await Assert.That(Cell("UInt8", OperatorKind.BitwiseOr, "UInt64").Abi).IsEqualTo("UInt64; S1=255; S2=18446744073709551615");
     }
 
@@ -869,8 +880,7 @@ public class OperatorOracleTests {
         await Assert.That(lines.Length).IsEqualTo(OperatorOracle.Run.Value.Cells.Count);
     }
 
-    [Test]
-    public async Task AnalyzerColumn_NeverSwallowsAnException() {
+    private static async Task AnalyzerColumn_NeverSwallowsAnException() {
         // An exception in the analyzer column is a finding, not a blank cell.
         var errors = OperatorOracle.Run.Value.Cells.Where(static c => c.Analyzer.StartsWith("error:", StringComparison.Ordinal))
             .Select(static c => $"{c.Key}: {c.Analyzer}").ToArray();

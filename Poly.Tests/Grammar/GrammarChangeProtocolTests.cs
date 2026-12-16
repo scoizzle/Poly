@@ -103,72 +103,55 @@ public sealed class GrammarChangeProtocolTests {
             PatternRowExamples.For(PatternRowAllowList.CSharp));
 
     /// <summary>
-    /// (e) Every pattern row of both tables against its printer fill: no violation on the real
-    /// tables, with the allow-list as it stands.
+    /// (e) Every pattern row of both tables against its printer fill: no violation on the real tables, with
+    /// the allow-list as it stands. The rest of the drive's checks are slices of the same lazy corpus, so they
+    /// share this one test's run: (f) a synthetic row with no fill fails, (g) the floors are observed, (i) the
+    /// drive refuses only the listed inputs, and (h) every observation is of a checked table.
     /// </summary>
     [Test]
     public async Task Item18_GrammarChangeProtocol_ChecksPatternRowsAgainstPrinterFills() {
-        var violations = new List<string>();
-        violations.AddRange(CheckDsl(DslGrammar.Core).Select(v => $"dsl {v}"));
-        violations.AddRange(CheckCSharp().Select(v => $"csharp {v}"));
+        using (Assert.Multiple()) {
+            var violations = new List<string>();
+            violations.AddRange(CheckDsl(DslGrammar.Core).Select(v => $"dsl {v}"));
+            violations.AddRange(CheckCSharp().Select(v => $"csharp {v}"));
 
-        await Assert.That(violations).IsEmpty();
-    }
+            await Assert.That(violations).IsEmpty();
 
-    /// <summary>
-    /// (f) A synthetic pattern row with no printer fill fails the check: it is the only violation
-    /// the real drive reports against a table that adds it.
-    /// </summary>
-    [Test]
-    public async Task Item18_SyntheticRowWithNoPrinterFill_FailsTheProtocolCheck() {
-        var widened = DslGrammar.Core.ToBuilder()
-            .Define("synthetic-row").Pattern("no-fill").Kind(DslTokenKind.Domain).Commit()
-            .Build();
+            // (f) A synthetic pattern row with no printer fill fails the check: it is the only violation the real
+            // drive reports against a table that adds it.
+            var widened = DslGrammar.Core.ToBuilder()
+                .Define("synthetic-row").Pattern("no-fill").Kind(DslTokenKind.Domain).Commit()
+                .Build();
 
-        var violations = CheckDsl(widened);
+            await Assert.That(CheckDsl(widened).Select(v => $"{v.Check} {v.Rule}/{v.Pattern}"))
+                .IsEquivalentTo(new[] { "Unobserved synthetic-row/no-fill" });
 
-        await Assert.That(violations.Select(v => $"{v.Check} {v.Rule}/{v.Pattern}"))
-            .IsEquivalentTo(new[] { "Unobserved synthetic-row/no-fill" });
-    }
+            // (g) The floors: the drive observes the named rows on each surface. A floor row's name is first looked
+            // up in the table, so renaming one fails here instead of shrinking the floor.
+            var floorViolations = new List<string>();
+            floorViolations.AddRange(PatternRowChecker.CheckFloor(
+                PatternRowCorpus.DslSurface(DslGrammar.Core), ObservationsOf(DslGrammar.Core), PatternRowFloors.Dsl)
+                .Select(v => $"dsl {v}"));
+            floorViolations.AddRange(PatternRowChecker.CheckFloor(
+                PatternRowCorpus.CSharpSurface(CSharpGrammar.Table), ObservationsOf(CSharpGrammar.Table), PatternRowFloors.CSharp)
+                .Select(v => $"csharp {v}"));
 
-    /// <summary>
-    /// (g) The floors: the drive observes the named rows on each surface. A floor row's name is
-    /// first looked up in the table, so renaming one fails here instead of shrinking the floor.
-    /// </summary>
-    [Test]
-    public async Task Item18_DriveObservesTheFloorRows() {
-        var violations = new List<string>();
-        violations.AddRange(PatternRowChecker.CheckFloor(
-            PatternRowCorpus.DslSurface(DslGrammar.Core), ObservationsOf(DslGrammar.Core), PatternRowFloors.Dsl)
-            .Select(v => $"dsl {v}"));
-        violations.AddRange(PatternRowChecker.CheckFloor(
-            PatternRowCorpus.CSharpSurface(CSharpGrammar.Table), ObservationsOf(CSharpGrammar.Table), PatternRowFloors.CSharp)
-            .Select(v => $"csharp {v}"));
+            await Assert.That(floorViolations).IsEmpty();
 
-        await Assert.That(violations).IsEmpty();
-    }
+            // (i) The drive refuses exactly the listed inputs: a writer that starts refusing more inputs cannot
+            // shrink the observed coverage silently, and a refusal that is fixed deletes its entry.
+            await Assert.That(PatternRowChecker.CheckRefusals(PatternRowCorpus.Refusals, PatternRowCorpus.ExpectedRefusals)).IsEmpty();
 
-    /// <summary>
-    /// (i) The drive refuses exactly the listed inputs: a writer that starts refusing more inputs cannot
-    /// shrink the observed coverage silently, and a refusal that is fixed deletes its entry.
-    /// </summary>
-    [Test]
-    public async Task Item18_DriveRefusesOnlyTheListedInputs() =>
-        await Assert.That(PatternRowChecker.CheckRefusals(PatternRowCorpus.Refusals, PatternRowCorpus.ExpectedRefusals)).IsEmpty();
+            // (h) Every observation belongs to a checked table, so a print from another grammar cannot pass by
+            // being filtered out.
+            var observations = PatternRowCorpus.Observations;
+            var fromOtherTables = observations
+                .Where(o => !ReferenceEquals(o.Grammar, DslGrammar.Core) && !ReferenceEquals(o.Grammar, CSharpGrammar.Table))
+                .Select(o => $"{o.Rule}/{o.Pattern}: {o.Text}")
+                .ToList();
 
-    /// <summary>
-    /// (h) Every observation belongs to a checked table, so a print from another grammar cannot
-    /// pass by being filtered out.
-    /// </summary>
-    [Test]
-    public async Task Item18_EveryObservation_IsOfACheckedTable() {
-        var observations = PatternRowCorpus.Observations;
-        var fromOtherTables = observations
-            .Where(o => !ReferenceEquals(o.Grammar, DslGrammar.Core) && !ReferenceEquals(o.Grammar, CSharpGrammar.Table))
-            .Select(o => $"{o.Rule}/{o.Pattern}: {o.Text}")
-            .ToList();
-
-        await Assert.That(observations).IsNotEmpty();
-        await Assert.That(fromOtherTables).IsEmpty();
+            await Assert.That(observations).IsNotEmpty();
+            await Assert.That(fromOtherTables).IsEmpty();
+        }
     }
 }

@@ -85,7 +85,7 @@ These override AGENTS.md's temporary charter where they differ:
 | Branching | Slices are PRs against `master` after #1180 (brief override of `stream/platform`) | every slice |
 | Merging | A slice PR merges without a separate owner click once its head builds with 0 warnings, passes the full suite (both test projects after #1180), has required CI checks green, and its diff stays inside the slice paths; a red slice never merges | every slice |
 | First move | The type-level architecture guard test is the first commit inside slice 1, before the Grammar move | 1 |
-| Host shape | Charter shape: `src/Poly.Cli` is the composition root with `ToolCommandName` `poly` (`poly mcp`, `poly build`, `poly check`, `poly lsp`, …) on the already-pinned `System.CommandLine`; `polyc` is removed with **no alias**; `Poly` becomes a code-free umbrella package. Assembly/package stays `Poly.Cli` (avoids `poly.dll` vs `Poly.dll`) | 14, 15 |
+| Host shape | `Poly` **is** the CLI: `src/Poly` (assembly and project `Poly`, `OutputType` Exe, command `poly`) is the composition root (`poly mcp`, `poly build`, `poly check`, `poly lsp`, …) on the already-pinned `System.CommandLine`. `polyc` is removed with **no alias**. No `Poly.Cli` project and no umbrella package: slice 8 dissolves the `Poly` library, so the name is free and there is no `poly.dll`/`Poly.dll` collision. Shipping it as a NuGet tool (`PackAsTool`) is a later row, not part of the split. Overrides the charter's `Poly.Cli` + umbrella shape | 14, 15 |
 | `uses` vocabulary | "Extension" means only a `Poly.Extensions.*` module project. The `uses` concept is renamed **library**: `ExtensionCatalog` → `LibraryCatalog`, `AddDomainExtensionChange` → `AddDomainLibraryChange`, CORE/DSL guide/MCP tool text say "library". The DSL `uses` keyword is unchanged | 2 |
 | CLR type identity (#998 T12c, CORE.md:232) | A platform-neutral CLR type system in `Poly.Introspection` owns process-wide CLR and AST-collection definitions (`List<int>`); the C# type system layers its rules over it. CORE.md:232 is rewritten in the same slice | 4 (edge 3), 6 (T12c fallback) |
 | Platform neutrality | DomainModeling may name CLR types through the neutral CLR type system; it hard-codes no C#, SQL or target semantics | 4, 6, 8 |
@@ -122,7 +122,7 @@ verification: Poly.Verification (future seam only, NOT built: independent
               propose/check/promote orchestration; promotion writes through
               Poly.DomainModeling.Evolution)
 hosts:        Poly.Compile · Poly.DslCompiler · Poly.Mcp
-root:         Poly.Cli — the `poly` command (composition root; loads modules, owns Main)
+root:         Poly — the `poly` command (composition root; loads modules, owns Main)
 ```
 
 Rules:
@@ -276,8 +276,8 @@ projection contract; `ContractFill/` and `Dispatch/` stay in `Poly.DomainModelin
 at the repo root in the target layout; root keeps only `Poly.slnx`, config,
 docs, scripts and `src/`. Target paths: `src/Poly.Runtime` (moved from root
 `Poly.Runtime/`), `src/Poly.Mcp` (from root `Poly.Mcp/`), `src/Poly.Compile`,
-`src/Poly.DslCompiler`, `src/Poly.Cli` (from `src/polyc`; the `poly` command),
-`src/Poly` (code-free umbrella package), `src/Poly.Grammar`, `src/Poly.Introspection`,
+`src/Poly.DslCompiler`, `src/Poly` (from `src/polyc`; the `poly` command),
+`src/Poly.Grammar`, `src/Poly.Introspection`,
 `src/Poly.AbstractSyntax`, `src/Poly.Interpretation`, `src/Poly.DomainModeling`,
 `src/Poly.Extensions.*`, `src/Poly.Tests` (from root `Poly.Tests/`),
 `src/Poly.IntegrationTests` (after #1180 lands), `src/Poly.Benchmarks` (from
@@ -409,16 +409,16 @@ existing projects (slice 1) and to each later extraction slice.
 - **`Poly.Mcp`** — MCP server host library; references Compile, Product,
   DomainModeling/CSharp as needed; no fixed product catalog in the library
   (composition root loads modules).
-- **`Poly.Cli`** (`src/Poly.Cli`, renamed from `src/polyc`) — the composition
-  root (owner ruling 2026-12-17): owns `Main`, module/library registration and
-  dispatch; `ToolCommandName` `poly`, so every host is `poly <subcommand>`
+- **`Poly`** (`src/Poly`, renamed from `src/polyc` once slice 8 has dissolved
+  the `Poly` library) — the CLI and composition root (owner ruling
+  2026-12-17): owns `Main`, module/library registration and dispatch; command
+  `poly`, so every host is `poly <subcommand>`
   (`poly build`, `poly check`, `poly lsp`, `poly mcp`, …) with `--help` on
   every level, parsed by `System.CommandLine` (already pinned in
   `Directory.Packages.props`; no new package version). `polyc` keeps working
-  until slice 15 and is then removed with no alias. No lower module references
-  `Poly.Cli`; no library has `Main`.
-- **`Poly` umbrella package** — code-free; depends on exactly the core modules
-  (`Poly.Grammar` through `Poly.DomainModeling`).
+  until slice 15 and is then removed with no alias. No module references
+  `Poly`; no library has `Main`. No umbrella package. Packaging `Poly` as a
+  NuGet tool is a later row.
 
 Supporting projects all move under `src/`: `src/Poly.Tests`,
 `src/Poly.IntegrationTests` (after #1180), `src/Poly.Benchmarks`,
@@ -696,15 +696,15 @@ green, and its diff is confined to the slice paths; a red slice never merges.
     create `src/Poly.Extensions.TestGeneration` with tests library/contributor/
     artifacts printing through CSharp (if not already in slice 4); move C#
     reserved-name rows to CSharp; update catalog/registration/tests/CORE/guide.
-14. **Split hosts: `Poly.Cli` and `Poly.Mcp` boundary.** Rename `src/polyc` to
-    `src/Poly.Cli`; update Poly.Mcp/Compile/DslCompiler references to direct
+14. **Split hosts: `Poly` and `Poly.Mcp` boundary.** Rename `src/polyc` to
+    `src/Poly` (assembly `Poly`; the library of that name is gone since
+    slice 8); update Poly.Mcp/Compile/DslCompiler references to direct
     module/extension references; remove monolithic references; keep `Poly.Mcp`
     a thin host over libraries (no domain rules/second evaluator/catalog).
-15. **Add the `poly` command and finalize guard.** `src/Poly.Cli` becomes the
-    composition root with `ToolCommandName` `poly` on `System.CommandLine`
+15. **Add the `poly` command and finalize guard.** `src/Poly` becomes the
+    composition root with command `poly` on `System.CommandLine`
     (`poly build/check/lsp/mcp`, `--help` at every level); `polyc` removed with
-    no alias; `Poly` becomes a code-free umbrella package (pack check: no
-    assembly, depends on exactly the core modules); a test enumerates the root
+    no alias; no umbrella package; a test enumerates the root
     command's subcommands against the host list. Update solution/tests/
     benchmarks/demos/CORE/guide/scripts/opencode config; remove transitional
     allow-list entries and guard exceptions; delete the AGENTS.md platform

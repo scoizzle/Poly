@@ -19,7 +19,10 @@ Owner ruling (Scot, 2026-12-17): Poly has zero consumers, so public APIs,
 namespaces, type names and layout may break freely. The plan optimizes for the
 target architecture, not minimal churn. Every slice must build with 0 warnings
 and pass the full suite on its own; no new package dependencies; no new features
-or front ends (leave the seam); do not edit AGENTS.md; commit as Scot; no merges.
+or front ends (leave the seam); do not edit AGENTS.md; commit as Scot. Owner
+granted merge permission (2026-12-17): passing slice PRs may merge once the
+build, full suite and required checks are green; Phase B itself still waits
+for owner approval and #1180.
 
 ### Baseline (master @ `8323bf18`, 2026-12-17)
 
@@ -80,6 +83,7 @@ sitting before slice 1 (the ADR records them; it does not silently ignore them):
 | Item | Charter / AGENTS.md | 2026-12-17 brief / plan |
 |---|---|---|
 | Branching | Stream `stream/platform` slices | Phase B slices are PRs against `master` after #1180 (brief override) |
+| Merging | Merging/closing PRs are owner clicks | Owner granted merge permission for slice PRs when build + full suite + required checks are green; plan PR #1181 still waits for owner approval before Phase B |
 | First move | Architecture test lands first; C# cut out before extraction | Grammar extraction is slice 1 (brief: Grammar first); the type-level architecture guard test is committed first inside slice 1, before the Grammar move |
 | Host shape | `src/Poly.Cli` is the command (`ToolCommandName poly`, `System.CommandLine`); `Poly` is a code-free umbrella package; `polyc` removed with no alias | Brief: hosts (MCP server, `polyc`) below `Poly` executable as composition root; `polyc` surface must keep working. **Open owner decision:** adopt charter shape or brief shape, or composition root in `Poly.Cli` plus `Poly` umbrella and keep `polyc` invocable |
 | Runtime | Charter does not dissolve `Poly.Runtime` | Owner wants no shipped runtime library. Split keeps `Poly.Runtime` as a BCL-only leaf (outside every cycle; dissolving it properly is slice 16, after the split, with its own design tests and review) |
@@ -537,7 +541,10 @@ warnings, passes both test projects once #1180 splits them, updates CORE.md
 (same change for a mechanism/path change), executes `pr1-uncommitted-review-gate`
 and records command/totals/sha. Tests may move/adapt to namespaces but never be
 weakened/deleted to get green. No new package dependencies. One full suite per
-machine at a time. Open owner decisions above close before slice 1.
+machine at a time. Open owner decisions above close before slice 1. A slice PR
+merges without a separate owner click once its head builds with 0 warnings,
+passes the full suite (both test projects after #1180), has required CI checks
+green, and its diff is confined to the slice paths; a red slice never merges.
 
 1. **Architecture guard test (first commit in the PR) + physically relocate all
    projects under `src/` + extract `Poly.Grammar`.** Add a type-level
@@ -709,7 +716,8 @@ Slices 11–13 may split into smaller PRs if diff too large; order is core
 extraction → neutral AST/analysis + DSL front end → front-end/verify-promote
 seam → neutral storage seams → extensions → hosts → composition root. The PoC
 prerequisites land in slices 1–10; storage/host cleanup (11–15) does not gate
-the PoC. No slice starts while an approved PR waits for review.
+the PoC. A green slice merges (owner merge permission, 2026-12-17); the next
+slice starts from updated master.
 
 ## Risks and mitigations
 

@@ -37,8 +37,7 @@ features or front ends (leave the seam), no AGENTS.md edits, no merges.
 Lowest first; **a project may reference only projects to its left**.
 
 ```text
-foundation:   Poly.Foundation (shared helpers; was Poly.Extensions) ·
-              Poly.Runtime (BCL-only generated-code contracts)
+foundation:   Poly.Runtime (BCL-only generated-code contracts; no shared helper project)
 core:         Poly.Grammar
               → Poly.Introspection (type/member/type-system contracts + CLR provider)
               → Poly.AbstractSyntax (AST + analysis framework in one module;
@@ -101,11 +100,17 @@ projects are renamed when their layers move: `Poly.Packs.Storage` →
 the new test-artifact library is `Poly.Extensions.TestGeneration` (HTTP, if a
 separate project, is `Poly.Extensions.Http`; PL/SQL later is
 `Poly.Extensions.PlSql`). Namespaces follow the project names. The existing
-5-file helper project `Poly.Extensions` is renamed to `Poly.Foundation`
-(namespace `Poly.Foundation`) so `Poly.Extensions` belongs solely to the
-Extension module family; its layer stays the lowest foundation layer. The
-current-inventory table above lists master's names; every target section and
-slice uses the new names, and no `Poly.Packs.*` project survives the split.
+6-file helper project `Poly.Extensions` is **retired, not turned into a
+`Poly.Utilities`, `Poly.Foundation` or `Poly.Core` project**: three files are
+unused (`PropertyInfoExtensions`, `SpanBoundsUtilities`, `TypeExtensions`) and
+are deleted; the two live `Guard` methods are folded into `DomainModeling`
+(their only consumer, `Ontology/DomainExpression.cs`); the dictionary
+`GetOrAdd` calls in Ast/Analysis become local `TryGetValue` code (or one stays
+with its consumer); and the one `ZipAll` call in Introspection is inlined into
+`TypeMemberQueryExtensions`. So `Poly.Extensions.*` belongs solely to the
+Extension module family, with no generic helper assembly. The current-inventory
+table above lists master's names; every target section and slice uses the new
+names, and no `Poly.Packs.*` project survives the split.
 
 ## Current project inventory (master @ `8323bf18`)
 
@@ -227,13 +232,14 @@ touched; test namespaces/usings follow the moved types in each slice.
 
 ### Foundation
 
-- **`Poly.Foundation`** (`src/Poly.Foundation`) — move `Poly/Extensions/` (6
-  files, no Poly references) and rename namespace `Poly.Extensions` →
-  `Poly.Foundation`. This frees the `Poly.Extensions.*` namespace family for
-  extension modules.
 - **`Poly.Runtime`** (existing project) — unchanged except rename
   `ConstraintFailureException` namespace `Poly.DomainModeling.Runtime` →
   `Poly.Runtime`; BCL-only. Generated code imports `Poly.Runtime` only.
+- **No shared helper project.** `Poly/Extensions/` is retired in slice 2 rather
+  than extracted as `Poly.Utilities`/`Poly.Core`: unused helpers are deleted and
+  the live ones (`Guard`, the dictionary `GetOrAdd` uses, `ZipAll`) move into
+  their consumers as described above. Every module keeps its own small private
+  helpers; no foundation helper assembly exists.
 
 ### Core (low → high)
 
@@ -258,7 +264,7 @@ touched; test namespaces/usings follow the moved types in each slice.
     `Poly.AbstractSyntax.Analysis`; add the AST-backed type definitions moved
     down from Interpretation (edge 1). Remove the C# type-system default
     (edge 2); callers/session/hosts supply the `ITypeSystem`.
-  References Extensions + Introspection only (allowed leftward;
+  References Introspection only (allowed leftward;
   `MethodDefinitionNode`'s operator/conversion kinds). No project keeps the old
   `Poly.Ast` / `Poly.Analysis` names. Internal rule: AST namespaces never
   reference `Poly.AbstractSyntax.Analysis`; checked by the architecture test.
@@ -402,11 +408,15 @@ No new moduleage dependencies. One full suite per machine at a time.
    test pinning the target layer graph and forbidding reverse project
    references; while the monolith exists it is an explicit transitional node
    removed in slice 13. Expected: build + 10,801 tests green.
-2. **Extract `Poly.Foundation` (was `Poly.Extensions` helpers).** Move the 6
-   helpers to `src/Poly.Foundation` (no Poly deps) and rename namespace
-   `Poly.Extensions` → `Poly.Foundation`; reference from monolith and extracted
-   projects. Remove `Poly/Extensions/`. `Poly.Extensions` is now reserved for
-   the extension module family.
+2. **Retire `Poly/Extensions` (no new helper project).** Delete the three
+   unused helpers (`PropertyInfoExtensions`, `SpanBoundsUtilities`,
+   `TypeExtensions`); move `Guard.ThrowIfNullOrEmpty`/`ThrowIfNullOrWhiteSpace`
+   into `DomainModeling` (its only consumer) or use BCL guards at
+   `DomainExpression.cs`; replace the dictionary `GetOrAdd` calls in Ast/Analysis
+   with local `TryGetValue` code; inline `ZipAll` into Introspection's
+   `TypeMemberQueryExtensions`. Remove `Poly/Extensions/` and the
+   `global using Poly.Extensions;`. No `Poly.Utilities`/`Poly.Core` project is
+   created; `Poly.Extensions` stays free for the extension module family.
 3. **Clean `Poly.Runtime` boundary.** Rename `ConstraintFailureException`
    namespace to `Poly.Runtime`, update AbiEmitter/CSharpWriter/emitted header
    and tests; `Poly.Runtime` has no Poly references and no DomainModeling
@@ -425,8 +435,8 @@ No new moduleage dependencies. One full suite per machine at a time.
    `AstTypeIdentity` down from Interpretation (or split the concrete synthetic
    definition classes into the analysis area); remove default
    `CSharpTypeSystem.Shared` from `AnalysisContext`/`AnalysisResult` (explicit
-   `ITypeSystem`; hosts/session/tests updated). References Extensions +
-   Introspection only; monolith and all consumers reference it. Internal guard:
+   `ITypeSystem`; hosts/session/tests updated). References Introspection only;
+   monolith and all consumers reference it. Internal guard:
    AST namespaces never reference `Poly.AbstractSyntax.Analysis`. Delete
    `Poly/Ast/` and `Poly/Analysis/`. (Edges 1, 2 gone.)
 6. **Cut C# out of Interpretation/DomainModeling and create `Poly.Extensions.CSharp`.**

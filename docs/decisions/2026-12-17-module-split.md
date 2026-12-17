@@ -32,6 +32,32 @@ features or front ends (leave the seam), no AGENTS.md edits, no merges.
 - Public surfaces today: `.poly` → analysis → generated C# / VM result,
   MCP tools (`Poly.Mcp`) and `polyc` (`build`, `check`, `lsp`, `mcp`).
 
+## Model framing (2026-12-17)
+
+In Poly, a domain model is already an AST with domain invariants: `DomainObject :
+Node`, so every domain/ontology node is a `Poly.Ast.Node`, and analysis checks
+sane invariants before lowering translates the domain AST into an executable
+Syntax AST (`Node` trees the VM interprets and the C# emitter prints).
+
+This framing drives the split:
+
+- `Poly.AbstractSyntax` is the right home for `Node`, node identity/metadata and
+  the analysis framework (bags, diagnostics, node replacement); AST + analysis
+  in one module is not a convenience, it is the invariant-checking substrate.
+- `Poly.DomainModeling` is the domain AST/grammar + its invariant analyzers +
+  lowering (`Ontology`, `Language`, `Analysis`, `Lowering`, `Compile`), kept
+  together as one platform-neutral module. It is not a runtime or a second
+  interpreter; there is no domain runtime type to ship.
+- Invariants stay fail-closed in analysis, and lowering only translates an
+  analyzed domain AST into an executable one; emit and VM consume that lowered
+  AST (no analysis in lowering, no second meaning, no emitter patches to hide a
+  wrong lowering). A translation that cannot produce a plausibly valid
+  executable AST must refuse, not guess.
+- Front ends emit AST nodes/facets through the public seam; target emitters
+  consume the lowered executable AST. The generated app needs a small emitted
+  host support scaffold (result/failure/storage/policy contracts), but never a
+  Poly runtime library — the domain semantics live in the translated AST.
+
 ## Target layering
 
 Lowest first; **a project may reference only projects to its left**.

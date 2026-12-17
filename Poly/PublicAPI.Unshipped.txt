@@ -69,3 +69,11 @@ static Poly.DomainModeling.Analysis.AnalysisOutcomeExtensions.get_Outcome(Poly.A
 static Poly.DomainModeling.Lowering.DomainProgramProjection.ToSyntax(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>!
 static Poly.Interpretation.NodeFacts.FactFor(Poly.Ast.Node! node) -> Poly.Interpretation.NodeFact!
 static Poly.Interpretation.VmCompileRejectedException.ReasonOf(System.Exception! exception) -> string!
+Poly.Ast.NodeExtensions.extension(Poly.Ast.Node!)
+Poly.Ast.NodeExtensions.extension(Poly.Ast.Node!).AggregateChildren<T>(System.Func<Poly.Ast.Node!, T>! select, System.Func<T, T, T>! combine, T identity) -> T
+Poly.Ast.NodeExtensions.extension(Poly.Ast.Node!).AnyChild(System.Func<Poly.Ast.Node!, bool>! predicate) -> bool
+Poly.Ast.NodeExtensions.extension(Poly.Ast.Node!).VisitChildren(System.Action<Poly.Ast.Node!>! visit) -> void
+static Poly.Ast.Node.Present(params System.ReadOnlySpan<Poly.Ast.Node?> children) -> Poly.Ast.Node![]!
+static Poly.Ast.NodeExtensions.AggregateChildren<T>(this Poly.Ast.Node! node, System.Func<Poly.Ast.Node!, T>! select, System.Func<T, T, T>! combine, T identity) -> T
+static Poly.Ast.NodeExtensions.AnyChild(this Poly.Ast.Node! node, System.Func<Poly.Ast.Node!, bool>! predicate) -> bool
+static Poly.Ast.NodeExtensions.VisitChildren(this Poly.Ast.Node! node, System.Action<Poly.Ast.Node!>! visit) -> void

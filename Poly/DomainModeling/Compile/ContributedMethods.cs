@@ -205,7 +205,7 @@ internal static class ContributedMethods {
         if (node is New)
             return true;
         foreach (var child in node.Children) {
-            if (child is not null && ContainsNew(child))
+            if (ContainsNew(child))
                 return true;
         }
         return false;
@@ -308,8 +308,7 @@ internal static class ContributedMethods {
             }
         }
         foreach (var child in node.Children) {
-            if (child is not null)
-                Collect(child, enclosing, enclosingMethod, signature, module, methods, threaded, threadedMethods, needed);
+            Collect(child, enclosing, enclosingMethod, signature, module, methods, threaded, threadedMethods, needed);
         }
     }
 
@@ -325,7 +324,7 @@ internal static class ContributedMethods {
             && Missing(invoke, enclosing, enclosingMethod, module, methods, threaded, threadedMethods).Count > 0)
             return true;
         foreach (var child in node.Children) {
-            if (child is not null && ContainsShort(
+            if (ContainsShort(
                     child, enclosing, enclosingMethod, module, methods, threaded, threadedMethods))
                 return true;
         }
@@ -487,7 +486,7 @@ internal static class ContributedMethods {
             && string.Equals(destination.Name, variableName, StringComparison.Ordinal))
             return assignment;
         foreach (var child in node.Children) {
-            if (child is not null && FindAssignment(child, variableName) is { } found)
+            if (FindAssignment(child, variableName) is { } found)
                 return found;
         }
         return null;
@@ -498,7 +497,7 @@ internal static class ContributedMethods {
             && string.Equals(loop.LoopVariable.Name, variableName, StringComparison.Ordinal))
             return loop;
         foreach (var child in node.Children) {
-            if (child is not null && FindLoop(child, variableName) is { } found)
+            if (FindLoop(child, variableName) is { } found)
                 return found;
         }
         return null;

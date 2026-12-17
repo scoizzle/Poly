@@ -8,7 +8,7 @@ namespace Poly.Ast.Nodes;
 /// Loop statements are executed for side effects rather than producing values.
 /// </remarks>
 public sealed record DoWhileLoop(Node Body, Node Condition, string? Label = null) : Statement, ILoop {
-    public override IEnumerable<Node?> Children => [Body, Condition];
+    public override IEnumerable<Node> Children => [Body, Condition];
 
     IReadOnlyList<Node> ILoop.Preamble => [];
     Node? ILoop.Precondition => null;

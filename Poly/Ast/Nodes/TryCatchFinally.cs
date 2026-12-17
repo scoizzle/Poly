@@ -9,8 +9,8 @@ namespace Poly.Ast.Nodes;
 /// At least one catch or finally clause must be present.
 /// </remarks>
 public sealed record TryCatchFinally(Node TryBlock, IReadOnlyList<CatchClause>? CatchClauses = null, Node? FinallyBlock = null) : Node {
-    public override IEnumerable<Node?> Children =>
-        [TryBlock, .. (CatchClauses ?? new List<CatchClause>()).SelectMany(c => c.Children), FinallyBlock];
+    public override IEnumerable<Node> Children =>
+        [TryBlock, .. (CatchClauses ?? []).SelectMany(c => c.Children), .. Present(FinallyBlock)];
 
     /// <inheritdoc />
     public override string ToString() {
@@ -29,7 +29,7 @@ public sealed record TryCatchFinally(Node TryBlock, IReadOnlyList<CatchClause>? 
 /// The optional variable name binds the caught exception for use within the body.
 /// </remarks>
 public sealed record CatchClause(Node? ExceptionType, string? VariableName, Node Body) {
-    public IEnumerable<Node?> Children => [ExceptionType, Body];
+    public IEnumerable<Node> Children => ExceptionType is null ? [Body] : [ExceptionType, Body];
 
     /// <inheritdoc />
     public override string ToString() {

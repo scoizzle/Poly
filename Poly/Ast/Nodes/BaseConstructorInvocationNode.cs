@@ -7,7 +7,7 @@ namespace Poly.Ast.Nodes;
 public sealed record BaseConstructorInvocationNode(
     IReadOnlyList<Expression> Arguments
 ) : Node {
-    public override IEnumerable<Node?> Children {
+    public override IEnumerable<Node> Children {
         get {
             foreach (var a in Arguments) yield return a;
         }

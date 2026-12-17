@@ -8,12 +8,12 @@ public abstract record ForEachPredicate : DomainObject;
 
 /// <summary>Filters to records for which the named policy on the target entity is true.</summary>
 public sealed record ForEachNamedPolicy(string PolicyName) : ForEachPredicate {
-    public override IEnumerable<Node?> Children => [];
+    public override IEnumerable<Node> Children => [];
 }
 
 /// <summary>Filters to records currently in the named stage on the target entity.</summary>
 public sealed record ForEachStageMembership(string StageName) : ForEachPredicate {
-    public override IEnumerable<Node?> Children => [];
+    public override IEnumerable<Node> Children => [];
 }
 
 /// <summary>
@@ -39,5 +39,5 @@ public sealed record ForEachInvokeEffect(
     string ActionName,
     IReadOnlyList<PropertyBinding> ParameterBindings
 ) : Effect {
-    public override IEnumerable<Node?> Children => [.. ParameterBindings];
+    public override IEnumerable<Node> Children => [.. ParameterBindings];
 }

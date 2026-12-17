@@ -8,7 +8,7 @@ namespace Poly.Ast.Nodes;
 /// Indexer resolution happens in semantic analysis passes (INodeAnalyzer implementations) using type information from the context.
 /// </remarks>
 public sealed record IndexAccess(Node Value, params Node[] Arguments) : Expression {
-    public override IEnumerable<Node?> Children => [Value, .. Arguments];
+    public override IEnumerable<Node> Children => [Value, .. Arguments];
 
     /// <inheritdoc />
     public override string ToString() => $"{Value}[{string.Join(", ", Arguments)}]";

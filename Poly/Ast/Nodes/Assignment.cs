@@ -8,7 +8,7 @@ namespace Poly.Ast.Nodes;
 /// Type information is resolved by semantic analysis passes (INodeAnalyzer implementations).
 /// </remarks>
 public sealed record Assignment(Node Destination, Node Value) : Expression {
-    public override IEnumerable<Node?> Children => [Value, Destination];
+    public override IEnumerable<Node> Children => [Value, Destination];
 
     /// <inheritdoc />
     public override string ToString() => $"{Destination} = {Value}";

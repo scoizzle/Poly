@@ -5,5 +5,5 @@ public sealed record ConditionalEffect(
     IReadOnlyList<Effect> ThenEffects,
     IReadOnlyList<Effect>? ElseEffects
 ) : Effect {
-    public sealed override IEnumerable<Node?> Children => [Condition, .. ThenEffects, .. ElseEffects ?? []];
+    public sealed override IEnumerable<Node> Children => [Condition, .. ThenEffects, .. ElseEffects ?? []];
 }

@@ -6,7 +6,7 @@ namespace Poly.Ast.Nodes;
 /// The entire loop executes as a single compiled expression — no per-iteration µop dispatch.
 /// </summary>
 public sealed record StridedSetBits(Node Array, Node StartValue, Node Step, Node Limit) : Statement {
-    public override IEnumerable<Node?> Children => [Array, StartValue, Step, Limit];
+    public override IEnumerable<Node> Children => [Array, StartValue, Step, Limit];
     public override string ToString() => $"StridedSetBits({Array}, {StartValue}, {Step}, {Limit})";
 
 }

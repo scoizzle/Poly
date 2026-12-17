@@ -158,7 +158,7 @@ public static class Interpreter {
     }
 
     private static bool ContainsNode(Node root, Node target) {
-        foreach (var child in NodeWalker.Children(root)) {
+        foreach (var child in root.Children) {
             if (ReferenceEquals(child, target) || ContainsNode(child, target))
                 return true;
         }

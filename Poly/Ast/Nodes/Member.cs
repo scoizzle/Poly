@@ -8,7 +8,7 @@ namespace Poly.Ast.Nodes;
 /// Member resolution happens in semantic analysis passes (INodeAnalyzer implementations) using type information from the context.
 /// </remarks>
 public sealed record Member(Node Value, string MemberName) : Expression {
-    public override IEnumerable<Node?> Children => [Value];
+    public override IEnumerable<Node> Children => [Value];
 
     /// <inheritdoc />
     public override string ToString() => $"{Value}.{MemberName}";

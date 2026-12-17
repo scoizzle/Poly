@@ -18,7 +18,7 @@ public sealed record NamedTypeReference(
     /// </summary>
     public string FullName => Namespace != null ? $"{Namespace}.{TypeName}" : TypeName;
 
-    public override IEnumerable<Node?> Children => TypeArguments ?? [];
+    public override IEnumerable<Node> Children => TypeArguments ?? [];
 
     public override string ToString() {
         if (TypeArguments == null || TypeArguments.Count == 0)

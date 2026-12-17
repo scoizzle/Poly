@@ -17,5 +17,5 @@ public sealed record Duration(
     long Amount,
     DurationUnit Unit
 ) : DomainExpression {
-    public sealed override IEnumerable<Node?> Children => [];
+    public sealed override IEnumerable<Node> Children => [];
 }

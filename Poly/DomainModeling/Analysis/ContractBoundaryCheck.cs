@@ -160,7 +160,7 @@ internal static class ContractBoundaryCheck {
         if (node is Lambda)
             return false;
         foreach (var child in node.Children) {
-            if (child is not null && ContainsReturn(child))
+            if (ContainsReturn(child))
                 return true;
         }
         return false;

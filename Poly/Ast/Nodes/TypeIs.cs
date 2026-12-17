@@ -23,7 +23,7 @@ public sealed record TypeIs : Expression {
     /// </summary>
     public string? VariableName { get; init; }
 
-    public override IEnumerable<Node?> Children => [Operand, TargetTypeReference];
+    public override IEnumerable<Node> Children => [Operand, TargetTypeReference];
 
     public override string ToString() => $"({Operand} is {TargetTypeReference})";
 

@@ -19,6 +19,6 @@ public sealed record EnumType(
     public IReadOnlyDictionary<string, IReadOnlyList<Facet>> MemberFacets { get; init; } =
         new Dictionary<string, IReadOnlyList<Facet>>(StringComparer.Ordinal);
 
-    public override IEnumerable<Node?> Children =>
+    public override IEnumerable<Node> Children =>
         [.. base.Children, .. MemberFacets.Values.SelectMany(facets => facets)];
 }

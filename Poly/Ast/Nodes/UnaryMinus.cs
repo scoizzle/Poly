@@ -10,7 +10,7 @@ namespace Poly.Ast.Nodes;
 /// </remarks>
 public sealed record UnaryMinus(Node Operand) : Expression {
     /// <inheritdoc />
-    public override IEnumerable<Node?> Children => [Operand];
+    public override IEnumerable<Node> Children => [Operand];
 
     /// <inheritdoc />
     public override string ToString() => $"-{Operand}";

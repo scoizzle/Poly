@@ -8,7 +8,7 @@ namespace Poly.Ast.Nodes;
 /// Type information and semantic resolution are determined by analysis passes specific to each interpretation context.
 /// </remarks>
 public sealed record Parameter(string Name, Node? TypeReference = null, Node? DefaultValue = null) : Expression {
-    public override IEnumerable<Node?> Children => [TypeReference, DefaultValue];
+    public override IEnumerable<Node> Children => Present(TypeReference, DefaultValue);
 
     /// <inheritdoc />
     public override string ToString() {

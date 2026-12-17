@@ -16,5 +16,5 @@ public abstract record DomainType(
     /// <summary>Type-level facets (table, schema, …).</summary>
     public IReadOnlyList<Facet> Facets { get; init; } = [];
 
-    public override IEnumerable<Node?> Children => [.. Properties, .. Constraints, .. Facets];
+    public override IEnumerable<Node> Children => [.. Properties, .. Constraints, .. Facets];
 }

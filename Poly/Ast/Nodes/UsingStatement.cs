@@ -9,7 +9,7 @@ namespace Poly.Ast.Nodes;
 /// This pattern ensures deterministic resource management.
 /// </remarks>
 public sealed record UsingStatement(Node Resource, Node Body) : Statement {
-    public override IEnumerable<Node?> Children => [Resource, Body];
+    public override IEnumerable<Node> Children => [Resource, Body];
 
     /// <inheritdoc />
     public override string ToString() => $"using ({Resource}) {{ {Body} }}";

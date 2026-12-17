@@ -158,7 +158,6 @@ internal sealed class UnwrittenRelationshipPass : INodeAnalyzer {
 
     private static IEnumerable<Node> Descendants(Node node) {
         foreach (var child in node.Children) {
-            if (child is null) continue;
             yield return child;
             foreach (var nested in Descendants(child))
                 yield return nested;

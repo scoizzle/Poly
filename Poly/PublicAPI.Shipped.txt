@@ -279,7 +279,7 @@ Poly.Ast.Nodes.CatchClause.<Clone>$() -> Poly.Ast.Nodes.CatchClause!
 Poly.Ast.Nodes.CatchClause.Body.get -> Poly.Ast.Node!
 Poly.Ast.Nodes.CatchClause.Body.init -> void
 Poly.Ast.Nodes.CatchClause.CatchClause(Poly.Ast.Node? ExceptionType, string? VariableName, Poly.Ast.Node! Body) -> void
-Poly.Ast.Nodes.CatchClause.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+Poly.Ast.Nodes.CatchClause.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 Poly.Ast.Nodes.CatchClause.Deconstruct(out Poly.Ast.Node? ExceptionType, out string? VariableName, out Poly.Ast.Node! Body) -> void
 Poly.Ast.Nodes.CatchClause.Equals(Poly.Ast.Nodes.CatchClause? other) -> bool
 Poly.Ast.Nodes.CatchClause.ExceptionType.get -> Poly.Ast.Node?
@@ -724,7 +724,7 @@ Poly.Ast.Nodes.SwitchCase
 Poly.Ast.Nodes.SwitchCase.<Clone>$() -> Poly.Ast.Nodes.SwitchCase!
 Poly.Ast.Nodes.SwitchCase.Body.get -> Poly.Ast.Node!
 Poly.Ast.Nodes.SwitchCase.Body.init -> void
-Poly.Ast.Nodes.SwitchCase.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+Poly.Ast.Nodes.SwitchCase.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 Poly.Ast.Nodes.SwitchCase.Deconstruct(out Poly.Ast.Node! Pattern, out Poly.Ast.Node! Body) -> void
 Poly.Ast.Nodes.SwitchCase.Equals(Poly.Ast.Nodes.SwitchCase? other) -> bool
 Poly.Ast.Nodes.SwitchCase.Pattern.get -> Poly.Ast.Node!
@@ -5955,31 +5955,31 @@ override Poly.Ast.Nodes.And.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.And.GetHashCode() -> int
 override Poly.Ast.Nodes.And.ToString() -> string!
 override Poly.Ast.Nodes.Assignment.<Clone>$() -> Poly.Ast.Nodes.Assignment!
-override Poly.Ast.Nodes.Assignment.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.Assignment.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.Assignment.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Assignment.GetHashCode() -> int
 override Poly.Ast.Nodes.Assignment.ToString() -> string!
 override Poly.Ast.Nodes.AttributeNode.<Clone>$() -> Poly.Ast.Nodes.AttributeNode!
-override Poly.Ast.Nodes.AttributeNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.AttributeNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.AttributeNode.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.AttributeNode.GetHashCode() -> int
 override Poly.Ast.Nodes.AttributeNode.ToString() -> string!
 override Poly.Ast.Nodes.AttributedNode.<Clone>$() -> Poly.Ast.Nodes.AttributedNode!
-override Poly.Ast.Nodes.AttributedNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.AttributedNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.AttributedNode.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.AttributedNode.GetHashCode() -> int
 override Poly.Ast.Nodes.AttributedNode.ToString() -> string!
 override Poly.Ast.Nodes.Await.<Clone>$() -> Poly.Ast.Nodes.Await!
-override Poly.Ast.Nodes.Await.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.Await.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.Await.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Await.GetHashCode() -> int
 override Poly.Ast.Nodes.Await.ToString() -> string!
 override Poly.Ast.Nodes.BaseConstructorInvocationNode.<Clone>$() -> Poly.Ast.Nodes.BaseConstructorInvocationNode!
-override Poly.Ast.Nodes.BaseConstructorInvocationNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.BaseConstructorInvocationNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.BaseConstructorInvocationNode.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.BaseConstructorInvocationNode.GetHashCode() -> int
 override Poly.Ast.Nodes.BaseConstructorInvocationNode.ToString() -> string!
-override Poly.Ast.Nodes.BinaryOperation.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.BinaryOperation.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.BinaryOperation.EqualityContract.get -> System.Type!
 override Poly.Ast.Nodes.BinaryOperation.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.BinaryOperation.GetHashCode() -> int
@@ -5990,7 +5990,7 @@ override Poly.Ast.Nodes.BitwiseAnd.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.BitwiseAnd.GetHashCode() -> int
 override Poly.Ast.Nodes.BitwiseAnd.ToString() -> string!
 override Poly.Ast.Nodes.BitwiseNot.<Clone>$() -> Poly.Ast.Nodes.BitwiseNot!
-override Poly.Ast.Nodes.BitwiseNot.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.BitwiseNot.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.BitwiseNot.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.BitwiseNot.GetHashCode() -> int
 override Poly.Ast.Nodes.BitwiseNot.ToString() -> string!
@@ -6003,12 +6003,12 @@ override Poly.Ast.Nodes.BitwiseXor.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.BitwiseXor.GetHashCode() -> int
 override Poly.Ast.Nodes.BitwiseXor.ToString() -> string!
 override Poly.Ast.Nodes.Block.<Clone>$() -> Poly.Ast.Nodes.Block!
-override Poly.Ast.Nodes.Block.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.Block.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.Block.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Block.GetHashCode() -> int
 override Poly.Ast.Nodes.Block.ToString() -> string!
 override Poly.Ast.Nodes.BreakStatement.<Clone>$() -> Poly.Ast.Nodes.BreakStatement!
-override Poly.Ast.Nodes.BreakStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.BreakStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.BreakStatement.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.BreakStatement.GetHashCode() -> int
 override Poly.Ast.Nodes.BreakStatement.ToString() -> string!
@@ -6020,7 +6020,7 @@ override Poly.Ast.Nodes.Coalesce.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Coalesce.GetHashCode() -> int
 override Poly.Ast.Nodes.Coalesce.ToString() -> string!
 override Poly.Ast.Nodes.CollectionTypeReference.<Clone>$() -> Poly.Ast.Nodes.CollectionTypeReference!
-override Poly.Ast.Nodes.CollectionTypeReference.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.CollectionTypeReference.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.CollectionTypeReference.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.CollectionTypeReference.GetHashCode() -> int
 override Poly.Ast.Nodes.CollectionTypeReference.ToString() -> string!
@@ -6029,12 +6029,12 @@ override Poly.Ast.Nodes.Comment.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Comment.GetHashCode() -> int
 override Poly.Ast.Nodes.Comment.ToString() -> string!
 override Poly.Ast.Nodes.CompilationUnitNode.<Clone>$() -> Poly.Ast.Nodes.CompilationUnitNode!
-override Poly.Ast.Nodes.CompilationUnitNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.CompilationUnitNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.CompilationUnitNode.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.CompilationUnitNode.GetHashCode() -> int
 override Poly.Ast.Nodes.CompilationUnitNode.ToString() -> string!
 override Poly.Ast.Nodes.Conditional.<Clone>$() -> Poly.Ast.Nodes.Conditional!
-override Poly.Ast.Nodes.Conditional.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.Conditional.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.Conditional.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Conditional.GetHashCode() -> int
 override Poly.Ast.Nodes.Conditional.ToString() -> string!
@@ -6043,12 +6043,12 @@ override Poly.Ast.Nodes.Constant.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Constant.GetHashCode() -> int
 override Poly.Ast.Nodes.Constant.ToString() -> string!
 override Poly.Ast.Nodes.ConstructorDefinitionNode.<Clone>$() -> Poly.Ast.Nodes.ConstructorDefinitionNode!
-override Poly.Ast.Nodes.ConstructorDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.ConstructorDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.ConstructorDefinitionNode.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.ConstructorDefinitionNode.GetHashCode() -> int
 override Poly.Ast.Nodes.ConstructorDefinitionNode.ToString() -> string!
 override Poly.Ast.Nodes.ContinueStatement.<Clone>$() -> Poly.Ast.Nodes.ContinueStatement!
-override Poly.Ast.Nodes.ContinueStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.ContinueStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.ContinueStatement.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.ContinueStatement.GetHashCode() -> int
 override Poly.Ast.Nodes.ContinueStatement.ToString() -> string!
@@ -6061,7 +6061,7 @@ override Poly.Ast.Nodes.Divide.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Divide.GetHashCode() -> int
 override Poly.Ast.Nodes.Divide.ToString() -> string!
 override Poly.Ast.Nodes.DoWhileLoop.<Clone>$() -> Poly.Ast.Nodes.DoWhileLoop!
-override Poly.Ast.Nodes.DoWhileLoop.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.DoWhileLoop.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.DoWhileLoop.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.DoWhileLoop.GetHashCode() -> int
 override Poly.Ast.Nodes.DoWhileLoop.ToString() -> string!
@@ -6075,22 +6075,22 @@ override Poly.Ast.Nodes.Expression.GetHashCode() -> int
 override Poly.Ast.Nodes.Expression.PrintMembers(System.Text.StringBuilder! builder) -> bool
 override Poly.Ast.Nodes.Expression.ToString() -> string!
 override Poly.Ast.Nodes.FieldDefinitionNode.<Clone>$() -> Poly.Ast.Nodes.FieldDefinitionNode!
-override Poly.Ast.Nodes.FieldDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.FieldDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.FieldDefinitionNode.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.FieldDefinitionNode.GetHashCode() -> int
 override Poly.Ast.Nodes.FieldDefinitionNode.ToString() -> string!
 override Poly.Ast.Nodes.ForEachLoop.<Clone>$() -> Poly.Ast.Nodes.ForEachLoop!
-override Poly.Ast.Nodes.ForEachLoop.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.ForEachLoop.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.ForEachLoop.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.ForEachLoop.GetHashCode() -> int
 override Poly.Ast.Nodes.ForEachLoop.ToString() -> string!
 override Poly.Ast.Nodes.ForLoop.<Clone>$() -> Poly.Ast.Nodes.ForLoop!
-override Poly.Ast.Nodes.ForLoop.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.ForLoop.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.ForLoop.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.ForLoop.GetHashCode() -> int
 override Poly.Ast.Nodes.ForLoop.ToString() -> string!
 override Poly.Ast.Nodes.GotoStatement.<Clone>$() -> Poly.Ast.Nodes.GotoStatement!
-override Poly.Ast.Nodes.GotoStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.GotoStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.GotoStatement.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.GotoStatement.GetHashCode() -> int
 override Poly.Ast.Nodes.GotoStatement.ToString() -> string!
@@ -6103,32 +6103,32 @@ override Poly.Ast.Nodes.GreaterThanOrEqual.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.GreaterThanOrEqual.GetHashCode() -> int
 override Poly.Ast.Nodes.GreaterThanOrEqual.ToString() -> string!
 override Poly.Ast.Nodes.IfStatement.<Clone>$() -> Poly.Ast.Nodes.IfStatement!
-override Poly.Ast.Nodes.IfStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.IfStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.IfStatement.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.IfStatement.GetHashCode() -> int
 override Poly.Ast.Nodes.IfStatement.ToString() -> string!
 override Poly.Ast.Nodes.IndexAccess.<Clone>$() -> Poly.Ast.Nodes.IndexAccess!
-override Poly.Ast.Nodes.IndexAccess.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.IndexAccess.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.IndexAccess.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.IndexAccess.GetHashCode() -> int
 override Poly.Ast.Nodes.IndexAccess.ToString() -> string!
 override Poly.Ast.Nodes.InterpolatedString.<Clone>$() -> Poly.Ast.Nodes.InterpolatedString!
-override Poly.Ast.Nodes.InterpolatedString.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.InterpolatedString.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.InterpolatedString.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.InterpolatedString.GetHashCode() -> int
 override Poly.Ast.Nodes.InterpolatedString.ToString() -> string!
 override Poly.Ast.Nodes.Invoke.<Clone>$() -> Poly.Ast.Nodes.Invoke!
-override Poly.Ast.Nodes.Invoke.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.Invoke.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.Invoke.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Invoke.GetHashCode() -> int
 override Poly.Ast.Nodes.Invoke.ToString() -> string!
 override Poly.Ast.Nodes.LabelDeclaration.<Clone>$() -> Poly.Ast.Nodes.LabelDeclaration!
-override Poly.Ast.Nodes.LabelDeclaration.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.LabelDeclaration.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.LabelDeclaration.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.LabelDeclaration.GetHashCode() -> int
 override Poly.Ast.Nodes.LabelDeclaration.ToString() -> string!
 override Poly.Ast.Nodes.Lambda.<Clone>$() -> Poly.Ast.Nodes.Lambda!
-override Poly.Ast.Nodes.Lambda.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.Lambda.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.Lambda.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Lambda.GetHashCode() -> int
 override Poly.Ast.Nodes.Lambda.ToString() -> string!
@@ -6141,23 +6141,23 @@ override Poly.Ast.Nodes.LessThanOrEqual.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.LessThanOrEqual.GetHashCode() -> int
 override Poly.Ast.Nodes.LessThanOrEqual.ToString() -> string!
 override Poly.Ast.Nodes.MapTypeReference.<Clone>$() -> Poly.Ast.Nodes.MapTypeReference!
-override Poly.Ast.Nodes.MapTypeReference.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.MapTypeReference.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.MapTypeReference.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.MapTypeReference.GetHashCode() -> int
 override Poly.Ast.Nodes.MapTypeReference.ToString() -> string!
 override Poly.Ast.Nodes.Member.<Clone>$() -> Poly.Ast.Nodes.Member!
-override Poly.Ast.Nodes.Member.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.Member.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.Member.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Member.GetHashCode() -> int
 override Poly.Ast.Nodes.Member.ToString() -> string!
-override Poly.Ast.Nodes.MemberDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.MemberDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.MemberDefinitionNode.EqualityContract.get -> System.Type!
 override Poly.Ast.Nodes.MemberDefinitionNode.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.MemberDefinitionNode.GetHashCode() -> int
 override Poly.Ast.Nodes.MemberDefinitionNode.PrintMembers(System.Text.StringBuilder! builder) -> bool
 override Poly.Ast.Nodes.MemberDefinitionNode.ToString() -> string!
 override Poly.Ast.Nodes.MethodDefinitionNode.<Clone>$() -> Poly.Ast.Nodes.MethodDefinitionNode!
-override Poly.Ast.Nodes.MethodDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.MethodDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.MethodDefinitionNode.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.MethodDefinitionNode.GetHashCode() -> int
 override Poly.Ast.Nodes.MethodDefinitionNode.ToString() -> string!
@@ -6170,22 +6170,22 @@ override Poly.Ast.Nodes.Multiply.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Multiply.GetHashCode() -> int
 override Poly.Ast.Nodes.Multiply.ToString() -> string!
 override Poly.Ast.Nodes.NamedTypeReference.<Clone>$() -> Poly.Ast.Nodes.NamedTypeReference!
-override Poly.Ast.Nodes.NamedTypeReference.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.NamedTypeReference.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.NamedTypeReference.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.NamedTypeReference.GetHashCode() -> int
 override Poly.Ast.Nodes.NamedTypeReference.ToString() -> string!
 override Poly.Ast.Nodes.New.<Clone>$() -> Poly.Ast.Nodes.New!
-override Poly.Ast.Nodes.New.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.New.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.New.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.New.GetHashCode() -> int
 override Poly.Ast.Nodes.New.ToString() -> string!
 override Poly.Ast.Nodes.NewArray.<Clone>$() -> Poly.Ast.Nodes.NewArray!
-override Poly.Ast.Nodes.NewArray.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.NewArray.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.NewArray.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.NewArray.GetHashCode() -> int
 override Poly.Ast.Nodes.NewArray.ToString() -> string!
 override Poly.Ast.Nodes.Not.<Clone>$() -> Poly.Ast.Nodes.Not!
-override Poly.Ast.Nodes.Not.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.Not.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.Not.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Not.GetHashCode() -> int
 override Poly.Ast.Nodes.Not.ToString() -> string!
@@ -6194,12 +6194,12 @@ override Poly.Ast.Nodes.NotEqual.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.NotEqual.GetHashCode() -> int
 override Poly.Ast.Nodes.NotEqual.ToString() -> string!
 override Poly.Ast.Nodes.NullForgiving.<Clone>$() -> Poly.Ast.Nodes.NullForgiving!
-override Poly.Ast.Nodes.NullForgiving.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.NullForgiving.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.NullForgiving.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.NullForgiving.GetHashCode() -> int
 override Poly.Ast.Nodes.NullForgiving.ToString() -> string!
 override Poly.Ast.Nodes.OptionalTypeReference.<Clone>$() -> Poly.Ast.Nodes.OptionalTypeReference!
-override Poly.Ast.Nodes.OptionalTypeReference.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.OptionalTypeReference.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.OptionalTypeReference.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.OptionalTypeReference.GetHashCode() -> int
 override Poly.Ast.Nodes.OptionalTypeReference.ToString() -> string!
@@ -6208,7 +6208,7 @@ override Poly.Ast.Nodes.Or.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Or.GetHashCode() -> int
 override Poly.Ast.Nodes.Or.ToString() -> string!
 override Poly.Ast.Nodes.Parameter.<Clone>$() -> Poly.Ast.Nodes.Parameter!
-override Poly.Ast.Nodes.Parameter.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.Parameter.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.Parameter.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Parameter.GetHashCode() -> int
 override Poly.Ast.Nodes.Parameter.ToString() -> string!
@@ -6217,27 +6217,27 @@ override Poly.Ast.Nodes.ParameterReference.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.ParameterReference.GetHashCode() -> int
 override Poly.Ast.Nodes.ParameterReference.ToString() -> string!
 override Poly.Ast.Nodes.PopCount.<Clone>$() -> Poly.Ast.Nodes.PopCount!
-override Poly.Ast.Nodes.PopCount.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.PopCount.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.PopCount.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.PopCount.GetHashCode() -> int
 override Poly.Ast.Nodes.PopCount.ToString() -> string!
 override Poly.Ast.Nodes.PropertyDefinitionNode.<Clone>$() -> Poly.Ast.Nodes.PropertyDefinitionNode!
-override Poly.Ast.Nodes.PropertyDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.PropertyDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.PropertyDefinitionNode.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.PropertyDefinitionNode.GetHashCode() -> int
 override Poly.Ast.Nodes.PropertyDefinitionNode.ToString() -> string!
 override Poly.Ast.Nodes.PropertyGetterDefinitionNode.<Clone>$() -> Poly.Ast.Nodes.PropertyGetterDefinitionNode!
-override Poly.Ast.Nodes.PropertyGetterDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.PropertyGetterDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.PropertyGetterDefinitionNode.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.PropertyGetterDefinitionNode.GetHashCode() -> int
 override Poly.Ast.Nodes.PropertyGetterDefinitionNode.ToString() -> string!
 override Poly.Ast.Nodes.PropertyInitializerDefinitionNode.<Clone>$() -> Poly.Ast.Nodes.PropertyInitializerDefinitionNode!
-override Poly.Ast.Nodes.PropertyInitializerDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.PropertyInitializerDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.PropertyInitializerDefinitionNode.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.PropertyInitializerDefinitionNode.GetHashCode() -> int
 override Poly.Ast.Nodes.PropertyInitializerDefinitionNode.ToString() -> string!
 override Poly.Ast.Nodes.PropertySetterDefinitionNode.<Clone>$() -> Poly.Ast.Nodes.PropertySetterDefinitionNode!
-override Poly.Ast.Nodes.PropertySetterDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.PropertySetterDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.PropertySetterDefinitionNode.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.PropertySetterDefinitionNode.GetHashCode() -> int
 override Poly.Ast.Nodes.PropertySetterDefinitionNode.ToString() -> string!
@@ -6246,7 +6246,7 @@ override Poly.Ast.Nodes.ResolvedTypeReference.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.ResolvedTypeReference.GetHashCode() -> int
 override Poly.Ast.Nodes.ResolvedTypeReference.ToString() -> string!
 override Poly.Ast.Nodes.Return.<Clone>$() -> Poly.Ast.Nodes.Return!
-override Poly.Ast.Nodes.Return.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.Return.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.Return.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Return.GetHashCode() -> int
 override Poly.Ast.Nodes.Return.ToString() -> string!
@@ -6264,7 +6264,7 @@ override Poly.Ast.Nodes.Statement.GetHashCode() -> int
 override Poly.Ast.Nodes.Statement.PrintMembers(System.Text.StringBuilder! builder) -> bool
 override Poly.Ast.Nodes.Statement.ToString() -> string!
 override Poly.Ast.Nodes.StridedSetBits.<Clone>$() -> Poly.Ast.Nodes.StridedSetBits!
-override Poly.Ast.Nodes.StridedSetBits.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.StridedSetBits.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.StridedSetBits.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.StridedSetBits.GetHashCode() -> int
 override Poly.Ast.Nodes.StridedSetBits.ToString() -> string!
@@ -6273,7 +6273,7 @@ override Poly.Ast.Nodes.Subtract.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Subtract.GetHashCode() -> int
 override Poly.Ast.Nodes.Subtract.ToString() -> string!
 override Poly.Ast.Nodes.SuspendNode.<Clone>$() -> Poly.Ast.Nodes.SuspendNode!
-override Poly.Ast.Nodes.SuspendNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.SuspendNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.SuspendNode.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.SuspendNode.GetHashCode() -> int
 override Poly.Ast.Nodes.SuspendNode.ToString() -> string!
@@ -6281,7 +6281,7 @@ override Poly.Ast.Nodes.SwitchCase.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.SwitchCase.GetHashCode() -> int
 override Poly.Ast.Nodes.SwitchCase.ToString() -> string!
 override Poly.Ast.Nodes.SwitchStatement.<Clone>$() -> Poly.Ast.Nodes.SwitchStatement!
-override Poly.Ast.Nodes.SwitchStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.SwitchStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.SwitchStatement.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.SwitchStatement.GetHashCode() -> int
 override Poly.Ast.Nodes.SwitchStatement.ToString() -> string!
@@ -6290,32 +6290,32 @@ override Poly.Ast.Nodes.ThisReference.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.ThisReference.GetHashCode() -> int
 override Poly.Ast.Nodes.ThisReference.ToString() -> string!
 override Poly.Ast.Nodes.ThrowExpression.<Clone>$() -> Poly.Ast.Nodes.ThrowExpression!
-override Poly.Ast.Nodes.ThrowExpression.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.ThrowExpression.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.ThrowExpression.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.ThrowExpression.GetHashCode() -> int
 override Poly.Ast.Nodes.ThrowExpression.ToString() -> string!
 override Poly.Ast.Nodes.ThrowStatement.<Clone>$() -> Poly.Ast.Nodes.ThrowStatement!
-override Poly.Ast.Nodes.ThrowStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.ThrowStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.ThrowStatement.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.ThrowStatement.GetHashCode() -> int
 override Poly.Ast.Nodes.ThrowStatement.ToString() -> string!
 override Poly.Ast.Nodes.TryCatchFinally.<Clone>$() -> Poly.Ast.Nodes.TryCatchFinally!
-override Poly.Ast.Nodes.TryCatchFinally.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.TryCatchFinally.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.TryCatchFinally.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.TryCatchFinally.GetHashCode() -> int
 override Poly.Ast.Nodes.TryCatchFinally.ToString() -> string!
 override Poly.Ast.Nodes.TypeAs.<Clone>$() -> Poly.Ast.Nodes.TypeAs!
-override Poly.Ast.Nodes.TypeAs.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.TypeAs.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.TypeAs.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.TypeAs.GetHashCode() -> int
 override Poly.Ast.Nodes.TypeAs.ToString() -> string!
 override Poly.Ast.Nodes.TypeCast.<Clone>$() -> Poly.Ast.Nodes.TypeCast!
-override Poly.Ast.Nodes.TypeCast.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.TypeCast.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.TypeCast.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.TypeCast.GetHashCode() -> int
 override Poly.Ast.Nodes.TypeCast.ToString() -> string!
 override Poly.Ast.Nodes.TypeDefinitionNode.<Clone>$() -> Poly.Ast.Nodes.TypeDefinitionNode!
-override Poly.Ast.Nodes.TypeDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.TypeDefinitionNode.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.TypeDefinitionNode.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.TypeDefinitionNode.GetHashCode() -> int
 override Poly.Ast.Nodes.TypeDefinitionNode.ToString() -> string!
@@ -6327,12 +6327,12 @@ override Poly.Ast.Nodes.TypeDefinitionSemantics.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.TypeDefinitionSemantics.GetHashCode() -> int
 override Poly.Ast.Nodes.TypeDefinitionSemantics.ToString() -> string!
 override Poly.Ast.Nodes.TypeIs.<Clone>$() -> Poly.Ast.Nodes.TypeIs!
-override Poly.Ast.Nodes.TypeIs.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.TypeIs.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.TypeIs.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.TypeIs.GetHashCode() -> int
 override Poly.Ast.Nodes.TypeIs.ToString() -> string!
 override Poly.Ast.Nodes.TypeOf.<Clone>$() -> Poly.Ast.Nodes.TypeOf!
-override Poly.Ast.Nodes.TypeOf.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.TypeOf.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.TypeOf.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.TypeOf.GetHashCode() -> int
 override Poly.Ast.Nodes.TypeOf.ToString() -> string!
@@ -6343,32 +6343,32 @@ override Poly.Ast.Nodes.TypeReference.GetHashCode() -> int
 override Poly.Ast.Nodes.TypeReference.PrintMembers(System.Text.StringBuilder! builder) -> bool
 override Poly.Ast.Nodes.TypeReference.ToString() -> string!
 override Poly.Ast.Nodes.UnaryMinus.<Clone>$() -> Poly.Ast.Nodes.UnaryMinus!
-override Poly.Ast.Nodes.UnaryMinus.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.UnaryMinus.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.UnaryMinus.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.UnaryMinus.GetHashCode() -> int
 override Poly.Ast.Nodes.UnaryMinus.ToString() -> string!
 override Poly.Ast.Nodes.UnionTypeReference.<Clone>$() -> Poly.Ast.Nodes.UnionTypeReference!
-override Poly.Ast.Nodes.UnionTypeReference.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.UnionTypeReference.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.UnionTypeReference.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.UnionTypeReference.GetHashCode() -> int
 override Poly.Ast.Nodes.UnionTypeReference.ToString() -> string!
 override Poly.Ast.Nodes.UsingStatement.<Clone>$() -> Poly.Ast.Nodes.UsingStatement!
-override Poly.Ast.Nodes.UsingStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.UsingStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.UsingStatement.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.UsingStatement.GetHashCode() -> int
 override Poly.Ast.Nodes.UsingStatement.ToString() -> string!
 override Poly.Ast.Nodes.Variable.<Clone>$() -> Poly.Ast.Nodes.Variable!
-override Poly.Ast.Nodes.Variable.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.Variable.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.Variable.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.Variable.GetHashCode() -> int
 override Poly.Ast.Nodes.Variable.ToString() -> string!
 override Poly.Ast.Nodes.WhileLoop.<Clone>$() -> Poly.Ast.Nodes.WhileLoop!
-override Poly.Ast.Nodes.WhileLoop.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.WhileLoop.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.WhileLoop.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.WhileLoop.GetHashCode() -> int
 override Poly.Ast.Nodes.WhileLoop.ToString() -> string!
 override Poly.Ast.Nodes.YieldStatement.<Clone>$() -> Poly.Ast.Nodes.YieldStatement!
-override Poly.Ast.Nodes.YieldStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.Ast.Nodes.YieldStatement.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.Ast.Nodes.YieldStatement.Equals(object? obj) -> bool
 override Poly.Ast.Nodes.YieldStatement.GetHashCode() -> int
 override Poly.Ast.Nodes.YieldStatement.ToString() -> string!
@@ -7118,7 +7118,7 @@ override Poly.DomainModeling.Ontology.DomainObject.Equals(object? obj) -> bool
 override Poly.DomainModeling.Ontology.DomainObject.GetHashCode() -> int
 override Poly.DomainModeling.Ontology.DomainObject.PrintMembers(System.Text.StringBuilder! builder) -> bool
 override Poly.DomainModeling.Ontology.DomainObject.ToString() -> string!
-override Poly.DomainModeling.Ontology.DomainType.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.DomainModeling.Ontology.DomainType.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.DomainModeling.Ontology.DomainType.EqualityContract.get -> System.Type!
 override Poly.DomainModeling.Ontology.DomainType.Equals(object? obj) -> bool
 override Poly.DomainModeling.Ontology.DomainType.GetHashCode() -> int
@@ -7128,7 +7128,7 @@ override Poly.DomainModeling.Ontology.DomainTypeReference.<Clone>$() -> Poly.Dom
 override Poly.DomainModeling.Ontology.DomainTypeReference.Equals(object? obj) -> bool
 override Poly.DomainModeling.Ontology.DomainTypeReference.GetHashCode() -> int
 override Poly.DomainModeling.Ontology.DomainTypeReference.ToString() -> string!
-override Poly.DomainModeling.Ontology.Effect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.DomainModeling.Ontology.Effect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.DomainModeling.Ontology.Effect.EqualityContract.get -> System.Type!
 override Poly.DomainModeling.Ontology.Effect.Equals(object? obj) -> bool
 override Poly.DomainModeling.Ontology.Effect.GetHashCode() -> int
@@ -7159,12 +7159,12 @@ override Poly.DomainModeling.Ontology.Effects.ForEachEffect.Equals(object? obj) 
 override Poly.DomainModeling.Ontology.Effects.ForEachEffect.GetHashCode() -> int
 override Poly.DomainModeling.Ontology.Effects.ForEachEffect.ToString() -> string!
 override Poly.DomainModeling.Ontology.Effects.ForEachInvokeEffect.<Clone>$() -> Poly.DomainModeling.Ontology.Effects.ForEachInvokeEffect!
-override Poly.DomainModeling.Ontology.Effects.ForEachInvokeEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.DomainModeling.Ontology.Effects.ForEachInvokeEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.DomainModeling.Ontology.Effects.ForEachInvokeEffect.Equals(object? obj) -> bool
 override Poly.DomainModeling.Ontology.Effects.ForEachInvokeEffect.GetHashCode() -> int
 override Poly.DomainModeling.Ontology.Effects.ForEachInvokeEffect.ToString() -> string!
 override Poly.DomainModeling.Ontology.Effects.ForEachNamedPolicy.<Clone>$() -> Poly.DomainModeling.Ontology.Effects.ForEachNamedPolicy!
-override Poly.DomainModeling.Ontology.Effects.ForEachNamedPolicy.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.DomainModeling.Ontology.Effects.ForEachNamedPolicy.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.DomainModeling.Ontology.Effects.ForEachNamedPolicy.Equals(object? obj) -> bool
 override Poly.DomainModeling.Ontology.Effects.ForEachNamedPolicy.GetHashCode() -> int
 override Poly.DomainModeling.Ontology.Effects.ForEachNamedPolicy.ToString() -> string!
@@ -7174,22 +7174,22 @@ override Poly.DomainModeling.Ontology.Effects.ForEachPredicate.GetHashCode() -> 
 override Poly.DomainModeling.Ontology.Effects.ForEachPredicate.PrintMembers(System.Text.StringBuilder! builder) -> bool
 override Poly.DomainModeling.Ontology.Effects.ForEachPredicate.ToString() -> string!
 override Poly.DomainModeling.Ontology.Effects.ForEachStageMembership.<Clone>$() -> Poly.DomainModeling.Ontology.Effects.ForEachStageMembership!
-override Poly.DomainModeling.Ontology.Effects.ForEachStageMembership.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.DomainModeling.Ontology.Effects.ForEachStageMembership.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.DomainModeling.Ontology.Effects.ForEachStageMembership.Equals(object? obj) -> bool
 override Poly.DomainModeling.Ontology.Effects.ForEachStageMembership.GetHashCode() -> int
 override Poly.DomainModeling.Ontology.Effects.ForEachStageMembership.ToString() -> string!
 override Poly.DomainModeling.Ontology.Effects.InvocationResult.<Clone>$() -> Poly.DomainModeling.Ontology.Effects.InvocationResult!
-override Poly.DomainModeling.Ontology.Effects.InvocationResult.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.DomainModeling.Ontology.Effects.InvocationResult.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.DomainModeling.Ontology.Effects.InvocationResult.Equals(object? obj) -> bool
 override Poly.DomainModeling.Ontology.Effects.InvocationResult.GetHashCode() -> int
 override Poly.DomainModeling.Ontology.Effects.InvocationResult.Member.<Clone>$() -> Poly.DomainModeling.Ontology.Effects.InvocationResult.Member!
-override Poly.DomainModeling.Ontology.Effects.InvocationResult.Member.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.DomainModeling.Ontology.Effects.InvocationResult.Member.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.DomainModeling.Ontology.Effects.InvocationResult.Member.Equals(object? obj) -> bool
 override Poly.DomainModeling.Ontology.Effects.InvocationResult.Member.GetHashCode() -> int
 override Poly.DomainModeling.Ontology.Effects.InvocationResult.Member.ToString() -> string!
 override Poly.DomainModeling.Ontology.Effects.InvocationResult.ToString() -> string!
 override Poly.DomainModeling.Ontology.Effects.InvokeActionEffect.<Clone>$() -> Poly.DomainModeling.Ontology.Effects.InvokeActionEffect!
-override Poly.DomainModeling.Ontology.Effects.InvokeActionEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.DomainModeling.Ontology.Effects.InvokeActionEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.DomainModeling.Ontology.Effects.InvokeActionEffect.Equals(object? obj) -> bool
 override Poly.DomainModeling.Ontology.Effects.InvokeActionEffect.GetHashCode() -> int
 override Poly.DomainModeling.Ontology.Effects.InvokeActionEffect.ToString() -> string!
@@ -7214,7 +7214,7 @@ override Poly.DomainModeling.Ontology.Entity.Equals(object? obj) -> bool
 override Poly.DomainModeling.Ontology.Entity.GetHashCode() -> int
 override Poly.DomainModeling.Ontology.Entity.ToString() -> string!
 override Poly.DomainModeling.Ontology.EnumType.<Clone>$() -> Poly.DomainModeling.Ontology.EnumType!
-override Poly.DomainModeling.Ontology.EnumType.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override Poly.DomainModeling.Ontology.EnumType.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override Poly.DomainModeling.Ontology.EnumType.Equals(object? obj) -> bool
 override Poly.DomainModeling.Ontology.EnumType.GetHashCode() -> int
 override Poly.DomainModeling.Ontology.EnumType.ToString() -> string!
@@ -7678,31 +7678,31 @@ override sealed Poly.DomainModeling.Evolution.SetEntityInitialStageChange.Equals
 override sealed Poly.DomainModeling.Evolution.SetEntityKeyChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
 override sealed Poly.DomainModeling.Evolution.SetPrimitiveSemanticsChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
 override sealed Poly.DomainModeling.Evolution.SetRelationshipShapeChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
-override sealed Poly.DomainModeling.Libraries.Temporal.DateOperation.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Libraries.Temporal.DateOperation.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Libraries.Temporal.DateOperation.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Libraries.Temporal.Duration.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Libraries.Temporal.Duration.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Libraries.Temporal.Duration.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Libraries.Temporal.Now.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Libraries.Temporal.Now.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Libraries.Temporal.Now.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Libraries.Temporal.Today.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Libraries.Temporal.Today.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Libraries.Temporal.Today.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
 override sealed Poly.DomainModeling.Lowering.DomainExpressionRewriteBase.Default() -> Poly.DomainModeling.Ontology.DomainExpression!
-override sealed Poly.DomainModeling.Ontology.Action.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Action.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Action.Equals(Poly.DomainModeling.Ontology.DomainMember? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Add.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Add.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Add.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.AllExpr.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.AllExpr.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.AllExpr.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.And.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.And.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.And.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
 override sealed Poly.DomainModeling.Ontology.Annotation.Equals(Poly.DomainModeling.Ontology.Facet? other) -> bool
 override sealed Poly.DomainModeling.Ontology.AnnotationBool.Equals(Poly.DomainModeling.Ontology.AnnotationValue? other) -> bool
 override sealed Poly.DomainModeling.Ontology.AnnotationNull.Equals(Poly.DomainModeling.Ontology.AnnotationValue? other) -> bool
 override sealed Poly.DomainModeling.Ontology.AnnotationNumber.Equals(Poly.DomainModeling.Ontology.AnnotationValue? other) -> bool
 override sealed Poly.DomainModeling.Ontology.AnnotationString.Equals(Poly.DomainModeling.Ontology.AnnotationValue? other) -> bool
-override sealed Poly.DomainModeling.Ontology.AnyExpr.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.AnyExpr.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.AnyExpr.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Comparison.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Comparison.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Comparison.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
 override sealed Poly.DomainModeling.Ontology.Constraint.Equals(Poly.DomainModeling.Ontology.DomainObject? other) -> bool
 override sealed Poly.DomainModeling.Ontology.Constraints.DefaultValueConstraint.Equals(Poly.DomainModeling.Ontology.Constraint? other) -> bool
@@ -7716,33 +7716,33 @@ override sealed Poly.DomainModeling.Ontology.Constraints.RequiredConstraint.Equa
 override sealed Poly.DomainModeling.Ontology.Constraints.UniqueConstraint.Equals(Poly.DomainModeling.Ontology.Constraint? other) -> bool
 override sealed Poly.DomainModeling.Ontology.Contract.ContractBinding.Equals(Poly.DomainModeling.Ontology.DomainMember? other) -> bool
 override sealed Poly.DomainModeling.Ontology.Contract.ContractEndpoint.Equals(Poly.DomainModeling.Ontology.DomainMember? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Contract.ImportedContract.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Contract.ImportedContract.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Contract.ImportedContract.Equals(Poly.DomainModeling.Ontology.DomainMember? other) -> bool
-override sealed Poly.DomainModeling.Ontology.CountExpr.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.CountExpr.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.CountExpr.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Divide.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Divide.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Divide.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Domain.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Domain.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Domain.Equals(Poly.DomainModeling.Ontology.DomainMember? other) -> bool
 override sealed Poly.DomainModeling.Ontology.DomainExpression.Equals(Poly.DomainModeling.Ontology.DomainObject? other) -> bool
-override sealed Poly.DomainModeling.Ontology.DomainFunction.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.DomainFunction.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.DomainFunction.Equals(Poly.DomainModeling.Ontology.DomainMember? other) -> bool
 override sealed Poly.DomainModeling.Ontology.DomainMember.Equals(Poly.DomainModeling.Ontology.DomainObject? other) -> bool
 override sealed Poly.DomainModeling.Ontology.DomainObject.Equals(Poly.Ast.Node? other) -> bool
 override sealed Poly.DomainModeling.Ontology.DomainType.Equals(Poly.DomainModeling.Ontology.DomainMember? other) -> bool
 override sealed Poly.DomainModeling.Ontology.DomainTypeReference.Equals(Poly.DomainModeling.Ontology.DomainObject? other) -> bool
 override sealed Poly.DomainModeling.Ontology.Effect.Equals(Poly.DomainModeling.Ontology.DomainObject? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Effects.AssignEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Effects.AssignEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Effects.AssignEffect.Equals(Poly.DomainModeling.Ontology.Effect? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Effects.CompositeEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Effects.CompositeEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Effects.CompositeEffect.Equals(Poly.DomainModeling.Ontology.Effect? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Effects.ConditionalEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Effects.ConditionalEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Effects.ConditionalEffect.Equals(Poly.DomainModeling.Ontology.Effect? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Effects.CreateEntityInRelationshipEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Effects.CreateEntityInRelationshipEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Effects.CreateEntityInRelationshipEffect.Equals(Poly.DomainModeling.Ontology.Effect? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Effects.CreateEntityInstance.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Effects.CreateEntityInstance.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Effects.CreateEntityInstance.Equals(Poly.DomainModeling.Ontology.Effect? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Effects.ForEachEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Effects.ForEachEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Effects.ForEachEffect.Equals(Poly.DomainModeling.Ontology.Effect? other) -> bool
 override sealed Poly.DomainModeling.Ontology.Effects.ForEachInvokeEffect.Equals(Poly.DomainModeling.Ontology.Effect? other) -> bool
 override sealed Poly.DomainModeling.Ontology.Effects.ForEachNamedPolicy.Equals(Poly.DomainModeling.Ontology.Effects.ForEachPredicate? other) -> bool
@@ -7751,65 +7751,65 @@ override sealed Poly.DomainModeling.Ontology.Effects.ForEachStageMembership.Equa
 override sealed Poly.DomainModeling.Ontology.Effects.InvocationResult.Equals(Poly.DomainModeling.Ontology.DomainObject? other) -> bool
 override sealed Poly.DomainModeling.Ontology.Effects.InvocationResult.Member.Equals(Poly.DomainModeling.Ontology.DomainObject? other) -> bool
 override sealed Poly.DomainModeling.Ontology.Effects.InvokeActionEffect.Equals(Poly.DomainModeling.Ontology.Effect? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Effects.LinkEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Effects.LinkEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Effects.LinkEffect.Equals(Poly.DomainModeling.Ontology.Effect? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Effects.PropertyBinding.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Effects.PropertyBinding.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Effects.PropertyBinding.Equals(Poly.DomainModeling.Ontology.DomainObject? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Effects.StageTransitionEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Effects.StageTransitionEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Effects.StageTransitionEffect.Equals(Poly.DomainModeling.Ontology.Effect? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Effects.UnlinkEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Effects.UnlinkEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Effects.UnlinkEffect.Equals(Poly.DomainModeling.Ontology.Effect? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Entity.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Entity.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Entity.Equals(Poly.DomainModeling.Ontology.DomainType? other) -> bool
 override sealed Poly.DomainModeling.Ontology.EnumType.Equals(Poly.DomainModeling.Ontology.DomainType? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Exists.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Exists.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Exists.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
 override sealed Poly.DomainModeling.Ontology.Facet.Equals(Poly.DomainModeling.Ontology.DomainObject? other) -> bool
-override sealed Poly.DomainModeling.Ontology.FunctionCall.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.FunctionCall.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.FunctionCall.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Literal.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Literal.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Literal.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.MatchExpr.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.MatchExpr.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.MatchExpr.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Modulo.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Modulo.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Modulo.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Multiply.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Multiply.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Multiply.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Negate.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Negate.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Negate.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.NoneExpr.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.NoneExpr.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.NoneExpr.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Not.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Not.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Not.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.NotExists.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.NotExists.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.NotExists.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Or.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Or.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Or.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.OwnedAccess.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.OwnedAccess.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.OwnedAccess.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.ParameterAccess.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.ParameterAccess.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.ParameterAccess.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Policy.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Policy.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Policy.Equals(Poly.DomainModeling.Ontology.DomainMember? other) -> bool
 override sealed Poly.DomainModeling.Ontology.PrimitiveType.Equals(Poly.DomainModeling.Ontology.DomainType? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Property.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Property.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Property.Equals(Poly.DomainModeling.Ontology.DomainMember? other) -> bool
-override sealed Poly.DomainModeling.Ontology.PropertyAccess.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.PropertyAccess.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.PropertyAccess.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Relationship.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Relationship.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Relationship.Equals(Poly.DomainModeling.Ontology.DomainMember? other) -> bool
-override sealed Poly.DomainModeling.Ontology.RelationshipNavigation.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.RelationshipNavigation.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.RelationshipNavigation.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Stage.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Stage.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Stage.Equals(Poly.DomainModeling.Ontology.DomainMember? other) -> bool
 override sealed Poly.DomainModeling.Ontology.StageReference.Equals(Poly.DomainModeling.Ontology.DomainObject? other) -> bool
-override sealed Poly.DomainModeling.Ontology.StageSubscription.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.StageSubscription.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.StageSubscription.Equals(Poly.DomainModeling.Ontology.DomainObject? other) -> bool
-override sealed Poly.DomainModeling.Ontology.Subtract.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.Subtract.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Subtract.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.SumExpr.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.SumExpr.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.SumExpr.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
-override sealed Poly.DomainModeling.Ontology.UnresolvedDuration.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+override sealed Poly.DomainModeling.Ontology.UnresolvedDuration.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.UnresolvedDuration.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
 override sealed Poly.DomainModeling.Ontology.ValueType.Equals(Poly.DomainModeling.Ontology.DomainType? other) -> bool
 static Poly.Analysis.AnalysisContext.CreateDefault() -> Poly.Analysis.AnalysisContext!
@@ -7842,9 +7842,9 @@ static Poly.Analysis.NodeChange.operator !=(Poly.Analysis.NodeChange? left, Poly
 static Poly.Analysis.NodeChange.operator ==(Poly.Analysis.NodeChange? left, Poly.Analysis.NodeChange? right) -> bool
 static Poly.Analysis.NodeDiffReport.operator !=(Poly.Analysis.NodeDiffReport? left, Poly.Analysis.NodeDiffReport? right) -> bool
 static Poly.Analysis.NodeDiffReport.operator ==(Poly.Analysis.NodeDiffReport? left, Poly.Analysis.NodeDiffReport? right) -> bool
-static Poly.Analysis.NodeDiffUtil.CaptureSnapshot(Poly.Ast.Node! root, System.Func<Poly.Ast.Node!, string!>! getNodeName, System.Func<Poly.Ast.Node!, string!>! buildFingerprint, System.Func<Poly.Ast.Node!, System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!>? getChildren = null) -> Poly.Analysis.NodeSnapshotSet!
-static Poly.Analysis.NodeDiffUtil.CaptureSnapshot(Poly.Ast.Node! root, string! rootName, System.Func<Poly.Ast.Node!, string!>! getNodeName, System.Func<Poly.Ast.Node!, string!>! buildFingerprint, System.Func<Poly.Ast.Node!, System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!>? getChildren = null) -> Poly.Analysis.NodeSnapshotSet!
-static Poly.Analysis.NodeDiffUtil.Compare(Poly.Ast.Node! before, Poly.Ast.Node! after, System.Func<Poly.Ast.Node!, string!>! getNodeName, System.Func<Poly.Ast.Node!, string!>! buildFingerprint, Poly.Analysis.AnalysisResult? analysis = null, System.Func<Poly.Ast.Node!, System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!>? getChildren = null) -> Poly.Analysis.NodeDiffReport!
+static Poly.Analysis.NodeDiffUtil.CaptureSnapshot(Poly.Ast.Node! root, System.Func<Poly.Ast.Node!, string!>! getNodeName, System.Func<Poly.Ast.Node!, string!>! buildFingerprint, System.Func<Poly.Ast.Node!, System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!>? getChildren = null) -> Poly.Analysis.NodeSnapshotSet!
+static Poly.Analysis.NodeDiffUtil.CaptureSnapshot(Poly.Ast.Node! root, string! rootName, System.Func<Poly.Ast.Node!, string!>! getNodeName, System.Func<Poly.Ast.Node!, string!>! buildFingerprint, System.Func<Poly.Ast.Node!, System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!>? getChildren = null) -> Poly.Analysis.NodeSnapshotSet!
+static Poly.Analysis.NodeDiffUtil.Compare(Poly.Ast.Node! before, Poly.Ast.Node! after, System.Func<Poly.Ast.Node!, string!>! getNodeName, System.Func<Poly.Ast.Node!, string!>! buildFingerprint, Poly.Analysis.AnalysisResult? analysis = null, System.Func<Poly.Ast.Node!, System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!>? getChildren = null) -> Poly.Analysis.NodeDiffReport!
 static Poly.Analysis.NodeDiffUtil.CompareSnapshots(Poly.Analysis.NodeSnapshotSet! before, Poly.Analysis.NodeSnapshotSet! after, Poly.Analysis.AnalysisResult? analysis = null) -> Poly.Analysis.NodeDiffReport!
 static Poly.Analysis.NodeSnapshot.operator !=(Poly.Analysis.NodeSnapshot? left, Poly.Analysis.NodeSnapshot? right) -> bool
 static Poly.Analysis.NodeSnapshot.operator ==(Poly.Analysis.NodeSnapshot? left, Poly.Analysis.NodeSnapshot? right) -> bool
@@ -9043,7 +9043,7 @@ static readonly Poly.DomainModeling.Compile.ExtensionCatalog.ProductLanguage -> 
 static readonly Poly.DomainModeling.Ontology.Constraints.ConstraintMergeResult.Empty -> Poly.DomainModeling.Ontology.Constraints.ConstraintMergeResult
 static readonly Poly.DomainModeling.Ontology.Constraints.ConstraintMergeResult.Unmergeable -> Poly.DomainModeling.Ontology.Constraints.ConstraintMergeResult
 static readonly Poly.DomainModeling.Ontology.Effects.InvocationResult.Void -> Poly.DomainModeling.Ontology.Effects.InvocationResult!
-virtual Poly.Ast.Node.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node?>!
+virtual Poly.Ast.Node.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 virtual Poly.Ast.Node.EqualityContract.get -> System.Type!
 virtual Poly.Ast.Node.Equals(Poly.Ast.Node? other) -> bool
 virtual Poly.Ast.Node.PrintMembers(System.Text.StringBuilder! builder) -> bool

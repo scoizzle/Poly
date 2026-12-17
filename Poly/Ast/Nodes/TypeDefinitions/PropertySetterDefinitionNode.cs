@@ -11,7 +11,7 @@ public sealed record PropertySetterDefinitionNode(
     Node? Body = null,
     AccessModifier? AccessModifier = null
 ) : Node {
-    public override IEnumerable<Node?> Children => [ValueParameter, Body];
+    public override IEnumerable<Node> Children => Present(ValueParameter, Body);
 
     public override string ToString() => Body is null ? "set;" : $"set({ValueParameter?.Name ?? "value"}) => {Body}";
 }

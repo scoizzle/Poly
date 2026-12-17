@@ -10,7 +10,7 @@ namespace Poly.Ast.Nodes;
 /// <param name="DeclaredType">The loop variable's declared element type (<c>foreach (double d in …)</c>);
 /// null for the <c>var</c> form, where the element type wins.</param>
 public sealed record ForEachLoop(Variable LoopVariable, Node Collection, Node Body, string? Label = null, Node? DeclaredType = null) : Statement, ILoop {
-    public override IEnumerable<Node?> Children => [Collection, Body, DeclaredType];
+    public override IEnumerable<Node> Children => Present(Collection, Body, DeclaredType);
 
     IReadOnlyList<Node> ILoop.Preamble => [LoopVariable];
     Node? ILoop.Precondition => null;

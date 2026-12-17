@@ -465,7 +465,7 @@ public sealed partial class ModuleInstanceExecutor {
         if (node is Parameter { Name: "entity" })
             return true;
         foreach (var child in node.Children) {
-            if (child is not null && ContainsEntityParameter(child))
+            if (ContainsEntityParameter(child))
                 return true;
         }
         return false;
@@ -648,8 +648,7 @@ public sealed partial class ModuleInstanceExecutor {
         if (node is ThisReference self)
             ctx.SetResolvedType(self, entityType);
         foreach (var child in node.Children) {
-            if (child is not null)
-                AnnotateThis(ctx, child, entityType);
+            AnnotateThis(ctx, child, entityType);
         }
     }
 
@@ -670,8 +669,7 @@ public sealed partial class ModuleInstanceExecutor {
             }
         }
         foreach (var child in node.Children) {
-            if (child is not null)
-                BindRootParameterUses(ctx, child, rootParameters);
+            BindRootParameterUses(ctx, child, rootParameters);
         }
     }
 

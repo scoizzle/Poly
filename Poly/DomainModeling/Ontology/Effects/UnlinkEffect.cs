@@ -9,5 +9,5 @@ public sealed record UnlinkEffect(
     string RelationshipName,
     DomainExpression Target
 ) : Effect {
-    public sealed override IEnumerable<Node?> Children => [Target];
+    public sealed override IEnumerable<Node> Children => [Target];
 }

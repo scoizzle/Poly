@@ -14,7 +14,7 @@ public abstract record MemberDefinitionNode(
     AccessModifier AccessModifier = AccessModifier.Public
 ) : Node {
 
-    public override IEnumerable<Node?> Children => [MemberType];
+    public override IEnumerable<Node> Children => [MemberType];
 
     public override string ToString() => $"{MemberType} {Name}";
 }

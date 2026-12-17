@@ -9,7 +9,7 @@ namespace Poly.Ast.Nodes;
 /// Type information is resolved by semantic analysis passes (INodeAnalyzer implementations).
 /// </remarks>
 public sealed record Conditional(Node Condition, Node IfTrue, Node IfFalse) : Expression {
-    public override IEnumerable<Node?> Children => [Condition, IfTrue, IfFalse];
+    public override IEnumerable<Node> Children => [Condition, IfTrue, IfFalse];
     /// <inheritdoc />
     public override string ToString() => $"({Condition} ? {IfTrue} : {IfFalse})";
 

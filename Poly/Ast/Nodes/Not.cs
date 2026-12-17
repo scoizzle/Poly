@@ -10,7 +10,7 @@ namespace Poly.Ast.Nodes;
 /// </remarks>
 public sealed record Not(Node Value) : Expression {
     /// <inheritdoc />
-    public override IEnumerable<Node?> Children => [Value];
+    public override IEnumerable<Node> Children => [Value];
     /// <inheritdoc />
     public override string ToString() => $"!{Value}";
 

@@ -10,7 +10,7 @@ public sealed record MapTypeReference(
     Node ValueType
 ) : Node {
 
-    public override IEnumerable<Node?> Children => [KeyType, ValueType];
+    public override IEnumerable<Node> Children => [KeyType, ValueType];
 
     public override string ToString() => $"Map<{KeyType}, {ValueType}>";
 }

@@ -117,8 +117,8 @@ internal sealed class JumpTargetAnalyzer : INodeAnalyzer {
         if (node is Lambda)
             return;
 
-        foreach (var child in NodeWalker.Children(node)) {
-            CollectLabels(child!, labels);
+        foreach (var child in node.Children) {
+            CollectLabels(child, labels);
         }
     }
 
@@ -188,8 +188,8 @@ internal sealed class JumpTargetAnalyzer : INodeAnalyzer {
                 break;
 
             default:
-                foreach (var child in NodeWalker.Children(node)) {
-                    ResolveJumps(context, child!, labels, loops);
+                foreach (var child in node.Children) {
+                    ResolveJumps(context, child, labels, loops);
                 }
                 break;
         }

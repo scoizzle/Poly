@@ -19,7 +19,7 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
     }
 
     private void Analyze(AnalysisContext context, Node node, bool isRoot, List<PlaceLoan> loans) {
-        foreach (var child in NodeWalker.Children(node)) {
+        foreach (var child in node.Children) {
             Analyze(context, child, isRoot: false, loans);
         }
 
@@ -125,7 +125,7 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
                 return;
         }
 
-        foreach (var child in NodeWalker.Children(effective)) {
+        foreach (var child in effective.Children) {
             CollectTrueEdge(context, child, region, storeable, entered: false);
         }
 
@@ -203,7 +203,7 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
                 return;
         }
 
-        foreach (var child in NodeWalker.Children(effective)) {
+        foreach (var child in effective.Children) {
             Walk(context, child, region);
         }
 
@@ -289,7 +289,7 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
                 blocked.Add(target);
             return;
         }
-        foreach (var child in NodeWalker.Children(node)) {
+        foreach (var child in node.Children) {
             FindBlocked(child, targets, blocked);
         }
     }
@@ -302,14 +302,14 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
     private static bool ReachesExternal(Node node) {
         if (node is Invoke or Await or New)
             return true;
-        return NodeWalker.AnyChild(node, ReachesExternal);
+        return node.AnyChild(ReachesExternal);
     }
 
     private static bool Mentions(Node node, Dictionary<Node, Node> subst) =>
-        subst.ContainsKey(node) || NodeWalker.AnyChild(node, child => Mentions(child, subst));
+        subst.ContainsKey(node) || node.AnyChild(child => Mentions(child, subst));
 
     private static bool Contains(Node node, Node target) =>
-        ReferenceEquals(node, target) || NodeWalker.AnyChild(node, child => Contains(child, target));
+        ReferenceEquals(node, target) || node.AnyChild(child => Contains(child, target));
 
     private static Node Rebuild(AnalysisContext context, Node node, Dictionary<Node, Node> subst) {
         if (subst.TryGetValue(node, out var replaced))

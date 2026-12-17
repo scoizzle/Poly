@@ -8,7 +8,7 @@ namespace Poly.Ast.Nodes;
 /// The exception expression provides the error information to propagate to callers or exception handlers.
 /// </remarks>
 public sealed record ThrowStatement(Node Exception) : Statement {
-    public override IEnumerable<Node?> Children => [Exception];
+    public override IEnumerable<Node> Children => [Exception];
 
     /// <inheritdoc />
     public override string ToString() => $"throw {Exception};";

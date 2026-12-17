@@ -81,7 +81,7 @@ internal sealed class ScopeValidator : INodeAnalyzer {
     /// <summary>Analyze child nodes using the current state, NOT creating fresh
     /// per-child state as <c>this.AnalyzeChildren</c> would.</summary>
     private void AnalyzeChildrenWithState(AnalysisContext context, ScopeState state, Node node) {
-        foreach (var child in NodeWalker.Children(node)) {
+        foreach (var child in node.Children) {
             AnalyzeNode(context, state, child);
         }
     }
@@ -486,7 +486,7 @@ internal sealed class ScopeValidator : INodeAnalyzer {
             return;
         }
         if (node is not null) {
-            foreach (var child in NodeWalker.Children(node)) {
+            foreach (var child in node.Children) {
                 MarkSubtreeEscaped(state, child);
             }
         }

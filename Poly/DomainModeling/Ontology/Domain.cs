@@ -32,5 +32,5 @@ public sealed record Domain(
 
     public IReadOnlyList<DomainFunction> Functions { get; init; } = [];
 
-    public sealed override IEnumerable<Node?> Children => [.. Types, .. ImportedContracts, .. ContractBindings, .. Functions];
+    public sealed override IEnumerable<Node> Children => [.. Types, .. ImportedContracts, .. ContractBindings, .. Functions];
 }

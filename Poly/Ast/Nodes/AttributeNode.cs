@@ -9,7 +9,7 @@ public sealed record AttributeNode(
     string Name,
     IReadOnlyList<Expression> Arguments
 ) : Node {
-    public override IEnumerable<Node?> Children {
+    public override IEnumerable<Node> Children {
         get {
             foreach (var a in Arguments) yield return a;
         }
@@ -31,7 +31,7 @@ public sealed record AttributedNode(
     Node Inner,
     IReadOnlyList<AttributeNode> Attributes
 ) : Node {
-    public override IEnumerable<Node?> Children {
+    public override IEnumerable<Node> Children {
         get {
             yield return Inner;
             foreach (var a in Attributes) yield return a;

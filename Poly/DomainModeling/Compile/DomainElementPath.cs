@@ -26,8 +26,6 @@ internal static class DomainElementPath {
 
     private static bool Walk(Node current, Node target, List<string> path) {
         foreach (var child in current.Children) {
-            if (child is null)
-                continue;
             var named = NameOf(child);
             if (named is not null)
                 path.Add(named);

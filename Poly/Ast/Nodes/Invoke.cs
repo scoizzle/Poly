@@ -24,7 +24,7 @@ public sealed record Invoke(Node Delegate, params Node[] Arguments) : Expression
     /// </summary>
     public IReadOnlyList<Node> TypeArguments { get; init; } = [];
 
-    public override IEnumerable<Node?> Children => [Delegate, .. TypeArguments, .. Arguments];
+    public override IEnumerable<Node> Children => [Delegate, .. TypeArguments, .. Arguments];
 
     public override string ToString() {
         var typeArgs = TypeArguments.Count > 0 ? $"<{string.Join(", ", TypeArguments)}>" : "";

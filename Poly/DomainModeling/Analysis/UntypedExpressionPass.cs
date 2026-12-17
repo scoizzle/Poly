@@ -63,7 +63,7 @@ internal sealed class UntypedExpressionPass : INodeAnalyzer {
         }
     }
 
-    private static int Size(Node? node) => node is null ? int.MaxValue : 1 + node.Children.Sum(c => c is null ? 0 : Size(c));
+    private static int Size(Node? node) => node is null ? int.MaxValue : 1 + node.Children.Sum(Size);
 
     /// <summary>An error on the expression or its subtree, on the consumer, or on a node between them.</summary>
     private static bool Explained(HashSet<Node> errorNodes, Node consumer, DomainExpression expression) {
@@ -74,12 +74,11 @@ internal sealed class UntypedExpressionPass : INodeAnalyzer {
     }
 
     private static bool SubtreeHasError(HashSet<Node> errorNodes, Node node) =>
-        errorNodes.Contains(node) || node.Children.Any(c => c is not null && SubtreeHasError(errorNodes, c));
+        errorNodes.Contains(node) || node.Children.Any(c => SubtreeHasError(errorNodes, c));
 
     /// <summary>The nodes strictly between <paramref name="from"/> and <paramref name="target"/>.</summary>
     private static bool PathTo(Node from, Node target, List<Node> path) {
         foreach (var child in from.Children) {
-            if (child is null) continue;
             if (ReferenceEquals(child, target)) return true;
             path.Add(child);
             if (PathTo(child, target, path)) return true;

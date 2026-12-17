@@ -11,5 +11,5 @@ public sealed record Property(
     /// <summary>Property-level facets (column, json, pii, …).</summary>
     public IReadOnlyList<Facet> Facets { get; init; } = [];
 
-    public sealed override IEnumerable<Node?> Children => [.. Constraints, .. Facets];
+    public sealed override IEnumerable<Node> Children => [.. Constraints, .. Facets];
 }

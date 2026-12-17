@@ -60,14 +60,14 @@ internal sealed class IteratorLegalityAnalyzer : INodeAnalyzer {
     private static void CollectIteratorNames(Node node, HashSet<string> names) {
         if (node is MethodDefinitionNode { Body: not null } method && !method.IsAsync && ContainsYield(method.Body))
             names.Add(method.Name);
-        foreach (var child in NodeWalker.Children(node))
+        foreach (var child in node.Children)
             CollectIteratorNames(child, names);
     }
 
     private static bool ContainsYield(Node node) {
         if (node is YieldStatement)
             return true;
-        return NodeWalker.AnyChild(node, ContainsYield);
+        return node.AnyChild(ContainsYield);
     }
 
     private static void CollectHolders(Node node, HashSet<string> iteratorNames, HashSet<string> holders) {
@@ -76,7 +76,7 @@ internal sealed class IteratorLegalityAnalyzer : INodeAnalyzer {
             && (assignment.Value is TypeCast cast ? cast.Operand : assignment.Value) is Invoke { Delegate: Member call }
             && iteratorNames.Contains(call.MemberName))
             holders.Add(local.Name);
-        foreach (var child in NodeWalker.Children(node))
+        foreach (var child in node.Children)
             CollectHolders(child, iteratorNames, holders);
     }
 
@@ -89,7 +89,7 @@ internal sealed class IteratorLegalityAnalyzer : INodeAnalyzer {
             Error(context, node, "IT0007",
                 $"'{indexed.Name}' holds an iterator result, which can only be enumerated; it cannot be indexed.");
         }
-        foreach (var child in NodeWalker.Children(node))
+        foreach (var child in node.Children)
             ReportHolderUse(context, child, holders);
     }
 
@@ -130,14 +130,14 @@ internal sealed class IteratorLegalityAnalyzer : INodeAnalyzer {
                     // or continue aimed at it stays inside.
                     var inner = ContainsYield(fel.Body) ? scope with { Lowered = scope.Lowered + 1 } : scope;
                     inner = EnterLoop(inner, fel.Label);
-                    foreach (var child in NodeWalker.Children(node))
+                    foreach (var child in node.Children)
                         Walk(context, child, inner);
                     return;
                 }
 
             case ILoop loop: {
                     var inner = EnterLoop(scope, loop.Label);
-                    foreach (var child in NodeWalker.Children(node))
+                    foreach (var child in node.Children)
                         Walk(context, child, inner);
                     return;
                 }
@@ -161,7 +161,7 @@ internal sealed class IteratorLegalityAnalyzer : INodeAnalyzer {
                 return;
 
             default:
-                foreach (var child in NodeWalker.Children(node)) {
+                foreach (var child in node.Children) {
                     Walk(context, child, scope);
                 }
                 return;

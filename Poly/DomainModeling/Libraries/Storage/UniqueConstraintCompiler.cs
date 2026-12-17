@@ -169,7 +169,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
         } && string.Equals(name, propertyName, StringComparison.Ordinal))
             return true;
         foreach (var child in node.Children) {
-            if (child is not null && ContainsAssignOf(child, propertyName))
+            if (ContainsAssignOf(child, propertyName))
                 return true;
         }
         return false;
@@ -198,8 +198,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
             throw new InvalidOperationException(
                 $"Assign of unique property on '{where}' is not the EnsureUnique-then-assign shape.");
         foreach (var child in node.Children) {
-            if (child is not null)
-                RejectRemaining(child, where);
+            RejectRemaining(child, where);
         }
     }
 
@@ -381,8 +380,6 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
 
         private static bool MentionsNode(Node node, Node target) {
             foreach (var child in node.Children) {
-                if (child is null)
-                    continue;
                 if (ReferenceEquals(child, target) || MentionsNode(child, target))
                     return true;
             }

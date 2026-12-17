@@ -8,7 +8,7 @@ namespace Poly.Ast.Nodes;
 /// Labels enable non-local control transfers within a function scope.
 /// </remarks>
 public sealed record LabelDeclaration(string Name, Node Statement) : Statement {
-    public override IEnumerable<Node?> Children => [Statement];
+    public override IEnumerable<Node> Children => [Statement];
 
     /// <inheritdoc />
     public override string ToString() => $"{Name}: {Statement}";

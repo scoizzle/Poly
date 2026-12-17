@@ -1036,7 +1036,7 @@ public static partial class AbiEmitter {
     private static bool ContainsSuspend(Node node) {
         if (node is SuspendNode)
             return true;
-        return NodeWalker.AnyChild(node, ContainsSuspend);
+        return node.AnyChild(ContainsSuspend);
     }
 
     /// <summary>A shift whose operand suspends cannot leave the resume label inside

@@ -8,8 +8,8 @@ public sealed record InvocationResult(IReadOnlyList<InvocationResult.Member> Mem
     public static readonly InvocationResult Void = new([]);
 
     public sealed record Member(string Name, DomainTypeReference Type, IReadOnlyList<Constraint> Constraints) : DomainObject {
-        public override IEnumerable<Node?> Children => [.. Constraints];
+        public override IEnumerable<Node> Children => [.. Constraints];
     }
 
-    public override IEnumerable<Node?> Children => Members;
+    public override IEnumerable<Node> Children => Members;
 }

@@ -71,6 +71,6 @@ public class SyntaxDiffUtilTests {
     private sealed record TestLeaf(string Name, int Value) : Node;
 
     private sealed record TestBranch(string Name, IReadOnlyList<Node> ChildrenList) : Node {
-        public override IEnumerable<Node?> Children => ChildrenList;
+        public override IEnumerable<Node> Children => ChildrenList;
     }
 }

@@ -38,8 +38,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                 && context.GetTypeLookup()?.Domain is { } domain
                 && ContractCallResolver.IsExported(domain, call.Name))
                 ContractCallResolver.RejectUnlowerable(context, call);
-            if (child is not null)
-                RejectEndpointCallsInBody(context, child);
+            RejectEndpointCallsInBody(context, child);
         }
     }
 }

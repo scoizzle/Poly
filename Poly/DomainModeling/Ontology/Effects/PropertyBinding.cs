@@ -7,5 +7,5 @@ public sealed record PropertyBinding(
     string PropertyName,
     DomainExpression Expression
 ) : DomainObject {
-    public sealed override IEnumerable<Node?> Children => [Expression];
+    public sealed override IEnumerable<Node> Children => [Expression];
 }

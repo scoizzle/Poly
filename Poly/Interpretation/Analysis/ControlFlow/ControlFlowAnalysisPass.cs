@@ -1,3 +1,4 @@
+using Poly.Ast;
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.Semantics;
 
@@ -648,7 +649,7 @@ public sealed class ControlFlowAnalysisPass : INodeAnalyzer {
 
     private static void MarkSubtreeElidable(AnalysisContext ctx, Node node, string code, string message) {
         MarkElidable(ctx, node, code, message);
-        foreach (var child in NodeWalker.Children(node))
+        foreach (var child in node.Children)
             MarkSubtreeElidable(ctx, child, code, message);
     }
 

@@ -49,7 +49,7 @@ public sealed record Relationship(
         && !IsOptional;
     public IReadOnlyList<Stage> Stages { get; init; } = [];
     public IReadOnlyList<Policy> Policies { get; init; } = [];
-    public sealed override IEnumerable<Node?> Children => [Source, Target, .. Properties, .. Stages, .. Policies];
+    public sealed override IEnumerable<Node> Children => [Source, Target, .. Properties, .. Stages, .. Policies];
 
     /// <summary>
     /// Message when a OneToOne or ManyToOne source already has an outbound link.

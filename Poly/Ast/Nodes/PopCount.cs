@@ -5,7 +5,7 @@ namespace Poly.Ast.Nodes;
 /// Compiles to <c>System.Numerics.BitOperations.PopCount(ulong)</c>.
 /// </summary>
 public sealed record PopCount(Node Operand) : Expression {
-    public override IEnumerable<Node?> Children => [Operand];
+    public override IEnumerable<Node> Children => [Operand];
     public override string ToString() => $"CountBits({Operand})";
 
 }

@@ -300,7 +300,7 @@ public static partial class AbiEmitter {
             case Poly.Ast.Nodes.Parameter:
                 return;
             default:
-                foreach (var child in NodeWalker.Children(node))
+                foreach (var child in node.Children)
                     CollectReads(child, ctx, into);
                 return;
         }
@@ -309,7 +309,7 @@ public static partial class AbiEmitter {
     private static bool ContainsLoopOrGoto(Node node) => node switch {
         GotoStatement or LabelDeclaration => true,
         ILoop => true,
-        _ => NodeWalker.AnyChild(node, ContainsLoopOrGoto)
+        _ => node.AnyChild(ContainsLoopOrGoto)
     };
 
     /// <summary>True when the last statement that produces the block's value is the
@@ -395,7 +395,7 @@ public static partial class AbiEmitter {
                 && OnlyElementAccesses(strided.StartValue, variable, declaring)
                 && OnlyElementAccesses(strided.Step, variable, declaring)
                 && OnlyElementAccesses(strided.Limit, variable, declaring);
-        return NodeWalker.Children(node).All(child => OnlyElementAccesses(child, variable, declaring));
+        return node.Children.All(child => OnlyElementAccesses(child, variable, declaring));
     }
 
     /// <summary>True when any node in the subtree resolves to the binding — by identity, or
@@ -406,7 +406,7 @@ public static partial class AbiEmitter {
             return false;
         if (Binds(node, variable))
             return true;
-        return NodeWalker.AnyChild(node, child => ReferencesName(child, variable));
+        return node.AnyChild(child => ReferencesName(child, variable));
     }
 
     /// <summary>True when a reference node denotes the binding: the declaration's own
@@ -942,7 +942,7 @@ public static partial class AbiEmitter {
             && ownParams.All(op => op.Name != p.Name)
             && !ctx.TryGetParameterSlot(p, out _))
             ctx.DeclareParameter(p);
-        foreach (var child in NodeWalker.Children(node)) {
+        foreach (var child in node.Children) {
             DeclareFreeParameters(child, ctx, ownParams);
         }
     }

@@ -8,7 +8,7 @@ public sealed record OptionalTypeReference(
     Node InnerType
 ) : Node {
 
-    public override IEnumerable<Node?> Children => [InnerType];
+    public override IEnumerable<Node> Children => [InnerType];
 
     public override string ToString() => $"{InnerType}?";
 }

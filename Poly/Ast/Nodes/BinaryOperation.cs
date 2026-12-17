@@ -8,5 +8,5 @@ namespace Poly.Ast.Nodes;
 /// </summary>
 public abstract record BinaryOperation(Node LeftHandValue, Node RightHandValue) : Expression {
     /// <inheritdoc />
-    public override IEnumerable<Node?> Children => [LeftHandValue, RightHandValue];
+    public override IEnumerable<Node> Children => [LeftHandValue, RightHandValue];
 }

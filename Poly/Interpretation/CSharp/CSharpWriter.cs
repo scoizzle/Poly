@@ -490,7 +490,7 @@ public sealed class CSharpWriter {
             return true;
         if (node is Assignment a && ReferenceEquals(a.Destination, variable))
             return true;
-        return NodeWalker.AnyChild(node, child => MentionsVariable(child, variable));
+        return node.AnyChild(child => MentionsVariable(child, variable));
     }
 
     private string TypeNameForVariable(Variable variable, Block block) {
@@ -519,13 +519,13 @@ public sealed class CSharpWriter {
             return true;
         if (node is Assignment assign && ReferenceEquals(assign.Destination, variable))
             return ReadsVariable(assign.Value, variable);
-        return NodeWalker.AnyChild(node, child => ReadsVariable(child, variable));
+        return node.AnyChild(child => ReadsVariable(child, variable));
     }
 
     private static string? InferTypeNameFromFirstAssignment(Node node, Variable variable) {
         if (node is Assignment a && ReferenceEquals(a.Destination, variable))
             return InferTypeNameFromValue(a.Value);
-        foreach (var child in NodeWalker.Children(node)) {
+        foreach (var child in node.Children) {
             var inferred = InferTypeNameFromFirstAssignment(child, variable);
             if (inferred is not null)
                 return inferred;
@@ -1237,7 +1237,7 @@ public sealed class CSharpWriter {
 
     private static bool BodyContainsAwait(Node node) {
         if (node is Await) return true;
-        return NodeWalker.AnyChild(node, BodyContainsAwait);
+        return node.AnyChild(BodyContainsAwait);
     }
 
     private string BinaryChain(Node node, string rule, string pattern, string op) {

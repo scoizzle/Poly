@@ -38,13 +38,14 @@ public sealed record MethodDefinitionNode(
     /// </summary>
     public Poly.Introspection.ConversionOperatorKind? Conversion { get; init; }
 
-    public override IEnumerable<Node?> Children {
+    public override IEnumerable<Node> Children {
         get {
             yield return ReturnType;
             foreach (var a in Attributes) yield return a;
             if (Parameters != null)
                 foreach (var p in Parameters) yield return p;
-            yield return Body;
+            if (Body is not null)
+                yield return Body;
             if (GenericParameters != null)
                 foreach (var g in GenericParameters) yield return g;
         }

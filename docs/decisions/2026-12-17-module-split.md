@@ -75,28 +75,30 @@ interprets and the C# emitter prints).
   scaffold, never a Poly runtime library (runtime elimination is a separate
   owner-approved row; see below).
 
-## Owner overrides and open owner decisions
+## Owner decisions (resolved 2026-12-17)
 
-These contradict AGENTS.md's temporary charter and must be resolved in one
-sitting before slice 1 (the ADR records them; it does not silently ignore them):
+Scot answered every open decision in one sitting on 2026-12-17, before slice 1.
+These override AGENTS.md's temporary charter where they differ:
 
-| Item | Charter / AGENTS.md | 2026-12-17 brief / plan |
+| Item | Ruling | Lands in |
 |---|---|---|
-| Branching | Stream `stream/platform` slices | Phase B slices are PRs against `master` after #1180 (brief override) |
-| Merging | Merging/closing PRs are owner clicks | Owner granted merge permission for slice PRs when build + full suite + required checks are green; plan PR #1181 still waits for owner approval before Phase B |
-| First move | Architecture test lands first; C# cut out before extraction | Grammar extraction is slice 1 (brief: Grammar first); the type-level architecture guard test is committed first inside slice 1, before the Grammar move |
-| Host shape | `src/Poly.Cli` is the command (`ToolCommandName poly`, `System.CommandLine`); `Poly` is a code-free umbrella package; `polyc` removed with no alias | Brief: hosts (MCP server, `polyc`) below `Poly` executable as composition root; `polyc` surface must keep working. **Open owner decision:** adopt charter shape or brief shape, or composition root in `Poly.Cli` plus `Poly` umbrella and keep `polyc` invocable |
-| Runtime | Charter does not dissolve `Poly.Runtime` | Owner wants no shipped runtime library. Split keeps `Poly.Runtime` as a BCL-only leaf (outside every cycle; dissolving it properly is slice 16, after the split, with its own design tests and review) |
-| Storage proof | Storage step requires Oracle proof | Split only moves storage behind seams and packs; Oracle proof remains a separate owner-approved row |
-| Charter exit | Final merge deletes the charter section in AGENTS.md | Brief says do not edit AGENTS.md; deleting it requires explicit owner approval |
-| Extension name | "Extension" already means `uses` library / `ExtensionCatalog` (149 files) and C# extension members | Owner asked to call module projects `Poly.Extensions.*`; **open owner decision:** define module vs `uses` extension in CORE, or rename the domain concept |
-| Platform neutrality | Charter says no CLR names in DomainModeling | Lowering currently uses CLR types (`TypeReference.To(...)`); plan narrows to no hard-coded CLR/C#/SQL target semantics and records the ruling |
-| Core library list | `ExtensionCatalog.Core` wires storage/persistence/tests and selection replaces ids | **Open owner decision:** what Core keeps after storage seams move |
+| Branching | Slices are PRs against `master` after #1180 (brief override of `stream/platform`) | every slice |
+| Merging | A slice PR merges without a separate owner click once its head builds with 0 warnings, passes the full suite (both test projects after #1180), has required CI checks green, and its diff stays inside the slice paths; a red slice never merges | every slice |
+| First move | The type-level architecture guard test is the first commit inside slice 1, before the Grammar move | 1 |
+| Host shape | Charter shape: `src/Poly.Cli` is the composition root with `ToolCommandName` `poly` (`poly mcp`, `poly build`, `poly check`, `poly lsp`, …) on the already-pinned `System.CommandLine`; `polyc` is removed with **no alias**; `Poly` becomes a code-free umbrella package. Assembly/package stays `Poly.Cli` (avoids `poly.dll` vs `Poly.dll`) | 14, 15 |
+| `uses` vocabulary | "Extension" means only a `Poly.Extensions.*` module project. The `uses` concept is renamed **library**: `ExtensionCatalog` → `LibraryCatalog`, `AddDomainExtensionChange` → `AddDomainLibraryChange`, CORE/DSL guide/MCP tool text say "library". The DSL `uses` keyword is unchanged | 2 |
+| CLR type identity (#998 T12c, CORE.md:232) | A platform-neutral CLR type system in `Poly.Introspection` owns process-wide CLR and AST-collection definitions (`List<int>`); the C# type system layers its rules over it. CORE.md:232 is rewritten in the same slice | 4 (edge 3), 6 (T12c fallback) |
+| Platform neutrality | DomainModeling may name CLR types through the neutral CLR type system; it hard-codes no C#, SQL or target semantics | 4, 6, 8 |
+| Core library list | Core keeps no storage. The composition root (`poly` command, MCP host) registers StorageFacet, PersistenceEmit and Tests as the default library set, so a domain with no `uses` line behaves exactly as today (CORE.md:107) | 11 |
+| Front-end contract | `IFrontEnd` is defined in the slice that moves the DSL out, with the `.poly` DSL as its first real consumer. Facets stay on entities/members through the existing `SessionBuilder.Annotations`; no new facet kinds (actions/stages/relationships) until a front end needs them | 9, 10 |
+| Runtime | No Poly runtime library ships with customer code. The split keeps `Poly.Runtime` as a BCL-only leaf; slice 16 dissolves it right after the split, in this stream | 16 |
+| Storage proof | Oracle is **not** in this stream; the existing SQLite/SQL Server/MySQL modules prove the storage seams. Oracle is its own later issue | — |
+| Charter exit | Approved: the final slice edits AGENTS.md — deletes the platform refactor charter section, rewrites Placement/Build/Test for the `src/` modules | 15 |
 
-Other open decisions to close before slice 1: exact host naming/Poly package;
-public-vs-internal choice for ~190 crossing symbols (below); whether facets on
-actions/stages/relationships and an `IFrontEnd` contract get a first consumer
-or wait; exact `Poly.DomainModeling.Lowering` class rename.
+Decided by the coordinator under the zero-consumers ruling (no owner input
+needed): each of the ~190 `InternalsVisibleTo`-crossing symbols moves down when
+only lower modules use it, otherwise becomes `public`; the lowering class is
+renamed `DomainModuleLowering`.
 
 ## Target layering
 
@@ -119,8 +121,8 @@ extensions:   Poly.Extensions.Dsl (the .poly text front end: tokens/grammar/
 verification: Poly.Verification (future seam only, NOT built: independent
               propose/check/promote orchestration; promotion writes through
               Poly.DomainModeling.Evolution)
-hosts:        Poly.Compile · Poly.DslCompiler · Poly.Mcp · Poly.Cli (polyc host)
-root:         Poly executable (composition root; loads modules, owns Main)
+hosts:        Poly.Compile · Poly.DslCompiler · Poly.Mcp
+root:         Poly.Cli — the `poly` command (composition root; loads modules, owns Main)
 ```
 
 Rules:
@@ -130,7 +132,8 @@ Rules:
   or any extension/host. C# is an extension module, not the default type system.
 - `DomainModeling` is platform-neutral: no hard-coded C# names/type system/
   writer, SQL, HTTP or CLR storage slots in its public surface (platform-neutral
-  narrowing is an owner decision above).
+  narrowing per owner ruling above: CLR types only through the neutral CLR
+  type system).
 - Front ends are extension modules above `DomainModeling`; they add analyzers,
   type-system rules, projection readers and facets through the existing public
   seam, never by changing a core node meaning.
@@ -169,6 +172,10 @@ Rules:
   sites (Ast `VariableScope`, Analysis `NodeMetadataStore`) and becomes local
   `TryGetValue` code; `ZipAll` has one call in Introspection and is inlined into
   `TypeMemberQueryExtensions`.
+- The `uses` concept is called a **library** (owner ruling): `ExtensionCatalog`
+  → `LibraryCatalog`, `AddDomainExtensionChange` → `AddDomainLibraryChange`,
+  docs and MCP tool text say "library". "Extension" then means only a
+  `Poly.Extensions.*` module project. The DSL keyword `uses` is unchanged.
 - **`Poly.Runtime`** stays a 17-file BCL-only leaf for the split. Its one
   wrong-way namespace (`ConstraintFailureException` in
   `Poly.DomainModeling.Runtime`) is renamed to `Poly.Runtime` in slice 3. The
@@ -216,9 +223,9 @@ namespace/module graph has one large cycle and many two-way axes.
 
 | # | From → To | Files (real type/namespace use) | How it is broken |
 |---|---|---|---|
-| 1 | `Analysis` → `Interpretation` | `Poly/Analysis/AnalysisTypeSystem.cs` (uses `AstTypeIdentity` in `Interpretation.Analysis.Semantics`) | Move `AstTypeIdentity` and the AST-backed type definitions it compares down into `Poly.AbstractSyntax` under namespace `Poly.AbstractSyntax.Analysis`. `AstTypeIdentity` needs `AstCollectionTypeDefinition`/`AstGenericParameterTypeDefinition`, whose `System` falls back to `CSharpTypeSystem.Shared` (`TypeDefinitionNodeAnalyzer.cs:994-996`, #998 T12c owner ruling 13); cut that fallback in the same slice (needs owner ruling; CORE.md:232 records why `List<int>` stays C#'s across analyses). The whole `TypeDefinitionNodeAnalyzer.cs` (1,118 lines) moves. `Interpretation` consumes them from `Poly.AbstractSyntax` (leftward). |
+| 1 | `Analysis` → `Interpretation` | `Poly/Analysis/AnalysisTypeSystem.cs` (uses `AstTypeIdentity` in `Interpretation.Analysis.Semantics`) | Move `AstTypeIdentity` and the AST-backed type definitions it compares down into `Poly.AbstractSyntax` under namespace `Poly.AbstractSyntax.Analysis`. `AstTypeIdentity` needs `AstCollectionTypeDefinition`/`AstGenericParameterTypeDefinition`, whose `System` falls back to `CSharpTypeSystem.Shared` (`TypeDefinitionNodeAnalyzer.cs:994-996`, #998 T12c owner ruling 13); cut that fallback in the same slice in favour of the neutral CLR type system (owner ruling 2026-12-17; rewrite CORE.md:232, which records why `List<int>` stays C#'s across analyses today). The whole `TypeDefinitionNodeAnalyzer.cs` (1,118 lines) moves. `Interpretation` consumes them from `Poly.AbstractSyntax` (leftward). |
 | 2 | `Analysis` → `CSharp` | `AnalysisContext.cs`, `AnalysisResult.cs` (both default to `CSharpTypeSystem.Shared`) | Delete the C# default. `AnalysisContext`/`AnalysisResult` require an explicit `ITypeSystem` supplied by session/host/module; fail closed when absent. `Poly.Extensions.CSharp` supplies `CSharpTypeSystem`. |
-| 3 | `Introspection` → `CSharp` | `CommonLanguageRuntime/ClrTypeDefinition.cs` (`CSharpBuiltIns.IsNativeInteger`, `CSharpTypeSystem.Shared`) | CLR definitions report the `ITypeSystem` that owns them (passed by the type-system/registry), not a C# singleton; move native-integer exclusion into the CLR host rule (`ClrBuiltInRules`). This changes type identity for CLR definitions (CORE.md:232 says process-wide CLR definitions belong to one shared C# system), so add a neutral CLR type system in `Poly.Introspection`, update CORE, and get owner ruling before the slice. |
+| 3 | `Introspection` → `CSharp` | `CommonLanguageRuntime/ClrTypeDefinition.cs` (`CSharpBuiltIns.IsNativeInteger`, `CSharpTypeSystem.Shared`) | CLR definitions report the `ITypeSystem` that owns them (passed by the type-system/registry), not a C# singleton; move native-integer exclusion into the CLR host rule (`ClrBuiltInRules`). This changes type identity for CLR definitions (CORE.md:232 says process-wide CLR definitions belong to one shared C# system), so add a neutral CLR type system in `Poly.Introspection` and update CORE (owner ruling 2026-12-17). |
 | 4 | `Interpretation.Analysis` → `CSharp` | `ConstantFoldingPass.cs`, `Semantics/SyntaxTypeCompatibilityAnalyzer.cs`, `Semantics/DateOffsetRule.cs`, `Semantics/TypeDefinitionNodeAnalyzer.cs`, `Semantics/AwaitPattern.cs` | Do **not** move whole passes: `Interpreter`, `TypeAndMemberResolutionPass`, `ControlFlowAnalysisPass`, `IteratorLegalityAnalyzer`, `AbiEmitter` and `ModuleInstanceExecutor` call them. `TypeDefinitionNodeAnalyzer` and `AwaitPattern` have one C# line each (default type system) — cut it. For constant folding, date-offset and type compatibility, declare neutral rule interfaces in `Interpretation` replacing `ICSharpTypeRules`, then move only the C# rule implementations to `Poly.Extensions.CSharp`. |
 | 5 | `Interpretation.Vm.Abi` → `CSharp` | `Vm/Abi/LocalType.cs` (`CSharpTypeSystem.Shared.Conversion`) | `AbiEmitter`/`LocalType` take the caller's `ITypeSystem` (host/module supplies it) instead of reading the C# singleton. Keep CLR/C# binary numeric promotion (`AbiEmitter.CSharpBinaryNumericType`) in the Syntax module under a neutral name, not pluggable: the one C# generator must keep VM arithmetic equal to compiled C#. |
 | 6 | `DomainModeling` → `CSharp` | **23 files, not 4**: 21 `using Poly.Interpretation.CSharp;` lines are all live — 19 use C#14 extension members from `TypeReferenceExtensions.cs:14-47` (`TypeReference.To<T>()`, `To`, `Denotes`, `States`) in 13 `Lowering/` files plus `CatalogIndex`, `ConstraintCompiler`, `UniqueConstraintCompiler`, `TemporalLowering`, `DomainTypeDefinitionProvider`, `ModuleInstanceExecutor`; 2 use `CSharpWriter` (`DomainSession.Emit.cs`, `Libraries/Tests/TestsArtifactContributor.cs`); plus 2 fully-qualified uses (`DomainSession.cs`, `Meaning/DomainTypeMapping.cs`). `Denotes` calls `CSharpTypeSystem.Shared.IsAssignableWithoutConversion`. | Move `TypeReference.To`/`States` below `DomainModeling` into `Interpretation`; re-base `Denotes` on a neutral CLR assignability rule (update CORE.md:115); move the C# emission path (`Emit`, `EmitSingleUnit`, `CSharpNamespace`, `LowerAndPrint`) out of `DomainModeling` into `Poly.Extensions.CSharp`; move `TestsArtifactContributor`/`TestsLibrary` to `Poly.Extensions.TestGeneration`; remove `DomainSession`/`DomainTypeMapping` C# defaults; leave `DomainTypeMapping.TryClrType` neutral. Do **not** delete the 19 usings as "stale" — they break the build. |
@@ -269,8 +276,8 @@ projection contract; `ContractFill/` and `Dispatch/` stay in `Poly.DomainModelin
 at the repo root in the target layout; root keeps only `Poly.slnx`, config,
 docs, scripts and `src/`. Target paths: `src/Poly.Runtime` (moved from root
 `Poly.Runtime/`), `src/Poly.Mcp` (from root `Poly.Mcp/`), `src/Poly.Compile`,
-`src/Poly.DslCompiler`, `src/Poly.Cli` (from `src/polyc`), `src/Poly` (exe if
-owner approves brief shape), `src/Poly.Grammar`, `src/Poly.Introspection`,
+`src/Poly.DslCompiler`, `src/Poly.Cli` (from `src/polyc`; the `poly` command),
+`src/Poly` (code-free umbrella package), `src/Poly.Grammar`, `src/Poly.Introspection`,
 `src/Poly.AbstractSyntax`, `src/Poly.Interpretation`, `src/Poly.DomainModeling`,
 `src/Poly.Extensions.*`, `src/Poly.Tests` (from root `Poly.Tests/`),
 `src/Poly.IntegrationTests` (after #1180 lands), `src/Poly.Benchmarks` (from
@@ -319,7 +326,7 @@ existing projects (slice 1) and to each later extraction slice.
   `Poly/Introspection/` (47 files contracts + `CommonLanguageRuntime/` CLR
   provider). No Poly dependencies; CLR provider stays inside for the split
   (extracting it as a host module is a later row). Neutral CLR type-system
-  identity change in slice 4 per owner ruling.
+  identity change in slice 4 (owner ruling 2026-12-17).
 - **`Poly.AbstractSyntax`** (`src/Poly.AbstractSyntax`) — one module:
   AST: `Poly/Ast/` (96 files) renamed `Poly.AbstractSyntax` /
   `Poly.AbstractSyntax.Nodes`; Analysis: `Poly/Analysis/` (18 files) renamed
@@ -402,14 +409,16 @@ existing projects (slice 1) and to each later extraction slice.
 - **`Poly.Mcp`** — MCP server host library; references Compile, Product,
   DomainModeling/CSharp as needed; no fixed product catalog in the library
   (composition root loads modules).
-- **`Poly.Cli`** (`src/Poly.Cli`, renamed from `src/polyc`) — `PolycApp`/
-  `Options`/`Lsp/*`; command surface `polyc build/check/lsp/mcp` remains during
-  split. Final host shape (Poly executable vs charter `poly` command/umbrella)
-  is an owner decision before slice 14; `System.CommandLine` is already pinned
-  in `Directory.Packages.props` and needs no new package version.
-- **`Poly` executable** (`src/Poly/Poly.csproj` only if owner approves brief's
-  composition-root shape) — owns `Main`, module/catalog composition and
-  dispatch. No lower module references it; no library has `Main`.
+- **`Poly.Cli`** (`src/Poly.Cli`, renamed from `src/polyc`) — the composition
+  root (owner ruling 2026-12-17): owns `Main`, module/library registration and
+  dispatch; `ToolCommandName` `poly`, so every host is `poly <subcommand>`
+  (`poly build`, `poly check`, `poly lsp`, `poly mcp`, …) with `--help` on
+  every level, parsed by `System.CommandLine` (already pinned in
+  `Directory.Packages.props`; no new package version). `polyc` keeps working
+  until slice 15 and is then removed with no alias. No lower module references
+  `Poly.Cli`; no library has `Main`.
+- **`Poly` umbrella package** — code-free; depends on exactly the core modules
+  (`Poly.Grammar` through `Poly.DomainModeling`).
 
 Supporting projects all move under `src/`: `src/Poly.Tests`,
 `src/Poly.IntegrationTests` (after #1180), `src/Poly.Benchmarks`,
@@ -528,11 +537,11 @@ neutral analyzers.
    unmodified (slice 9 removes DSL printer/position coupling). Honor the
    owner-ruled per-member "not understood" ledger (LESSONS.md:15); no PL/SQL or
    analog front end is built now.
-4. **Hosts load modules:** `polyc`/MCP get their extension catalog from the
+4. **Hosts load modules:** `poly`/MCP get their library catalog from the
    composition root/module selection, not a hard-coded `ProductCatalog` in core.
 5. **Tests for the seam:** module registration through the public contract,
    facet round-trip/preservation, neutral-domain tests with no C#/SQL vocabulary,
-   and public surfaces (DSL → analysis → generated C#/VM result, MCP, `polyc`).
+   and public surfaces (DSL → analysis → generated C#/VM result, MCP, `poly`).
 
 ## Ordered PR slices
 
@@ -541,7 +550,7 @@ warnings, passes both test projects once #1180 splits them, updates CORE.md
 (same change for a mechanism/path change), executes `pr1-uncommitted-review-gate`
 and records command/totals/sha. Tests may move/adapt to namespaces but never be
 weakened/deleted to get green. No new package dependencies. One full suite per
-machine at a time. Open owner decisions above close before slice 1. A slice PR
+machine at a time. Owner decisions above were closed 2026-12-17. A slice PR
 merges without a separate owner click once its head builds with 0 warnings,
 passes the full suite (both test projects after #1180), has required CI checks
 green, and its diff is confined to the slice paths; a red slice never merges.
@@ -575,7 +584,10 @@ green, and its diff is confined to the slice paths; a red slice never merges.
    if a use is found — none today); replace the 2 dictionary `GetOrAdd` call
    sites with `TryGetValue`; inline `ZipAll` into Introspection's
    `TypeMemberQueryExtensions`. Remove folder and `global using
-   Poly.Extensions;`. `Poly.Extensions.*` stays free for extension modules.
+   Poly.Extensions;`. Rename the `uses` concept to **library**
+   (`ExtensionCatalog` → `LibraryCatalog`, `AddDomainExtensionChange` →
+   `AddDomainLibraryChange`, CORE/DSL guide/MCP tool text), keeping the DSL
+   `uses` keyword. `Poly.Extensions.*` then means only extension modules.
 3. **Rename `ConstraintFailureException` namespace to `Poly.Runtime`.**
    Update `AbiEmitter`, `CSharpWriter` emitted header/usings, tests. `Poly.Runtime`
    remains a BCL-only leaf with no Poly refs. (Edge 7 gone.)
@@ -593,7 +605,8 @@ green, and its diff is confined to the slice paths; a red slice never merges.
    CSharp), move 17 C# surface files + C# rules + C# emitter (`Emit` path), move
    Tests artifacts to new `Poly.Extensions.TestGeneration`; remove all 21 live
    usings by updating code (not deleting); neutral CLR type system in
-   Introspection for edge 3 (owner ruling). Tests updated. (Edges 2–6 gone;
+   Introspection for edge 3 (owner ruling 2026-12-17; rewrite CORE.md:232).
+   Tests updated. (Edges 2–6 gone;
    `Poly.Runtime` untouched.)
 5. **Extract `Poly.Introspection`.** Move 47 files to `src/Poly.Introspection`;
    neutral CLR type system / owning `ITypeSystem` from slice 4; no Poly deps;
@@ -602,8 +615,8 @@ green, and its diff is confined to the slice paths; a red slice never merges.
    edges.** Move 96 AST files renamed `Poly.AbstractSyntax*` and 18 analysis
    files under `Poly.AbstractSyntax.Analysis`; move AST-backed type definitions
    including the whole `TypeDefinitionNodeAnalyzer.cs` + `AstTypeIdentity`
-   down; cut the `CSharpTypeSystem.Shared` fallback (#998 T12c owner ruling,
-   CORE.md:232); no C# default (done slice 4). References Introspection only;
+   down; cut the `CSharpTypeSystem.Shared` fallback in favour of the neutral
+   CLR type system (#998 T12c, owner ruling 2026-12-17); no C# default (done slice 4). References Introspection only;
    AST namespaces never reference `.Analysis` (guard). Rewrite ban file entries
    for `Poly.Ast`→`Poly.AbstractSyntax` and move ban file with Lowering later.
    Delete `Poly/Ast/`, `Poly/Analysis/`. (Edges 1, 2 gone.)
@@ -635,15 +648,18 @@ green, and its diff is confined to the slice paths; a red slice never merges.
    expression key/printer owned by `DomainModeling`; make DSL `Line`/`Col`
    source positions optional/source-neutral (front ends supply them).
    `DomainSession`/`PolyCompiler` accept a front-end-produced analyzed domain
-   AST instead of hard-calling the DSL parser; `SessionBuilder.Annotations`/
-   `AnnotationRegistry` is the generic front-end registration seam. Update
+   AST instead of hard-calling the DSL parser through a new `IFrontEnd`
+   contract whose first consumer is the DSL (owner ruling 2026-12-17);
+   `SessionBuilder.Annotations`/`AnnotationRegistry` stays the generic
+   facet registration seam. Update
    CORE/guide/tests. Architecture guard adds `DomainModeling` ↛ DSL. After
    this slice the PoC prerequisites exist: model in, generic AST analysis and
    contradiction detection run unmodified on any emitted domain AST.
 10. **Complete the front-end/facet seam and reserve verify-promote placement
     (PoC: promotion verified seam).** Extend existing
-    `SessionBuilder.Annotations`/`AnnotationRegistry`; add facets/`IFrontEnd`
-    only per open owner decision and named first consumer; add not-understood
+    `SessionBuilder.Annotations`/`AnnotationRegistry` (facets on entities/
+    members only; no action/stage/relationship facets until a front end needs
+    them); add not-understood
     ledger contract for future front ends; document/guard the reserved
     `Poly.Verification` row (verification independently checks proposed rules;
     promotion writes only through `DomainModeling.Evolution`; no project/code
@@ -660,9 +676,11 @@ green, and its diff is confined to the slice paths; a red slice never merges.
     `LibrarySelection`; move `ExtensionCatalog.Core`'s library list (StorageFacet,
     PersistenceEmit, Tests) to composition-root/module registration; remove
     `PersistenceSurfaceMetadata` read from lowering behind interface/seam; update
-    `ConstraintCompilation.cs:94`; get owner ruling on what Core keeps (CORE.md:107
-    behavior must not silently change). Tests prove neutral DomainModeling has no
-    storage types; Oracle proof remains separate owner-approved row.
+    `ConstraintCompilation.cs:94`. Core keeps no storage; the composition root
+    registers StorageFacet, PersistenceEmit and Tests as the default set so an
+    unbound domain behaves as today (owner ruling 2026-12-17, CORE.md:107).
+    Tests prove neutral DomainModeling has no storage types and an unbound
+    domain still gets the same artifacts. Oracle is not in this stream.
 12. **Move storage out to `Poly.Extensions.Storage`.** Create
     `src/Poly.Extensions.Storage`; move storage facet/analyzer/model/pass/
     metadata, libraries, `UniqueConstraintCompiler`, `SqlAnnotationSyntax`,
@@ -681,18 +699,19 @@ green, and its diff is confined to the slice paths; a red slice never merges.
 14. **Split hosts: `Poly.Cli` and `Poly.Mcp` boundary.** Rename `src/polyc` to
     `src/Poly.Cli`; update Poly.Mcp/Compile/DslCompiler references to direct
     module/extension references; remove monolithic references; keep `Poly.Mcp`
-    a thin host over libraries (no domain rules/second evaluator/catalog);
-    resolve host shape/Poly umbrella/polyc alias owner decision before moving
-    `Main`.
-15. **Add composition root and finalize guard.** Per owner decision: either
-    `src/Poly` executable owning `Main` + `Poly.Cli`/`Poly.Mcp` dispatch, or
-    charter shape (`src/Poly.Cli` as command with `ToolCommandName poly`,
-    code-free `Poly` umbrella, `polyc` removed). Update solution/tests/
+    a thin host over libraries (no domain rules/second evaluator/catalog).
+15. **Add the `poly` command and finalize guard.** `src/Poly.Cli` becomes the
+    composition root with `ToolCommandName` `poly` on `System.CommandLine`
+    (`poly build/check/lsp/mcp`, `--help` at every level); `polyc` removed with
+    no alias; `Poly` becomes a code-free umbrella package (pack check: no
+    assembly, depends on exactly the core modules); a test enumerates the root
+    command's subcommands against the host list. Update solution/tests/
     benchmarks/demos/CORE/guide/scripts/opencode config; remove transitional
-    allow-list entries and guard exceptions; only delete the AGENTS charter
-    section if owner approves editing AGENTS.md.
-16. **Post-split owner-approved row: dissolve `Poly.Runtime`.** Not part of
-    the 15 split slices; required to reach the owner's "no runtime library
+    allow-list entries and guard exceptions; delete the AGENTS.md platform
+    refactor charter section and rewrite its Placement/Build/Test lines for the
+    `src/` modules (owner approved 2026-12-17).
+16. **Dissolve `Poly.Runtime` (owner approved 2026-12-17; runs right after
+    slice 15 in this stream).** Not part of the 15 split slices; required to reach the owner's "no runtime library
     shipped" end state but needs its own design:
     - single source for the support scaffold (no twin executable copies of
       `ActionScope`/`KeyCodec`/`InMemoryStoragePort`); simulation and shipped
@@ -742,8 +761,7 @@ slice starts from updated master.
   generated binary. No new NuGet dependencies (existing pinned packages only).
 - **`DomainToCSharpExporter` rename** happens in slice 8 (neutral
   `DomainModuleLowering`); actual C# printing lives in `Poly.Extensions.CSharp`.
-- **Naming**: `Poly.Extensions.*` vs existing `uses`-extension vocabulary is
-  recorded as an owner decision before slice 1; if rejected, rename the `uses`
-  concept or use another module prefix.
-- **No Oracle proof or AGENTS edit** is smuggled into the split; both are open
-  owner rows recorded above.
+- **Naming**: resolved — the `uses` concept is renamed "library" in slice 2,
+  so `Poly.Extensions.*` is unambiguous.
+- **Oracle** is not in this stream (owner ruling); the AGENTS.md edit happens
+  only in slice 15, as approved.

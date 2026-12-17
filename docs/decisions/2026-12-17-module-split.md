@@ -40,8 +40,8 @@ Lowest first; **a project may reference only projects to its left**.
 foundation:   Poly.Extensions · Poly.Runtime (BCL-only generated-code contracts)
 core:         Poly.Grammar
               → Poly.Introspection (type/member/type-system contracts + CLR provider)
-              → Poly.Ast
-              → Poly.Analysis
+              → Poly.AbstractSyntax  (the AST module; was Poly.Ast)
+              → Poly.AbstractSyntax.Analysis  (the analysis framework; was Poly.Analysis)
               → Poly.Interpretation (Interpreter, VM/ABI, neutral semantic passes)
               → Poly.DomainModeling (platform-neutral domain language, ontology,
                                       analysis, lowering to generic Syntax, simulation)
@@ -67,10 +67,20 @@ Rules that follow from the direction:
   namespace outlier is renamed (wrong-way edge 7 below).
 
 Note on order: the charter's module direction is `Grammar → Introspection →
-Ast → Analysis → Interpretation → DomainModeling`. This puts `Ast`/`Analysis`
-to the right of `Introspection` (so `Ast → Introspection` is allowed, leftward).
-The intent of "Grammar / Ast and Analysis → Introspection" in the brief is the
-same stack; this ADR uses the explicit charter edges.
+Ast → Analysis → Interpretation → DomainModeling`. This puts the AST and
+analysis projects to the right of `Introspection` (so the AST project →
+`Introspection` is allowed, leftward). The intent of "Grammar / Ast and
+Analysis → Introspection" in the brief is the same stack; this ADR uses the
+explicit charter edges.
+
+**Naming update (2026-12-17):** the AST and analysis projects are named
+`Poly.AbstractSyntax` and `Poly.AbstractSyntax.Analysis` instead of
+`Poly.Ast` and `Poly.Analysis`. Their target namespaces follow the projects:
+`Poly/Ast/` moves to `src/Poly.AbstractSyntax` with `Poly.AbstractSyntax` /
+`Poly.AbstractSyntax.Nodes`, and `Poly/Analysis/` moves to
+`src/Poly.AbstractSyntax.Analysis` with `Poly.AbstractSyntax.Analysis`.
+All other projects reference those names; no project keeps the old `Poly.Ast`
+or `Poly.Analysis` names.
 
 ## Current project inventory (master @ `8323bf18`)
 
@@ -115,7 +125,7 @@ lower project to a higher one in the target order above.
 
 | # | From → To | Files (real type/namespace use) | How it is broken |
 |---|---|---|---|
-| 1 | `Analysis` → `Interpretation` | `Poly/Analysis/AnalysisTypeSystem.cs` (uses `AstTypeIdentity` in `Interpretation.Analysis.Semantics`) | Move `AstTypeIdentity` and the AST-backed type definitions it compares (`AstTypeDefinition`, `AstCollectionTypeDefinition`, `AstGenericParameterTypeDefinition`, `AstTypeRegistry` support) down from `Interpretation/Analysis/Semantics` into `Poly.Analysis` (they only need `Ast` + `Introspection`). `Interpretation` consumes them from `Analysis` (leftward). |
+| 1 | `Analysis` → `Interpretation` | `Poly/Analysis/AnalysisTypeSystem.cs` (uses `AstTypeIdentity` in `Interpretation.Analysis.Semantics`) | Move `AstTypeIdentity` and the AST-backed type definitions it compares (`AstTypeDefinition`, `AstCollectionTypeDefinition`, `AstGenericParameterTypeDefinition`, `AstTypeRegistry` support) down from `Interpretation/Analysis/Semantics` into `Poly.AbstractSyntax.Analysis` (they only need `AbstractSyntax` + `Introspection`). `Interpretation` consumes them from `Poly.AbstractSyntax.Analysis` (leftward). |
 | 2 | `Analysis` → `CSharp` | `AnalysisContext.cs`, `AnalysisResult.cs` (both default to `CSharpTypeSystem.Shared`) | Delete the C# default. `AnalysisContext` and `AnalysisResult` require an explicit `ITypeSystem` supplied by the session/host/pack; fail closed when absent. `Poly.CSharp` supplies `CSharpTypeSystem`. |
 | 3 | `Introspection` → `CSharp` | `CommonLanguageRuntime/ClrTypeDefinition.cs` (`CSharpBuiltIns.IsNativeInteger`, `CSharpTypeSystem.Shared`) | CLR definitions report the `ITypeSystem` that owns them (passed by the type-system/registry), not a global C# singleton. Move the native-integer operator exclusion into the CLR host rule (`ClrBuiltInRules`) as a CLR fact. No C# reference from `Introspection`. |
 | 4 | `Interpretation.Analysis` → `CSharp` | `ConstantFoldingPass.cs`, `Semantics/SyntaxTypeCompatibilityAnalyzer.cs`, `Semantics/DateOffsetRule.cs`, `Semantics/TypeDefinitionNodeAnalyzer.cs`, `Semantics/AwaitPattern.cs` | These passes encode C# vocabulary/rules (`SimpleType`, `ICSharpTypeRules`, `CSharpBuiltIns`, `CSharpTypeNames`, `CSharpTypeSystem`). Move the C#-specific passes/rules to `Poly.CSharp`; keep only language-neutral passes in `Poly.Interpretation`. `Interpretation` exposes rule/pipeline seams (`ITypeSystemRule`, analyzer registration) through which the C# pack contributes its passes when analyzing C# or the lowered module. |
@@ -209,16 +219,19 @@ touched; test namespaces/usings follow the moved types in each slice.
   foundation. Cut `ClrTypeDefinition` from the C# singleton (edge 3). CLR
   provider remains the first host inside this project for the split; extracting
   it as a host pack can be a later row if needed.
-- **`Poly.Ast`** (`src/Poly.Ast`) — move `Poly/Ast/` (96 files: `Node`,
-  `NodeId`, `NodeExtensions`, `Nodes/**`). References Introspection +
-  Extensions (allowed leftward; `MethodDefinitionNode`'s operator/ conversion
-  kinds).
-- **`Poly.Analysis`** (`src/Poly.Analysis`) — move `Poly/Analysis/` (18 files:
-  `AnalysisContext`, `AnalysisResult`, `Analyzer*`, `Diagnostic`, metadata,
-  `ExecutionStack`, `NodeDiffUtil`, etc.) plus AST-backed type definitions moved
-  down from Interpretation (edge 1). References Extensions, Introspection, Ast.
-  Remove C# type-system default (edge 2); callers/session/hosts supply the
-  `ITypeSystem`.
+- **`Poly.AbstractSyntax`** (`src/Poly.AbstractSyntax`) — move `Poly/Ast/`
+  (96 files: `Node`, `NodeId`, `NodeExtensions`, `Nodes/**`) and rename the
+  namespaces `Poly.Ast` → `Poly.AbstractSyntax` and `Poly.Ast.Nodes` →
+  `Poly.AbstractSyntax.Nodes`. References Introspection + Extensions (allowed
+  leftward; `MethodDefinitionNode`'s operator/conversion kinds). No project
+  keeps the old `Poly.Ast` name.
+- **`Poly.AbstractSyntax.Analysis`** (`src/Poly.AbstractSyntax.Analysis`) —
+  move `Poly/Analysis/` (18 files: `AnalysisContext`, `AnalysisResult`,
+  `Analyzer*`, `Diagnostic`, metadata, `ExecutionStack`, `NodeDiffUtil`, etc.)
+  and rename namespace `Poly.Analysis` → `Poly.AbstractSyntax.Analysis`; add
+  the AST-backed type definitions moved down from Interpretation (edge 1).
+  References Extensions, Introspection, `Poly.AbstractSyntax`. Remove C# type
+  system default (edge 2); callers/session/hosts supply the `ITypeSystem`.
 - **`Poly.Interpretation`** (`src/Poly.Interpretation`) — move
   `Poly/Interpretation/` minus `CSharp/` and minus C#-specific passes: root
   (`Interpreter*`, `NodeFacts`, `ExecutionResult`, `ReferenceEqualityComparer`),
@@ -369,12 +382,16 @@ No new package dependencies. One full suite per machine at a time.
    `CSharpTypeSystem`/`CSharpBuiltIns` references. Monolith references it.
    Update callers/tests to pass `CSharpTypeSystem` explicitly where needed.
    (Edge 3 gone.)
-5. **Extract `Poly.Ast`.** Move the 96 Ast files to `src/Poly.Ast`; references
-   Introspection + Extensions only; monolith references it.
-6. **Extract `Poly.Analysis` and cut Analysis upward edges.** Move 18 Analysis
-   files to `src/Poly.Analysis`; move AST-backed type definitions +
+5. **Extract `Poly.AbstractSyntax` (was `Poly.Ast`).** Move the 96 AST files to
+   `src/Poly.AbstractSyntax` and rename `Poly.Ast*` namespaces to
+   `Poly.AbstractSyntax*`; references Introspection + Extensions only; monolith
+   and all consumers reference it. Delete `Poly/Ast/`.
+6. **Extract `Poly.AbstractSyntax.Analysis` (was `Poly.Analysis`) and cut
+   analysis upward edges.** Move 18 analysis files to
+   `src/Poly.AbstractSyntax.Analysis` and rename namespace `Poly.Analysis` to
+   `Poly.AbstractSyntax.Analysis`; move AST-backed type definitions +
    `AstTypeIdentity` down from Interpretation (or split the concrete synthetic
-   definition classes into Analysis); remove default `CSharpTypeSystem.Shared`
+   definition classes into the analysis project); remove default `CSharpTypeSystem.Shared`
    from `AnalysisContext`/`AnalysisResult` (explicit `ITypeSystem`;
    hosts/session/tests updated). Monolith references Analysis. (Edges 1, 2 gone.)
 7. **Cut C# out of Interpretation/DomainModeling and create `Poly.CSharp`.**

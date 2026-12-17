@@ -173,80 +173,6 @@ public sealed class ExportOrderTests {
     }
 
     [Test]
-    public async Task Markdown_ListsTypesAndMembersInDeclarationOrder() {
-        var report = DomainReportExporter.Export(Fixture());
-
-        await Assert.That(report.IndexOf("### Zebra", StringComparison.Ordinal))
-            .IsLessThan(report.IndexOf("### Apple", StringComparison.Ordinal));
-        await Assert.That(RowNames(report, "### Zebra"))
-            .IsEquivalentTo(new[] { "Total", "Note", "Qty", "Shade" }, CollectionOrdering.Matching);
-        await Assert.That(RowNames(report, "### Money"))
-            .IsEquivalentTo(new[] { "Zed", "Abe" }, CollectionOrdering.Matching);
-        await Assert.That(RowNames(report, "### Flavour"))
-            .IsEquivalentTo(new[] { "Beta", "Alpha" }, CollectionOrdering.Matching);
-        await Assert.That(RelationshipRows(report))
-            .IsEquivalentTo(new[] { "Zebra|apples", "Apple|parent" }, CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task Html_ListsTypesAndMembersInDeclarationOrder() {
-        var html = DomainHtmlExporter.Export(Fixture());
-
-        await Assert.That(html.IndexOf("id=\"entity-Zebra\"", StringComparison.Ordinal))
-            .IsLessThan(html.IndexOf("id=\"entity-Apple\"", StringComparison.Ordinal));
-        await Assert.That(Cells(html, "entity-Zebra"))
-            .IsEquivalentTo(new[] { "Total", "Note", "Qty", "Shade" }, CollectionOrdering.Matching);
-        await Assert.That(Cells(html, "value-Money"))
-            .IsEquivalentTo(new[] { "Zed", "Abe" }, CollectionOrdering.Matching);
-        await Assert.That(RelationshipCells(html))
-            .IsEquivalentTo(new[] { "Zebra|apples", "Apple|parent" }, CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task JsonSchema_ListsTypesAndMembersInDeclarationOrder() {
-        var defs = JsonNode.Parse(JsonSchemaExporter.Export(Fixture()))!["$defs"]!;
-
-        await Assert.That(Keys(defs)).IsEquivalentTo(AllTypes, CollectionOrdering.Matching);
-        await Assert.That(Keys(defs["Zebra"]!["properties"])).IsEquivalentTo(ZebraMembers, CollectionOrdering.Matching);
-        await Assert.That(Keys(defs["Money"]!["properties"]))
-            .IsEquivalentTo(new[] { "Zed", "Abe" }, CollectionOrdering.Matching);
-        await Assert.That(defs["Flavour"]!["enum"]!.AsArray().Select(v => v!.GetValue<string>()).ToList())
-            .IsEquivalentTo(new[] { "Beta", "Alpha" }, CollectionOrdering.Matching);
-        await Assert.That(Keys(defs["Flavour"]!["x-poly-enum"]))
-            .IsEquivalentTo(new[] { "Beta", "Alpha" }, CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task JsonLd_ListsTypesAndMembersInDeclarationOrder() {
-        var json = JsonLdExporter.Export(Fixture());
-
-        await Assert.That(LdClassNames(json)).IsEquivalentTo(AllTypes, CollectionOrdering.Matching);
-        await Assert.That(LdPropertyNames(json, "Money"))
-            .IsEquivalentTo(new[] { "Zed", "Abe" }, CollectionOrdering.Matching);
-        await Assert.That(LdPropertyNames(json, "Zebra")).IsEquivalentTo(ZebraMembers, CollectionOrdering.Matching);
-        await Assert.That(LdEnumMemberIds(json))
-            .IsEquivalentTo(new[] { "beta", "alpha" }, CollectionOrdering.Matching);
-        await Assert.That(Keys(JsonNode.Parse(json)!["@context"])).IsEquivalentTo(
-            new[] {
-                "rdf", "rdfs", "xsd", "Flavour", "Money", "Zebra", "Apple",
-                "Beta", "Alpha", "Zed", "Abe", "Total", "Zebra.Note", "Zebra.Qty", "Shade", "apples",
-                "Apple.Qty", "Apple.Note", "parent",
-            },
-            CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task Shacl_ListsTypesAndMembersInDeclarationOrder() {
-        var json = ShaclExporter.Export(Fixture());
-
-        await Assert.That(ShapeNames(json))
-            .IsEquivalentTo(new[] { "Money", "Zebra", "Apple" }, CollectionOrdering.Matching);
-        await Assert.That(ShapePaths(json, "Zebra")).IsEquivalentTo(ZebraMembers, CollectionOrdering.Matching);
-        await Assert.That(ShapePaths(json, "Money"))
-            .IsEquivalentTo(new[] { "Zed", "Abe" }, CollectionOrdering.Matching);
-    }
-
-    [Test]
     public async Task EveryProjection_ListsTypesAndMembersInDeclarationOrder() {
         var domain = Fixture();
         var order = DeclarationOrder.Of(OrderFixture);
@@ -281,6 +207,9 @@ public sealed class ExportOrderTests {
             await Assert.That(RelationshipRows(markdown).Where(r => r.StartsWith(entity + "|", StringComparison.Ordinal))
                 .Select(r => r[(entity.Length + 1)..]).ToList())
                 .IsEquivalentTo(navigations, CollectionOrdering.Matching);
+            await Assert.That(RelationshipCells(html).Where(r => r.StartsWith(entity + "|", StringComparison.Ordinal))
+                .Select(r => r[(entity.Length + 1)..]).ToList())
+                .IsEquivalentTo(navigations, CollectionOrdering.Matching);
         }
 
         // The outline cannot see enum members or value-type properties: literals.
@@ -294,6 +223,17 @@ public sealed class ExportOrderTests {
             .IsEquivalentTo(new[] { "Zed", "Abe" }, CollectionOrdering.Matching);
         await Assert.That(Keys(schema["Flavour"]!["x-poly-enum"]))
             .IsEquivalentTo(new[] { "Beta", "Alpha" }, CollectionOrdering.Matching);
+        await Assert.That(schema["Flavour"]!["enum"]!.AsArray().Select(v => v!.GetValue<string>()).ToList())
+            .IsEquivalentTo(new[] { "Beta", "Alpha" }, CollectionOrdering.Matching);
+        await Assert.That(LdEnumMemberIds(jsonLd))
+            .IsEquivalentTo(new[] { "beta", "alpha" }, CollectionOrdering.Matching);
+        await Assert.That(Keys(JsonNode.Parse(jsonLd)!["@context"])).IsEquivalentTo(
+            new[] {
+                "rdf", "rdfs", "xsd", "Flavour", "Money", "Zebra", "Apple",
+                "Beta", "Alpha", "Zed", "Abe", "Total", "Zebra.Note", "Zebra.Qty", "Shade", "apples",
+                "Apple.Qty", "Apple.Note", "parent",
+            },
+            CollectionOrdering.Matching);
         await Assert.That(LdPropertyNames(jsonLd, "Money"))
             .IsEquivalentTo(new[] { "Zed", "Abe" }, CollectionOrdering.Matching);
         await Assert.That(ShapePaths(shacl, "Money"))

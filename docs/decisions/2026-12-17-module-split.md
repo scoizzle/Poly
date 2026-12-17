@@ -18,7 +18,7 @@ and one `Poly` executable as the composition root on top.
 Owner ruling (Scot, 2026-12-17): Poly has zero consumers, so public APIs,
 namespaces, type names and project layout may break freely. The plan optimizes
 for the target architecture, not for minimal churn. Every slice must still build
-and pass the full test suite on its own, no new moduleage dependencies, no new
+and pass the full test suite on its own, no new package dependencies, no new
 features or front ends (leave the seam), no AGENTS.md edits, no merges.
 
 ### Baseline (master @ `8323bf18`, 2026-12-17)
@@ -37,7 +37,6 @@ features or front ends (leave the seam), no AGENTS.md edits, no merges.
 Lowest first; **a project may reference only projects to its left**.
 
 ```text
-foundation:   Poly.Runtime (BCL-only generated-code contracts; no shared helper project)
 core:         Poly.Grammar
               → Poly.Introspection (type/member/type-system contracts + CLR provider)
               → Poly.AbstractSyntax (AST + analysis framework in one module;
@@ -64,8 +63,14 @@ Rules that follow from the direction:
 - Front ends (C# now, PL/SQL later) are modules above `DomainModeling`; they add
   analyzers, type-system rules, projection readers and facets through a public
   seam, never by changing a core node meaning.
-- `Poly.Runtime` has no Poly dependencies. Its one `Poly.DomainModeling.Runtime`
-  namespace outlier is renamed (wrong-way edge 7 below).
+- **No runtime library ships with customer code.** `Poly.Runtime` is dissolved:
+  generated apps get a small emitted support scaffold (result/failure/
+  action-scope/storage/policy contract types) compiled into the app's own
+  assembly/namespace, so a customer binary depends only on the BCL and the
+  app's host packages, never on a Poly runtime assembly or NuGet package. The
+  engine's internal copy of that contract lives in a core module
+  (`Poly.Interpretation`), not a shipped package. No `Poly.Runtime` project or
+  package survives.
 
 Note on order: the charter's module direction is `Grammar → Introspection →
 Ast → Analysis → Interpretation → DomainModeling`. This puts the AST and
@@ -111,6 +116,18 @@ with its consumer); and the one `ZipAll` call in Introspection is inlined into
 Extension module family, with no generic helper assembly. The current-inventory
 table above lists master's names; every target section and slice uses the new
 names, and no `Poly.Packs.*` project survives the split.
+
+**Runtime update (2026-12-17): dissolve `Poly.Runtime`.** The 16-file
+`Poly.Runtime` library is not a target project and stops shipping as a package.
+Generated C# emits its own support scaffold for the contract types the app uses
+(`DomainResult*`, `DomainFailure*`, `ConstraintFailureException`, `ActionScope`,
+storage port/journal, policy/principal, `IVersioned`, etc.) into the app's
+compilation/namespace; the app compiles to binaries with no Poly assembly
+reference. The engine-side equivalents (needed by VM/ABI, domain analysis,
+`Poly.Compile`, `Poly.Mcp` and tests) move into `Poly.Interpretation` as the
+core-internal runtime contract, with `Poly.DomainModeling` referencing it
+leftward. The `Poly.Runtime` csproj/package is deleted; package output is
+self-contained generated apps, not Poly runtime shipping.
 
 ## Current project inventory (master @ `8323bf18`)
 
@@ -161,7 +178,7 @@ lower project to a higher one in the target order above.
 | 4 | `Interpretation.Analysis` → `CSharp` | `ConstantFoldingPass.cs`, `Semantics/SyntaxTypeCompatibilityAnalyzer.cs`, `Semantics/DateOffsetRule.cs`, `Semantics/TypeDefinitionNodeAnalyzer.cs`, `Semantics/AwaitPattern.cs` | These passes encode C# vocabulary/rules (`SimpleType`, `ICSharpTypeRules`, `CSharpBuiltIns`, `CSharpTypeNames`, `CSharpTypeSystem`). Move the C#-specific passes/rules to `Poly.Extensions.CSharp`; keep only language-neutral passes in `Poly.Interpretation`. `Interpretation` exposes rule/pipeline seams (`ITypeSystemRule`, analyzer registration) through which the C# module contributes its passes when analyzing C# or the lowered module. |
 | 5 | `Interpretation.Vm.Abi` → `CSharp` | `Vm/Abi/LocalType.cs` (`CSharpTypeSystem.Shared.Conversion`) | `AbiEmitter`/`LocalType` take the caller's `ITypeSystem` (host/module supplies C# system) instead of reading the C# singleton. Move C# built-in numeric promotion logic (`AbiEmitter.CSharpBinaryNumericType`) behind the type-system conversion/operator query (`ITypeSystem`), so the VM ABI has no C# arithmetic semantics. |
 | 6 | `DomainModeling` → `CSharp` | `Compile/DomainSession.Emit.cs` (`CSharpWriter`, `CSharpNamespace`), `Compile/DomainSession.cs` (default `CSharpTypeSystem.Shared`), `Meaning/DomainTypeMapping.cs` (`CSharpTypeSystem.Shared`), `Libraries/Tests/TestsArtifactContributor.cs` (`CSharpWriter`, `CSharpNamespace`) | Move the C# emission path (`Emit`, `EmitSingleUnit`, `CSharpNamespace`, printing through `CSharpWriter`) out of `DomainModeling` into `Poly.Extensions.CSharp` (code generation layer). `DomainModeling` keeps lowering to generic Syntax artifacts and an explicit `ITypeSystem` (no C# default). Neutralize `DomainTypeMapping.TryClrType` (CLR grounding without C# system). Move `TestsArtifactContributor`/`TestsLibrary` to `Poly.Extensions.TestGeneration` or inject a printer from the module seam. Remove 19 stale `using Poly.Interpretation.CSharp;` lines (rest of the 21 in `DomainModeling`; only 2 are real) and the comment-only references. |
-| 7 | `Interpretation.Vm.Abi` → `DomainModeling` namespace | `Vm/Abi/AbiEmitter.Invoke.cs`, `Vm/Abi/AbiEmitter.Expressions.cs` reference `Poly.DomainModeling.Runtime.ConstraintFailureException`; the type physically lives in `Poly.Runtime` but declares `namespace Poly.DomainModeling.Runtime` | Rename the namespace of `Poly.Runtime/ConstraintFailureException.cs` to `Poly.Runtime` (the project is already a foundation leaf). Update `AbiEmitter`, `CSharpWriter` emitted imports/header and tests. This is a namespace edge in the module map, not a project-reference edge. |
+| 7 | `Interpretation.Vm.Abi` → `DomainModeling` namespace | `Vm/Abi/AbiEmitter.Invoke.cs`, `Vm/Abi/AbiEmitter.Expressions.cs` reference `Poly.DomainModeling.Runtime.ConstraintFailureException`; the type physically lives in `Poly.Runtime` but declares `namespace Poly.DomainModeling.Runtime` | Dissolve `Poly.Runtime` (slice 3): move `ConstraintFailureException` and the rest of the engine-side runtime contract into `Poly.Interpretation` (core-internal), and have generated C# emit its own app-local copy. Update `AbiEmitter`, `CSharpWriter` emitted scaffold/imports and tests. This namespace edge disappears with the runtime project. |
 
 Raw namespace scan also reports `DomainModeling → CSharp` as 23 files; only 4 use
 real C# types (row 6), 19 are stale usings and 4 are comments. Other map
@@ -225,16 +242,24 @@ all downward/hostward once those layers are split.
 Directory layout: all new class-library projects under `src/` (existing
 `src/Poly.Compile`, `src/Poly.DslCompiler`, `src/polyc` keep their paths
 until the host slice; the existing `src/Poly.Packs.*` projects are renamed and
-moved when their layers split, and no target project is called `Packs`); the monolithic `Poly/` project is dissolved
-when its last code moves. Existing `Poly.Runtime` stays where it is. Tests stay
-in `Poly.Tests` during the split so the Testing Overhaul branch (#1180) is not
-touched; test namespaces/usings follow the moved types in each slice.
+moved when their layers split, and no target project is called `Packs`); the
+monolithic `Poly/` project is dissolved when its last code moves, and the
+existing `Poly.Runtime` project is dissolved in slice 3 rather than moved.
+Tests stay in `Poly.Tests` during the split so the Testing Overhaul branch
+(#1180) is not touched; test namespaces/usings follow the moved types in each
+slice.
 
-### Foundation
+### No runtime or shared helper library
 
-- **`Poly.Runtime`** (existing project) — unchanged except rename
-  `ConstraintFailureException` namespace `Poly.DomainModeling.Runtime` →
-  `Poly.Runtime`; BCL-only. Generated code imports `Poly.Runtime` only.
+- **No `Poly.Runtime` library.** The 16-file `Poly.Runtime` project is
+  dissolved in slice 3, not extracted and not shipped. Generated apps receive
+  an emitted support scaffold compiled into their own assembly/namespace (no
+  Poly reference; BCL + host packages only). The engine's internal runtime
+  contract (`DomainResult*`, `DomainFailure*`, `ConstraintFailureException`,
+  action scope, storage port/journal, policy/principal, `IVersioned`, key
+  codec) moves into `Poly.Interpretation`, which `Poly.DomainModeling` already
+  may reference. `Poly.Compile`, `Poly.Mcp` and tests reference that core
+  contract, never a shipped runtime package.
 - **No shared helper project.** `Poly/Extensions/` is retired in slice 2 rather
   than extracted as `Poly.Utilities`/`Poly.Core`: unused helpers are deleted and
   the live ones (`Guard`, the dictionary `GetOrAdd` uses, `ZipAll`) move into
@@ -249,8 +274,8 @@ touched; test namespaces/usings follow the moved types in each slice.
 - **`Poly.Introspection`** (`src/Poly.Introspection`) — move
   `Poly/Introspection/` (47 files: contracts `ITypeSystem`, `ITypeDefinition`,
   `ITypeMember`, `ITypeOperator`, `ITypeConversion`, `TypeSystemRules`,
-  extensions; `CommonLanguageRuntime/` CLR provider). References only
-  foundation. Cut `ClrTypeDefinition` from the C# singleton (edge 3). CLR
+  extensions; `CommonLanguageRuntime/` CLR provider). No Poly dependencies.
+  Cut `ClrTypeDefinition` from the C# singleton (edge 3). CLR
   provider remains the first host inside this project for the split; extracting
   it as a host module can be a later row if needed.
 - **`Poly.AbstractSyntax`** (`src/Poly.AbstractSyntax`) — one module holding
@@ -273,7 +298,7 @@ touched; test namespaces/usings follow the moved types in each slice.
   (`Interpreter*`, `NodeFacts`, `ExecutionResult`, `ReferenceEqualityComparer`),
   `Vm/**` (incl. `Abi/**`), `Analysis/**` neutral passes (`ControlFlow`,
   `ConstantFolding` only if made neutral — the C# value-folding rules move to
-  CSharp), `Mermaid/**`. References foundation, Grammar, Introspection, Ast,
+  CSharp), `Mermaid/**`. References Grammar, Introspection, Ast,
   Analysis. No CSharp, no DomainModeling. Take `ITypeSystem` explicitly in
   `AbiEmitter`/`LocalType`; remove C# numeric promotion (edges 4/5); keep the
   procedural foundation independent of domain modeling.
@@ -288,7 +313,7 @@ touched; test namespaces/usings follow the moved types in each slice.
   Interpretation), `Lowering/**` (domain→generic Syntax lowering; rename
   `DomainToCSharpExporter` to a neutral name such as `DomainModuleLowering` in
   this slice or a follow-up, keeping its public behavior). References
-  foundation + Grammar + Introspection + `Poly.AbstractSyntax` + Interpretation. No
+  Grammar + Introspection + `Poly.AbstractSyntax` + Interpretation. No
   CSharp, no module, no host.
 
 ### Code generation and platform modules (above DomainModeling)
@@ -307,8 +332,8 @@ touched; test namespaces/usings follow the moved types in each slice.
     `DomainModeling` (`DomainSession.Emit`/`EmitSingleUnit`/`CSharpNamespace`/
     `LowerAndPrint` logic, refactored to operate on the domain/session and
     lowered artifacts), plus C# namespace/identifier escaping helpers.
-  - Implements the front-end seam below (first module); references foundation +
-    Grammar + Introspection + `Poly.AbstractSyntax` + Interpretation + DomainModeling.
+  - Implements the front-end seam below (first module); references Grammar +
+    Introspection + `Poly.AbstractSyntax` + Interpretation + DomainModeling.
     Never referenced by those lower projects.
 - **`Poly.Extensions.Storage`** (`src/Poly.Extensions.Storage`) — generic storage
   facet/analyzer/`StoragePass`/`StorageModel`/`StorageMapping*`/
@@ -400,7 +425,7 @@ builds with 0 warnings and passes the full suite (`dotnet build`; `dotnet run
 --project Poly.Tests/Poly.Tests.csproj`) on that head. Each touches no
 behavior beyond reshaping APIs/namespaces/layout and updating tests to the new
 shape (tests may be moved/updated, never weakened or deleted to get green).
-No new moduleage dependencies. One full suite per machine at a time.
+No new package dependencies. One full suite per machine at a time.
 
 1. **Extract `Poly.Grammar` + layering guard test.** Create
    `src/Poly.Grammar`, move 20 Grammar files/namespace unchanged, reference it
@@ -417,10 +442,19 @@ No new moduleage dependencies. One full suite per machine at a time.
    `TypeMemberQueryExtensions`. Remove `Poly/Extensions/` and the
    `global using Poly.Extensions;`. No `Poly.Utilities`/`Poly.Core` project is
    created; `Poly.Extensions` stays free for the extension module family.
-3. **Clean `Poly.Runtime` boundary.** Rename `ConstraintFailureException`
-   namespace to `Poly.Runtime`, update AbiEmitter/CSharpWriter/emitted header
-   and tests; `Poly.Runtime` has no Poly references and no DomainModeling
-   namespace. (Wrong-way edge 7 gone.)
+3. **Dissolve `Poly.Runtime` into core-internal contract + generated support.**
+   Move the engine-side runtime contract into `Poly.Interpretation`
+   (`DomainResult*`, `DomainFailure*`, `ConstraintFailureException`, action
+   scope, storage port/journal, policy/principal, `IVersioned`, key codec;
+   namespace follows the module, not `Poly.DomainModeling.Runtime`). Update
+   `AbiEmitter`, DomainModeling/analysis/`ModuleInstanceExecutor`,
+   `Poly.Compile`, `Poly.Mcp`, tests and the C# emitter: generated C# now emits
+   its own app-local support scaffold and `using`/header, compiles without any
+   `Poly.Runtime` reference or package, and runs the same behavior. Delete
+   `Poly.Runtime/Poly.Runtime.csproj` and its PackageId. Tests prove a generated
+   app compiles with no Poly assembly reference while DSL analysis, generated
+   code and VM results stay green. (Wrong-way edge 7 gone; no runtime package
+   ships.)
 4. **Extract `Poly.Introspection` and cut C# default.** Move the 47
    Introspection files to `src/Poly.Introspection`; make CLR definitions carry
    their owning `ITypeSystem`, move native-integer fact into CLR rules; remove
@@ -453,13 +487,13 @@ No new moduleage dependencies. One full suite per machine at a time.
    5, 6 gone; codegen/C# module exists.)
 7. **Extract `Poly.Interpretation`.** Move remaining Interpretation root/VM/
    Analysis-neutral/Mermaid files to `src/Poly.Interpretation`; references
-   foundation + Grammar + Introspection + `Poly.AbstractSyntax` only; monolith
+   Grammar + Introspection + `Poly.AbstractSyntax` only; monolith
    (now DomainModeling only) references it; `Poly.Extensions.CSharp` references it/lower
    directly. Remove `Poly/Interpretation/` from monolith.
 8. **Extract `Poly.DomainModeling`.** Move remaining DomainModeling files
    (Ontology, Language, Meaning, Analysis, Compile, Evolution, Queries, Runtime,
    Lowering, Libraries/Temporal/Storage/Http/Tests for now) to
-   `src/Poly.DomainModeling`; references foundation + Grammar + Introspection +
+   `src/Poly.DomainModeling`; references Grammar + Introspection +
    `Poly.AbstractSyntax` + Interpretation; `Poly.Extensions.CSharp`/modules/hosts/tests
    reference it. Dissolve `Poly/Poly.csproj` (empty monolith gone); update
    solution, benchmarks, demos, tests. Architecture guard now covers all
@@ -521,9 +555,10 @@ full local suite per head, command/totals/sha recorded.
   `Poly.Mcp`, `Poly.Extensions.Product`, `Poly.Compile`. Each new project carries the
   equivalent `InternalsVisibleTo` only where needed; prefer public seam over
   widening visibility.
-- **Moduleage output**: old `Poly` moduleage dissolves; `Poly.Runtime` moduleage
-  stays; no new NuGet dependencies. Moduleage IDs/tool command naming settled in
-  host slice; zero consumers means breaking OK.
+- **Package output**: both old `Poly` and `Poly.Runtime` packages stop
+  shipping; generated apps are self-contained (BCL + host packages only) and
+  reference no Poly assembly. No new NuGet dependencies. Package IDs/tool
+  command naming settled in host slice; zero consumers means breaking OK.
 - **`DomainToCSharpExporter` name is misleading**: it builds generic Syntax
   ASTs used by both VM simulation and C# print. It moves into neutral
   `Poly.DomainModeling` (renamed if convenient), while actual C# printing comes
@@ -544,6 +579,6 @@ full local suite per head, command/totals/sha recorded.
   changed behavior is a failure.
 - Architecture test: no reverse `ProjectReference` edges; each project
   references only lower layers.
-- `git diff` confined to slice paths; no new moduleage references (check
-  `Directory.Moduleages.props` and csproj `ModuleageReference` diffs); no AGENTS.md
+- `git diff` confined to slice paths; no new package references (check
+  `Directory.Packages.props` and csproj `PackageReference` diffs); no AGENTS.md
   edit; no new dependency.

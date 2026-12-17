@@ -969,7 +969,10 @@ internal static class BridgeGrid {
 /// <summary>
 /// T-19: the lambda bridge's numeric promotion reads the type provider. The bridge is reached only for a module lambda
 /// passed where a CLR parameter is <c>Expression&lt;D&gt;</c>; the DSL builds no lambda, so no shipped document reaches it.
+/// The grid is evaluated once (<see cref="BridgeGrid.Outcomes"/>) and its readers share one key, so they wait for it in
+/// turn instead of each holding a parallel slot while it is built.
 /// </summary>
+[NotInParallel(nameof(BridgeGrid))]
 public class LambdaBridgeProviderTests {
     private static IEnumerable<BridgeCase> InGrid(string grid) => BridgeGrid.Cases.Where(c => c.Grid == grid);
 
@@ -1380,7 +1383,6 @@ public class LambdaBridgeProviderTests {
         var outside = set1.Where(static c => !BridgeGrid.LedgerDiverges(c))
             .Select(static c => $"{c.Key}: bridge {BridgeGrid.BridgeAnswer(BridgeGrid.Outcome(c).Observed)}, main {BridgeGrid.MainAnswer(c)}").ToArray();
         await Assert.That(outside).IsEmpty();
-        const string empty = "0 e3b0c44298fc1c14";
-        await Assert.That(ConstantFoldGrid.Pin([.. set1.Select(static c => c.Line)])).IsEqualTo(empty);
+        await Assert.That(set1).IsEmpty();
     }
 }

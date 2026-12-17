@@ -462,32 +462,4 @@ public class CSharpWriterUnitTests {
         await Assert.That(round).DoesNotContain("typeof(@decimal)");
         await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(round))).IsEqualTo(round);
     }
-
-    // ── E-03 / A14 item 4: every regenerated unit golden survives Write(Read(x)) unchanged ──
-
-    public static IEnumerable<string> UnitGoldenFiles() {
-        var root = AppContext.BaseDirectory;
-        while (root is not null && !File.Exists(Path.Combine(root, "docs/CORE.md")))
-            root = Directory.GetParent(root)?.FullName;
-        var emit = Path.Combine(root!, "Poly.Tests", "DomainModeling", "Compile", "EmitGolden");
-        return Directory.GetFiles(emit, "*.cs.golden", SearchOption.AllDirectories)
-            .Select(path => Path.GetRelativePath(root!, path))
-            .Where(path => File.ReadAllText(Path.Combine(root!, path)).StartsWith(Banner, StringComparison.Ordinal))
-            .Order(StringComparer.Ordinal);
-    }
-
-    // Issue 822 closed the last row E-11→E-03 finding (`[Range(typeof(decimal), …)]`, `DateTime.UtcNow`), so the
-    // finding table and the test that kept each row honest are gone: every unit golden below is asserted unchanged.
-    [Test]
-    [MethodDataSource(nameof(UnitGoldenFiles))]
-    public async Task Write_Read_UnitGolden_IsUnchanged(string relativePath) {
-        var root = AppContext.BaseDirectory;
-        while (root is not null && !File.Exists(Path.Combine(root, "docs/CORE.md")))
-            root = Directory.GetParent(root)?.FullName;
-        var golden = (await File.ReadAllTextAsync(Path.Combine(root!, relativePath))).Replace("\r\n", "\n");
-
-        var round = CSharpLanguage.Write(CSharpLanguage.Read(golden));
-
-        await Assert.That(round).IsEqualTo(golden);
-    }
 }

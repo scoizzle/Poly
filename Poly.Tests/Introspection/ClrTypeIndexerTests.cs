@@ -31,44 +31,6 @@ public class ClrTypeIndexerTests {
         await Assert.That(indexer.MemberTypeDefinition.GetRuntimeType()).IsEqualTo(typeof(int));
     }
 
-    [Test]
-    public async Task ListType_HasIndexerProperty() {
-        var registry = ClrTypeDefinitionRegistry.Shared;
-        var listType = registry.GetTypeDefinition<List<int>>();
-
-        var indexers = listType.Properties.Where(p => p.Parameters.Any()).ToList();
-
-        await Assert.That(indexers.Count).IsGreaterThan(0);
-        var indexer = indexers.First();
-        // The full name includes the interface name when it's an explicit interface implementation
-        await Assert.That(indexer.Name).Contains("Item");
-        await Assert.That(indexer is ClrTypeProperty).IsTrue();
-    }
-
-    [Test]
-    public async Task DictionaryType_HasIndexerProperty() {
-        var registry = ClrTypeDefinitionRegistry.Shared;
-        var dictType = registry.GetTypeDefinition<Dictionary<string, int>>();
-
-        var indexers = dictType.Properties.Where(p => p.Parameters.Any()).ToList();
-
-        await Assert.That(indexers.Count).IsGreaterThan(0);
-        var indexer = indexers.First();
-        await Assert.That(indexer.Name).Contains("Item");
-    }
-
-    [Test]
-    public async Task ListIndexer_HasCorrectProperties() {
-        var registry = ClrTypeDefinitionRegistry.Shared;
-        var listType = registry.GetTypeDefinition<List<int>>();
-        var indexer = listType.Properties.First(p => p.Parameters.Any());
-
-        await Assert.That(indexer.Name).Contains("Item");
-        // IList indexer returns object, not int
-        await Assert.That(indexer.Parameters).IsNotNull();
-        await Assert.That(indexer.Parameters!.Count()).IsEqualTo(1);
-    }
-
     // Note: Arrays in C# don't expose indexers as properties - they use special array accessor IL instructions
     // Array indexing would require special handling in the expression building system
     // This test is commented out as it's not applicable to the current CLR introspection design

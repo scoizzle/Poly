@@ -68,34 +68,6 @@ public class NullableCSharpTests {
     }
 
     [Test]
-    public async Task OptionalLong_UnaryMinus_Present_IsNegated() {
-        var age = new Parameter("age", new OptionalTypeReference(TypeReference.To<long>()));
-        using var exec = Execute(new UnaryMinus(age), 41L);
-        await Assert.That(exec.GetValue<long>()).IsEqualTo(-41L);
-    }
-
-    [Test]
-    public async Task OptionalLong_UnaryMinus_Absent_IsNull() {
-        var age = new Parameter("age", new OptionalTypeReference(TypeReference.To<long>()));
-        using var exec = Execute(new UnaryMinus(age));
-        await Assert.That(exec.Result.Value).IsNull();
-    }
-
-    [Test]
-    public async Task OptionalLong_BitwiseOr_Present_UsesValue() {
-        var age = new Parameter("age", new OptionalTypeReference(TypeReference.To<long>()));
-        using var exec = Execute(new BitwiseOr(new Constant(1L), age), 2L);
-        await Assert.That(exec.GetValue<long>()).IsEqualTo(3L);
-    }
-
-    [Test]
-    public async Task OptionalLong_BitwiseOr_Absent_IsNull() {
-        var age = new Parameter("age", new OptionalTypeReference(TypeReference.To<long>()));
-        using var exec = Execute(new BitwiseOr(new Constant(1L), age));
-        await Assert.That(exec.Result.Value).IsNull();
-    }
-
-    [Test]
     public async Task OptionalBoolLocal_AssignScalar_StaysPresent() {
         var flag = new Parameter("flag", new OptionalTypeReference(TypeReference.To<bool>()));
         var local = new Variable("local");
@@ -164,29 +136,6 @@ public class NullableCSharpTests {
     }
 
     [Test]
-    public async Task OptionalDecimal_PlusOne_UsesTheValue() {
-        var amount = new Parameter("amount", new OptionalTypeReference(TypeReference.To<decimal>()));
-        using var present = Execute(new Add(amount, new Constant(1m)), 5m);
-        await Assert.That(present.GetValue<decimal>()).IsEqualTo(6m);
-        using var absent = Execute(new Add(amount, new Constant(1m)));
-        await Assert.That(absent.Result.Value).IsNull();
-    }
-
-    [Test]
-    public async Task OptionalULong_DividedByTwo_IsUnsigned() {
-        var n = new Parameter("n", new OptionalTypeReference(TypeReference.To<ulong>()));
-        using var exec = Execute(new Divide(n, new Constant(2UL)), ulong.MaxValue);
-        await Assert.That(exec.Result.Value).IsEqualTo(ulong.MaxValue / 2);
-    }
-
-    [Test]
-    public async Task OptionalULong_ShiftRight_IsLogical() {
-        var n = new Parameter("n", new OptionalTypeReference(TypeReference.To<ulong>()));
-        using var exec = Execute(new ShiftRight(n, new Constant(1)), ulong.MaxValue);
-        await Assert.That(exec.Result.Value).IsEqualTo(ulong.MaxValue >> 1);
-    }
-
-    [Test]
     public async Task Int_EqualDecimal_ConvertsEitherOrder() {
         var count = new Parameter("count", TypeReference.To<int>());
         var amount = new Parameter("amount", TypeReference.To<decimal>());
@@ -196,53 +145,129 @@ public class NullableCSharpTests {
         await Assert.That(Run(new Equal(amount, count), 4.5m, 4)).IsEqualTo(0L);
     }
 
-    [Test]
-    public async Task OptionalInt_EqualOptionalDecimal_ConvertsAndLifts() {
-        var count = new Parameter("count", new OptionalTypeReference(TypeReference.To<int>()));
-        var amount = new Parameter("amount", new OptionalTypeReference(TypeReference.To<decimal>()));
-        await Assert.That(Run(new Equal(count, amount), 4, 4.0m)).IsEqualTo(1L);
-        await Assert.That(Run(new Equal(amount, count), 4.5m, 4)).IsEqualTo(0L);
-        await Assert.That(Run(new Equal(count, amount))).IsEqualTo(1L);
-        await Assert.That(Run(new Equal(count, amount), null, 4.0m)).IsEqualTo(0L);
+    // ---- the nullable lift: one case table, each expected value computed by C# ----
+
+    /// <summary>One lifted operator over optional operands: the body, the arguments (none for an absent single operand) and
+    /// C#'s own answer for the same expression, value and type.</summary>
+    public sealed record LiftCase(string Name, Func<Node> Body, object?[] Args, object? Expected) {
+        public override string ToString() => Name;
     }
 
-    [Test]
-    public async Task OptionalDecimal_Equal_UsesTheValue() {
-        var left = new Parameter("left", new OptionalTypeReference(TypeReference.To<decimal>()));
-        var right = new Parameter("right", new OptionalTypeReference(TypeReference.To<decimal>()));
-        await Assert.That(Run(new Equal(left, right), 1.5m, 1.5m)).IsEqualTo(1L);
-        await Assert.That(Run(new Equal(left, right), 1.5m, 1.9m)).IsEqualTo(0L);
-        await Assert.That(Run(new Equal(left, right))).IsEqualTo(1L);
-    }
+    private static Parameter Optional<T>(string name) => new(name, new OptionalTypeReference(TypeReference.To<T>()));
 
-    [Test]
-    public async Task OptionalDateTime_Equal_UsesTheValue() {
-        var left = new Parameter("left", new OptionalTypeReference(TypeReference.To<DateTime>()));
-        var right = new Parameter("right", new OptionalTypeReference(TypeReference.To<DateTime>()));
+    private static Parameter Required<T>(string name) => new(name, TypeReference.To<T>());
+
+    /// <summary>A present or absent optional C# cannot see as a constant, so the expected expression is evaluated, not folded.</summary>
+    private static T? Some<T>(T value) where T : struct => value;
+
+    private static T? None<T>() where T : struct => null;
+
+    private static LiftCase Lift(string name, Func<Node> body, object? expected, params object?[] args) => new(name, body, args, expected);
+
+    public static IEnumerable<LiftCase> LiftCases() {
+        static Parameter Age() => Optional<long>("age");
+        static Parameter Flag() => Optional<bool>("flag");
+        long? absent = null;
+        int? absentInt = null;
+        short? absentShort = null;
+        bool? absentFlag = null;
+        decimal? absentDecimal = null;
+        Color? absentColor = null;
+        var maxULong = (ulong?)ulong.MaxValue;
         var day = new DateTime(2026, 1, 1);
-        await Assert.That(Run(new Equal(left, right), day, day)).IsEqualTo(1L);
-        await Assert.That(Run(new Equal(left, right), day, day.AddDays(1))).IsEqualTo(0L);
-        await Assert.That(Run(new Equal(left, right))).IsEqualTo(1L);
-    }
-
-    [Test]
-    public async Task OptionalTimeSpan_Equal_UsesTheValue() {
-        var left = new Parameter("left", new OptionalTypeReference(TypeReference.To<TimeSpan>()));
-        var right = new Parameter("right", new OptionalTypeReference(TypeReference.To<TimeSpan>()));
         var span = TimeSpan.FromMinutes(5);
-        await Assert.That(Run(new Equal(left, right), span, span)).IsEqualTo(1L);
-        await Assert.That(Run(new Equal(left, right), span, TimeSpan.FromMinutes(6))).IsEqualTo(0L);
+
+        // Against null: present zero is present, and a nullable CLR type spells the same optional scalar (#330).
+        yield return Lift("long? != null, present", () => new NotEqual(Age(), new Constant(null)), Some(41L) != null, 41L);
+        yield return Lift("long? != null, present zero", () => new NotEqual(Age(), new Constant(null)), Some(0L) != null, 0L);
+        yield return Lift("long? != null, absent", () => new NotEqual(Age(), new Constant(null)), absent != null);
+        yield return Lift("long? == null, absent", () => new Equal(Age(), new Constant(null)), absent == null);
+        yield return Lift("long? == null, present zero", () => new Equal(Age(), new Constant(null)), Some(0L) == null, 0L);
+        yield return Lift("Nullable<long> != null, present zero", () => new NotEqual(Required<long?>("age"), new Constant(null)), Some(0L) != null, 0L);
+        yield return Lift("Nullable<long> == null, absent", () => new Equal(Required<long?>("age"), new Constant(null)), absent == null);
+
+        // Arithmetic unboxes the present value; an absent operand makes the result absent.
+        yield return Lift("long? + 1, present", () => new Add(Age(), new Constant(1L)), (long?)41L + 1L, 41L);
+        yield return Lift("long? + 1, present zero", () => new Add(Age(), new Constant(1L)), (long?)0L + 1L, 0L);
+        yield return Lift("long? + 1, absent", () => new Add(Age(), new Constant(1L)), absent + 1L);
+        yield return Lift("long? + 1, a boxed int argument", () => new Add(Age(), new Constant(1L)), (long?)41 + 1L, 41);
+        yield return Lift("1 + long?, present", () => new Add(new Constant(1L), Age()), 1L + (long?)41L, 41L);
+        yield return Lift("1 + long?, absent", () => new Add(new Constant(1L), Age()), 1L + absent);
+        yield return Lift("43 - long?, present", () => new Subtract(new Constant(43L), Age()), 43L - (long?)41L, 41L);
+        yield return Lift("2 * long?, present", () => new Multiply(new Constant(2L), Age()), 2L * (long?)21L, 21L);
+        yield return Lift("-long?, present", () => new UnaryMinus(Age()), -(long?)41L, 41L);
+        yield return Lift("-long?, absent", () => new UnaryMinus(Age()), -absent);
+        yield return Lift("1 | long?, present", () => new BitwiseOr(new Constant(1L), Age()), 1L | (long?)2L, 2L);
+        yield return Lift("1 | long?, absent", () => new BitwiseOr(new Constant(1L), Age()), 1L | absent);
+        yield return Lift("decimal? + 1m, present", () => new Add(Optional<decimal>("amount"), new Constant(1m)), (decimal?)5m + 1m, 5m);
+        yield return Lift("decimal? + 1m, absent", () => new Add(Optional<decimal>("amount"), new Constant(1m)), absentDecimal + 1m);
+        yield return Lift("ulong? / 2, unsigned", () => new Divide(Optional<ulong>("n"), new Constant(2UL)), maxULong / 2UL, ulong.MaxValue);
+        yield return Lift("ulong? >> 1, logical", () => new ShiftRight(Optional<ulong>("n"), new Constant(1)), maxULong >> 1, ulong.MaxValue);
+
+        // Value equality and ordering: an absent operand equals only an absent one and orders as false.
+        yield return Lift("long? == 0, present zero", () => new Equal(Age(), new Constant(0L)), (long?)0L == 0L, 0L);
+        yield return Lift("long? == 0, absent", () => new Equal(Age(), new Constant(0L)), absent == 0L);
+        yield return Lift("long? != 0, absent", () => new NotEqual(Age(), new Constant(0L)), absent != 0L);
+        yield return Lift("long? == 999999, present", () => new Equal(Age(), new Constant(999_999L)), (long?)41L == 999_999L, 41L);
+        yield return Lift("long? >= 0, present zero", () => new GreaterThanOrEqual(Age(), new Constant(0L)), (long?)0L >= 0L, 0L);
+        yield return Lift("long? < 10, present", () => new LessThan(Age(), new Constant(10L)), (long?)41L < 10L, 41L);
+        yield return Lift("long? >= 0, absent", () => new GreaterThanOrEqual(Age(), new Constant(0L)), absent >= 0L);
+        yield return Lift("bool? == true, present", () => new Equal(Flag(), new Constant(true)), (bool?)true == true, true);
+        yield return Lift("bool? == true, absent", () => new Equal(Flag(), new Constant(true)), absentFlag == true);
+        yield return Lift("bool? != true, absent", () => new NotEqual(Flag(), new Constant(true)), absentFlag != true);
+        yield return Lift("int? == 4L, present", () => new Equal(Optional<int>("count"), new Constant(4L)), (int?)4 == 4L, 4);
+        yield return Lift("ulong? > 1, present", () => new GreaterThan(Optional<ulong>("count"), new Constant(1)), maxULong > 1, ulong.MaxValue);
+        yield return Lift("int? == decimal?, equal", () => new Equal(Optional<int>("count"), Optional<decimal>("amount")), (int?)4 == (decimal?)4.0m, 4, 4.0m);
+        yield return Lift("decimal? == int?, different", () => new Equal(Optional<decimal>("amount"), Optional<int>("count")), (decimal?)4.5m == (int?)4, 4.5m, 4);
+        yield return Lift("int? == decimal?, both absent", () => new Equal(Optional<int>("count"), Optional<decimal>("amount")), absentInt == absentDecimal);
+        yield return Lift("int? == decimal?, left absent", () => new Equal(Optional<int>("count"), Optional<decimal>("amount")), absentInt == (decimal?)4.0m, null, 4.0m);
+        yield return Lift("decimal? == decimal?, equal", () => new Equal(Optional<decimal>("left"), Optional<decimal>("right")), (decimal?)1.5m == (decimal?)1.5m, 1.5m, 1.5m);
+        yield return Lift("decimal? == decimal?, different", () => new Equal(Optional<decimal>("left"), Optional<decimal>("right")), (decimal?)1.5m == (decimal?)1.9m, 1.5m, 1.9m);
+        yield return Lift("decimal? == decimal?, both absent", () => new Equal(Optional<decimal>("left"), Optional<decimal>("right")), None<decimal>() == None<decimal>());
+        yield return Lift("decimal? < decimal?, present", () => new LessThan(Optional<decimal>("left"), Optional<decimal>("right")), (decimal?)5.5m < (decimal?)6m, 5.5m, 6m);
+        yield return Lift("decimal? < decimal?, absent", () => new LessThan(Optional<decimal>("left"), Optional<decimal>("right")), None<decimal>() < None<decimal>());
+        yield return Lift("DateTime? == DateTime?, equal", () => new Equal(Optional<DateTime>("left"), Optional<DateTime>("right")), (DateTime?)day == (DateTime?)day, day, day);
+        yield return Lift("DateTime? == DateTime?, different", () => new Equal(Optional<DateTime>("left"), Optional<DateTime>("right")), (DateTime?)day == (DateTime?)day.AddDays(1), day, day.AddDays(1));
+        yield return Lift("DateTime? == DateTime?, both absent", () => new Equal(Optional<DateTime>("left"), Optional<DateTime>("right")), (DateTime?)null == (DateTime?)null);
+        yield return Lift("TimeSpan? == TimeSpan?, equal", () => new Equal(Optional<TimeSpan>("left"), Optional<TimeSpan>("right")), (TimeSpan?)span == (TimeSpan?)span, span, span);
+        yield return Lift("TimeSpan? == TimeSpan?, different", () => new Equal(Optional<TimeSpan>("left"), Optional<TimeSpan>("right")), (TimeSpan?)span == (TimeSpan?)TimeSpan.FromMinutes(6), span, TimeSpan.FromMinutes(6));
+        yield return Lift("enum? == enum?, equal", () => new Equal(Optional<Color>("left"), Optional<Color>("right")), (Color?)Color.Red == (Color?)Color.Red, Color.Red, Color.Red);
+        yield return Lift("enum? == enum?, different", () => new Equal(Optional<Color>("left"), Optional<Color>("right")), (Color?)Color.Red == (Color?)Color.Blue, Color.Red, Color.Blue);
+        yield return Lift("enum? == null, absent", () => new Equal(Optional<Color>("left"), new Constant(null)), absentColor == null);
+        yield return Lift("enum? == member, absent", () => new Equal(Optional<Color>("left"), new Constant(Color.Red)), absentColor == Color.Red);
+        yield return Lift("enum? == member, present", () => new Equal(Optional<Color>("left"), new Constant(Color.Red)), (Color?)Color.Red == Color.Red, Color.Red);
+        yield return Lift("enum? != member, absent", () => new NotEqual(Optional<Color>("left"), new Constant(Color.Red)), absentColor != Color.Red);
+
+        // Binary numeric promotion survives the lift: a narrow operand promotes to int, a wider one is kept.
+        yield return Lift("int? + 1, present", () => new Add(Optional<int>("n"), new Constant(1)), (int?)5 + 1, 5);
+        yield return Lift("int? + 1, present zero", () => new Add(Optional<int>("n"), new Constant(1)), (int?)0 + 1, 0);
+        yield return Lift("int? + 1, absent", () => new Add(Optional<int>("n"), new Constant(1)), absentInt + 1);
+        yield return Lift("int? == 0, absent", () => new Equal(Optional<int>("n"), new Constant(0)), absentInt == 0);
+        yield return Lift("int? == int?, both absent", () => new Equal(Optional<int>("left"), Optional<int>("right")), None<int>() == None<int>());
+        yield return Lift("int? + long", () => new Add(Optional<int>("n"), Required<long>("wide")), (int?)int.MaxValue + 1L, int.MaxValue, 1L);
+        yield return Lift("int? + long?", () => new Add(Optional<int>("n"), Optional<long>("wide")), (int?)int.MaxValue + (long?)1L, int.MaxValue, 1L);
+        yield return Lift("int? + long, absent", () => new Add(Optional<int>("n"), Required<long>("wide")), absentInt + 1L, null, 1L);
+        yield return Lift("int? < long", () => new LessThan(Optional<int>("n"), Required<long>("wide")), (int?)int.MaxValue < 2147483648L, int.MaxValue, 2147483648L);
+        yield return Lift("double + int?", () => new Add(Required<double>("d"), Optional<int>("n")), 0.5d + (int?)1, 0.5d, 1);
+        yield return Lift("float? + double", () => new Add(Optional<float>("f"), Required<double>("d")), (float?)1f + double.MaxValue, 1f, double.MaxValue);
+        yield return Lift("short? + short?", () => new Add(Optional<short>("left"), Optional<short>("right")), (short?)30000 + (short?)30000, (short)30000, (short)30000);
+        yield return Lift("short? * short?", () => new Multiply(Optional<short>("left"), Optional<short>("right")), (short?)30000 * (short?)2, (short)30000, (short)2);
+        yield return Lift("short? << 1", () => new ShiftLeft(Optional<short>("n"), new Constant(1)), (short?)20000 << 1, (short)20000);
+        yield return Lift("short? << 1, absent", () => new ShiftLeft(Optional<short>("n"), new Constant(1)), absentShort << 1);
+        yield return Lift("byte? + byte?", () => new Add(Optional<byte>("a"), Optional<byte>("b")), (byte?)200 + (byte?)200, (byte)200, (byte)200);
+        yield return Lift("1L + byte?", () => new Add(new Constant(1L), Optional<byte>("b")), 1L + (byte?)200, (byte)200);
     }
 
+    /// <summary>The VM's value and runtime type are C#'s for the same lifted expression.</summary>
     [Test]
-    public async Task OptionalEnum_Equal_UsesTheValue() {
-        var left = new Parameter("left", new OptionalTypeReference(TypeReference.To<Color>()));
-        var right = new Parameter("right", new OptionalTypeReference(TypeReference.To<Color>()));
-        await Assert.That(Run(new Equal(left, right), Color.Red, Color.Red)).IsEqualTo(1L);
-        await Assert.That(Run(new Equal(left, right), Color.Red, Color.Blue)).IsEqualTo(0L);
-        await Assert.That(Run(new Equal(left, new Constant(null)))).IsEqualTo(1L);
-        await Assert.That(Run(new Equal(left, new Constant(Color.Red)))).IsEqualTo(0L);
-        await Assert.That(Run(new Equal(left, new Constant(Color.Red)), Color.Red)).IsEqualTo(1L);
+    [MethodDataSource(nameof(LiftCases))]
+    public async Task NullableLift_IsCSharpsLiftedOperator(LiftCase lift) {
+        var program = Interpreter.Compile(lift.Body());
+        using var exec = Interpreter.Execute(program, s => s.SetArgs(lift.Args));
+        // A Boolean result is the 0/1 word; its type is the program's root type.
+        object? actual = lift.Expected is bool && program.RootClrType == typeof(bool) ? exec.RawValue != 0 : exec.Result.Value;
+        await Assert.That(actual).IsEqualTo(lift.Expected).Because(lift.Name);
+        await Assert.That(actual?.GetType()).IsEqualTo(lift.Expected?.GetType()).Because(lift.Name);
     }
 
     [Test]

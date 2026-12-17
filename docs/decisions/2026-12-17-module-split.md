@@ -61,6 +61,12 @@ interprets and the C# emitter prints).
   domain AST into a plausibly valid executable one; emit/VM consume that lowered
   AST (no analysis in lowering, no second meaning, no emitter patches). A
   translation that cannot produce a valid executable AST refuses, not guesses.
+- Front ends are generic: besides C# and PL/SQL, a future front end may ingest
+  neural-network activations as an "analog AST" (crisp definite nodes and real
+  edges); that front end/analyzer decides which discrete domain AST to emit.
+  The AST/Analysis layers must not depend on a particular source language, and
+  existing contradiction/gap detection must run unmodified on whatever domain
+  AST a front end emits (see Future seams for today's DSL-syntax coupling).
 - Front ends emit AST nodes/facets through the public seam; target emitters
   consume the lowered AST. Generated apps need only their own host support
   scaffold, never a Poly runtime library (runtime elimination is a separate
@@ -76,7 +82,7 @@ sitting before slice 1 (the ADR records them; it does not silently ignore them):
 | Branching | Stream `stream/platform` slices | Phase B slices are PRs against `master` after #1180 (brief override) |
 | First move | Architecture test lands first; C# cut out before extraction | Grammar extraction is slice 1 (brief: Grammar first); the type-level architecture guard test is committed first inside slice 1, before the Grammar move |
 | Host shape | `src/Poly.Cli` is the command (`ToolCommandName poly`, `System.CommandLine`); `Poly` is a code-free umbrella package; `polyc` removed with no alias | Brief: hosts (MCP server, `polyc`) below `Poly` executable as composition root; `polyc` surface must keep working. **Open owner decision:** adopt charter shape or brief shape, or composition root in `Poly.Cli` plus `Poly` umbrella and keep `polyc` invocable |
-| Runtime | Charter does not dissolve `Poly.Runtime` | Owner wants no shipped runtime library. Split keeps `Poly.Runtime` as a BCL-only leaf (outside every cycle; dissolving it properly is slice 15, after the split, with its own design tests and review) |
+| Runtime | Charter does not dissolve `Poly.Runtime` | Owner wants no shipped runtime library. Split keeps `Poly.Runtime` as a BCL-only leaf (outside every cycle; dissolving it properly is slice 16, after the split, with its own design tests and review) |
 | Storage proof | Storage step requires Oracle proof | Split only moves storage behind seams and packs; Oracle proof remains a separate owner-approved row |
 | Charter exit | Final merge deletes the charter section in AGENTS.md | Brief says do not edit AGENTS.md; deleting it requires explicit owner approval |
 | Extension name | "Extension" already means `uses` library / `ExtensionCatalog` (149 files) and C# extension members | Owner asked to call module projects `Poly.Extensions.*`; **open owner decision:** define module vs `uses` extension in CORE, or rename the domain concept |
@@ -93,7 +99,7 @@ or wait; exact `Poly.DomainModeling.Lowering` class rename.
 Lowest first; **a project may reference only projects to its left**.
 
 ```text
-leaf:         Poly.Runtime (BCL-only generated-code contract; stays until slice 15)
+leaf:         Poly.Runtime (BCL-only generated-code contract; stays until slice 16)
 core:         Poly.Grammar
               → Poly.Introspection (type/member/type-system contracts + CLR provider)
               → Poly.AbstractSyntax (AST + analysis in one module;
@@ -101,10 +107,14 @@ core:         Poly.Grammar
               → Poly.Interpretation (Interpreter, VM/ABI, neutral semantic passes)
               → Poly.DomainModeling (platform-neutral domain language, ontology,
                                       analysis, lowering to generic Syntax, simulation)
-extensions:   Poly.Extensions.CSharp (first extension/front-end module + C# codegen)
-              → Poly.Extensions.Storage / Poly.Extensions.Storage.Sqlite /
+extensions:   Poly.Extensions.Dsl (the .poly text front end: tokens/grammar/
+              parser/resolver/printer -> domain AST) · Poly.Extensions.CSharp
+              (C# front end + codegen) → Poly.Extensions.Storage / Poly.Extensions.Storage.Sqlite /
                 Poly.Extensions.Storage.SqlServer / Poly.Extensions.Storage.MySql
               → Poly.Extensions.Product · Poly.Extensions.TestGeneration
+verification: Poly.Verification (future seam only, NOT built: independent
+              propose/check/promote orchestration; promotion writes through
+              Poly.DomainModeling.Evolution)
 hosts:        Poly.Compile · Poly.DslCompiler · Poly.Mcp · Poly.Cli (polyc host)
 root:         Poly executable (composition root; loads modules, owns Main)
 ```
@@ -124,7 +134,7 @@ Rules:
   `Poly.Utilities`/`Poly.Core` library).
 - **No Poly runtime library ships with customer code** is the end goal; the
   split itself keeps `Poly.Runtime` as a leaf (it is outside all cycles), and
-  slice 15 is the owner-approved runtime-elimination row.
+  slice 16 is the owner-approved runtime-elimination row.
 
 ## Naming and structure changes
 
@@ -140,9 +150,12 @@ Rules:
   `Poly.Packs.SqlServer` → `Poly.Extensions.Storage.SqlServer`;
   `Poly.Packs.MySql` → `Poly.Extensions.Storage.MySql`;
   `Poly.Packs.Product` → `Poly.Extensions.Product`;
-  C# module → `Poly.Extensions.CSharp`; new test artifacts →
+  C# module → `Poly.Extensions.CSharp`; `.poly` text front end (master's
+  `Poly/DomainModeling/Language/`) → `Poly.Extensions.Dsl`; new test artifacts →
   `Poly.Extensions.TestGeneration`; HTTP (if separate) →
-  `Poly.Extensions.Http`; PL/SQL later → `Poly.Extensions.PlSql`.
+  `Poly.Extensions.Http`; PL/SQL later → `Poly.Extensions.PlSql`; future analog
+  AST front end → its own `Poly.Extensions.*` module (no name invented/built
+  now). Reserved verification row: `Poly.Verification` (not built).
   Namespaces follow project names; no target project is named `Packs`.
 - `Poly/Extensions` helpers are **retired**, not extracted (no
   `Poly.Utilities`/`Poly.Core`): `PropertyInfoExtensions`,
@@ -156,7 +169,7 @@ Rules:
   wrong-way namespace (`ConstraintFailureException` in
   `Poly.DomainModeling.Runtime`) is renamed to `Poly.Runtime` in slice 3. The
   package is not shipped to customer code in the end state; dissolving it is
-  slice 15 (see below), not a rushed step inside the split.
+  slice 16 (see below), not a rushed step inside the split.
 
 ## Current project inventory (master @ `8323bf18`)
 
@@ -257,8 +270,8 @@ so the Test Overhaul branch is untouched; test namespaces/usings follow moves.
 ### Leaf and core (low → high)
 
 - **`Poly.Runtime`** (existing, 17 files, BCL-only, no Poly refs) — stays until
-  slice 15; slice 3 renames its one namespace outlier. End state: no runtime
-  library shipped; generated apps emit their own support (slice 15 detail).
+  slice 16; slice 3 renames its one namespace outlier. End state: no runtime
+  library shipped; generated apps emit their own support (slice 16 detail).
 - **`Poly.Grammar`** (`src/Poly.Grammar`) — move `Poly/Grammar/` (20 files).
   No Poly dependencies.
 - **`Poly.Introspection`** (`src/Poly.Introspection`) — move
@@ -283,18 +296,33 @@ so the Test Overhaul branch is untouched; test namespaces/usings follow moves.
   in ABI, neutral-named numeric promotion. References Grammar, Introspection,
   `Poly.AbstractSyntax`. No CSharp, no DomainModeling.
 - **`Poly.DomainModeling`** (`src/Poly.DomainModeling`) — move
-  `Poly/DomainModeling/` minus extension/codegen pieces: `Ontology/**`,
-  `Language/**`, neutral `Meaning/**`, `Analysis/**` (neutral passes; storage/
-  HTTP/C# reserved rows removed in extension slices), `Compile/**` (session,
-  catalog, artifacts, pipeline; no `Emit`/`CSharpNamespace`/C# default),
-  `Evolution/**`, `Queries/**`, `Runtime/**`, `Lowering/**` (rename
-  `DomainToCSharpExporter`/related files to neutral `DomainModuleLowering` in
-  slice 8, keeping behavior), `ContractFill/**`, `Dispatch/**`. References
-  Grammar, Introspection, `Poly.AbstractSyntax`, Interpretation. No CSharp, no
-  extension, no host.
+  `Poly/DomainModeling/` minus extension/codegen pieces and minus the `.poly`
+  text front end: `Ontology/**`, neutral `Meaning/**`, `Analysis/**` (neutral
+  passes; storage/HTTP/C# reserved rows removed in extension slices),
+  `Compile/**` (session, catalog, artifacts, pipeline; no `Emit`/
+  `CSharpNamespace`/C# default), `Evolution/**`, `Queries/**`, `Runtime/**`,
+  `Lowering/**` (rename `DomainToCSharpExporter`/related files to neutral
+  `DomainModuleLowering` in slice 8, keeping behavior), `ContractFill/**`,
+  `Dispatch/**`. References Grammar, Introspection, `Poly.AbstractSyntax`,
+  Interpretation. No CSharp, no DSL tokens/parser/printer, no extension, no
+  host. **Neutrality debt to pay in slice 9:** `Analysis/EffectAnalyzer.Ranges.cs`,
+  `ContractPayloadRelation.cs`, `ContractBoundaryCheck.cs`,
+  `ExpressionTypeAnalyzer.cs` and `Ontology/Contract/ContractSurfaceFingerprint.cs`
+  instantiate `Language.DomainDslPrinter`; diagnostics embed DSL `Line`/`Col`
+  fields. Those become a neutral expression printer/structural key and optional
+  source positions in `DomainModeling` so analysis runs unmodified on any
+  front-end AST.
 
 ### Extensions (above DomainModeling)
 
+- **`Poly.Extensions.Dsl`** (`src/Poly.Extensions.Dsl`) — the built-in `.poly`
+  text front end: move `Poly/DomainModeling/Language/` (35 files: tokenizer,
+  token kinds/readers/writers, `DslGrammar`, `DslExpressionParser`,
+  `PolyDslParser`, `DomainResolver.*`, `DomainDslPrinter.*`, `DslOutline`,
+  `PolyEdit`, `DslLimits`, etc.) here. It parses/prints DSL text and emits the
+  domain AST (`Domain`/`Ontology`/effects/expressions); it is a front-end
+  extension, not domain meaning. References DomainModeling, `Poly.AbstractSyntax`,
+  Grammar, Interpretation. DomainModeling/Analysis never references it.
 - **`Poly.Extensions.CSharp`** (`src/Poly.Extensions.CSharp`) — C# front
   end/type system surface (17 files from `Poly/Interpretation/CSharp/`:
   reader/writer/tokenizer/grammar/language/script/type system/builtins/type
@@ -309,7 +337,7 @@ so the Test Overhaul branch is untouched; test namespaces/usings follow moves.
   `PersistenceSurfaceMetadata`, `StorageFacetLibrary`, `PersistenceEmitLibrary`,
   `UniqueConstraintCompiler`, `SqlAnnotationSyntax`, `IStorageConvention`,
   generic SQL type maps. References DomainModeling; storage seams in
-  DomainModeling become storage-agnostic first (slice 9).
+  DomainModeling become storage-agnostic first (slice 11).
 - **`Poly.Extensions.Storage.Sqlite`**, **`.SqlServer`**, **`.MySql`** —
   renamed from `src/Poly.Packs.Sqlite` etc (namespaces follow); reference
   DomainModeling + `Poly.Extensions.Storage`; keep defaults.
@@ -349,9 +377,76 @@ Scripts/config that name moved paths/namespaces update in the same slice:
 `scripts/mcp-surface-eval.py:21`, plus CORE.md, `Poly.Mcp/Docs/poly-dsl-guide.md`
 (lines 225,229,1289,1958), LESSONS.md.
 
-## Front-end seam (leave it; do not build PL/SQL)
+## Future seams (2026-12-17 direction notes — leave seams, do not build features now)
 
-Build on what exists, not a parallel path:
+1. **Generic front ends and source-neutral AST/Analysis.** The AST/Analysis
+   layer (`Poly.AbstractSyntax` + the domain AST/invariant analyzers in
+   `Poly.DomainModeling`) must not depend on C#, PL/SQL or `.poly` text syntax.
+   A future front end may ingest neural-network activations as an "analog AST"
+   (crisp definite nodes, real edges); that front end/analyzer decides which
+   discrete domain AST to emit, and existing contradiction/gap detection runs
+   unmodified on it. Today's DSL-syntax coupling to remove in slice 9:
+   - `DomainModeling/Analysis/EffectAnalyzer.Ranges.cs:15`,
+     `ContractPayloadRelation.cs:125`, `ContractBoundaryCheck.cs:762`,
+     `ExpressionTypeAnalyzer.cs:599-600` and
+     `Ontology/Contract/ContractSurfaceFingerprint.cs:19` use
+     `Language.DomainDslPrinter` for diagnostics/keys/fingerprints — replace
+     with a neutral structural expression key/printer owned by
+     `DomainModeling`;
+   - diagnostics embed `Line`/`Col` (e.g. `ExpressionTypeAnalyzer.Arms.Calls.cs:78`,
+     `DomainExpression.cs:144`, `ExpressionTypeRules.cs:156`,
+     `ContractCallResolver.cs:35`, `FunctionAnalysis.cs:110`); make source
+     positions optional/source-neutral, supplied by the front end;
+   - `PolyDslParser`/`DomainResolver`/`DslCursor`/printer live in the DSL
+     front end (`Poly.Extensions.Dsl`), and `DomainSession`/`PolyCompiler`
+     accept a front-end-produced analyzed domain AST rather than hard-calling
+     the DSL parser; `Meaning/AnnotationRegistry`/`SessionBuilder.Annotations`
+     is the registration seam for any front end (DSL, future PL/SQL, future
+     analog AST), including the owner-ruled per-member "not understood" ledger.
+   The target layering already allows this because `Poly.Extensions.Dsl` and
+   future front ends sit above `Poly.DomainModeling`; slice 9 removes the
+   remaining syntax references from core analysis.
+2. **Verify-promote loop.** A model proposes a deterministic rule; Poly checks
+   it independently; only verified knowledge is promoted into the domain model.
+   Layer ownership (reserved, NOT built in this plan):
+   - **Verification** belongs to a future `Poly.Verification` module above
+     `Poly.DomainModeling`/`Poly.Interpretation` (and below hosts): it accepts
+     a proposed rule as data, compiles/checks it independently through the
+     domain AST + analysis + executable AST/VM path, and returns a typed
+     verified/unverified result with evidence; it never mutates the model and
+     is independent of the model that proposed the rule.
+   - **Promotion** belongs to `Poly.DomainModeling.Evolution`: the only door
+     that turns verified knowledge into `DomainChange`s and applies them to an
+     immutable domain model (the frozen immutable-domain boundary). Promotion
+     emits/report the evidence trail; it is not an analyzer side effect.
+   - Hosts (MCP/CLI) only orchestrate propose → verify → promote; no
+     verification rule lives in MCP or the DSL front end. No `Poly.Verification`
+     project is created now; the architecture guard reserves the row/layer and
+     slice 10 leaves the public seam/placement documented.
+3. **Thin MCP host.** Many small domain models talk through Poly's DSL/IR/MCP
+   layers. `Poly.Mcp` stays a thin host library over `Poly.Compile`,
+   `Poly.DomainModeling` (analysis/queries), `Poly.Interpretation` and future
+   `Poly.Verification`: no domain rules, no second evaluator, no fixed catalog
+   in the library, and no MCP-only semantics. State/session stores stay harness
+   plumbing above the libraries.
+4. **Near-term PoC ordering.** After the core split, the first end-to-end proof
+   of concept is: model in → contradiction found → promotion verified. The
+   slice order below puts every prerequisite early — slices 1–10 deliver
+   `Poly.Grammar`, `Poly.AbstractSyntax` (generic AST + analysis), generic
+   front-end seam, `Poly.Interpretation`, neutral `Poly.DomainModeling`
+   analysis/lowering, `Poly.Extensions.Dsl` (model in), and the reserved
+   verify-promote seam (promotion via `DomainModeling.Evolution`), so the PoC
+   can be built without waiting for storage/HTTP/host cleanup (slices 11–15).
+   No PoC feature code is part of Phase A/B slices; the placement must not
+   force a second AST, second evaluator or DSL-only analysis path.
+
+## Front-end seam (leave it; do not build PL/SQL or analog front ends)
+
+Build on what exists, not a parallel path. A front end (the `.poly` DSL, C#,
+future PL/SQL, future analog-activation AST) is a module above
+`Poly.DomainModeling` that emits a discrete domain AST plus facets/positions;
+it does not add source-specific nodes or rules to `Poly.AbstractSyntax` or the
+neutral analyzers.
 
 1. **Existing projection registry:** `SessionBuilder.Annotations` /
    `AnnotationRegistry` (with grammar contributors) is the public projection
@@ -365,11 +460,14 @@ Build on what exists, not a parallel path:
 3. **Extension/front-end registration:** extension modules register analyzers,
    expression forms, type-system rules, artifact contributors and facet/type
    maps through `SessionBuilder`; core names neither C#, SQL nor CLR.
-   `Poly.Extensions.CSharp` is the first front-end module (C# parses Syntax for
-   the console today, not .poly domains — do not claim a domain front end yet).
-   A future `Poly.Extensions.PlSql` plugs in the same way. Honor the owner-ruled
-   per-member "not understood" ledger (LESSONS.md:15) when a front end arrives;
-   no PL/SQL code now.
+   `Poly.Extensions.Dsl` is the built-in text front end for `.poly`;
+   `Poly.Extensions.CSharp` owns the C# language surface (C# parses Syntax for
+   the console today, not `.poly` domains) + codegen; a future
+   `Poly.Extensions.PlSql` or analog-AST front end plugs in the same way.
+   Existing contradiction/gap detection runs on the emitted discrete domain AST
+   unmodified (slice 9 removes DSL printer/position coupling). Honor the
+   owner-ruled per-member "not understood" ledger (LESSONS.md:15); no PL/SQL or
+   analog front end is built now.
 4. **Hosts load modules:** `polyc`/MCP get their extension catalog from the
    composition root/module selection, not a hard-coded `ProductCatalog` in core.
 5. **Tests for the seam:** module registration through the public contract,
@@ -438,25 +536,56 @@ machine at a time. Open owner decisions above close before slice 1.
    DomainModeling only) references it; `Poly.Extensions.CSharp` references it
    and lower directly. Delete `Poly/Interpretation/`.
 8. **Extract `Poly.DomainModeling` and dissolve the monolith.** Move remaining
-   DomainModeling files (incl. `ContractFill/`, `Dispatch/`, `Libraries/*` for
-   now) to `src/Poly.DomainModeling`; references Grammar + Introspection +
+   DomainModeling files (incl. `ContractFill/`, `Dispatch/`, `Libraries/*` and
+   `Language/*` for now) to `src/Poly.DomainModeling`; references Grammar + Introspection +
    `Poly.AbstractSyntax` + Interpretation; rename `DomainToCSharpExporter`/
    `.cs` partials to neutral `DomainModuleLowering`; move `BannedSymbols.Lowering.txt`
    to the project and verify every ban resolves; update solution, benchmarks,
    demos, tests, CORE.md, scripts/config/opencode paths. Delete empty
    `Poly/Poly.csproj`; remove the monolith exception from the architecture
    guard (same slice). `Poly.Extensions.CSharp`/hosts reference it.
-9. **Make DomainModeling storage-agnostic (seams before moving storage).**
-   Fix the hidden reverse edges Opus found: remove `StorageModel`/`StorageEntity`
-   from `IConstraintCompiler` context or expose via neutral extension seam;
-   neutralize `IStorageConvention`; move vendor replacement out of
-   `LibrarySelection`; move `ExtensionCatalog.Core`'s library list (StorageFacet,
-   PersistenceEmit, Tests) to composition-root/module registration; remove
-   `PersistenceSurfaceMetadata` read from lowering behind interface/seam; update
-   `ConstraintCompilation.cs:94`; get owner ruling on what Core keeps (CORE.md:107
-   behavior must not silently change). Tests prove neutral DomainModeling has no
-   storage types; Oracle proof remains separate owner-approved row.
-10. **Move storage out to `Poly.Extensions.Storage`.** Create
+9. **Extract `Poly.Extensions.Dsl` and neutralize analysis syntax coupling
+   (PoC: model in / contradiction found).** Create `src/Poly.Extensions.Dsl`;
+   move `Poly/DomainModeling/Language/` (35 files: tokens/grammar/expression
+   parser/`PolyDslParser`/`DomainResolver`/`DomainDslPrinter`/outline/edit)
+   there; it emits the domain AST. Remove every `Language` reference from
+   `DomainModeling/Analysis` and `DomainModeling/Ontology`: replace
+   `DomainDslPrinter` diagnostic/key/fingerprint use in
+   `EffectAnalyzer.Ranges.cs`, `ContractPayloadRelation.cs`,
+   `ContractBoundaryCheck.cs`, `ExpressionTypeAnalyzer.cs`,
+   `Ontology/Contract/ContractSurfaceFingerprint.cs` with a neutral structural
+   expression key/printer owned by `DomainModeling`; make DSL `Line`/`Col`
+   source positions optional/source-neutral (front ends supply them).
+   `DomainSession`/`PolyCompiler` accept a front-end-produced analyzed domain
+   AST instead of hard-calling the DSL parser; `SessionBuilder.Annotations`/
+   `AnnotationRegistry` is the generic front-end registration seam. Update
+   CORE/guide/tests. Architecture guard adds `DomainModeling` ↛ DSL. After
+   this slice the PoC prerequisites exist: model in, generic AST analysis and
+   contradiction detection run unmodified on any emitted domain AST.
+10. **Complete the front-end/facet seam and reserve verify-promote placement
+    (PoC: promotion verified seam).** Extend existing
+    `SessionBuilder.Annotations`/`AnnotationRegistry`; add facets/`IFrontEnd`
+    only per open owner decision and named first consumer; add not-understood
+    ledger contract for future front ends; document/guard the reserved
+    `Poly.Verification` row (verification independently checks proposed rules;
+    promotion writes only through `DomainModeling.Evolution`; no project/code
+    built now); move fixed catalog composition out of host libraries to
+    composition root; tests prove registration/facets/neutral domain and that
+    a generic front-end-emitted domain AST reaches contradiction analysis
+    unmodified; no PL/SQL or analog front end code. This completes the
+    position for the model-in → contradiction-found → promotion-verified PoC;
+    slices 11–15 are cleanup/host work that no longer gates the PoC.
+11. **Make DomainModeling storage-agnostic (seams before moving storage).**
+    Fix the hidden reverse edges Opus found: remove `StorageModel`/`StorageEntity`
+    from `IConstraintCompiler` context or expose via neutral extension seam;
+    neutralize `IStorageConvention`; move vendor replacement out of
+    `LibrarySelection`; move `ExtensionCatalog.Core`'s library list (StorageFacet,
+    PersistenceEmit, Tests) to composition-root/module registration; remove
+    `PersistenceSurfaceMetadata` read from lowering behind interface/seam; update
+    `ConstraintCompilation.cs:94`; get owner ruling on what Core keeps (CORE.md:107
+    behavior must not silently change). Tests prove neutral DomainModeling has no
+    storage types; Oracle proof remains separate owner-approved row.
+12. **Move storage out to `Poly.Extensions.Storage`.** Create
     `src/Poly.Extensions.Storage`; move storage facet/analyzer/model/pass/
     metadata, libraries, `UniqueConstraintCompiler`, `SqlAnnotationSyntax`,
     `IStorageConvention`, generic SQL maps; register through existing
@@ -465,31 +594,27 @@ machine at a time. Open owner decisions above close before slice 1.
     `src/Poly.Packs.Sqlite`/`SqlServer`/`MySql` to
     `Poly.Extensions.Storage.*` (namespaces follow); update Product/Compile/MCP/
     tests/CORE/guide.
-11. **Move HTTP, Posix and test-generation out; rename Product.** Rename
+13. **Move HTTP, Posix and test-generation out; rename Product.** Rename
     `src/Poly.Packs.Product` → `src/Poly.Extensions.Product`; move
     `HttpLibrary`/`HttpSurfacePass`/`PosixLibrary` there (or `Poly.Extensions.Http`);
     create `src/Poly.Extensions.TestGeneration` with tests library/contributor/
     artifacts printing through CSharp (if not already in slice 4); move C#
     reserved-name rows to CSharp; update catalog/registration/tests/CORE/guide.
-12. **Complete the front-end/facet seam.** Extend existing
-    `SessionBuilder.Annotations`/`AnnotationRegistry`; add facets/`IFrontEnd`
-    only per open owner decision and named first consumer; add not-understood
-    ledger contract for future front ends; move fixed catalog composition out
-    of host libraries to composition root; tests prove registration/facets/
-    neutral domain; no PL/SQL code.
-13. **Split hosts: `Poly.Cli` and `Poly.Mcp` boundary.** Rename `src/polyc` to
+14. **Split hosts: `Poly.Cli` and `Poly.Mcp` boundary.** Rename `src/polyc` to
     `src/Poly.Cli`; update Poly.Mcp/Compile/DslCompiler references to direct
-    module/extension references; remove monolithic references; resolve host
-    shape/Poly umbrella/polyc alias owner decision before moving `Main`.
-14. **Add composition root and finalize guard.** Per owner decision: either
+    module/extension references; remove monolithic references; keep `Poly.Mcp`
+    a thin host over libraries (no domain rules/second evaluator/catalog);
+    resolve host shape/Poly umbrella/polyc alias owner decision before moving
+    `Main`.
+15. **Add composition root and finalize guard.** Per owner decision: either
     `src/Poly` executable owning `Main` + `Poly.Cli`/`Poly.Mcp` dispatch, or
     charter shape (`src/Poly.Cli` as command with `ToolCommandName poly`,
     code-free `Poly` umbrella, `polyc` removed). Update solution/tests/
     benchmarks/demos/CORE/guide/scripts/opencode config; remove transitional
     allow-list entries and guard exceptions; only delete the AGENTS charter
     section if owner approves editing AGENTS.md.
-15. **Post-split owner-approved row: dissolve `Poly.Runtime`.** Not part of
-    the 14 split slices; required to reach the owner's "no runtime library
+16. **Post-split owner-approved row: dissolve `Poly.Runtime`.** Not part of
+    the 15 split slices; required to reach the owner's "no runtime library
     shipped" end state but needs its own design:
     - single source for the support scaffold (no twin executable copies of
       `ActionScope`/`KeyCodec`/`InMemoryStoragePort`); simulation and shipped
@@ -508,10 +633,12 @@ machine at a time. Open owner decisions above close before slice 1.
       contract (`Principal`, `PolicyRequest`, `IPolicyEvaluator`) and generated
       public contracts; add simulation-vs-binary agreement tests.
 
-Slice count: **14 split slices + 1 post-split runtime row**, Grammar first.
-Slices 9–11 may split into smaller PRs if diff too large; order stays core
-extraction → neutral seams → extensions → hosts → composition root. No slice
-starts while an approved PR waits for review.
+Slice count: **15 split slices + 1 post-split runtime row**, Grammar first.
+Slices 11–13 may split into smaller PRs if diff too large; order is core
+extraction → neutral AST/analysis + DSL front end → front-end/verify-promote
+seam → neutral storage seams → extensions → hosts → composition root. The PoC
+prerequisites land in slices 1–10; storage/host cleanup (11–15) does not gate
+the PoC. No slice starts while an approved PR waits for review.
 
 ## Risks and mitigations
 

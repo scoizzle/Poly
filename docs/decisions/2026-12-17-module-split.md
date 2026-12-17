@@ -261,17 +261,36 @@ projection contract; `ContractFill/` and `Dispatch/` stay in `Poly.DomainModelin
 
 ## Target project list and what moves where
 
-All new class-library projects under `src/`; existing `src/Poly.Compile`,
-`src/Poly.DslCompiler`, `src/polyc` keep paths until the host slice; existing
-`src/Poly.Packs.*` are renamed when split; monolithic `Poly/` is dissolved in
-slice 8. Tests stay in `Poly.Tests` (plus `Poly.IntegrationTests` after #1180)
-so the Test Overhaul branch is untouched; test namespaces/usings follow moves.
+**Everything physically lives under `src/`.** There are no project directories
+at the repo root in the target layout; root keeps only `Poly.slnx`, config,
+docs, scripts and `src/`. Target paths: `src/Poly.Runtime` (moved from root
+`Poly.Runtime/`), `src/Poly.Mcp` (from root `Poly.Mcp/`), `src/Poly.Compile`,
+`src/Poly.DslCompiler`, `src/Poly.Cli` (from `src/polyc`), `src/Poly` (exe if
+owner approves brief shape), `src/Poly.Grammar`, `src/Poly.Introspection`,
+`src/Poly.AbstractSyntax`, `src/Poly.Interpretation`, `src/Poly.DomainModeling`,
+`src/Poly.Extensions.*`, `src/Poly.Tests` (from root `Poly.Tests/`),
+`src/Poly.IntegrationTests` (after #1180 lands), `src/Poly.Benchmarks` (from
+root), `src/Poly.Demo/*` (from root `Poly.Demo/`) and `src/Poly.RestApi` (from
+`demo/Poly.RestApi`). Tests stay in those test projects so the Test Overhaul
+branch is untouched; test namespaces/usings follow moves. `Poly.slnx`, CI,
+scripts, `opencode.jsonc` and docs paths update with the moves.
+
+**Clone-first, delete-last workflow.** In each slice, clone/copy the source
+files into their new `src/...` project/path first (keeping the old copy out of
+compilation with an explicit `Compile Remove`/project-reference switch while
+wiring the new project), make the new project and its consumers build, then
+finish the slice with **one big deletion commit** that removes every cloned
+original from the old location/project. Do not spread deletions across commits
+or leave half-moved files; the PR head has the old copies gone and the full
+suite green. The same pattern applies to the physical `src/` relocation of
+existing projects (slice 1) and to each later extraction slice.
 
 ### Leaf and core (low → high)
 
-- **`Poly.Runtime`** (existing, 17 files, BCL-only, no Poly refs) — stays until
-  slice 16; slice 3 renames its one namespace outlier. End state: no runtime
-  library shipped; generated apps emit their own support (slice 16 detail).
+- **`Poly.Runtime`** (17 files, BCL-only, no Poly refs) — moves to
+  `src/Poly.Runtime` in slice 1 and stays a leaf until slice 16; slice 3 renames
+  its one namespace outlier. End state: no runtime library shipped; generated
+  apps emit their own support (slice 16 detail).
 - **`Poly.Grammar`** (`src/Poly.Grammar`) — move `Poly/Grammar/` (20 files).
   No Poly dependencies. It is the foundational, format-neutral IO grammar
   engine **and port definition for both reading/parsing and writing/emitting**:
@@ -388,12 +407,14 @@ so the Test Overhaul branch is untouched; test namespaces/usings follow moves.
   composition-root shape) — owns `Main`, module/catalog composition and
   dispatch. No lower module references it; no library has `Main`.
 
-Supporting projects: `Poly.Tests`, `Poly.IntegrationTests` (after #1180),
-`Poly.Benchmarks`, `Poly.Demo/*`, `demo/Poly.RestApi` update references/usings.
-Scripts/config that name moved paths/namespaces update in the same slice:
-`opencode.jsonc:7`, `scripts/restart-poly-mcp.sh:14`, `scripts/run-probe.sh:51,70,99`,
-`scripts/mcp-surface-eval.py:21`, plus CORE.md, `Poly.Mcp/Docs/poly-dsl-guide.md`
-(lines 225,229,1289,1958), LESSONS.md.
+Supporting projects all move under `src/`: `src/Poly.Tests`,
+`src/Poly.IntegrationTests` (after #1180), `src/Poly.Benchmarks`,
+`src/Poly.Demo/*`, `src/Poly.RestApi`; update references/usings and solution
+paths. Scripts/config that name moved paths/namespaces update in the same
+slice: `opencode.jsonc:7`, `scripts/restart-poly-mcp.sh:14`,
+`scripts/run-probe.sh:51,70,99`, `scripts/mcp-surface-eval.py:21`, plus
+CORE.md, `src/Poly.Mcp/Docs/poly-dsl-guide.md` (lines 225,229,1289,1958),
+LESSONS.md.
 
 ## Future seams (2026-12-17 direction notes — leave seams, do not build features now)
 
@@ -518,12 +539,19 @@ and records command/totals/sha. Tests may move/adapt to namespaces but never be
 weakened/deleted to get green. No new package dependencies. One full suite per
 machine at a time. Open owner decisions above close before slice 1.
 
-1. **Architecture guard test (first commit in the PR) + extract `Poly.Grammar`.**
-   Add a type-level architecture test: scans real namespace/type references and
-   project refs, has an allow-list of today's 35 wrong-way files each tagged
-   with the slice that removes it (not just ProjectReference, which cannot see
-   monolith internals), and forbids `InternalsVisibleTo` grants to higher modules
-   except tests. Then create `src/Poly.Grammar`, move 20 Grammar files unchanged
+1. **Architecture guard test (first commit in the PR) + physically relocate all
+   projects under `src/` + extract `Poly.Grammar`.** Add a type-level
+   architecture test: scans real namespace/type references and project refs,
+   has an allow-list of today's 35 wrong-way files each tagged with the slice
+   that removes it (not just ProjectReference, which cannot see monolith
+   internals), and forbids `InternalsVisibleTo` grants to higher modules except
+   tests. Relocate existing projects into `src/` clone-first: `Poly.Runtime` →
+   `src/Poly.Runtime`, `Poly.Mcp` → `src/Poly.Mcp`, `Poly.Tests` →
+   `src/Poly.Tests`, `Poly.Benchmarks` → `src/Poly.Benchmarks`, `Poly.Demo/*` →
+   `src/Poly.Demo/*`, `demo/Poly.RestApi` → `src/Poly.RestApi`, updating
+   `Poly.slnx`, CI, scripts and `opencode.jsonc`, then one deletion commit
+   removes the old root project directories; no project remains outside
+   `src/`. Then create `src/Poly.Grammar`, clone/move 20 Grammar files unchanged
    (keeping Grammar as the port-definition layer for **both** reading and
    writing: `IToken<TTokenKind>`, `ITokenReader`/`BufferedTokenReader` +
    `Matcher` and the first-class write ports `ITokenWriter`/`Printer`/
@@ -532,7 +560,8 @@ machine at a time. Open owner decisions above close before slice 1.
    assumptions). The architecture guard test covers Grammar's write/print ports
    and adapters too (they may reference only Grammar/BCL); keep existing
    round-trip/print/protocol tests green. Reference from monolith/tests/
-   benchmarks; update CORE paths. Expected: build + full suite green.
+   benchmarks; end with one deletion commit for the old `Poly/Grammar/` copy;
+   update CORE paths. Expected: build + full suite green.
 2. **Retire `Poly/Extensions` (no new helper project).** Delete the three
    unused helper files; replace `Guard.ThrowIfNullOrEmpty` (10 uses) with BCL
    `ArgumentException.ThrowIfNullOrEmpty` (keep `ThrowIfNullOrWhiteSpace` only

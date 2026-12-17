@@ -274,16 +274,19 @@ so the Test Overhaul branch is untouched; test namespaces/usings follow moves.
   library shipped; generated apps emit their own support (slice 16 detail).
 - **`Poly.Grammar`** (`src/Poly.Grammar`) — move `Poly/Grammar/` (20 files).
   No Poly dependencies. It is the foundational, format-neutral IO grammar
-  engine for any text **or non-text** format Poly must interact with:
-  `IToken<TTokenKind>` carries only a kind (content/position live on the
-  caller's token type — text, chars, decoded binary nodes, analog features),
-  with `ITokenReader`/`ITokenWriter`, pattern tables, `Matcher`, `Printer` and
-  `Language` built over that; non-text front ends implement their own token
-  stream and never pass through `SourceText`. `SourceText`, `SpanToken` and
-  `StringTokenWriter` are optional text conveniences inside Grammar for now;
-  they must not become requirements of non-text formats (future cleanup may
-  move them to a text helper/front end). The architecture guard forbids Grammar
-  referencing any AST/domain/front-end/production type.
+  engine **and port definition**: Grammar defines the ports that platforms and
+  languages adapt to — the token contract `IToken<TTokenKind>` (kind only;
+  content/position live on the adapter's token type), `ITokenReader`,
+  `ITokenWriter`, `BufferedTokenReader` scan seam, pattern tables, `Matcher`,
+  `Printer` and `Language` ports. Platforms and languages (DSL, C#, PL/SQL,
+  binary/IL/assembly, neural activations/analog AST, other text or non-text
+  IO) provide the adapters: their token types, scanners/readers and writers;
+  they never require Grammar to know their format. `SourceText`, `SpanToken`
+  and `StringTokenWriter` are built-in text reference adapters for now; they
+  are not required by non-text adapters (future cleanup may move them to a text
+  helper/front end), and Grammar must not grow format assumptions. The
+  architecture guard forbids Grammar referencing any AST/domain/front-end/
+  production type.
 - **`Poly.Introspection`** (`src/Poly.Introspection`) — move
   `Poly/Introspection/` (47 files contracts + `CommonLanguageRuntime/` CLR
   provider). No Poly dependencies; CLR provider stays inside for the split
@@ -389,21 +392,24 @@ Scripts/config that name moved paths/namespaces update in the same slice:
 
 ## Future seams (2026-12-17 direction notes — leave seams, do not build features now)
 
-1. **Generic front ends, format-neutral Grammar, and source-neutral
+1. **Generic front ends, format-neutral Grammar ports, and source-neutral
    AST/Analysis.** `Poly.Grammar` is the solid clean foundation for any and all
-   text and non-text IO formats: the pattern-table engine, matcher and printer
-   are parameterized over `IToken<TTokenKind>` (kind only) and caller-owned
-   token readers/writers, so a non-text format (binary, IL/assembly/machine
-   instructions, neural-network activations, analog AST) supplies its own
-   token shape and never touches `SourceText`. Text (`SourceText`/`SpanToken`/
-   `StringTokenWriter`) is a convenience adapter, not an engine assumption.
-   The AST/Analysis layer (`Poly.AbstractSyntax` + the domain AST/invariant
-   analyzers in `Poly.DomainModeling`) must not depend on C#, PL/SQL or `.poly`
-   text syntax. A future front end may ingest neural-network activations as an
-   "analog AST" (crisp definite nodes, real edges); that front end/analyzer
-   decides which discrete domain AST to emit, and existing contradiction/gap
-   detection runs unmodified on it. Today's DSL-syntax coupling to remove in
-   slice 9:
+   text and non-text IO formats by **defining the ports** that platforms and
+   languages adapt to: the pattern-table engine, matcher and printer are
+   parameterized over `IToken<TTokenKind>` (kind only) and the `ITokenReader`/
+   `ITokenWriter` ports (with `BufferedTokenReader` as the single scan seam), so
+   each platform/language supplies its adapters — token shape, scanner/reader,
+   writer — whether text, binary, IL/assembly/machine instructions,
+   neural-network activations or an analog AST. Text adapters
+   (`SourceText`/`SpanToken`/`StringTokenWriter`) are reference adapters, not
+   engine assumptions; adapters belong with their front end/platform, not in
+   Grammar's port definitions. The AST/Analysis layer (`Poly.AbstractSyntax` +
+   the domain AST/invariant analyzers in `Poly.DomainModeling`) must not depend
+   on C#, PL/SQL or `.poly` text syntax. A future front end may ingest
+   neural-network activations as an "analog AST" (crisp definite nodes, real
+   edges); that front end/analyzer decides which discrete domain AST to emit,
+   and existing contradiction/gap detection runs unmodified on it. Today's
+   DSL-syntax coupling to remove in slice 9:
    - `DomainModeling/Analysis/EffectAnalyzer.Ranges.cs:15`,
      `ContractPayloadRelation.cs:125`, `ContractBoundaryCheck.cs:762`,
      `ExpressionTypeAnalyzer.cs:599-600` and
@@ -507,8 +513,9 @@ machine at a time. Open owner decisions above close before slice 1.
    with the slice that removes it (not just ProjectReference, which cannot see
    monolith internals), and forbids `InternalsVisibleTo` grants to higher modules
    except tests. Then create `src/Poly.Grammar`, move 20 Grammar files unchanged
-   (keeping the engine parameterized over `IToken<TTokenKind>`/readers/writers
-   so text and non-text IO formats share it; no Poly dependencies and no
+   (keeping Grammar as the port-definition layer: `IToken<TTokenKind>`,
+   `ITokenReader`/`ITokenWriter`/`BufferedTokenReader` ports with platform and
+   language adapters supplied by front ends; no Poly dependencies and no
    front-end/AST assumptions), reference from monolith/tests/benchmarks. Update
    CORE paths. Expected: build + full suite green.
 2. **Retire `Poly/Extensions` (no new helper project).** Delete the three

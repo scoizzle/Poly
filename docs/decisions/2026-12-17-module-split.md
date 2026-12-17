@@ -274,19 +274,24 @@ so the Test Overhaul branch is untouched; test namespaces/usings follow moves.
   library shipped; generated apps emit their own support (slice 16 detail).
 - **`Poly.Grammar`** (`src/Poly.Grammar`) — move `Poly/Grammar/` (20 files).
   No Poly dependencies. It is the foundational, format-neutral IO grammar
-  engine **and port definition**: Grammar defines the ports that platforms and
-  languages adapt to — the token contract `IToken<TTokenKind>` (kind only;
-  content/position live on the adapter's token type), `ITokenReader`,
-  `ITokenWriter`, `BufferedTokenReader` scan seam, pattern tables, `Matcher`,
-  `Printer` and `Language` ports. Platforms and languages (DSL, C#, PL/SQL,
+  engine **and port definition for both reading/parsing and writing/emitting**:
+  Grammar defines the ports that platforms and languages adapt to — the token
+  contract `IToken<TTokenKind>` (kind only; content/position live on the
+  adapter's token type), the read ports `ITokenReader`/`BufferedTokenReader`
+  scan seam and `Matcher`, and the **first-class write ports**
+  `ITokenWriter`, `Printer` (pattern-table-driven emission into an
+  `ITokenWriter`, never assuming text), `Language.WriterFactory` and print
+  bindings/traces. Reading and writing are two equal halves of the same
+  grammar/pattern table. Platforms and languages (DSL, C#, PL/SQL,
   binary/IL/assembly, neural activations/analog AST, other text or non-text
-  IO) provide the adapters: their token types, scanners/readers and writers;
-  they never require Grammar to know their format. `SourceText`, `SpanToken`
-  and `StringTokenWriter` are built-in text reference adapters for now; they
-  are not required by non-text adapters (future cleanup may move them to a text
-  helper/front end), and Grammar must not grow format assumptions. The
-  architecture guard forbids Grammar referencing any AST/domain/front-end/
-  production type.
+  IO) provide the **adapters on both sides**: token types, scanners/readers
+  and writers/serializers; they never require Grammar to know their format.
+  `SourceText`, `SpanToken`, `StringTokenWriter` and `ListTokenReader` are
+  built-in text reference adapters for now; they are not required by non-text
+  adapters (future cleanup may move them to a text helper/front end), and
+  Grammar must not grow format assumptions. The architecture guard forbids
+  Grammar referencing any AST/domain/front-end/production type, including from
+  its write/print ports and adapters.
 - **`Poly.Introspection`** (`src/Poly.Introspection`) — move
   `Poly/Introspection/` (47 files contracts + `CommonLanguageRuntime/` CLR
   provider). No Poly dependencies; CLR provider stays inside for the split
@@ -392,18 +397,24 @@ Scripts/config that name moved paths/namespaces update in the same slice:
 
 ## Future seams (2026-12-17 direction notes — leave seams, do not build features now)
 
-1. **Generic front ends, format-neutral Grammar ports, and source-neutral
-   AST/Analysis.** `Poly.Grammar` is the solid clean foundation for any and all
-   text and non-text IO formats by **defining the ports** that platforms and
-   languages adapt to: the pattern-table engine, matcher and printer are
-   parameterized over `IToken<TTokenKind>` (kind only) and the `ITokenReader`/
-   `ITokenWriter` ports (with `BufferedTokenReader` as the single scan seam), so
-   each platform/language supplies its adapters — token shape, scanner/reader,
-   writer — whether text, binary, IL/assembly/machine instructions,
-   neural-network activations or an analog AST. Text adapters
-   (`SourceText`/`SpanToken`/`StringTokenWriter`) are reference adapters, not
-   engine assumptions; adapters belong with their front end/platform, not in
-   Grammar's port definitions. The AST/Analysis layer (`Poly.AbstractSyntax` +
+1. **Generic front ends, format-neutral Grammar read/write ports, and
+   source-neutral AST/Analysis.** `Poly.Grammar` is the solid clean foundation
+   for any and all text and non-text IO formats, **for writing (emitting,
+   printing, serializing) as much as for reading/parsing**, by **defining the
+   ports** that platforms and languages adapt to. Reading is
+   parameterized over `IToken<TTokenKind>` (kind only) and the read ports
+   `ITokenReader`/`BufferedTokenReader` scan seam + `Matcher`; the write half is
+   equally first-class — pattern tables drive `Printer` into the `ITokenWriter`
+   port (never assuming text), `Language.WriterFactory` supplies the write
+   adapter, and print bindings/traces are part of the Grammar contract. Each
+   platform/language supplies adapters on **both** sides — token shape,
+   scanner/reader **and** writer/serializer — whether text, binary,
+   IL/assembly/machine instructions, neural-network activations or an analog
+   AST. Text adapters (`SourceText`/`SpanToken`/`StringTokenWriter`/
+   `ListTokenReader`) are reference adapters, not engine assumptions; adapters
+   belong with their front end/platform, not in Grammar's port definitions,
+   and the write side is not an afterthought bolted onto a reader. The
+   AST/Analysis layer (`Poly.AbstractSyntax` +
    the domain AST/invariant analyzers in `Poly.DomainModeling`) must not depend
    on C#, PL/SQL or `.poly` text syntax. A future front end may ingest
    neural-network activations as an "analog AST" (crisp definite nodes, real
@@ -513,11 +524,15 @@ machine at a time. Open owner decisions above close before slice 1.
    with the slice that removes it (not just ProjectReference, which cannot see
    monolith internals), and forbids `InternalsVisibleTo` grants to higher modules
    except tests. Then create `src/Poly.Grammar`, move 20 Grammar files unchanged
-   (keeping Grammar as the port-definition layer: `IToken<TTokenKind>`,
-   `ITokenReader`/`ITokenWriter`/`BufferedTokenReader` ports with platform and
-   language adapters supplied by front ends; no Poly dependencies and no
-   front-end/AST assumptions), reference from monolith/tests/benchmarks. Update
-   CORE paths. Expected: build + full suite green.
+   (keeping Grammar as the port-definition layer for **both** reading and
+   writing: `IToken<TTokenKind>`, `ITokenReader`/`BufferedTokenReader` +
+   `Matcher` and the first-class write ports `ITokenWriter`/`Printer`/
+   `Language.WriterFactory`, with platform and language adapters supplied by
+   front ends on both sides; no Poly dependencies and no front-end/AST/format
+   assumptions). The architecture guard test covers Grammar's write/print ports
+   and adapters too (they may reference only Grammar/BCL); keep existing
+   round-trip/print/protocol tests green. Reference from monolith/tests/
+   benchmarks; update CORE paths. Expected: build + full suite green.
 2. **Retire `Poly/Extensions` (no new helper project).** Delete the three
    unused helper files; replace `Guard.ThrowIfNullOrEmpty` (10 uses) with BCL
    `ArgumentException.ThrowIfNullOrEmpty` (keep `ThrowIfNullOrWhiteSpace` only

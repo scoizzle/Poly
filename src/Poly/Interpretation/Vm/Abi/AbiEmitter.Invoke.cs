@@ -1387,7 +1387,7 @@ public static partial class AbiEmitter {
             return null;
         if (ctx.KindOf(receiver) is not ValueRepresentationKind.HeapRef)
             return null;
-        var ctor = typeof(Poly.DomainModeling.Runtime.ConstraintFailureException)
+        var ctor = typeof(Poly.Runtime.ConstraintFailureException)
             .GetConstructor([typeof(string)]);
         if (ctor is null)
             return null;

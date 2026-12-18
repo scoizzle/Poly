@@ -99,9 +99,6 @@ public class ModuleArchitectureTests {
         ["Poly/DomainModeling/Meaning/DomainTypeDefinitionProvider.cs"] = "slice 4",
         ["Poly/DomainModeling/Meaning/DomainTypeMapping.cs"] = "slice 4",
         ["Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs"] = "slice 4",
-        // Edge 7: Interpretation.Vm.Abi -> the Poly.DomainModeling.Runtime namespace (slice 3 renames it to Poly.Runtime).
-        ["Poly/Interpretation/Vm/Abi/AbiEmitter.Expressions.cs"] = "slice 3",
-        ["Poly/Interpretation/Vm/Abi/AbiEmitter.Invoke.cs"] = "slice 3",
         // Outside the plan's 35: Interpretation -> DomainModeling.Ontology.DomainObject (slice 7 extracts Interpretation
         // without DomainModeling; discovered while writing the guard).
         ["Poly/Interpretation/NodeFacts.cs"] = "slice 7",
@@ -500,9 +497,6 @@ public class ModuleArchitectureTests {
                 }
                 var target = TargetModule(declared);
                 if (target is null || !IsForbidden(owner, target))
-                    continue;
-                // Poly.Runtime's one namespace outlier (the Edge 7 namespace renamed in slice 3).
-                if (owner == "Runtime" && declared == "Poly.DomainModeling.Runtime")
                     continue;
                 Record(logicalPath, $"namespace {declared} -> {target}");
             }

@@ -1,6 +1,6 @@
 #nullable enable
-Poly.DomainModeling.Runtime.ConstraintFailureException
-Poly.DomainModeling.Runtime.ConstraintFailureException.ConstraintFailureException(string! message) -> void
+Poly.Runtime.ConstraintFailureException
+Poly.Runtime.ConstraintFailureException.ConstraintFailureException(string! message) -> void
 Poly.Runtime.ActionScope
 Poly.Runtime.ActionScopeToken
 Poly.Runtime.ActionScopeToken.ActionScopeToken() -> void

@@ -265,7 +265,6 @@ public class CSharpWriterUnitTests {
             "#nullable enable\n" +
             "using System;\n" +
             "\n" +
-            "using Poly.DomainModeling.Runtime;\n" +
             "using Poly.Runtime;\n" +
             "\n",
             text);
@@ -281,7 +280,7 @@ public class CSharpWriterUnitTests {
     }
 
     [Test]
-    public async Task Write_TypeDefs_Header_ConstraintFailureLookalikes_AddNoDomainModelingRuntimeUsing() {
+    public async Task Write_TypeDefs_Header_ConstraintFailureLookalikes_AddNoPolyRuntimeUsing() {
         var text = WriteCart(
             new FieldDefinitionNode("A", new NamedTypeReference("ConstraintFailureExceptionX")),
             new FieldDefinitionNode("B", new NamedTypeReference("MyConstraintFailureException")));
@@ -323,12 +322,13 @@ public class CSharpWriterUnitTests {
     }
 
     [Test]
-    public async Task Write_Unit_ConstraintFailure_InfersDomainModelingRuntimeUsing() {
+    public async Task Write_Unit_ConstraintFailure_InfersPolyRuntimeUsing() {
         var text = WriteCartUnit(
             new FieldDefinitionNode("Failure", new NamedTypeReference("ConstraintFailureException")));
 
-        await Assert.That(text).Contains("using Poly.DomainModeling.Runtime;\n");
-        await Assert.That(text).DoesNotContain("using Poly.Runtime;");
+        await Assert.That(text).Contains("using Poly.Runtime;\n");
+        await Assert.That(Occurrences(text, "using Poly.Runtime;")).IsEqualTo(1);
+        await Assert.That(text).DoesNotContain("using Poly.DomainModeling.Runtime;");
     }
 
     [Test]

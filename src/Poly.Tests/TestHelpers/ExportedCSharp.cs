@@ -45,7 +45,7 @@ public static class ExportedCSharp {
     }
 
     /// <summary>The usings a printed module needs for the shared <c>Poly.Runtime</c> result family.</summary>
-    private const string PolyRuntimeUsings = "using Poly.Runtime;\nusing Poly.DomainModeling.Runtime;\n";
+    private const string PolyRuntimeUsings = "using Poly.Runtime;\n";
 
     /// <summary>The <see cref="PolyRuntimeUsings"/> lines <paramref name="cs"/> does not already
     /// carry: a printed type list brings its own, a printed compilation unit does not.</summary>

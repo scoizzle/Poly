@@ -6,10 +6,9 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
         <OutputType>Library</OutputType>
-        <!-- The types keep namespace Poly.DomainModeling.Runtime until R-05/R-07 so the
-             emitted C# surface (ClrTypeReference derives names from RuntimeType.FullName)
-             is byte-identical. The folder name must not become the root namespace. -->
-        <RootNamespace>Poly.DomainModeling.Runtime</RootNamespace>
+        <!-- Every type declares namespace Poly.Runtime explicitly; the root namespace
+             follows the project so no Poly.DomainModeling namespace remains in this leaf. -->
+        <RootNamespace>Poly.Runtime</RootNamespace>
 
         <!-- pack writes every ProjectReference into Poly's nuspec as a dependency whether or
              not the referenced project is packable, so this project must ship: Poly 1.0.1

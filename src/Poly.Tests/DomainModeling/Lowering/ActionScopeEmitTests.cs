@@ -215,7 +215,7 @@ public class ActionScopeEmitTests {
         await Assert.That(ActionScope.HasOpenScope).IsFalse();
 
         // The reservation still covers action parameters.
-        var reserved = new Compiler().Compile(
+        var reserved = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(
             BinderDsl.Replace("Sweep: action {", "Sweep: action (__x: Text) {"), CompileMode.All, DbmsPack.Sqlite);
         await Assert.That(reserved.Success).IsFalse();
         await Assert.That(string.Join("; ", reserved.Errors ?? [])).Contains("__x");
@@ -253,7 +253,7 @@ public class ActionScopeEmitTests {
         // entity list is rejected here and nowhere in the print-and-Roslyn path.
         // The action wrapper (single, stage-dispatched, and with a loop binder) is part of that module.
         foreach (var dsl in new[] { Dsl, StageDispatchDsl, BinderDsl }) {
-            var result = new Compiler().Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
+            var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
             await Assert.That(string.Join("; ", result.Errors ?? [])).IsEqualTo("");
             await Assert.That(result.Success).IsTrue();
         }

@@ -35,7 +35,8 @@ public sealed class PolyIdeCompiler {
         var watch = Stopwatch.StartNew();
         DslCompileResult result;
         try {
-            result = new Poly.DslCompiler.DslCompiler().Compile(polyText, mode, dbms);
+            result = new Poly.DslCompiler.DslCompiler(
+                Polyc.ProductCatalog.Create, Polyc.ProductCatalog.ImplicitIds).Compile(polyText, mode, dbms);
         }
         catch (Exception ex) {
             watch.Stop();

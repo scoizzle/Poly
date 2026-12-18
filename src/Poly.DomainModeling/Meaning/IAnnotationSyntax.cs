@@ -13,6 +13,12 @@ public interface IAnnotationSyntax {
     string Keyword { get; }
 
     /// <summary>
+    /// The domain elements this facet may be attached to. Facets are metadata on domain types
+    /// and their members only; a handler that omits this accepts the standard entity/member targets.
+    /// </summary>
+    FacetTargets Targets => FacetTargets.All;
+
+    /// <summary>
     /// If this handler can print the given facet, returns the .poly text.
     /// Returns <c>false</c> if the facet is not recognized.
     /// </summary>

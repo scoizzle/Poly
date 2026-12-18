@@ -63,7 +63,7 @@ public sealed class CSharpExportCompileTests {
     }
 
     private static Exported ExportHost(string poly) {
-        var result = new Compiler()
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .Load(new HttpLibrary())
             .Compile(poly, CompileMode.All, DbmsPack.Sqlite);
         if (!result.Success)

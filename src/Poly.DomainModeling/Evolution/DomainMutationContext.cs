@@ -46,6 +46,9 @@ internal sealed class DomainMutationContext {
 
     public List<DomainFunction> Functions { get; }
 
+    /// <summary>The seed's not-understood ledger; metadata preserved across mutation.</summary>
+    public NotUnderstoodLedger NotUnderstood { get; set; } = NotUnderstoodLedger.Empty;
+
     /// <summary>
     /// Nodes replaced or added during this mutation batch (Update* helpers and direct additions).
     /// </summary>
@@ -87,6 +90,7 @@ internal sealed class DomainMutationContext {
         ContractBindings = new List<ContractBinding>(source.ContractBindings);
         Extensions = new List<string>(source.Extensions);
         Functions = new List<DomainFunction>(source.Functions);
+        NotUnderstood = source.NotUnderstood;
         _mutationIndex = mutationIndex;
     }
 
@@ -94,7 +98,8 @@ internal sealed class DomainMutationContext {
         ImportedContracts = ImportedContracts,
         ContractBindings = ContractBindings,
         Extensions = Extensions,
-        Functions = Functions
+        Functions = Functions,
+        NotUnderstood = NotUnderstood,
     };
 
     // --- Generic list helpers for ApplyTo methods ---

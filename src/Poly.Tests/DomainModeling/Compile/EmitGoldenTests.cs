@@ -43,7 +43,7 @@ public sealed class EmitGoldenTests {
     public async Task Crm_DslCompilerHostFiles_MatchGolden() {
         var poly = await File.ReadAllTextAsync(
             Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/crm.poly"));
-        var result = new Compiler()
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .Load(new HttpLibrary())
             .Compile(poly, CompileMode.All, DbmsPack.Sqlite);
         if (!result.Success)
@@ -74,7 +74,7 @@ public sealed class EmitGoldenTests {
     public async Task Hotel_DslCompiler_LoadOrderTemporalThenSqlite_KeepsDateAsText() {
         var poly = await File.ReadAllTextAsync(
             Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/hotel.poly"));
-        var result = new Compiler()
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .Load(new HttpLibrary())
             .Compile(poly, CompileMode.All, DbmsPack.Sqlite);
         if (!result.Success)
@@ -95,7 +95,7 @@ public sealed class EmitGoldenTests {
     public async Task LibraryDemo_DslCompilerOutput_MatchesCheckedInDemo() {
         var demoDir = Path.Combine(GoldenDomains.RepoRoot, "src", "Poly.RestApi");
         var poly = await File.ReadAllTextAsync(Path.Combine(demoDir, "library.poly"));
-        var result = new Compiler()
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .Load(new HttpLibrary())
             .Compile(poly, CompileMode.All, DbmsPack.Sqlite);
         if (!result.Success)

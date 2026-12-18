@@ -323,7 +323,7 @@ public partial class MinimalApiGeneratorTests {
     /// fails if that argument is removed.</summary>
     [Test]
     public async Task ActionReads_HostContributorPath_PassesTheCatalog_SoTheTreeLoads() {
-        var result = new global::Poly.DslCompiler.DslCompiler()
+        var result = new global::Poly.DslCompiler.DslCompiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .Load(new Poly.DomainModeling.Libraries.Http.HttpLibrary())
             .Compile(Poly.Tests.TestHelpers.PackOracleDomains.ReadDepth912.Poly, global::Poly.DslCompiler.CompileMode.All, global::Poly.DslCompiler.DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue();

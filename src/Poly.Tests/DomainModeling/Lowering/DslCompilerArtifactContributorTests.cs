@@ -46,7 +46,7 @@ public class DslCompilerArtifactContributorTests {
     [Test]
     public async Task Compile_All_WithArtifactContributor_IncludesContributedFile() {
         var contributor = new HelloContributor();
-        var result = new Compiler()
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .AddArtifactContributor(contributor)
             .Compile(SampleDomain, CompileMode.All);
 
@@ -65,7 +65,7 @@ public class DslCompilerArtifactContributorTests {
     [Test]
     public async Task Compile_LibraryRegisteringArtifact_IncludesContributedFile() {
         var contributor = new HelloContributor();
-        var result = new Compiler().Compile(
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(
             SampleDomain,
             CompileMode.Entities,
             new HelloLibrary(contributor));
@@ -80,7 +80,7 @@ public class DslCompilerArtifactContributorTests {
     [Test]
     public async Task Compile_WithArtifactContributor_OnStructuralFailure_EmitsNothing() {
         var contributor = new HelloContributor();
-        var result = new Compiler()
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .AddArtifactContributor(contributor)
             .Compile(StructurallyInvalidDomain, CompileMode.All);
 

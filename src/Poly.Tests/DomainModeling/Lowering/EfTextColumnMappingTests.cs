@@ -12,7 +12,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// refused at generation with what to write because no provider can index it.
 /// </summary>
 public class EfTextColumnMappingTests {
-    private static Compiler CompilerWithHttpHost() => new Compiler().Load(new HttpLibrary());
+    private static Compiler CompilerWithHttpHost() => new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new HttpLibrary());
 
     private static Compiler.CompileResult Compile(string poly, DbmsPack pack) =>
         CompilerWithHttpHost().Compile(poly, CompileMode.All, pack);

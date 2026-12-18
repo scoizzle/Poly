@@ -38,7 +38,7 @@ public sealed class DslCompilerSelectionTests {
     /// </summary>
     [Test]
     public async Task DbMode_DocumentListingAVendor_AddsNoSecondStorageLibrary() {
-        var result = new Compiler().Compile(Doc("sqlserver"), CompileMode.Db, DbmsPack.Sqlite);
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(Doc("sqlserver"), CompileMode.Db, DbmsPack.Sqlite);
 
         await Assert.That(result.Success).IsTrue().Because(string.Join("; ", result.Errors ?? []));
         await Assert.That(DbContextOf(result)).Contains("nvarchar(max)");
@@ -78,7 +78,7 @@ public sealed class DslCompilerSelectionTests {
     public async Task DbMode_SelectsSameLibrariesAsPolyc(DbmsPack pack, string[] uses) {
         var vendor = VendorId(pack);
         var catalog = ProductCatalog.Create(pack == DbmsPack.Generic ? "generic" : vendor);
-        var viaFacade = new Compiler().Compile(Doc(uses), CompileMode.Db, pack);
+        var viaFacade = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(Doc(uses), CompileMode.Db, pack);
 
         var expectedIds = LibrarySelection.Resolve(
             DslSyntaxTree.Parse(Doc(uses)).Uses, DbOptions(catalog, pack));
@@ -97,7 +97,7 @@ public sealed class DslCompilerSelectionTests {
     /// </summary>
     [Test]
     public async Task DbMode_GenericWithHostHttp_NoUses_FileOrderIsPinned() {
-        var result = new Compiler().Load(new Poly.DomainModeling.Libraries.Http.HttpLibrary())
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new Poly.DomainModeling.Libraries.Http.HttpLibrary())
             .Compile("domain D\n" + Entity, CompileMode.Db, DbmsPack.Generic);
 
         await Assert.That(result.Success).IsTrue().Because(string.Join("; ", result.Errors ?? []));

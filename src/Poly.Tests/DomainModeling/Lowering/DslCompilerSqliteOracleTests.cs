@@ -21,7 +21,7 @@ public class DslCompilerSqliteOracleTests {
         """;
 
     private static Compiler CompilerWithHttpHost() =>
-        new Compiler().Load(new HttpLibrary());
+        new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new HttpLibrary());
 
     [Test]
     public async Task DslCompiler_OptionalProperty_IsNullableAndASettableCreateDtoMember() {
@@ -61,7 +61,7 @@ public class DslCompilerSqliteOracleTests {
     public async Task DslCompiler_EntitiesMode_EmitsEntityTypesFromProjection() {
         // entity emit uses DomainProgramProjection.ToSyntax on finished AnalysisResult
         // (no mid-pipeline EntitySyntaxMetadata soft-skip).
-        var compiler = new Compiler();
+        var compiler = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds);
         var result = compiler.Compile(SampleDomain, CompileMode.Entities);
         await Assert.That(result.Success).IsTrue();
         await Assert.That(result.Files).IsNotNull();
@@ -80,9 +80,9 @@ public class DslCompilerSqliteOracleTests {
         // Host composition proof: compiler + --dbms sqlite path is not test-only. pack-2-5: the pack model is primary,
         // so compiling with `new SqliteLibrary()` (as an argument or loaded into the compiler's session) must produce
         // the same DbContext as `--dbms sqlite`.
-        var viaEnum = new Compiler().Compile(SampleDomain, CompileMode.Db, DbmsPack.Sqlite);
-        var viaPack = new Compiler().Compile(SampleDomain, CompileMode.Db, new SqliteLibrary());
-        var viaLoad = new Compiler().Load(new SqliteLibrary()).Compile(SampleDomain, CompileMode.Db);
+        var viaEnum = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(SampleDomain, CompileMode.Db, DbmsPack.Sqlite);
+        var viaPack = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(SampleDomain, CompileMode.Db, new SqliteLibrary());
+        var viaLoad = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new SqliteLibrary()).Compile(SampleDomain, CompileMode.Db);
         await Assert.That(viaEnum.Success).IsTrue();
         await Assert.That(viaPack.Success).IsTrue();
         await Assert.That(viaLoad.Success).IsTrue();
@@ -104,7 +104,7 @@ public class DslCompilerSqliteOracleTests {
 
     [Test]
     public async Task DslCompiler_GenericPack_EmitsGenericColumnTypesInDbContext() {
-        var compiler = new Compiler();
+        var compiler = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds);
         var result = compiler.Compile(SampleDomain, CompileMode.Db, DbmsPack.Generic);
         await Assert.That(result.Success).IsTrue();
 
@@ -173,7 +173,7 @@ public class DslCompilerSqliteOracleTests {
     public async Task DslCompiler_ScaffoldingFile_KeepsEnumsAndDropsDomainResult() {
         // The entity files reference enums, so the compiler still emits the scaffolding
         // file. The result family is Poly.Runtime's now, so nothing of it is printed.
-        var compiler = new Compiler();
+        var compiler = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds);
         var result = compiler.Compile("""
             domain Demo
             Color: enum { Red, Green }

@@ -4487,3 +4487,45 @@ static readonly Poly.DomainModeling.Analysis.ExactNumber.MaxMantissa -> System.N
 ~override Poly.DomainModeling.Ontology.SourcePosition.ToString() -> string
 Poly.DomainModeling.Meaning.ExpressionFormRegistry.TemporalVocabularyLoaded.get -> bool
 Poly.DomainModeling.Ontology.Constraints.ConstraintKind.HasPrintForm.get -> bool
+Poly.DomainModeling.Compile.FrontEndChanges.NotUnderstood.get -> Poly.DomainModeling.Compile.NotUnderstoodLedger!
+Poly.DomainModeling.Compile.FrontEndChanges.NotUnderstood.init -> void
+Poly.DomainModeling.Compile.NotUnderstoodEntry
+Poly.DomainModeling.Compile.NotUnderstoodEntry.<Clone>$() -> Poly.DomainModeling.Compile.NotUnderstoodEntry!
+Poly.DomainModeling.Compile.NotUnderstoodEntry.Construct.get -> string!
+Poly.DomainModeling.Compile.NotUnderstoodEntry.Construct.init -> void
+Poly.DomainModeling.Compile.NotUnderstoodEntry.Deconstruct(out string! Member, out string! Construct, out string! Reason, out Poly.DomainModeling.Ontology.SourcePosition? Position) -> void
+Poly.DomainModeling.Compile.NotUnderstoodEntry.Equals(Poly.DomainModeling.Compile.NotUnderstoodEntry? other) -> bool
+override Poly.DomainModeling.Compile.NotUnderstoodEntry.Equals(object? obj) -> bool
+override Poly.DomainModeling.Compile.NotUnderstoodEntry.GetHashCode() -> int
+Poly.DomainModeling.Compile.NotUnderstoodEntry.Member.get -> string!
+Poly.DomainModeling.Compile.NotUnderstoodEntry.Member.init -> void
+Poly.DomainModeling.Compile.NotUnderstoodEntry.NotUnderstoodEntry(string! Member, string! Construct, string! Reason, Poly.DomainModeling.Ontology.SourcePosition? Position = null) -> void
+Poly.DomainModeling.Compile.NotUnderstoodEntry.Position.get -> Poly.DomainModeling.Ontology.SourcePosition?
+Poly.DomainModeling.Compile.NotUnderstoodEntry.Position.init -> void
+Poly.DomainModeling.Compile.NotUnderstoodEntry.Reason.get -> string!
+Poly.DomainModeling.Compile.NotUnderstoodEntry.Reason.init -> void
+override Poly.DomainModeling.Compile.NotUnderstoodEntry.ToString() -> string!
+Poly.DomainModeling.Compile.NotUnderstoodLedger
+Poly.DomainModeling.Compile.NotUnderstoodLedger.<Clone>$() -> Poly.DomainModeling.Compile.NotUnderstoodLedger!
+Poly.DomainModeling.Compile.NotUnderstoodLedger.Entries.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.NotUnderstoodEntry!>!
+Poly.DomainModeling.Compile.NotUnderstoodLedger.Equals(Poly.DomainModeling.Compile.NotUnderstoodLedger? other) -> bool
+override Poly.DomainModeling.Compile.NotUnderstoodLedger.Equals(object? obj) -> bool
+override Poly.DomainModeling.Compile.NotUnderstoodLedger.GetHashCode() -> int
+Poly.DomainModeling.Compile.NotUnderstoodLedger.IsEmpty.get -> bool
+Poly.DomainModeling.Compile.NotUnderstoodLedger.NotUnderstoodLedger(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.NotUnderstoodEntry!>! entries) -> void
+override Poly.DomainModeling.Compile.NotUnderstoodLedger.ToString() -> string!
+Poly.DomainModeling.Meaning.AnnotationRegistry.CanAccept(string! keyword, Poly.DomainModeling.Meaning.FacetTargets target) -> bool
+Poly.DomainModeling.Meaning.FacetTargets
+Poly.DomainModeling.Meaning.FacetTargets.All = Poly.DomainModeling.Meaning.FacetTargets.DomainType | Poly.DomainModeling.Meaning.FacetTargets.Property | Poly.DomainModeling.Meaning.FacetTargets.EnumMember -> Poly.DomainModeling.Meaning.FacetTargets
+Poly.DomainModeling.Meaning.FacetTargets.DomainType = 1 -> Poly.DomainModeling.Meaning.FacetTargets
+Poly.DomainModeling.Meaning.FacetTargets.EnumMember = 4 -> Poly.DomainModeling.Meaning.FacetTargets
+Poly.DomainModeling.Meaning.FacetTargets.None = 0 -> Poly.DomainModeling.Meaning.FacetTargets
+Poly.DomainModeling.Meaning.FacetTargets.Property = 2 -> Poly.DomainModeling.Meaning.FacetTargets
+Poly.DomainModeling.Meaning.IAnnotationSyntax.Targets.get -> Poly.DomainModeling.Meaning.FacetTargets
+Poly.DomainModeling.Ontology.Domain.NotUnderstood.get -> Poly.DomainModeling.Compile.NotUnderstoodLedger!
+Poly.DomainModeling.Ontology.Domain.NotUnderstood.init -> void
+static Poly.DomainModeling.Compile.NotUnderstoodEntry.operator !=(Poly.DomainModeling.Compile.NotUnderstoodEntry? left, Poly.DomainModeling.Compile.NotUnderstoodEntry? right) -> bool
+static Poly.DomainModeling.Compile.NotUnderstoodEntry.operator ==(Poly.DomainModeling.Compile.NotUnderstoodEntry? left, Poly.DomainModeling.Compile.NotUnderstoodEntry? right) -> bool
+static Poly.DomainModeling.Compile.NotUnderstoodLedger.operator !=(Poly.DomainModeling.Compile.NotUnderstoodLedger? left, Poly.DomainModeling.Compile.NotUnderstoodLedger? right) -> bool
+static Poly.DomainModeling.Compile.NotUnderstoodLedger.operator ==(Poly.DomainModeling.Compile.NotUnderstoodLedger? left, Poly.DomainModeling.Compile.NotUnderstoodLedger? right) -> bool
+static Poly.DomainModeling.Compile.NotUnderstoodLedger.Empty.get -> Poly.DomainModeling.Compile.NotUnderstoodLedger!

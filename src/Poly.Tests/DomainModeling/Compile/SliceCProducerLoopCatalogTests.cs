@@ -98,7 +98,7 @@ public class SliceCProducerLoopCatalogTests {
 
     [Test]
     public async Task SliceC_HttpAndPersistence_HostFilesComeFromProducerLoop() {
-        var result = new Compiler().Compile(HttpHostDomain, CompileMode.Entities, DbmsPack.Sqlite);
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(HttpHostDomain, CompileMode.Entities, DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue().Because(
             result.Errors is null ? "" : string.Join("; ", result.Errors));
         var names = result.Files!.Select(f => f.FileName).ToList();
@@ -126,7 +126,7 @@ public class SliceCProducerLoopCatalogTests {
     [Test]
     public async Task SliceC_DirtyAnalyze_ContributorsNotCalled() {
         var contributor = new TrackingContributor();
-        var result = new Compiler()
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .AddArtifactContributor(contributor)
             .Compile(StructurallyInvalidDomain, CompileMode.All);
 
@@ -146,7 +146,7 @@ public class SliceCProducerLoopCatalogTests {
               Title: Text
             }
             """;
-        var result = new Compiler().Compile(httpOnly, CompileMode.Entities);
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(httpOnly, CompileMode.Entities);
         await Assert.That(result.Success).IsFalse();
         await Assert.That(result.Errors).IsNotNull();
         await Assert.That(result.Errors!.Any(e =>
@@ -199,14 +199,14 @@ public class SliceCProducerLoopCatalogTests {
     [Test]
     public async Task SliceC_CompileDbmsPack_AlwaysWins_ProgramProvider() {
         // Compile DbmsPack always wins over source uses sqlite for Program.cs provider.
-        var generic = new Compiler().Compile(HttpHostDomain, CompileMode.Entities, DbmsPack.Generic);
+        var generic = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(HttpHostDomain, CompileMode.Entities, DbmsPack.Generic);
         await Assert.That(generic.Success).IsTrue().Because(
             generic.Errors is null ? "" : string.Join("; ", generic.Errors));
         var genericProg = generic.Files!.Single(f => f.FileName == "Program.cs").Source;
         await Assert.That(genericProg).Contains("UseInMemoryDatabase");
         await Assert.That(genericProg).DoesNotContain("UseSqlite");
 
-        var sqlite = new Compiler().Compile(HttpHostDomain, CompileMode.Entities, DbmsPack.Sqlite);
+        var sqlite = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(HttpHostDomain, CompileMode.Entities, DbmsPack.Sqlite);
         await Assert.That(sqlite.Success).IsTrue().Because(
             sqlite.Errors is null ? "" : string.Join("; ", sqlite.Errors));
         var sqliteProg = sqlite.Files!.Single(f => f.FileName == "Program.cs").Source;

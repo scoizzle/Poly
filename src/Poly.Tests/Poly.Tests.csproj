@@ -32,6 +32,7 @@
 		<ProjectReference Include="..\Poly.Compile\Poly.Compile.csproj" />
 		<ProjectReference Include="..\polyc\polyc.csproj" />
 		<ProjectReference Include="..\Poly.DslCompiler\Poly.DslCompiler.csproj" />
+		<ProjectReference Include="..\Poly.Packs.Product\Poly.Packs.Product.csproj" />
 		<ProjectReference Include="..\Poly.Packs.Sqlite\Poly.Packs.Sqlite.csproj" />
 		<ProjectReference Include="..\Poly.Packs.SqlServer\Poly.Packs.SqlServer.csproj" />
 		<ProjectReference Include="..\Poly.Packs.MySql\Poly.Packs.MySql.csproj" />

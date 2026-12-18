@@ -74,7 +74,7 @@ public sealed class EmitFileReferenceTests {
     public async Task Compile_EveryPrintedFile_ReferencesItsTree_ExceptDemoHttp() {
         await Assert.That(AllowedWithoutTreeReference).IsEquivalentTo(["demo.http"]);
 
-        var result = new Compiler().Compile(Hosted, CompileMode.Entities, DbmsPack.Sqlite);
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(Hosted, CompileMode.Entities, DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue().Because(
             result.Errors is null ? "" : string.Join("; ", result.Errors));
         var catalog = result.Catalog!;

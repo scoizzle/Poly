@@ -1,5 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
 
@@ -89,7 +90,7 @@ public sealed partial class DomainResolver {
 
         // ── Entity header facets (pack-registered annotations) ──
         var termKeywords = new HashSet<string>(StringComparer.Ordinal);
-        while (TryParseRegisteredAnnotation(out var headerFacet)) {
+        while (TryParseRegisteredAnnotation(FacetTargets.DomainType, out var headerFacet)) {
             ValidateTermFacet(headerFacet, termKeywords, $"entity '{entityName}'", allowTerm: false);
             changes.Add(new AddFacetToDomainTypeChange(entityName, headerFacet));
         }
@@ -378,7 +379,7 @@ public sealed partial class DomainResolver {
             }
 
             // Annotation-shaped identifier(…) — grammar match or fail-closed RD (GI-5).
-            if (TryParseRegisteredAnnotation(out var facet)) {
+            if (TryParseRegisteredAnnotation(FacetTargets.Property, out var facet)) {
                 ValidateTermFacet(
                     facet, termKeywords, $"property '{_currentEntityName}.{propertyName}'", allowTerm: false);
                 changes.Add(new AddFacetToPropertyChange(
@@ -419,7 +420,7 @@ public sealed partial class DomainResolver {
     /// (e.g. trailing comma) still enter <see cref="ParseAnnotation"/> for fail-closed
     /// diagnostics when the keyword is registered and the call is annotation-shaped.
     /// </summary>
-    private bool TryParseRegisteredAnnotation(out Facet facet) {
+    private bool TryParseRegisteredAnnotation(FacetTargets target, out Facet facet) {
         facet = null!;
         if (Current.Kind != TokenKind.Identifier)
             return false;
@@ -432,10 +433,20 @@ public sealed partial class DomainResolver {
         if (MatchRule("annotation") is null && !LooksLikeAnnotationCall())
             return false;
 
+        if (!_annotations.CanAccept(keyword, target))
+            throw Error($"Annotation '{keyword}' is not allowed on {DescribeFacetTarget(target)}.");
+
         Advance();
         facet = ParseAnnotation(keyword);
         return true;
     }
+
+    private static string DescribeFacetTarget(FacetTargets target) => target switch {
+        FacetTargets.DomainType => "a type",
+        FacetTargets.Property => "a property",
+        FacetTargets.EnumMember => "an enum member",
+        _ => "this element",
+    };
 
     /// <summary>
     /// True when the current identifier is followed by <c>(</c> and an annotation

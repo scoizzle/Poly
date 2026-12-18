@@ -33,5 +33,12 @@ public sealed record Domain(
 
     public IReadOnlyList<DomainFunction> Functions { get; init; } = [];
 
+    /// <summary>
+    /// Per-member "not understood" ledger from the front end that loaded this domain. Metadata only:
+    /// ledger entries are not <see cref="Children"/> and nothing in the ledger is executed or generated.
+    /// </summary>
+    public Poly.DomainModeling.Compile.NotUnderstoodLedger NotUnderstood { get; init; } =
+        Poly.DomainModeling.Compile.NotUnderstoodLedger.Empty;
+
     public sealed override IEnumerable<Node> Children => [.. Types, .. ImportedContracts, .. ContractBindings, .. Functions];
 }

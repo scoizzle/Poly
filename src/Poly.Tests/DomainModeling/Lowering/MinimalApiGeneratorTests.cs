@@ -45,7 +45,7 @@ public partial class MinimalApiGeneratorTests {
 
     /// <summary>Honest HTTP seed: Load(HttpLibrary), not CompileMode.All inventing a host.</summary>
     private static Compiler CompilerWithHttpHost() =>
-        new Compiler().Load(new HttpLibrary());
+        new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new HttpLibrary());
 
     /// <summary>
     /// The whole Program.cs for one entity with a natural key and an action, against its golden: the builder and its
@@ -648,7 +648,7 @@ public partial class MinimalApiGeneratorTests {
             }
             """;
 
-        var db = new Compiler().Compile(poly, CompileMode.Db, DbmsPack.Sqlite);
+        var db = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(poly, CompileMode.Db, DbmsPack.Sqlite);
         await Assert.That(db.Success).IsTrue();
         await Assert.That(db.Files!.Any(f => f.FileName == "Program.cs")).IsFalse();
         var entity = db.Files!.Single(f => f.FileName == "Program.Entity.cs").Source;
@@ -769,7 +769,7 @@ public partial class MinimalApiGeneratorTests {
     public async Task KeywordNamedTypes_HostAndPlainExportCompile(string body) {
         var poly = "domain Kw\n            uses sqlite\n            " + body;
 
-        var db = new Compiler().Compile(poly, CompileMode.Db, DbmsPack.Sqlite);
+        var db = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(poly, CompileMode.Db, DbmsPack.Sqlite);
         await Assert.That(db.Success).IsTrue();
         await Assert.That(CompileHost(db.Files!).Where(e => !e.Contains("CS5001", StringComparison.Ordinal))).IsEmpty();
 

@@ -1,2 +1,0 @@
-Note.SetBody(v): RequiredConstraint
-Note.SetMemo(v): 

@@ -1,3 +1,4 @@
+#nullable enable
 Poly.Analysis.AnalysisContext
 Poly.Analysis.AnalysisContext.AnalysisContext() -> void
 Poly.Analysis.AnalysisContext.AnalysisContext(Poly.Analysis.AnalysisSettings! settings) -> void

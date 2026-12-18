@@ -111,7 +111,7 @@ public sealed class DiagnosticElementGapTests {
     private static bool TryEvolve(string poly, out Domain? domain) {
         domain = null;
         try {
-            var session = DomainSession.ForSource(poly, Seed, Catalog);
+            var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, Seed, Catalog);
             var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), Seed);
             var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
             // Even when evolution reports Errors, the analysis (and its diagnostics) is what we check.

@@ -1,0 +1,201 @@
+using Poly.DomainModeling.Meaning;
+using Poly.DomainModeling.Ontology;
+using Poly.Grammar;
+
+namespace Poly.Extensions.Dsl;
+
+/// <summary>The DSL front end's annotation grammar contributors attached to a session's annotation registry.</summary>
+internal sealed class DslAnnotationRegistryState : IRegistryExtension {
+    internal List<Action<GrammarBuilder<DslToken, DslTokenKind>>> GrammarContributors { get; } = [];
+
+    public IRegistryExtension Clone() {
+        var copy = new DslAnnotationRegistryState();
+        copy.GrammarContributors.AddRange(GrammarContributors);
+        return copy;
+    }
+}
+
+/// <summary>
+/// The DSL front end's token/grammar state attached to a session's expression form registry:
+/// grammar contributors, expression folds, binary operator claims and print mappings.
+/// </summary>
+internal sealed class DslExpressionRegistryState : IRegistryExtension {
+    internal bool TemporalChecked { get; set; }
+    internal List<Action<GrammarBuilder<DslToken, DslTokenKind>>> GrammarContributors { get; } = [];
+    internal List<IExpressionPrintMapping> PrintMappings { get; } = [];
+    internal List<(DslTokenKind Op, Func<DomainExpression, DomainExpression, DomainExpression?> Claim)> BinaryClaims { get; } = [];
+    internal List<(string? Rule, string Pattern, Func<MatchResult<DslToken, DslTokenKind>, DomainExpression> Fold)> Folds { get; } = [];
+
+    public IRegistryExtension Clone() {
+        var copy = new DslExpressionRegistryState { TemporalChecked = TemporalChecked };
+        copy.GrammarContributors.AddRange(GrammarContributors);
+        copy.PrintMappings.AddRange(PrintMappings);
+        copy.BinaryClaims.AddRange(BinaryClaims);
+        copy.Folds.AddRange(Folds);
+        return copy;
+    }
+}
+
+/// <summary>The DSL front end's annotation registry state and the temporal library's DSL contributions.</summary>
+internal static class DslExpressionForms {
+    internal static DslExpressionRegistryState StateFor(ExpressionFormRegistry forms) {
+        var state = forms.GetOrAddExtension(static () => new DslExpressionRegistryState());
+        if (!state.TemporalChecked) {
+            state.TemporalChecked = true;
+            // Temporal meaning registers its neutral ident/duration claims; the DSL forms exist only for
+            // a registry that loaded that vocabulary.
+            if (forms.TryRewriteIdent("Now", out _) || forms.TryRewriteIdent("Today", out _))
+                TemporalExpressionPrintBinders.RegisterDslContributions(forms);
+        }
+        return state;
+    }
+
+    internal static DslAnnotationRegistryState AnnotationStateFor(AnnotationRegistry annotations) =>
+        annotations.GetOrAddExtension(static () => new DslAnnotationRegistryState());
+
+    /// <summary>The core folds plus every fold the front end registered on <paramref name="forms"/>.</summary>
+    public static ExpressionFoldTable FoldsFor(ExpressionFormRegistry forms) {
+        ArgumentNullException.ThrowIfNull(forms);
+        var folds = ExpressionFoldTable.Core();
+        var state = StateFor(forms);
+        foreach (var (rule, pattern, fold) in state.Folds) {
+            if (rule is null)
+                folds.Register(pattern, fold);
+            else
+                folds.Register(rule, pattern, fold);
+        }
+        return folds;
+    }
+
+    internal static bool HasGrammarContributors(AnnotationRegistry annotations) =>
+        AnnotationStateFor(annotations).GrammarContributors.Count > 0;
+
+    internal static bool HasGrammarContributors(ExpressionFormRegistry forms) =>
+        StateFor(forms).GrammarContributors.Count > 0;
+
+    internal static IReadOnlyDictionary<DslTokenKind, Func<DomainExpression, DomainExpression, DomainExpression?>> BinaryClaims(
+        ExpressionFormRegistry forms) =>
+        StateFor(forms).BinaryClaims
+            .GroupBy(c => c.Op)
+            .ToDictionary(
+                g => g.Key,
+                g => {
+                    var claims = g.Select(c => c.Claim).ToArray();
+                    return new Func<DomainExpression, DomainExpression, DomainExpression?>((l, r) => {
+                        foreach (var claim in claims) {
+                            if (claim(l, r) is { } result)
+                                return result;
+                        }
+                        return null;
+                    });
+                });
+}
+
+/// <summary>Grammar contributor registration on the neutral annotation registry for the DSL front end.</summary>
+public static class AnnotationRegistryDslExtensions {
+    /// <summary>Registers extra DSL grammar patterns (for example non-literal annotation args).</summary>
+    public static void RegisterGrammarContributor(
+        this AnnotationRegistry annotations,
+        Action<GrammarBuilder<DslToken, DslTokenKind>> contribute) {
+        ArgumentNullException.ThrowIfNull(annotations);
+        ArgumentNullException.ThrowIfNull(contribute);
+        DslExpressionForms.AnnotationStateFor(annotations).GrammarContributors.Add(contribute);
+    }
+
+    /// <summary>Applies all registered DSL grammar contributors to <paramref name="builder"/>.</summary>
+    public static void ContributePatterns(
+        this AnnotationRegistry annotations,
+        GrammarBuilder<DslToken, DslTokenKind> builder) {
+        ArgumentNullException.ThrowIfNull(annotations);
+        ArgumentNullException.ThrowIfNull(builder);
+        foreach (var contribute in DslExpressionForms.AnnotationStateFor(annotations).GrammarContributors)
+            contribute(builder);
+    }
+}
+
+/// <summary>The DSL front end's expression form registration methods on the neutral registry.</summary>
+public static class ExpressionFormRegistryDslExtensions {
+    /// <summary>Fold for a pattern name in every rule that uses it.</summary>
+    public static void RegisterFold(
+        this ExpressionFormRegistry forms,
+        string pattern,
+        Func<MatchResult<DslToken, DslTokenKind>, DomainExpression> fold) {
+        ArgumentNullException.ThrowIfNull(forms);
+        ArgumentException.ThrowIfNullOrWhiteSpace(pattern);
+        ArgumentNullException.ThrowIfNull(fold);
+        DslExpressionForms.StateFor(forms).Folds.Add((null, pattern, fold));
+    }
+
+    /// <summary>Fold for one (rule, pattern).</summary>
+    public static void RegisterFold(
+        this ExpressionFormRegistry forms,
+        string rule,
+        string pattern,
+        Func<MatchResult<DslToken, DslTokenKind>, DomainExpression> fold) {
+        ArgumentNullException.ThrowIfNull(forms);
+        ArgumentException.ThrowIfNullOrWhiteSpace(rule);
+        ArgumentException.ThrowIfNullOrWhiteSpace(pattern);
+        ArgumentNullException.ThrowIfNull(fold);
+        DslExpressionForms.StateFor(forms).Folds.Add((rule, pattern, fold));
+    }
+
+    /// <summary>Applies every fold this front end registered on <paramref name="forms"/> to <paramref name="table"/>.</summary>
+    public static void ContributeFolds(this ExpressionFormRegistry forms, ExpressionFoldTable table) {
+        ArgumentNullException.ThrowIfNull(forms);
+        ArgumentNullException.ThrowIfNull(table);
+        foreach (var (rule, pattern, fold) in DslExpressionForms.StateFor(forms).Folds) {
+            if (rule is null)
+                table.Register(pattern, fold);
+            else
+                table.Register(rule, pattern, fold);
+        }
+    }
+
+    /// <summary>Registers a DSL IR → Grammar print mapping.</summary>
+    public static void RegisterPrintMapping(this ExpressionFormRegistry forms, IExpressionPrintMapping mapping) {
+        ArgumentNullException.ThrowIfNull(forms);
+        ArgumentNullException.ThrowIfNull(mapping);
+        DslExpressionForms.StateFor(forms).PrintMappings.Add(mapping);
+    }
+
+    /// <summary>Registers DSL grammar patterns on existing expression rules.</summary>
+    public static void RegisterGrammarContributor(
+        this ExpressionFormRegistry forms,
+        Action<GrammarBuilder<DslToken, DslTokenKind>> contribute) {
+        ArgumentNullException.ThrowIfNull(forms);
+        ArgumentNullException.ThrowIfNull(contribute);
+        DslExpressionForms.StateFor(forms).GrammarContributors.Add(contribute);
+    }
+
+    /// <summary>
+    /// Registers a library claim on a binary operator's row of the operator table. Throws when
+    /// <paramref name="op"/> has no binary row.
+    /// </summary>
+    public static void RegisterBinaryClaim(
+        this ExpressionFormRegistry forms,
+        DslTokenKind op,
+        Func<DomainExpression, DomainExpression, DomainExpression?> claim) {
+        ArgumentNullException.ThrowIfNull(forms);
+        ArgumentNullException.ThrowIfNull(claim);
+        DslOperatorTable.RequireCoreBinaryRow(op);
+        DslExpressionForms.StateFor(forms).BinaryClaims.Add((op, claim));
+    }
+
+    /// <summary>Applies every DSL grammar contributor registered on <paramref name="forms"/>.</summary>
+    public static void ContributeGrammarPatterns(
+        this ExpressionFormRegistry forms,
+        GrammarBuilder<DslToken, DslTokenKind> builder) {
+        ArgumentNullException.ThrowIfNull(forms);
+        ArgumentNullException.ThrowIfNull(builder);
+        foreach (var contribute in DslExpressionForms.StateFor(forms).GrammarContributors)
+            contribute(builder);
+    }
+
+    /// <summary>Registers this front end's print mappings (before core mappings).</summary>
+    public static void ContributePrintMappings(this ExpressionFormRegistry forms, ExpressionPrintRegistry registry) {
+        ArgumentNullException.ThrowIfNull(forms);
+        ArgumentNullException.ThrowIfNull(registry);
+        foreach (var mapping in DslExpressionForms.StateFor(forms).PrintMappings)
+            registry.Register(mapping);
+    }
+}

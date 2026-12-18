@@ -178,13 +178,13 @@ public sealed class PlatformTargetTests {
         var cloned = session.WithDomain(sameUses);
         await Assert.That(cloned.Target).IsEqualTo("windows");
         // Same `uses` keeps the tables by reference: the clone branch ran.
-        await Assert.That(cloned.Language).IsSameReferenceAs(session.Language);
+        await Assert.That(cloned.ExpressionForms).IsSameReferenceAs(session.ExpressionForms);
 
         var otherUses = new Domain("Other", []);
         var reloaded = session.WithDomain(otherUses);
         await Assert.That(reloaded.Target).IsEqualTo("windows");
         // A different `uses` list reloads (a new table instance): the reload branch ran too.
-        await Assert.That(ReferenceEquals(reloaded.Language, session.Language)).IsFalse();
+        await Assert.That(ReferenceEquals(reloaded.ExpressionForms, session.ExpressionForms)).IsFalse();
     }
 
     private static DomainSession SessionFor(IDomainLibrary library) =>

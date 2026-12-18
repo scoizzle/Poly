@@ -14,8 +14,8 @@ public abstract record DomainExpression : DomainObject {
         return new ParameterAccess(name);
     }
 
-    public static DomainExpression Literal(object? value, DomainTypeReference? typeHint = null, int line = 0, int col = 0) =>
-        new Literal(value, typeHint, line, col);
+    public static DomainExpression Literal(object? value, DomainTypeReference? typeHint = null, SourcePosition? position = null) =>
+        new Literal(value, typeHint, position);
 
     public static DomainExpression Owned(string ownedName, DomainExpression inner) {
         ArgumentException.ThrowIfNullOrEmpty(ownedName);
@@ -48,12 +48,12 @@ public abstract record DomainExpression : DomainObject {
         new Modulo(left, right);
 
     public static DomainExpression Match(
-        IReadOnlyList<MatchArm> arms, DomainExpression @else, int line = 0, int col = 0) =>
-        new MatchExpr(arms, @else, line, col);
+        IReadOnlyList<MatchArm> arms, DomainExpression @else, SourcePosition? position = null) =>
+        new MatchExpr(arms, @else, position);
     public static DomainExpression Call(
-        string functionName, IReadOnlyList<DomainExpression> arguments, int line = 0, int col = 0) {
+        string functionName, IReadOnlyList<DomainExpression> arguments, SourcePosition? position = null) {
         ArgumentException.ThrowIfNullOrEmpty(functionName);
-        return new FunctionCall(functionName, arguments, line, col);
+        return new FunctionCall(functionName, arguments, position);
     }
 
     public static DomainExpression RelationshipNav(string relationshipName, DomainExpression targetProperty) {
@@ -164,9 +164,14 @@ public sealed record ParameterAccess(string Name) : DomainExpression {
 public sealed record Literal(
     object? Value,
     DomainTypeReference? TypeHint = null,
-    int Line = 0,
-    int Col = 0
+    SourcePosition? Position = null
 ) : DomainExpression {
+    /// <summary>The source line a front end supplied, or 0 when none.</summary>
+    public int Line => Position?.Line ?? 0;
+
+    /// <summary>The source column a front end supplied, or 0 when none.</summary>
+    public int Col => Position?.Column ?? 0;
+
     public sealed override IEnumerable<Node> Children => TypeHint is not null ? [TypeHint] : [];
 }
 
@@ -256,14 +261,20 @@ public sealed record MatchArm(DomainExpression Condition, DomainExpression Value
 /// Expression-level branching (#409): <c>match { cond -&gt; value, ..., else -&gt; value }</c>. A guard
 /// chain with no scrutinee: the first arm whose condition holds supplies the value, otherwise
 /// <see cref="Else"/> does. <c>else</c> is required, so a match is always total. Arms are
-/// expressions, never effects. <c>Line</c>/<c>Col</c> position diagnostics at the <c>match</c> keyword.
+/// expressions, never effects. <see cref="Position"/> places diagnostics at the <c>match</c> keyword
+/// when a front end supplied one.
 /// </summary>
 public sealed record MatchExpr(
     IReadOnlyList<MatchArm> Arms,
     DomainExpression Else,
-    int Line = 0,
-    int Col = 0
+    SourcePosition? Position = null
 ) : DomainExpression {
+    /// <summary>The source line a front end supplied, or 0 when none.</summary>
+    public int Line => Position?.Line ?? 0;
+
+    /// <summary>The source column a front end supplied, or 0 when none.</summary>
+    public int Col => Position?.Column ?? 0;
+
     public sealed override IEnumerable<Node> Children =>
         [.. Arms.SelectMany(a => new Node[] { a.Condition, a.Value }), Else];
 
@@ -277,15 +288,20 @@ public sealed record MatchExpr(
 /// <summary>
 /// A call to a declared <see cref="DomainFunction"/>: <c>Name(arg, …)</c>. The name resolves against
 /// <c>Domain.Functions</c> in analysis (unknown name, arity, argument types, recursion), and lowering
-/// binds each argument to the function's parameter and lowers the body there. <c>Line</c>/<c>Col</c>
-/// position diagnostics at the call.
+/// binds each argument to the function's parameter and lowers the body there. <see cref="Position"/>
+/// places diagnostics at the call when a front end supplied one.
 /// </summary>
 public sealed record FunctionCall(
     string Name,
     IReadOnlyList<DomainExpression> Arguments,
-    int Line = 0,
-    int Col = 0
+    SourcePosition? Position = null
 ) : DomainExpression {
+    /// <summary>The source line a front end supplied, or 0 when none.</summary>
+    public int Line => Position?.Line ?? 0;
+
+    /// <summary>The source column a front end supplied, or 0 when none.</summary>
+    public int Col => Position?.Column ?? 0;
+
     public sealed override IEnumerable<Node> Children => Arguments;
 
     public override DomainExpression MapChildren(Func<DomainExpression, DomainExpression> map) =>

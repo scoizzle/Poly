@@ -1,5 +1,4 @@
 using Poly.DomainModeling.Ontology;
-using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.Meaning;
 
@@ -24,12 +23,12 @@ internal sealed class ColumnAnnotationSyntax : IAnnotationSyntax {
             || string.IsNullOrWhiteSpace(name.Value))
             return false;
 
-        var escapedName = DomainDslPrinter.EscapeStringLiteral(name.Value);
+        var escapedName = StructuralExpressionPrinter.EscapeStringLiteral(name.Value);
 
         if (ann.Arguments.TryGetValue("1", out var typeArg)) {
             if (typeArg is not AnnotationString type || string.IsNullOrWhiteSpace(type.Value))
                 return false;
-            text = $"column(\"{escapedName}\", \"{DomainDslPrinter.EscapeStringLiteral(type.Value)}\")";
+            text = $"column(\"{escapedName}\", \"{StructuralExpressionPrinter.EscapeStringLiteral(type.Value)}\")";
             return true;
         }
 
@@ -59,7 +58,7 @@ internal sealed class TableAnnotationSyntax : IAnnotationSyntax {
             || string.IsNullOrWhiteSpace(name.Value))
             return false;
 
-        text = $"table(\"{DomainDslPrinter.EscapeStringLiteral(name.Value)}\")";
+        text = $"table(\"{StructuralExpressionPrinter.EscapeStringLiteral(name.Value)}\")";
         return true;
     }
 }

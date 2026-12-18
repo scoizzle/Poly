@@ -1,5 +1,5 @@
 global using Poly.DomainModeling.Compile;
-global using Poly.DomainModeling.Language;
+global using Poly.Extensions.Dsl;
 global using Poly.DomainModeling.Libraries.Temporal;
 global using Poly.DomainModeling.Ontology;
 global using Poly.DomainModeling.Ontology.Bootstrap;

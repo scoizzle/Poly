@@ -875,7 +875,7 @@ public sealed class NameScopeTests {
     /// </summary>
     private static IReadOnlyList<Microsoft.CodeAnalysis.Diagnostic> EmitAndCompile(
         string dsl, out AnalysisResult analysis) {
-        var session = DomainSession.ForSource(dsl, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, dsl, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
         var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
             .ApplyAndAnalyze(new PolyDslParser(dsl, session).Parse(), session: session);
         if (!outcome.Succeeded)
@@ -898,7 +898,7 @@ public sealed class NameScopeTests {
     /// </summary>
     private static IReadOnlyList<Microsoft.CodeAnalysis.Diagnostic> ProjectAndCompile(
         string dsl, out AnalysisResult analysis) {
-        var session = DomainSession.ForSource(dsl, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, dsl, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
         var mutation = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
             .Apply(new PolyDslParser(dsl, session).Parse(), session: session);
         if (!mutation.Succeeded)

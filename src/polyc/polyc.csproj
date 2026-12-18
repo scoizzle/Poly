@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../Poly.DomainModeling/Poly.DomainModeling.csproj" />
+    <ProjectReference Include="../Poly.Extensions.Dsl/Poly.Extensions.Dsl.csproj" />
     <ProjectReference Include="../Poly.Compile/Poly.Compile.csproj" />
     <ProjectReference Include="../Poly.Packs.Product/Poly.Packs.Product.csproj" />
     <ProjectReference Include="../Poly.Mcp/Poly.Mcp.csproj" />

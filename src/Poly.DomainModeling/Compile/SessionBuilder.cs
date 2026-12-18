@@ -5,7 +5,6 @@ using Poly.DomainModeling.Ontology.Contract;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Meaning;
-using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.Compile;
 
@@ -290,17 +289,14 @@ public sealed class SessionBuilder {
             options = options with { TargetTypeSystem = _hostTargetTypeSystem };
         var annotations = new AnnotationRegistry(Annotations);
         var expressionForms = new ExpressionFormRegistry(ExpressionForms);
-        var language = DslGrammar.LanguageFor(annotations, expressionForms);
         return new DomainSession(
             domain,
             _loadedIds.ToArray(),
             options,
-            language,
             annotations,
             expressionForms,
             TypeMaps.Clone(),
             _storageConventions,
-            DomainSession.FoldsFor(expressionForms),
             Meaning,
             _artifacts,
             _analyzers,

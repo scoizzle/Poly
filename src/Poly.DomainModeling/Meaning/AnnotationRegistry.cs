@@ -1,17 +1,15 @@
 using Poly.DomainModeling.Ontology;
-using Poly.Grammar;
-using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.Meaning;
 
 /// <summary>
-/// Registry of pack-provided annotation syntax handlers. Populated by packs at
-/// registration time and consumed by <see cref="Language.DomainResolver"/> (for
-/// keyword validation) and <see cref="Language.DomainDslPrinter"/> (for facet printing).
+/// Registry of pack-provided annotation syntax handlers (the generic facet registration seam).
+/// Populated by libraries at registration time and read by any front end's annotation grammar and
+/// printer through the neutral <see cref="IAnnotationSyntax"/> handler and attached front-end state.
 /// </summary>
 public sealed class AnnotationRegistry {
     private readonly Dictionary<string, IAnnotationSyntax> _syntaxByKeyword = new(StringComparer.Ordinal);
-    private readonly List<System.Action<GrammarBuilder<DslToken, DslTokenKind>>> _grammarContributors = [];
+    private readonly List<IRegistryExtension> _extensions = [];
 
     public AnnotationRegistry() {
     }
@@ -21,7 +19,8 @@ public sealed class AnnotationRegistry {
         foreach (var pair in source._syntaxByKeyword) {
             _syntaxByKeyword[pair.Key] = pair.Value;
         }
-        _grammarContributors.AddRange(source._grammarContributors);
+        foreach (var extension in source._extensions)
+            _extensions.Add(extension.Clone());
     }
 
     /// <summary>Registers a syntax handler. Throws on duplicate keyword.</summary>
@@ -33,24 +32,6 @@ public sealed class AnnotationRegistry {
         if (!_syntaxByKeyword.TryAdd(syntax.Keyword, syntax))
             throw new InvalidOperationException(
                 $"Annotation keyword '{syntax.Keyword}' is already registered.");
-    }
-
-    /// <summary>
-    /// GI-5: register extra grammar patterns (e.g. non-literal annotation args).
-    /// Invoked when building the product <see cref="DslGrammar"/> for a parse session.
-    /// </summary>
-    public void RegisterGrammarContributor(System.Action<GrammarBuilder<DslToken, DslTokenKind>> contribute) {
-        ArgumentNullException.ThrowIfNull(contribute);
-        _grammarContributors.Add(contribute);
-    }
-
-    internal bool HasGrammarContributors => _grammarContributors.Count > 0;
-
-    /// <summary>Applies all pack grammar contributors to <paramref name="builder"/>.</summary>
-    public void ContributePatterns(GrammarBuilder<DslToken, DslTokenKind> builder) {
-        ArgumentNullException.ThrowIfNull(builder);
-        foreach (var contribute in _grammarContributors)
-            contribute(builder);
     }
 
     /// <summary>True when the given keyword has a registered handler.</summary>
@@ -78,5 +59,19 @@ public sealed class AnnotationRegistry {
                 return text;
         }
         return null;
+    }
+
+    /// <summary>Finds the front-end extension state of type <typeparamref name="T"/>, or null.</summary>
+    public T? FindExtension<T>() where T : class, IRegistryExtension =>
+        _extensions.OfType<T>().FirstOrDefault();
+
+    /// <summary>Finds the front-end extension state of type <typeparamref name="T"/>, creating it once.</summary>
+    public T GetOrAddExtension<T>(Func<T> create) where T : class, IRegistryExtension {
+        ArgumentNullException.ThrowIfNull(create);
+        if (FindExtension<T>() is { } existing)
+            return existing;
+        var created = create();
+        _extensions.Add(created);
+        return created;
     }
 }

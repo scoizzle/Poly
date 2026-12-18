@@ -119,7 +119,7 @@ public sealed class ExprDifferentialTests {
         if (!PropertyCache.TryGetValue(type, out var props)) {
             props = [.. type
                 .GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                .Where(p => p.GetIndexParameters().Length == 0 && p.Name is not ("Children" or "EqualityContract"))];
+                .Where(p => p.GetIndexParameters().Length == 0 && p.Name is not ("Children" or "EqualityContract" or "Position"))];
             lock (PropertyCache)
                 PropertyCache[type] = props;
         }

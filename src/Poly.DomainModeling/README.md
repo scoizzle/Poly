@@ -20,7 +20,7 @@ One door per job. Do not add a fourth assembler.
 | You have | Call | Do not |
 |----------|------|--------|
 | A `Domain` | `DomainSession.Open(domain)` | Re-open from ids beside the domain |
-| `.poly` text | `DomainSession.ForSource(poly, seed, catalog)` then `new PolyDslParser(poly, session)` | A parameterless parser |
+| `.poly` text | `DomainSession.ForSource(DslFrontEnd.Instance, poly, seed, catalog)` then `new PolyDslParser(poly, session)` | A parameterless parser |
 | Analysis | `session.Analyze(domain)` | `DomainModelAnalyzer.Analyze` (tests/runtime leftovers only) |
 | Mutation | `new DomainEvolution(domain).Apply(changes, session)` | Apply without a session when maps matter |
 | CLI emit | `session.Emit` (entity C#) then bag-gated DbContext/HTTP | `GenerateAllFiles` / inventing files without analysis bags |
@@ -78,6 +78,8 @@ Libraries append flags after this list (not mid-list passes). Persistence librar
 
 ## Directory overview
 
+The `.poly` text front end (tokens, grammar, parser/printer, outline and edit) is the `Poly.Extensions.Dsl` extension module above DomainModeling; DomainModeling names no DSL types and analysis/lowering use the neutral `StructuralExpressionPrinter` and optional source-neutral `SourcePosition?`. `DomainSession`/`PolyCompiler` reach the front end through `IFrontEnd`; `AnnotationRegistry`/`ExpressionFormRegistry` stay the neutral registries with front-end state attached through `IRegistryExtension`.
+
 Layout matches [`docs/plans/archive/completed-2026-08-late/domainmodeling-target-architecture-2026-08-16.md`](https://github.com/scoizzle/Poly/blob/067bde75f69646fdf134f7c53ffdf62b463f24fd/docs/plans/archive/completed-2026-08-late/domainmodeling-target-architecture-2026-08-16.md). Namespaces follow folders: facts in `Ontology` (and `Ontology.Contract` / `Constraints` / `Effects` / `Bootstrap`), walkers in `Dispatch`, instances in `Runtime`. Do not `global using` `Ontology` in the core `Poly` assembly — `Action`/`Add`/`ValueType`/`PrimitiveType` collide with `System` and `Poly.AbstractSyntax.Nodes`. Sibling folders use explicit usings plus aliases.
 
 | Directory | Purpose |
@@ -85,7 +87,7 @@ Layout matches [`docs/plans/archive/completed-2026-08-late/domainmodeling-target
 | `Ontology/` | Facts: Domain, Entity, effects, constraints, contracts, `Bootstrap/` |
 | `Dispatch/` | Closed-world walkers (`DomainExpressionDispatch`, `EffectDispatch`) |
 | `Compile/` | `DomainSession`, `SessionBuilder`, catalog, library + artifact contracts |
-| `Language/` | Product `.poly`: tokens, grammar, parser, printer |
+| `Language/` | Moved to `src/Poly.Extensions.Dsl/` (the `.poly` front end; implements `IFrontEnd`) |
 | `Meaning/` | Folds, forms, print maps, `ExpressionMeaning`, annotations, type maps |
 | `Analysis/` | Domain analyzers on the shared Analysis substrate |
 | `Lowering/` | DomainExpression → AST, C# export |

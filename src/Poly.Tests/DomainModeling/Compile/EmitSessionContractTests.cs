@@ -71,7 +71,7 @@ public sealed class EmitSessionContractTests {
         """;
 
     private static (DomainSession Session, Domain Domain, AnalysisResult Analysis) AnalyzePoly(string poly) {
-        var session = DomainSession.ForSource(poly, seed: [], catalog: Catalog);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, seed: [], catalog: Catalog);
         var changes = new PolyDslParser(poly, session).Parse();
         var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         if (!outcome.Succeeded) {

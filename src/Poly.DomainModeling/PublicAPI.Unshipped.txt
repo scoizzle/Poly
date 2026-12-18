@@ -2420,7 +2420,6 @@ override sealed Poly.DomainModeling.Evolution.AddDomainLibraryChange.Equals(Poly
 *REMOVED*static Poly.DomainModeling.Compile.DomainSession.ForExtensions(System.Collections.Generic.IReadOnlyList<string!>! extensions, Poly.DomainModeling.Compile.ExtensionCatalog? catalog = null) -> Poly.DomainModeling.Compile.DomainSession!
 static Poly.DomainModeling.Compile.DomainSession.ForExtensions(System.Collections.Generic.IReadOnlyList<string!>! extensions, Poly.DomainModeling.Compile.LibraryCatalog? catalog = null) -> Poly.DomainModeling.Compile.DomainSession!
 *REMOVED*static Poly.DomainModeling.Compile.DomainSession.ForSource(string! poly, System.Collections.Generic.IReadOnlyList<string!>! seed, Poly.DomainModeling.Compile.ExtensionCatalog? catalog = null) -> Poly.DomainModeling.Compile.DomainSession!
-static Poly.DomainModeling.Compile.DomainSession.ForSource(string! poly, System.Collections.Generic.IReadOnlyList<string!>! seed, Poly.DomainModeling.Compile.LibraryCatalog? catalog = null) -> Poly.DomainModeling.Compile.DomainSession!
 *REMOVED*static Poly.DomainModeling.Compile.DomainSession.Open(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Compile.ExtensionCatalog? catalog = null) -> Poly.DomainModeling.Compile.DomainSession!
 static Poly.DomainModeling.Compile.DomainSession.Open(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Compile.LibraryCatalog? catalog = null) -> Poly.DomainModeling.Compile.DomainSession!
 *REMOVED*static Poly.DomainModeling.Compile.ExtensionCatalog.Core.get -> Poly.DomainModeling.Compile.ExtensionCatalog!
@@ -3557,14 +3556,12 @@ Poly.DomainModeling.Analysis.StageEnumName
 Poly.DomainModeling.Compile.LibraryCatalog.IsUnavailable(string! id) -> bool
 Poly.DomainModeling.Compile.SessionOptions.Authoring.get -> bool
 Poly.DomainModeling.Compile.SessionOptions.Authoring.init -> void
-Poly.DomainModeling.Language.DslTokenText
 Poly.DomainModeling.Ontology.Entity.InitialStage.get -> Poly.DomainModeling.Ontology.Stage?
 const Poly.DomainModeling.Compile.DomainSession.EntityType = "entity" -> string!
 static Poly.DomainModeling.Analysis.RuntimeAnalysisCache.ClrTypeName(Poly.DomainModeling.Ontology.Domain? domain, string! domainType) -> string!
 static Poly.DomainModeling.Analysis.RuntimeAnalysisCache.GetOrLower(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Compile.DomainSession! session, Poly.DomainModeling.Analysis.CleanAnalysis! clean) -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>!
 static Poly.DomainModeling.Analysis.RuntimeAnalysisCache.Session(Poly.DomainModeling.Ontology.Domain! domain) -> Poly.DomainModeling.Compile.DomainSession!
 static Poly.DomainModeling.Analysis.StageEnumName.Default(string! entityName) -> string!
-static Poly.DomainModeling.Language.DslTokenText.Word(Poly.DomainModeling.Language.DslToken token) -> string!
 Poly.DomainModeling.Lowering.DomainAccess
 static Poly.DomainModeling.Lowering.DomainAccess.ForInfrastructure(Poly.DomainModeling.Ontology.Domain! domain, System.Collections.Generic.IEnumerable<string!>! domainTypeNames) -> Poly.Introspection.AccessModifier
 static Poly.DomainModeling.Lowering.DomainAccess.NavigationAccess(Poly.DomainModeling.Ontology.Entity! owner, Poly.AbstractSyntax.Node! target, Poly.DomainModeling.Ontology.Domain! domain) -> Poly.Introspection.AccessModifier
@@ -3682,3 +3679,811 @@ static Poly.DomainModeling.Analysis.DomainSemanticLookupExtensions.GetRelationsh
 static Poly.DomainModeling.Analysis.DomainSemanticLookupExtensions.HasCatalog(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis, Poly.DomainModeling.Ontology.Domain! domain) -> bool
 static Poly.DomainModeling.Ontology.Constraints.ConstraintKinds.Of(Poly.DomainModeling.Ontology.Constraint! constraint) -> Poly.DomainModeling.Ontology.Constraints.ConstraintKind!
 static Poly.DomainModeling.Queries.DomainPresentation.Constraints(Poly.DomainModeling.Ontology.Property! property) -> string?
+*REMOVED*Poly.DomainModeling.Compile.DomainSession.Folds.get -> Poly.DomainModeling.Meaning.ExpressionFoldTable!
+*REMOVED*Poly.DomainModeling.Compile.DomainSession.Language.get -> Poly.Grammar.Language<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!
+*REMOVED*Poly.DomainModeling.Language.AppliedEdit
+*REMOVED*Poly.DomainModeling.Language.AppliedEdit.<Clone>$() -> Poly.DomainModeling.Language.AppliedEdit!
+*REMOVED*Poly.DomainModeling.Language.AppliedEdit.AppliedEdit(int Index, string! Op, string! Path, int Line) -> void
+*REMOVED*Poly.DomainModeling.Language.AppliedEdit.Deconstruct(out int Index, out string! Op, out string! Path, out int Line) -> void
+*REMOVED*Poly.DomainModeling.Language.AppliedEdit.Equals(Poly.DomainModeling.Language.AppliedEdit? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.AppliedEdit.Index.get -> int
+*REMOVED*Poly.DomainModeling.Language.AppliedEdit.Index.init -> void
+*REMOVED*Poly.DomainModeling.Language.AppliedEdit.Line.get -> int
+*REMOVED*Poly.DomainModeling.Language.AppliedEdit.Line.init -> void
+*REMOVED*Poly.DomainModeling.Language.AppliedEdit.Op.get -> string!
+*REMOVED*Poly.DomainModeling.Language.AppliedEdit.Op.init -> void
+*REMOVED*Poly.DomainModeling.Language.AppliedEdit.Path.get -> string!
+*REMOVED*Poly.DomainModeling.Language.AppliedEdit.Path.init -> void
+*REMOVED*Poly.DomainModeling.Language.Assoc
+*REMOVED*Poly.DomainModeling.Language.Assoc.Left = 0 -> Poly.DomainModeling.Language.Assoc
+*REMOVED*Poly.DomainModeling.Language.Assoc.None = 1 -> Poly.DomainModeling.Language.Assoc
+*REMOVED*Poly.DomainModeling.Language.BinaryRow
+*REMOVED*Poly.DomainModeling.Language.BinaryRow.<Clone>$() -> Poly.DomainModeling.Language.BinaryRow!
+*REMOVED*Poly.DomainModeling.Language.BinaryRow.Assoc.get -> Poly.DomainModeling.Language.Assoc
+*REMOVED*Poly.DomainModeling.Language.BinaryRow.Assoc.init -> void
+*REMOVED*Poly.DomainModeling.Language.BinaryRow.BinaryRow(Poly.DomainModeling.Language.DslTokenKind Op, int Precedence, Poly.DomainModeling.Language.Assoc Assoc, System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>! Fold, Poly.DomainModeling.Language.DslTokenKind? Follow = null) -> void
+*REMOVED*Poly.DomainModeling.Language.BinaryRow.Deconstruct(out Poly.DomainModeling.Language.DslTokenKind Op, out int Precedence, out Poly.DomainModeling.Language.Assoc Assoc, out System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>! Fold, out Poly.DomainModeling.Language.DslTokenKind? Follow) -> void
+*REMOVED*Poly.DomainModeling.Language.BinaryRow.Equals(Poly.DomainModeling.Language.BinaryRow? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.BinaryRow.Fold.get -> System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>!
+*REMOVED*Poly.DomainModeling.Language.BinaryRow.Fold.init -> void
+*REMOVED*Poly.DomainModeling.Language.BinaryRow.Follow.get -> Poly.DomainModeling.Language.DslTokenKind?
+*REMOVED*Poly.DomainModeling.Language.BinaryRow.Follow.init -> void
+*REMOVED*Poly.DomainModeling.Language.BinaryRow.Op.get -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.BinaryRow.Op.init -> void
+*REMOVED*Poly.DomainModeling.Language.BinaryRow.Precedence.get -> int
+*REMOVED*Poly.DomainModeling.Language.BinaryRow.Precedence.init -> void
+*REMOVED*Poly.DomainModeling.Language.CanonicalText
+*REMOVED*Poly.DomainModeling.Language.CanonicalText.<Clone>$() -> Poly.DomainModeling.Language.CanonicalText!
+*REMOVED*Poly.DomainModeling.Language.CanonicalText.CanonicalText(string! Text) -> void
+*REMOVED*Poly.DomainModeling.Language.CanonicalText.Deconstruct(out string! Text) -> void
+*REMOVED*Poly.DomainModeling.Language.CanonicalText.Equals(Poly.DomainModeling.Language.CanonicalText? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.CanonicalText.Text.get -> string!
+*REMOVED*Poly.DomainModeling.Language.CanonicalText.Text.init -> void
+*REMOVED*Poly.DomainModeling.Language.CanonicalTextResult
+*REMOVED*Poly.DomainModeling.Language.CanonicalTextResult.CanonicalTextResult() -> void
+*REMOVED*Poly.DomainModeling.Language.CanonicalTextResult.CanonicalTextResult(Poly.DomainModeling.Language.CanonicalText! value) -> void
+*REMOVED*Poly.DomainModeling.Language.CanonicalTextResult.CanonicalTextResult(Poly.DomainModeling.Language.NoCanonicalText! value) -> void
+*REMOVED*Poly.DomainModeling.Language.CanonicalTextResult.Value.get -> object?
+*REMOVED*Poly.DomainModeling.Language.DomainChanges
+*REMOVED*Poly.DomainModeling.Language.DomainChanges.<Clone>$() -> Poly.DomainModeling.Language.DomainChanges!
+*REMOVED*Poly.DomainModeling.Language.DomainChanges.Deconstruct(out System.Collections.Generic.List<Poly.DomainModeling.Evolution.DomainChange!>! Items) -> void
+*REMOVED*Poly.DomainModeling.Language.DomainChanges.DomainChanges(System.Collections.Generic.List<Poly.DomainModeling.Evolution.DomainChange!>! Items) -> void
+*REMOVED*Poly.DomainModeling.Language.DomainChanges.Equals(Poly.DomainModeling.Language.DomainChanges? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.DomainChanges.Items.get -> System.Collections.Generic.List<Poly.DomainModeling.Evolution.DomainChange!>!
+*REMOVED*Poly.DomainModeling.Language.DomainChanges.Items.init -> void
+*REMOVED*Poly.DomainModeling.Language.DomainDslPrinter
+*REMOVED*Poly.DomainModeling.Language.DomainDslPrinter.DomainDslPrinter() -> void
+*REMOVED*Poly.DomainModeling.Language.DomainDslPrinter.DomainDslPrinter(Poly.DomainModeling.Compile.DomainSession! session) -> void
+*REMOVED*Poly.DomainModeling.Language.DomainDslPrinter.DomainDslPrinter(Poly.DomainModeling.Compile.DomainSession! session, System.Collections.Generic.IReadOnlyList<string!>! implicitIds) -> void
+*REMOVED*Poly.DomainModeling.Language.DomainDslPrinter.DomainDslPrinter(Poly.DomainModeling.Meaning.AnnotationRegistry! annotations) -> void
+*REMOVED*Poly.DomainModeling.Language.DomainDslPrinter.Print(Poly.DomainModeling.Ontology.Domain! domain) -> string!
+*REMOVED*Poly.DomainModeling.Language.DomainDslPrinter.PrintConstraintText(Poly.DomainModeling.Ontology.Constraint! constraint) -> string!
+*REMOVED*Poly.DomainModeling.Language.DomainDslPrinter.PrintExpressionText(Poly.DomainModeling.Ontology.DomainExpression! expression) -> string!
+*REMOVED*Poly.DomainModeling.Language.DomainDslPrinter.PrintTestExpression(Poly.DomainModeling.Ontology.DomainExpression! expr) -> string!
+*REMOVED*Poly.DomainModeling.Language.DomainDslPrinter.TryPrintExpressionText(Poly.DomainModeling.Ontology.DomainExpression! expression) -> Poly.DomainModeling.Language.ExpressionPrintResult
+*REMOVED*Poly.DomainModeling.Language.DomainResolver
+*REMOVED*Poly.DomainModeling.Language.DomainResolver.DomainResolver(Poly.DomainModeling.Language.DslSyntaxTree! tree, Poly.DomainModeling.Compile.DomainSession! session) -> void
+*REMOVED*Poly.DomainModeling.Language.DomainResolver.Resolve() -> System.Collections.Generic.List<Poly.DomainModeling.Evolution.DomainChange!>!
+*REMOVED*Poly.DomainModeling.Language.DomainResolver.TryResolve() -> Poly.DomainModeling.Language.ResolveChangesResult
+*REMOVED*Poly.DomainModeling.Language.DslCursor
+*REMOVED*Poly.DomainModeling.Language.DslCursor.Advance() -> void
+*REMOVED*Poly.DomainModeling.Language.DslCursor.Consume(Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! match) -> void
+*REMOVED*Poly.DomainModeling.Language.DslCursor.Current.get -> Poly.DomainModeling.Language.DslToken
+*REMOVED*Poly.DomainModeling.Language.DslCursor.DslCursor(Poly.Grammar.ITokenReader<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! reader, Poly.Grammar.Matcher<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! matcher) -> void
+*REMOVED*Poly.DomainModeling.Language.DslCursor.DslCursor(Poly.Grammar.ITokenReader<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! reader, System.Func<Poly.Grammar.ITokenReader<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!, Poly.Grammar.Matcher<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!>! matcherFactory) -> void
+*REMOVED*Poly.DomainModeling.Language.DslCursor.Error(string! message) -> System.Exception!
+*REMOVED*Poly.DomainModeling.Language.DslCursor.Expect(Poly.DomainModeling.Language.DslTokenKind kind) -> Poly.DomainModeling.Language.DslToken
+*REMOVED*Poly.DomainModeling.Language.DslCursor.ExpectIdentifier(Poly.DomainModeling.Language.DslTokenKind kind, string! context) -> string!
+*REMOVED*Poly.DomainModeling.Language.DslCursor.Grammar.get -> Poly.Grammar.Grammar<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!
+*REMOVED*Poly.DomainModeling.Language.DslCursor.InPropertyInitializerValue.get -> bool
+*REMOVED*Poly.DomainModeling.Language.DslCursor.InPropertyInitializerValue.set -> void
+*REMOVED*Poly.DomainModeling.Language.DslCursor.MatchOrThrow(string! ruleName) -> Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!
+*REMOVED*Poly.DomainModeling.Language.DslCursor.MatchRule(string! ruleName) -> Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>?
+*REMOVED*Poly.DomainModeling.Language.DslCursor.Peek(int n = 1) -> Poly.DomainModeling.Language.DslToken
+*REMOVED*Poly.DomainModeling.Language.DslCursor.PeekIs(Poly.DomainModeling.Language.DslTokenKind kind) -> bool
+*REMOVED*Poly.DomainModeling.Language.DslExpressionFragment
+*REMOVED*Poly.DomainModeling.Language.DslExpressionParser
+*REMOVED*Poly.DomainModeling.Language.DslExpressionParser.DslExpressionParser(Poly.DomainModeling.Language.IDslParseCursor! cursor, Poly.DomainModeling.Meaning.ExpressionFormRegistry? forms = null, Poly.DomainModeling.Meaning.ExpressionFoldTable? folds = null, Poly.DomainModeling.Language.DslOperatorTable? operators = null) -> void
+*REMOVED*Poly.DomainModeling.Language.DslExpressionParser.ParseExpression() -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*Poly.DomainModeling.Language.DslGrammar
+*REMOVED*Poly.DomainModeling.Language.DslLimits
+*REMOVED*Poly.DomainModeling.Language.DslOperatorTable
+*REMOVED*Poly.DomainModeling.Language.DslOperatorTable.BinaryRows.get -> System.Collections.Generic.IReadOnlyCollection<Poly.DomainModeling.Language.BinaryRow!>!
+*REMOVED*Poly.DomainModeling.Language.DslOperatorTable.Claim(Poly.DomainModeling.Language.DslTokenKind op, Poly.DomainModeling.Ontology.DomainExpression! left, Poly.DomainModeling.Ontology.DomainExpression! right) -> Poly.DomainModeling.Ontology.DomainExpression?
+*REMOVED*Poly.DomainModeling.Language.DslOperatorTable.Fold(Poly.DomainModeling.Language.DslTokenKind op, Poly.DomainModeling.Ontology.DomainExpression! left, Poly.DomainModeling.Ontology.DomainExpression! right) -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*Poly.DomainModeling.Language.DslOperatorTable.HeadLevel(Poly.DomainModeling.Language.PrefixRow! row) -> int
+*REMOVED*Poly.DomainModeling.Language.DslOperatorTable.LevelAtOrAbove(int precedence) -> int
+*REMOVED*Poly.DomainModeling.Language.DslOperatorTable.LevelOf(Poly.DomainModeling.Language.DslTokenKind op) -> int
+*REMOVED*Poly.DomainModeling.Language.DslOperatorTable.Levels.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.OperatorLevel!>!
+*REMOVED*Poly.DomainModeling.Language.DslOperatorTable.PrefixRows.get -> System.Collections.Generic.IReadOnlyCollection<Poly.DomainModeling.Language.PrefixRow!>!
+*REMOVED*Poly.DomainModeling.Language.DslOperatorTable.TryBinary(int level, Poly.DomainModeling.Language.DslToken current, System.Func<Poly.DomainModeling.Language.DslToken>! next, out Poly.DomainModeling.Language.BinaryRow! row, out int tokens) -> bool
+*REMOVED*Poly.DomainModeling.Language.DslOperatorTable.TryPrefix(Poly.DomainModeling.Language.DslTokenKind kind, out Poly.DomainModeling.Language.PrefixRow! row) -> bool
+*REMOVED*Poly.DomainModeling.Language.DslOperatorTable.With(Poly.DomainModeling.Language.BinaryRow! row) -> Poly.DomainModeling.Language.DslOperatorTable!
+*REMOVED*Poly.DomainModeling.Language.DslOperatorTable.With(Poly.DomainModeling.Language.PrefixRow! row) -> Poly.DomainModeling.Language.DslOperatorTable!
+*REMOVED*Poly.DomainModeling.Language.DslOutline
+*REMOVED*Poly.DomainModeling.Language.DslOutline.All() -> System.Collections.Generic.IEnumerable<Poly.DomainModeling.Language.OutlineNode!>!
+*REMOVED*Poly.DomainModeling.Language.DslOutline.Declarations.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.OutlineNode!>!
+*REMOVED*Poly.DomainModeling.Language.DslOutline.Find(string! path, out string? errorCode, out string? error) -> Poly.DomainModeling.Language.OutlineNode?
+*REMOVED*Poly.DomainModeling.Language.DslOutline.FindContainer(string! path) -> Poly.DomainModeling.Language.OutlineNode?
+*REMOVED*Poly.DomainModeling.Language.DslOutline.Locate(string! domainPath) -> Poly.DomainModeling.Language.OutlineNode?
+*REMOVED*Poly.DomainModeling.Language.DslOutline.NearMisses(string! path) -> string!
+*REMOVED*Poly.DomainModeling.Language.DslOutline.Roots.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.OutlineNode!>!
+*REMOVED*Poly.DomainModeling.Language.DslSyntaxTree
+*REMOVED*Poly.DomainModeling.Language.DslSyntaxTree.<Clone>$() -> Poly.DomainModeling.Language.DslSyntaxTree!
+*REMOVED*Poly.DomainModeling.Language.DslSyntaxTree.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<string!>! Uses, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.DslToken>! Tokens) -> void
+*REMOVED*Poly.DomainModeling.Language.DslSyntaxTree.DslSyntaxTree(string! Name, System.Collections.Generic.IReadOnlyList<string!>! Uses, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.DslToken>! Tokens) -> void
+*REMOVED*Poly.DomainModeling.Language.DslSyntaxTree.Equals(Poly.DomainModeling.Language.DslSyntaxTree? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.DslSyntaxTree.HeaderEnd.get -> int
+*REMOVED*Poly.DomainModeling.Language.DslSyntaxTree.HeaderEnd.init -> void
+*REMOVED*Poly.DomainModeling.Language.DslSyntaxTree.Name.get -> string!
+*REMOVED*Poly.DomainModeling.Language.DslSyntaxTree.Name.init -> void
+*REMOVED*Poly.DomainModeling.Language.DslSyntaxTree.Tokens.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.DslToken>!
+*REMOVED*Poly.DomainModeling.Language.DslSyntaxTree.Tokens.init -> void
+*REMOVED*Poly.DomainModeling.Language.DslSyntaxTree.Uses.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*Poly.DomainModeling.Language.DslSyntaxTree.Uses.init -> void
+*REMOVED*Poly.DomainModeling.Language.DslSyntaxTree.UsesVersions.get -> System.Collections.Generic.IReadOnlyList<string?>!
+*REMOVED*Poly.DomainModeling.Language.DslSyntaxTree.UsesVersions.init -> void
+*REMOVED*Poly.DomainModeling.Language.DslToken
+*REMOVED*Poly.DomainModeling.Language.DslToken.Col.get -> int
+*REMOVED*Poly.DomainModeling.Language.DslToken.Deconstruct(out Poly.DomainModeling.Language.DslTokenKind Kind, out int Start, out int Length, out Poly.Grammar.SourceText! Source) -> void
+*REMOVED*Poly.DomainModeling.Language.DslToken.DslToken() -> void
+*REMOVED*Poly.DomainModeling.Language.DslToken.DslToken(Poly.DomainModeling.Language.DslTokenKind Kind, int Start, int Length, Poly.Grammar.SourceText! Source) -> void
+*REMOVED*Poly.DomainModeling.Language.DslToken.Equals(Poly.DomainModeling.Language.DslToken other) -> bool
+*REMOVED*Poly.DomainModeling.Language.DslToken.Kind.get -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslToken.Kind.init -> void
+*REMOVED*Poly.DomainModeling.Language.DslToken.Length.get -> int
+*REMOVED*Poly.DomainModeling.Language.DslToken.Length.init -> void
+*REMOVED*Poly.DomainModeling.Language.DslToken.Line.get -> int
+*REMOVED*Poly.DomainModeling.Language.DslToken.Name() -> string!
+*REMOVED*Poly.DomainModeling.Language.DslToken.Source.get -> Poly.Grammar.SourceText!
+*REMOVED*Poly.DomainModeling.Language.DslToken.Source.init -> void
+*REMOVED*Poly.DomainModeling.Language.DslToken.Span.get -> System.ReadOnlySpan<char>
+*REMOVED*Poly.DomainModeling.Language.DslToken.Start.get -> int
+*REMOVED*Poly.DomainModeling.Language.DslToken.Start.init -> void
+*REMOVED*Poly.DomainModeling.Language.DslToken.TextEquals(System.ReadOnlySpan<char> text, System.StringComparison comparison = System.StringComparison.Ordinal) -> bool
+*REMOVED*Poly.DomainModeling.Language.DslToken.Unescape() -> string!
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Action = 41 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.And = 28 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Arrow = 13 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.As = 70 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Assign = 30 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.BooleanType = 48 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Colon = 4 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Comma = 5 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Create = 64 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Domain = 37 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Dot = 6 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Else = 36 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.EndOfFile = 0 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Entity = 39 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Entry = 68 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Enum = 54 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Eq = 18 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Equality = 56 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Equals = 55 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Exit = 69 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.False = 44 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.For = 67 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.From = 58 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Gt = 14 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Gte = 15 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Identifier = 1 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.If = 35 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.In = 65 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Invoke = 66 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Is = 26 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.LBrace = 9 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.LBracket = 11 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.LParen = 7 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Length = 52 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Link = 59 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Lt = 16 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Lte = 17 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Many = 62 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Minus = 22 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Neq = 19 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Not = 27 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Null = 45 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Number = 2 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.NumberType = 47 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.One = 61 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Optional = 49 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Or = 29 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Owned = 63 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Pattern = 53 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Percent = 25 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Plus = 21 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Policy = 42 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Public = 71 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.RBrace = 10 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.RBracket = 12 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.RParen = 8 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Range = 51 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Relationship = 57 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Require = 34 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.SingleEq = 20 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Slash = 24 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Stage = 40 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Star = 23 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.StringLiteral = 3 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Text = 46 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.To = 31 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Transition = 32 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.True = 43 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Unique = 50 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Unlink = 60 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.Uses = 38 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenKind.When = 33 -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.DslTokenReader
+*REMOVED*Poly.DomainModeling.Language.DslTokenReader.DslTokenReader(Poly.Grammar.SourceText! source) -> void
+*REMOVED*Poly.DomainModeling.Language.DslTokenReader.DslTokenReader(string! text) -> void
+*REMOVED*Poly.DomainModeling.Language.DslTokenReader.Source.get -> Poly.Grammar.SourceText!
+*REMOVED*Poly.DomainModeling.Language.DslTokenWriter
+*REMOVED*Poly.DomainModeling.Language.DslTokenWriter.DslTokenWriter() -> void
+*REMOVED*Poly.DomainModeling.Language.DslTokenWriter.DslTokenWriter(System.Func<Poly.DomainModeling.Language.DslTokenKind, string!>! canonical) -> void
+*REMOVED*Poly.DomainModeling.Language.DslTokenWriter.ToText() -> string!
+*REMOVED*Poly.DomainModeling.Language.DslTokenWriter.Write(Poly.DomainModeling.Language.DslTokenKind kind) -> void
+*REMOVED*Poly.DomainModeling.Language.DslTokenWriter.Write(Poly.DomainModeling.Language.DslTokenKind kind, string! text) -> void
+*REMOVED*Poly.DomainModeling.Language.EditOutcome
+*REMOVED*Poly.DomainModeling.Language.EditOutcome.<Clone>$() -> Poly.DomainModeling.Language.EditOutcome!
+*REMOVED*Poly.DomainModeling.Language.EditOutcome.Applied.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.AppliedEdit!>!
+*REMOVED*Poly.DomainModeling.Language.EditOutcome.Applied.init -> void
+*REMOVED*Poly.DomainModeling.Language.EditOutcome.Deconstruct(out string? Text, out string? ErrorCode, out string? Error, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.AppliedEdit!>! Applied, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.EditRegion!>! Regions) -> void
+*REMOVED*Poly.DomainModeling.Language.EditOutcome.EditOutcome(string? Text, string? ErrorCode, string? Error, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.AppliedEdit!>! Applied, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.EditRegion!>! Regions) -> void
+*REMOVED*Poly.DomainModeling.Language.EditOutcome.Equals(Poly.DomainModeling.Language.EditOutcome? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.EditOutcome.Error.get -> string?
+*REMOVED*Poly.DomainModeling.Language.EditOutcome.Error.init -> void
+*REMOVED*Poly.DomainModeling.Language.EditOutcome.ErrorCode.get -> string?
+*REMOVED*Poly.DomainModeling.Language.EditOutcome.ErrorCode.init -> void
+*REMOVED*Poly.DomainModeling.Language.EditOutcome.Ok.get -> bool
+*REMOVED*Poly.DomainModeling.Language.EditOutcome.Regions.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.EditRegion!>!
+*REMOVED*Poly.DomainModeling.Language.EditOutcome.Regions.init -> void
+*REMOVED*Poly.DomainModeling.Language.EditOutcome.Text.get -> string?
+*REMOVED*Poly.DomainModeling.Language.EditOutcome.Text.init -> void
+*REMOVED*Poly.DomainModeling.Language.EditRegion
+*REMOVED*Poly.DomainModeling.Language.EditRegion.<Clone>$() -> Poly.DomainModeling.Language.EditRegion!
+*REMOVED*Poly.DomainModeling.Language.EditRegion.Deconstruct(out int Index, out int StartLine, out int EndLine) -> void
+*REMOVED*Poly.DomainModeling.Language.EditRegion.EditRegion(int Index, int StartLine, int EndLine) -> void
+*REMOVED*Poly.DomainModeling.Language.EditRegion.EndLine.get -> int
+*REMOVED*Poly.DomainModeling.Language.EditRegion.EndLine.init -> void
+*REMOVED*Poly.DomainModeling.Language.EditRegion.Equals(Poly.DomainModeling.Language.EditRegion? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.EditRegion.Index.get -> int
+*REMOVED*Poly.DomainModeling.Language.EditRegion.Index.init -> void
+*REMOVED*Poly.DomainModeling.Language.EditRegion.StartLine.get -> int
+*REMOVED*Poly.DomainModeling.Language.EditRegion.StartLine.init -> void
+*REMOVED*Poly.DomainModeling.Language.ExpressionParseResult
+*REMOVED*Poly.DomainModeling.Language.ExpressionParseResult.ExpressionParseResult() -> void
+*REMOVED*Poly.DomainModeling.Language.ExpressionParseResult.ExpressionParseResult(Poly.DomainModeling.Language.ParseFailure! value) -> void
+*REMOVED*Poly.DomainModeling.Language.ExpressionParseResult.ExpressionParseResult(Poly.DomainModeling.Ontology.DomainExpression! value) -> void
+*REMOVED*Poly.DomainModeling.Language.ExpressionParseResult.Value.get -> object?
+*REMOVED*Poly.DomainModeling.Language.ExpressionPrintFailure
+*REMOVED*Poly.DomainModeling.Language.ExpressionPrintFailure.<Clone>$() -> Poly.DomainModeling.Language.ExpressionPrintFailure!
+*REMOVED*Poly.DomainModeling.Language.ExpressionPrintFailure.Deconstruct(out System.Exception! Error) -> void
+*REMOVED*Poly.DomainModeling.Language.ExpressionPrintFailure.Equals(Poly.DomainModeling.Language.ExpressionPrintFailure? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.ExpressionPrintFailure.Error.get -> System.Exception!
+*REMOVED*Poly.DomainModeling.Language.ExpressionPrintFailure.Error.init -> void
+*REMOVED*Poly.DomainModeling.Language.ExpressionPrintFailure.ExpressionPrintFailure(System.Exception! Error) -> void
+*REMOVED*Poly.DomainModeling.Language.ExpressionPrintResult
+*REMOVED*Poly.DomainModeling.Language.ExpressionPrintResult.ExpressionPrintResult() -> void
+*REMOVED*Poly.DomainModeling.Language.ExpressionPrintResult.ExpressionPrintResult(Poly.DomainModeling.Language.ExpressionPrintFailure! value) -> void
+*REMOVED*Poly.DomainModeling.Language.ExpressionPrintResult.ExpressionPrintResult(Poly.DomainModeling.Language.PrintedExpressionText! value) -> void
+*REMOVED*Poly.DomainModeling.Language.ExpressionPrintResult.Value.get -> object?
+*REMOVED*Poly.DomainModeling.Language.ExpressionResolveResult
+*REMOVED*Poly.DomainModeling.Language.ExpressionResolveResult.ExpressionResolveResult() -> void
+*REMOVED*Poly.DomainModeling.Language.ExpressionResolveResult.ExpressionResolveResult(Poly.DomainModeling.Language.ParseFailure! value) -> void
+*REMOVED*Poly.DomainModeling.Language.ExpressionResolveResult.ExpressionResolveResult(Poly.DomainModeling.Ontology.DomainExpression! value) -> void
+*REMOVED*Poly.DomainModeling.Language.ExpressionResolveResult.Value.get -> object?
+*REMOVED*Poly.DomainModeling.Language.IDslParseCursor
+*REMOVED*Poly.DomainModeling.Language.IDslParseCursor.Advance() -> void
+*REMOVED*Poly.DomainModeling.Language.IDslParseCursor.Consume(Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! match) -> void
+*REMOVED*Poly.DomainModeling.Language.IDslParseCursor.Current.get -> Poly.DomainModeling.Language.DslToken
+*REMOVED*Poly.DomainModeling.Language.IDslParseCursor.Error(string! message) -> System.Exception!
+*REMOVED*Poly.DomainModeling.Language.IDslParseCursor.Expect(Poly.DomainModeling.Language.DslTokenKind kind) -> Poly.DomainModeling.Language.DslToken
+*REMOVED*Poly.DomainModeling.Language.IDslParseCursor.ExpectIdentifier(Poly.DomainModeling.Language.DslTokenKind kind, string! context) -> string!
+*REMOVED*Poly.DomainModeling.Language.IDslParseCursor.Grammar.get -> Poly.Grammar.Grammar<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!
+*REMOVED*Poly.DomainModeling.Language.IDslParseCursor.InPropertyInitializerValue.get -> bool
+*REMOVED*Poly.DomainModeling.Language.IDslParseCursor.InPropertyInitializerValue.set -> void
+*REMOVED*Poly.DomainModeling.Language.IDslParseCursor.MatchRule(string! ruleName) -> Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>?
+*REMOVED*Poly.DomainModeling.Language.IDslParseCursor.Peek(int n = 1) -> Poly.DomainModeling.Language.DslToken
+*REMOVED*Poly.DomainModeling.Language.IDslParseCursor.PeekIs(Poly.DomainModeling.Language.DslTokenKind kind) -> bool
+*REMOVED*Poly.DomainModeling.Language.NoCanonicalText
+*REMOVED*Poly.DomainModeling.Language.NoCanonicalText.<Clone>$() -> Poly.DomainModeling.Language.NoCanonicalText!
+*REMOVED*Poly.DomainModeling.Language.NoCanonicalText.Equals(Poly.DomainModeling.Language.NoCanonicalText? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.NoCanonicalText.NoCanonicalText() -> void
+*REMOVED*Poly.DomainModeling.Language.OperatorLevel
+*REMOVED*Poly.DomainModeling.Language.OperatorLevel.<Clone>$() -> Poly.DomainModeling.Language.OperatorLevel!
+*REMOVED*Poly.DomainModeling.Language.OperatorLevel.Assoc.get -> Poly.DomainModeling.Language.Assoc
+*REMOVED*Poly.DomainModeling.Language.OperatorLevel.Assoc.init -> void
+*REMOVED*Poly.DomainModeling.Language.OperatorLevel.Deconstruct(out int Precedence, out Poly.DomainModeling.Language.Assoc Assoc) -> void
+*REMOVED*Poly.DomainModeling.Language.OperatorLevel.Equals(Poly.DomainModeling.Language.OperatorLevel? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.OperatorLevel.OperatorLevel(int Precedence, Poly.DomainModeling.Language.Assoc Assoc) -> void
+*REMOVED*Poly.DomainModeling.Language.OperatorLevel.Precedence.get -> int
+*REMOVED*Poly.DomainModeling.Language.OperatorLevel.Precedence.init -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineNode
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.<Clone>$() -> Poly.DomainModeling.Language.OutlineNode!
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.Addressable.get -> bool
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.Addressable.init -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.Children.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.OutlineNode!>!
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.Children.init -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.CloseBrace.get -> int
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.CloseBrace.init -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.Deconstruct(out string! Kind, out string! Name, out string! Path, out int StartOffset, out int EndOffset, out int StartLine, out int EndLine, out string! Indent, out bool Addressable, out int OpenBrace, out int CloseBrace, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.OutlineNode!>! Children) -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.EndLine.get -> int
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.EndLine.init -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.EndOffset.get -> int
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.EndOffset.init -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.Equals(Poly.DomainModeling.Language.OutlineNode? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.Indent.get -> string!
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.Indent.init -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.Kind.get -> string!
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.Kind.init -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.Name.get -> string!
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.Name.init -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.OpenBrace.get -> int
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.OpenBrace.init -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.OutlineNode(string! Kind, string! Name, string! Path, int StartOffset, int EndOffset, int StartLine, int EndLine, string! Indent, bool Addressable, int OpenBrace, int CloseBrace, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.OutlineNode!>! Children) -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.Path.get -> string!
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.Path.init -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.SharedLine.get -> int
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.SharedLine.init -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.StartLine.get -> int
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.StartLine.init -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.StartOffset.get -> int
+*REMOVED*Poly.DomainModeling.Language.OutlineNode.StartOffset.init -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineResult
+*REMOVED*Poly.DomainModeling.Language.OutlineResult.OutlineResult() -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineResult.OutlineResult(Poly.DomainModeling.Language.DslOutline! value) -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineResult.OutlineResult(Poly.DomainModeling.Language.ParseFailure! value) -> void
+*REMOVED*Poly.DomainModeling.Language.OutlineResult.Value.get -> object?
+*REMOVED*Poly.DomainModeling.Language.ParseFailure
+*REMOVED*Poly.DomainModeling.Language.ParseFailure.<Clone>$() -> Poly.DomainModeling.Language.ParseFailure!
+*REMOVED*Poly.DomainModeling.Language.ParseFailure.Deconstruct(out System.FormatException! Error) -> void
+*REMOVED*Poly.DomainModeling.Language.ParseFailure.Equals(Poly.DomainModeling.Language.ParseFailure? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.ParseFailure.Error.get -> System.FormatException!
+*REMOVED*Poly.DomainModeling.Language.ParseFailure.Error.init -> void
+*REMOVED*Poly.DomainModeling.Language.ParseFailure.ParseFailure(System.FormatException! Error) -> void
+*REMOVED*Poly.DomainModeling.Language.ParseResult
+*REMOVED*Poly.DomainModeling.Language.ParseResult.ParseResult() -> void
+*REMOVED*Poly.DomainModeling.Language.ParseResult.ParseResult(Poly.DomainModeling.Language.DslSyntaxTree! value) -> void
+*REMOVED*Poly.DomainModeling.Language.ParseResult.ParseResult(Poly.DomainModeling.Language.ParseFailure! value) -> void
+*REMOVED*Poly.DomainModeling.Language.ParseResult.Value.get -> object?
+*REMOVED*Poly.DomainModeling.Language.PatternFoldExtensions
+*REMOVED*Poly.DomainModeling.Language.PolyDslParser
+*REMOVED*Poly.DomainModeling.Language.PolyDslParser.Parse() -> System.Collections.Generic.List<Poly.DomainModeling.Evolution.DomainChange!>!
+*REMOVED*Poly.DomainModeling.Language.PolyDslParser.PolyDslParser(string! text) -> void
+*REMOVED*Poly.DomainModeling.Language.PolyDslParser.PolyDslParser(string! text, Poly.DomainModeling.Compile.DomainSession! session) -> void
+*REMOVED*Poly.DomainModeling.Language.PolyEdit
+*REMOVED*Poly.DomainModeling.Language.PrefixRow
+*REMOVED*Poly.DomainModeling.Language.PrefixRow.<Clone>$() -> Poly.DomainModeling.Language.PrefixRow!
+*REMOVED*Poly.DomainModeling.Language.PrefixRow.Deconstruct(out Poly.DomainModeling.Language.DslTokenKind Op, out int OperandPrecedence, out System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>! Fold) -> void
+*REMOVED*Poly.DomainModeling.Language.PrefixRow.Equals(Poly.DomainModeling.Language.PrefixRow? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.PrefixRow.Fold.get -> System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>!
+*REMOVED*Poly.DomainModeling.Language.PrefixRow.Fold.init -> void
+*REMOVED*Poly.DomainModeling.Language.PrefixRow.Op.get -> Poly.DomainModeling.Language.DslTokenKind
+*REMOVED*Poly.DomainModeling.Language.PrefixRow.Op.init -> void
+*REMOVED*Poly.DomainModeling.Language.PrefixRow.OperandPrecedence.get -> int
+*REMOVED*Poly.DomainModeling.Language.PrefixRow.OperandPrecedence.init -> void
+*REMOVED*Poly.DomainModeling.Language.PrefixRow.PrefixRow(Poly.DomainModeling.Language.DslTokenKind Op, int OperandPrecedence, System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>! Fold) -> void
+*REMOVED*Poly.DomainModeling.Language.PrintedExpressionText
+*REMOVED*Poly.DomainModeling.Language.PrintedExpressionText.<Clone>$() -> Poly.DomainModeling.Language.PrintedExpressionText!
+*REMOVED*Poly.DomainModeling.Language.PrintedExpressionText.Deconstruct(out string! Text) -> void
+*REMOVED*Poly.DomainModeling.Language.PrintedExpressionText.Equals(Poly.DomainModeling.Language.PrintedExpressionText? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.PrintedExpressionText.PrintedExpressionText(string! Text) -> void
+*REMOVED*Poly.DomainModeling.Language.PrintedExpressionText.Text.get -> string!
+*REMOVED*Poly.DomainModeling.Language.PrintedExpressionText.Text.init -> void
+*REMOVED*Poly.DomainModeling.Language.ResolveChangesResult
+*REMOVED*Poly.DomainModeling.Language.ResolveChangesResult.ResolveChangesResult() -> void
+*REMOVED*Poly.DomainModeling.Language.ResolveChangesResult.ResolveChangesResult(Poly.DomainModeling.Language.DomainChanges! value) -> void
+*REMOVED*Poly.DomainModeling.Language.ResolveChangesResult.ResolveChangesResult(Poly.DomainModeling.Language.ParseFailure! value) -> void
+*REMOVED*Poly.DomainModeling.Language.ResolveChangesResult.Value.get -> object?
+*REMOVED*Poly.DomainModeling.Language.TokenList
+*REMOVED*Poly.DomainModeling.Language.TokenList.<Clone>$() -> Poly.DomainModeling.Language.TokenList!
+*REMOVED*Poly.DomainModeling.Language.TokenList.Deconstruct(out System.Collections.Generic.List<Poly.DomainModeling.Language.DslToken>! Tokens) -> void
+*REMOVED*Poly.DomainModeling.Language.TokenList.Equals(Poly.DomainModeling.Language.TokenList? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.TokenList.TokenList(System.Collections.Generic.List<Poly.DomainModeling.Language.DslToken>! Tokens) -> void
+*REMOVED*Poly.DomainModeling.Language.TokenList.Tokens.get -> System.Collections.Generic.List<Poly.DomainModeling.Language.DslToken>!
+*REMOVED*Poly.DomainModeling.Language.TokenList.Tokens.init -> void
+*REMOVED*Poly.DomainModeling.Language.TokenReadFailure
+*REMOVED*Poly.DomainModeling.Language.TokenReadFailure.<Clone>$() -> Poly.DomainModeling.Language.TokenReadFailure!
+*REMOVED*Poly.DomainModeling.Language.TokenReadFailure.Deconstruct(out System.FormatException! Error) -> void
+*REMOVED*Poly.DomainModeling.Language.TokenReadFailure.Equals(Poly.DomainModeling.Language.TokenReadFailure? other) -> bool
+*REMOVED*Poly.DomainModeling.Language.TokenReadFailure.Error.get -> System.FormatException!
+*REMOVED*Poly.DomainModeling.Language.TokenReadFailure.Error.init -> void
+*REMOVED*Poly.DomainModeling.Language.TokenReadFailure.TokenReadFailure(System.FormatException! Error) -> void
+*REMOVED*Poly.DomainModeling.Language.TokenReadResult
+*REMOVED*Poly.DomainModeling.Language.TokenReadResult.TokenReadResult() -> void
+*REMOVED*Poly.DomainModeling.Language.TokenReadResult.TokenReadResult(Poly.DomainModeling.Language.TokenList! value) -> void
+*REMOVED*Poly.DomainModeling.Language.TokenReadResult.TokenReadResult(Poly.DomainModeling.Language.TokenReadFailure! value) -> void
+*REMOVED*Poly.DomainModeling.Language.TokenReadResult.Value.get -> object?
+*REMOVED*Poly.DomainModeling.Libraries.Temporal.TemporalExpressionPrintBinders
+*REMOVED*Poly.DomainModeling.Meaning.AnnotationRegistry.ContributePatterns(Poly.Grammar.GrammarBuilder<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! builder) -> void
+*REMOVED*Poly.DomainModeling.Meaning.AnnotationRegistry.RegisterGrammarContributor(System.Action<Poly.Grammar.GrammarBuilder<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!>! contribute) -> void
+*REMOVED*Poly.DomainModeling.Meaning.CoreExpressionPrintBinders
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionFoldTable
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionFoldTable.ExpressionFoldTable() -> void
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionFoldTable.Register(string! pattern, System.Func<Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!, Poly.DomainModeling.Ontology.DomainExpression!>! fold) -> void
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionFoldTable.Register(string! rule, string! pattern, System.Func<Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!, Poly.DomainModeling.Ontology.DomainExpression!>! fold) -> void
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionFoldTable.TryFold(string! rule, Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! match, out Poly.DomainModeling.Ontology.DomainExpression! expression) -> bool
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionFormRegistry.ContributeFolds(Poly.DomainModeling.Meaning.ExpressionFoldTable! table) -> void
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionFormRegistry.ContributeGrammarPatterns(Poly.Grammar.GrammarBuilder<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! builder) -> void
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionFormRegistry.ContributePrintMappings(Poly.DomainModeling.Meaning.ExpressionPrintRegistry! registry) -> void
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionFormRegistry.RegisterBinaryClaim(Poly.DomainModeling.Language.DslTokenKind op, System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression?>! claim) -> void
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionFormRegistry.RegisterFold(string! pattern, System.Func<Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!, Poly.DomainModeling.Ontology.DomainExpression!>! fold) -> void
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionFormRegistry.RegisterFold(string! rule, string! pattern, System.Func<Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!, Poly.DomainModeling.Ontology.DomainExpression!>! fold) -> void
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionFormRegistry.RegisterGrammarContributor(System.Action<Poly.Grammar.GrammarBuilder<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!>! contribute) -> void
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionFormRegistry.RegisterPrintMapping(Poly.DomainModeling.Meaning.IExpressionPrintMapping! mapping) -> void
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionPrintRegistry
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionPrintRegistry.ExpressionPrintRegistry() -> void
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionPrintRegistry.Register(Poly.DomainModeling.Meaning.IExpressionPrintMapping! mapping) -> void
+*REMOVED*Poly.DomainModeling.Meaning.ExpressionPrintRegistry.TryMap(Poly.DomainModeling.Ontology.DomainExpression! expression, out Poly.DomainModeling.Meaning.PrintMapping mapping) -> bool
+*REMOVED*Poly.DomainModeling.Meaning.IExpressionPrintMapping
+*REMOVED*Poly.DomainModeling.Meaning.IExpressionPrintMapping.ExpressionType.get -> System.Type!
+*REMOVED*Poly.DomainModeling.Meaning.IExpressionPrintMapping.TryMap(Poly.DomainModeling.Ontology.DomainExpression! expression, out Poly.DomainModeling.Meaning.PrintMapping mapping) -> bool
+*REMOVED*Poly.DomainModeling.Meaning.PrintMapping
+*REMOVED*Poly.DomainModeling.Meaning.PrintMapping.Deconstruct(out string! Rule, out string! Pattern, out System.Action<Poly.Grammar.PrintContext<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!>? Fill, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? NamedFills) -> void
+*REMOVED*Poly.DomainModeling.Meaning.PrintMapping.Equals(Poly.DomainModeling.Meaning.PrintMapping other) -> bool
+*REMOVED*Poly.DomainModeling.Meaning.PrintMapping.Fill.get -> System.Action<Poly.Grammar.PrintContext<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!>?
+*REMOVED*Poly.DomainModeling.Meaning.PrintMapping.Fill.init -> void
+*REMOVED*Poly.DomainModeling.Meaning.PrintMapping.NamedFills.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+*REMOVED*Poly.DomainModeling.Meaning.PrintMapping.NamedFills.init -> void
+*REMOVED*Poly.DomainModeling.Meaning.PrintMapping.Pattern.get -> string!
+*REMOVED*Poly.DomainModeling.Meaning.PrintMapping.Pattern.init -> void
+*REMOVED*Poly.DomainModeling.Meaning.PrintMapping.PrintMapping() -> void
+*REMOVED*Poly.DomainModeling.Meaning.PrintMapping.PrintMapping(string! Rule, string! Pattern, System.Action<Poly.Grammar.PrintContext<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!>? Fill = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? NamedFills = null) -> void
+*REMOVED*Poly.DomainModeling.Meaning.PrintMapping.Rule.get -> string!
+*REMOVED*Poly.DomainModeling.Meaning.PrintMapping.Rule.init -> void
+*REMOVED*Poly.DomainModeling.Ontology.FunctionCall.Col.init -> void
+*REMOVED*Poly.DomainModeling.Ontology.FunctionCall.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! Arguments, out int Line, out int Col) -> void
+*REMOVED*Poly.DomainModeling.Ontology.FunctionCall.FunctionCall(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! Arguments, int Line = 0, int Col = 0) -> void
+*REMOVED*Poly.DomainModeling.Ontology.FunctionCall.Line.init -> void
+*REMOVED*Poly.DomainModeling.Ontology.Literal.Col.init -> void
+*REMOVED*Poly.DomainModeling.Ontology.Literal.Deconstruct(out object? Value, out Poly.DomainModeling.Ontology.DomainTypeReference? TypeHint, out int Line, out int Col) -> void
+*REMOVED*Poly.DomainModeling.Ontology.Literal.Line.init -> void
+*REMOVED*Poly.DomainModeling.Ontology.Literal.Literal(object? Value, Poly.DomainModeling.Ontology.DomainTypeReference? TypeHint = null, int Line = 0, int Col = 0) -> void
+*REMOVED*Poly.DomainModeling.Ontology.MatchExpr.Col.init -> void
+*REMOVED*Poly.DomainModeling.Ontology.MatchExpr.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! Arms, out Poly.DomainModeling.Ontology.DomainExpression! Else, out int Line, out int Col) -> void
+*REMOVED*Poly.DomainModeling.Ontology.MatchExpr.Line.init -> void
+*REMOVED*Poly.DomainModeling.Ontology.MatchExpr.MatchExpr(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! Arms, Poly.DomainModeling.Ontology.DomainExpression! Else, int Line = 0, int Col = 0) -> void
+*REMOVED*const Poly.DomainModeling.Language.DslLimits.DepthDetail = "expression nesting exceeds the limit of 256" -> string!
+*REMOVED*const Poly.DomainModeling.Language.DslLimits.MaxExpressionDepth = 256 -> int
+*REMOVED*const Poly.DomainModeling.Language.DslLimits.MaxStatementDepth = 64 -> int
+*REMOVED*const Poly.DomainModeling.Language.DslLimits.StatementDepthDetail = "statement nesting exceeds the limit of 64" -> string!
+*REMOVED*override Poly.DomainModeling.Language.AppliedEdit.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.AppliedEdit.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.AppliedEdit.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Language.BinaryRow.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.BinaryRow.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.BinaryRow.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Language.CanonicalText.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.CanonicalText.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.CanonicalText.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Language.DomainChanges.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.DomainChanges.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.DomainChanges.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Language.DslSyntaxTree.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.DslSyntaxTree.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.DslSyntaxTree.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Language.DslToken.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.DslTokenReader.EndOfStream(Poly.DomainModeling.Language.DslTokenKind kind) -> bool
+*REMOVED*override Poly.DomainModeling.Language.EditOutcome.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.EditOutcome.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.EditOutcome.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Language.EditRegion.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.EditRegion.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.EditRegion.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Language.ExpressionPrintFailure.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.ExpressionPrintFailure.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.ExpressionPrintFailure.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Language.NoCanonicalText.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.NoCanonicalText.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.NoCanonicalText.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Language.OperatorLevel.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.OperatorLevel.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.OperatorLevel.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Language.OutlineNode.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.OutlineNode.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.OutlineNode.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Language.ParseFailure.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.ParseFailure.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.ParseFailure.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Language.PrefixRow.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.PrefixRow.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.PrefixRow.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Language.PrintedExpressionText.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.PrintedExpressionText.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.PrintedExpressionText.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Language.TokenList.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.TokenList.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.TokenList.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Language.TokenReadFailure.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Language.TokenReadFailure.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Language.TokenReadFailure.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Meaning.PrintMapping.GetHashCode() -> int
+*REMOVED*static Poly.DomainModeling.Compile.DomainCompilation.Resolve(Poly.DomainModeling.Language.DslSyntaxTree! tree, Poly.DomainModeling.Compile.DomainSession! session) -> System.Collections.Generic.List<Poly.DomainModeling.Evolution.DomainChange!>!
+*REMOVED*static Poly.DomainModeling.Compile.DomainCompilation.TryResolve(Poly.DomainModeling.Language.DslSyntaxTree! tree, Poly.DomainModeling.Compile.DomainSession! session) -> Poly.DomainModeling.Language.ResolveChangesResult
+*REMOVED*static Poly.DomainModeling.Compile.LibrarySelection.Load(Poly.DomainModeling.Language.DslSyntaxTree! tree, Poly.DomainModeling.Compile.SessionOptions! options) -> Poly.DomainModeling.Compile.DomainSession!
+*REMOVED*static Poly.DomainModeling.Language.AppliedEdit.operator !=(Poly.DomainModeling.Language.AppliedEdit? left, Poly.DomainModeling.Language.AppliedEdit? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.AppliedEdit.operator ==(Poly.DomainModeling.Language.AppliedEdit? left, Poly.DomainModeling.Language.AppliedEdit? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.BinaryRow.operator !=(Poly.DomainModeling.Language.BinaryRow? left, Poly.DomainModeling.Language.BinaryRow? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.BinaryRow.operator ==(Poly.DomainModeling.Language.BinaryRow? left, Poly.DomainModeling.Language.BinaryRow? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.CanonicalText.operator !=(Poly.DomainModeling.Language.CanonicalText? left, Poly.DomainModeling.Language.CanonicalText? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.CanonicalText.operator ==(Poly.DomainModeling.Language.CanonicalText? left, Poly.DomainModeling.Language.CanonicalText? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DomainChanges.operator !=(Poly.DomainModeling.Language.DomainChanges? left, Poly.DomainModeling.Language.DomainChanges? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DomainChanges.operator ==(Poly.DomainModeling.Language.DomainChanges? left, Poly.DomainModeling.Language.DomainChanges? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DomainDslPrinter.EscapeStringLiteral(string! value) -> string!
+*REMOVED*static Poly.DomainModeling.Language.DslExpressionFragment.ParseExpressionFragment(string! expression) -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*static Poly.DomainModeling.Language.DslExpressionFragment.Resolve(Poly.DomainModeling.Ontology.DomainExpression! parsed, Poly.DomainModeling.Compile.DomainSession! session) -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*static Poly.DomainModeling.Language.DslExpressionFragment.TryParseExpressionFragment(string! expression) -> Poly.DomainModeling.Language.ExpressionParseResult
+*REMOVED*static Poly.DomainModeling.Language.DslExpressionFragment.TryResolve(Poly.DomainModeling.Ontology.DomainExpression! parsed, Poly.DomainModeling.Compile.DomainSession! session) -> Poly.DomainModeling.Language.ExpressionResolveResult
+*REMOVED*static Poly.DomainModeling.Language.DslGrammar.AdjacentSameLine(Poly.DomainModeling.Language.DslToken previous, Poly.DomainModeling.Language.DslToken candidate, int index) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DslGrammar.Build(System.Action<Poly.Grammar.GrammarBuilder<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!>? configure = null) -> Poly.Grammar.Grammar<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!
+*REMOVED*static Poly.DomainModeling.Language.DslGrammar.CanonicalText(Poly.DomainModeling.Language.DslTokenKind kind) -> string!
+*REMOVED*static Poly.DomainModeling.Language.DslGrammar.ContinuesUsePin(Poly.DomainModeling.Language.DslToken previous, Poly.DomainModeling.Language.DslToken candidate, int index) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DslGrammar.Core.get -> Poly.Grammar.Grammar<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!
+*REMOVED*static Poly.DomainModeling.Language.DslGrammar.For(Poly.DomainModeling.Meaning.AnnotationRegistry! annotations, Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms) -> Poly.Grammar.Grammar<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!
+*REMOVED*static Poly.DomainModeling.Language.DslGrammar.IsCompareOpKind(Poly.DomainModeling.Language.DslTokenKind kind) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DslGrammar.IsCompareToken(Poly.DomainModeling.Language.DslToken t) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DslGrammar.IsPrimitiveToken(Poly.DomainModeling.Language.DslToken t) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DslGrammar.IsPrimitiveType(Poly.DomainModeling.Language.DslTokenKind kind, string! text, System.Func<string!, bool>! isKnownPrimitiveName) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DslGrammar.IsPrimitiveTypeKind(Poly.DomainModeling.Language.DslTokenKind kind) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DslGrammar.IsValueWord(Poly.DomainModeling.Language.DslToken t) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DslGrammar.LanguageFor(Poly.DomainModeling.Meaning.AnnotationRegistry! annotations, Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms) -> Poly.Grammar.Language<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!
+*REMOVED*static Poly.DomainModeling.Language.DslGrammar.TryGetCanonicalText(Poly.DomainModeling.Language.DslTokenKind kind) -> Poly.DomainModeling.Language.CanonicalTextResult
+*REMOVED*static Poly.DomainModeling.Language.DslGrammar.Word(this Poly.Grammar.PatternBuilder<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! builder, string! word) -> Poly.Grammar.PatternBuilder<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!
+*REMOVED*static Poly.DomainModeling.Language.DslLimits.RunOnParseStack<T>(System.Func<T>! body) -> T
+*REMOVED*static Poly.DomainModeling.Language.DslOperatorTable.Core(Poly.DomainModeling.Meaning.ExpressionFormRegistry? forms = null) -> Poly.DomainModeling.Language.DslOperatorTable!
+*REMOVED*static Poly.DomainModeling.Language.DslOutline.Build(string! text) -> Poly.DomainModeling.Language.DslOutline!
+*REMOVED*static Poly.DomainModeling.Language.DslOutline.TryBuild(string! text) -> Poly.DomainModeling.Language.OutlineResult
+*REMOVED*static Poly.DomainModeling.Language.DslSyntaxTree.Parse(string! text) -> Poly.DomainModeling.Language.DslSyntaxTree!
+*REMOVED*static Poly.DomainModeling.Language.DslSyntaxTree.TryParse(string! text) -> Poly.DomainModeling.Language.ParseResult
+*REMOVED*static Poly.DomainModeling.Language.DslSyntaxTree.TryReadUse(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Language.DslToken>! tokens, int usesIndex, out string! id, out string? version, out int nextIndex) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DslSyntaxTree.operator !=(Poly.DomainModeling.Language.DslSyntaxTree? left, Poly.DomainModeling.Language.DslSyntaxTree? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DslSyntaxTree.operator ==(Poly.DomainModeling.Language.DslSyntaxTree? left, Poly.DomainModeling.Language.DslSyntaxTree? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DslToken.operator !=(Poly.DomainModeling.Language.DslToken left, Poly.DomainModeling.Language.DslToken right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DslToken.operator ==(Poly.DomainModeling.Language.DslToken left, Poly.DomainModeling.Language.DslToken right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DslTokenReader.IsIdentifier(string? text) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DslTokenReader.IsPropertyName(string? name, string! typeName, System.Func<string!, bool>! isKnownPrimitiveName) -> bool
+*REMOVED*static Poly.DomainModeling.Language.DslTokenReader.TryReadAll(string! text) -> Poly.DomainModeling.Language.TokenReadResult
+*REMOVED*static Poly.DomainModeling.Language.EditOutcome.Fail(string! code, string! message) -> Poly.DomainModeling.Language.EditOutcome!
+*REMOVED*static Poly.DomainModeling.Language.EditOutcome.operator !=(Poly.DomainModeling.Language.EditOutcome? left, Poly.DomainModeling.Language.EditOutcome? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.EditOutcome.operator ==(Poly.DomainModeling.Language.EditOutcome? left, Poly.DomainModeling.Language.EditOutcome? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.EditRegion.operator !=(Poly.DomainModeling.Language.EditRegion? left, Poly.DomainModeling.Language.EditRegion? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.EditRegion.operator ==(Poly.DomainModeling.Language.EditRegion? left, Poly.DomainModeling.Language.EditRegion? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.ExpressionPrintFailure.operator !=(Poly.DomainModeling.Language.ExpressionPrintFailure? left, Poly.DomainModeling.Language.ExpressionPrintFailure? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.ExpressionPrintFailure.operator ==(Poly.DomainModeling.Language.ExpressionPrintFailure? left, Poly.DomainModeling.Language.ExpressionPrintFailure? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.NoCanonicalText.operator !=(Poly.DomainModeling.Language.NoCanonicalText? left, Poly.DomainModeling.Language.NoCanonicalText? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.NoCanonicalText.operator ==(Poly.DomainModeling.Language.NoCanonicalText? left, Poly.DomainModeling.Language.NoCanonicalText? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.OperatorLevel.operator !=(Poly.DomainModeling.Language.OperatorLevel? left, Poly.DomainModeling.Language.OperatorLevel? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.OperatorLevel.operator ==(Poly.DomainModeling.Language.OperatorLevel? left, Poly.DomainModeling.Language.OperatorLevel? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.OutlineNode.operator !=(Poly.DomainModeling.Language.OutlineNode? left, Poly.DomainModeling.Language.OutlineNode? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.OutlineNode.operator ==(Poly.DomainModeling.Language.OutlineNode? left, Poly.DomainModeling.Language.OutlineNode? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.ParseFailure.operator !=(Poly.DomainModeling.Language.ParseFailure? left, Poly.DomainModeling.Language.ParseFailure? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.ParseFailure.operator ==(Poly.DomainModeling.Language.ParseFailure? left, Poly.DomainModeling.Language.ParseFailure? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.PatternFoldExtensions.AttachFold(this Poly.Grammar.GrammarBuilder<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! builder, string! ruleName, string! patternName, System.Func<Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!, Poly.DomainModeling.Ontology.DomainExpression!>! fold) -> Poly.Grammar.GrammarBuilder<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!
+*REMOVED*static Poly.DomainModeling.Language.PatternFoldExtensions.Fold(this Poly.Grammar.PatternBuilder<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! builder, System.Func<Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!, Poly.DomainModeling.Ontology.DomainExpression!>! fold) -> Poly.Grammar.PatternBuilder<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!
+*REMOVED*static Poly.DomainModeling.Language.PatternFoldExtensions.TryFoldExpression(this Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! match, out Poly.DomainModeling.Ontology.DomainExpression! expression) -> bool
+*REMOVED*static Poly.DomainModeling.Language.PolyDslParser.TryParse(string! text, Poly.DomainModeling.Compile.DomainSession! session) -> Poly.DomainModeling.Language.ResolveChangesResult
+*REMOVED*static Poly.DomainModeling.Language.PolyEdit.Apply(string! source, string! editJson) -> Poly.DomainModeling.Language.EditOutcome!
+*REMOVED*static Poly.DomainModeling.Language.PrefixRow.operator !=(Poly.DomainModeling.Language.PrefixRow? left, Poly.DomainModeling.Language.PrefixRow? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.PrefixRow.operator ==(Poly.DomainModeling.Language.PrefixRow? left, Poly.DomainModeling.Language.PrefixRow? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.PrintedExpressionText.operator !=(Poly.DomainModeling.Language.PrintedExpressionText? left, Poly.DomainModeling.Language.PrintedExpressionText? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.PrintedExpressionText.operator ==(Poly.DomainModeling.Language.PrintedExpressionText? left, Poly.DomainModeling.Language.PrintedExpressionText? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.TokenList.operator !=(Poly.DomainModeling.Language.TokenList? left, Poly.DomainModeling.Language.TokenList? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.TokenList.operator ==(Poly.DomainModeling.Language.TokenList? left, Poly.DomainModeling.Language.TokenList? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.TokenReadFailure.operator !=(Poly.DomainModeling.Language.TokenReadFailure? left, Poly.DomainModeling.Language.TokenReadFailure? right) -> bool
+*REMOVED*static Poly.DomainModeling.Language.TokenReadFailure.operator ==(Poly.DomainModeling.Language.TokenReadFailure? left, Poly.DomainModeling.Language.TokenReadFailure? right) -> bool
+*REMOVED*static Poly.DomainModeling.Libraries.Temporal.TemporalExpressionPrintBinders.ContributeGrammarPatterns(Poly.Grammar.GrammarBuilder<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! g) -> void
+*REMOVED*static Poly.DomainModeling.Libraries.Temporal.TemporalExpressionPrintBinders.Register(Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms) -> void
+*REMOVED*static Poly.DomainModeling.Libraries.Temporal.TemporalExpressionPrintBinders.RegisterFolds(Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms) -> void
+*REMOVED*static Poly.DomainModeling.Meaning.CoreExpressionPrintBinders.Register(Poly.DomainModeling.Meaning.ExpressionPrintRegistry! registry) -> void
+*REMOVED*static Poly.DomainModeling.Meaning.ExpressionFoldTable.Core() -> Poly.DomainModeling.Meaning.ExpressionFoldTable!
+*REMOVED*static Poly.DomainModeling.Meaning.ExpressionFoldTable.False(Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! match) -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*static Poly.DomainModeling.Meaning.ExpressionFoldTable.Ident(Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! match) -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*static Poly.DomainModeling.Meaning.ExpressionFoldTable.Null(Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! match) -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*static Poly.DomainModeling.Meaning.ExpressionFoldTable.Number(Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! match) -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*static Poly.DomainModeling.Meaning.ExpressionFoldTable.String(Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! match) -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*static Poly.DomainModeling.Meaning.ExpressionFoldTable.True(Poly.Grammar.MatchResult<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>! match) -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*static Poly.DomainModeling.Meaning.PrintMapping.operator !=(Poly.DomainModeling.Meaning.PrintMapping left, Poly.DomainModeling.Meaning.PrintMapping right) -> bool
+*REMOVED*static Poly.DomainModeling.Meaning.PrintMapping.operator ==(Poly.DomainModeling.Meaning.PrintMapping left, Poly.DomainModeling.Meaning.PrintMapping right) -> bool
+*REMOVED*static Poly.DomainModeling.Ontology.DomainExpression.Call(string! functionName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! arguments, int line = 0, int col = 0) -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*static Poly.DomainModeling.Ontology.DomainExpression.Literal(object? value, Poly.DomainModeling.Ontology.DomainTypeReference? typeHint = null, int line = 0, int col = 0) -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*static Poly.DomainModeling.Ontology.DomainExpression.Match(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! arms, Poly.DomainModeling.Ontology.DomainExpression! else, int line = 0, int col = 0) -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*~override Poly.DomainModeling.Language.DslToken.Equals(object obj) -> bool
+*REMOVED*~override Poly.DomainModeling.Language.DslToken.ToString() -> string
+*REMOVED*~override Poly.DomainModeling.Meaning.PrintMapping.Equals(object obj) -> bool
+*REMOVED*~override Poly.DomainModeling.Meaning.PrintMapping.ToString() -> string
+Poly.DomainModeling.Analysis.ExactNumber
+Poly.DomainModeling.Analysis.ExactNumber.Equals(Poly.DomainModeling.Analysis.ExactNumber other) -> bool
+Poly.DomainModeling.Analysis.ExactNumber.ExactNumber() -> void
+Poly.DomainModeling.Analysis.ExactNumber.ToDecimal() -> decimal
+Poly.DomainModeling.Analysis.PolicyNegation
+Poly.DomainModeling.Compile.FrontEndChanges
+Poly.DomainModeling.Compile.FrontEndChanges.<Clone>$() -> Poly.DomainModeling.Compile.FrontEndChanges!
+Poly.DomainModeling.Compile.FrontEndChanges.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Evolution.DomainChange!>! Items) -> void
+Poly.DomainModeling.Compile.FrontEndChanges.Equals(Poly.DomainModeling.Compile.FrontEndChanges? other) -> bool
+Poly.DomainModeling.Compile.FrontEndChanges.FrontEndChanges(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Evolution.DomainChange!>! Items) -> void
+Poly.DomainModeling.Compile.FrontEndChanges.Items.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Evolution.DomainChange!>!
+Poly.DomainModeling.Compile.FrontEndChanges.Items.init -> void
+Poly.DomainModeling.Compile.FrontEndDocument
+Poly.DomainModeling.Compile.FrontEndDocument.<Clone>$() -> Poly.DomainModeling.Compile.FrontEndDocument!
+Poly.DomainModeling.Compile.FrontEndDocument.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<string!>! Uses, out System.Collections.Generic.IReadOnlyList<string?>! Versions, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.FrontEndUse!>! UsesTokens, out object? Payload) -> void
+Poly.DomainModeling.Compile.FrontEndDocument.Equals(Poly.DomainModeling.Compile.FrontEndDocument? other) -> bool
+Poly.DomainModeling.Compile.FrontEndDocument.FrontEndDocument(string! Name, System.Collections.Generic.IReadOnlyList<string!>! Uses, System.Collections.Generic.IReadOnlyList<string?>! Versions, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.FrontEndUse!>! UsesTokens, object? Payload = null) -> void
+Poly.DomainModeling.Compile.FrontEndDocument.Name.get -> string!
+Poly.DomainModeling.Compile.FrontEndDocument.Name.init -> void
+Poly.DomainModeling.Compile.FrontEndDocument.Payload.get -> object?
+Poly.DomainModeling.Compile.FrontEndDocument.Payload.init -> void
+Poly.DomainModeling.Compile.FrontEndDocument.Uses.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Compile.FrontEndDocument.Uses.init -> void
+Poly.DomainModeling.Compile.FrontEndDocument.UsesTokens.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.FrontEndUse!>!
+Poly.DomainModeling.Compile.FrontEndDocument.UsesTokens.init -> void
+Poly.DomainModeling.Compile.FrontEndDocument.Versions.get -> System.Collections.Generic.IReadOnlyList<string?>!
+Poly.DomainModeling.Compile.FrontEndDocument.Versions.init -> void
+Poly.DomainModeling.Compile.FrontEndDocumentResult
+Poly.DomainModeling.Compile.FrontEndDocumentResult.FrontEndDocumentResult() -> void
+Poly.DomainModeling.Compile.FrontEndDocumentResult.FrontEndDocumentResult(Poly.DomainModeling.Compile.FrontEndDocument! value) -> void
+Poly.DomainModeling.Compile.FrontEndDocumentResult.FrontEndDocumentResult(Poly.DomainModeling.Compile.FrontEndFailure! value) -> void
+Poly.DomainModeling.Compile.FrontEndDocumentResult.Value.get -> object?
+Poly.DomainModeling.Compile.FrontEndFailure
+Poly.DomainModeling.Compile.FrontEndFailure.<Clone>$() -> Poly.DomainModeling.Compile.FrontEndFailure!
+Poly.DomainModeling.Compile.FrontEndFailure.Deconstruct(out System.Exception! Error) -> void
+Poly.DomainModeling.Compile.FrontEndFailure.Equals(Poly.DomainModeling.Compile.FrontEndFailure? other) -> bool
+Poly.DomainModeling.Compile.FrontEndFailure.Error.get -> System.Exception!
+Poly.DomainModeling.Compile.FrontEndFailure.Error.init -> void
+Poly.DomainModeling.Compile.FrontEndFailure.FrontEndFailure(System.Exception! Error) -> void
+Poly.DomainModeling.Compile.FrontEndLocation
+Poly.DomainModeling.Compile.FrontEndLocation.<Clone>$() -> Poly.DomainModeling.Compile.FrontEndLocation!
+Poly.DomainModeling.Compile.FrontEndLocation.Deconstruct(out int Offset, out int Length, out string! Name) -> void
+Poly.DomainModeling.Compile.FrontEndLocation.Equals(Poly.DomainModeling.Compile.FrontEndLocation? other) -> bool
+Poly.DomainModeling.Compile.FrontEndLocation.FrontEndLocation(int Offset, int Length, string! Name) -> void
+Poly.DomainModeling.Compile.FrontEndLocation.Length.get -> int
+Poly.DomainModeling.Compile.FrontEndLocation.Length.init -> void
+Poly.DomainModeling.Compile.FrontEndLocation.Name.get -> string!
+Poly.DomainModeling.Compile.FrontEndLocation.Name.init -> void
+Poly.DomainModeling.Compile.FrontEndLocation.Offset.get -> int
+Poly.DomainModeling.Compile.FrontEndLocation.Offset.init -> void
+Poly.DomainModeling.Compile.FrontEndResolveResult
+Poly.DomainModeling.Compile.FrontEndResolveResult.FrontEndResolveResult() -> void
+Poly.DomainModeling.Compile.FrontEndResolveResult.FrontEndResolveResult(Poly.DomainModeling.Compile.FrontEndChanges! value) -> void
+Poly.DomainModeling.Compile.FrontEndResolveResult.FrontEndResolveResult(Poly.DomainModeling.Compile.FrontEndFailure! value) -> void
+Poly.DomainModeling.Compile.FrontEndResolveResult.Value.get -> object?
+Poly.DomainModeling.Compile.FrontEndUse
+Poly.DomainModeling.Compile.FrontEndUse.<Clone>$() -> Poly.DomainModeling.Compile.FrontEndUse!
+Poly.DomainModeling.Compile.FrontEndUse.Deconstruct(out string! Id, out string? Version, out int Start, out int Length) -> void
+Poly.DomainModeling.Compile.FrontEndUse.Equals(Poly.DomainModeling.Compile.FrontEndUse? other) -> bool
+Poly.DomainModeling.Compile.FrontEndUse.FrontEndUse(string! Id, string? Version, int Start, int Length) -> void
+Poly.DomainModeling.Compile.FrontEndUse.Id.get -> string!
+Poly.DomainModeling.Compile.FrontEndUse.Id.init -> void
+Poly.DomainModeling.Compile.FrontEndUse.Length.get -> int
+Poly.DomainModeling.Compile.FrontEndUse.Length.init -> void
+Poly.DomainModeling.Compile.FrontEndUse.Start.get -> int
+Poly.DomainModeling.Compile.FrontEndUse.Start.init -> void
+Poly.DomainModeling.Compile.FrontEndUse.Version.get -> string?
+Poly.DomainModeling.Compile.FrontEndUse.Version.init -> void
+Poly.DomainModeling.Compile.IFrontEnd
+Poly.DomainModeling.Compile.IFrontEnd.Id.get -> string!
+Poly.DomainModeling.Compile.IFrontEnd.Locate(Poly.DomainModeling.Compile.FrontEndDocument! document, string! text, string! elementPath) -> Poly.DomainModeling.Compile.FrontEndLocation?
+Poly.DomainModeling.Compile.IFrontEnd.ParseHeader(string! text) -> Poly.DomainModeling.Compile.FrontEndDocumentResult
+Poly.DomainModeling.Compile.IFrontEnd.Resolve(Poly.DomainModeling.Compile.FrontEndDocument! document, System.Collections.Generic.IReadOnlyList<string!>! uses, System.Collections.Generic.IReadOnlyList<string?>! versions, Poly.DomainModeling.Compile.DomainSession! session) -> Poly.DomainModeling.Compile.FrontEndResolveResult
+Poly.DomainModeling.Evolution.SetEntityMemberOrderChange
+Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.Deconstruct(out string! EntityName, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.EntityMemberRef>! MemberOrder) -> void
+Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.EntityName.get -> string!
+Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.EntityName.init -> void
+Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.Equals(Poly.DomainModeling.Evolution.SetEntityMemberOrderChange? other) -> bool
+Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.MemberOrder.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.EntityMemberRef>!
+Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.MemberOrder.init -> void
+Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.SetEntityMemberOrderChange(string! EntityName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.EntityMemberRef>! MemberOrder) -> void
+Poly.DomainModeling.Libraries.Temporal.DurationUnits
+Poly.DomainModeling.Meaning.AnnotationRegistry.FindExtension<T>() -> T?
+Poly.DomainModeling.Meaning.AnnotationRegistry.GetOrAddExtension<T>(System.Func<T!>! create) -> T!
+Poly.DomainModeling.Meaning.ExpressionFormRegistry.FindExtension<T>() -> T?
+Poly.DomainModeling.Meaning.ExpressionFormRegistry.GetOrAddExtension<T>(System.Func<T!>! create) -> T!
+Poly.DomainModeling.Meaning.IRegistryExtension
+Poly.DomainModeling.Meaning.IRegistryExtension.Clone() -> Poly.DomainModeling.Meaning.IRegistryExtension!
+Poly.DomainModeling.Ontology.Constraints.ConstraintKind.Print.get -> System.Func<Poly.DomainModeling.Ontology.Constraint!, Poly.DomainModeling.Ontology.Constraints.IConstraintPrintHost!, string!>?
+Poly.DomainModeling.Ontology.Constraints.ConstraintKind.PrintedInDsl.get -> bool
+Poly.DomainModeling.Ontology.Constraints.IConstraintPrintHost
+Poly.DomainModeling.Ontology.Constraints.IConstraintPrintHost.Bound(object? bound) -> string!
+Poly.DomainModeling.Ontology.Constraints.IConstraintPrintHost.EscapeString(string! value) -> string!
+Poly.DomainModeling.Ontology.Constraints.IConstraintPrintHost.Expression(Poly.DomainModeling.Ontology.DomainExpression! expression) -> string!
+Poly.DomainModeling.Ontology.Constraints.IConstraintPrintHost.Literal(object? value) -> string!
+Poly.DomainModeling.Ontology.Constraints.IConstraintPrintHost.Number(object! value) -> string!
+Poly.DomainModeling.Ontology.Entity.InitialStageName.get -> string?
+Poly.DomainModeling.Ontology.Entity.KeyProperties.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Ontology.EntityDeclarationOrder
+Poly.DomainModeling.Ontology.EntityMemberKind
+Poly.DomainModeling.Ontology.EntityMemberKind.Action = 3 -> Poly.DomainModeling.Ontology.EntityMemberKind
+Poly.DomainModeling.Ontology.EntityMemberKind.Navigation = 1 -> Poly.DomainModeling.Ontology.EntityMemberKind
+Poly.DomainModeling.Ontology.EntityMemberKind.Policy = 4 -> Poly.DomainModeling.Ontology.EntityMemberKind
+Poly.DomainModeling.Ontology.EntityMemberKind.Property = 0 -> Poly.DomainModeling.Ontology.EntityMemberKind
+Poly.DomainModeling.Ontology.EntityMemberKind.Stage = 2 -> Poly.DomainModeling.Ontology.EntityMemberKind
+Poly.DomainModeling.Ontology.EntityMemberRef
+Poly.DomainModeling.Ontology.EntityMemberRef.Deconstruct(out Poly.DomainModeling.Ontology.EntityMemberKind Kind, out string! Name) -> void
+Poly.DomainModeling.Ontology.EntityMemberRef.EntityMemberRef() -> void
+Poly.DomainModeling.Ontology.EntityMemberRef.EntityMemberRef(Poly.DomainModeling.Ontology.EntityMemberKind Kind, string! Name) -> void
+Poly.DomainModeling.Ontology.EntityMemberRef.Equals(Poly.DomainModeling.Ontology.EntityMemberRef other) -> bool
+Poly.DomainModeling.Ontology.EntityMemberRef.Kind.get -> Poly.DomainModeling.Ontology.EntityMemberKind
+Poly.DomainModeling.Ontology.EntityMemberRef.Kind.init -> void
+Poly.DomainModeling.Ontology.EntityMemberRef.Name.get -> string!
+Poly.DomainModeling.Ontology.EntityMemberRef.Name.init -> void
+Poly.DomainModeling.Ontology.FunctionCall.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! Arguments, out Poly.DomainModeling.Ontology.SourcePosition? Position) -> void
+Poly.DomainModeling.Ontology.FunctionCall.FunctionCall(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! Arguments, Poly.DomainModeling.Ontology.SourcePosition? Position = null) -> void
+Poly.DomainModeling.Ontology.FunctionCall.Position.get -> Poly.DomainModeling.Ontology.SourcePosition?
+Poly.DomainModeling.Ontology.FunctionCall.Position.init -> void
+Poly.DomainModeling.Ontology.Literal.Deconstruct(out object? Value, out Poly.DomainModeling.Ontology.DomainTypeReference? TypeHint, out Poly.DomainModeling.Ontology.SourcePosition? Position) -> void
+Poly.DomainModeling.Ontology.Literal.Literal(object? Value, Poly.DomainModeling.Ontology.DomainTypeReference? TypeHint = null, Poly.DomainModeling.Ontology.SourcePosition? Position = null) -> void
+Poly.DomainModeling.Ontology.Literal.Position.get -> Poly.DomainModeling.Ontology.SourcePosition?
+Poly.DomainModeling.Ontology.Literal.Position.init -> void
+Poly.DomainModeling.Ontology.MatchExpr.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! Arms, out Poly.DomainModeling.Ontology.DomainExpression! Else, out Poly.DomainModeling.Ontology.SourcePosition? Position) -> void
+Poly.DomainModeling.Ontology.MatchExpr.MatchExpr(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! Arms, Poly.DomainModeling.Ontology.DomainExpression! Else, Poly.DomainModeling.Ontology.SourcePosition? Position = null) -> void
+Poly.DomainModeling.Ontology.MatchExpr.Position.get -> Poly.DomainModeling.Ontology.SourcePosition?
+Poly.DomainModeling.Ontology.MatchExpr.Position.init -> void
+Poly.DomainModeling.Ontology.NumberText
+Poly.DomainModeling.Ontology.OrderedMember
+Poly.DomainModeling.Ontology.OrderedMember.Deconstruct(out Poly.DomainModeling.Ontology.EntityMemberKind Kind, out Poly.AbstractSyntax.Node! Node) -> void
+Poly.DomainModeling.Ontology.OrderedMember.Equals(Poly.DomainModeling.Ontology.OrderedMember other) -> bool
+Poly.DomainModeling.Ontology.OrderedMember.Kind.get -> Poly.DomainModeling.Ontology.EntityMemberKind
+Poly.DomainModeling.Ontology.OrderedMember.Kind.init -> void
+Poly.DomainModeling.Ontology.OrderedMember.Node.get -> Poly.AbstractSyntax.Node!
+Poly.DomainModeling.Ontology.OrderedMember.Node.init -> void
+Poly.DomainModeling.Ontology.OrderedMember.OrderedMember() -> void
+Poly.DomainModeling.Ontology.OrderedMember.OrderedMember(Poly.DomainModeling.Ontology.EntityMemberKind Kind, Poly.AbstractSyntax.Node! Node) -> void
+Poly.DomainModeling.Ontology.SourcePosition
+Poly.DomainModeling.Ontology.SourcePosition.Column.get -> int
+Poly.DomainModeling.Ontology.SourcePosition.Column.init -> void
+Poly.DomainModeling.Ontology.SourcePosition.Deconstruct(out int Line, out int Column) -> void
+Poly.DomainModeling.Ontology.SourcePosition.Equals(Poly.DomainModeling.Ontology.SourcePosition other) -> bool
+Poly.DomainModeling.Ontology.SourcePosition.IsPlaced.get -> bool
+Poly.DomainModeling.Ontology.SourcePosition.Line.get -> int
+Poly.DomainModeling.Ontology.SourcePosition.Line.init -> void
+Poly.DomainModeling.Ontology.SourcePosition.SourcePosition() -> void
+Poly.DomainModeling.Ontology.SourcePosition.SourcePosition(int Line, int Column) -> void
+const Poly.DomainModeling.Analysis.ExactNumber.MaxScale = 28 -> int
+override Poly.DomainModeling.Analysis.ExactNumber.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ExactNumber.GetHashCode() -> int
+override Poly.DomainModeling.Compile.FrontEndChanges.Equals(object? obj) -> bool
+override Poly.DomainModeling.Compile.FrontEndChanges.GetHashCode() -> int
+override Poly.DomainModeling.Compile.FrontEndChanges.ToString() -> string!
+override Poly.DomainModeling.Compile.FrontEndDocument.Equals(object? obj) -> bool
+override Poly.DomainModeling.Compile.FrontEndDocument.GetHashCode() -> int
+override Poly.DomainModeling.Compile.FrontEndDocument.ToString() -> string!
+override Poly.DomainModeling.Compile.FrontEndFailure.Equals(object? obj) -> bool
+override Poly.DomainModeling.Compile.FrontEndFailure.GetHashCode() -> int
+override Poly.DomainModeling.Compile.FrontEndFailure.ToString() -> string!
+override Poly.DomainModeling.Compile.FrontEndLocation.Equals(object? obj) -> bool
+override Poly.DomainModeling.Compile.FrontEndLocation.GetHashCode() -> int
+override Poly.DomainModeling.Compile.FrontEndLocation.ToString() -> string!
+override Poly.DomainModeling.Compile.FrontEndUse.Equals(object? obj) -> bool
+override Poly.DomainModeling.Compile.FrontEndUse.GetHashCode() -> int
+override Poly.DomainModeling.Compile.FrontEndUse.ToString() -> string!
+override Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.<Clone>$() -> Poly.DomainModeling.Evolution.SetEntityMemberOrderChange!
+override Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.Equals(object? obj) -> bool
+override Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.ToString() -> string!
+override Poly.DomainModeling.Ontology.EntityMemberRef.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.OrderedMember.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.SourcePosition.GetHashCode() -> int
+override sealed Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+static Poly.DomainModeling.Analysis.ExactNumber.TryParseDecimalText(string! text) -> Poly.DomainModeling.Analysis.ExactNumber?
+static Poly.DomainModeling.Analysis.PolicyNegation.IsMarker(string! policyName) -> bool
+static Poly.DomainModeling.Analysis.PolicyNegation.NameOf(string! policyName) -> string!
+static Poly.DomainModeling.Analysis.PolicyNegation.TryGetNegated(string! policyName, out string! negatedName) -> bool
+static Poly.DomainModeling.Compile.DomainSession.ForSource(Poly.DomainModeling.Compile.IFrontEnd! frontEnd, string! poly, System.Collections.Generic.IReadOnlyList<string!>! seed, Poly.DomainModeling.Compile.LibraryCatalog? catalog = null) -> Poly.DomainModeling.Compile.DomainSession!
+static Poly.DomainModeling.Compile.FrontEndChanges.operator !=(Poly.DomainModeling.Compile.FrontEndChanges? left, Poly.DomainModeling.Compile.FrontEndChanges? right) -> bool
+static Poly.DomainModeling.Compile.FrontEndChanges.operator ==(Poly.DomainModeling.Compile.FrontEndChanges? left, Poly.DomainModeling.Compile.FrontEndChanges? right) -> bool
+static Poly.DomainModeling.Compile.FrontEndDocument.operator !=(Poly.DomainModeling.Compile.FrontEndDocument? left, Poly.DomainModeling.Compile.FrontEndDocument? right) -> bool
+static Poly.DomainModeling.Compile.FrontEndDocument.operator ==(Poly.DomainModeling.Compile.FrontEndDocument? left, Poly.DomainModeling.Compile.FrontEndDocument? right) -> bool
+static Poly.DomainModeling.Compile.FrontEndFailure.operator !=(Poly.DomainModeling.Compile.FrontEndFailure? left, Poly.DomainModeling.Compile.FrontEndFailure? right) -> bool
+static Poly.DomainModeling.Compile.FrontEndFailure.operator ==(Poly.DomainModeling.Compile.FrontEndFailure? left, Poly.DomainModeling.Compile.FrontEndFailure? right) -> bool
+static Poly.DomainModeling.Compile.FrontEndLocation.operator !=(Poly.DomainModeling.Compile.FrontEndLocation? left, Poly.DomainModeling.Compile.FrontEndLocation? right) -> bool
+static Poly.DomainModeling.Compile.FrontEndLocation.operator ==(Poly.DomainModeling.Compile.FrontEndLocation? left, Poly.DomainModeling.Compile.FrontEndLocation? right) -> bool
+static Poly.DomainModeling.Compile.FrontEndUse.operator !=(Poly.DomainModeling.Compile.FrontEndUse? left, Poly.DomainModeling.Compile.FrontEndUse? right) -> bool
+static Poly.DomainModeling.Compile.FrontEndUse.operator ==(Poly.DomainModeling.Compile.FrontEndUse? left, Poly.DomainModeling.Compile.FrontEndUse? right) -> bool
+static Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.operator !=(Poly.DomainModeling.Evolution.SetEntityMemberOrderChange? left, Poly.DomainModeling.Evolution.SetEntityMemberOrderChange? right) -> bool
+static Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.operator ==(Poly.DomainModeling.Evolution.SetEntityMemberOrderChange? left, Poly.DomainModeling.Evolution.SetEntityMemberOrderChange? right) -> bool
+static Poly.DomainModeling.Libraries.Temporal.DurationForm.Spell(Poly.DomainModeling.Libraries.Temporal.DateOperationKind kind) -> string!
+static Poly.DomainModeling.Libraries.Temporal.DurationForm.ToKind(Poly.DomainModeling.Libraries.Temporal.DurationUnit unit) -> Poly.DomainModeling.Libraries.Temporal.DateOperationKind
+static Poly.DomainModeling.Libraries.Temporal.DurationUnits.IsUnit(System.ReadOnlySpan<char> text) -> bool
+static Poly.DomainModeling.Libraries.Temporal.DurationUnits.LegalUnits.get -> string!
+static Poly.DomainModeling.Libraries.Temporal.DurationUnits.TryGetUnit(System.ReadOnlySpan<char> text, out Poly.DomainModeling.Libraries.Temporal.DurationUnit unit) -> bool
+static Poly.DomainModeling.Ontology.DomainExpression.Call(string! functionName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! arguments, Poly.DomainModeling.Ontology.SourcePosition? position = null) -> Poly.DomainModeling.Ontology.DomainExpression!
+static Poly.DomainModeling.Ontology.DomainExpression.Literal(object? value, Poly.DomainModeling.Ontology.DomainTypeReference? typeHint = null, Poly.DomainModeling.Ontology.SourcePosition? position = null) -> Poly.DomainModeling.Ontology.DomainExpression!
+static Poly.DomainModeling.Ontology.DomainExpression.Match(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! arms, Poly.DomainModeling.Ontology.DomainExpression! else, Poly.DomainModeling.Ontology.SourcePosition? position = null) -> Poly.DomainModeling.Ontology.DomainExpression!
+static Poly.DomainModeling.Ontology.EntityDeclarationOrder.Members(Poly.DomainModeling.Ontology.Entity! entity) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.OrderedMember>!
+static Poly.DomainModeling.Ontology.EntityMemberRef.operator !=(Poly.DomainModeling.Ontology.EntityMemberRef left, Poly.DomainModeling.Ontology.EntityMemberRef right) -> bool
+static Poly.DomainModeling.Ontology.EntityMemberRef.operator ==(Poly.DomainModeling.Ontology.EntityMemberRef left, Poly.DomainModeling.Ontology.EntityMemberRef right) -> bool
+static Poly.DomainModeling.Ontology.NumberText.Format(object? value) -> string!
+static Poly.DomainModeling.Ontology.NumberText.IsNumber(object? value) -> bool
+static Poly.DomainModeling.Ontology.OrderedMember.operator !=(Poly.DomainModeling.Ontology.OrderedMember left, Poly.DomainModeling.Ontology.OrderedMember right) -> bool
+static Poly.DomainModeling.Ontology.OrderedMember.operator ==(Poly.DomainModeling.Ontology.OrderedMember left, Poly.DomainModeling.Ontology.OrderedMember right) -> bool
+static Poly.DomainModeling.Ontology.SourcePosition.Of(int line, int column) -> Poly.DomainModeling.Ontology.SourcePosition?
+static Poly.DomainModeling.Ontology.SourcePosition.operator !=(Poly.DomainModeling.Ontology.SourcePosition left, Poly.DomainModeling.Ontology.SourcePosition right) -> bool
+static Poly.DomainModeling.Ontology.SourcePosition.operator ==(Poly.DomainModeling.Ontology.SourcePosition left, Poly.DomainModeling.Ontology.SourcePosition right) -> bool
+static readonly Poly.DomainModeling.Analysis.ExactNumber.MaxMantissa -> System.Numerics.BigInteger
+~override Poly.DomainModeling.Ontology.EntityMemberRef.Equals(object obj) -> bool
+~override Poly.DomainModeling.Ontology.EntityMemberRef.ToString() -> string
+~override Poly.DomainModeling.Ontology.OrderedMember.Equals(object obj) -> bool
+~override Poly.DomainModeling.Ontology.OrderedMember.ToString() -> string
+~override Poly.DomainModeling.Ontology.SourcePosition.Equals(object obj) -> bool
+~override Poly.DomainModeling.Ontology.SourcePosition.ToString() -> string

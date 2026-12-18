@@ -8,7 +8,7 @@ namespace Poly.DomainModeling.Ontology.Constraints;
 /// What a constraint printer needs from the DSL printer, so a kind's text lives in its
 /// <see cref="ConstraintKind"/> row without the Ontology layer referencing the printer.
 /// </summary>
-internal interface IConstraintPrintHost {
+public interface IConstraintPrintHost {
     string Expression(DomainExpression expression);
 
     string Literal(object? value);
@@ -70,7 +70,7 @@ public sealed class ConstraintKind {
     /// DSL text, or <c>null</c> when the kind has no DSL word (a required property is simply
     /// not marked optional, so the printer omits it).
     /// </summary>
-    internal Func<Constraint, IConstraintPrintHost, string>? Print { get; }
+    public Func<Constraint, IConstraintPrintHost, string>? Print { get; }
 
     /// <summary>
     /// Three-valued check of a non-literal (flow) value against this kind: the flow-side twin of
@@ -86,7 +86,7 @@ public sealed class ConstraintKind {
     /// </summary>
     internal bool WriteRelevant { get; }
 
-    internal bool PrintedInDsl => Print is not null;
+    public bool PrintedInDsl => Print is not null;
 }
 
 /// <summary>

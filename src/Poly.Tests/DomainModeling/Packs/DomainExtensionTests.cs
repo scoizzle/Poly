@@ -12,7 +12,7 @@ public sealed class DomainExtensionTests {
             uses temporal
             Item: entity { Name: Text }
             """;
-        var host = DomainSession.ForSource(poly, LibraryCatalog.ProductLanguage, TestCatalogs.Core);
+        var host = DomainSession.ForSource(DslFrontEnd.Instance, poly, LibraryCatalog.ProductLanguage, TestCatalogs.Core);
         var changes = new PolyDslParser(poly, host).Parse();
         var result = new DomainEvolution(TestCatalogs.Core, new Domain("T", [])).ApplyAndAnalyze(changes);
 
@@ -52,7 +52,7 @@ public sealed class DomainExtensionTests {
             domain T
             Item: entity { Name: Text }
             """;
-        var host = DomainSession.ForSource(poly, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
+        var host = DomainSession.ForSource(DslFrontEnd.Instance, poly, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
         var changes = DomainCompilation.WithSeed(
             new PolyDslParser(poly, host).Parse(),
             LibraryCatalog.ProductAuthoring);

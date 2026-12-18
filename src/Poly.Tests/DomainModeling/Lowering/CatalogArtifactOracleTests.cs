@@ -150,7 +150,7 @@ public class CatalogArtifactOracleTests {
     }
 
     static (Domain Domain, ArtifactCatalog Catalog) LowerSample(string poly) {
-        var session = DomainSession.ForSource(poly, ProbeSeed, ProbeCatalog);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, ProbeSeed, ProbeCatalog);
         var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), ProbeSeed);
         var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         if (!outcome.Succeeded)
@@ -164,7 +164,7 @@ public class CatalogArtifactOracleTests {
 
     // The analysis verdict a skipped probe is held to, without lowering it.
     static (bool Succeeded, List<Poly.AbstractSyntax.Analysis.Diagnostic> Errors) Analyze(string poly) {
-        var session = DomainSession.ForSource(poly, ProbeSeed, ProbeCatalog);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, ProbeSeed, ProbeCatalog);
         var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), ProbeSeed);
         var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         var errors = outcome.Analysis.Diagnostics

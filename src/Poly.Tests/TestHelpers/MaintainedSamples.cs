@@ -46,7 +46,7 @@ public static class MaintainedSamples {
     private static Sample Measure(string relativePath) {
         try {
             var poly = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, relativePath));
-            var session = DomainSession.ForSource(poly, Seed, Catalog);
+            var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, Seed, Catalog);
             var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), Seed);
             var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
             // Not Succeeded covers domain analysis Errors and a change that failed to apply.

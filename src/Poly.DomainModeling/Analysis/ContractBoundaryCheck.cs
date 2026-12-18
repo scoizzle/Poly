@@ -6,7 +6,6 @@ using ValueType = Poly.DomainModeling.Ontology.ValueType;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
-using Poly.DomainModeling.Language;
 using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Analysis;
@@ -263,13 +262,13 @@ internal static class ContractBoundaryCheck {
 
         if (violated is not null) {
             obligations.Add(new Obligation(
-                $"{property.Name} {Printer.PrintConstraintText(violated)}",
+                $"{property.Name} {StructuralExpressionPrinter.PrintConstraint(violated)}",
                 ContractBoundaryVerdict.Violated,
                 Unreadable: false));
         }
         else if (unknown is not null) {
             obligations.Add(new Obligation(
-                $"{property.Name} {Printer.PrintConstraintText(unknown)}",
+                $"{property.Name} {StructuralExpressionPrinter.PrintConstraint(unknown)}",
                 ContractBoundaryVerdict.Unknown,
                 Unreadable: false));
         }
@@ -596,7 +595,7 @@ internal static class ContractBoundaryCheck {
         string subject,
         Constraint obligation,
         IReadOnlyList<Constraint> caller) {
-        var obligationText = Printer.PrintConstraintText(obligation);
+        var obligationText = StructuralExpressionPrinter.PrintConstraint(obligation);
         var name = $"{subject} {obligationText}";
         var disjointIsProven = obligation is RangeConstraint or LengthConstraint or EqualityConstraint;
 
@@ -612,8 +611,8 @@ internal static class ContractBoundaryCheck {
 
             sawSameKind = true;
             if (string.Equals(
-                    Printer.PrintConstraintText(merge.Net!),
-                    Printer.PrintConstraintText(candidate),
+                    StructuralExpressionPrinter.PrintConstraint(merge.Net!),
+                    StructuralExpressionPrinter.PrintConstraint(candidate),
                     StringComparison.Ordinal))
                 return new Obligation(name, ContractBoundaryVerdict.Proven, Unreadable: false);
         }
@@ -764,5 +763,4 @@ internal static class ContractBoundaryCheck {
         ?? domain.Types.OfType<ValueType>()
             .FirstOrDefault(type => string.Equals(type.Name, name, StringComparison.Ordinal));
 
-    private static readonly DomainDslPrinter Printer = new();
 }

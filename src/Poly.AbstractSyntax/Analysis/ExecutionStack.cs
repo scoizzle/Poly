@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 
 namespace Poly.AbstractSyntax.Analysis;
 
@@ -70,5 +71,41 @@ public static class ExecutionStack {
     private static unsafe long CurrentStackAddress() {
         byte marker = 0;
         return (long)(nint)(&marker);
+    }
+
+    /// <summary>Bytes of stack the parse thread is given (16 MB).</summary>
+    public const int ParseStackBytes = 16 * 1024 * 1024;
+
+    [ThreadStatic] private static int _onParseStack;
+
+    /// <summary>
+    /// Runs <paramref name="body"/> on a <see cref="ParseStackBytes"/> thread, so every caller gets the
+    /// same stack regardless of the thread it calls from. Re-entrant calls run inline. The front ends,
+    /// the compiler doors and the host runtime hooks use this one hop.
+    /// </summary>
+    public static T RunOnParseStack<T>(Func<T> body) {
+        ArgumentNullException.ThrowIfNull(body);
+        if (_onParseStack > 0)
+            return body();
+
+        T result = default!;
+        ExceptionDispatchInfo? failure = null;
+        var thread = new Thread(() => {
+            _onParseStack++;
+            DeclareStack(ParseStackBytes);
+            try {
+                result = body();
+            }
+            catch (Exception ex) {
+                failure = ExceptionDispatchInfo.Capture(ex);
+            }
+        }, ParseStackBytes) {
+            IsBackground = true,
+            Name = "poly-dsl-parse",
+        };
+        thread.Start();
+        thread.Join();
+        failure?.Throw();
+        return result;
     }
 }

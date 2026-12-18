@@ -31,7 +31,7 @@ public sealed class GoldenDomainsTests {
             var poly = await File.ReadAllTextAsync(fullPath);
             await Assert.That(domain.Poly).IsEqualTo(poly).Because(domain.Path);
 
-            var session = DomainSession.ForSource(poly, Seed, Catalog);
+            var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, Seed, Catalog);
             var changes = new PolyDslParser(poly, session).Parse();
             await Assert.That(changes).IsNotNull().Because(domain.Path);
         }

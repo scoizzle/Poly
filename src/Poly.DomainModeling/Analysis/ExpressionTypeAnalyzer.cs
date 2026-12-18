@@ -14,7 +14,6 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology.Effects;
-using Poly.DomainModeling.Language;
 using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Analysis;
@@ -608,13 +607,18 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         }
     }
 
-    /// <summary>An expression as the DSL spells it, for a message that names what the user wrote.</summary>
+    /// <summary>An expression as the product spelling it, for a message that names what the user wrote.</summary>
     private static string PrintedText(AnalysisContext context, DomainExpression expr) {
-        var printer = context.GetTypeLookup()?.Domain is { } domain
-            ? new Language.DomainDslPrinter(RuntimeAnalysisCache.Session(domain))
-            : new Language.DomainDslPrinter();
-        // A library form with no print mapping in this session (a test pack's own literal) names its type.
-        return printer.TryPrintExpressionText(expr) is PrintedExpressionText printed ? printed.Text : expr.GetType().Name;
+        var allowTemporal = true;
+        if (context.GetTypeLookup()?.Domain is { } domain)
+            allowTemporal = RuntimeAnalysisCache.Session(domain).ExpressionForms.TryRewriteIdent("Now", out _);
+        try {
+            return StructuralExpressionPrinter.PrintExpression(expr, allowTemporal);
+        }
+        // BOUNDARY: a library form with no neutral spelling names its type instead of failing the report.
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) {
+            return expr.GetType().Name;
+        }
     }
 
     private void CheckBooleanOperands(
@@ -734,7 +738,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                  && AbsentMatchOperand(context, value, props ?? new Dictionary<string, string>(StringComparer.Ordinal), parameters, enumTypes) is { } absent)
             Report(context, absent,
                 $"arithmetic over a 'match' that may be absent (an arm is null or optional) cannot be stored in a required target ({what})"
-                + (absent.Line > 0 ? $" (line {absent.Line}, col {absent.Col})" : ""));
+                + (absent.Position?.Suffix ?? ""));
         else
             WarnIntegerDivisionIntoDecimal(context, value, target, props ?? new Dictionary<string, string>(StringComparer.Ordinal), parameters, enumTypes);
     }
@@ -874,7 +878,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                 if (FirstMatch(expr) is { } defaultMatch)
                     Report(context, defaultMatch,
                         "a 'match' is not supported in default(...): the generated C# cannot print it as a parameter default"
-                        + (defaultMatch.Line > 0 ? $" (line {defaultMatch.Line}, col {defaultMatch.Col})" : "")
+                        + (defaultMatch.Position?.Suffix ?? "")
                         + "; assign the match in an action instead");
                 StampMatchTarget(context, expr, target);
                 WalkExpression(context, expr, noProps, null, enumTypes);

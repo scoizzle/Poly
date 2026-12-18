@@ -2,11 +2,9 @@ using System.Collections.Immutable;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
-using Poly.Grammar;
 using Poly.Interpretation;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
-using Poly.DomainModeling.Language;
 using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Compile;
@@ -24,8 +22,6 @@ public sealed partial class DomainSession {
     /// <summary>One entry per library and pipeline stage it enters, in registration order.</summary>
     public IReadOnlyList<StageContribution> Contributions { get; }
 
-    public Language<DslToken, DslTokenKind> Language { get; }
-
     public AnnotationRegistry Annotations { get; }
 
     public ExpressionFormRegistry ExpressionForms { get; }
@@ -33,8 +29,6 @@ public sealed partial class DomainSession {
     public TypeMappingRegistry TypeMaps { get; }
 
     public IReadOnlyList<IStorageConvention> StorageConventions { get; }
-
-    public ExpressionFoldTable Folds { get; }
 
     public ExpressionMeaning Meaning { get; }
 
@@ -140,12 +134,10 @@ public sealed partial class DomainSession {
         Domain? domain,
         IReadOnlyList<string> extensions,
         SessionOptions options,
-        Language<DslToken, DslTokenKind> language,
         AnnotationRegistry annotations,
         ExpressionFormRegistry expressionForms,
         TypeMappingRegistry typeMaps,
         IReadOnlyList<IStorageConvention> storageConventions,
-        ExpressionFoldTable folds,
         ExpressionMeaning meaning,
         IReadOnlyList<IArtifactContributor>? artifacts = null,
         IReadOnlyList<INodeAnalyzer>? analyzers = null,
@@ -167,12 +159,10 @@ public sealed partial class DomainSession {
             TargetTypeSystem = new DomainTypeSystem(typeMaps, options.TargetTypeSystem ?? Poly.Introspection.ClrTypeSystem.Shared);
         }
         Extensions = extensions;
-        Language = language;
         Annotations = annotations;
         ExpressionForms = expressionForms;
         TypeMaps = typeMaps;
         StorageConventions = storageConventions;
-        Folds = folds;
         Meaning = meaning;
         Artifacts = artifacts ?? [];
         Analyzers = analyzers ?? [];
@@ -206,8 +196,8 @@ public sealed partial class DomainSession {
     /// goes through here so a new session fact cannot be dropped by one of them.
     /// </summary>
     private DomainSession Clone(Domain? domain, SessionOptions options) =>
-        new(domain, Extensions, options, Language, Annotations, ExpressionForms, TypeMaps, StorageConventions,
-            Folds, Meaning, Artifacts, Analyzers, Contributions, PrimitiveSeeds, ConstraintCompilers,
+        new(domain, Extensions, options, Annotations, ExpressionForms, TypeMaps, StorageConventions,
+            Meaning, Artifacts, Analyzers, Contributions, PrimitiveSeeds, ConstraintCompilers,
             ObservedFlows, DiagnosticAllowances, ContractContributions, _explicitTargetTypeSystem);
 
     /// <summary>The contract the library with <paramref name="libraryId"/> contributed, or null.</summary>
@@ -237,14 +227,22 @@ public sealed partial class DomainSession {
         return LibrarySelection.Load(LibrarySelection.Resolve(documentUses, options), options);
     }
 
-    /// <summary>Parses <paramref name="poly"/> and loads its libraries. Unknown id throws.</summary>
+    /// <summary>
+    /// Parses <paramref name="poly"/> through <paramref name="frontEnd"/> and loads the libraries its
+    /// header lists. Unknown id throws; a header refusal throws its positioned error.
+    /// </summary>
     public static DomainSession ForSource(
+        IFrontEnd frontEnd,
         string poly,
         IReadOnlyList<string> seed,
         LibraryCatalog? catalog = null) {
+        ArgumentNullException.ThrowIfNull(frontEnd);
         ArgumentNullException.ThrowIfNull(poly);
         ArgumentNullException.ThrowIfNull(seed);
-        return Create(DslSyntaxTree.Parse(poly).Uses, new SessionOptions(catalog ?? LibraryCatalog.Core, seed));
+        return frontEnd.ParseHeader(poly) switch {
+            FrontEndDocument document => Create(document.Uses, new SessionOptions(catalog ?? LibraryCatalog.Core, seed)),
+            FrontEndFailure failure => throw failure.Error,
+        };
     }
 
     /// <summary>Keeps tables when <c>uses</c> is unchanged; reloads when it changes.</summary>
@@ -253,7 +251,7 @@ public sealed partial class DomainSession {
         if (SameExtensions(Extensions, domain.Extensions))
             return Clone(domain, Options);
         var reloaded = LibrarySelection.Load(domain.Extensions, Options);
-        return new DomainSession(domain, reloaded.Extensions, Options, reloaded.Language, reloaded.Annotations, reloaded.ExpressionForms, reloaded.TypeMaps, reloaded.StorageConventions, reloaded.Folds, reloaded.Meaning, reloaded.Artifacts, reloaded.Analyzers, reloaded.Contributions, reloaded.PrimitiveSeeds, reloaded.ConstraintCompilers, ObservedFlows, DiagnosticAllowances, reloaded.ContractContributions, _explicitTargetTypeSystem);
+        return new DomainSession(domain, reloaded.Extensions, Options, reloaded.Annotations, reloaded.ExpressionForms, reloaded.TypeMaps, reloaded.StorageConventions, reloaded.Meaning, reloaded.Artifacts, reloaded.Analyzers, reloaded.Contributions, reloaded.PrimitiveSeeds, reloaded.ConstraintCompilers, ObservedFlows, DiagnosticAllowances, reloaded.ContractContributions, _explicitTargetTypeSystem);
     }
 
     /// <summary>The type system the session's analysis decides by: the builder's explicit target, or the domain language
@@ -494,12 +492,6 @@ public sealed partial class DomainSession {
             return;
         var first = analysis.Diagnostics.FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error);
         throw new InvalidOperationException(first?.Message ?? "VM analysis reported errors.");
-    }
-
-    internal static ExpressionFoldTable FoldsFor(ExpressionFormRegistry forms) {
-        var folds = ExpressionFoldTable.Core();
-        forms.ContributeFolds(folds);
-        return folds;
     }
 
     private static bool SameExtensions(IReadOnlyList<string> left, IReadOnlyList<string> right) {

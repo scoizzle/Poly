@@ -2,7 +2,6 @@ using System.Globalization;
 
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
-using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.Queries;
 
@@ -29,7 +28,7 @@ public static class DomainPresentation {
         return string.Join(", ", property.Constraints.Select(constraint => constraint switch {
             RangeConstraint range => $"range({Bound(range.Minimum)}, {Bound(range.Maximum)})",
             LengthConstraint length => $"length({length.MinLength}, {length.MaxLength})",
-            PatternConstraint pattern => $"pattern(\"{DomainDslPrinter.EscapeStringLiteral(pattern.Pattern)}\")",
+            PatternConstraint pattern => $"pattern(\"{StructuralExpressionPrinter.EscapeStringLiteral(pattern.Pattern)}\")",
             DefaultValueConstraint defaultValue => $"default({Expression(defaultValue.Expression)})",
             UniqueConstraint => "unique",
             OptionalConstraint => "optional",
@@ -48,7 +47,7 @@ public static class DomainPresentation {
     internal static string LiteralValue(object? value) => value switch {
         null => "null",
         bool flag => flag ? "true" : "false",
-        string text => $"\"{DomainDslPrinter.EscapeStringLiteral(text)}\"",
+        string text => $"\"{StructuralExpressionPrinter.EscapeStringLiteral(text)}\"",
         _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "",
     };
 

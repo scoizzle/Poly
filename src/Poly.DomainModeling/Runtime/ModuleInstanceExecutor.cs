@@ -1,5 +1,4 @@
 using Poly.DomainModeling.Analysis;
-using Poly.DomainModeling.Language;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
@@ -575,7 +574,7 @@ public sealed partial class ModuleInstanceExecutor {
         // A nested VM call recurses on the CLR stack, so an invoke chain's run depth — like its compile depth — is
         // carried by the compiler doors' parse stack: a legal chain of hundreds of actions fits there, and the
         // value stack's depth guard refuses one past the buffer with a typed failure, never an abort (#1115).
-        using var exec = DslLimits.RunOnParseStack(
+        using var exec = ExecutionStack.RunOnParseStack(
             () => Interpreter.Execute(compiled.Program, s => s.SetArgs(setArgs), SimulatorValueStackSlots));
         CaptureBorn(exec.State.Heap);
         return new Ran(exec.Result.Value);
@@ -588,9 +587,9 @@ public sealed partial class ModuleInstanceExecutor {
         // The ABI emitter compiles an invoked action's body into the caller's frame, so compile depth grows
         // with the length of an invoke chain: 34 legal links aborted the process on a default stack (#1115).
         // The pass runs on the compiler doors' parse stack, as the analysis, lowering and print passes do
-        // (DslLimits.RunOnParseStack), and the emitter probes what is left so a chain too deep for that
+        // (ExecutionStack.RunOnParseStack), and the emitter probes what is left so a chain too deep for that
         // stack is a typed failure, never an abort.
-        return DslLimits.RunOnParseStack(
+        return ExecutionStack.RunOnParseStack(
             () => CompileOnThisThread(entityName, body, parameters)) switch {
                 CompiledBody compiled => CacheCompiled(entityName, name, compiled),
                 InvokeChainTooDeep refusal => refusal,

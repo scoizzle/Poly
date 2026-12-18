@@ -168,7 +168,7 @@ public class C1aRootProgramParamsTests {
     }
 
     private static (Domain Domain, AnalysisResult Analysis, DomainSession Session) Evolve(string poly) {
-        var session = DomainSession.ForSource(poly, [.. LibraryCatalog.ProductAuthoring, "persistence"], TestCatalogs.Core);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, [.. LibraryCatalog.ProductAuthoring, "persistence"], TestCatalogs.Core);
         var changes = new PolyDslParser(poly, session).Parse();
         var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         if (!result.Succeeded)

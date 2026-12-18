@@ -19,7 +19,7 @@ namespace Poly.Tests.DomainModeling.Parsing;
 /// <c>Children</c> is a computed view of members already walked; <c>EqualityContract</c> is compiler plumbing;
 /// <c>MemberOrder</c> is the authored interleaving of members, which a code-built entity does not carry (the printer then
 /// falls back to the kind order, and the matrix compares the printed text, which shows member order);
-/// <c>Line</c> and <c>Col</c> are source positions, which only a parsed node carries.</para>
+/// <c>Line</c>, <c>Col</c> and <c>Position</c> are source positions, which only a parsed node carries.</para>
 /// </summary>
 internal static class DomainGraphCanon {
     internal const int MaxDepth = 80;
@@ -32,6 +32,7 @@ internal static class DomainGraphCanon {
         ["MemberOrder"] = "the authored member interleaving; a built entity carries none, and the printed text shows member order",
         ["Line"] = "a source position, carried only by a parsed node",
         ["Col"] = "a source position, carried only by a parsed node",
+        ["Position"] = "a source position, carried only by a parsed node",
     };
 
     private static readonly Dictionary<Type, PropertyInfo[]> Cache = [];

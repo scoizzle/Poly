@@ -1380,7 +1380,7 @@ public sealed record AddEntitySubscriptionChange(
 /// duplicate and reference rules — and the order is authoritative only when it covers every
 /// member, because builder evolution can leave it partial.
 /// </summary>
-internal sealed record SetEntityMemberOrderChange(
+public sealed record SetEntityMemberOrderChange(
     string EntityName,
     IReadOnlyList<EntityMemberRef> MemberOrder
 ) : DomainChange {

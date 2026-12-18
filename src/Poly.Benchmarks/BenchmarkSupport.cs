@@ -2,7 +2,7 @@ using System.Runtime.CompilerServices;
 
 using Poly.DomainModeling.Compile;
 using Poly.Extensions.CSharp;
-using Poly.DomainModeling.Language;
+using Poly.Extensions.Dsl;
 using Poly.DomainModeling.Libraries.Storage;
 
 namespace Poly.Benchmarks;
@@ -58,7 +58,7 @@ public static class BenchmarkSupport {
     /// </summary>
     public static DomainSession AuthoringSession(string text, string relativePath) {
         try {
-            return LibrarySelection.Load(
+            return DslLibrarySelection.Load(
                 DslSyntaxTree.Parse(text),
                 new SessionOptions(
                     LibraryCatalog.Core.WithTargetTypeSystem(CSharpTypeSystem.Shared),

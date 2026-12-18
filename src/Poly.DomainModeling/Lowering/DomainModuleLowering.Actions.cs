@@ -8,7 +8,6 @@ using Action = Poly.DomainModeling.Ontology.Action;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
-using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.Lowering;
 
@@ -242,7 +241,6 @@ public sealed partial class DomainModuleLowering {
         // then key on the fragment: effects + require + source-stage policies +
         // OnExit effects + parameter names. Identical fragments share one body
         // guarded by a stage-set equality; a singleton keeps a single-stage if.
-        var printer = new DomainDslPrinter(RuntimeAnalysisCache.Session(domain));
         var groups = new List<(string Key, Action Action, List<string> Stages)>();
         var groupIndex = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var (action, sourceStage) in variants) {
@@ -261,7 +259,7 @@ public sealed partial class DomainModuleLowering {
                 : action;
             var source = entity.Stages.FirstOrDefault(s =>
                 string.Equals(s.Name, sourceStage, StringComparison.Ordinal));
-            var key = printer.PrintActionFragmentKey(branchAction, source);
+            var key = StructuralExpressionPrinter.PrintActionFragmentKey(branchAction, source);
             if (groupIndex.TryGetValue(key, out var idx)) {
                 groups[idx].Stages.Add(sourceStage);
             }

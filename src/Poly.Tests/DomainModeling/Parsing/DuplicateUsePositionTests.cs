@@ -1,5 +1,5 @@
 using Poly.Compile;
-using Poly.DomainModeling.Language;
+using Poly.Extensions.Dsl;
 using Poly.Grammar;
 using Poly.Packs.Product;
 

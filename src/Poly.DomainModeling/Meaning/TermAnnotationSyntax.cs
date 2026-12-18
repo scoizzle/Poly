@@ -1,4 +1,4 @@
-using Poly.DomainModeling.Language;
+using Poly.DomainModeling.Ontology;
 
 namespace Poly.DomainModeling.Meaning;
 
@@ -24,7 +24,7 @@ internal sealed class TermAnnotationSyntax(string keyword) : IAnnotationSyntax {
             return false;
         }
 
-        text = $"{Keyword}(\"{DomainDslPrinter.EscapeStringLiteral(value.Value)}\")";
+        text = $"{Keyword}(\"{StructuralExpressionPrinter.EscapeStringLiteral(value.Value)}\")";
         return true;
     }
 }

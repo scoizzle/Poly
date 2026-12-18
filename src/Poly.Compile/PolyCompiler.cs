@@ -6,9 +6,9 @@ using Poly.AbstractSyntax;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
-using Poly.DomainModeling.Language;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
+using Poly.Extensions.Dsl;
 using Poly.Grammar;
 
 namespace Poly.Compile;
@@ -37,6 +37,7 @@ public sealed class PolyCompiler {
     private const string CatalogReportType = "catalog-reference-report";
 
     private readonly SessionOptions _options;
+    private readonly IFrontEnd _frontEnd;
     private readonly object _gate = new();
     private string? _sessionKey;
     private DomainSession? _session;
@@ -46,12 +47,13 @@ public sealed class PolyCompiler {
     /// <paramref name="options"/> say. The catalog is the options' catalog; naming two is a
     /// caller error.
     /// </summary>
-    public PolyCompiler(LibraryCatalog catalog, SessionOptions options) {
+    public PolyCompiler(LibraryCatalog catalog, SessionOptions options, IFrontEnd? frontEnd = null) {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(options);
         if (!ReferenceEquals(catalog, options.Catalog))
             throw new ArgumentException(
                 "The catalog must be the one the session options resolve against.", nameof(catalog));
+        _frontEnd = frontEnd ?? DslFrontEnd.Instance;
         _options = options with {
             Authoring = true,
             TargetTypeSystem = options.TargetTypeSystem ?? Poly.Extensions.CSharp.CSharpTypeSystem.Shared,
@@ -72,7 +74,7 @@ public sealed class PolyCompiler {
         string text, string file = "<input>", CancellationToken cancel = default, string? target = null) {
         ArgumentNullException.ThrowIfNull(text);
         lock (_gate)
-            return DslLimits.RunOnParseStack(() => CompileCore(text, file, target, cancel, produce: true));
+            return ExecutionStack.RunOnParseStack(() => CompileCore(text, file, target, cancel, produce: true));
     }
 
     /// <summary>
@@ -83,7 +85,7 @@ public sealed class PolyCompiler {
         string text, string file = "<input>", CancellationToken cancel = default, string? target = null) {
         ArgumentNullException.ThrowIfNull(text);
         lock (_gate)
-            return DslLimits.RunOnParseStack(() => CompileCore(text, file, target, cancel, produce: false));
+            return ExecutionStack.RunOnParseStack(() => CompileCore(text, file, target, cancel, produce: false));
     }
 
     /// <summary>
@@ -100,7 +102,7 @@ public sealed class PolyCompiler {
         // Lower, the lowered module's VM analysis and the C# print all recurse over the tree, so this door runs on the
         // same parse stack Compile and Analyze use: the caller's stack must not decide whether a legal document emits
         // (#882, where a 256-level policy aborted a 512 KB caller in ConstantFoldingPass).
-        var files = DslLimits.RunOnParseStack(() => ProduceFiles(build, diags, session, domain, analysis));
+        var files = ExecutionStack.RunOnParseStack(() => ProduceFiles(build, diags, session, domain, analysis));
         return new CompileResult(file, domain.Name, diags, files, domain, analysis, session, session.ArtifactCatalog);
     }
 
@@ -126,27 +128,26 @@ public sealed class PolyCompiler {
             return Fail();
         }
 
-        // The header reader positions a duplicate id; HeaderFailure keeps the DSL0003 code for it,
-        // and hands any other refusal (a positioned tokenizer error included) to FromGrammar.
-        var parseOutcome = DslSyntaxTree.TryParse(text);
-        if (parseOutcome is ParseFailure headerFailure) {
+        // The header reader positions a duplicate id; CheckExtensions keeps the DSL0003 code for it,
+        // and HeaderFailure hands any other refusal (a positioned tokenizer error included) to FromGrammar.
+        var parseOutcome = _frontEnd.ParseHeader(text);
+        if (parseOutcome is FrontEndFailure headerFailure) {
             diags.Add(HeaderFailure(build, text, headerFailure.Error));
             return Fail();
         }
-        var tree = parseOutcome is DslSyntaxTree parsed ? parsed : throw new UnreachableException("Unreachable parse outcome.");
+        var document = parseOutcome is FrontEndDocument parsed ? parsed : throw new UnreachableException("Unreachable parse outcome.");
         cancel.ThrowIfCancellationRequested();
-        if (tree.Name.Length > 0)
-            domainName = tree.Name;
+        if (document.Name.Length > 0)
+            domainName = document.Name;
 
-        var listed = tree.Uses.Count > 0 ? tree.Uses : _options.ImplicitIds;
-        if (!CheckExtensions(build, tree, listed, diags))
+        var listed = document.Uses.Count > 0 ? document.Uses : _options.ImplicitIds;
+        if (!CheckExtensions(build, document, listed, diags))
             return Fail();
 
-        DslSyntaxTree selected;
         DomainSession session;
         List<DomainChange> resolved;
         try {
-            var selectionOutcome = LibrarySelection.TryResolve(tree.Uses, _options);
+            var selectionOutcome = LibrarySelection.TryResolve(document.Uses, _options);
             if (selectionOutcome is SelectionFailure selectionFailure) {
                 diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, selectionFailure.Error.Message));
                 return Fail();
@@ -154,15 +155,15 @@ public sealed class PolyCompiler {
             var requested = selectionOutcome is SelectedIds selectedIds
                 ? selectedIds.Ids
                 : throw new UnreachableException("Unreachable selection outcome.");
-            if (DroppedPinError(tree, requested) is { } pinError) {
+            if (DroppedPinError(document, requested) is { } pinError) {
                 diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Parse, pinError));
                 return Fail();
             }
             // The resolver sees the ids the session loads, so the domain's extension facts, the
             // primitives they seed and their contract surfaces agree with the session whether
             // the document or the host named them.
-            selected = tree with { Uses = requested, UsesVersions = PinsFor(tree, requested) };
-            var sessionOutcome = TrySessionFor(selected, target);
+            var pins = PinsFor(document, requested);
+            var sessionOutcome = TrySessionFor(document, requested, target);
             if (sessionOutcome is SessionLoadFailure sessionFailure) {
                 diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, sessionFailure.Error.Message));
                 return Fail();
@@ -171,15 +172,15 @@ public sealed class PolyCompiler {
                 ? loaded
                 : throw new UnreachableException("Unreachable session outcome.");
             cancel.ThrowIfCancellationRequested();
-            var resolveOutcome = DomainCompilation.TryResolve(selected, session);
-            if (resolveOutcome is ParseFailure resolveFailure) {
+            var resolveOutcome = _frontEnd.Resolve(document, requested, pins, session);
+            if (resolveOutcome is FrontEndFailure resolveFailure) {
                 diags.Add(resolveFailure.Error is GrammarException grammar
                     ? FromGrammar(build, grammar)
                     : build.Unplaced(Severities.Error, DiagnosticCodes.Parse, resolveFailure.Error.Message));
                 return Fail();
             }
-            resolved = resolveOutcome is DomainChanges domainChanges
-                ? domainChanges.Items
+            resolved = resolveOutcome is FrontEndChanges domainChanges
+                ? [.. domainChanges.Items]
                 : throw new UnreachableException("Unreachable resolve outcome.");
         }
         catch (OperationCanceledException) {
@@ -227,9 +228,8 @@ public sealed class PolyCompiler {
             }
         }
 
-        var outline = new Lazy<DslOutline>(() => DslOutline.Build(text));
         foreach (var diagnostic in analysisDiagnostics)
-            diags.Add(PlaceAnalysis(build, outline, placing, domainName, diagnostic));
+            diags.Add(PlaceAnalysis(build, document, text, placing, domainName, diagnostic));
         foreach (var mutation in outcome.MutationErrors)
             diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, mutation, domainName));
 
@@ -288,8 +288,8 @@ public sealed class PolyCompiler {
     }
 
     private SessionLoadResult TrySessionFor(
-        DslSyntaxTree selected, string? target) {
-        var ids = selected.Uses;
+        FrontEndDocument document, IReadOnlyList<string> ids, string? target) {
+        _ = document;
         var key = string.Join('\n', ids) + "\ntarget:" + (target ?? "");
         if (_session is not null && _sessionKey == key)
             return _session;
@@ -309,10 +309,10 @@ public sealed class PolyCompiler {
     /// Authored pins follow their id, not their position: selection may drop, replace or add ids,
     /// which shifts the ones after. A selected id the document did not write has no pin.
     /// </summary>
-    private static List<string?> PinsFor(DslSyntaxTree tree, IReadOnlyList<string> ids) =>
+    private static List<string?> PinsFor(FrontEndDocument document, IReadOnlyList<string> ids) =>
         ids.Select(id => {
-            var authored = tree.Uses.ToList().IndexOf(id);
-            return authored >= 0 && authored < tree.UsesVersions.Count ? tree.UsesVersions[authored] : null;
+            var authored = document.Uses.ToList().IndexOf(id);
+            return authored >= 0 && authored < document.Versions.Count ? document.Versions[authored] : null;
         }).ToList();
 
     /// <summary>
@@ -320,27 +320,31 @@ public sealed class PolyCompiler {
     /// under a vendor) has no surface to pin: the resolver's own refusal, kept for the id it
     /// never sees.
     /// </summary>
-    private static string? DroppedPinError(DslSyntaxTree tree, IReadOnlyList<string> selected) {
-        for (var i = 0; i < tree.Uses.Count && i < tree.UsesVersions.Count; i++) {
-            if (tree.UsesVersions[i] is { } pin && !selected.Contains(tree.Uses[i], StringComparer.Ordinal))
-                return $"Extension '{tree.Uses[i]}' pins surface version '{pin}' but contributed no contract.";
+    private static string? DroppedPinError(FrontEndDocument document, IReadOnlyList<string> selected) {
+        for (var i = 0; i < document.Uses.Count && i < document.Versions.Count; i++) {
+            if (document.Versions[i] is { } pin && !selected.Contains(document.Uses[i], StringComparer.Ordinal))
+                return $"Extension '{document.Uses[i]}' pins surface version '{pin}' but contributed no contract.";
         }
         return null;
     }
 
     private bool CheckExtensions(
-        DiagnosticBuilder build, DslSyntaxTree tree, IReadOnlyList<string> ids, List<CompileDiagnostic> diags) {
+        DiagnosticBuilder build, FrontEndDocument document, IReadOnlyList<string> ids, List<CompileDiagnostic> diags) {
         var ok = true;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var id in ids) {
-            if (!seen.Add(id)) {
-                diags.Add(ExtensionDiagnostic(build, tree, id, occurrence: 2, Severities.Error,
-                    DiagnosticCodes.DuplicateExtension, $"Domain lists extension '{id}' more than once."));
-                ok = false;
+            if (seen.Add(id))
                 continue;
-            }
+            diags.Add(ExtensionDiagnostic(build, document, id, occurrence: 2, Severities.Error,
+                DiagnosticCodes.DuplicateExtension, $"Domain lists extension '{id}' more than once."));
+            ok = false;
+        }
+        // A duplicate header is refused before any id is resolved, as the parse gate always did.
+        if (!ok)
+            return false;
+        foreach (var id in ids) {
             if (_options.Catalog.ExtensionError(id) is { } refusal) {
-                diags.Add(ExtensionDiagnostic(build, tree, id, occurrence: 1, Severities.Error,
+                diags.Add(ExtensionDiagnostic(build, document, id, occurrence: 1, Severities.Error,
                     DiagnosticCodes.UnknownExtension,
                     // A recorded-unavailable id (`mysql`) says why; an unknown one names the ids that resolve (C-06).
                     _options.Catalog.IsUnavailable(id)
@@ -353,17 +357,13 @@ public sealed class PolyCompiler {
     }
 
     private static CompileDiagnostic ExtensionDiagnostic(
-        DiagnosticBuilder build, DslSyntaxTree tree, string id, int occurrence, string severity, string code, string message) {
+        DiagnosticBuilder build, FrontEndDocument document, string id, int occurrence, string severity, string code, string message) {
         var count = 0;
-        for (var i = 0; i + 1 < tree.Tokens.Count; i++) {
-#pragma warning disable POLYTOK002 // reviewed unchecked-kind read (G-13c)
-            if (tree.Tokens[i].Kind != DslTokenKind.Uses || DslTokenText.Word(tree.Tokens[i + 1]) != id)
-#pragma warning restore POLYTOK002
+        foreach (var use in document.UsesTokens) {
+            if (!string.Equals(use.Id, id, StringComparison.Ordinal))
                 continue;
-            if (++count == occurrence) {
-                var token = tree.Tokens[i + 1];
-                return build.Span(token.Start, token.Length, severity, code, message, "");
-            }
+            if (++count == occurrence)
+                return build.Span(use.Start, use.Length, severity, code, message, "");
         }
         return build.Unplaced(severity, code, message, "");
     }
@@ -384,63 +384,45 @@ public sealed class PolyCompiler {
     /// duplicate <c>uses</c> id (DSL0003, at the second id) from any other header problem; a
     /// positioned refusal that is not the duplicate keeps its position through <see cref="FromGrammar"/>.
     /// </summary>
-    private static CompileDiagnostic HeaderFailure(DiagnosticBuilder build, string text, FormatException ex) {
+    private static CompileDiagnostic HeaderFailure(DiagnosticBuilder build, string text, Exception ex) {
+        _ = text;
         var detail = ex is GrammarException grammar ? grammar.Detail : ex.Message;
-        if (DuplicateIdToken(text) is { } duplicate)
-            return build.Span(duplicate.Start, duplicate.Length, Severities.Error,
-                DiagnosticCodes.DuplicateExtension, detail, "");
         return ex is GrammarException positioned
             ? FromGrammar(build, positioned)
             : build.Unplaced(Severities.Error, DiagnosticCodes.Parse, detail);
     }
 
-    /// <summary>
-    /// The second occurrence's id token when the header lists an id twice; null otherwise, or when the
-    /// text does not tokenize at all (the tokenizer's own refusal is already the reported one).
-    /// </summary>
-    private static DslToken? DuplicateIdToken(string text) {
-        if (DslTokenReader.TryReadAll(text) is not TokenList { Tokens: var tokens })
-            return null;
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (var i = 2; DslSyntaxTree.TryReadUse(tokens, i, out var id, out _, out var next); i = next) {
-            if (!seen.Add(id))
-                return tokens[i + 1];
-        }
-        return null;
-    }
-
-    private static CompileDiagnostic PlaceAnalysis(
-        DiagnosticBuilder build, Lazy<DslOutline> outline, Domain? root, string domainName, Diagnostic diagnostic) {
+    private CompileDiagnostic PlaceAnalysis(
+        DiagnosticBuilder build, FrontEndDocument document, string text, Domain? root, string domainName, Diagnostic diagnostic) {
         var severity = SeverityOf(diagnostic.Severity);
         var code = diagnostic.Code ?? DiagnosticCodes.AnalysisUncoded;
         if (root is null)
             return build.Unplaced(severity, code, diagnostic.Message, "");
         var path = DomainElementPath.Resolve(root, diagnostic.Node);
-        var (line, column) = NodePosition(diagnostic.Node);
-        if (line > 0) {
+        if (NodePosition(diagnostic.Node) is { IsPlaced: true } position) {
             // The node knows where its own keyword sits (a `match`, a call, a literal), so the diagnostic is placed
             // there rather than at the nearest named element that holds it.
-            var at = build.Lines.OffsetOf(line, column);
+            var at = build.Lines.OffsetOf(position.Line, position.Column);
             return build.Span(at, build.WordLength(at), severity, code,
-                WithoutRepeatedPosition(diagnostic.Message, line, column), path);
+                WithoutRepeatedPosition(diagnostic.Message, position.Line, position.Column), path);
         }
-        var node = SpanBridge.Locate(outline.Value, path);
+        var node = _frontEnd.Locate(document, text, path);
         if (node is null)
             return build.Unplaced(severity, code, diagnostic.Message, path);
-        var length = string.Equals(build.TextAt(node.StartOffset, node.Name.Length), node.Name, StringComparison.Ordinal)
+        var length = string.Equals(build.TextAt(node.Offset, node.Name.Length), node.Name, StringComparison.Ordinal)
             ? node.Name.Length
             : 1;
-        var placed = build.Lines.At(node.StartOffset);
-        return build.Span(node.StartOffset, length, severity, code,
+        var placed = build.Lines.At(node.Offset);
+        return build.Span(node.Offset, length, severity, code,
             WithoutRepeatedPosition(diagnostic.Message, placed.Line, placed.Column), path);
     }
 
-    /// <summary>The source position a node records for itself, or <c>(0, 0)</c> when it records none.</summary>
-    private static (int Line, int Column) NodePosition(Node node) => node switch {
-        MatchExpr match => (match.Line, match.Col),
-        FunctionCall call => (call.Line, call.Col),
-        Literal literal => (literal.Line, literal.Col),
-        _ => (0, 0),
+    /// <summary>The neutral source position a node records for itself, or null when it records none.</summary>
+    private static SourcePosition? NodePosition(Node node) => node switch {
+        MatchExpr match => match.Position,
+        FunctionCall call => call.Position,
+        Literal literal => literal.Position,
+        _ => null,
     };
 
     /// <summary>

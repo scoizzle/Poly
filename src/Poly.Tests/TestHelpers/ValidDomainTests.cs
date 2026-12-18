@@ -23,7 +23,7 @@ public class ValidDomainTests {
     [Test]
     public async Task Create_WithDateAndTheTemporalExtension_AnalyzesWithoutErrors() =>
         await Assert.That(Errors(ValidDomain.Create("T", [EntityWith("Text", "Date")],
-            extensions: [ExtensionCatalog.TemporalId]))).IsEmpty();
+            extensions: [LibraryCatalog.TemporalId]))).IsEmpty();
 
     // Extensions default to none, so a temporal type is unknown until the test imports temporal.
     [Test]

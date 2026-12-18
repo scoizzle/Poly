@@ -5,10 +5,10 @@ namespace Poly.DomainModeling.Compile;
 /// resolve against, the implicit id set a document without <c>uses</c> falls
 /// back to, the host target, and the host's storage vendor and host-loaded
 /// libraries. A reload reuses them, so it never falls back to
-/// <see cref="ExtensionCatalog.Core"/>.
+/// <see cref="LibraryCatalog.Core"/>.
 /// </summary>
 public sealed record SessionOptions(
-    ExtensionCatalog Catalog,
+    LibraryCatalog Catalog,
     IReadOnlyList<string> ImplicitIds,
     string? Target = null) {
     /// <summary>
@@ -16,7 +16,7 @@ public sealed record SessionOptions(
     /// a value set through <c>with</c> is re-checked by
     /// <see cref="LibrarySelection.Resolve"/>.
     /// </summary>
-    public ExtensionCatalog Catalog { get; init; } =
+    public LibraryCatalog Catalog { get; init; } =
         Catalog ?? throw new ArgumentNullException(nameof(Catalog));
 
     /// <summary>
@@ -55,7 +55,7 @@ public sealed record SessionOptions(
     private readonly IReadOnlyList<string> _hostIds = [];
 
     /// <summary>Options with no implicit ids beyond the catalog's.</summary>
-    public static SessionOptions Bare(ExtensionCatalog catalog) => new(catalog, []);
+    public static SessionOptions Bare(LibraryCatalog catalog) => new(catalog, []);
 
     /// <summary>
     /// Rejects a null set, a blank id and a repeated id. Shared with

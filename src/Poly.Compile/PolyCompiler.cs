@@ -45,7 +45,7 @@ public sealed class PolyCompiler {
     /// <paramref name="options"/> say. The catalog is the options' catalog; naming two is a
     /// caller error.
     /// </summary>
-    public PolyCompiler(ExtensionCatalog catalog, SessionOptions options) {
+    public PolyCompiler(LibraryCatalog catalog, SessionOptions options) {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(options);
         if (!ReferenceEquals(catalog, options.Catalog))

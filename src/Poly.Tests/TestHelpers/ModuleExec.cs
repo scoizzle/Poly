@@ -32,11 +32,11 @@ static class ModuleExec {
         builder.LoadCore();
         var ids = domain.Extensions.Count > 0
             ? domain.Extensions
-            : ExtensionCatalog.ProductAuthoring;
+            : LibraryCatalog.ProductAuthoring;
         foreach (var id in ids) {
             if (string.Equals(id, "persistence", StringComparison.Ordinal))
                 continue;
-            builder.Load(ExtensionCatalog.Core.Resolve(id));
+            builder.Load(LibraryCatalog.Core.Resolve(id));
         }
         builder.Load(new PersistenceEmitLibrary());
         var session = builder.Build();

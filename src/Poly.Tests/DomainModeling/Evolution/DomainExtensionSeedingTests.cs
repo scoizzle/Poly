@@ -8,7 +8,7 @@ namespace Poly.Tests.DomainModeling.Evolution;
 
 /// <summary>
 /// #464: extension primitive seeding consults the session that loaded the extension,
-/// not <see cref="ExtensionCatalog.Core"/>.
+/// not <see cref="LibraryCatalog.Core"/>.
 /// </summary>
 public class DomainExtensionSeedingTests {
     private sealed class WidgetsLibrary : IDomainLibrary {
@@ -32,7 +32,7 @@ public class DomainExtensionSeedingTests {
         var session = WidgetsSession();
 
         var result = new DomainEvolution(new Domain("_", []))
-            .Apply([new AddDomainExtensionChange("widgets")], session: session);
+            .Apply([new AddDomainLibraryChange("widgets")], session: session);
 
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Root!.Types.OfType<PrimitiveType>().Any(p => p.Name == "Gizmo")).IsTrue();
@@ -43,7 +43,7 @@ public class DomainExtensionSeedingTests {
         var session = WidgetsSession();
 
         var result = new DomainEvolution(new Domain("_", []))
-            .ApplyAndAnalyze([new AddDomainExtensionChange("widgets")], session: session);
+            .ApplyAndAnalyze([new AddDomainLibraryChange("widgets")], session: session);
 
         await Assert.That(result.Root!.Types.OfType<PrimitiveType>().Any(p => p.Name == "Gizmo")).IsTrue();
     }
@@ -51,14 +51,14 @@ public class DomainExtensionSeedingTests {
     [Test]
     public async Task Apply_NoSession_StillSeedsCoreExtensionPrimitives() {
         var result = new DomainEvolution(new Domain("_", []))
-            .Apply([new AddDomainExtensionChange("temporal")]);
+            .Apply([new AddDomainLibraryChange("temporal")]);
 
         await Assert.That(result.Root!.Types.OfType<PrimitiveType>().Any(p => p.Name == "Date")).IsTrue();
     }
 
     [Test]
     public async Task Compile_UsesLibraryOutsideCore_SeedsItsPrimitive() {
-        var catalog = ExtensionCatalog.Core.With(new WidgetsLibrary());
+        var catalog = LibraryCatalog.Core.With(new WidgetsLibrary());
         var compiler = new PolyCompiler(catalog, SessionOptions.Bare(catalog));
 
         var result = compiler.Analyze("domain D\nuses widgets\n", "w.poly");
@@ -73,7 +73,7 @@ public class DomainExtensionSeedingTests {
     /// </summary>
     [Test]
     public async Task Compile_HostLibraryWithSeed_UsesDocument_SeedsItsPrimitiveOnce() {
-        var catalog = ExtensionCatalog.Core.With(new WidgetsLibrary());
+        var catalog = LibraryCatalog.Core.With(new WidgetsLibrary());
         var compiler = new PolyCompiler(catalog, new SessionOptions(catalog, []) { HostIds = ["widgets"] });
 
         var result = compiler.Analyze("domain D\nuses temporal\n", "w.poly");
@@ -91,7 +91,7 @@ public class DomainExtensionSeedingTests {
     [Arguments("domain D\n")]
     [Arguments("domain D\nuses temporal\n")]
     public async Task Compile_HostLibraryContract_IsSeededOnBothPaths(string text) {
-        var catalog = ExtensionCatalog.Core.With(TestHelpers.ContractContributions.StripeLibrary());
+        var catalog = LibraryCatalog.Core.With(TestHelpers.ContractContributions.StripeLibrary());
         var compiler = new PolyCompiler(catalog, new SessionOptions(catalog, []) { HostIds = ["stripe"] });
 
         var result = compiler.Analyze(text, "c.poly");
@@ -103,7 +103,7 @@ public class DomainExtensionSeedingTests {
     }
 
     private static PolyCompiler SqliteVendorCompiler() {
-        var catalog = ExtensionCatalog.Core
+        var catalog = LibraryCatalog.Core
             .With(TestHelpers.ContractContributions.StripeLibrary())
             .With(new SqliteLibrary())
             .With(new SqlServerLibrary());

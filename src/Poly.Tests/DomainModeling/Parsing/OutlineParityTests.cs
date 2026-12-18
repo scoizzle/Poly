@@ -25,7 +25,7 @@ public sealed class OutlineParityTests {
         foreach (var change in ParityDocuments.Resolve(text)) {
             switch (change) {
                 case SetDomainNameChange d: heads.Add($"domain|{d.Name}"); break;
-                case AddDomainExtensionChange u: heads.Add($"uses|{u.ExtensionId}"); break;
+                case AddDomainLibraryChange u: heads.Add($"uses|{u.ExtensionId}"); break;
                 case AddEntityChange e: heads.Add($"entity|{e.Name}"); break;
                 case AddEnumTypeChange e: heads.Add($"enum|{e.Name}"); break;
                 case AddValueTypeChange v: heads.Add($"value|{v.Name}"); break;

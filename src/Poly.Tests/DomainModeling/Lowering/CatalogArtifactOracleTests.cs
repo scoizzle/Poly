@@ -20,10 +20,10 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// shapes covers the mechanism; a sweep over every golden domain re-proved it per domain.
 /// </summary>
 public class CatalogArtifactOracleTests {
-    static readonly ExtensionCatalog ProbeCatalog = ExtensionCatalog.Core
+    static readonly LibraryCatalog ProbeCatalog = LibraryCatalog.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
-    static readonly string[] ProbeSeed = [.. ExtensionCatalog.ProductAuthoring, "sqlite"];
+    static readonly string[] ProbeSeed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
 
     [Test]
     public async Task Skipped_StoredValueTypeProperty_StillProducesDmstr006() {

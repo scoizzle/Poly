@@ -7,7 +7,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 
 public class DomainModelAnalyzerContextTests {
     private static Domain ParseDomain(string poly) {
-        var ctx = ExtensionCatalog.Core.Authoring;
+        var ctx = LibraryCatalog.Core.Authoring;
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);

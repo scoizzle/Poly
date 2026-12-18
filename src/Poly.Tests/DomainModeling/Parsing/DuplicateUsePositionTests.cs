@@ -32,7 +32,7 @@ public class DuplicateUsePositionTests {
     public async Task Compiler_KeepsTheDuplicateExtensionCode_AtTheSamePosition() {
         var compiler = new PolyCompiler(
             ProductCatalog.Catalog,
-            new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring));
+            new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring));
 
         var refused = compiler.Analyze(Duplicate, "duplicate.poly").Diagnostics.Single(d => d.IsError);
 

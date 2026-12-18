@@ -239,7 +239,7 @@ public sealed class EntityKeyDesignationTests {
 
     // ── #405 key authoring arm: `key(a, b)` is an entity header clause immediately before `{` ──
 
-    private static DomainSession Session => ExtensionCatalog.Core.Authoring;
+    private static DomainSession Session => LibraryCatalog.Core.Authoring;
 
     private static Poly.DomainModeling.Evolution.EvolutionResult Compile(string poly) =>
         new Poly.DomainModeling.Evolution.DomainEvolution(DomainTestFactory.Create("_", [], []))

@@ -26,7 +26,7 @@ public sealed record Domain(
 
     /// <summary>
     /// Extension ids this compilation unit depends on (e.g. <c>temporal</c>).
-    /// Ordered, unique, ordinal. Resolve via <see cref="ExtensionCatalog"/>.
+    /// Ordered, unique, ordinal. Resolve via <see cref="LibraryCatalog"/>.
     /// Another Poly domain is <see cref="ImportedContracts"/>, not this list.
     /// </summary>
     public IReadOnlyList<string> Extensions { get; init; } = [];

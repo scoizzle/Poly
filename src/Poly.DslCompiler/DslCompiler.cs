@@ -123,7 +123,7 @@ public sealed class DslCompiler {
 
         var entities = mode is CompileMode.Entities;
         var options = new SessionOptions(
-            catalog, entities ? ExtensionCatalog.ProductAuthoring : ProductCatalog.ImplicitIds) {
+            catalog, entities ? LibraryCatalog.ProductAuthoring : ProductCatalog.ImplicitIds) {
             StorageVendor = entities ? null : vendor,
             HostIds = extraLibraries.Select(library => library.Id).Distinct(StringComparer.Ordinal).ToList(),
         };

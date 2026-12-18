@@ -128,9 +128,9 @@ public class DslCompilerSqliteOracleTests {
 
     [Test]
     public async Task ForExtensions_Sqlite_RegistersTypeMaps() {
-        var catalog = ExtensionCatalog.Core.With(new SqliteLibrary());
+        var catalog = LibraryCatalog.Core.With(new SqliteLibrary());
         var session = DomainSession.ForExtensions(
-            [ExtensionCatalog.TemporalId, ExtensionCatalog.StorageFacetsId, "sqlite"],
+            [LibraryCatalog.TemporalId, LibraryCatalog.StorageFacetsId, "sqlite"],
             catalog);
         await Assert.That(session.TypeMaps.ToSqlColumnType("Text")).IsEqualTo("TEXT");
         await Assert.That(session.TypeMaps.ToSqlColumnType("Boolean")).IsEqualTo("INTEGER");

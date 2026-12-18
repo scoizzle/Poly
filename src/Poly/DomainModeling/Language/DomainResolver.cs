@@ -145,7 +145,7 @@ public sealed partial class DomainResolver : DslCursor {
         for (var useIndex = 0; useIndex < _tree.Uses.Count; useIndex++) {
             var extensionId = _tree.Uses[useIndex];
             var pin = useIndex < _tree.UsesVersions.Count ? _tree.UsesVersions[useIndex] : null;
-            changes.Add(new AddDomainExtensionChange(extensionId));
+            changes.Add(new AddDomainLibraryChange(extensionId));
 
             var contribution = _session.FindContractContribution(extensionId);
             if (contribution is not null) {
@@ -218,7 +218,7 @@ public sealed partial class DomainResolver : DslCursor {
         _primitivesAdded = true;
         foreach (var change in CanonicalBuiltInTypeCatalog.CreateChanges())
             changes.Add(change);
-        var adding = changes.OfType<AddDomainExtensionChange>()
+        var adding = changes.OfType<AddDomainLibraryChange>()
             .Select(c => c.ExtensionId)
             .ToHashSet(StringComparer.Ordinal);
         foreach (var (libraryId, name, semantics) in _session.PrimitiveSeeds) {
@@ -234,10 +234,10 @@ public sealed partial class DomainResolver : DslCursor {
             _primitiveTypeNames.Add(def.Name);
         foreach (var (_, name, _) in _session.PrimitiveSeeds)
             _primitiveTypeNames.Add(name);
-        foreach (var add in changes.OfType<AddDomainExtensionChange>()) {
-            if (!ExtensionCatalog.Core.Contains(add.ExtensionId))
+        foreach (var add in changes.OfType<AddDomainLibraryChange>()) {
+            if (!LibraryCatalog.Core.Contains(add.ExtensionId))
                 continue;
-            foreach (var (name, _) in ExtensionCatalog.Core.Resolve(add.ExtensionId).PrimitiveSeeds)
+            foreach (var (name, _) in LibraryCatalog.Core.Resolve(add.ExtensionId).PrimitiveSeeds)
                 _primitiveTypeNames.Add(name);
         }
     }

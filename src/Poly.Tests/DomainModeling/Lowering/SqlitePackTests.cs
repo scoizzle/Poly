@@ -23,7 +23,7 @@ public class SqlitePackTests {
         """;
 
     private static Domain ParseDomain(string poly) {
-        var ctx = ExtensionCatalog.Core.Authoring;
+        var ctx = LibraryCatalog.Core.Authoring;
         var changes = new PolyDslParser(poly, ctx).Parse();
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         if (!result.Succeeded)
@@ -80,7 +80,7 @@ public class SqlitePackTests {
     public async Task SameDomain_GenericVsSqlite_DifferentDefaults() {
         var domain = ParseDomain(SampleDomain);
 
-        var genericCtx = ExtensionCatalog.Core.Authoring;
+        var genericCtx = LibraryCatalog.Core.Authoring;
         var genericStorage = new StorageAnalyzer(domain, typeMaps: genericCtx.TypeMaps, conventions: genericCtx.StorageConventions).Analyze();
         var generic = genericStorage.Entities.Single().Columns
             .ToDictionary(c => c.Name, StringComparer.Ordinal);

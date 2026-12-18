@@ -30,11 +30,11 @@ namespace Poly.Tests.Introspection;
 /// Set <c>POLY_SWEEP_OUT</c> to a path to write the current sweep there instead of comparing.
 /// </summary>
 public class OverloadSweepTests {
-    private static readonly ExtensionCatalog Catalog = ExtensionCatalog.Core
+    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
-    private static readonly string[] Seed = [.. ExtensionCatalog.ProductAuthoring, "sqlite"];
+    private static readonly string[] Seed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
 
     private static readonly string[] SkippedDirectories = ["bin", "obj", ".git", ".t3", "node_modules", ".vs", "artifacts"];
 

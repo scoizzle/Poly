@@ -13,7 +13,7 @@ namespace Poly.Tests.DomainModeling;
 /// </summary>
 public class PolicyNegativeOffsetTests {
     private static (Domain Domain, AnalysisResult Analysis) Evolve() {
-        var session = DomainSession.ForExtensions([ExtensionCatalog.TemporalId]);
+        var session = DomainSession.ForExtensions([LibraryCatalog.TemporalId]);
         var changes = new PolyDslParser("""
             domain Clock
             uses temporal

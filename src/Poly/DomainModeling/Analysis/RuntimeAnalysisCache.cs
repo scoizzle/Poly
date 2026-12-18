@@ -12,7 +12,7 @@ namespace Poly.DomainModeling.Analysis;
 /// Session + analysis + lowered module for a <see cref="Domain"/> instance.
 /// <see cref="DomainSession.Analyze"/> binds its session before the pipeline, so
 /// passes see that compilation (vendor maps included). A domain nothing has bound
-/// resolves every extension id through <see cref="ExtensionCatalog.Core"/>; an id
+/// resolves every extension id through <see cref="LibraryCatalog.Core"/>; an id
 /// that catalog cannot load throws, the same as <see cref="DomainSession.ForExtensions"/>.
 /// <see cref="GetOrLower"/> caches the operation module
 /// (<see cref="DomainProgramProjection.ToSyntax"/>), including policy, subscription,

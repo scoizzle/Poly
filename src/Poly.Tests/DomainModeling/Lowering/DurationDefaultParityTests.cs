@@ -24,7 +24,7 @@ public class DurationDefaultParityTests {
     private static readonly TimeSpan ThirtyMinutes = TimeSpan.FromMinutes(30);
 
     private static (Domain Domain, AnalysisResult Analysis) ParseTemporal(string dsl) {
-        var session = DomainSession.ForExtensions([ExtensionCatalog.TemporalId]);
+        var session = DomainSession.ForExtensions([LibraryCatalog.TemporalId]);
         var changes = new PolyDslParser(dsl, session).Parse();
         var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);

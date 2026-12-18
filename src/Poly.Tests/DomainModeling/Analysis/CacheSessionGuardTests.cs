@@ -117,7 +117,7 @@ public class CacheSessionGuardTests {
     private static DomainSession Session(bool withPersistence) =>
         DomainSession.ForExtensions(
             withPersistence
-                ? [.. ExtensionCatalog.ProductAuthoring, "persistence"]
-                : [.. ExtensionCatalog.ProductAuthoring],
+                ? [.. LibraryCatalog.ProductAuthoring, "persistence"]
+                : [.. LibraryCatalog.ProductAuthoring],
             ProductCatalog.Catalog);
 }

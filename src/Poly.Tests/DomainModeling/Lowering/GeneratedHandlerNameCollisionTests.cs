@@ -66,7 +66,7 @@ public class GeneratedHandlerNameCollisionTests {
 
     /// <summary>Null when the analysis refuses the document; else the compile diagnostics of the printed C#.</summary>
     private static string? Outcome(string dsl, string name) {
-        var session = ParitySessions.Create(ExtensionCatalog.ProductAuthoring);
+        var session = ParitySessions.Create(LibraryCatalog.ProductAuthoring);
         string cs;
         try {
             var changes = new PolyDslParser(dsl, session).Parse();
@@ -123,7 +123,7 @@ public class GeneratedHandlerNameCollisionTests {
 
     /// <summary>The verdict of one document: the analysis errors, or the compile diagnostics of the printed C#. Empty is accepted and compiles.</summary>
     private static (IReadOnlyList<Poly.Analysis.Diagnostic> Errors, string Compile) Verdict(string dsl, string name) {
-        var session = ParitySessions.Create(ExtensionCatalog.ProductAuthoring);
+        var session = ParitySessions.Create(LibraryCatalog.ProductAuthoring);
         var changes = new PolyDslParser(dsl, session).Parse();
         var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         var errors = evolved.Analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).ToList();

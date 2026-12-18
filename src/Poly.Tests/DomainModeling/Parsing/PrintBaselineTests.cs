@@ -25,7 +25,7 @@ namespace Poly.Tests.DomainModeling.Parsing;
 ///
 /// <para><b>Per key, the session and the pipeline.</b> The header of each section names both. A
 /// <c>document</c> key is printed through the same pipeline as <c>DslRoundTripCorpusTests.Generate</c>:
-/// the session is <c>DomainSession.Create(uses of the document, ExtensionCatalog.Core + ProductCatalog.ImplicitIds)</c> (the <c>pack/</c> keys with <c>Authoring = true</c>, as <c>PolyCompiler</c> loads them, so the storage facets are registered);
+/// the session is <c>DomainSession.Create(uses of the document, LibraryCatalog.Core + ProductCatalog.ImplicitIds)</c> (the <c>pack/</c> keys with <c>Authoring = true</c>, as <c>PolyCompiler</c> loads them, so the storage facets are registered);
 /// the document is parsed, applied and analysed (<c>ApplyAndAnalyze</c>), and the committed root is printed
 /// through <c>new DomainDslPrinter(session)</c>. A key whose document does not analyse is recorded as
 /// <c>analysis-failed</c> (or <c>parse-failed</c>) with the exception or diagnostic type: it is not skipped
@@ -219,7 +219,7 @@ public sealed class PrintBaselineTests {
     }
 
     /// <summary>
-    /// Prints one document through <see cref="PipelineDocument"/>. The catalog is <see cref="ExtensionCatalog.Core"/>, as in
+    /// Prints one document through <see cref="PipelineDocument"/>. The catalog is <see cref="LibraryCatalog.Core"/>, as in
     /// <c>DslRoundTripCorpusTests.Generate</c>. A document that does not print under it (an extension the core catalog does
     /// not know, such as <c>http</c> or <c>sqlite</c>, or a bare <c>unique</c> that needs the product library) is printed through
     /// <see cref="ProductCatalog.Model"/> instead; the header records which catalog printed it. A document that prints under
@@ -229,7 +229,7 @@ public sealed class PrintBaselineTests {
         var tree = DslSyntaxTree.Parse(poly);
         var sessionText = "uses=[" + string.Join(",", tree.Uses) + "]+implicit";
         var failures = new List<string>();
-        foreach (var (name, catalog) in new[] { ("Core", ExtensionCatalog.Core), ("Product", ProductCatalog.Model) }) {
+        foreach (var (name, catalog) in new[] { ("Core", LibraryCatalog.Core), ("Product", ProductCatalog.Model) }) {
             var pipeline = PipelineDocument + "; catalog=" + name + (authoring ? "; authoring=true (as PolyCompiler)" : "");
             DomainSession session;
             try {

@@ -35,15 +35,15 @@ public sealed class PlatformTargetTests {
         Order: entity { Total: Number }
         """;
 
-    private static ExtensionCatalog PlatformCatalog(params IDomainLibrary[] extra) {
-        var catalog = ExtensionCatalog.Core.With(new PosixLibrary());
+    private static LibraryCatalog PlatformCatalog(params IDomainLibrary[] extra) {
+        var catalog = LibraryCatalog.Core.With(new PosixLibrary());
         foreach (var library in extra)
             catalog = catalog.With(library);
         return catalog;
     }
 
     private static (Domain Domain, AnalysisResult Analysis, DomainSession Session) Evolve(
-        string poly, ExtensionCatalog catalog, string? target) {
+        string poly, LibraryCatalog catalog, string? target) {
         var tree = DslSyntaxTree.Parse(poly);
         var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(catalog)).WithTarget(target);
         var applied = new DomainEvolution(new Domain("_", []))
@@ -188,7 +188,7 @@ public sealed class PlatformTargetTests {
     }
 
     private static DomainSession SessionFor(IDomainLibrary library) =>
-        DomainSession.ForExtensions([library.Id], new ExtensionCatalog().With(library));
+        DomainSession.ForExtensions([library.Id], new LibraryCatalog().With(library));
 
     private static Dictionary<string, Func<Poly.Ast.Nodes.Block>> Bodies(int value) =>
         new(StringComparer.Ordinal) {

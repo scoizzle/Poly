@@ -13,7 +13,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// </summary>
 public class PipelineMergeMetadataTests {
     private static Domain ParseDomain(string poly) {
-        var ctx = ExtensionCatalog.Core.Authoring;
+        var ctx = LibraryCatalog.Core.Authoring;
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);

@@ -62,8 +62,8 @@ public sealed class RoundTripMatrixTests {
 
     private static DomainSession SessionFor(CellSession session) => session switch {
         CellSession.Bare => DomainSession.ForExtensions([]),
-        CellSession.Authoring => ExtensionCatalog.Core.Authoring,
-        CellSession.Temporal => DomainSession.ForExtensions([ExtensionCatalog.TemporalId]),
+        CellSession.Authoring => LibraryCatalog.Core.Authoring,
+        CellSession.Temporal => DomainSession.ForExtensions([LibraryCatalog.TemporalId]),
         _ => throw new ArgumentOutOfRangeException(nameof(session)),
     };
 

@@ -1269,7 +1269,7 @@ public class PackOracleTests {
         var compiled = new Poly.Compile.PolyCompiler(
                 Poly.Packs.Product.ProductCatalog.Catalog,
                 new Poly.DomainModeling.Compile.SessionOptions(
-                    Poly.Packs.Product.ProductCatalog.Catalog, Poly.DomainModeling.Compile.ExtensionCatalog.ProductAuthoring))
+                    Poly.Packs.Product.ProductCatalog.Catalog, Poly.DomainModeling.Compile.LibraryCatalog.ProductAuthoring))
             .Compile(PackOracleDomains.Temporal923.Poly, "Temporal923.poly", CancellationToken.None);
         await Assert.That(compiled.Succeeded).IsTrue();
         var http = compiled.Files.Single(f => f.FileName == "demo.http").Source;

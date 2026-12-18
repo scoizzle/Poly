@@ -17,11 +17,11 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// persistence pack, which materializes rows with it.
 /// </summary>
 public sealed class GeneratedCSharpQualityTests {
-    private static readonly ExtensionCatalog Catalog = ExtensionCatalog.Core
+    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
-    private static readonly string[] Seed = [.. ExtensionCatalog.ProductAuthoring, "sqlite"];
+    private static readonly string[] Seed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
 
     // The issue's shapes: required Text with a length lower bound, an email pattern, and the same
     // property assigned by an action (create and assign both print a pattern guard).
@@ -138,10 +138,10 @@ public sealed class GeneratedCSharpQualityTests {
     private static IReadOnlyList<(string FileName, string Source)> Export(string poly, bool persistence = true) {
         var catalog = persistence
             ? Catalog
-            : ExtensionCatalog.Core.With(new HttpLibrary());
+            : LibraryCatalog.Core.With(new HttpLibrary());
         string[] seed = persistence
             ? Seed
-            : [.. ExtensionCatalog.ProductAuthoring];
+            : [.. LibraryCatalog.ProductAuthoring];
         var session = DomainSession.ForSource(poly, seed, catalog);
         var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), seed);
         var outcome = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);

@@ -62,7 +62,7 @@ internal sealed class DomainMutationContext {
     /// <summary>
     /// The primitives an extension seeds. With a session, only what that session's library
     /// registered (none when it did not load the id; the session check reports that). Without
-    /// one, the legacy <see cref="ExtensionCatalog.Core"/> catalog.
+    /// one, the legacy <see cref="LibraryCatalog.Core"/> catalog.
     /// </summary>
     public IReadOnlyList<(string Name, PrimitiveSemantics Semantics)> ExtensionPrimitiveSeeds(string extensionId) {
         if (_session is not null) {
@@ -73,8 +73,8 @@ internal sealed class DomainMutationContext {
                 .Select(seed => (seed.Name, seed.Semantics))
                 .ToList();
         }
-        return ExtensionCatalog.Core.Contains(extensionId)
-            ? ExtensionCatalog.Core.Resolve(extensionId).PrimitiveSeeds
+        return LibraryCatalog.Core.Contains(extensionId)
+            ? LibraryCatalog.Core.Resolve(extensionId).PrimitiveSeeds
             : [];
     }
 

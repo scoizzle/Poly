@@ -428,7 +428,7 @@ public class RangeBoundExactnessTests {
     }
 
     private static EvolutionResult ApplySession(string poly, out DomainSession session) {
-        session = DomainSession.ForSource(poly, [.. ExtensionCatalog.ProductAuthoring, "persistence"]);
+        session = DomainSession.ForSource(poly, [.. LibraryCatalog.ProductAuthoring, "persistence"]);
         var changes = new PolyDslParser(poly, session).Parse();
         return new DomainEvolution(DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);

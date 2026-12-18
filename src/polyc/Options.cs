@@ -49,7 +49,7 @@ internal sealed class Options {
     /// The one compiler factory: a named seed, or the product implicit set when the
     /// driver names none. The LSP server and <c>polyc</c> both build through it. The CLI word
     /// <c>authoring</c> is an alias for the implicit set (the facet pack is a compile fact now,
-    /// not a seed); <c>ExtensionCatalog.Seed("authoring")</c> in the library API stays
+    /// not a seed); <c>LibraryCatalog.Seed("authoring")</c> in the library API stays
     /// <c>[storage]</c>.
     /// </summary>
 #pragma warning disable RS0030 // the one construction in polyc (BannedSymbols.txt)
@@ -60,7 +60,7 @@ internal sealed class Options {
                 ProductCatalog.Catalog,
                 seed is null || string.Equals(seed.Trim(), "authoring", StringComparison.OrdinalIgnoreCase)
                     ? ProductCatalog.ImplicitIds
-                    : ExtensionCatalog.Seed(seed)));
+                    : LibraryCatalog.Seed(seed)));
 #pragma warning restore RS0030
 
     /// <summary>Returns null with <paramref name="error"/> set on a usage problem.</summary>
@@ -123,7 +123,7 @@ internal sealed class Options {
             error = "--artifact applies to build only.";
             return null;
         }
-        if (options.Seed is { } seedName && ExtensionCatalog.TrySeed(seedName) is SeedFailure seedFailure) {
+        if (options.Seed is { } seedName && LibraryCatalog.TrySeed(seedName) is SeedFailure seedFailure) {
             error = seedFailure.Error.Message;
             return null;
         }

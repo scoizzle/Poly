@@ -35,7 +35,7 @@ public sealed class PublicSurfaceClosureTests {
             .ToList();
 
     private static (Domain Domain, AnalysisResult Analysis, DomainSession Session) Evolve(string dsl) {
-        var session = ExtensionCatalog.Core.Authoring;
+        var session = LibraryCatalog.Core.Authoring;
         var applied = new DomainEvolution(DomainTestFactory.Create("_", [], []))
             .Apply(new PolyDslParser(dsl, session).Parse(), session: session);
         if (!applied.Succeeded)
@@ -402,7 +402,7 @@ public sealed class PublicSurfaceClosureTests {
             }
             """;
 
-        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring));
+        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring));
         var result = compiler.Compile(Dsl, "reachable.poly");
 
         var errors = result.Diagnostics
@@ -449,7 +449,7 @@ public sealed class PublicSurfaceClosureTests {
 
     [Test]
     public async Task Polyc_ReportsDmcon002PlacedAtTheMember() {
-        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring));
+        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring));
         var result = compiler.Compile(InternalParameterDsl, "closed.poly");
 
         var errors = result.Diagnostics.Where(d => d.Code == DomainModelDiagnosticCodes.PublicSurfaceNotClosed).ToList();

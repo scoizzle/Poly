@@ -32,7 +32,7 @@ public class ClockLoweringTests {
     [Test]
     public async Task Assign_DateToNowIr_StoresDateOnly() {
         var (entity, _) = DateAssignAction(new Now());
-        var domain = ValidDomain.Create("Clocks", [entity], extensions: [ExtensionCatalog.TemporalId]);
+        var domain = ValidDomain.Create("Clocks", [entity], extensions: [LibraryCatalog.TemporalId]);
         var exec = ModuleExec.For(domain);
         var instance = exec.Create((entity).Name, new Dictionary<string, object?>()).Instance!;
         var result = exec.Invoke(instance, "Touch");
@@ -67,7 +67,7 @@ public class ClockLoweringTests {
         var rel = new Relationship("permits",
             new DomainTypeReference("Lot"), new DomainTypeReference("Permit"),
             RelationshipCardinality.OneToMany, []);
-        var domain = ValidDomain.Create("Parking", [permit, lot], [rel], extensions: [ExtensionCatalog.TemporalId]);
+        var domain = ValidDomain.Create("Parking", [permit, lot], [rel], extensions: [LibraryCatalog.TemporalId]);
         var exec = ModuleExec.For(domain);
         var instance = exec.Create((lot).Name, new Dictionary<string, object?>()).Instance!;
         var result = exec.Invoke(instance, "Issue", new Dictionary<string, object?> { ["plate"] = "ABC123" });

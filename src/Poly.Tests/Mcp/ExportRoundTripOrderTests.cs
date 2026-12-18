@@ -106,8 +106,8 @@ public sealed class ExportRoundTripOrderTests {
         await Assert.That(string.Join(",", model2.ContractBindings.Select(b => b.Name)))
             .IsEqualTo(string.Join(",", model1.ContractBindings.Select(b => b.Name)));
         // The printer drops `temporal` and Load re-supplies it; that loss is G-18's documented non-goal.
-        await Assert.That(string.Join(",", model2.Extensions.Where(e => e != ExtensionCatalog.TemporalId)))
-            .IsEqualTo(string.Join(",", model1.Extensions.Where(e => e != ExtensionCatalog.TemporalId)));
+        await Assert.That(string.Join(",", model2.Extensions.Where(e => e != LibraryCatalog.TemporalId)))
+            .IsEqualTo(string.Join(",", model1.Extensions.Where(e => e != LibraryCatalog.TemporalId)));
         foreach (var entity1 in model1.Types.OfType<Entity>()) {
             var entity2 = model2.Types.OfType<Entity>().Single(e => e.Name == entity1.Name);
             await Assert.That(string.Join(",", EntityDeclarationOrder.Members(entity2).Select(m => m.Kind + ":" + MemberName(m.Node))))
@@ -146,7 +146,7 @@ public sealed class ExportRoundTripOrderTests {
         CompilableDomains().ToDictionary(d => d.Name, d => Generate(d.Poly), StringComparer.Ordinal));
 
     private static (Domain Model, string Text) Generate(string poly) {
-        var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, new SessionOptions(ExtensionCatalog.Core, ProductCatalog.ImplicitIds));
+        var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, new SessionOptions(LibraryCatalog.Core, ProductCatalog.ImplicitIds));
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
         if (!result.Succeeded)

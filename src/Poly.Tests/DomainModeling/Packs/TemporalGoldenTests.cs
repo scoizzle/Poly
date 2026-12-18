@@ -26,7 +26,7 @@ namespace Poly.Tests.DomainModeling.Packs;
 /// </summary>
 public sealed class TemporalGoldenTests {
     private static DomainSession TemporalInputs() =>
-        ExtensionCatalog.Core.Language;
+        LibraryCatalog.Core.Language;
 
     private static Domain Apply(string poly, DomainSession inputs) {
         var changes = new PolyDslParser(poly, inputs).Parse();

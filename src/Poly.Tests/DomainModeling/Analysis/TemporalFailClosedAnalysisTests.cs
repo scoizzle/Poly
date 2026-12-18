@@ -51,7 +51,7 @@ public class TemporalFailClosedAnalysisTests {
             []);
         return DomainModelAnalyzer.Analyze(
             DomainTestFactory.Create("T", [.. TemporalPrimitives(), item], []) with {
-                Extensions = [ExtensionCatalog.TemporalId]
+                Extensions = [LibraryCatalog.TemporalId]
             });
     }
 
@@ -68,7 +68,7 @@ public class TemporalFailClosedAnalysisTests {
               Expiry: Date
               Bad: policy { Expiry < Now - 12 Fortnights }
             }
-            """, ExtensionCatalog.Core.Language))
+            """, LibraryCatalog.Core.Language))
             .Throws<FormatException>();
     }
 
@@ -80,7 +80,7 @@ public class TemporalFailClosedAnalysisTests {
             Item: entity {
               Bad: policy { Now + Today is 1 }
             }
-            """, ExtensionCatalog.Core.Language);
+            """, LibraryCatalog.Core.Language);
 
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(Errors(result).Any(e =>
@@ -113,7 +113,7 @@ public class TemporalFailClosedAnalysisTests {
               Qty: Number
               Bad: policy { Qty > 5 + 3 Days }
             }
-            """, ExtensionCatalog.Core.Language);
+            """, LibraryCatalog.Core.Language);
 
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(Errors(result).Any(e =>
@@ -131,7 +131,7 @@ public class TemporalFailClosedAnalysisTests {
                 assign Qty to 3 Days
               }
             }
-            """, ExtensionCatalog.Core.Language);
+            """, LibraryCatalog.Core.Language);
 
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(Errors(result).Any(e =>
@@ -159,7 +159,7 @@ public class TemporalFailClosedAnalysisTests {
     [Arguments("compared with a required Duration", "Slow: policy { Len > 1 Hours }")]
     [Arguments("the literal on the left", "Slow: policy { 1 Hours < Len }")]
     public async Task DurationProperty_BareDurationAtAssignAndComparison_AnalyzesClean(string row, string members) {
-        var result = Evolve(DurationDocument(members), ExtensionCatalog.Core.Language);
+        var result = Evolve(DurationDocument(members), LibraryCatalog.Core.Language);
 
         await Assert.That(Errors(result)).IsEmpty().Because(row);
         await Assert.That(result.Succeeded).IsTrue().Because(row);
@@ -175,7 +175,7 @@ public class TemporalFailClosedAnalysisTests {
     [Arguments("Slow: policy { Gap == 1 Hours }")]
     [Arguments("Slow: policy { 1 Hours >= Gap }")]
     public async Task OptionalDuration_ComparedWithABareDuration_IsAccepted(string members) {
-        var result = Evolve(DurationDocument(members), ExtensionCatalog.Core.Language);
+        var result = Evolve(DurationDocument(members), LibraryCatalog.Core.Language);
 
         await Assert.That(Errors(result)).IsEmpty();
         await Assert.That(result.Succeeded).IsTrue();
@@ -191,7 +191,7 @@ public class TemporalFailClosedAnalysisTests {
     [Arguments("the clock", "At: DateTime", "Bump: action (s: Number) { assign At to Now + s Seconds }", "s", "Seconds")]
     public async Task DurationAmount_ANameBeforeAUnit_IsRefusedWithTheFormToWrite(
         string row, string property, string action, string name, string unit) {
-        var result = Evolve(DurationDocument(property + "\n  " + action), ExtensionCatalog.Core.Language);
+        var result = Evolve(DurationDocument(property + "\n  " + action), LibraryCatalog.Core.Language);
 
         var refusal = result.Analysis.Diagnostics.Single(d => d.Severity == DiagnosticSeverity.Error);
         await Assert.That(refusal.Code).IsEqualTo(DomainModelDiagnosticCodes.SemanticUntypedExpression).Because(row);
@@ -209,7 +209,7 @@ public class TemporalFailClosedAnalysisTests {
               OptDue: Date optional
               Slow: policy { OptDue > 1 Hours }
             }
-            """, ExtensionCatalog.Core.Language);
+            """, LibraryCatalog.Core.Language);
 
         await Assert.That(Errors(result).Any(e => e.Contains("comparison operand '1 Hours' is a bare duration with no temporal left operand (only a Duration takes it; got 'Date')", StringComparison.Ordinal)))
             .IsTrue().Because(string.Join(" | ", Errors(result)));
@@ -223,7 +223,7 @@ public class TemporalFailClosedAnalysisTests {
     [Arguments("Go: action { assign Len to 9223372036854775807 Milliseconds }")]
     [Arguments("Slow: policy { Len > 9223372036854775807 Hours }")]
     public async Task BareDuration_BeyondATimeSpan_IsRefusedAtAnalysis(string members) {
-        var result = Evolve(DurationDocument(members), ExtensionCatalog.Core.Language);
+        var result = Evolve(DurationDocument(members), LibraryCatalog.Core.Language);
 
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(Errors(result).Any(e => e.Contains("too long for a TimeSpan", StringComparison.Ordinal))).IsTrue()
@@ -245,7 +245,7 @@ public class TemporalFailClosedAnalysisTests {
             Run: entity {
               Budget: Duration
             }
-            """, ExtensionCatalog.Core.Language);
+            """, LibraryCatalog.Core.Language);
 
         if (refusal.Length == 0) {
             await Assert.That(Errors(result)).IsEmpty();
@@ -262,7 +262,7 @@ public class TemporalFailClosedAnalysisTests {
     [Arguments("Slow: policy { Len > 3 Months }")]
     [Arguments("Slow: policy { 1 Years < Len }")]
     public async Task DurationAtAssignAndComparison_MonthsOrYears_FailsAtAnalysis(string members) {
-        var result = Evolve(DurationDocument(members), ExtensionCatalog.Core.Language);
+        var result = Evolve(DurationDocument(members), LibraryCatalog.Core.Language);
 
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(Errors(result).Any(e => e.Contains("no fixed length", StringComparison.Ordinal))).IsTrue()
@@ -275,7 +275,7 @@ public class TemporalFailClosedAnalysisTests {
     [Arguments("Slow: policy { Qty > 3 Days }", "comparison operand '3 Days'")]
     [Arguments("Slow: policy { Qty > 5 + 3 Days }", "operand '3 Days'")]
     public async Task BareDuration_InPolicyAndAssign_MessageNamesThePosition(string members, string position) {
-        var result = Evolve(DurationDocument(members), ExtensionCatalog.Core.Language);
+        var result = Evolve(DurationDocument(members), LibraryCatalog.Core.Language);
 
         var messages = string.Join(" | ", Errors(result));
         await Assert.That(result.Succeeded).IsFalse();
@@ -298,7 +298,7 @@ public class TemporalFailClosedAnalysisTests {
               Expiry: Date
               Bad: policy { Qty + 3 Days > Expiry }
             }
-            """, ExtensionCatalog.Core.Language);
+            """, LibraryCatalog.Core.Language);
 
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(Errors(result).Any(e =>
@@ -323,7 +323,7 @@ public class TemporalFailClosedAnalysisTests {
                 DomainExpression.Property("Expiry")))],
             []);
         var analysis = DomainModelAnalyzer.Analyze(
-            DomainTestFactory.Create("T", [item], []) with { Extensions = [ExtensionCatalog.TemporalId] });
+            DomainTestFactory.Create("T", [item], []) with { Extensions = [LibraryCatalog.TemporalId] });
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Error
@@ -346,7 +346,7 @@ public class TemporalFailClosedAnalysisTests {
                 DomainExpression.Property("Expiry")))],
             []);
         var analysis = DomainModelAnalyzer.Analyze(
-            DomainTestFactory.Create("T", [item], []) with { Extensions = [ExtensionCatalog.TemporalId] });
+            DomainTestFactory.Create("T", [item], []) with { Extensions = [LibraryCatalog.TemporalId] });
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Error
@@ -365,7 +365,7 @@ public class TemporalFailClosedAnalysisTests {
                 assign Expiry to Qty + 3 Days
               }
             }
-            """, ExtensionCatalog.Core.Language);
+            """, LibraryCatalog.Core.Language);
 
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(Errors(result).Any(e =>
@@ -390,7 +390,7 @@ public class TemporalFailClosedAnalysisTests {
               Started: Date
               Bad: policy { Started + 2 Hours > Started }
             }
-            """, ExtensionCatalog.Core.Language);
+            """, LibraryCatalog.Core.Language);
 
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(Errors(result).Any(e =>
@@ -406,7 +406,7 @@ public class TemporalFailClosedAnalysisTests {
               OpenedAt: DateTime
               Soon: policy { OpenedAt + 2 Hours > OpenedAt }
             }
-            """, ExtensionCatalog.Core.Language);
+            """, LibraryCatalog.Core.Language);
 
         await Assert.That(result.Succeeded).IsTrue();
     }
@@ -465,7 +465,7 @@ public class TemporalFailClosedAnalysisTests {
             DomainTestFactory.Create("T", [
                 new PrimitiveType("Time", PrimitiveSemantics.Time, []),
                 item,
-            ], []) with { Extensions = [ExtensionCatalog.TemporalId] });
+            ], []) with { Extensions = [LibraryCatalog.TemporalId] });
 
         await Assert.That(analysis.Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error)).IsFalse();
     }
@@ -517,7 +517,7 @@ public class TemporalFailClosedAnalysisTests {
             domain T
             uses temporal
             Event: entity { Label: Text default(Today) }
-            """, ExtensionCatalog.Core.Language);
+            """, LibraryCatalog.Core.Language);
 
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(Errors(result).Any(e =>
@@ -536,7 +536,7 @@ public class TemporalFailClosedAnalysisTests {
               Dt: Date
               Go: action { assign Dt to Dt + 4294967297 Years }
             }
-            """, ExtensionCatalog.Core.Language);
+            """, LibraryCatalog.Core.Language);
 
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(Errors(result).Any(e =>
@@ -555,7 +555,7 @@ public class TemporalFailClosedAnalysisTests {
               Dt: Date
               Go: action { assign Dt to Dt + 3000000000 Days }
             }
-            """, ExtensionCatalog.Core.Language);
+            """, LibraryCatalog.Core.Language);
 
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(Errors(result).Any(e =>
@@ -572,7 +572,7 @@ public class TemporalFailClosedAnalysisTests {
               Dt: Date
               Go: action { assign Dt to Dt + 30 Years }
             }
-            """, ExtensionCatalog.Core.Language);
+            """, LibraryCatalog.Core.Language);
 
         await Assert.That(result.Succeeded).IsTrue();
     }
@@ -583,7 +583,7 @@ public class TemporalFailClosedAnalysisTests {
             domain T
             uses temporal
             Event: entity { RecordedOn: Date default(Today) }
-            """, ExtensionCatalog.Core.Language);
+            """, LibraryCatalog.Core.Language);
 
         await Assert.That(result.Succeeded).IsTrue();
         var expr = result.Root!.Types.OfType<Entity>().Single()

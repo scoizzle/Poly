@@ -1,6 +1,6 @@
 # Poly.Mcp — MCP Server for Poly Domain Modeling
 
-**Role:** the agent harness for Poly. It holds a `DomainSession`, lets an agent describe a domain as one `.poly` document, proves it with the constraint solver, and produces an artifact or a simulation. It is not a product entry-point extension (REST is `uses http`) and not a second evaluator.
+**Role:** the agent harness for Poly. It holds a `DomainSession`, lets an agent describe a domain as one `.poly` document, proves it with the constraint solver, and produces an artifact or a simulation. It is not a product entry-point library (REST is `uses http`) and not a second evaluator.
 
 Lock: [`docs/decisions/2026-08-15-domain-library-extensions-mcp-harness.md`](../../docs/decisions/2026-08-15-domain-library-extensions-mcp-harness.md). Frozen core: [`docs/CORE.md`](../../docs/CORE.md) §0. Mechanisms: [`docs/CORE.md`](../../docs/CORE.md) §3.6.
 

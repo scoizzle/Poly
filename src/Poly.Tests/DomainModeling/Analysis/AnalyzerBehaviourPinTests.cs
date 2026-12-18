@@ -90,7 +90,7 @@ public class AnalyzerBehaviourPinTests {
         IReadOnlyList<DomainFunction>? functions = null, bool temporal = false) =>
         new Domain("T", [.. baseTypes, .. more]) {
             Functions = functions ?? [],
-            Extensions = temporal ? [ExtensionCatalog.TemporalId] : [],
+            Extensions = temporal ? [LibraryCatalog.TemporalId] : [],
         };
 
     private static string Run(Domain domain) => Verdict(DomainModelAnalyzer.Analyze(domain));
@@ -260,7 +260,7 @@ public class AnalyzerBehaviourPinTests {
 
     private static Domain TemporalDomain(Entity host, bool withMap) =>
         new Domain("T", [.. TemporalTypeCatalog.Definitions.Select(static d => new DmPrimitive(d.Name, d.Semantics, [])), host]) {
-            Extensions = withMap ? [ExtensionCatalog.TemporalId] : [],
+            Extensions = withMap ? [LibraryCatalog.TemporalId] : [],
         };
 
     // ── (f) arithmetic used as a date operand ────────────────────────────────

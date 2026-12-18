@@ -58,7 +58,7 @@ public sealed class ResolverPrimitivesTests {
         root.Types.OfType<PrimitiveType>().Select(p => p.Name).ToList();
 
     private static IReadOnlyList<CompileDiagnostic> ProductionDiagnostics(string dsl) =>
-        new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring))
+        new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring))
             .Analyze(dsl, "builtin-primitives.poly")
             .Diagnostics;
 
@@ -137,7 +137,7 @@ public sealed class ResolverPrimitivesTests {
     }
 
     /// <summary>
-    /// J2: the <c>uses</c> loop emits <c>AddDomainExtensionChange("temporal")</c> before the
+    /// J2: the <c>uses</c> loop emits <c>AddDomainLibraryChange("temporal")</c> before the
     /// resolver seeds the primitives, so the seed's name filter skips temporal's own
     /// <c>Date</c> and the document carries exactly one. This document never takes the
     /// seed-append path; <see cref="SeedOnlyTemporalDocument_CarriesExactlyOneDate"/> covers it.

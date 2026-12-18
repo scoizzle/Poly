@@ -13,7 +13,7 @@ namespace Poly.Tests.TestHelpers;
 /// </summary>
 public static class MinimalApiGeneratorFixture {
     public static MinimalApiGenerator For(string poly) {
-        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring))
+        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring))
             .Compile(poly, "Counter.poly", CancellationToken.None);
         var domain = result.Domain!;
         var analysis = result.Analysis!;

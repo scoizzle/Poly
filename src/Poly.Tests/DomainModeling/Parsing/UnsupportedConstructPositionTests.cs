@@ -75,7 +75,7 @@ public sealed class UnsupportedConstructPositionTests {
     public async Task Compiler_PolicyExternal_IsAPlacedDsl0001AtTheWord() {
         const string document = "domain B\nX: entity {\n  N: Text\n  P: policy external\n}\n";
         var compiler = new PolyCompiler(ProductCatalog.Catalog,
-            new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring));
+            new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring));
 
         var diagnostic = compiler.Analyze(document, "unsupported.poly").Diagnostics.Single(d => d.IsError);
 

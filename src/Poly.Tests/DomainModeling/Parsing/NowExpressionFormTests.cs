@@ -12,7 +12,7 @@ namespace Poly.Tests.DomainModeling.Parsing;
 /// </summary>
 public class NowExpressionFormTests {
     private static DomainSession NowFormInputs() =>
-        ExtensionCatalog.Core.Language;
+        LibraryCatalog.Core.Language;
 
     private static DomainExpression Resolve(string text, DomainSession session) =>
         DslExpressionFragment.Resolve(DslExpressionFragment.ParseExpressionFragment(text), session);

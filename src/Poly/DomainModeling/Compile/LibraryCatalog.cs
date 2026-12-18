@@ -30,7 +30,7 @@ public sealed record LibraryResolveFailure(InvalidOperationException Error);
 /// the door. Unknown id fails closed. Core knows in-assembly libraries only;
 /// the compiler adds vendor libraries.
 /// </summary>
-public sealed class ExtensionCatalog {
+public sealed class LibraryCatalog {
     public const string TemporalId = "temporal";
     public const string StorageFacetsId = "storage";
 
@@ -88,23 +88,23 @@ public sealed class ExtensionCatalog {
     private readonly IReadOnlyDictionary<string, string> _unavailable;
     private readonly ConcurrentDictionary<string, Lazy<LibraryProbe>> _probes = new(StringComparer.Ordinal);
 
-    public static ExtensionCatalog Core { get; } = new ExtensionCatalog()
+    public static LibraryCatalog Core { get; } = new LibraryCatalog()
         .With(new TemporalLibrary())
         .With(new StorageFacetLibrary())
         .With(new PersistenceEmitLibrary())
         .With(new TestsLibrary());
 
-    public ExtensionCatalog() {
+    public LibraryCatalog() {
         _libraries = new Dictionary<string, IDomainLibrary>(StringComparer.Ordinal);
         _unavailable = new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
-    private ExtensionCatalog(Dictionary<string, IDomainLibrary> libraries, IReadOnlyDictionary<string, string> unavailable) {
+    private LibraryCatalog(Dictionary<string, IDomainLibrary> libraries, IReadOnlyDictionary<string, string> unavailable) {
         _libraries = libraries;
         _unavailable = unavailable;
     }
 
-    public ExtensionCatalog With(IDomainLibrary library) {
+    public LibraryCatalog With(IDomainLibrary library) {
         ArgumentNullException.ThrowIfNull(library);
         if (string.IsNullOrWhiteSpace(library.Id))
             throw new ArgumentException("Library id must be non-empty.", nameof(library));
@@ -113,7 +113,7 @@ public sealed class ExtensionCatalog {
         var next = new Dictionary<string, IDomainLibrary>(_libraries, StringComparer.Ordinal) {
             [library.Id] = library
         };
-        return new ExtensionCatalog(next, _unavailable);
+        return new LibraryCatalog(next, _unavailable);
     }
 
     /// <summary>
@@ -123,7 +123,7 @@ public sealed class ExtensionCatalog {
     /// "unknown" to that reason. A selectable id, or a second reason for the same id,
     /// is a programming error.
     /// </summary>
-    public ExtensionCatalog WithUnavailable(string id, string reason) {
+    public LibraryCatalog WithUnavailable(string id, string reason) {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         if (_libraries.ContainsKey(id))
@@ -133,7 +133,7 @@ public sealed class ExtensionCatalog {
         var next = new Dictionary<string, string>(_unavailable, StringComparer.Ordinal) {
             [id] = reason
         };
-        return new ExtensionCatalog(_libraries, next);
+        return new LibraryCatalog(_libraries, next);
     }
 
     /// <summary>

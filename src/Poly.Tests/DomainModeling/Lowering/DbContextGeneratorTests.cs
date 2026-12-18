@@ -35,7 +35,7 @@ public class DbContextGeneratorTests {
 
     private static Domain ParseDomain(string poly) {
         poly = WithPersistence(poly);
-        var ctx = ExtensionCatalog.Core.Authoring;
+        var ctx = LibraryCatalog.Core.Authoring;
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);

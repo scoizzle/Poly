@@ -66,9 +66,9 @@ public static class ParitySessions {
     public static DomainSession Create(IReadOnlyList<string>? extensionIds = null) {
         var builder = SessionBuilder.CreateEmpty();
         builder.LoadCore();
-        foreach (var id in extensionIds is { Count: > 0 } ? extensionIds : ExtensionCatalog.ProductAuthoring)
+        foreach (var id in extensionIds is { Count: > 0 } ? extensionIds : LibraryCatalog.ProductAuthoring)
             if (!string.Equals(id, "persistence", StringComparison.Ordinal))
-                builder.Load(ExtensionCatalog.Core.Resolve(id));
+                builder.Load(LibraryCatalog.Core.Resolve(id));
         builder.Load(new PersistenceEmitLibrary());
         return builder.Build();
     }
@@ -136,7 +136,7 @@ public sealed class ParityScenario {
         string simulateDsl, string printedDsl, string assemblyName,
         string[]? recordedExceptions, bool recordPostThrowState, bool recordGraph) {
         var simulate = EvolvedDomain.Executable(simulateDsl).Domain;
-        var ids = simulate.Extensions.Count > 0 ? simulate.Extensions : ExtensionCatalog.ProductAuthoring;
+        var ids = simulate.Extensions.Count > 0 ? simulate.Extensions : LibraryCatalog.ProductAuthoring;
 
         var printed = PrintedModule.Get(printedDsl, ids);
         return new(simulate, printed.Domain, printed.Assembly.Value,
@@ -433,7 +433,7 @@ static class PrintedModule {
 
     static string[] SessionIds(string dsl) {
         var uses = DslSyntaxTree.Parse(dsl).Uses;
-        return uses.Count > 0 ? [.. uses] : [.. ExtensionCatalog.ProductAuthoring];
+        return uses.Count > 0 ? [.. uses] : [.. LibraryCatalog.ProductAuthoring];
     }
 
     static Module Build(string dsl, IReadOnlyList<string> ids) {

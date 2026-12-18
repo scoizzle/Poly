@@ -165,7 +165,7 @@ public partial class AnalyzerClosingRoundPinTests {
             relationships.Add(new Relationship("book", Ref("Part"), Ref("Book"), RelationshipCardinality.OneToOne, []));
         }
         var domain = DomainTestFactory.Create("T", [.. types, order, .. boxes], relationships);
-        return domain with { Functions = fns, Extensions = [ExtensionCatalog.TemporalId] };
+        return domain with { Functions = fns, Extensions = [LibraryCatalog.TemporalId] };
     }
 
     private static Effect If(DomainExpression condition) => new ConditionalEffect(condition, [], null);

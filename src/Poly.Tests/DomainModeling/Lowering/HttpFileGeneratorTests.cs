@@ -12,7 +12,7 @@ public class HttpFileGeneratorTests {
             var nl = poly.IndexOf('\n');
             poly = nl < 0 ? poly : poly[..(nl + 1)] + "uses persistence\n" + poly[(nl + 1)..];
         }
-        var parser = new PolyDslParser(poly, ExtensionCatalog.Core.Authoring);
+        var parser = new PolyDslParser(poly, LibraryCatalog.Core.Authoring);
         var changes = parser.Parse();
         var result = new DomainEvolution(Poly.DomainModeling.DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         if (!result.Succeeded) throw new InvalidOperationException("Domain evolution failed");

@@ -208,7 +208,7 @@ public class InitialEntryFailureTests {
     [Test]
     [MethodDataSource(nameof(EntryFormNames))]
     public async Task EntryForm_PrintsCSharpThatCompilesWithWarningsAsErrors(string form) {
-        var session = ParitySessions.Create(ExtensionCatalog.ProductAuthoring);
+        var session = ParitySessions.Create(LibraryCatalog.ProductAuthoring);
         var changes = new PolyDslParser(EntryForms[form], session).Parse();
         var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         await Assert.That(evolved.Succeeded).IsTrue();

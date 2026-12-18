@@ -194,8 +194,8 @@ public class PolicyFindingDedupeTests {
     public async Task SecondAnalysisOfOneDomain_ReportsDMSEM005Once() {
         var builder = SessionBuilder.CreateEmpty();
         builder.LoadCore();
-        foreach (var id in ExtensionCatalog.ProductAuthoring)
-            builder.Load(ExtensionCatalog.Core.Resolve(id));
+        foreach (var id in LibraryCatalog.ProductAuthoring)
+            builder.Load(LibraryCatalog.Core.Resolve(id));
         var session = builder.Build();
 
         var changes = new PolyDslParser(SelfReferential("Fire: action require NoReports { }"), session).Parse();
@@ -378,8 +378,8 @@ public class PolicyFindingDedupeTests {
     public async Task SecondAnalysisOfOneDomain_ReportsDMFUN001Once() {
         var builder = SessionBuilder.CreateEmpty();
         builder.LoadCore();
-        foreach (var id in ExtensionCatalog.ProductAuthoring)
-            builder.Load(ExtensionCatalog.Core.Resolve(id));
+        foreach (var id in LibraryCatalog.ProductAuthoring)
+            builder.Load(LibraryCatalog.Core.Resolve(id));
         var session = builder.Build();
 
         var changes = new PolyDslParser("""

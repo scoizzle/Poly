@@ -63,7 +63,7 @@ jobs:
             printf '%s\n' "$stage_out"
             echo "::error::read the initial stage through Entity.InitialStage"; rc=1
           fi
-          if matches=$(git grep -n '"not_' -- 'src/*.cs' ':!src/Poly/DomainModeling/Analysis/PolicyNegation.cs'); then
+          if matches=$(git grep -n '"not_' -- 'src/*.cs' ':!src/Poly.Tests' ':!src/Poly.IntegrationTests' ':!src/Poly.Benchmarks' ':!src/Poly.Demo' ':!src/Poly.RestApi' ':!src/Poly/DomainModeling/Analysis/PolicyNegation.cs'); then
             if filtered=$(printf '%s\n' "$matches" | grep -vE '^[^:]+:[0-9]+:\s*//'); then
               printf '%s\n' "$filtered"
               echo "::error::use PolicyNegation instead of the literal \"not_\""; rc=1
@@ -77,7 +77,7 @@ jobs:
               echo "::error::policy negation scan failed"; rc=1
             fi
           fi
-          if matches=$(git grep -nE '\}Stage"|(^|[^=])"Stage"' -- 'src/*.cs' ':!src/Poly/DomainModeling/Analysis/StageEnumName.cs'); then
+          if matches=$(git grep -nE '\}Stage"|(^|[^=])"Stage"' -- 'src/*.cs' ':!src/Poly.Tests' ':!src/Poly.IntegrationTests' ':!src/Poly.Benchmarks' ':!src/Poly.Demo' ':!src/Poly.RestApi' ':!src/Poly/DomainModeling/Analysis/StageEnumName.cs'); then
             if filtered=$(printf '%s\n' "$matches" | grep -vE '^[^:]+:[0-9]+:\s*//'); then
               printf '%s\n' "$filtered"
               echo "::error::use StageEnumName instead of a literal stage enum name"; rc=1

@@ -1,0 +1,509 @@
+# G-12 frozen DSL token-stream baseline, written by the pre-span tokenizer. See DslTokenStreamBaselineTests.
+# H input / TAB kind start length line col text (or TAB ERR detail line col offset length); U header; C cursor.
+H	
+	EndOfFile	0	0	1	1	
+H	\uFEFF
+	EndOfFile	1	0	1	1	
+H	\uFEFFdomain A
+	Domain	1	6	1	1	domain
+	Identifier	8	1	1	8	A
+	EndOfFile	9	0	1	9	
+H	\uFEFF\nx
+	Identifier	2	1	2	1	x
+	EndOfFile	3	0	2	2	
+H	domain A\r\nX: entity {\r\n  N: Text\r\n}\r\n
+	Domain	0	6	1	1	domain
+	Identifier	7	1	1	8	A
+	Identifier	10	1	2	1	X
+	Colon	11	1	2	2	:
+	Entity	13	6	2	4	entity
+	LBrace	20	1	2	11	{
+	Identifier	25	1	3	3	N
+	Colon	26	1	3	4	:
+	Text	28	4	3	6	Text
+	RBrace	34	1	4	1	}
+	EndOfFile	37	0	5	1	
+H	a\rb
+	Identifier	0	1	1	1	a
+	Identifier	2	1	1	3	b
+	EndOfFile	3	0	1	4	
+H	a\r\rb\n
+	Identifier	0	1	1	1	a
+	Identifier	3	1	1	4	b
+	EndOfFile	5	0	2	1	
+H	\ta\t\tb
+	Identifier	1	1	1	2	a
+	Identifier	4	1	1	5	b
+	EndOfFile	5	0	1	6	
+H	x // comment at EOF
+	Identifier	0	1	1	1	x
+	EndOfFile	19	0	1	20	
+H	// only a comment
+	EndOfFile	17	0	1	18	
+H	a // c\r\nb
+	Identifier	0	1	1	1	a
+	Identifier	8	1	2	1	b
+	EndOfFile	9	0	2	2	
+H	a//b\n//\nc
+	Identifier	0	1	1	1	a
+	Identifier	8	1	3	1	c
+	EndOfFile	9	0	3	2	
+H	""
+	StringLiteral	0	2	1	1	
+	EndOfFile	2	0	1	3	
+H	"
+	StringLiteral	0	1	1	1	
+	EndOfFile	1	0	1	2	
+H	"abc
+	StringLiteral	0	4	1	1	abc
+	EndOfFile	4	0	1	5	
+H	"abc\\"
+	StringLiteral	0	6	1	1	abc"
+	EndOfFile	6	0	1	7	
+H	"abc\\
+	StringLiteral	0	5	1	1	abc\\
+	EndOfFile	5	0	1	6	
+H	"a\\"b"
+	StringLiteral	0	6	1	1	a"b
+	EndOfFile	6	0	1	7	
+H	"a\\\\"
+	StringLiteral	0	5	1	1	a\\
+	EndOfFile	5	0	1	6	
+H	"a\\n"
+	StringLiteral	0	5	1	1	a\\n
+	EndOfFile	5	0	1	6	
+H	"a\nb" c
+	StringLiteral	0	5	1	1	a\nb
+	Identifier	6	1	2	4	c
+	EndOfFile	7	0	2	5	
+H	"a\r\nb" c
+	StringLiteral	0	6	1	1	a\r\nb
+	Identifier	7	1	2	4	c
+	EndOfFile	8	0	2	5	
+H	"\\""
+	StringLiteral	0	4	1	1	"
+	EndOfFile	4	0	1	5	
+H	"\\\\\\"" x
+	StringLiteral	0	6	1	1	\\"
+	Identifier	7	1	1	8	x
+	EndOfFile	8	0	1	9	
+H	"\\x" y
+	StringLiteral	0	4	1	1	\\x
+	Identifier	5	1	1	6	y
+	EndOfFile	6	0	1	7	
+H	"\u200B" z
+	StringLiteral	0	3	1	1	\u200B
+	Identifier	4	1	1	5	z
+	EndOfFile	5	0	1	6	
+H	"caf\u00E9"
+	StringLiteral	0	6	1	1	caf\u00E9
+	EndOfFile	6	0	1	7	
+H	x"y"z
+	Identifier	0	1	1	1	x
+	StringLiteral	1	3	1	2	y
+	Identifier	4	1	1	5	z
+	EndOfFile	5	0	1	6	
+H	1.
+	Number	0	1	1	1	1
+	Dot	1	1	1	2	.
+	EndOfFile	2	0	1	3	
+H	1.5
+	Number	0	3	1	1	1.5
+	EndOfFile	3	0	1	4	
+H	1.5.3
+	Number	0	3	1	1	1.5
+	Dot	3	1	1	4	.
+	Number	4	1	1	5	3
+	EndOfFile	5	0	1	6	
+H	007
+	Number	0	3	1	1	007
+	EndOfFile	3	0	1	4	
+H	1..2
+	Number	0	1	1	1	1
+	Dot	1	1	1	2	.
+	Dot	2	1	1	3	.
+	Number	3	1	1	4	2
+	EndOfFile	4	0	1	5	
+H	.5
+	Dot	0	1	1	1	.
+	Number	1	1	1	2	5
+	EndOfFile	2	0	1	3	
+H	1.x
+	Number	0	1	1	1	1
+	Dot	1	1	1	2	.
+	Identifier	2	1	1	3	x
+	EndOfFile	3	0	1	4	
+H	\u0661\u0662\u0663
+	ERR	Numeric literal contains non-ASCII digit 'U+0661'; use 0-9.	1	1	-1	0
+H	\u0661.\u0662
+	ERR	Numeric literal contains non-ASCII digit 'U+0661'; use 0-9.	1	1	-1	0
+H	3Days
+	Number	0	1	1	1	3
+	Identifier	1	4	1	2	Days
+	EndOfFile	5	0	1	6	
+H	caf\u00E9 \u03A9mega \u540D\u524D
+	Identifier	0	4	1	1	caf\u00E9
+	Identifier	5	5	1	6	\u03A9mega
+	Identifier	11	2	1	12	\u540D\u524D
+	EndOfFile	13	0	1	14	
+H	_x
+	Identifier	0	2	1	1	_x
+	EndOfFile	2	0	1	3	
+H	x1
+	Identifier	0	2	1	1	x1
+	EndOfFile	2	0	1	3	
+H	_
+	Identifier	0	1	1	1	_
+	EndOfFile	1	0	1	2	
+H	__a_1
+	Identifier	0	5	1	1	__a_1
+	EndOfFile	5	0	1	6	
+H	x\u0661
+	Identifier	0	2	1	1	x\u0661
+	EndOfFile	2	0	1	3	
+H	a_b.c_d
+	Identifier	0	3	1	1	a_b
+	Dot	3	1	1	4	.
+	Identifier	4	3	1	5	c_d
+	EndOfFile	7	0	1	8	
+H	->
+	Arrow	0	2	1	1	->
+	EndOfFile	2	0	1	3	
+H	>=
+	Gte	0	2	1	1	>=
+	EndOfFile	2	0	1	3	
+H	<=
+	Lte	0	2	1	1	<=
+	EndOfFile	2	0	1	3	
+H	==
+	Eq	0	2	1	1	==
+	EndOfFile	2	0	1	3	
+H	!=
+	Neq	0	2	1	1	!=
+	EndOfFile	2	0	1	3	
+H	=
+	SingleEq	0	1	1	1	=
+	EndOfFile	1	0	1	2	
+H	>
+	Gt	0	1	1	1	>
+	EndOfFile	1	0	1	2	
+H	<
+	Lt	0	1	1	1	<
+	EndOfFile	1	0	1	2	
+H	+
+	Plus	0	1	1	1	+
+	EndOfFile	1	0	1	2	
+H	-
+	Minus	0	1	1	1	-
+	EndOfFile	1	0	1	2	
+H	*
+	Star	0	1	1	1	*
+	EndOfFile	1	0	1	2	
+H	/
+	Slash	0	1	1	1	/
+	EndOfFile	1	0	1	2	
+H	%
+	Percent	0	1	1	1	%
+	EndOfFile	1	0	1	2	
+H	%%
+	Percent	0	1	1	1	%
+	Percent	1	1	1	2	%
+	EndOfFile	2	0	1	3	
+H	N%7
+	Identifier	0	1	1	1	N
+	Percent	1	1	1	2	%
+	Number	2	1	1	3	7
+	EndOfFile	3	0	1	4	
+H	a % b
+	Identifier	0	1	1	1	a
+	Percent	2	1	1	3	%
+	Identifier	4	1	1	5	b
+	EndOfFile	5	0	1	6	
+H	- >
+	Minus	0	1	1	1	-
+	Gt	2	1	1	3	>
+	EndOfFile	3	0	1	4	
+H	-->
+	Minus	0	1	1	1	-
+	Arrow	1	2	1	2	->
+	EndOfFile	3	0	1	4	
+H	>==
+	Gte	0	2	1	1	>=
+	SingleEq	2	1	1	3	=
+	EndOfFile	3	0	1	4	
+H	=>
+	SingleEq	0	1	1	1	=
+	Gt	1	1	1	2	>
+	EndOfFile	2	0	1	3	
+H	<-
+	Lt	0	1	1	1	<
+	Minus	1	1	1	2	-
+	EndOfFile	2	0	1	3	
+H	: , . ( ) { } [ ]
+	Colon	0	1	1	1	:
+	Comma	2	1	1	3	,
+	Dot	4	1	1	5	.
+	LParen	6	1	1	7	(
+	RParen	8	1	1	9	)
+	LBrace	10	1	1	11	{
+	RBrace	12	1	1	13	}
+	LBracket	14	1	1	15	[
+	RBracket	16	1	1	17	]
+	EndOfFile	17	0	1	18	
+H	a->b
+	Identifier	0	1	1	1	a
+	Arrow	1	2	1	2	->
+	Identifier	3	1	1	4	b
+	EndOfFile	4	0	1	5	
+H	a>=-1
+	Identifier	0	1	1	1	a
+	Gte	1	2	1	2	>=
+	Minus	3	1	1	4	-
+	Number	4	1	1	5	1
+	EndOfFile	5	0	1	6	
+H	x.y.z
+	Identifier	0	1	1	1	x
+	Dot	1	1	1	2	.
+	Identifier	2	1	1	3	y
+	Dot	3	1	1	4	.
+	Identifier	4	1	1	5	z
+	EndOfFile	5	0	1	6	
+H	{}
+	LBrace	0	1	1	1	{
+	RBrace	1	1	1	2	}
+	EndOfFile	2	0	1	3	
+H	[x]
+	LBracket	0	1	1	1	[
+	Identifier	1	1	1	2	x
+	RBracket	2	1	1	3	]
+	EndOfFile	3	0	1	4	
+H	!
+	ERR	Unexpected character '!'	1	1	-1	0
+H	! =
+	ERR	Unexpected character '!'	1	1	-1	0
+H	@
+	ERR	Unexpected character '@'	1	1	-1	0
+H	#
+	ERR	Unexpected character '#'	1	1	-1	0
+H	$
+	ERR	Unexpected character '$'	1	1	-1	0
+H	\u200B
+	ERR	Unexpected character U+200B	1	1	-1	0
+H	\u00A0
+	ERR	Unexpected character U+00A0	1	1	-1	0
+H	a @ b
+	Identifier	0	1	1	1	a
+	ERR	Unexpected character '@'	1	3	-1	0
+H	a\uFEFFb
+	Identifier	0	1	1	1	a
+	ERR	Unexpected character U+FEFF	1	2	-1	0
+H	x\n  ;
+	Identifier	0	1	1	1	x
+	ERR	Unexpected character ';'	2	3	-1	0
+H	\u0001
+	ERR	Unexpected character U+0001	1	1	-1	0
+H	\uD83D\uDE00
+	ERR	Unexpected character U+D83D	1	1	-1	0
+H	domain A\n\nuses http "v1"\n\nX: entity {\n  N: Number range(0.01, 1.0)\n  T: Text optional\n}\n
+	Domain	0	6	1	1	domain
+	Identifier	7	1	1	8	A
+	Uses	10	4	3	1	uses
+	Identifier	15	4	3	6	http
+	StringLiteral	20	4	3	11	v1
+	Identifier	26	1	5	1	X
+	Colon	27	1	5	2	:
+	Entity	29	6	5	4	entity
+	LBrace	36	1	5	11	{
+	Identifier	40	1	6	3	N
+	Colon	41	1	6	4	:
+	NumberType	43	6	6	6	Number
+	Range	50	5	6	13	range
+	LParen	55	1	6	18	(
+	Number	56	4	6	19	0.01
+	Comma	60	1	6	23	,
+	Number	62	3	6	25	1.0
+	RParen	65	1	6	28	)
+	Identifier	69	1	7	3	T
+	Colon	70	1	7	4	:
+	Text	72	4	7	6	Text
+	Optional	77	8	7	11	optional
+	RBrace	86	1	8	1	}
+	EndOfFile	88	0	9	1	
+H	domain uses entity stage action policy when require transition to assign and or not is true false null Text Number Boolean optional unique range length pattern enum default equals relationship from link unlink one many owned create in invoke for if else entry exit as public
+	Domain	0	6	1	1	domain
+	Uses	7	4	1	8	uses
+	Entity	12	6	1	13	entity
+	Stage	19	5	1	20	stage
+	Action	25	6	1	26	action
+	Policy	32	6	1	33	policy
+	When	39	4	1	40	when
+	Require	44	7	1	45	require
+	Transition	52	10	1	53	transition
+	To	63	2	1	64	to
+	Assign	66	6	1	67	assign
+	And	73	3	1	74	and
+	Or	77	2	1	78	or
+	Not	80	3	1	81	not
+	Is	84	2	1	85	is
+	True	87	4	1	88	true
+	False	92	5	1	93	false
+	Null	98	4	1	99	null
+	Text	103	4	1	104	Text
+	NumberType	108	6	1	109	Number
+	BooleanType	115	7	1	116	Boolean
+	Optional	123	8	1	124	optional
+	Unique	132	6	1	133	unique
+	Range	139	5	1	140	range
+	Length	145	6	1	146	length
+	Pattern	152	7	1	153	pattern
+	Enum	160	4	1	161	enum
+	Equals	165	7	1	166	default
+	Equality	173	6	1	174	equals
+	Relationship	180	12	1	181	relationship
+	From	193	4	1	194	from
+	Link	198	4	1	199	link
+	Unlink	203	6	1	204	unlink
+	One	210	3	1	211	one
+	Many	214	4	1	215	many
+	Owned	219	5	1	220	owned
+	Create	225	6	1	226	create
+	In	232	2	1	233	in
+	Invoke	235	6	1	236	invoke
+	For	242	3	1	243	for
+	If	246	2	1	247	if
+	Else	249	4	1	250	else
+	Entry	254	5	1	255	entry
+	Exit	260	4	1	261	exit
+	As	265	2	1	266	as
+	Public	268	6	1	269	public
+	EndOfFile	274	0	1	275	
+H	Domain Uses Entity Stage Action Policy When Require Transition To Assign And Or Not Is True False Null text number boolean Optional Unique Range Length Pattern Enum Default Equals Relationship From Link Unlink One Many Owned Create In Invoke For If Else Entry Exit As Public
+	Identifier	0	6	1	1	Domain
+	Identifier	7	4	1	8	Uses
+	Identifier	12	6	1	13	Entity
+	Identifier	19	5	1	20	Stage
+	Identifier	25	6	1	26	Action
+	Identifier	32	6	1	33	Policy
+	Identifier	39	4	1	40	When
+	Identifier	44	7	1	45	Require
+	Identifier	52	10	1	53	Transition
+	Identifier	63	2	1	64	To
+	Identifier	66	6	1	67	Assign
+	Identifier	73	3	1	74	And
+	Identifier	77	2	1	78	Or
+	Identifier	80	3	1	81	Not
+	Identifier	84	2	1	85	Is
+	Identifier	87	4	1	88	True
+	Identifier	92	5	1	93	False
+	Identifier	98	4	1	99	Null
+	Identifier	103	4	1	104	text
+	Identifier	108	6	1	109	number
+	Identifier	115	7	1	116	boolean
+	Identifier	123	8	1	124	Optional
+	Identifier	132	6	1	133	Unique
+	Identifier	139	5	1	140	Range
+	Identifier	145	6	1	146	Length
+	Identifier	152	7	1	153	Pattern
+	Identifier	160	4	1	161	Enum
+	Identifier	165	7	1	166	Default
+	Identifier	173	6	1	174	Equals
+	Identifier	180	12	1	181	Relationship
+	Identifier	193	4	1	194	From
+	Identifier	198	4	1	199	Link
+	Identifier	203	6	1	204	Unlink
+	Identifier	210	3	1	211	One
+	Identifier	214	4	1	215	Many
+	Identifier	219	5	1	220	Owned
+	Identifier	225	6	1	226	Create
+	Identifier	232	2	1	233	In
+	Identifier	235	6	1	236	Invoke
+	Identifier	242	3	1	243	For
+	Identifier	246	2	1	247	If
+	Identifier	249	4	1	250	Else
+	Identifier	254	5	1	255	Entry
+	Identifier	260	4	1	261	Exit
+	Identifier	265	2	1	266	As
+	Identifier	268	6	1	269	Public
+	EndOfFile	274	0	1	275	
+H	DOMAIN USES ENTITY STAGE ACTION POLICY WHEN REQUIRE TRANSITION TO ASSIGN AND OR NOT IS TRUE FALSE NULL TEXT NUMBER BOOLEAN OPTIONAL UNIQUE RANGE LENGTH PATTERN ENUM DEFAULT EQUALS RELATIONSHIP FROM LINK UNLINK ONE MANY OWNED CREATE IN INVOKE FOR IF ELSE ENTRY EXIT AS PUBLIC
+	Identifier	0	6	1	1	DOMAIN
+	Identifier	7	4	1	8	USES
+	Identifier	12	6	1	13	ENTITY
+	Identifier	19	5	1	20	STAGE
+	Identifier	25	6	1	26	ACTION
+	Identifier	32	6	1	33	POLICY
+	Identifier	39	4	1	40	WHEN
+	Identifier	44	7	1	45	REQUIRE
+	Identifier	52	10	1	53	TRANSITION
+	Identifier	63	2	1	64	TO
+	Identifier	66	6	1	67	ASSIGN
+	Identifier	73	3	1	74	AND
+	Identifier	77	2	1	78	OR
+	Identifier	80	3	1	81	NOT
+	Identifier	84	2	1	85	IS
+	Identifier	87	4	1	88	TRUE
+	Identifier	92	5	1	93	FALSE
+	Identifier	98	4	1	99	NULL
+	Identifier	103	4	1	104	TEXT
+	Identifier	108	6	1	109	NUMBER
+	Identifier	115	7	1	116	BOOLEAN
+	Identifier	123	8	1	124	OPTIONAL
+	Identifier	132	6	1	133	UNIQUE
+	Identifier	139	5	1	140	RANGE
+	Identifier	145	6	1	146	LENGTH
+	Identifier	152	7	1	153	PATTERN
+	Identifier	160	4	1	161	ENUM
+	Identifier	165	7	1	166	DEFAULT
+	Identifier	173	6	1	174	EQUALS
+	Identifier	180	12	1	181	RELATIONSHIP
+	Identifier	193	4	1	194	FROM
+	Identifier	198	4	1	199	LINK
+	Identifier	203	6	1	204	UNLINK
+	Identifier	210	3	1	211	ONE
+	Identifier	214	4	1	215	MANY
+	Identifier	219	5	1	220	OWNED
+	Identifier	225	6	1	226	CREATE
+	Identifier	232	2	1	233	IN
+	Identifier	235	6	1	236	INVOKE
+	Identifier	242	3	1	243	FOR
+	Identifier	246	2	1	247	IF
+	Identifier	249	4	1	250	ELSE
+	Identifier	254	5	1	255	ENTRY
+	Identifier	260	4	1	261	EXIT
+	Identifier	265	2	1	266	AS
+	Identifier	268	6	1	269	PUBLIC
+	EndOfFile	274	0	1	275	
+H	Domain TEXT Number number text boolean BOOLEAN Default EQUALS
+	Identifier	0	6	1	1	Domain
+	Identifier	7	4	1	8	TEXT
+	NumberType	12	6	1	13	Number
+	Identifier	19	6	1	20	number
+	Identifier	26	4	1	27	text
+	Identifier	31	7	1	32	boolean
+	Identifier	39	7	1	40	BOOLEAN
+	Identifier	47	7	1	48	Default
+	Identifier	55	6	1	56	EQUALS
+	EndOfFile	61	0	1	62	
+U	domain A\nuses http "v1"\n	name=[A]	uses=[http]	versions=[v1]	headerEnd=5
+U	domain A\nuses http "v\\"1"\n	name=[A]	uses=[http]	versions=[v"1]	headerEnd=5
+U	domain A\nuses temporal 2024-11-20\n	name=[A]	uses=[temporal]	versions=[2024-11-20]	headerEnd=9
+U	domain A\nuses http 1.2.3\n	name=[A]	uses=[http]	versions=[1.2.3]	headerEnd=7
+U	domain A\nuses http 1.2 .3\n	name=[A]	uses=[http]	versions=[1.2]	headerEnd=5
+U	domain A\nuses http\nuses http\n	ERR GrammarException: Domain lists extension 'http' more than once. (line 3, col 6)
+U	domain A\nuses http v1\nuses temporal\n	name=[A]	uses=[http|temporal]	versions=[v1]|<none>	headerEnd=7
+U	domain A\nuses http\n1.2\n	name=[A]	uses=[http]	versions=<none>	headerEnd=4
+U	domain A\n	name=[A]	uses=[]	versions=	headerEnd=2
+U	entity A\n	name=[]	uses=[]	versions=	headerEnd=2
+C	Expect:Colon	:	OK Colon [:] next=EndOfFile
+C	Expect:Colon	x	ERR Expected Colon, got 'x' (Identifier) @1:1
+C	Expect:Colon	"a\\"b"	ERR Expected Colon, got 'a"b' (StringLiteral) @1:1
+C	Expect:Colon		ERR Expected Colon, got '' (EndOfFile) @1:1
+C	Expect:Colon	   \n  entity	ERR Expected Colon, got 'entity' (Entity) @2:3
+C	Expect:Colon	42	ERR Expected Colon, got '42' (Number) @1:1
+C	Expect:Colon	->	ERR Expected Colon, got '->' (Arrow) @1:1
+C	ExpectIdentifier:Identifier:an entity name	Task	OK [Task] next=EndOfFile
+C	ExpectIdentifier:Identifier:an entity name	:	ERR Expected an entity name, got ':' @1:1
+C	ExpectIdentifier:Identifier:an entity name	"a\\"b"	ERR Expected an entity name, got 'a"b' @1:1
+C	ExpectIdentifier:Identifier:an entity name		ERR Expected an entity name, got '' @1:1
+C	ExpectIdentifier:Identifier:an entity name	entity	ERR Expected an entity name, got 'entity' @1:1
+C	ExpectIdentifier:Identifier:an entity name	1.5	ERR Expected an entity name, got '1.5' @1:1

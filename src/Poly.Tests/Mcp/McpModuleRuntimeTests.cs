@@ -1,0 +1,31 @@
+using Poly.DomainModeling.Analysis;
+
+namespace Poly.Tests.Mcp;
+
+/// <summary>
+/// S13 (#368): the MCP runtime executes the compiled module. The stored instance is
+/// the dictionary the cached static <c>Create</c> built.
+/// </summary>
+public class McpModuleRuntimeTests {
+    [Test]
+    public async Task McpCreate_ExecutesCachedModuleCreate() {
+        var (sessionId, _) = McpTestTools.Store.Create("ModuleRuntime");
+        await Assert.That(McpTestTools.Surface.Define(sessionId, """
+            domain Ledger
+            Entry: entity { Memo: Text }
+            """).Success).IsTrue();
+
+        var create = McpTestTools.Surface.Create(sessionId, "Entry", """{"Memo":"first"}""");
+        await Assert.That(create.Ok).IsTrue();
+
+        await Assert.That(McpTestTools.Store.TryGet(sessionId, out var state)).IsTrue();
+        await Assert.That(RuntimeAnalysisCache.TryGetModuleMethod(
+            state.Domain, "Entry", "Create", out var createMethod)).IsTrue();
+        await Assert.That(createMethod!.IsStatic).IsTrue();
+
+        object stored = state.InstanceMap.Values.Single();
+        await Assert.That(stored is ModuleInstance).IsFalse();
+        await Assert.That(stored is IDictionary<string, object?>).IsTrue();
+        await Assert.That(((IDictionary<string, object?>)stored)["Memo"]).IsEqualTo("first");
+    }
+}

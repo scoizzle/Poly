@@ -51,19 +51,19 @@ jobs:
           export STAGE_READ="$stage_read"
           export STAGE_READ_SKIP="(?<![A-Za-z0-9_])group\s*\.\s*Stages\s*\[\s*0\s*\](*SKIP)(*F)|$stage_read"
           scan='if (/$ENV{SCAN_PATTERN}/) { my $line = 1 + (substr($_, 0, $-[0]) =~ tr/\n//); print "$ARGV:$line\n"; }'
-          if ! stage_out=$(git ls-files -z -- '*.cs' ':!Poly.Tests' ':!Poly/DomainModeling/Ontology/Entity.cs' ':!Poly/DomainModeling/Lowering/DomainToCSharpExporter.Actions.cs' | SCAN_PATTERN="$stage_read" xargs -0 -r perl -0777 -ne "$scan"); then
+          if ! stage_out=$(git ls-files -z -- '*.cs' ':!src/Poly.Tests' ':!src/Poly/DomainModeling/Ontology/Entity.cs' ':!src/Poly/DomainModeling/Lowering/DomainToCSharpExporter.Actions.cs' | SCAN_PATTERN="$stage_read" xargs -0 -r perl -0777 -ne "$scan"); then
             echo "::error::initial-stage scan failed"; rc=1
           elif [ -n "$stage_out" ]; then
             printf '%s\n' "$stage_out"
             echo "::error::read the initial stage through Entity.InitialStage"; rc=1
           fi
-          if ! stage_out=$(SCAN_PATTERN="$STAGE_READ_SKIP" perl -0777 -ne "$scan" 'Poly/DomainModeling/Lowering/DomainToCSharpExporter.Actions.cs'); then
+          if ! stage_out=$(SCAN_PATTERN="$STAGE_READ_SKIP" perl -0777 -ne "$scan" 'src/Poly/DomainModeling/Lowering/DomainToCSharpExporter.Actions.cs'); then
             echo "::error::initial-stage allow-list scan failed"; rc=1
           elif [ -n "$stage_out" ]; then
             printf '%s\n' "$stage_out"
             echo "::error::read the initial stage through Entity.InitialStage"; rc=1
           fi
-          if matches=$(git grep -n '"not_' -- 'Poly/*.cs' 'Poly.Mcp/*.cs' 'Poly.Runtime/*.cs' 'src/*.cs' ':!Poly/DomainModeling/Analysis/PolicyNegation.cs'); then
+          if matches=$(git grep -n '"not_' -- 'src/*.cs' ':!src/Poly/DomainModeling/Analysis/PolicyNegation.cs'); then
             if filtered=$(printf '%s\n' "$matches" | grep -vE '^[^:]+:[0-9]+:\s*//'); then
               printf '%s\n' "$filtered"
               echo "::error::use PolicyNegation instead of the literal \"not_\""; rc=1
@@ -77,7 +77,7 @@ jobs:
               echo "::error::policy negation scan failed"; rc=1
             fi
           fi
-          if matches=$(git grep -nE '\}Stage"|(^|[^=])"Stage"' -- 'Poly/*.cs' 'Poly.Mcp/*.cs' 'Poly.Runtime/*.cs' 'src/*.cs' ':!Poly/DomainModeling/Analysis/StageEnumName.cs'); then
+          if matches=$(git grep -nE '\}Stage"|(^|[^=])"Stage"' -- 'src/*.cs' ':!src/Poly/DomainModeling/Analysis/StageEnumName.cs'); then
             if filtered=$(printf '%s\n' "$matches" | grep -vE '^[^:]+:[0-9]+:\s*//'); then
               printf '%s\n' "$filtered"
               echo "::error::use StageEnumName instead of a literal stage enum name"; rc=1
@@ -97,7 +97,7 @@ jobs:
         run: dotnet restore --nologo -p:NuGetAudit=false
 
       # Every project the solution names, not one entry point: a compile break in a
-      # shipped pack (src/Poly.Packs.*) or in demo/Poly.RestApi used to be invisible.
+      # shipped pack (src/Poly.Packs.*) or in src/Poly.RestApi used to be invisible.
       - name: Build
         run: dotnet build Poly.slnx --no-restore --nologo
 
@@ -132,7 +132,7 @@ jobs:
           DOTNET_GCConserveMemory: '7'
         run: >
           scripts/run-with-deadline.sh 630
-          dotnet run --project Poly.Tests/Poly.Tests.csproj --no-restore --no-build --
+          dotnet run --project src/Poly.Tests/Poly.Tests.csproj --no-restore --no-build --
           --timeout 10m
           --diagnostic --diagnostic-output-directory "$RUNNER_TEMP/test-diag" --diagnostic-synchronous-write
 
@@ -149,7 +149,7 @@ jobs:
           DOTNET_GCConserveMemory: '7'
         run: >
           scripts/run-with-deadline.sh 630
-          dotnet run --project Poly.IntegrationTests/Poly.IntegrationTests.csproj --no-restore --no-build --
+          dotnet run --project src/Poly.IntegrationTests/Poly.IntegrationTests.csproj --no-restore --no-build --
           --timeout 10m
 
       # Prints nothing on a healthy run and never fails the job: the kernel's own account of an

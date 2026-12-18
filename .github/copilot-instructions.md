@@ -4,6 +4,6 @@
 
 Admission is open GitHub issues. Parked and archived plans were removed on 2026-11-10.
 
-DSL changes update [`Poly.Mcp/Docs/poly-dsl-guide.md`](../Poly.Mcp/Docs/poly-dsl-guide.md) in the same change. `get_dsl_guide` returns that file.
+DSL changes update [`src/Poly.Mcp/Docs/poly-dsl-guide.md`](../src/Poly.Mcp/Docs/poly-dsl-guide.md) in the same change. `get_dsl_guide` returns that file.
 
 Adversarial review: [`docs/agent/phenomenal-review.md`](../docs/agent/phenomenal-review.md). Pre-ship fix gate: [`docs/agent/pr1-uncommitted-review-gate.md`](../docs/agent/pr1-uncommitted-review-gate.md).

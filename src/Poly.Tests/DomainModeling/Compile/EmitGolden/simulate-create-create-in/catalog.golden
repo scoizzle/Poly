@@ -1,0 +1,12 @@
+analysis-report|SimulateCreateCreateIn|Analyze
+catalog-reference-report|SimulateCreateCreateIn|Emit
+scaffolding|SimulateCreateCreateIn|Lower
+source-domain|SimulateCreateCreateIn|Lower
+vm-analysis-report|SimulateCreateCreateIn|Emit
+entity|SimulateCreateCreateIn/Fine|Lower
+source-entity|SimulateCreateCreateIn/Fine|Lower
+file|SimulateCreateCreateIn/Fine.cs|Emit
+entity|SimulateCreateCreateIn/Patron|Lower
+source-entity|SimulateCreateCreateIn/Patron|Lower
+file|SimulateCreateCreateIn/Patron.cs|Emit
+file|SimulateCreateCreateIn/Poly.Types.cs|Emit

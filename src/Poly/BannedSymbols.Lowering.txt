@@ -1,0 +1,1 @@
+M:Poly.Ast.Nodes.Comment.#ctor(System.String,System.Boolean);a Comment is a source comment the C# reader keeps, never a lowering output: lowering models the effect or fails closed

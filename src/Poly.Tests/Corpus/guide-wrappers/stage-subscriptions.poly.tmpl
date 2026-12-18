@@ -1,0 +1,13 @@
+domain GuideStageSubscriptions
+
+Order: entity {
+  cart: Cart via orders
+  Active: stage { }
+  Completed: stage { }
+}
+
+Cart: entity {
+  Status: Text optional
+  orders: many Order
+// <<guide-block:entity>>
+}

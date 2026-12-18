@@ -1,0 +1,73 @@
+using Poly.DomainModeling.Runtime;
+using Poly.Tests.TestHelpers;
+
+namespace Poly.Tests.DomainModeling.Runtime;
+
+/// <summary>
+/// #1115 round 3: the counted invoke-chain limit bounds callables, not the stack a link spends. A chain under
+/// that limit whose invoke sits inside nested branches is thousands of frames deep and used to abort the process
+/// on the 16 MB compile stack. The measurements run in-process: a stack overflow aborts the run instead of
+/// failing one test. Round 4: the test analyzes and lowers on the 16 MB parse stack
+/// (<see cref="DslLimits.RunOnParseStack"/>) the way <c>poly_define</c> and the simulator do, so every row reaches
+/// the ABI compile budget instead of stopping in analysis on the test thread.
+/// </summary>
+public class NestedInvokeChainTests {
+    /// <summary>A chain of distinct actions, each invoking the next inside <paramref name="nest"/> nested ifs.</summary>
+    private static string NestedChain(int links, int nest) {
+        var actions = new List<string>(links);
+        var open = string.Concat(Enumerable.Repeat("if (N >= 0) { ", nest));
+        var close = string.Concat(Enumerable.Repeat(" }", nest));
+        for (var i = 1; i < links; i++)
+            actions.Add($"  A{i}: action {{ {open}invoke A{i + 1}{close} }}");
+        actions.Add($"  A{links}: action {{ assign N to 1 }}");
+        return "domain Chain\nA: entity {\n  N: Number default(0)\n" + string.Join("\n", actions) + "\n}\n";
+    }
+
+    /// <summary>
+    /// Runs the define-accepted path (<see cref="EvolvedDomain.FromDsl"/> analyzes) and then the simulator's
+    /// Create/Invoke. Analysis, lowering or compile may each be the typed stack refusal; a successful run is also
+    /// legal. Returns which outcome the row produced.
+    /// </summary>
+    private static async Task<string> RunNested(int links, int nest) {
+        // poly_define analyzes on the parse stack and the simulator lowers there (#1115 round 4). Doing the
+        // same here means a row that gets past this point really reached the ABI compile budget rather than
+        // stopping in analysis on this thread's default stack.
+        var (domain, executor) = DslLimits.RunOnParseStack(() => {
+            var (domain, _) = EvolvedDomain.FromDsl(NestedChain(links, nest));
+            return (domain, ModuleExec.For(domain));
+        });
+        var created = executor.Create("A", new Dictionary<string, object?>());
+        if (!created.Succeeded) {
+            await Assert.That(created.DepthStop).IsNotNull();
+            await Assert.That(created.Error).DoesNotContain("thread with a larger stack");
+            return "refused";
+        }
+        var outcome = executor.Invoke(created.Instance!, "A1");
+        if (!outcome.Succeeded) {
+            await Assert.That(outcome.DepthStop).IsNotNull();
+            await Assert.That(outcome.Error).DoesNotContain("thread with a larger stack");
+            return "refused";
+        }
+        return "ran";
+    }
+
+    /// <summary>
+    /// What each row produces on 47fb2f23: only 120 links at nesting 5 and the plain 256-link chain still run;
+    /// every deeper or longer row is the counted limit's typed refusal, never an abort.
+    /// </summary>
+    private static string ExpectedOutcome(int links, int nest) =>
+        (links, nest) is (120, 5) or (256, 0) ? "ran" : "refused";
+
+    // The rows that each prove a different point: the cheapest and the deepest nested refusal, the ran/refused edge
+    // at nesting 5 (which aborted Release builds before the fix), and the plain chain at the counted limit and one
+    // past it. The other nesting depths hit the same per-node stack-budget probe with the same typed refusal.
+    [Test]
+    [Arguments(256, 1)]
+    [Arguments(256, 12)]
+    [Arguments(120, 5)]
+    [Arguments(150, 5)]
+    [Arguments(256, 0)]
+    [Arguments(257, 0)]
+    public async Task InvokeChain_NeverAbortsTheRun(int links, int nest) =>
+        await Assert.That(await RunNested(links, nest)).IsEqualTo(ExpectedOutcome(links, nest));
+}

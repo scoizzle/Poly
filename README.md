@@ -19,7 +19,7 @@ Domain models, discovered heuristics, and natural-language specifications all ex
 ## Repository Layout
 
 ```
-Poly/                      Core library (zero external dependencies)
+src/Poly/                      Core library (zero external dependencies)
   Ast/                     Node records, NodeId, fluent construction API
   Analysis/                Analysis framework, metadata, node replacement
   Interpretation/          Semantic passes, VM runtime, C# code generation
@@ -31,10 +31,10 @@ Poly/                      Core library (zero external dependencies)
   Grammar/                 Pattern-table grammar engine (parse, match, print)
   Extensions/              Shared helpers
 
-Poly.Tests/                Test suite (TUnit)
-Poly.Mcp/                  MCP tool surface (class library; the host is `polyc mcp`)
-Poly.Benchmarks/           BenchmarkDotNet benchmarks
-Poly.Runtime/              BCL-only contract the emitted C# names (storage port, constraint failure)
+src/Poly.Tests/                Test suite (TUnit)
+src/Poly.Mcp/                  MCP tool surface (class library; the host is `polyc mcp`)
+src/Poly.Benchmarks/           BenchmarkDotNet benchmarks
+src/Poly.Runtime/              BCL-only contract the emitted C# names (storage port, constraint failure)
 
 src/                       Extension packs
   Poly.DslCompiler/        DSL compiler
@@ -46,10 +46,10 @@ src/                       Extension packs
 demo/                      Demo applications
   Poly.RestApi/            REST API demo
 
-Poly.Demo/                 MAUI + Blazor IDE demo (Poly.Demo.Shared is in Poly.slnx;
+src/Poly.Demo/                 MAUI + Blazor IDE demo (Poly.Demo.Shared is in Poly.slnx;
                            the MAUI host needs the maui workload and is not gated)
   Poly.Demo.Shared/        Razor IDE/REPL pages and the in-browser compiler
-  Poly.Demo/               MAUI host
+  src/Poly.Demo/               MAUI host
   Poly.Demo.Web/           Blazor Web host
 ```
 
@@ -122,10 +122,10 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
 
 ```bash
 # Build
-dotnet build Poly.Benchmarks/Poly.Benchmarks.csproj
+dotnet build src/Poly.Benchmarks/Poly.Benchmarks.csproj
 
 # Run tests (TUnit)
-dotnet run --project Poly.Tests/Poly.Tests.csproj
+dotnet run --project src/Poly.Tests/Poly.Tests.csproj
 ```
 
 ### Interactive playground
@@ -133,14 +133,14 @@ dotnet run --project Poly.Tests/Poly.Tests.csproj
 The Blazor IDE/REPL (`Poly.Demo.Web`) compiles and runs Poly snippets in the browser:
 
 ```bash
-dotnet run --project Poly.Demo/Poly.Demo.Web/Poly.Demo.Web.csproj
+dotnet run --project src/Poly.Demo/Poly.Demo.Web/Poly.Demo.Web.csproj
 ```
 
 For a human-readable view of an authored domain, `export_domain_to_html` produces a
 single self-contained HTML document (no server, no scripts) from the same facts the
 machine exports read.
 
-For the full DSL syntax reference, see [`Poly.Mcp/Docs/poly-dsl-guide.md`](Poly.Mcp/Docs/poly-dsl-guide.md).
+For the full DSL syntax reference, see [`src/Poly.Mcp/Docs/poly-dsl-guide.md`](src/Poly.Mcp/Docs/poly-dsl-guide.md).
 
 ## MCP Tools
 
@@ -151,7 +151,7 @@ The MCP server (`polyc mcp`, stdio) provides **seven outcome tools** for agents 
 - **Read:** `poly_inspect`.
 - **Produce:** `poly_export` (dsl, JSON Schema, C#, Markdown, HTML, JSON-LD, SHACL) and `poly_simulate` (ordered scenario with a trace).
 
-See [`Poly.Mcp/README.md`](Poly.Mcp/README.md) for the full tool surface and usage details.
+See [`src/Poly.Mcp/README.md`](src/Poly.Mcp/README.md) for the full tool surface and usage details.
 
 ## Stability in this release
 
@@ -160,7 +160,7 @@ See [`Poly.Mcp/README.md`](Poly.Mcp/README.md) for the full tool surface and usa
 - **Databases:** SQLite is the supported store. A generated app exits at startup when its SQLite file was made by a different version of the model, and there are no migrations: delete the file. A SQLite file made before this check existed is refused the same way. SQL Server and in-memory hosts have no startup check.
 - **Known wrong:** the guide's *Stability in this release* (section 14) lists the behaviour known to be wrong in this release, each item with the row or issue that removes it.
 
-Full lists: [`Poly.Mcp/Docs/poly-dsl-guide.md`](Poly.Mcp/Docs/poly-dsl-guide.md), section 14 (*Stability in this release*).
+Full lists: [`src/Poly.Mcp/Docs/poly-dsl-guide.md`](src/Poly.Mcp/Docs/poly-dsl-guide.md), section 14 (*Stability in this release*).
 
 ## Architecture
 

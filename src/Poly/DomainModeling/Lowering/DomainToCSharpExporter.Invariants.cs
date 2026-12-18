@@ -1,0 +1,103 @@
+using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Ontology;
+using Poly.Interpretation.CSharp;
+using Poly.Runtime;
+
+using AccessModifier = Poly.Introspection.AccessModifier;
+using Syntactic = Poly.Ast.Nodes;
+
+namespace Poly.DomainModeling.Lowering;
+
+// Invariants: policy methods, unique-property invariants, and entity-level guard methods.
+public sealed partial class DomainToCSharpExporter {
+    /// <summary>
+    /// Assign of a unique property calls <c>this.EnsureUnique</c>. The same value
+    /// already on this instance is Success. A different value fails closed: this method holds
+    /// no storage port. It is private because no printed module calls it: the storage library
+    /// rewrites every EnsureUnique-then-assign into <c>db.Exists</c>/<c>Release</c>/<c>Record</c>
+    /// on the <c>IStoragePort</c> the action receives, and a document whose <c>uses</c> names no
+    /// library that compiles <c>unique</c> is DMLIB001. It stays as the fail-closed body the
+    /// lowering shape names, never as API a caller could reach (#524).
+    /// </summary>
+    private static MethodDefinitionNode EnsureUniqueAssignMethod(Entity entity) {
+        var propertyName = new Parameter("propertyName", TypeReference.To(typeof(string)));
+        var value = new Parameter("value", StoreJobObjectType());
+        var nodes = new List<Node> {
+            new IfStatement(
+                new Equal(value, new Constant(null)),
+                new Block([DomainResultSuccess()]))
+        };
+        foreach (var prop in entity.Properties) {
+            if (!prop.Constraints.OfType<UniqueConstraint>().Any())
+                continue;
+            nodes.Add(new IfStatement(
+                new Syntactic.And(
+                    new Equal(propertyName, new Constant(prop.Name)),
+                    new Invoke(
+                        new Member(TypeReference.To(typeof(object)), "Equals"),
+                        new Member(new ThisReference(), prop.Name),
+                        value)),
+                new Block([DomainResultSuccess()])));
+        }
+        nodes.Add(FailureLowering.Return(new NamedTypeReference("DomainResult"), new FailureLowering.Spec(
+            DomainFailureKind.Constraint, new Constant("A unique assign needs the storage port."), entity.Name)));
+        return new MethodDefinitionNode(
+            "EnsureUnique",
+            new NamedTypeReference("DomainResult"),
+            Parameters: [propertyName, value],
+            Body: new Block(nodes),
+            AccessModifier: AccessModifier.Private);
+    }
+
+    private static Return DomainResultSuccess() =>
+        new(new Invoke(new Member(new NamedTypeReference("DomainResult"), "Success")));
+
+    /// <summary>
+    /// Emits one bool method per entity, stage, and action policy. A require copy
+    /// (same expression instance as the definition) and a <c>not_</c> use do not emit a
+    /// second method; any other name clash throws (analysis reports it first).
+    /// </summary>
+    private static void AddPolicyMethods(
+        Entity entity, Domain domain, INodeMetadataProvider metadata,
+        List<MethodDefinitionNode> methods,
+        Dictionary<(string Entity, string Policy), Node>? policyBodies) {
+        // ── Policies as bool methods ──────────────────────────────
+        // One unqualified method per policy name. Entity, stage, and action-local
+        // definitions share that namespace with the action methods. A require copy
+        // (same expression instance as the definition) and a not_ use do not emit a
+        // second method, whether the require sits on a stage or an action. Any other
+        // name clash throws (analysis reports it first).
+        var definedPolicies = new Dictionary<string, Policy>(StringComparer.Ordinal);
+        void AddPolicyMethod(Policy policy) {
+            if (methods.Exists(m => string.Equals(m.Name, policy.Name, StringComparison.Ordinal)))
+                throw new InvalidOperationException(
+                    $"Policy '{policy.Name}' is already defined on entity '{entity.Name}'.");
+            definedPolicies.Add(policy.Name, policy);
+            var body = LowerExpressionToMethodBody(policy.Expression, entity, domain, analysis: metadata);
+            if (body is not null)
+                policyBodies?.Add((entity.Name, policy.Name), body);
+            methods.Add(new MethodDefinitionNode(
+                policy.Name,
+                TypeReference.To(typeof(bool)),
+                Body: body,
+                AccessModifier: AccessModifier.Public
+            ));
+        }
+
+        bool IsRequireUse(Policy policy) =>
+            PolicyNegation.IsMarker(policy)
+            || (definedPolicies.TryGetValue(policy.Name, out var existing)
+                && ReferenceEquals(existing.Expression, policy.Expression));
+
+        foreach (var policy in entity.Policies)
+            AddPolicyMethod(policy);
+        foreach (var stage in entity.Stages)
+            foreach (var policy in stage.Policies)
+                if (!IsRequireUse(policy))
+                    AddPolicyMethod(policy);
+        foreach (var action in entity.Actions.Concat(entity.Stages.SelectMany(s => s.Actions)))
+            foreach (var policy in action.Policies)
+                if (!IsRequireUse(policy))
+                    AddPolicyMethod(policy);
+    }
+}

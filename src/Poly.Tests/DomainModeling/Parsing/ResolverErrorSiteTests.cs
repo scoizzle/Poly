@@ -205,8 +205,8 @@ public sealed class ResolverErrorSiteTests {
         await Assert.That(bySite.Count).IsEqualTo(72);
         await Assert.That(byN.Count).IsEqualTo(99);
         await Assert.That(existing.Count).IsEqualTo(125);
-        await Assert.That(byE.Count(s => !existing.Contains(s))).IsEqualTo(36);
-        await Assert.That(unreachable).IsEqualTo(71);
+        await Assert.That(byE.Count(s => !existing.Contains(s))).IsEqualTo(37);
+        await Assert.That(unreachable).IsEqualTo(70);
         await Assert.That(ResolverErrorSiteScanner.TableLabels.Count).IsEqualTo(4);
         await Assert.That(existing.Union(byE).Count() + unreachable).IsEqualTo(all.Count);
     }

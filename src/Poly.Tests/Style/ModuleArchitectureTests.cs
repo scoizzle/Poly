@@ -92,6 +92,10 @@ public class ModuleArchitectureTests {
                     offenders.Add($"{project.RelativePath} -> {target.RelativePath}: production module references a test project");
                     continue;
                 }
+                if (ExecutableHostViolation(project, target, IsExecutableProject(target.FullPath)) is { } executableViolation) {
+                    offenders.Add(executableViolation);
+                    continue;
+                }
                 if (source == "Grammar") {
                     offenders.Add($"{project.RelativePath} -> {target.RelativePath}: Grammar references only Grammar/BCL");
                     continue;
@@ -109,6 +113,49 @@ public class ModuleArchitectureTests {
 
         await Assert.That(string.Join("\n", offenders)).IsEmpty();
     }
+
+    [Test]
+    public async Task Guard_RejectsNonTestReferencesToExecutableHosts() {
+        var demo = SolutionProjects().Single(project => project.Name == "Poly.Demo.Shared");
+        var root = SolutionProjects().Single(project => project.Name == "polyc");
+        var tests = SolutionProjects().Single(project => project.Name == "Poly.Tests");
+
+        await Assert.That(IsExecutableProject(root.FullPath)).IsTrue();
+        await Assert.That(IsExecutableProject(demo.FullPath)).IsFalse();
+        await Assert.That(ExecutableHostViolation(demo, root, targetIsExecutable: true)).IsNotNull()
+            .Because("a demo or library project may not reference the executable host");
+        await Assert.That(ExecutableHostViolation(demo, root, targetIsExecutable: false)).IsNull();
+        await Assert.That(ExecutableHostViolation(tests, root, targetIsExecutable: true)).IsNull()
+            .Because("test projects may reference the executable host they test");
+
+        var offenders = SolutionProjects()
+            .Where(project => project.Module != "Tests")
+            .SelectMany(project => {
+                var directory = Path.GetDirectoryName(project.FullPath)!;
+                return XDocument.Load(project.FullPath).Descendants("ProjectReference")
+                    .Select(reference => (string?)reference.Attribute("Include"))
+                    .Where(include => !string.IsNullOrWhiteSpace(include))
+                    .Select(include => Path.GetFullPath(Path.Combine(directory, include!.Replace('\\', Path.DirectorySeparatorChar))))
+                    .Select(targetPath => SolutionProjects().FirstOrDefault(candidate =>
+                        string.Equals(candidate.FullPath, targetPath, StringComparison.OrdinalIgnoreCase)))
+                    .Where(target => target is not null)
+                    .Select(target => ExecutableHostViolation(project, target!, IsExecutableProject(target!.FullPath)))
+                    .Where(message => message is not null)
+                    .Select(message => message!);
+            })
+            .ToList();
+        await Assert.That(string.Join("\n", offenders)).IsEmpty();
+    }
+
+    private static string? ExecutableHostViolation(
+        SolutionProject source, SolutionProject target, bool targetIsExecutable) =>
+        source.Module != "Tests" && targetIsExecutable
+            ? $"{source.RelativePath} -> {target.RelativePath}: a non-test project cannot reference executable host '{target.Name}'"
+            : null;
+
+    private static bool IsExecutableProject(string projectFullPath) =>
+        XDocument.Load(projectFullPath).Descendants("OutputType")
+            .Any(element => string.Equals(element.Value.Trim(), "Exe", StringComparison.OrdinalIgnoreCase));
 
     [Test]
     public async Task SourceReferences_PointOnlyToLowerModules_AndAllowListIsExact() {

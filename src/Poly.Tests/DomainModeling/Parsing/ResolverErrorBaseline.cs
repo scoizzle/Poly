@@ -108,7 +108,6 @@ internal static class ResolverErrorBaseline {
         ("Entities:ParseEntityAfterKind#32", "LoopExit", "the member loop exits only on `}`"),
         ("Entities:ParseProperty#1", "DefaultArm", "ParseProperty is called only with a primitive type kind, and each has an arm"),
         ("Entities:ParseAnnotation#1", "CallerGuard", "TryParseRegisteredAnnotation calls it only after the annotation row matched or LooksLikeAnnotationCall saw `(`"),
-        ("Entities:TryParseRegisteredAnnotation#1", "CallerGuard", "reachable only with a library-registered annotation whose FacetTargets excludes the element; baseline catalogs register unrestricted handlers"),
         ("Entities:ParseAnnotation#5", "LoopExit", "the argument loop exits only on `)`"),
         ("Relationships:ParseNavLine#2", "CallerGuard", "the `Current.Kind != Identifier` test just above throws for any other kind"),
         ("Stages:ParseStage#6", "LoopExit", "the entry-body loop exits only on `}`"),

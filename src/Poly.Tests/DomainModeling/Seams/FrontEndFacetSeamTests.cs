@@ -8,6 +8,7 @@ using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.Introspection;
+using Poly.Grammar;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 
@@ -43,6 +44,31 @@ public sealed class FrontEndFacetSeamTests {
 
         public void Register(SessionBuilder builder) =>
             builder.Annotations.Register(new ProvenanceSyntax());
+    }
+
+    private sealed class ScopedSyntax(string keyword, FacetTargets targets) : IAnnotationSyntax {
+        public string Keyword { get; } = keyword;
+
+        public FacetTargets Targets { get; } = targets;
+
+        public bool TryPrint(Facet facet, out string text) {
+            text = null!;
+            return false;
+        }
+    }
+
+    private sealed class ScopedLibrary(string id, IAnnotationSyntax syntax) : IDomainLibrary {
+        public string Id { get; } = id;
+
+        public void Register(SessionBuilder builder) =>
+            builder.Annotations.Register(syntax);
+    }
+
+    private static DomainSession SessionWithSyntax(string id, string keyword, FacetTargets targets) {
+        var catalog = new LibraryCatalog()
+            .With(new ScopedLibrary(id, new ScopedSyntax(keyword, targets)))
+            .WithTargetTypeSystem(CSharpTypeSystem.Shared);
+        return DomainSession.ForExtensions([id], catalog);
     }
 
     private static DomainSession ProvenanceSession() {
@@ -100,18 +126,43 @@ public sealed class FrontEndFacetSeamTests {
     }
 
     [Test]
-    public async Task RegisteredFacet_TargetOutsideItsScope_IsRefused() {
-        const string poly = """
-            domain ProvenanceTest
+    public async Task RegisteredFacet_PropertyOnlyFacetOnEntity_IsRefusedAtKeyword() {
+        const string header = "Sample: entity ";
+        var poly = "domain TargetTest\n\n" + header + "propertyOnly(\"x\") {\n  Value: Number\n}\n";
+        var session = SessionWithSyntax("property-only", "propertyOnly", FacetTargets.Property);
 
-            Status: enum {
-              Open provenance("member"),
-            }
-            """;
-        var session = ProvenanceSession();
+        var ex = Assert.Throws<GrammarException>(() => new PolyDslParser(poly, session).Parse());
 
-        await Assert.That(() => new PolyDslParser(poly, session).Parse())
-            .Throws<FormatException>();
+        await Assert.That(ex!.Line).IsEqualTo(3);
+        await Assert.That(ex.Column).IsEqualTo(header.Length + 1);
+    }
+
+    [Test]
+    public async Task RegisteredFacet_DomainTypeOnlyFacetOnProperty_IsRefusedAtKeyword() {
+        const string propertyHeader = "  Value: Number ";
+        var poly = "domain TargetTest\n\nSample: entity {\n" + propertyHeader + "typeOnly(\"x\")\n}\n";
+        var session = SessionWithSyntax("type-only", "typeOnly", FacetTargets.DomainType);
+
+        var ex = Assert.Throws<GrammarException>(() => new PolyDslParser(poly, session).Parse());
+
+        await Assert.That(ex!.Line).IsEqualTo(4);
+        await Assert.That(ex.Column).IsEqualTo(propertyHeader.Length + 1);
+    }
+
+    [Test]
+    public async Task AnnotationRegistry_Register_RefusesNoneAndOutOfRangeTargets() {
+        var registry = new AnnotationRegistry();
+
+        await Assert.That(() => registry.Register(new ScopedSyntax("none", FacetTargets.None)))
+            .Throws<ArgumentException>();
+        await Assert.That(() => registry.Register(new ScopedSyntax("unknown", (FacetTargets)8)))
+            .Throws<ArgumentException>();
+        await Assert.That(registry.CanAccept("none")).IsFalse();
+        await Assert.That(registry.CanAccept("unknown")).IsFalse();
+
+        registry.Register(new ScopedSyntax("valid", FacetTargets.Property));
+        await Assert.That(registry.CanAccept("valid", FacetTargets.Property)).IsTrue();
+        await Assert.That(registry.CanAccept("valid", FacetTargets.DomainType)).IsFalse();
     }
 
     [Test]
@@ -223,6 +274,22 @@ public sealed class NotUnderstoodLedgerSeamTests {
 
         await Assert.That(compiled.Succeeded).IsTrue();
         await Assert.That(compiled.Domain!.NotUnderstood.IsEmpty).IsTrue();
+    }
+
+    [Test]
+    public async Task Ledger_ComparesByEntriesInOrder() {
+        var entry = new NotUnderstoodEntry("Sample.LegacyRule", "legacy rule clause", "not understood");
+        var same = new NotUnderstoodEntry("Sample.LegacyRule", "legacy rule clause", "not understood");
+        var different = new NotUnderstoodEntry("Sample.OtherRule", "legacy rule clause", "not understood");
+
+        var first = new NotUnderstoodLedger([entry]);
+        var second = new NotUnderstoodLedger([same]);
+        var other = new NotUnderstoodLedger([different]);
+
+        await Assert.That(first.Equals(second)).IsTrue();
+        await Assert.That(first == second).IsTrue();
+        await Assert.That(first != other).IsTrue();
+        await Assert.That(first.GetHashCode()).IsEqualTo(second.GetHashCode());
     }
 
     [Test]

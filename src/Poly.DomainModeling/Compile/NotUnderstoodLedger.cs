@@ -18,7 +18,7 @@ public sealed record NotUnderstoodEntry(
 /// translate. Every unsupported construct has an entry instead of being silently skipped, and
 /// entries stay metadata beside the model, never executable or generated nodes.
 /// </summary>
-public sealed record NotUnderstoodLedger {
+public sealed class NotUnderstoodLedger : IEquatable<NotUnderstoodLedger> {
     private readonly IReadOnlyList<NotUnderstoodEntry> _entries;
 
     /// <summary>An empty ledger.</summary>
@@ -43,4 +43,22 @@ public sealed record NotUnderstoodLedger {
 
     /// <summary>True when the imported source was fully understood.</summary>
     public bool IsEmpty => _entries.Count == 0;
+
+    /// <summary>Two ledgers are equal when they hold the same entries in the same order.</summary>
+    public bool Equals(NotUnderstoodLedger? other) =>
+        other is not null && _entries.SequenceEqual(other._entries);
+
+    public override bool Equals(object? obj) => Equals(obj as NotUnderstoodLedger);
+
+    public override int GetHashCode() {
+        var hash = new HashCode();
+        foreach (var entry in _entries)
+            hash.Add(entry);
+        return hash.ToHashCode();
+    }
+
+    public static bool operator ==(NotUnderstoodLedger? left, NotUnderstoodLedger? right) =>
+        EqualityComparer<NotUnderstoodLedger>.Default.Equals(left, right);
+
+    public static bool operator !=(NotUnderstoodLedger? left, NotUnderstoodLedger? right) => !(left == right);
 }

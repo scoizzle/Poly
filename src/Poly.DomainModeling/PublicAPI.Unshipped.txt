@@ -4506,14 +4506,12 @@ Poly.DomainModeling.Compile.NotUnderstoodEntry.Reason.get -> string!
 Poly.DomainModeling.Compile.NotUnderstoodEntry.Reason.init -> void
 override Poly.DomainModeling.Compile.NotUnderstoodEntry.ToString() -> string!
 Poly.DomainModeling.Compile.NotUnderstoodLedger
-Poly.DomainModeling.Compile.NotUnderstoodLedger.<Clone>$() -> Poly.DomainModeling.Compile.NotUnderstoodLedger!
 Poly.DomainModeling.Compile.NotUnderstoodLedger.Entries.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.NotUnderstoodEntry!>!
 Poly.DomainModeling.Compile.NotUnderstoodLedger.Equals(Poly.DomainModeling.Compile.NotUnderstoodLedger? other) -> bool
 override Poly.DomainModeling.Compile.NotUnderstoodLedger.Equals(object? obj) -> bool
 override Poly.DomainModeling.Compile.NotUnderstoodLedger.GetHashCode() -> int
 Poly.DomainModeling.Compile.NotUnderstoodLedger.IsEmpty.get -> bool
 Poly.DomainModeling.Compile.NotUnderstoodLedger.NotUnderstoodLedger(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.NotUnderstoodEntry!>! entries) -> void
-override Poly.DomainModeling.Compile.NotUnderstoodLedger.ToString() -> string!
 Poly.DomainModeling.Meaning.AnnotationRegistry.CanAccept(string! keyword, Poly.DomainModeling.Meaning.FacetTargets target) -> bool
 Poly.DomainModeling.Meaning.FacetTargets
 Poly.DomainModeling.Meaning.FacetTargets.All = Poly.DomainModeling.Meaning.FacetTargets.DomainType | Poly.DomainModeling.Meaning.FacetTargets.Property | Poly.DomainModeling.Meaning.FacetTargets.EnumMember -> Poly.DomainModeling.Meaning.FacetTargets

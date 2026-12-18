@@ -1,3 +1,5 @@
+using Poly.Packs.Product;
+
 using Polyc;
 using Polyc.Lsp;
 

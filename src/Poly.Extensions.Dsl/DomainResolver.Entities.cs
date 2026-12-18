@@ -434,19 +434,12 @@ public sealed partial class DomainResolver {
             return false;
 
         if (!_annotations.CanAccept(keyword, target))
-            throw Error($"Annotation '{keyword}' is not allowed on {DescribeFacetTarget(target)}.");
+            throw Error($"Annotation '{keyword}' is not allowed on {FacetTargetText.Describe(target)}.");
 
         Advance();
         facet = ParseAnnotation(keyword);
         return true;
     }
-
-    private static string DescribeFacetTarget(FacetTargets target) => target switch {
-        FacetTargets.DomainType => "a type",
-        FacetTargets.Property => "a property",
-        FacetTargets.EnumMember => "an enum member",
-        _ => "this element",
-    };
 
     /// <summary>
     /// True when the current identifier is followed by <c>(</c> and an annotation

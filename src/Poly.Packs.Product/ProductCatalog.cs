@@ -3,21 +3,20 @@ using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Libraries.Platform;
 using Poly.DomainModeling.Libraries.Storage;
 using Poly.DomainModeling.Libraries.Temporal;
-using Poly.Packs.Product;
 using Poly.Packs.Sqlite;
 using Poly.Packs.SqlServer;
 
-namespace Polyc;
+namespace Poly.Packs.Product;
 
 /// <summary>
 /// Core plus sqlite, sqlserver, http, and the posix platform header. <see cref="Catalog"/> has
 /// the host-file contributors wired: persistence, sqlite and sqlserver emit the DbContext, http
-/// emits Program.cs and demo.http. This is the composition root's fixed catalog: hosts
-/// (polyc, the MCP host, the DslCompiler facade) receive this catalog or a factory for it instead
-/// of composing one in their own libraries. The posix package is surface-only until the Lower
-/// splice door carries a syscall body, and only a caller that names a host target can load it.
-/// <c>mysql</c> is named with its refusal (<c>MySqlRefusal</c>), never silently unknown: the
-/// pack ships but has no host provider.
+/// emits Program.cs and demo.http. This is the product pack's fixed catalog composition: hosts
+/// (polyc, the demo, the MCP host through its supplied options, the DslCompiler facade) receive
+/// this catalog or a factory for it instead of composing one in their own host libraries. The
+/// posix package is surface-only until the Lower splice door carries a syscall body, and only a
+/// caller that names a host target can load it. <c>mysql</c> is named with its refusal
+/// (<c>MySqlRefusal</c>), never silently unknown: the pack ships but has no host provider.
 /// </summary>
 public static class ProductCatalog {
     public static LibraryCatalog Catalog { get; } = Build(wired: true, hostVendor: null);

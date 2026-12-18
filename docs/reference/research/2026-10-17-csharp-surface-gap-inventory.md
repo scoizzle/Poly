@@ -2,7 +2,7 @@
 
 **Date:** 2026-10-17
 **Status:** proposal / research. Not on the board `CURRENT` — nothing here is admitted work.
-**Scope:** the C# language surface (`Poly/Interpretation/CSharp/`) and the VM envelope that
+**Scope:** the C# language surface (`src/Poly.Extensions.CSharp/`) and the VM envelope that
 executes it. Goal: grow the *executed* subset toward "full, reasonable C#" incrementally.
 
 ## 0. Decisions (Scot, 2026-10-17)
@@ -137,7 +137,7 @@ expression-level `throw` rule.
 ### 2.7 Analysis ripple (the real cost driver)
 
 Each executable node must be understood by the passes in
-`Poly/Interpretation/Analysis/Semantics/`: `TypeAndMemberResolutionPass`,
+`src/Poly.Interpretation/Analysis/Semantics/`: `TypeAndMemberResolutionPass`,
 `ValueRepresentationPass`, `DefiniteAssignmentAnalyzer`, `SideEffectAnalysisPass`,
 `CallSiteCatalogPass`, `LambdaCaptureCollector`, `LambdaReturnTypeAnalyzer`,
 `SyntaxTypeCompatibilityAnalyzer`, `ThisReferenceContextPass`, `JumpTargetPass`,

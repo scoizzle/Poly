@@ -1,7 +1,7 @@
 # Interpretation System — Developer's Guide
 
 This directory contains in-depth documentation for the Poly Interpretation system,
-complementing the module README at `Poly/Interpretation/README.md`.
+complementing the module README at `src/Poly.Interpretation/README.md`.
 
 ## Contents
 
@@ -14,9 +14,9 @@ complementing the module README at `Poly/Interpretation/README.md`.
 
 ## Quick Links
 
-- Module README: [`Poly/Interpretation/README.md`](../../src/Poly/Interpretation/README.md)
-- Analysis README: [`Poly/Interpretation/Analysis/README.md`](../../src/Poly/Interpretation/Analysis/README.md)
-- VM README: [`Poly/Interpretation/Vm/README.md`](../../src/Poly/Interpretation/Vm/README.md)
+- Module README: [`src/Poly.Interpretation/README.md`](../../src/Poly.Interpretation/README.md)
+- Analysis README: [`src/Poly.Interpretation/Analysis/README.md`](../../src/Poly.Interpretation/Analysis/README.md)
+- VM README: [`src/Poly.Interpretation/Vm/README.md`](../../src/Poly.Interpretation/Vm/README.md)
 - ADRs: [`docs/decisions/`](../decisions/) (especially VM, primitives-as-IR, EH)
 - Architecture review: [`docs/interpretation-system-architecture-review.md`](https://github.com/scoizzle/Poly/blob/067bde75f69646fdf134f7c53ffdf62b463f24fd/docs/plans/archive/interpretation/interpretation-system-architecture-review.md)
 
@@ -54,7 +54,7 @@ complementing the module README at `Poly/Interpretation/README.md`.
 Each pass implements `INodeAnalyzer`, walks the AST in post-order, and attaches
 metadata to nodes via `AnalysisContext`. Pass order is registration order on
 `AnalyzerBuilder` (`Build` appends; no topological insert). See the
-[Analysis README](../../src/Poly/Interpretation/Analysis/README.md) pass list.
+[Analysis README](../../src/Poly.Interpretation/Analysis/README.md) pass list.
 
 ### Direct AST Lowering
 `DirectVmAbiEmitter` is the sole compilation path. It walks the analyzed AST
@@ -63,7 +63,7 @@ fields. No intermediate flattening or primitive expansion.
 
 ### Value Representation
 Representation is decided during emit, not by an analysis pass:
-`ValueRepresentationClassifier` (in `Poly/Interpretation/Vm/`) follows
+`ValueRepresentationClassifier` (in `src/Poly.Interpretation/Vm/`) follows
 `NodeReplacementMetadata` and classifies the effective node's resolved CLR type
 — inline word (number, boolean 0/non-zero, IEEE bit pattern) or heap handle.
 Analysis replaces a node when the runtime action differs from the default

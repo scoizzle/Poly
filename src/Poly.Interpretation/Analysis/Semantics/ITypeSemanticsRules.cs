@@ -6,7 +6,7 @@ using Poly.Introspection;
 /// The closed primitive shapes a language rule may report for a definition. Neutral names: the rule owner maps its own
 /// vocabulary (C#'s <c>SimpleType</c>, for example) to these facts, and the analysis passes read only the facts.
 /// </summary>
-internal enum PrimitiveShape {
+public enum PrimitiveShape {
     Boolean,
     Character,
     SByte,
@@ -29,7 +29,7 @@ internal enum PrimitiveShape {
 /// primitive shape of a definition, whether it is an enum or has value semantics, and its keyword spelling. A language
 /// system implements this rule; a target that is not that language answers none (fail closed).
 /// </summary>
-internal interface ITypeShapeRules : ITypeSystemRule {
+public interface ITypeShapeRules : ITypeSystemRule {
     /// <summary>The primitive shape <paramref name="definition"/> is, or null.</summary>
     PrimitiveShape? ShapeOf(ITypeDefinition definition);
 
@@ -47,7 +47,7 @@ internal interface ITypeShapeRules : ITypeSystemRule {
 /// The neutral shift-count policy question: whether <paramref name="definition"/> is a wider integer the shift policy
 /// converts to <c>int</c> unchecked, as the target language defines.
 /// </summary>
-internal interface IShiftCountRules : ITypeSystemRule {
+public interface IShiftCountRules : ITypeSystemRule {
     /// <summary>True when a shift count of <paramref name="definition"/> is the target's wider-integer policy case.</summary>
     bool IsWiderIntegerCount(ITypeDefinition definition);
 }
@@ -56,7 +56,7 @@ internal interface IShiftCountRules : ITypeSystemRule {
 /// The neutral implicit numeric-conversion question the compatibility pass asks before rewriting a native-integer
 /// assignment or cast: the target's additional implicit conversion kind, or null when none applies.
 /// </summary>
-internal interface INumericConversionRules : ITypeSystemRule {
+public interface INumericConversionRules : ITypeSystemRule {
     /// <summary>The implicit conversion kind the target's numeric rule adds from <paramref name="source"/> to
     /// <paramref name="destination"/>, or null when it adds none.</summary>
     ConversionOperatorKind? ImplicitConversion(ITypeDefinition destination, ITypeDefinition source, ITypeSystem system);

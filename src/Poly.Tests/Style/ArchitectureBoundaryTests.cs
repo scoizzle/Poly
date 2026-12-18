@@ -26,7 +26,7 @@ public class ArchitectureBoundaryTests {
     private static readonly string[] ScannedRoots = [
         "src/Poly.AbstractSyntax",
         "src/Poly.Introspection",
-        "src/Poly/Interpretation/Analysis"
+        "src/Poly.Interpretation/Analysis"
     ];
 
     private static readonly string[] ForbiddenNamespaces = [
@@ -47,11 +47,11 @@ public class ArchitectureBoundaryTests {
 
     /// <summary>Analysis files that still name a reflection/expression fact, each with the row that removes it.</summary>
     private static readonly Dictionary<string, string> AllowedNamespaces = new(StringComparer.Ordinal) {
-        ["src/Poly/Interpretation/Analysis/ConstantFolding/ConstantFoldingPass.cs"] =
+        ["src/Poly.Interpretation/Analysis/ConstantFolding/ConstantFoldingPass.cs"] =
             "invokes a declared conversion at analysis time (#954); removing row: one shared evaluator (I9, #972)",
-        ["src/Poly/Interpretation/Analysis/Semantics/CallSiteCatalogPass.cs"] =
+        ["src/Poly.Interpretation/Analysis/Semantics/CallSiteCatalogPass.cs"] =
             "reads a delegate's parameter shape for the catalog; removing row: I9 moves the fence to the host (#972)",
-        ["src/Poly/Interpretation/Analysis/Semantics/AwaitPattern.cs"] =
+        ["src/Poly.Interpretation/Analysis/Semantics/AwaitPattern.cs"] =
             "reads awaiter members by reflection; removing row: I9 moves the fence to the host (#972)"
     };
 
@@ -59,17 +59,17 @@ public class ArchitectureBoundaryTests {
     /// here in the same change, so under one set of patterns the budget only shrinks. Widening a pattern re-baselines:
     /// the uses it newly counts are added in the change that widens it.</summary>
     private static readonly Dictionary<string, (string RemovingRow, Dictionary<string, int> Max)> Budget = new(StringComparer.Ordinal) {
-        ["src/Poly/Interpretation/Analysis/ConstantFolding/ConstantFoldingPass.cs"] = ("analysis-time invocation and CLR primitives (#954); removing row: I9 (#972)", new(StringComparer.Ordinal) { ["CLR type predicate"] = 1, ["GetRuntimeType"] = 4, ["typeof("] = 66 }),
-        ["src/Poly/Interpretation/Analysis/Semantics/AvailableExpressionPass.cs"] = ("reads an array's runtime type; removing row: #999", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1 }),
-        ["src/Poly/Interpretation/Analysis/Semantics/AwaitPattern.cs"] = ("awaiter reflection and CLR members; removing row: I9 (#972)", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1, ["typeof("] = 7 }),
-        ["src/Poly/Interpretation/Analysis/Semantics/ClrTypeResolution.cs"] = ("resolves a CLR type reference; removing row: #999", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1 }),
+        ["src/Poly.Interpretation/Analysis/ConstantFolding/ConstantFoldingPass.cs"] = ("analysis-time invocation and CLR primitives (#954); removing row: I9 (#972)", new(StringComparer.Ordinal) { ["CLR type predicate"] = 1, ["GetRuntimeType"] = 4, ["typeof("] = 66 }),
+        ["src/Poly.Interpretation/Analysis/Semantics/AvailableExpressionPass.cs"] = ("reads an array's runtime type; removing row: #999", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1 }),
+        ["src/Poly.Interpretation/Analysis/Semantics/AwaitPattern.cs"] = ("awaiter reflection and CLR members; removing row: I9 (#972)", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1, ["typeof("] = 7 }),
+        ["src/Poly.Interpretation/Analysis/Semantics/ClrTypeResolution.cs"] = ("resolves a CLR type reference; removing row: #999", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1 }),
         ["src/Poly.AbstractSyntax/Analysis/AnalysisSettings.cs"] = ("generic metadata keying; removing row: #999", new(StringComparer.Ordinal) { ["typeof("] = 3 }),
         ["src/Poly.AbstractSyntax/Analysis/NodeMetadataStore.cs"] = ("generic metadata keying; removing row: #999", new(StringComparer.Ordinal) { ["typeof("] = 5 }),
-        ["src/Poly/Interpretation/Analysis/Semantics/ConstantOperandRule.cs"] = ("the ulong and nuint operand rule, a numeric category stated twice; removing row: #954", new(StringComparer.Ordinal) { ["typeof("] = 4 }),
-        ["src/Poly/Interpretation/Analysis/Semantics/IteratorLegalityAnalyzer.cs"] = ("CLR type facts; removing row: #999", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1, ["typeof("] = 2 }),
-        ["src/Poly/Interpretation/Analysis/Semantics/LambdaReturnTypeAnalyzer.cs"] = ("CLR type facts; removing row: #999", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1, ["typeof("] = 1 }),
-        ["src/Poly/Interpretation/Analysis/Semantics/SyntaxTypeCompatibilityAnalyzer.cs"] = ("the CLR category table and its type references (T-28); removing row: #954", new(StringComparer.Ordinal) { ["CLR type predicate"] = 5, ["GetRuntimeType"] = 22, ["Nullable.GetUnderlyingType"] = 8, ["RuntimeType"] = 3, ["typeof("] = 56 }), // 56: owner ruling 2026-11-23 (#805): the dispatch key [typeof(SwitchStatement)] names an AST node kind, not a CLR fact (#1000)
-        ["src/Poly/Interpretation/Analysis/Semantics/TypeAndMemberResolutionPass.cs"] = ("CLR type statements the pass still makes; removing row: #999", new(StringComparer.Ordinal) { ["CLR type predicate"] = 1, ["GetRuntimeType"] = 17, ["Nullable.GetUnderlyingType"] = 5, ["RuntimeType"] = 1, ["typeof("] = 31 }),
+        ["src/Poly.Interpretation/Analysis/Semantics/ConstantOperandRule.cs"] = ("the ulong and nuint operand rule, a numeric category stated twice; removing row: #954", new(StringComparer.Ordinal) { ["typeof("] = 4 }),
+        ["src/Poly.Interpretation/Analysis/Semantics/IteratorLegalityAnalyzer.cs"] = ("CLR type facts; removing row: #999", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1, ["typeof("] = 2 }),
+        ["src/Poly.Interpretation/Analysis/Semantics/LambdaReturnTypeAnalyzer.cs"] = ("CLR type facts; removing row: #999", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1, ["typeof("] = 1 }),
+        ["src/Poly.Interpretation/Analysis/Semantics/SyntaxTypeCompatibilityAnalyzer.cs"] = ("the CLR category table and its type references (T-28); removing row: #954", new(StringComparer.Ordinal) { ["CLR type predicate"] = 5, ["GetRuntimeType"] = 22, ["Nullable.GetUnderlyingType"] = 8, ["RuntimeType"] = 3, ["typeof("] = 56 }), // 56: owner ruling 2026-11-23 (#805): the dispatch key [typeof(SwitchStatement)] names an AST node kind, not a CLR fact (#1000)
+        ["src/Poly.Interpretation/Analysis/Semantics/TypeAndMemberResolutionPass.cs"] = ("CLR type statements the pass still makes; removing row: #999", new(StringComparer.Ordinal) { ["CLR type predicate"] = 1, ["GetRuntimeType"] = 17, ["Nullable.GetUnderlyingType"] = 5, ["RuntimeType"] = 1, ["typeof("] = 31 }),
         ["src/Poly.AbstractSyntax/Analysis/TypeDefinitionNodeAnalyzer.cs"] = ("CLR type facts; removing row: #999", new(StringComparer.Ordinal) { ["CLR type predicate"] = 1, ["GetRuntimeType"] = 1, ["Nullable.GetUnderlyingType"] = 1, ["RuntimeType"] = 5, ["typeof("] = 10 }),
     };
 

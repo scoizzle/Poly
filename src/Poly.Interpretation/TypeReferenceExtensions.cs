@@ -13,7 +13,7 @@ namespace Poly.Interpretation;
 /// <see cref="OptionalTypeReference"/> over its underlying reference. No node carries a <c>System.Type</c>. The text a
 /// reference prints is unchanged, which <c>ClrReferencePrintTests</c> pins.
 /// </summary>
-internal static class TypeReferenceExtensions {
+public static class TypeReferenceExtensions {
     extension(TypeReference) {
         /// <summary>A reference to <typeparamref name="T"/>.</summary>
         public static Node To<T>() => TypeReference.To(typeof(T));

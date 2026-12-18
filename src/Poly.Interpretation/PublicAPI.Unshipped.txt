@@ -1,0 +1,937 @@
+#nullable enable
+Poly.Interpretation.Analysis.ConstantFolding.ConstantFoldingExtensions
+Poly.Interpretation.Analysis.ConstantFolding.ConstantFoldingExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.ConstantFolding.ConstantFoldingExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseConstantFolding() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.ConstantFolding.ConstantFoldingExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!)
+Poly.Interpretation.Analysis.ConstantFolding.ConstantFoldingExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetConstantValue(Poly.AbstractSyntax.Node! node) -> object?
+Poly.Interpretation.Analysis.ConstantFolding.ConstantFoldingExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).IsConstant(Poly.AbstractSyntax.Node! node) -> bool
+Poly.Interpretation.Analysis.ConstantFolding.ConstantFoldingPass
+Poly.Interpretation.Analysis.ConstantFolding.ConstantFoldingPass.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
+Poly.Interpretation.Analysis.ConstantFolding.ConstantFoldingPass.ConstantFoldingPass() -> void
+Poly.Interpretation.Analysis.ConstantFolding.ConstantFoldingPass.PassName.get -> string!
+Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata
+Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata.<Clone>$() -> Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata!
+Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata.ConstantValueMetadata(object? Value) -> void
+Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata.Deconstruct(out object? Value) -> void
+Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata.Equals(Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata? other) -> bool
+Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata.Value.get -> object?
+Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata.Value.init -> void
+Poly.Interpretation.Analysis.ControlFlow.BasicBlock
+Poly.Interpretation.Analysis.ControlFlow.BasicBlock.BasicBlock(int id) -> void
+Poly.Interpretation.Analysis.ControlFlow.BasicBlock.Id.get -> int
+Poly.Interpretation.Analysis.ControlFlow.BasicBlock.IsEntry.get -> bool
+Poly.Interpretation.Analysis.ControlFlow.BasicBlock.IsExit.get -> bool
+Poly.Interpretation.Analysis.ControlFlow.BasicBlock.IsReachable.get -> bool
+Poly.Interpretation.Analysis.ControlFlow.BasicBlock.Predecessors.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.ControlFlow.BasicBlock!>!
+Poly.Interpretation.Analysis.ControlFlow.BasicBlock.Statements.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>!
+Poly.Interpretation.Analysis.ControlFlow.BasicBlock.Successors.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.ControlFlow.BasicBlock!>!
+Poly.Interpretation.Analysis.ControlFlow.BasicBlock.Terminator.get -> Poly.AbstractSyntax.Node?
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowAnalysisExtensions
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseControlFlowAnalysis() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!)
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetControlFlowGraph(Poly.AbstractSyntax.Node! rootNode) -> Poly.Interpretation.Analysis.ControlFlow.ControlFlowGraph?
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowAnalysisPass
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowAnalysisPass.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowAnalysisPass.ControlFlowAnalysisPass() -> void
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowAnalysisPass.PassName.get -> string!
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowGraph
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowGraph.Blocks.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.ControlFlow.BasicBlock!>!
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowGraph.ControlFlowGraph() -> void
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowGraph.DeadCode.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowGraph.Entry.get -> Poly.Interpretation.Analysis.ControlFlow.BasicBlock!
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowGraph.ExitBlocks.get -> System.Collections.Generic.IEnumerable<Poly.Interpretation.Analysis.ControlFlow.BasicBlock!>!
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowGraph.GetBlockForNode(Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.Analysis.ControlFlow.BasicBlock?
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowGraph.UnreachableBlocks.get -> System.Collections.Generic.IEnumerable<Poly.Interpretation.Analysis.ControlFlow.BasicBlock!>!
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata.<Clone>$() -> Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata!
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata.ControlFlowMetadata(Poly.Interpretation.Analysis.ControlFlow.ControlFlowGraph! Graph) -> void
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata.Deconstruct(out Poly.Interpretation.Analysis.ControlFlow.ControlFlowGraph! Graph) -> void
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata.Equals(Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata? other) -> bool
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata.Graph.get -> Poly.Interpretation.Analysis.ControlFlow.ControlFlowGraph!
+Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata.Graph.init -> void
+Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata
+Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata!
+Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata.AssignmentValueUsedMetadata(bool IsValueUsed) -> void
+Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata.Deconstruct(out bool IsValueUsed) -> void
+Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata.Equals(Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata.IsValueUsed.get -> bool
+Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata.IsValueUsed.init -> void
+Poly.Interpretation.Analysis.Semantics.AvailableExpressionExtensions
+Poly.Interpretation.Analysis.Semantics.AvailableExpressionExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.Semantics.AvailableExpressionExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseAvailableExpressions() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.Semantics.AvailableExpressionPass
+Poly.Interpretation.Analysis.Semantics.AvailableExpressionPass.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
+Poly.Interpretation.Analysis.Semantics.AvailableExpressionPass.AvailableExpressionPass() -> void
+Poly.Interpretation.Analysis.Semantics.AvailableExpressionPass.PassName.get -> string!
+Poly.Interpretation.Analysis.Semantics.CallSiteCatalogExtensions
+Poly.Interpretation.Analysis.Semantics.CallSiteCatalogExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.Semantics.CallSiteCatalogExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseCallSiteCatalog() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.Semantics.CallSiteCatalogExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!)
+Poly.Interpretation.Analysis.Semantics.CallSiteCatalogExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetCallSiteCatalog() -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.CallSiteEntry!>?
+Poly.Interpretation.Analysis.Semantics.CallSiteCatalogExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetCallSiteIndex(Poly.AbstractSyntax.Node! node) -> int?
+Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata
+Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata!
+Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata.CallSiteCatalogMetadata(System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.CallSiteEntry!>! Sites) -> void
+Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.CallSiteEntry!>! Sites) -> void
+Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata.Equals(Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata.Sites.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.CallSiteEntry!>!
+Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata.Sites.init -> void
+Poly.Interpretation.Analysis.Semantics.CallSiteEntry
+Poly.Interpretation.Analysis.Semantics.CallSiteEntry.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.CallSiteEntry!
+Poly.Interpretation.Analysis.Semantics.CallSiteEntry.ArgCount.get -> int
+Poly.Interpretation.Analysis.Semantics.CallSiteEntry.ArgCount.init -> void
+Poly.Interpretation.Analysis.Semantics.CallSiteEntry.CallSiteEntry(string! Identity, System.Reflection.MethodBase! Target, int ArgCount, bool IsStatic, bool IsConstructor) -> void
+Poly.Interpretation.Analysis.Semantics.CallSiteEntry.Deconstruct(out string! Identity, out System.Reflection.MethodBase! Target, out int ArgCount, out bool IsStatic, out bool IsConstructor) -> void
+Poly.Interpretation.Analysis.Semantics.CallSiteEntry.Equals(Poly.Interpretation.Analysis.Semantics.CallSiteEntry? other) -> bool
+Poly.Interpretation.Analysis.Semantics.CallSiteEntry.Identity.get -> string!
+Poly.Interpretation.Analysis.Semantics.CallSiteEntry.Identity.init -> void
+Poly.Interpretation.Analysis.Semantics.CallSiteEntry.IsConstructor.get -> bool
+Poly.Interpretation.Analysis.Semantics.CallSiteEntry.IsConstructor.init -> void
+Poly.Interpretation.Analysis.Semantics.CallSiteEntry.IsStatic.get -> bool
+Poly.Interpretation.Analysis.Semantics.CallSiteEntry.IsStatic.init -> void
+Poly.Interpretation.Analysis.Semantics.CallSiteEntry.Target.get -> System.Reflection.MethodBase!
+Poly.Interpretation.Analysis.Semantics.CallSiteEntry.Target.init -> void
+Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata
+Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata!
+Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata.CallSiteIndexMetadata(int SiteIndex) -> void
+Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata.Deconstruct(out int SiteIndex) -> void
+Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata.Equals(Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata.SiteIndex.get -> int
+Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata.SiteIndex.init -> void
+Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentExtensions
+Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseDefiniteAssignmentAnalysis() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata
+Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata!
+Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.Deconstruct(out System.Collections.Generic.HashSet<string!>! DefinitelyAssigned) -> void
+Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.DefiniteAssignmentMetadata(System.Collections.Generic.HashSet<string!>! DefinitelyAssigned) -> void
+Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.DefinitelyAssigned.get -> System.Collections.Generic.HashSet<string!>!
+Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.DefinitelyAssigned.init -> void
+Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.Equals(Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.ElisionFacts
+Poly.Interpretation.Analysis.Semantics.ElisionMetadata
+Poly.Interpretation.Analysis.Semantics.ElisionMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.ElisionMetadata!
+Poly.Interpretation.Analysis.Semantics.ElisionMetadata.CanElide.get -> bool
+Poly.Interpretation.Analysis.Semantics.ElisionMetadata.Deconstruct(out Poly.Interpretation.Analysis.Semantics.ElisionReason Reasons) -> void
+Poly.Interpretation.Analysis.Semantics.ElisionMetadata.ElisionMetadata(Poly.Interpretation.Analysis.Semantics.ElisionReason Reasons) -> void
+Poly.Interpretation.Analysis.Semantics.ElisionMetadata.Equals(Poly.Interpretation.Analysis.Semantics.ElisionMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.ElisionMetadata.Reasons.get -> Poly.Interpretation.Analysis.Semantics.ElisionReason
+Poly.Interpretation.Analysis.Semantics.ElisionMetadata.Reasons.init -> void
+Poly.Interpretation.Analysis.Semantics.ElisionReason
+Poly.Interpretation.Analysis.Semantics.ElisionReason.NoObservableEffect = 2 -> Poly.Interpretation.Analysis.Semantics.ElisionReason
+Poly.Interpretation.Analysis.Semantics.ElisionReason.None = 0 -> Poly.Interpretation.Analysis.Semantics.ElisionReason
+Poly.Interpretation.Analysis.Semantics.ElisionReason.Unreachable = 1 -> Poly.Interpretation.Analysis.Semantics.ElisionReason
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseExceptionRegionAnalysis() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!)
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetExceptionRegions() -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry!>?
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).IsInProtectedRegion(Poly.AbstractSyntax.Nodes.ThrowStatement! throwStmt) -> bool
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry!
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.AnchorNodeId.get -> Poly.AbstractSyntax.NodeId
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.AnchorNodeId.init -> void
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.CatchTypeId.get -> int?
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.CatchTypeId.init -> void
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.CatchTypeName.get -> string?
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.CatchTypeName.init -> void
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.CatchVariableName.get -> string?
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.CatchVariableName.init -> void
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.Deconstruct(out Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind Kind, out Poly.AbstractSyntax.NodeId AnchorNodeId, out int? CatchTypeId, out string? CatchTypeName, out string? CatchVariableName, out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.NodeId>! ProtectedNodeIds, out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.NodeId>! HandlerNodeIds) -> void
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.Equals(Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry? other) -> bool
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.ExceptionRegionEntry(Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind Kind, Poly.AbstractSyntax.NodeId AnchorNodeId, int? CatchTypeId, string? CatchTypeName, string? CatchVariableName, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.NodeId>! ProtectedNodeIds, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.NodeId>! HandlerNodeIds) -> void
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.HandlerNodeIds.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.NodeId>!
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.HandlerNodeIds.init -> void
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.Kind.get -> Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.Kind.init -> void
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.ProtectedNodeIds.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.NodeId>!
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.ProtectedNodeIds.init -> void
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind.Catch = 1 -> Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind.Finally = 2 -> Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind.Try = 0 -> Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind.UsingDispose = 3 -> Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata!
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry!>! Regions) -> void
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.Equals(Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.ExceptionRegionMetadata(System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry!>! Regions) -> void
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.Regions.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry!>!
+Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.Regions.init -> void
+Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata
+Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata!
+Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.Deconstruct(out bool IsInProtectedRegion) -> void
+Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.Equals(Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.InProtectedRegionMetadata(bool IsInProtectedRegion) -> void
+Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.IsInProtectedRegion.get -> bool
+Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.IsInProtectedRegion.init -> void
+Poly.Interpretation.Analysis.Semantics.IteratorLegalityExtensions
+Poly.Interpretation.Analysis.Semantics.IteratorLegalityExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.Semantics.IteratorLegalityExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseIteratorLegality() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.Semantics.JumpTargetResolutionExtensions
+Poly.Interpretation.Analysis.Semantics.JumpTargetResolutionExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.Semantics.JumpTargetResolutionExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseJumpTargetResolution() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.Semantics.LambdaReturnTypeExtensions
+Poly.Interpretation.Analysis.Semantics.LambdaReturnTypeExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.Semantics.LambdaReturnTypeExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseLambdaReturnTypeResolution() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.Semantics.LoopInvariantMotionExtensions
+Poly.Interpretation.Analysis.Semantics.LoopInvariantMotionExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.Semantics.LoopInvariantMotionExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseLoopInvariantMotion() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.Semantics.LoopInvariantMotionPass
+Poly.Interpretation.Analysis.Semantics.LoopInvariantMotionPass.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
+Poly.Interpretation.Analysis.Semantics.LoopInvariantMotionPass.LoopInvariantMotionPass() -> void
+Poly.Interpretation.Analysis.Semantics.LoopInvariantMotionPass.PassName.get -> string!
+Poly.Interpretation.Analysis.Semantics.MemberResolutionMetadataExtensions
+Poly.Interpretation.Analysis.Semantics.MemberResolutionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.AnalysisContext!)
+Poly.Interpretation.Analysis.Semantics.MemberResolutionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.AnalysisContext!).SetResolvedMember(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeMember! member) -> void
+Poly.Interpretation.Analysis.Semantics.MemberResolutionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!)
+Poly.Interpretation.Analysis.Semantics.MemberResolutionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetResolvedMember(Poly.AbstractSyntax.Node! node) -> Poly.Introspection.ITypeMember?
+Poly.Interpretation.Analysis.Semantics.PlaceLoan
+Poly.Interpretation.Analysis.Semantics.PlaceLoan.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.PlaceLoan!
+Poly.Interpretation.Analysis.Semantics.PlaceLoan.Array.get -> Poly.AbstractSyntax.Nodes.Variable!
+Poly.Interpretation.Analysis.Semantics.PlaceLoan.Array.init -> void
+Poly.Interpretation.Analysis.Semantics.PlaceLoan.Deconstruct(out Poly.AbstractSyntax.Nodes.Variable! Array, out Poly.AbstractSyntax.Nodes.IndexAccess! Write, out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>! Preserved) -> void
+Poly.Interpretation.Analysis.Semantics.PlaceLoan.Equals(Poly.Interpretation.Analysis.Semantics.PlaceLoan? other) -> bool
+Poly.Interpretation.Analysis.Semantics.PlaceLoan.PlaceLoan(Poly.AbstractSyntax.Nodes.Variable! Array, Poly.AbstractSyntax.Nodes.IndexAccess! Write, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>! Preserved) -> void
+Poly.Interpretation.Analysis.Semantics.PlaceLoan.Preserved.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>!
+Poly.Interpretation.Analysis.Semantics.PlaceLoan.Preserved.init -> void
+Poly.Interpretation.Analysis.Semantics.PlaceLoan.Write.get -> Poly.AbstractSyntax.Nodes.IndexAccess!
+Poly.Interpretation.Analysis.Semantics.PlaceLoan.Write.init -> void
+Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata
+Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata!
+Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.PlaceLoan!>! Loans) -> void
+Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata.Equals(Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata.Loans.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.PlaceLoan!>!
+Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata.Loans.init -> void
+Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata.PlaceLoanMetadata(System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.PlaceLoan!>! Loans) -> void
+Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget
+Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget!
+Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget.Deconstruct(out Poly.AbstractSyntax.NodeId TargetNodeId) -> void
+Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget.Equals(Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget? other) -> bool
+Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget.ResolvedJumpTarget(Poly.AbstractSyntax.NodeId TargetNodeId) -> void
+Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget.TargetNodeId.get -> Poly.AbstractSyntax.NodeId
+Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget.TargetNodeId.init -> void
+Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisExtensions
+Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseSideEffectAnalysis() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!)
+Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).CanElide(Poly.AbstractSyntax.Node? node) -> bool
+Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).HasSideEffects(Poly.AbstractSyntax.Node? node) -> bool
+Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions
+Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions!
+Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions.EmitElisionDiagnostics.get -> bool
+Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions.EmitElisionDiagnostics.init -> void
+Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions.Equals(Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions? other) -> bool
+Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions.SideEffectAnalysisOptions() -> void
+Poly.Interpretation.Analysis.Semantics.SideEffectMetadata
+Poly.Interpretation.Analysis.Semantics.SideEffectMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.SideEffectMetadata!
+Poly.Interpretation.Analysis.Semantics.SideEffectMetadata.Deconstruct(out Poly.Interpretation.NodeEffect Effects) -> void
+Poly.Interpretation.Analysis.Semantics.SideEffectMetadata.Effects.get -> Poly.Interpretation.NodeEffect
+Poly.Interpretation.Analysis.Semantics.SideEffectMetadata.Effects.init -> void
+Poly.Interpretation.Analysis.Semantics.SideEffectMetadata.Equals(Poly.Interpretation.Analysis.Semantics.SideEffectMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.SideEffectMetadata.HasStateEffect.get -> bool
+Poly.Interpretation.Analysis.Semantics.SideEffectMetadata.IsFree.get -> bool
+Poly.Interpretation.Analysis.Semantics.SideEffectMetadata.SideEffectMetadata(Poly.Interpretation.NodeEffect Effects) -> void
+Poly.Interpretation.Analysis.Semantics.SideEffectMetadata.Throws.get -> bool
+Poly.Interpretation.Analysis.Semantics.SyntaxTypeCompatibilityAnalyzerExtensions
+Poly.Interpretation.Analysis.Semantics.SyntaxTypeCompatibilityAnalyzerExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.Semantics.SyntaxTypeCompatibilityAnalyzerExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseSyntaxTypeCompatibility() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.Semantics.ThisReferenceContextMetadataExtensions
+Poly.Interpretation.Analysis.Semantics.ThisReferenceContextMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.Semantics.ThisReferenceContextMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseThisReferenceContext() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.Semantics.TypeResolutionMetadataExtensions
+Poly.Interpretation.Analysis.Semantics.TypeResolutionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.AnalysisContext!)
+Poly.Interpretation.Analysis.Semantics.TypeResolutionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.AnalysisContext!).SetResolvedType(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeDefinition! type) -> void
+Poly.Interpretation.Analysis.Semantics.TypeResolutionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.Semantics.TypeResolutionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseTypeAndMemberResolver() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.Semantics.TypeResolutionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!)
+Poly.Interpretation.Analysis.Semantics.TypeResolutionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetResolvedType(Poly.AbstractSyntax.Node! node) -> Poly.Introspection.ITypeDefinition?
+Poly.Interpretation.Analysis.Semantics.UnitTypeScopeAnalyzer
+Poly.Interpretation.Analysis.Semantics.UnitTypeScopeAnalyzer.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
+Poly.Interpretation.Analysis.Semantics.UnitTypeScopeAnalyzer.PassName.get -> string!
+Poly.Interpretation.Analysis.Semantics.UnitTypeScopeAnalyzer.UnitTypeScopeAnalyzer() -> void
+Poly.Interpretation.Analysis.Semantics.UnitTypeScopeAnalyzerExtensions
+Poly.Interpretation.Analysis.VariableAnalysisExtensions
+Poly.Interpretation.Analysis.VariableAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.VariableAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseVariableScopeValidator() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.ExecutionResult
+Poly.Interpretation.ExecutionResult.Dispose() -> void
+Poly.Interpretation.ExecutionResult.GetValue<T>() -> T?
+Poly.Interpretation.ExecutionResult.HasValue.get -> bool
+Poly.Interpretation.ExecutionResult.IsSuspended.get -> bool
+Poly.Interpretation.ExecutionResult.RawValue.get -> long
+Poly.Interpretation.ExecutionResult.Result.get -> Poly.Interpretation.InterpreterResult
+Poly.Interpretation.ExecutionResult.Resume(params System.Collections.Generic.IEnumerable<object?>! args) -> Poly.Interpretation.ExecutionResult!
+Poly.Interpretation.ExecutionResult.State.get -> Poly.Interpretation.Vm.VmState!
+Poly.Interpretation.Interpreter
+Poly.Interpretation.InterpreterResult
+Poly.Interpretation.InterpreterResult.Equals(Poly.Interpretation.InterpreterResult other) -> bool
+Poly.Interpretation.InterpreterResult.GetValue<T>() -> T?
+Poly.Interpretation.InterpreterResult.HasValue.get -> bool
+Poly.Interpretation.InterpreterResult.InterpreterResult() -> void
+Poly.Interpretation.InterpreterResult.IsVoid.get -> bool
+Poly.Interpretation.InterpreterResult.Kind.get -> Poly.Interpretation.InterpreterResult.ResultKind
+Poly.Interpretation.InterpreterResult.Label.get -> string?
+Poly.Interpretation.InterpreterResult.ResultKind
+Poly.Interpretation.InterpreterResult.ResultKind.Break = 2 -> Poly.Interpretation.InterpreterResult.ResultKind
+Poly.Interpretation.InterpreterResult.ResultKind.Continue = 3 -> Poly.Interpretation.InterpreterResult.ResultKind
+Poly.Interpretation.InterpreterResult.ResultKind.Return = 1 -> Poly.Interpretation.InterpreterResult.ResultKind
+Poly.Interpretation.InterpreterResult.ResultKind.Suspend = 6 -> Poly.Interpretation.InterpreterResult.ResultKind
+Poly.Interpretation.InterpreterResult.ResultKind.Throw = 4 -> Poly.Interpretation.InterpreterResult.ResultKind
+Poly.Interpretation.InterpreterResult.ResultKind.Value = 5 -> Poly.Interpretation.InterpreterResult.ResultKind
+Poly.Interpretation.InterpreterResult.ResultKind.Void = 0 -> Poly.Interpretation.InterpreterResult.ResultKind
+Poly.Interpretation.InterpreterResult.Value.get -> object?
+Poly.Interpretation.InterpreterStatus
+Poly.Interpretation.InterpreterStatus.Completed = 2 -> Poly.Interpretation.InterpreterStatus
+Poly.Interpretation.InterpreterStatus.Resuming = 3 -> Poly.Interpretation.InterpreterStatus
+Poly.Interpretation.InterpreterStatus.Running = 0 -> Poly.Interpretation.InterpreterStatus
+Poly.Interpretation.InterpreterStatus.Suspended = 1 -> Poly.Interpretation.InterpreterStatus
+Poly.Interpretation.Mermaid.MermaidAstGenerator
+Poly.Interpretation.Mermaid.MermaidAstGenerator.Generate(Poly.AbstractSyntax.Node! node, string! direction = "TB") -> string!
+Poly.Interpretation.Mermaid.MermaidAstGenerator.MermaidAstGenerator() -> void
+Poly.Interpretation.Mermaid.MermaidAstGenerator.MermaidAstGenerator(Poly.AbstractSyntax.Analysis.AnalysisResult! analysisResult) -> void
+Poly.Interpretation.NodeEffect
+Poly.Interpretation.NodeEffect.Allocate = 4 -> Poly.Interpretation.NodeEffect
+Poly.Interpretation.NodeEffect.External = 8 -> Poly.Interpretation.NodeEffect
+Poly.Interpretation.NodeEffect.None = 0 -> Poly.Interpretation.NodeEffect
+Poly.Interpretation.NodeEffect.Read = 1 -> Poly.Interpretation.NodeEffect
+Poly.Interpretation.NodeEffect.Throws = 16 -> Poly.Interpretation.NodeEffect
+Poly.Interpretation.NodeEffect.Write = 2 -> Poly.Interpretation.NodeEffect
+Poly.Interpretation.NodeFact
+Poly.Interpretation.NodeFact.<Clone>$() -> Poly.Interpretation.NodeFact!
+Poly.Interpretation.NodeFact.Deconstruct(out string! Label, out Poly.Interpretation.Producers Producers, out Poly.Interpretation.NodeEffect Effects, out string? RejectReason) -> void
+Poly.Interpretation.NodeFact.Effects.get -> Poly.Interpretation.NodeEffect
+Poly.Interpretation.NodeFact.Effects.init -> void
+Poly.Interpretation.NodeFact.Equals(Poly.Interpretation.NodeFact? other) -> bool
+Poly.Interpretation.NodeFact.Label.get -> string!
+Poly.Interpretation.NodeFact.Label.init -> void
+Poly.Interpretation.NodeFact.NodeFact(string! Label, Poly.Interpretation.Producers Producers, Poly.Interpretation.NodeEffect Effects, string? RejectReason = null) -> void
+Poly.Interpretation.NodeFact.Producers.get -> Poly.Interpretation.Producers
+Poly.Interpretation.NodeFact.Producers.init -> void
+Poly.Interpretation.NodeFact.RejectReason.get -> string?
+Poly.Interpretation.NodeFact.RejectReason.init -> void
+Poly.Interpretation.NodeFacts
+Poly.Interpretation.Producers
+Poly.Interpretation.Producers.Mermaid = 8 -> Poly.Interpretation.Producers
+Poly.Interpretation.Producers.None = 0 -> Poly.Interpretation.Producers
+Poly.Interpretation.Producers.Reader = 4 -> Poly.Interpretation.Producers
+Poly.Interpretation.Producers.Vm = 1 -> Poly.Interpretation.Producers
+Poly.Interpretation.Producers.Writer = 2 -> Poly.Interpretation.Producers
+Poly.Interpretation.Producers.WriterExpanded = 16 -> Poly.Interpretation.Producers
+Poly.Interpretation.ReferenceEqualityComparer
+Poly.Interpretation.ReferenceEqualityComparer.Equals(object? x, object? y) -> bool
+Poly.Interpretation.ReferenceEqualityComparer.GetHashCode(object? obj) -> int
+Poly.Interpretation.ReferenceEqualityComparer.ReferenceEqualityComparer() -> void
+Poly.Interpretation.ReferenceEqualityComparer<T>
+Poly.Interpretation.ReferenceEqualityComparer<T>.Equals(T? x, T? y) -> bool
+Poly.Interpretation.ReferenceEqualityComparer<T>.GetHashCode(T? obj) -> int
+Poly.Interpretation.ReferenceEqualityComparer<T>.ReferenceEqualityComparer() -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.AllocFrameSlot() -> int
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.AllocSlot() -> int
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.Analysis.get -> Poly.AbstractSyntax.Analysis.AnalysisResult?
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.Analysis.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.AsyncReturn.get -> System.Type?
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.AsyncReturn.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.BoundDeclaredParameter(Poly.AbstractSyntax.Nodes.Parameter! parameter) -> Poly.AbstractSyntax.Nodes.Parameter?
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.BoundParameter(Poly.AbstractSyntax.Nodes.Variable! variable) -> Poly.AbstractSyntax.Nodes.Parameter?
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.CapturedBindings.get -> System.Collections.Generic.HashSet<object!>!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.CapturedBindings.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.ClearInlineParameters() -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.ClosureHandle.get -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.ClrTypeOf(Poly.AbstractSyntax.Node! node) -> System.Type?
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.Context() -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.CurrentAstNodeExpr.get -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.DebugHookProp.get -> System.Linq.Expressions.Expression?
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.DebugHookProp.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.DeclareBridgeLocal(System.Type! type, string! name) -> System.Linq.Expressions.ParameterExpression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.DeclareCapture(object! binding, int captureIndex) -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.DeclareParameter(Poly.AbstractSyntax.Nodes.Parameter! p) -> int
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.DeclareVariable(Poly.AbstractSyntax.Nodes.Variable! v) -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.DeclaredVariable(Poly.AbstractSyntax.Nodes.Variable! variable) -> Poly.AbstractSyntax.Nodes.Variable?
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.EmitPcDispatch(System.Linq.Expressions.Expression! defaultBody) -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.EmitScopeStores() -> System.Collections.Generic.IReadOnlyList<System.Linq.Expressions.Expression!>!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.EntryLabel.get -> System.Linq.Expressions.LabelTarget!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.ExitLabel.get -> System.Linq.Expressions.LabelTarget!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.FramePosLocal.get -> System.Linq.Expressions.ParameterExpression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.FrameSlotHighWater.get -> int
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.FrameSlotRead(int slot) -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.FunctionTableExpr.get -> System.Linq.Expressions.Expression?
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.FunctionTableExpr.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.GetLabel(string! name) -> System.Linq.Expressions.LabelTarget!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.HasInlineParameters.get -> bool
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.HasLabel(string! name) -> bool
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.HeapInitExpression.get -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.HeapLocal.get -> System.Linq.Expressions.ParameterExpression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.HoldRing(System.Type! representation) -> System.Linq.Expressions.ParameterExpression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.InstanceHandle.get -> System.Linq.Expressions.ParameterExpression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IsCellBacked(Poly.AbstractSyntax.Nodes.Variable! v) -> bool
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IsCompiledFunctionBody.get -> bool
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IsCompiledFunctionBody.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IsDeclared(Poly.AbstractSyntax.Nodes.Variable! v) -> bool
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IsIteratorBody.get -> bool
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IsIteratorBody.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IsRootBody.get -> bool
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IsRootBody.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IteratorCurrentSlot.get -> int
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IteratorCurrentSlot.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IteratorDisposeSlot.get -> int
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IteratorDisposeSlot.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IteratorElement.get -> System.Type?
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IteratorElement.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IteratorMovedSlot.get -> int
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IteratorMovedSlot.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IteratorRegionSlot.get -> int
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.IteratorRegionSlot.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.KindOf(Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.Vm.Abi.ValueRepresentationKind
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.Locals.get -> System.Collections.Generic.IReadOnlyList<System.Linq.Expressions.ParameterExpression!>!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.MapInlineParameter(Poly.AbstractSyntax.Nodes.Parameter! parameter, int ringSlot) -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.MarkCellBacked(Poly.AbstractSyntax.Nodes.Variable! v) -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.MaxRingDepth.get -> int
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.Mode.get -> Poly.Interpretation.Vm.CompilationMode
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.Mode.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.NeedsCell(Poly.AbstractSyntax.Nodes.Variable! v) -> bool
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.ParamSlotOffset.get -> int
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.ParamSlotOffset.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.ParameterRead(int paramIndex) -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.PopInlineParameters() -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.PopLoopScope() -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.PopScope() -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.PromoteArray(Poly.AbstractSyntax.Nodes.Variable! v, System.Type! elementType) -> System.Linq.Expressions.ParameterExpression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.PushInlineParameters() -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.PushLoopScope(System.Linq.Expressions.LabelTarget! breakLabel, System.Linq.Expressions.LabelTarget! continueLabel, string? name = null) -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.PushScope() -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.QuoteOnlyLambdas.get -> System.Collections.Generic.HashSet<Poly.AbstractSyntax.Nodes.Lambda!>!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.QuoteOnlyLambdas.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.RecordStepNode(int step, Poly.AbstractSyntax.Node! node) -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.RegisterOrGetResumeLabel(int step) -> System.Linq.Expressions.LabelTarget!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.RepresentationOf(Poly.AbstractSyntax.Node! node) -> (Poly.Interpretation.Vm.Abi.ValueRepresentationKind Kind, System.Type? ClrType)
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.ReserveFrameSlots(int count) -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.ResolveLoopLabels(string? name) -> (System.Linq.Expressions.LabelTarget! breakLabel, System.Linq.Expressions.LabelTarget! continueLabel)
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.RestoreParamSlots(int saved) -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.RingDepth.get -> int
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.RingDepth.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.RingVar(int absoluteIndex) -> System.Linq.Expressions.ParameterExpression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.RingVar(int absoluteIndex, System.Type! representation) -> System.Linq.Expressions.ParameterExpression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.RingWord(int absoluteIndex, System.Type! representation) -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.RootParameterClrTypes.get -> System.Collections.Generic.IReadOnlyList<System.Type?>!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.SaveAndResetParamSlots() -> int
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.SlotTypeOf(Poly.AbstractSyntax.Node! node) -> System.Type!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.SlotsInitExpression.get -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.SlotsLocal.get -> System.Linq.Expressions.ParameterExpression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.SlotsStackPointer.get -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.State.get -> System.Linq.Expressions.ParameterExpression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.StatePcFlush.get -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.StepCounter.get -> int
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.StepCounter.set -> void
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.StepNodes.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.TryArrayCache(Poly.AbstractSyntax.Nodes.Variable! v, out System.Linq.Expressions.ParameterExpression! local) -> bool
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.TryClrType(Poly.AbstractSyntax.Node! node) -> System.Type?
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.TryGetCapture(object! binding, out int captureIndex) -> bool
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.TryGetInlineParameter(Poly.AbstractSyntax.Nodes.Parameter! parameter, out int ringSlot) -> bool
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.TryGetParameterSlot(Poly.AbstractSyntax.Nodes.Parameter! p, out int slot) -> bool
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.TryGetVariable(Poly.AbstractSyntax.Nodes.Variable! v, out int slot) -> bool
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.TypeHandleLocal(System.Type! runtimeType) -> System.Linq.Expressions.ParameterExpression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.TypeHandles.get -> System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<System.Type!, System.Linq.Expressions.ParameterExpression!>>!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.TypeSystem.get -> Poly.Introspection.ITypeSystem!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.VariableLayouts.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Vm.VariableLayout!>!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.VariableRead(Poly.AbstractSyntax.Nodes.Variable! v) -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.VariableRead(int varIndex) -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.VariableReadAs(Poly.AbstractSyntax.Nodes.Variable! v, System.Type! representation) -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.VariableReadRaw(Poly.AbstractSyntax.Nodes.Variable! v) -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.VariableWrite(Poly.AbstractSyntax.Nodes.Variable! v, System.Linq.Expressions.Expression! value) -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.VariableWrite(int varIndex, System.Linq.Expressions.Expression! value) -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.VariableWriteRaw(Poly.AbstractSyntax.Nodes.Variable! v, System.Linq.Expressions.Expression! value) -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.VariableZero(Poly.AbstractSyntax.Nodes.Variable! v) -> System.Linq.Expressions.Expression!
+Poly.Interpretation.Vm.Abi.ValueRepresentationKind
+Poly.Interpretation.Vm.Abi.ValueRepresentationKind.HeapRef = 2 -> Poly.Interpretation.Vm.Abi.ValueRepresentationKind
+Poly.Interpretation.Vm.Abi.ValueRepresentationKind.StackScalar = 1 -> Poly.Interpretation.Vm.Abi.ValueRepresentationKind
+Poly.Interpretation.Vm.Abi.ValueRepresentationKind.Unknown = 3 -> Poly.Interpretation.Vm.Abi.ValueRepresentationKind
+Poly.Interpretation.Vm.Abi.ValueRepresentationKind.Void = 0 -> Poly.Interpretation.Vm.Abi.ValueRepresentationKind
+Poly.Interpretation.Vm.CompilationMode
+Poly.Interpretation.Vm.CompilationMode.NoDebug = 1 -> Poly.Interpretation.Vm.CompilationMode
+Poly.Interpretation.Vm.CompilationMode.Normal = 0 -> Poly.Interpretation.Vm.CompilationMode
+Poly.Interpretation.Vm.DebugResult
+Poly.Interpretation.Vm.DebugResult.<Clone>$() -> Poly.Interpretation.Vm.DebugResult!
+Poly.Interpretation.Vm.DebugResult.DebugResult(Poly.AbstractSyntax.Node! Node, System.Collections.Generic.IReadOnlyList<(string! Name, long Value)>! Locals, bool IsCompleted = false, bool IsSuspend = false, System.Exception? Fault = null) -> void
+Poly.Interpretation.Vm.DebugResult.Deconstruct(out Poly.AbstractSyntax.Node! Node, out System.Collections.Generic.IReadOnlyList<(string! Name, long Value)>! Locals, out bool IsCompleted, out bool IsSuspend, out System.Exception? Fault) -> void
+Poly.Interpretation.Vm.DebugResult.Equals(Poly.Interpretation.Vm.DebugResult? other) -> bool
+Poly.Interpretation.Vm.DebugResult.Fault.get -> System.Exception?
+Poly.Interpretation.Vm.DebugResult.Fault.init -> void
+Poly.Interpretation.Vm.DebugResult.IsCompleted.get -> bool
+Poly.Interpretation.Vm.DebugResult.IsCompleted.init -> void
+Poly.Interpretation.Vm.DebugResult.IsSuspend.get -> bool
+Poly.Interpretation.Vm.DebugResult.IsSuspend.init -> void
+Poly.Interpretation.Vm.DebugResult.Locals.get -> System.Collections.Generic.IReadOnlyList<(string! Name, long Value)>!
+Poly.Interpretation.Vm.DebugResult.Locals.init -> void
+Poly.Interpretation.Vm.DebugResult.Node.get -> Poly.AbstractSyntax.Node!
+Poly.Interpretation.Vm.DebugResult.Node.init -> void
+Poly.Interpretation.Vm.VariableLayout
+Poly.Interpretation.Vm.VariableLayout.<Clone>$() -> Poly.Interpretation.Vm.VariableLayout!
+Poly.Interpretation.Vm.VariableLayout.Deconstruct(out string! Name, out int FrameOffset, out bool IsUpvalueCell) -> void
+Poly.Interpretation.Vm.VariableLayout.Equals(Poly.Interpretation.Vm.VariableLayout? other) -> bool
+Poly.Interpretation.Vm.VariableLayout.FrameOffset.get -> int
+Poly.Interpretation.Vm.VariableLayout.FrameOffset.init -> void
+Poly.Interpretation.Vm.VariableLayout.IsUpvalueCell.get -> bool
+Poly.Interpretation.Vm.VariableLayout.IsUpvalueCell.init -> void
+Poly.Interpretation.Vm.VariableLayout.Name.get -> string!
+Poly.Interpretation.Vm.VariableLayout.Name.init -> void
+Poly.Interpretation.Vm.VariableLayout.VariableLayout(string! Name, int FrameOffset, bool IsUpvalueCell = false) -> void
+Poly.Interpretation.Vm.VmDebugInfo
+Poly.Interpretation.Vm.VmDebugInfo.<Clone>$() -> Poly.Interpretation.Vm.VmDebugInfo!
+Poly.Interpretation.Vm.VmDebugInfo.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Vm.VariableLayout!>! Variables) -> void
+Poly.Interpretation.Vm.VmDebugInfo.Equals(Poly.Interpretation.Vm.VmDebugInfo? other) -> bool
+Poly.Interpretation.Vm.VmDebugInfo.Variables.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Vm.VariableLayout!>!
+Poly.Interpretation.Vm.VmDebugInfo.Variables.init -> void
+Poly.Interpretation.Vm.VmDebugInfo.VmDebugInfo(System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Vm.VariableLayout!>! Variables) -> void
+Poly.Interpretation.Vm.VmDebugger
+Poly.Interpretation.Vm.VmDebugger.Continue(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> Poly.Interpretation.Vm.DebugResult!
+Poly.Interpretation.Vm.VmDebugger.CurrentLocals.get -> System.Collections.Generic.IReadOnlyList<(string! Name, long Value)>!
+Poly.Interpretation.Vm.VmDebugger.CurrentNode.get -> Poly.AbstractSyntax.Node?
+Poly.Interpretation.Vm.VmDebugger.Dispose() -> void
+Poly.Interpretation.Vm.VmDebugger.ExecutionException.get -> System.Exception?
+Poly.Interpretation.Vm.VmDebugger.IsCompleted.get -> bool
+Poly.Interpretation.Vm.VmDebugger.Start(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> Poly.Interpretation.Vm.DebugResult!
+Poly.Interpretation.Vm.VmDebugger.State.get -> Poly.Interpretation.Vm.VmState!
+Poly.Interpretation.Vm.VmDebugger.StepOver(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> Poly.Interpretation.Vm.DebugResult!
+Poly.Interpretation.Vm.VmDebugger.VmDebugger(Poly.Interpretation.Vm.VmProgram! program, Poly.Interpretation.Vm.VmState? preexistingState = null) -> void
+Poly.Interpretation.Vm.VmIterator<T>
+Poly.Interpretation.Vm.VmIterator<T>.Current.get -> T
+Poly.Interpretation.Vm.VmIterator<T>.Dispose() -> void
+Poly.Interpretation.Vm.VmIterator<T>.GetEnumerator() -> System.Collections.Generic.IEnumerator<T>!
+Poly.Interpretation.Vm.VmIterator<T>.MoveNext() -> bool
+Poly.Interpretation.Vm.VmIterator<T>.Reset() -> void
+Poly.Interpretation.Vm.VmManagedObjectHeap
+Poly.Interpretation.Vm.VmManagedObjectHeap.Allocate(object? value) -> int
+Poly.Interpretation.Vm.VmManagedObjectHeap.Clear() -> void
+Poly.Interpretation.Vm.VmManagedObjectHeap.Count.get -> int
+Poly.Interpretation.Vm.VmManagedObjectHeap.Dispose() -> void
+Poly.Interpretation.Vm.VmManagedObjectHeap.Get(int handle) -> object?
+Poly.Interpretation.Vm.VmManagedObjectHeap.RawSlots.get -> object?[]!
+Poly.Interpretation.Vm.VmManagedObjectHeap.Recycle(int handle) -> void
+Poly.Interpretation.Vm.VmManagedObjectHeap.Set(int handle, object? value) -> void
+Poly.Interpretation.Vm.VmManagedObjectHeap.UnsafeGet(int handle) -> object?
+Poly.Interpretation.Vm.VmManagedObjectHeap.UnsafeSet(int handle, object? value) -> void
+Poly.Interpretation.Vm.VmManagedObjectHeap.VmManagedObjectHeap() -> void
+Poly.Interpretation.Vm.VmManagedObjectHeap.VmManagedObjectHeap(int initialSlots) -> void
+Poly.Interpretation.Vm.VmProgram
+Poly.Interpretation.Vm.VmProgram.<Clone>$() -> Poly.Interpretation.Vm.VmProgram!
+Poly.Interpretation.Vm.VmProgram.DebugInfo.get -> object?
+Poly.Interpretation.Vm.VmProgram.DebugInfo.init -> void
+Poly.Interpretation.Vm.VmProgram.Deconstruct(out System.Action<Poly.Interpretation.Vm.VmState!>! Delegate, out int MaxRingDepth, out Poly.Interpretation.Vm.Abi.ValueRepresentationKind? RootValueKind, out System.Type? RootClrType, out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>? StepNodes, out object? DebugInfo, out System.Collections.Generic.IReadOnlyList<System.Type?>? RootParameterClrTypes, out Poly.Introspection.ITypeSystem? TypeSystem) -> void
+Poly.Interpretation.Vm.VmProgram.Delegate.get -> System.Action<Poly.Interpretation.Vm.VmState!>!
+Poly.Interpretation.Vm.VmProgram.Delegate.init -> void
+Poly.Interpretation.Vm.VmProgram.Equals(Poly.Interpretation.Vm.VmProgram? other) -> bool
+Poly.Interpretation.Vm.VmProgram.MaxRingDepth.get -> int
+Poly.Interpretation.Vm.VmProgram.MaxRingDepth.init -> void
+Poly.Interpretation.Vm.VmProgram.RootClrType.get -> System.Type?
+Poly.Interpretation.Vm.VmProgram.RootClrType.init -> void
+Poly.Interpretation.Vm.VmProgram.RootParameterClrTypes.get -> System.Collections.Generic.IReadOnlyList<System.Type?>?
+Poly.Interpretation.Vm.VmProgram.RootParameterClrTypes.init -> void
+Poly.Interpretation.Vm.VmProgram.RootValueKind.get -> Poly.Interpretation.Vm.Abi.ValueRepresentationKind?
+Poly.Interpretation.Vm.VmProgram.RootValueKind.init -> void
+Poly.Interpretation.Vm.VmProgram.StepNodes.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>?
+Poly.Interpretation.Vm.VmProgram.StepNodes.init -> void
+Poly.Interpretation.Vm.VmProgram.TypeSystem.get -> Poly.Introspection.ITypeSystem?
+Poly.Interpretation.Vm.VmProgram.TypeSystem.init -> void
+Poly.Interpretation.Vm.VmProgram.VmProgram(System.Action<Poly.Interpretation.Vm.VmState!>! Delegate, int MaxRingDepth, Poly.Interpretation.Vm.Abi.ValueRepresentationKind? RootValueKind = null, System.Type? RootClrType = null, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>? StepNodes = null, object? DebugInfo = null, System.Collections.Generic.IReadOnlyList<System.Type?>? RootParameterClrTypes = null, Poly.Introspection.ITypeSystem? TypeSystem = null) -> void
+Poly.Interpretation.Vm.VmState
+Poly.Interpretation.Vm.VmState.ClosureHandle.get -> int
+Poly.Interpretation.Vm.VmState.ClosureHandle.set -> void
+Poly.Interpretation.Vm.VmState.CurrentAstNode.get -> Poly.AbstractSyntax.Node?
+Poly.Interpretation.Vm.VmState.CurrentAstNode.set -> void
+Poly.Interpretation.Vm.VmState.CurrentNodeId.get -> Poly.AbstractSyntax.NodeId?
+Poly.Interpretation.Vm.VmState.CurrentNodeId.set -> void
+Poly.Interpretation.Vm.VmState.DebugHook.get -> System.Action<Poly.AbstractSyntax.Node!, System.ReadOnlySpan<long>, Poly.Interpretation.Vm.VmManagedObjectHeap!>?
+Poly.Interpretation.Vm.VmState.DebugHook.set -> void
+Poly.Interpretation.Vm.VmState.DebugInterrupt.get -> System.Action<Poly.Interpretation.Vm.VmState!>?
+Poly.Interpretation.Vm.VmState.DebugInterrupt.set -> void
+Poly.Interpretation.Vm.VmState.Dispose() -> void
+Poly.Interpretation.Vm.VmState.FramePos.get -> int
+Poly.Interpretation.Vm.VmState.FramePos.set -> void
+Poly.Interpretation.Vm.VmState.Heap.get -> Poly.Interpretation.Vm.VmManagedObjectHeap!
+Poly.Interpretation.Vm.VmState.LoopTicks.get -> long
+Poly.Interpretation.Vm.VmState.LoopTicks.set -> void
+Poly.Interpretation.Vm.VmState.MaxLoopIterations.get -> long
+Poly.Interpretation.Vm.VmState.MaxLoopIterations.set -> void
+Poly.Interpretation.Vm.VmState.Program.get -> Poly.Interpretation.Vm.VmProgram!
+Poly.Interpretation.Vm.VmState.ProgramCounter.get -> int
+Poly.Interpretation.Vm.VmState.ProgramCounter.set -> void
+Poly.Interpretation.Vm.VmState.Reset() -> void
+Poly.Interpretation.Vm.VmState.SetArgs(params System.Collections.Generic.IEnumerable<object?>! args) -> void
+Poly.Interpretation.Vm.VmState.Stack.get -> Poly.Interpretation.Vm.VmValueStack!
+Poly.Interpretation.Vm.VmState.Status.get -> Poly.Interpretation.InterpreterStatus
+Poly.Interpretation.Vm.VmState.Status.set -> void
+Poly.Interpretation.Vm.VmState.VmState(Poly.Interpretation.Vm.VmProgram! program, int valueStackSlots = 256) -> void
+Poly.Interpretation.Vm.VmValueStack
+Poly.Interpretation.Vm.VmValueStack.Dispose() -> void
+Poly.Interpretation.Vm.VmValueStack.Drop(int count) -> void
+Poly.Interpretation.Vm.VmValueStack.IsDisposed.get -> bool
+Poly.Interpretation.Vm.VmValueStack.Pop() -> long
+Poly.Interpretation.Vm.VmValueStack.Push(int value) -> void
+Poly.Interpretation.Vm.VmValueStack.Push(long value) -> void
+Poly.Interpretation.Vm.VmValueStack.RawSlots.get -> long[]!
+Poly.Interpretation.Vm.VmValueStack.Reset() -> void
+Poly.Interpretation.Vm.VmValueStack.SetStackPointer(int value) -> void
+Poly.Interpretation.Vm.VmValueStack.StackPointer.get -> int
+Poly.Interpretation.Vm.VmValueStack.VmValueStack() -> void
+Poly.Interpretation.Vm.VmValueStack.VmValueStack(int initialSlots) -> void
+Poly.Interpretation.VmCompileRejectedException
+Poly.Interpretation.VmCompileRejectedException.At.get -> Poly.AbstractSyntax.Node?
+Poly.Interpretation.VmCompileRejectedException.Code.get -> string?
+Poly.Interpretation.VmCompileRejectedException.Reason.get -> string!
+Poly.Interpretation.VmCompileRejectedException.VmCompileRejectedException(Poly.AbstractSyntax.Analysis.Diagnostic! diagnostic) -> void
+Poly.Interpretation.VmCompileRejectedException.VmCompileRejectedException(string! reason, System.Exception? innerException = null, Poly.AbstractSyntax.Node? at = null, string? code = null) -> void
+const Poly.Interpretation.Analysis.ConstantFolding.ConstantFoldingPass.Id = "ConstantFolding" -> string!
+const Poly.Interpretation.Analysis.ControlFlow.ControlFlowAnalysisPass.Id = "ControlFlow" -> string!
+const Poly.Interpretation.Analysis.Semantics.AvailableExpressionPass.Id = "AvailableExpressions" -> string!
+const Poly.Interpretation.Analysis.Semantics.LoopInvariantMotionPass.Id = "LoopInvariantMotion" -> string!
+const Poly.Interpretation.Analysis.Semantics.UnitTypeScopeAnalyzer.Id = "UnitTypeScope" -> string!
+override Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.ControlFlow.BasicBlock.ToString() -> string!
+override Poly.Interpretation.Analysis.ControlFlow.ControlFlowGraph.ToString() -> string!
+override Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.CallSiteEntry.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.CallSiteEntry.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.CallSiteEntry.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.ElisionMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.ElisionMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.ElisionMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.PlaceLoan.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.PlaceLoan.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.PlaceLoan.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.SideEffectMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.SideEffectMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.SideEffectMetadata.ToString() -> string!
+override Poly.Interpretation.InterpreterResult.GetHashCode() -> int
+override Poly.Interpretation.NodeFact.Equals(object? obj) -> bool
+override Poly.Interpretation.NodeFact.GetHashCode() -> int
+override Poly.Interpretation.NodeFact.ToString() -> string!
+override Poly.Interpretation.Vm.DebugResult.Equals(object? obj) -> bool
+override Poly.Interpretation.Vm.DebugResult.GetHashCode() -> int
+override Poly.Interpretation.Vm.DebugResult.ToString() -> string!
+override Poly.Interpretation.Vm.VariableLayout.Equals(object? obj) -> bool
+override Poly.Interpretation.Vm.VariableLayout.GetHashCode() -> int
+override Poly.Interpretation.Vm.VariableLayout.ToString() -> string!
+override Poly.Interpretation.Vm.VmDebugInfo.Equals(object? obj) -> bool
+override Poly.Interpretation.Vm.VmDebugInfo.GetHashCode() -> int
+override Poly.Interpretation.Vm.VmDebugInfo.ToString() -> string!
+override Poly.Interpretation.Vm.VmProgram.Equals(object? obj) -> bool
+override Poly.Interpretation.Vm.VmProgram.GetHashCode() -> int
+override Poly.Interpretation.Vm.VmProgram.ToString() -> string!
+static Poly.Interpretation.Analysis.ConstantFolding.ConstantFoldingExtensions.GetConstantValue(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! context, Poly.AbstractSyntax.Node! node) -> object?
+static Poly.Interpretation.Analysis.ConstantFolding.ConstantFoldingExtensions.IsConstant(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! context, Poly.AbstractSyntax.Node! node) -> bool
+static Poly.Interpretation.Analysis.ConstantFolding.ConstantFoldingExtensions.UseConstantFolding(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata.operator !=(Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata? left, Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata? right) -> bool
+static Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata.operator ==(Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata? left, Poly.Interpretation.Analysis.ConstantFolding.ConstantValueMetadata? right) -> bool
+static Poly.Interpretation.Analysis.ControlFlow.ControlFlowAnalysisExtensions.GetControlFlowGraph(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! context, Poly.AbstractSyntax.Node! rootNode) -> Poly.Interpretation.Analysis.ControlFlow.ControlFlowGraph?
+static Poly.Interpretation.Analysis.ControlFlow.ControlFlowAnalysisExtensions.UseControlFlowAnalysis(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata.operator !=(Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata? left, Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata? right) -> bool
+static Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata.operator ==(Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata? left, Poly.Interpretation.Analysis.ControlFlow.ControlFlowMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata? left, Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata? left, Poly.Interpretation.Analysis.Semantics.AssignmentValueUsedMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.AvailableExpressionExtensions.UseAvailableExpressions(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.Semantics.CallSiteCatalogExtensions.GetCallSiteCatalog(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider) -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.CallSiteEntry!>?
+static Poly.Interpretation.Analysis.Semantics.CallSiteCatalogExtensions.GetCallSiteIndex(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.AbstractSyntax.Node! node) -> int?
+static Poly.Interpretation.Analysis.Semantics.CallSiteCatalogExtensions.UseCallSiteCatalog(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata? left, Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata? left, Poly.Interpretation.Analysis.Semantics.CallSiteCatalogMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.CallSiteEntry.operator !=(Poly.Interpretation.Analysis.Semantics.CallSiteEntry? left, Poly.Interpretation.Analysis.Semantics.CallSiteEntry? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.CallSiteEntry.operator ==(Poly.Interpretation.Analysis.Semantics.CallSiteEntry? left, Poly.Interpretation.Analysis.Semantics.CallSiteEntry? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata? left, Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata? left, Poly.Interpretation.Analysis.Semantics.CallSiteIndexMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentExtensions.UseDefiniteAssignmentAnalysis(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata? left, Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata? left, Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.ElisionFacts.Mark(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node, Poly.Interpretation.Analysis.Semantics.ElisionReason reason) -> void
+static Poly.Interpretation.Analysis.Semantics.ElisionMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.ElisionMetadata? left, Poly.Interpretation.Analysis.Semantics.ElisionMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.ElisionMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.ElisionMetadata? left, Poly.Interpretation.Analysis.Semantics.ElisionMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.GetExceptionRegions(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider) -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry!>?
+static Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.IsInProtectedRegion(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.AbstractSyntax.Nodes.ThrowStatement! throwStmt) -> bool
+static Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.UseExceptionRegionAnalysis(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.operator !=(Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry? left, Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.operator ==(Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry? left, Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata? left, Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata? left, Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata? left, Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata? left, Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.IteratorLegalityExtensions.UseIteratorLegality(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.Semantics.JumpTargetResolutionExtensions.UseJumpTargetResolution(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.Semantics.LambdaReturnTypeExtensions.UseLambdaReturnTypeResolution(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.Semantics.LoopInvariantMotionExtensions.UseLoopInvariantMotion(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.Semantics.MemberResolutionMetadataExtensions.GetResolvedMember(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! typedMetadataProvider, Poly.AbstractSyntax.Node! node) -> Poly.Introspection.ITypeMember?
+static Poly.Interpretation.Analysis.Semantics.MemberResolutionMetadataExtensions.SetResolvedMember(this Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeMember! member) -> void
+static Poly.Interpretation.Analysis.Semantics.PlaceLoan.operator !=(Poly.Interpretation.Analysis.Semantics.PlaceLoan? left, Poly.Interpretation.Analysis.Semantics.PlaceLoan? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.PlaceLoan.operator ==(Poly.Interpretation.Analysis.Semantics.PlaceLoan? left, Poly.Interpretation.Analysis.Semantics.PlaceLoan? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata? left, Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata? left, Poly.Interpretation.Analysis.Semantics.PlaceLoanMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget.operator !=(Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget? left, Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget.operator ==(Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget? left, Poly.Interpretation.Analysis.Semantics.ResolvedJumpTarget? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisExtensions.CanElide(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.AbstractSyntax.Node? node) -> bool
+static Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisExtensions.HasSideEffects(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.AbstractSyntax.Node? node) -> bool
+static Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisExtensions.UseSideEffectAnalysis(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions.Default.get -> Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions!
+static Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions.operator !=(Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions? left, Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions.operator ==(Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions? left, Poly.Interpretation.Analysis.Semantics.SideEffectAnalysisOptions? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.SideEffectMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.SideEffectMetadata? left, Poly.Interpretation.Analysis.Semantics.SideEffectMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.SideEffectMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.SideEffectMetadata? left, Poly.Interpretation.Analysis.Semantics.SideEffectMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.SyntaxTypeCompatibilityAnalyzerExtensions.UseSyntaxTypeCompatibility(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.Semantics.ThisReferenceContextMetadataExtensions.UseThisReferenceContext(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.Semantics.TypeResolutionMetadataExtensions.GetResolvedType(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! typedMetadataProvider, Poly.AbstractSyntax.Node! node) -> Poly.Introspection.ITypeDefinition?
+static Poly.Interpretation.Analysis.Semantics.TypeResolutionMetadataExtensions.SetResolvedType(this Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeDefinition! type) -> void
+static Poly.Interpretation.Analysis.Semantics.TypeResolutionMetadataExtensions.UseTypeAndMemberResolver(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.Semantics.UnitTypeScopeAnalyzerExtensions.UseUnitTypeScope(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.VariableAnalysisExtensions.UseVariableScopeValidator(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Interpreter.Analyze(Poly.AbstractSyntax.Node! node) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+static Poly.Interpretation.Interpreter.Analyze(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+static Poly.Interpretation.Interpreter.Analyze(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source, Poly.Introspection.ITypeSystem! typeSystem) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+static Poly.Interpretation.Interpreter.Analyze(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source, Poly.Introspection.ITypeSystem! typeSystem, System.Action<Poly.AbstractSyntax.Analysis.AnalysisContext!>? setup) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+static Poly.Interpretation.Interpreter.Analyze(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source, System.Action<Poly.AbstractSyntax.Analysis.AnalysisContext!>? setup) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+static Poly.Interpretation.Interpreter.Analyze(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSystem! typeSystem) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+static Poly.Interpretation.Interpreter.Analyze(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+static Poly.Interpretation.Interpreter.Analyze(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, Poly.Introspection.ITypeSystem! typeSystem) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+static Poly.Interpretation.Interpreter.Analyze(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, Poly.Introspection.ITypeSystem! typeSystem, System.Action<Poly.AbstractSyntax.Analysis.AnalysisContext!>? setup) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+static Poly.Interpretation.Interpreter.Analyze(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, System.Action<Poly.AbstractSyntax.Analysis.AnalysisContext!>? setup) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+static Poly.Interpretation.Interpreter.Analyzer.get -> Poly.AbstractSyntax.Analysis.Analyzer!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>! rootParameters) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>! rootParameters, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source, Poly.Introspection.ITypeSystem! typeSystem) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source, Poly.Introspection.ITypeSystem! typeSystem, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSystem! typeSystem) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSystem! typeSystem, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, Poly.Introspection.ITypeSystem! typeSystem) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, Poly.Introspection.ITypeSystem! typeSystem, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.CompileChecked(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.CompileChecked(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.CompileChecked(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source, Poly.Introspection.ITypeSystem! typeSystem) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.CompileChecked(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source, Poly.Introspection.ITypeSystem! typeSystem, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Execute(Poly.AbstractSyntax.Node! node) -> long
+static Poly.Interpretation.Interpreter.Execute(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSystem! typeSystem) -> long
+static Poly.Interpretation.Interpreter.Execute(Poly.Interpretation.Vm.VmProgram! program, System.Action<Poly.Interpretation.Vm.VmState!>! configure) -> Poly.Interpretation.ExecutionResult!
+static Poly.Interpretation.Interpreter.Execute(Poly.Interpretation.Vm.VmProgram! program, System.Action<Poly.Interpretation.Vm.VmState!>! configure, int valueStackSlots) -> Poly.Interpretation.ExecutionResult!
+static Poly.Interpretation.Interpreter.Execute(Poly.Interpretation.Vm.VmProgram! program, params System.Collections.Generic.IEnumerable<object?>! args) -> Poly.Interpretation.ExecutionResult!
+static Poly.Interpretation.InterpreterResult.FromValue(object? value) -> Poly.Interpretation.InterpreterResult
+static Poly.Interpretation.InterpreterResult.Suspend(string? reason = null) -> Poly.Interpretation.InterpreterResult
+static Poly.Interpretation.InterpreterResult.Void.get -> Poly.Interpretation.InterpreterResult
+static Poly.Interpretation.InterpreterResult.operator !=(Poly.Interpretation.InterpreterResult left, Poly.Interpretation.InterpreterResult right) -> bool
+static Poly.Interpretation.InterpreterResult.operator ==(Poly.Interpretation.InterpreterResult left, Poly.Interpretation.InterpreterResult right) -> bool
+static Poly.Interpretation.NodeFact.operator !=(Poly.Interpretation.NodeFact? left, Poly.Interpretation.NodeFact? right) -> bool
+static Poly.Interpretation.NodeFact.operator ==(Poly.Interpretation.NodeFact? left, Poly.Interpretation.NodeFact? right) -> bool
+static Poly.Interpretation.NodeFacts.All.get -> System.Collections.Generic.IReadOnlyDictionary<System.Type!, Poly.Interpretation.NodeFact!>!
+static Poly.Interpretation.NodeFacts.Effects(Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.NodeEffect
+static Poly.Interpretation.NodeFacts.FactFor(Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.NodeFact!
+static Poly.Interpretation.NodeFacts.Throws(Poly.AbstractSyntax.Node! node) -> bool
+static Poly.Interpretation.ReferenceEqualityComparer.Instance.get -> Poly.Interpretation.ReferenceEqualityComparer!
+static Poly.Interpretation.ReferenceEqualityComparer<T>.Instance.get -> Poly.Interpretation.ReferenceEqualityComparer<T!>!
+static Poly.Interpretation.Vm.Abi.AbiEmitter.Emit(Poly.AbstractSyntax.Node! root, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, Poly.Interpretation.Vm.CompilationMode mode = Poly.Interpretation.Vm.CompilationMode.Normal, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>? rootParameters = null) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Vm.DebugResult.operator !=(Poly.Interpretation.Vm.DebugResult? left, Poly.Interpretation.Vm.DebugResult? right) -> bool
+static Poly.Interpretation.Vm.DebugResult.operator ==(Poly.Interpretation.Vm.DebugResult? left, Poly.Interpretation.Vm.DebugResult? right) -> bool
+static Poly.Interpretation.Vm.VariableLayout.operator !=(Poly.Interpretation.Vm.VariableLayout? left, Poly.Interpretation.Vm.VariableLayout? right) -> bool
+static Poly.Interpretation.Vm.VariableLayout.operator ==(Poly.Interpretation.Vm.VariableLayout? left, Poly.Interpretation.Vm.VariableLayout? right) -> bool
+static Poly.Interpretation.Vm.VmDebugInfo.operator !=(Poly.Interpretation.Vm.VmDebugInfo? left, Poly.Interpretation.Vm.VmDebugInfo? right) -> bool
+static Poly.Interpretation.Vm.VmDebugInfo.operator ==(Poly.Interpretation.Vm.VmDebugInfo? left, Poly.Interpretation.Vm.VmDebugInfo? right) -> bool
+static Poly.Interpretation.Vm.VmDebugger.FormatCurrentFrame(Poly.Interpretation.Vm.VmState! state) -> string!
+static Poly.Interpretation.Vm.VmDebugger.GetLocals(Poly.Interpretation.Vm.VmProgram! program, System.ReadOnlySpan<long> localsSpan, Poly.Interpretation.Vm.VmManagedObjectHeap? heap = null) -> System.Collections.Generic.IReadOnlyList<(string! Name, long Value)>!
+static Poly.Interpretation.Vm.VmDebugger.GetLocals(Poly.Interpretation.Vm.VmState! state) -> System.Collections.Generic.IReadOnlyList<(string! Name, long Value)>!
+static Poly.Interpretation.Vm.VmProgram.operator !=(Poly.Interpretation.Vm.VmProgram? left, Poly.Interpretation.Vm.VmProgram? right) -> bool
+static Poly.Interpretation.Vm.VmProgram.operator ==(Poly.Interpretation.Vm.VmProgram? left, Poly.Interpretation.Vm.VmProgram? right) -> bool
+static Poly.Interpretation.VmCompileRejectedException.ReasonOf(System.Exception! exception) -> string!
+~override Poly.Interpretation.InterpreterResult.Equals(object obj) -> bool
+~override Poly.Interpretation.InterpreterResult.ToString() -> string
+Poly.Interpretation.Analysis.Semantics.IImplicitUsings
+Poly.Interpretation.Analysis.Semantics.IImplicitUsings.Namespaces.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Interpretation.Analysis.Semantics.INumericConversionRules
+Poly.Interpretation.Analysis.Semantics.INumericConversionRules.ImplicitConversion(Poly.Introspection.ITypeDefinition! destination, Poly.Introspection.ITypeDefinition! source, Poly.Introspection.ITypeSystem! system) -> Poly.Introspection.ConversionOperatorKind?
+Poly.Interpretation.Analysis.Semantics.IShiftCountRules
+Poly.Interpretation.Analysis.Semantics.IShiftCountRules.IsWiderIntegerCount(Poly.Introspection.ITypeDefinition! definition) -> bool
+Poly.Interpretation.Analysis.Semantics.ITypeShapeRules
+Poly.Interpretation.Analysis.Semantics.ITypeShapeRules.HasValueSemantics(Poly.Introspection.ITypeDefinition! definition) -> bool
+Poly.Interpretation.Analysis.Semantics.ITypeShapeRules.IsEnumType(Poly.Introspection.ITypeDefinition! definition) -> bool
+Poly.Interpretation.Analysis.Semantics.ITypeShapeRules.KeywordOf(Poly.Introspection.ITypeDefinition! definition) -> string?
+Poly.Interpretation.Analysis.Semantics.ITypeShapeRules.ShapeOf(Poly.Introspection.ITypeDefinition! definition) -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape?
+Poly.Interpretation.Analysis.Semantics.ModeledConversions
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Boolean = 0 -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Byte = 3 -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Character = 1 -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Decimal = 14 -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Float32 = 12 -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Float64 = 13 -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Int16 = 4 -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Int32 = 6 -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Int64 = 8 -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape.NativeInt = 10 -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape.NativeUInt = 11 -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape.SByte = 2 -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape.UInt16 = 5 -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape.UInt32 = 7 -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.Analysis.Semantics.PrimitiveShape.UInt64 = 9 -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape
+Poly.Interpretation.CompileRejected
+Poly.Interpretation.CompileRejected.<Clone>$() -> Poly.Interpretation.CompileRejected!
+Poly.Interpretation.CompileRejected.CompileRejected(string! Message, System.Exception! Exception) -> void
+Poly.Interpretation.CompileRejected.Deconstruct(out string! Message, out System.Exception! Exception) -> void
+Poly.Interpretation.CompileRejected.Equals(Poly.Interpretation.CompileRejected? other) -> bool
+Poly.Interpretation.CompileRejected.Exception.get -> System.Exception!
+Poly.Interpretation.CompileRejected.Exception.init -> void
+Poly.Interpretation.CompileRejected.Message.get -> string!
+Poly.Interpretation.CompileRejected.Message.init -> void
+Poly.Interpretation.CompileResult
+Poly.Interpretation.CompileResult.CompileResult() -> void
+Poly.Interpretation.CompileResult.CompileResult(Poly.Interpretation.CompileRejected! value) -> void
+Poly.Interpretation.CompileResult.CompileResult(Poly.Interpretation.InvokeChainTooDeep! value) -> void
+Poly.Interpretation.CompileResult.CompileResult(Poly.Interpretation.StackBudgetSpent! value) -> void
+Poly.Interpretation.CompileResult.CompileResult(Poly.Interpretation.Vm.VmProgram! value) -> void
+Poly.Interpretation.CompileResult.Value.get -> object?
+Poly.Interpretation.InvokeChainTooDeep
+Poly.Interpretation.InvokeChainTooDeep.<Clone>$() -> Poly.Interpretation.InvokeChainTooDeep!
+Poly.Interpretation.InvokeChainTooDeep.Deconstruct(out string! Message, out System.Exception! Exception) -> void
+Poly.Interpretation.InvokeChainTooDeep.Equals(Poly.Interpretation.InvokeChainTooDeep? other) -> bool
+Poly.Interpretation.InvokeChainTooDeep.Exception.get -> System.Exception!
+Poly.Interpretation.InvokeChainTooDeep.Exception.init -> void
+Poly.Interpretation.InvokeChainTooDeep.InvokeChainTooDeep(string! Message, System.Exception! Exception) -> void
+Poly.Interpretation.InvokeChainTooDeep.Message.get -> string!
+Poly.Interpretation.InvokeChainTooDeep.Message.init -> void
+Poly.Interpretation.StackBudgetSpent
+Poly.Interpretation.StackBudgetSpent.<Clone>$() -> Poly.Interpretation.StackBudgetSpent!
+Poly.Interpretation.StackBudgetSpent.Deconstruct(out string! Message, out System.Exception! Exception) -> void
+Poly.Interpretation.StackBudgetSpent.Equals(Poly.Interpretation.StackBudgetSpent? other) -> bool
+Poly.Interpretation.StackBudgetSpent.Exception.get -> System.Exception!
+Poly.Interpretation.StackBudgetSpent.Exception.init -> void
+Poly.Interpretation.StackBudgetSpent.Message.get -> string!
+Poly.Interpretation.StackBudgetSpent.Message.init -> void
+Poly.Interpretation.StackBudgetSpent.StackBudgetSpent(string! Message, System.Exception! Exception) -> void
+Poly.Interpretation.TypeReferenceExtensions
+Poly.Interpretation.TypeReferenceExtensions.extension(Poly.AbstractSyntax.Node?)
+Poly.Interpretation.TypeReferenceExtensions.extension(Poly.AbstractSyntax.Node?).Denotes(System.Type! type) -> bool
+Poly.Interpretation.TypeReferenceExtensions.extension(Poly.AbstractSyntax.Node?).States(System.Type! type) -> bool
+Poly.Interpretation.TypeReferenceExtensions.extension(Poly.AbstractSyntax.Nodes.TypeReference!)
+override Poly.Interpretation.CompileRejected.Equals(object? obj) -> bool
+override Poly.Interpretation.CompileRejected.GetHashCode() -> int
+override Poly.Interpretation.CompileRejected.ToString() -> string!
+override Poly.Interpretation.InvokeChainTooDeep.Equals(object? obj) -> bool
+override Poly.Interpretation.InvokeChainTooDeep.GetHashCode() -> int
+override Poly.Interpretation.InvokeChainTooDeep.ToString() -> string!
+override Poly.Interpretation.StackBudgetSpent.Equals(object? obj) -> bool
+override Poly.Interpretation.StackBudgetSpent.GetHashCode() -> int
+override Poly.Interpretation.StackBudgetSpent.ToString() -> string!
+static Poly.Interpretation.Analysis.Semantics.ModeledConversions.Find(Poly.Introspection.ITypeDefinition! source, Poly.Introspection.ITypeDefinition! destination) -> Poly.Introspection.ITypeConversion?
+static Poly.Interpretation.CompileRejected.operator !=(Poly.Interpretation.CompileRejected? left, Poly.Interpretation.CompileRejected? right) -> bool
+static Poly.Interpretation.CompileRejected.operator ==(Poly.Interpretation.CompileRejected? left, Poly.Interpretation.CompileRejected? right) -> bool
+static Poly.Interpretation.Interpreter.TryCompile(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, Poly.Introspection.ITypeSystem! typeSystem, System.Action<Poly.AbstractSyntax.Analysis.AnalysisContext!>? setup, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>! rootParameters) -> Poly.Interpretation.CompileResult
+static Poly.Interpretation.InvokeChainTooDeep.operator !=(Poly.Interpretation.InvokeChainTooDeep? left, Poly.Interpretation.InvokeChainTooDeep? right) -> bool
+static Poly.Interpretation.InvokeChainTooDeep.operator ==(Poly.Interpretation.InvokeChainTooDeep? left, Poly.Interpretation.InvokeChainTooDeep? right) -> bool
+static Poly.Interpretation.StackBudgetSpent.operator !=(Poly.Interpretation.StackBudgetSpent? left, Poly.Interpretation.StackBudgetSpent? right) -> bool
+static Poly.Interpretation.StackBudgetSpent.operator ==(Poly.Interpretation.StackBudgetSpent? left, Poly.Interpretation.StackBudgetSpent? right) -> bool
+static Poly.Interpretation.TypeReferenceExtensions.Denotes(this Poly.AbstractSyntax.Node? reference, System.Type! type) -> bool
+static Poly.Interpretation.TypeReferenceExtensions.States(this Poly.AbstractSyntax.Node? reference, System.Type! type) -> bool
+static Poly.Interpretation.TypeReferenceExtensions.To(System.Type! type) -> Poly.AbstractSyntax.Node!
+static Poly.Interpretation.TypeReferenceExtensions.To<T>() -> Poly.AbstractSyntax.Node!
+static Poly.Interpretation.TypeReferenceExtensions.extension(Poly.AbstractSyntax.Nodes.TypeReference!).To(System.Type! type) -> Poly.AbstractSyntax.Node!
+static Poly.Interpretation.TypeReferenceExtensions.extension(Poly.AbstractSyntax.Nodes.TypeReference!).To<T>() -> Poly.AbstractSyntax.Node!
+Poly.Interpretation.Analysis.ParameterBindingMetadata
+Poly.Interpretation.Analysis.ParameterBindingMetadata.<Clone>$() -> Poly.Interpretation.Analysis.ParameterBindingMetadata!
+Poly.Interpretation.Analysis.ParameterBindingMetadata.Declaration.get -> Poly.AbstractSyntax.Nodes.Parameter!
+Poly.Interpretation.Analysis.ParameterBindingMetadata.Declaration.init -> void
+Poly.Interpretation.Analysis.ParameterBindingMetadata.Deconstruct(out Poly.AbstractSyntax.Nodes.Parameter! Declaration) -> void
+Poly.Interpretation.Analysis.ParameterBindingMetadata.Equals(Poly.Interpretation.Analysis.ParameterBindingMetadata? other) -> bool
+Poly.Interpretation.Analysis.ParameterBindingMetadata.ParameterBindingMetadata(Poly.AbstractSyntax.Nodes.Parameter! Declaration) -> void
+Poly.Interpretation.Vm.Abi.CoercedValue
+Poly.Interpretation.Vm.Abi.CoercedValue.<Clone>$() -> Poly.Interpretation.Vm.Abi.CoercedValue!
+Poly.Interpretation.Vm.Abi.CoercedValue.CoercedValue(object? Value) -> void
+Poly.Interpretation.Vm.Abi.CoercedValue.Deconstruct(out object? Value) -> void
+Poly.Interpretation.Vm.Abi.CoercedValue.Equals(Poly.Interpretation.Vm.Abi.CoercedValue? other) -> bool
+Poly.Interpretation.Vm.Abi.CoercedValue.Value.get -> object?
+Poly.Interpretation.Vm.Abi.CoercedValue.Value.init -> void
+Poly.Interpretation.Vm.Abi.CoercionException
+Poly.Interpretation.Vm.Abi.CoercionException.CoercionException(string! message) -> void
+Poly.Interpretation.Vm.Abi.CoercionResult
+Poly.Interpretation.Vm.Abi.CoercionResult.CoercionResult() -> void
+Poly.Interpretation.Vm.Abi.CoercionResult.CoercionResult(Poly.Interpretation.Vm.Abi.CoercedValue! value) -> void
+Poly.Interpretation.Vm.Abi.CoercionResult.CoercionResult(Poly.Interpretation.Vm.Abi.IncompatibleValue! value) -> void
+Poly.Interpretation.Vm.Abi.CoercionResult.CoercionResult(Poly.Interpretation.Vm.Abi.NotIntegralNumber! value) -> void
+Poly.Interpretation.Vm.Abi.CoercionResult.Value.get -> object?
+Poly.Interpretation.Vm.Abi.DictionaryBackedValue
+Poly.Interpretation.Vm.Abi.IncompatibleValue
+Poly.Interpretation.Vm.Abi.IncompatibleValue.<Clone>$() -> Poly.Interpretation.Vm.Abi.IncompatibleValue!
+Poly.Interpretation.Vm.Abi.IncompatibleValue.Deconstruct(out string! Message) -> void
+Poly.Interpretation.Vm.Abi.IncompatibleValue.Equals(Poly.Interpretation.Vm.Abi.IncompatibleValue? other) -> bool
+Poly.Interpretation.Vm.Abi.IncompatibleValue.IncompatibleValue(string! Message) -> void
+Poly.Interpretation.Vm.Abi.IncompatibleValue.Message.get -> string!
+Poly.Interpretation.Vm.Abi.IncompatibleValue.Message.init -> void
+Poly.Interpretation.Vm.Abi.IncompatibleValueException
+Poly.Interpretation.Vm.Abi.IncompatibleValueException.IncompatibleValueException(string! message) -> void
+Poly.Interpretation.Vm.Abi.NotIntegralNumber
+Poly.Interpretation.Vm.Abi.NotIntegralNumber.<Clone>$() -> Poly.Interpretation.Vm.Abi.NotIntegralNumber!
+Poly.Interpretation.Vm.Abi.NotIntegralNumber.Deconstruct(out string! Message) -> void
+Poly.Interpretation.Vm.Abi.NotIntegralNumber.Equals(Poly.Interpretation.Vm.Abi.NotIntegralNumber? other) -> bool
+Poly.Interpretation.Vm.Abi.NotIntegralNumber.Message.get -> string!
+Poly.Interpretation.Vm.Abi.NotIntegralNumber.Message.init -> void
+Poly.Interpretation.Vm.Abi.NotIntegralNumber.NotIntegralNumber(string! Message) -> void
+Poly.Interpretation.Vm.VmStackOverflowException
+Poly.Interpretation.Vm.VmStackOverflowException.VmStackOverflowException(string! message) -> void
+override Poly.Interpretation.Analysis.ParameterBindingMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.ParameterBindingMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.ParameterBindingMetadata.ToString() -> string!
+override Poly.Interpretation.Vm.Abi.CoercedValue.Equals(object? obj) -> bool
+override Poly.Interpretation.Vm.Abi.CoercedValue.GetHashCode() -> int
+override Poly.Interpretation.Vm.Abi.CoercedValue.ToString() -> string!
+override Poly.Interpretation.Vm.Abi.IncompatibleValue.Equals(object? obj) -> bool
+override Poly.Interpretation.Vm.Abi.IncompatibleValue.GetHashCode() -> int
+override Poly.Interpretation.Vm.Abi.IncompatibleValue.ToString() -> string!
+override Poly.Interpretation.Vm.Abi.NotIntegralNumber.Equals(object? obj) -> bool
+override Poly.Interpretation.Vm.Abi.NotIntegralNumber.GetHashCode() -> int
+override Poly.Interpretation.Vm.Abi.NotIntegralNumber.ToString() -> string!
+static Poly.Interpretation.Analysis.ParameterBindingMetadata.operator !=(Poly.Interpretation.Analysis.ParameterBindingMetadata? left, Poly.Interpretation.Analysis.ParameterBindingMetadata? right) -> bool
+static Poly.Interpretation.Analysis.ParameterBindingMetadata.operator ==(Poly.Interpretation.Analysis.ParameterBindingMetadata? left, Poly.Interpretation.Analysis.ParameterBindingMetadata? right) -> bool
+static Poly.Interpretation.Vm.Abi.CoercedValue.operator !=(Poly.Interpretation.Vm.Abi.CoercedValue? left, Poly.Interpretation.Vm.Abi.CoercedValue? right) -> bool
+static Poly.Interpretation.Vm.Abi.CoercedValue.operator ==(Poly.Interpretation.Vm.Abi.CoercedValue? left, Poly.Interpretation.Vm.Abi.CoercedValue? right) -> bool
+static Poly.Interpretation.Vm.Abi.DictionaryBackedValue.TryCoerceReadValue(object? raw, System.Type! target) -> Poly.Interpretation.Vm.Abi.CoercionResult
+static Poly.Interpretation.Vm.Abi.IncompatibleValue.operator !=(Poly.Interpretation.Vm.Abi.IncompatibleValue? left, Poly.Interpretation.Vm.Abi.IncompatibleValue? right) -> bool
+static Poly.Interpretation.Vm.Abi.IncompatibleValue.operator ==(Poly.Interpretation.Vm.Abi.IncompatibleValue? left, Poly.Interpretation.Vm.Abi.IncompatibleValue? right) -> bool
+static Poly.Interpretation.Vm.Abi.NotIntegralNumber.operator !=(Poly.Interpretation.Vm.Abi.NotIntegralNumber? left, Poly.Interpretation.Vm.Abi.NotIntegralNumber? right) -> bool
+static Poly.Interpretation.Vm.Abi.NotIntegralNumber.operator ==(Poly.Interpretation.Vm.Abi.NotIntegralNumber? left, Poly.Interpretation.Vm.Abi.NotIntegralNumber? right) -> bool
+static Poly.Interpretation.Interpreter.Execute(Poly.Interpretation.Vm.VmState! state) -> void

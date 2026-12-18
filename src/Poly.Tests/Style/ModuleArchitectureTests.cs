@@ -60,13 +60,6 @@ public class ModuleArchitectureTests {
 
     /// <summary>Today's wrong-way source files; each names the slice that removes it.</summary>
     private static readonly Dictionary<string, string> WrongWayAllowList = new(StringComparer.Ordinal) {
-        // ConstantFoldingPass still references DomainObject (slice 7 extracts Interpretation without DomainModeling);
-        // its C# edge is gone in slice 4.
-        ["Poly/Interpretation/Analysis/ConstantFolding/ConstantFoldingPass.cs"] = "slice 7",
-        // Outside the plan's 35: Interpretation -> DomainModeling.Ontology.DomainObject (slice 7 extracts Interpretation
-        // without DomainModeling; discovered while writing the guard).
-        ["Poly/Interpretation/NodeFacts.cs"] = "slice 7",
-        ["Poly/Interpretation/Vm/Abi/AbiEmitter.cs"] = "slice 7",
     };
 
     [Test]
@@ -162,7 +155,7 @@ public class ModuleArchitectureTests {
             ["Poly/DomainModeling/Compile/GuardProbeDecl.cs"] =
                 "namespace Poly.DomainModeling.Compile;\npublic union ProbeOutcome { int A; string B; }\ninternal closed record ProbeBase(string Name);\n",
             // (ii) Interpretation -> unqualified DomainSession (enabled by the explicit import).
-            ["Poly/Interpretation/GuardProbe.cs"] =
+            ["Poly.Interpretation/GuardProbe.cs"] =
                 "using Poly.DomainModeling.Compile;\nnamespace Poly.Interpretation;\ninternal sealed class GuardProbe { private DomainSession? _session; }\n",
             // (iii) Ast -> unqualified AnalysisResult through the analysis namespace.
             ["Poly.AbstractSyntax/GuardProbeAst.cs"] =
@@ -171,16 +164,16 @@ public class ModuleArchitectureTests {
             ["Poly.Introspection/GuardProbeNode.cs"] =
                 "global using Poly.AbstractSyntax;\nnamespace Poly.Introspection;\ninternal static class GuardProbeNode { private static Node? n; }\n",
             // (v) Interpretation -> a union type in a higher module.
-            ["Poly/Interpretation/GuardProbeUnion.cs"] =
+            ["Poly.Interpretation/GuardProbeUnion.cs"] =
                 "using Poly.DomainModeling.Compile;\nnamespace Poly.Interpretation;\ninternal sealed class GuardProbeUnion { private ProbeOutcome? _outcome; }\n",
             // (vi) Interpretation -> a closed record in a higher module.
-            ["Poly/Interpretation/GuardProbeClosed.cs"] =
+            ["Poly.Interpretation/GuardProbeClosed.cs"] =
                 "using Poly.DomainModeling.Compile;\nnamespace Poly.Interpretation;\ninternal sealed class GuardProbeClosed { private ProbeBase? _base; }\n",
             // The namespace-declaration loophole: a lower-module file declaring the higher namespace.
-            ["Poly/Interpretation/GuardProbeNamespace.cs"] =
+            ["Poly.Interpretation/GuardProbeNamespace.cs"] =
                 "namespace Poly.DomainModeling.Compile;\ninternal sealed class GuardProbeNamespace { private DomainSession? _session; }\n",
             // Partial qualification through the enclosing Poly namespace (reviewer probes A, B, C).
-            ["Poly/Interpretation/ProbeA.cs"] =
+            ["Poly.Interpretation/ProbeA.cs"] =
                 "namespace Poly.Interpretation;\ninternal sealed class ProbeA { private DomainModeling.Compile.DomainSession? _session; }\n",
             ["Poly.AbstractSyntax/ProbeB.cs"] =
                 "namespace Poly.AbstractSyntax;\ninternal sealed class ProbeB { private Analysis.AnalysisResult? _result; }\n",
@@ -191,27 +184,27 @@ public class ModuleArchitectureTests {
                 "namespace Poly.AbstractSyntax;\ninternal sealed class ProbeD { internal Analysis.AnalysisResult? Analysis { get; init; } }\n",
             ["Poly.Introspection/ProbeE.cs"] =
                 "namespace Poly.Introspection;\ninternal sealed class ProbeE { internal AbstractSyntax.Node? AbstractSyntax { get; init; } }\n",
-            ["Poly/Interpretation/ProbeF.cs"] =
+            ["Poly.Interpretation/ProbeF.cs"] =
                 "namespace Poly.Interpretation;\ninternal sealed class ProbeF { private DomainModeling.Compile.DomainSession? S { get; init; } private object Anonymous => new { DomainModeling = S }; }\n",
-            ["Poly/Interpretation/ProbeG.cs"] =
+            ["Poly.Interpretation/ProbeG.cs"] =
                 "namespace Poly.Interpretation;\ninternal sealed class ProbeG { internal const string N = nameof(DomainModeling.Compile.DomainSession); }\n",
         };
         var violations = ScanProject(monolith, probes);
 
         foreach (var probe in new[] {
-            "Poly/Interpretation/GuardProbe.cs",
+            "Poly.Interpretation/GuardProbe.cs",
             "Poly.AbstractSyntax/GuardProbeAst.cs",
             "Poly.Introspection/GuardProbeNode.cs",
-            "Poly/Interpretation/GuardProbeUnion.cs",
-            "Poly/Interpretation/GuardProbeClosed.cs",
-            "Poly/Interpretation/GuardProbeNamespace.cs",
-            "Poly/Interpretation/ProbeA.cs",
+            "Poly.Interpretation/GuardProbeUnion.cs",
+            "Poly.Interpretation/GuardProbeClosed.cs",
+            "Poly.Interpretation/GuardProbeNamespace.cs",
+            "Poly.Interpretation/ProbeA.cs",
             "Poly.AbstractSyntax/ProbeB.cs",
             "Poly.AbstractSyntax/Analysis/ProbeC.cs",
             "Poly.AbstractSyntax/ProbeD.cs",
             "Poly.Introspection/ProbeE.cs",
-            "Poly/Interpretation/ProbeF.cs",
-            "Poly/Interpretation/ProbeG.cs",
+            "Poly.Interpretation/ProbeF.cs",
+            "Poly.Interpretation/ProbeG.cs",
         }) {
             await Assert.That(violations.ContainsKey(probe)).IsTrue()
                 .Because($"{probe} reaches a higher module without a Poly.-qualified reference");
@@ -317,13 +310,13 @@ public class ModuleArchitectureTests {
         var monolith = SolutionProjects().Single(project => project.Name == "Poly");
         var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
             // (vii) namespace-scoped using.
-            ["Poly/Interpretation/GuardProbeScoped.cs"] =
+            ["Poly.Interpretation/GuardProbeScoped.cs"] =
                 "namespace Poly.Interpretation {\n    using Poly.DomainModeling.Compile;\n    internal sealed class GuardProbeScoped { }\n}\n",
             // (vii) using static.
-            ["Poly/Interpretation/GuardProbeStatic.cs"] =
+            ["Poly.Interpretation/GuardProbeStatic.cs"] =
                 "using static Poly.DomainModeling.Ontology.Constraints.ConstraintMerge;\nnamespace Poly.Interpretation;\ninternal sealed class GuardProbeStatic { }\n",
             // (vii) alias using.
-            ["Poly/Interpretation/GuardProbeAlias.cs"] =
+            ["Poly.Interpretation/GuardProbeAlias.cs"] =
                 "using Hint = Poly.DomainModeling.Compile.DomainSession;\nnamespace Poly.Interpretation;\ninternal sealed class GuardProbeAlias { }\n",
             // A comment and a string literal name higher namespaces but are not references.
             ["Poly.AbstractSyntax/GuardProbeText.cs"] =
@@ -331,9 +324,9 @@ public class ModuleArchitectureTests {
         };
         var violations = ScanProject(monolith, probes);
 
-        await Assert.That(violations.ContainsKey("Poly/Interpretation/GuardProbeScoped.cs")).IsTrue();
-        await Assert.That(violations.ContainsKey("Poly/Interpretation/GuardProbeStatic.cs")).IsTrue();
-        await Assert.That(violations.ContainsKey("Poly/Interpretation/GuardProbeAlias.cs")).IsTrue();
+        await Assert.That(violations.ContainsKey("Poly.Interpretation/GuardProbeScoped.cs")).IsTrue();
+        await Assert.That(violations.ContainsKey("Poly.Interpretation/GuardProbeStatic.cs")).IsTrue();
+        await Assert.That(violations.ContainsKey("Poly.Interpretation/GuardProbeAlias.cs")).IsTrue();
         await Assert.That(violations.ContainsKey("Poly.AbstractSyntax/GuardProbeText.cs")).IsFalse()
             .Because("comments and string literals are stripped before the scan");
     }
@@ -774,6 +767,7 @@ public class ModuleArchitectureTests {
         "Poly.Grammar" => "Grammar",
         "Poly.Introspection" => "Introspection",
         "Poly.AbstractSyntax" => "AbstractSyntax",
+        "Poly.Interpretation" => "Interpretation",
         "Poly.Extensions.CSharp" => "CSharp",
         "Poly.Extensions.TestGeneration" => "TestGeneration",
         "Poly.Mcp" => "Mcp",
@@ -813,7 +807,7 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly.Extensions.CSharp/", StringComparison.Ordinal)) return "CSharp";
         if (logicalPath.StartsWith("Poly.Extensions.TestGeneration/", StringComparison.Ordinal)) return "TestGeneration";
         if (logicalPath.StartsWith("Poly/Grammar/", StringComparison.Ordinal)) return "Grammar";
-        if (logicalPath.StartsWith("Poly/Interpretation/", StringComparison.Ordinal)) return "Interpretation";
+        if (logicalPath.StartsWith("Poly.Interpretation/", StringComparison.Ordinal)) return "Interpretation";
         if (logicalPath.StartsWith("Poly/DomainModeling/", StringComparison.Ordinal)) return "DomainModeling";
         if (logicalPath.StartsWith("Poly.Grammar/", StringComparison.Ordinal)) return "Grammar";
         if (logicalPath.StartsWith("Poly.Introspection/", StringComparison.Ordinal)) return "Introspection";

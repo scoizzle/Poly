@@ -11,7 +11,7 @@ namespace Poly.Interpretation.Vm.Abi;
 /// Provides type coercion so stored values (e.g. <c>int</c>) are correctly
 /// converted to the declared member type (e.g. <c>long</c> for Number).
 /// </summary>
-internal static class DictionaryBackedValue {
+public static class DictionaryBackedValue {
     internal static readonly MethodInfo DictContainsKey =
         Ref<IDictionary<string, object?>>.Method(d => d.ContainsKey(""));
     private static readonly PropertyInfo DictItem =
@@ -179,7 +179,7 @@ internal static class DictionaryBackedValue {
     /// value cannot be read as the target — a non-integral Number (a host failure) apart from any other
     /// incompatible value.
     /// </summary>
-    internal static CoercionResult TryCoerceReadValue(object? raw, Type target) {
+    public static CoercionResult TryCoerceReadValue(object? raw, Type target) {
         try {
             return new CoercedValue(CoerceReadValueCore(raw, target));
         }
@@ -214,25 +214,25 @@ internal static class DictionaryBackedValue {
 
 /// <summary>Why a dictionary-backed value cannot be read as the target member type. One case per failure
 /// kind, so a new kind breaks every caller at compile time.</summary>
-internal union CoercionResult(CoercedValue, NotIntegralNumber, IncompatibleValue);
+public union CoercionResult(CoercedValue, NotIntegralNumber, IncompatibleValue);
 
 /// <summary>The guard accepted the value and converted it to the member type.</summary>
-internal sealed record CoercedValue(object? Value);
+public sealed record CoercedValue(object? Value);
 
 /// <summary>A fractional value for a Number: the host must say Decimal, not truncate.</summary>
-internal sealed record NotIntegralNumber(string Message);
+public sealed record NotIntegralNumber(string Message);
 
 /// <summary>The value's type does not fit the member's type.</summary>
-internal sealed record IncompatibleValue(string Message);
+public sealed record IncompatibleValue(string Message);
 
 /// <summary>
 /// A <see cref="DictionaryBackedValue"/> guard refusal. It stays an <see cref="InvalidOperationException"/>
 /// because the emitted member read and guest code catch that.
 /// </summary>
-internal class CoercionException(string message) : InvalidOperationException(message);
+public class CoercionException(string message) : InvalidOperationException(message);
 
 /// <summary>The value is a fractional Number being read as an integer.</summary>
 internal sealed class NotIntegralNumberException(string message) : CoercionException(message);
 
 /// <summary>The value's type does not fit the member's type.</summary>
-internal sealed class IncompatibleValueException(string message) : CoercionException(message);
+public sealed class IncompatibleValueException(string message) : CoercionException(message);

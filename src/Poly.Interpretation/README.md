@@ -2,9 +2,9 @@
 
 Generic **language VM** for programs expressed as `Poly.AbstractSyntax` Syntax trees. DomainModeling is a client that lowers into this language.
 
-**Platform map:** [`docs/CORE.md`](../../../docs/CORE.md) — boundaries, node replacement, direct AST→VM (read before inventing parallel paths).
+**Platform map:** [`docs/CORE.md`](../../docs/CORE.md) — boundaries, node replacement, direct AST→VM (read before inventing parallel paths).
 
-Analyze → `Interpreter.Compile` (fail-closed on analysis errors) → `AbiEmitter` → `VmState`. Per [VM as canonical semantics](../../../docs/decisions/2026-06-08-vm-as-canonical-semantics.md), this path is the **authoritative behavior**.
+Analyze → `Interpreter.Compile` (fail-closed on analysis errors) → `AbiEmitter` → `VmState`. Per [VM as canonical semantics](../../docs/decisions/2026-06-08-vm-as-canonical-semantics.md), this path is the **authoritative behavior**.
 
 There is **one interpreter**. Its second opinion comes from outside this repository: `CSharpWriter` prints the same Syntax tree, Roslyn compiles that text, and the compiled method must produce what the VM produced (`src/Poly.Tests/Interpretation/AstParity*.cs`). The writer is the meaning-source checked by that compiler, not a second execution engine of ours — C# emit is a projection of the same trees.
 
@@ -24,7 +24,7 @@ Stored `Invoke(Variable)` / `Invoke(Parameter)` closures **late-bind**. Analysis
 | Out | `Poly.Synthesis` | Uses VM to validate macros |
 | No | `Poly.Synthesis` | Interpretation must not depend on Synthesis |
 
-Domain constructs lower to generic Syntax nodes — no domain opcodes or domain types in this module ([domain-lowering boundary](../../../docs/decisions/2026-06-08-domain-lowering-boundary.md)).
+Domain constructs lower to generic Syntax nodes — no domain opcodes or domain types in this module ([domain-lowering boundary](../../docs/decisions/2026-06-08-domain-lowering-boundary.md)).
 
 ---
 
@@ -102,7 +102,7 @@ long handle = exec.RawValue;
 |-----------|------|--------|
 | [`Analysis/`](Analysis/) | Semantic analysis passes | [`Analysis/README.md`](Analysis/README.md) — pass registry, ordering, diagnostics |
 | [`Vm/`](Vm/) | Compile primitives → delegate; runtime state | [`Vm/README.md`](Vm/README.md) — `ProgramCompiler`, stack/heap ABI |
-| [`Poly.Extensions.CSharp/`](../../Poly.Extensions.CSharp/) | C# source emission from AST | Secondary backend in the C# extension project; not canonical semantics |
+| [`Poly.Extensions.CSharp/`](../Poly.Extensions.CSharp/) | C# source emission from AST | Secondary backend in the C# extension project; not canonical semantics |
 | [`Mermaid/`](Mermaid/) | Mermaid diagrams from AST | Visualization only; labels from `NodeFacts`, children from `Node.Children` |
 
 Root files: `Interpreter.cs` (pipeline + execute), `ExecutionResult.cs`, `InterpreterResult.cs`, `NodeFacts.cs`.
@@ -337,7 +337,7 @@ to emit the LINQ Expression. Add emit tests in `src/Poly.Tests/Interpretation/`.
 | [`docs/plans/archive/interpretation/`](https://github.com/scoizzle/Poly/blob/067bde75f69646fdf134f7c53ffdf62b463f24fd/docs/plans/archive/interpretation/README.md) | **Archived** pre-direct-ABI plans (do not execute) |
 | [`docs/plans/archive/v2-to-v3/master-roadmap.md`](https://github.com/scoizzle/Poly/blob/067bde75f69646fdf134f7c53ffdf62b463f24fd/docs/plans/archive/v2-to-v3/master-roadmap.md) | Milestone history (archived) |
 | [`docs/plans/archive/interpretation/interpretation-system-architecture-review.md`](https://github.com/scoizzle/Poly/blob/067bde75f69646fdf134f7c53ffdf62b463f24fd/docs/plans/archive/interpretation/interpretation-system-architecture-review.md) | Holistic architecture review (historical) |
-| [`docs/decisions/`](../../../docs/decisions/) | ADRs: VM, primitives-as-IR, EH, serialization, sandboxing |
+| [`docs/decisions/`](../../docs/decisions/) | ADRs: VM, primitives-as-IR, EH, serialization, sandboxing |
 
 Build and test (from repo root):
 
@@ -366,7 +366,7 @@ Full taxonomy: `src/Poly.AbstractSyntax/Nodes/`. Inventory: `LanguageSurfaceTest
 
 ## Before changing this module
 
-1. Read relevant entries in [`docs/decisions/`](../../../docs/decisions/) (especially VM, primitives IR, domain lowering).
+1. Read relevant entries in [`docs/decisions/`](../../docs/decisions/) (especially VM, primitives IR, domain lowering).
 2. If you change pass order in `Interpreter.cs`, update [`Analysis/README.md`](Analysis/README.md).
 3. If you add a primitive, follow [`Vm/README.md`](Vm/README.md) “Adding a New Primitive” and extend `Poly/Syntax/Primitives/`.
 4. Keep `AGENTS.md` Interpretation section aligned when pipeline or boundaries shift.

@@ -323,7 +323,7 @@ public static class Interpreter {
     /// the invoke-chain or stack-budget stop, or a plain rejection whose original exception is kept. A host
     /// branches on the case, never on message text.
     /// </summary>
-    internal static CompileResult TryCompile(
+    public static CompileResult TryCompile(
         Node node,
         IReadOnlyList<ITypeSource> sources,
         ITypeSystem typeSystem,
@@ -422,9 +422,9 @@ public static class Interpreter {
 
     /// <summary>
     /// Execute a pre-configured <see cref="VmState"/> inline (no new state
-    /// created). Internal — tests and resumption scenarios only.
+    /// created), for hosts and resumption scenarios.
     /// </summary>
-    internal static void Execute(VmState state) {
+    public static void Execute(VmState state) {
         RunDelegate(state);
     }
 

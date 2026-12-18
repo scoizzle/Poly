@@ -137,7 +137,7 @@ All in `src/Poly.AbstractSyntax/Nodes/TypeDefinitions/`:
 
 ## 2. Analysis — Semantic Pipeline
 
-**Location:** `src/Poly/Interpretation/Analysis/`, `src/Poly.AbstractSyntax/Analysis/`
+**Location:** `src/Poly.Interpretation/Analysis/`, `src/Poly.AbstractSyntax/Analysis/`
 
 ### Framework (`src/Poly.AbstractSyntax/Analysis/`)
 
@@ -168,7 +168,7 @@ new AnalyzerBuilder()
     .Build();
 ```
 
-### Analysis Passes (`Poly/Interpretation/Analysis/`)
+### Analysis Passes (`src/Poly.Interpretation/Analysis/`)
 
 #### Type & Member Resolution — `Semantics/TypeAndMemberResolutionPass.cs`
 - Resolves both CLR `ITypeDefinition` and `ITypeMember` for every AST node in a single pass
@@ -226,7 +226,7 @@ new AnalyzerBuilder()
 
 ## 3. Direct AST → VM ABI
 
-**Location:** `Poly/Interpretation/Vm/Abi/AbiEmitter.cs`
+**Location:** `src/Poly.Interpretation/Vm/Abi/AbiEmitter.cs`
 
 The `AbiEmitter` compiles analyzed AST to Expression trees targeting `VmState` / ring / heap. There is no intermediate primitive flattening, no `VmInstruction` bytecode, and no `CallExternalOp`. This is the canonical compilation path for all AST-backed programs. Contract: [`docs/CORE.md`](CORE.md) §3.3.
 
@@ -250,7 +250,7 @@ Invoke: resolved CLR `MethodInfo` is `Expression.Call`; unresolved `Invoke(Membe
 | `MemberResolutionMetadata` | TypeAndMemberResolutionPass | CLR `MethodInfo` / property / ctor when present; otherwise `InvokeNamed` |
 | `NodeReplacementMetadata` | Any pass | Substitute folded/desugared nodes |
 
-Do not patch the ABI for one scenario — fix upstream (lower / analyze / replace). Known-member `MethodInfo` / `PropertyInfo` / `ConstructorInfo`: `Ref` / `Ref<T>` (`Poly/Interpretation/Vm/Ref.cs`).
+Do not patch the ABI for one scenario — fix upstream (lower / analyze / replace). Known-member `MethodInfo` / `PropertyInfo` / `ConstructorInfo`: `Ref` / `Ref<T>` (`src/Poly.Interpretation/Vm/Ref.cs`).
 
 ### Domain Expression Lowering
 
@@ -270,17 +270,17 @@ Policy eval runs the cached policy body through `ModuleInstanceExecutor.Evaluate
 
 ## 4. VM Program
 
-**Location:** `Poly/Interpretation/Vm/VmProgram.cs`
+**Location:** `src/Poly.Interpretation/Vm/VmProgram.cs`
 
 Product path is **not** a `VmInstruction` bytecode interpreter and not a primitive-IR flatten. `AbiEmitter.Emit` compiles the analyzed AST to Expression trees targeting `VmState` / ring / heap and returns a `VmProgram` whose `Delegate` is `Action<VmState>`. `Interpreter.Execute` runs that delegate; there is no `EnsureCompiled` opcode dispatch loop.
 
-Mechanisms: [`docs/CORE.md`](CORE.md) §3.3. Runtime types: `Poly/Interpretation/Vm/README.md`.
+Mechanisms: [`docs/CORE.md`](CORE.md) §3.3. Runtime types: `src/Poly.Interpretation/Vm/README.md`.
 
 ---
 
 ## 5. VM Execution
 
-**Location:** `Poly/Interpretation/Vm/`
+**Location:** `src/Poly.Interpretation/Vm/`
 
 ### Execution Flow
 
@@ -369,7 +369,7 @@ The primary execution engine. Analyzed AST is compiled by `AbiEmitter` into a `V
 
 ### LINQ Expressions Backend
 
-**Location:** `Poly/Interpretation/LinqExpressions/LinqExpressionGenerator.cs`
+**Location:** `src/Poly.Interpretation/LinqExpressions/LinqExpressionGenerator.cs`
 
 Generates `System.Linq.Expressions.Expression` trees from analyzed AST. Supports all major node types. Used for:
 - Compiling policies and rules to executable delegates
@@ -377,7 +377,7 @@ Generates `System.Linq.Expressions.Expression` trees from analyzed AST. Supports
 
 ### C# Code Generation
 
-**Location:** `Poly/Interpretation/CSharp/CSharpGenerator.cs`
+**Location:** `src/Poly.Extensions.CSharp/CSharpGenerator.cs`
 
 Generates C# source code as `string`. Supports:
 - Type definitions (classes, records, enums, interfaces)
@@ -502,11 +502,11 @@ the libraries its `uses` ids load.
 - `src/Poly.AbstractSyntax/Analysis/` — Analyzer, AnalysisContext, metadata store, node replacement, diagnostics
 
 ### Interpretation
-- Analysis passes: `Poly/Interpretation/Analysis/` (semantics, CFG, constant folding)
-- VM/ABI: `Poly/Interpretation/Vm/` (AbiEmitter, VmProgram, VmState, runtime)
-- LINQ backend: `Poly/Interpretation/LinqExpressions/`
-- C# backend: `Poly/Interpretation/CSharp/`
-- Mermaid visualization: `Poly/Interpretation/Mermaid/`
+- Analysis passes: `src/Poly.Interpretation/Analysis/` (semantics, CFG, constant folding)
+- VM/ABI: `src/Poly.Interpretation/Vm/` (AbiEmitter, VmProgram, VmState, runtime)
+- LINQ backend: `src/Poly.Interpretation/LinqExpressions/`
+- C# backend: `src/Poly.Extensions.CSharp/`
+- Mermaid visualization: `src/Poly.Interpretation/Mermaid/`
 
 ### Introspection
 - Interfaces: `Poly.Introspection/` (ITypeDefinition, ITypeMember, etc.)

@@ -72,8 +72,8 @@ public sealed record NodeFact(string Label, Producers Producers, NodeEffect Effe
 /// </para>
 /// </summary>
 public static class NodeFacts {
-    private static readonly NodeFact DomainObjectFact =
-        new(nameof(Poly.DomainModeling.Ontology.DomainObject), Producers.None, NodeEffect.Throws);
+    private static readonly NodeFact ExtensionNodeFact =
+        new(nameof(ExtensionNode), Producers.None, NodeEffect.Throws);
 
     /// <summary>
     /// Every AST kind's fact row, derived from the exhaustive <see cref="FactFor"/> switch so the
@@ -185,8 +185,7 @@ public static class NodeFacts {
             Variable => Inert<Variable>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
             YieldStatement => Fact<YieldStatement>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Write),
             WhileLoop => Fact<WhileLoop>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
-            Poly.DomainModeling.Ontology.DomainObject => DomainObjectFact,
-            Poly.AbstractSyntax.ExtensionNode => DomainObjectFact,
+            ExtensionNode => ExtensionNodeFact,
         };
     }
 

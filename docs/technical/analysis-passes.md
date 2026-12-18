@@ -1,6 +1,6 @@
 # Analysis Passes — Technical Deep Dive
 
-**Files:** `Poly/Interpretation/Analysis/` (11 passes, ~3,800 lines)
+**Files:** `src/Poly.Interpretation/Analysis/` (11 passes, ~3,800 lines)
 
 ## Qualification Standard
 

@@ -1,6 +1,6 @@
 # Lowering and VM — Technical Deep Dive
 
-**Files:** `Poly/Interpretation/VirtualMachine/` (17 files, ~2,894 lines)
+**Files:** `src/Poly.Interpretation/VirtualMachine/` (17 files, ~2,894 lines)
 
 ## Qualification Standard
 

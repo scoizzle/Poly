@@ -1,7 +1,7 @@
 # Floating-point representation: where the 1.8× goes
 
 **Status:** research + proposal. No production change accompanies this note. Measurements taken 2026-10-23 on `plan/interpretation-simplification`.
-**Scope:** `Poly/Interpretation/Vm/Abi/` — the ring slot type, `RingCodec.ToIeee`/`FromIeee`, and the arithmetic arms.
+**Scope:** `src/Poly.Interpretation/Vm/Abi/` — the ring slot type, `RingCodec.ToIeee`/`FromIeee`, and the arithmetic arms.
 **Input:** the double-precision mandelbrot rows in [`docs/perf-comparison/results/results_20261023_070816.csv`](../perf-comparison/results/results_20261023_070816.csv).
 
 ## Correction (2026-10-23): the 1.8x is in variable storage, not the ring
@@ -71,7 +71,7 @@ What this rules in instead - the levers that remain, in measured order:
 
 ### Where conversions do remain, and at what frequency
 
-`SlotLocation` (`Poly/Interpretation/Vm/Abi/SlotLocation.cs`) already separates the four storage kinds, which is what makes this tractable:
+`SlotLocation` (`src/Poly.Interpretation/Vm/Abi/SlotLocation.cs`) already separates the four storage kinds, which is what makes this tractable:
 
 | Location | Type after this change | Conversion |
 |---|---|---|

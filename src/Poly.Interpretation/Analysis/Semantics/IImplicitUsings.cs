@@ -5,7 +5,7 @@ namespace Poly.Interpretation.Analysis.Semantics;
 /// language answers through <see cref="ITypeSystem.Rule{TRule}"/>. C# answers the SDK's implicit global usings; a system
 /// that does not answer imports nothing, so a bare name binds only through a unit's own directives.
 /// </summary>
-internal interface IImplicitUsings : ITypeSystemRule {
+public interface IImplicitUsings : ITypeSystemRule {
     /// <summary>The imported namespaces, in import order.</summary>
     IReadOnlyList<string> Namespaces { get; }
 }

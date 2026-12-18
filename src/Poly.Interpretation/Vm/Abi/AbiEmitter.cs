@@ -392,10 +392,9 @@ public static partial class AbiEmitter {
                 or MapTypeReference or MethodDefinitionNode or OptionalTypeReference
                 or PropertyDefinitionNode or PropertyGetterDefinitionNode
                 or PropertyInitializerDefinitionNode or PropertySetterDefinitionNode
-                or ResolvedTypeReference or TypeDefinitionNode or UnionTypeReference
-                or Poly.DomainModeling.Ontology.DomainObject =>
+                or ResolvedTypeReference or TypeDefinitionNode or UnionTypeReference =>
                 throw new NotSupportedException($"AbiEmitter: unsupported node type {node.GetType().Name}"),
-            Poly.AbstractSyntax.ExtensionNode =>
+            ExtensionNode =>
                 throw new NotSupportedException($"AbiEmitter: unsupported node type {node.GetType().Name}")
         };
     }

@@ -33,6 +33,7 @@
         <!-- The storage port and constraint failure the emitted C# names, in their own
              BCL-only assembly. Transitive, so consumers need no edit. -->
         <ProjectReference Include="..\Poly.Runtime\Poly.Runtime.csproj" />
+        <ProjectReference Include="..\Poly.Interpretation\Poly.Interpretation.csproj" />
         <ProjectReference Include="..\Poly.Grammar\Poly.Grammar.csproj" />
         <ProjectReference Include="..\Poly.Introspection\Poly.Introspection.csproj" />
         <ProjectReference Include="..\Poly.AbstractSyntax\Poly.AbstractSyntax.csproj" />

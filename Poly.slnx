@@ -15,6 +15,7 @@
     <Project Path="src/Poly.Extensions.CSharp/Poly.Extensions.CSharp.csproj" />
     <Project Path="src/Poly.Extensions.TestGeneration/Poly.Extensions.TestGeneration.csproj" />
     <Project Path="src/Poly.Grammar/Poly.Grammar.csproj" />
+    <Project Path="src/Poly.Interpretation/Poly.Interpretation.csproj" />
     <Project Path="src/Poly.Introspection/Poly.Introspection.csproj" />
     <Project Path="src/Poly.IntegrationTests/Poly.IntegrationTests.csproj" />
     <Project Path="src/Poly.Mcp/Poly.Mcp.csproj" />

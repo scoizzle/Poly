@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../Poly/Poly.csproj" />
+    <ProjectReference Include="../Poly.Interpretation/Poly.Interpretation.csproj" />
     <ProjectReference Include="../Poly.Introspection/Poly.Introspection.csproj" />
     <ProjectReference Include="../Poly.AbstractSyntax/Poly.AbstractSyntax.csproj" />
 </ItemGroup>

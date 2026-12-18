@@ -5,7 +5,7 @@ namespace Poly.Introspection;
 /// (<see cref="ITypeSystem.Operator"/>, <see cref="ITypeSystem.Conversion"/>), never a platform type; which operators are
 /// candidates and how one is chosen is the system's rule (C#'s uses <c>ClrOperatorResolution</c>).
 /// </summary>
-internal static class TypeDefinitionOperatorExtensions {
+public static class TypeDefinitionOperatorExtensions {
     extension(ITypeDefinition left) {
         /// <summary>
         /// The operator <paramref name="kind"/> applied to <paramref name="left"/> and <paramref name="right"/>

@@ -1,8 +1,10 @@
 # Poly Introspection
 
-`Poly.Introspection` defines the provider-based type abstraction used by analysis and code generation.
+`Poly.Introspection` defines the provider-based type abstraction used by analysis and code generation. It is the
+`Poly.Introspection` module project (`src/Poly.Introspection/`): BCL-only, with no Poly project references and its own
+public-API baseline (`PublicAPI.Shipped.txt`/`PublicAPI.Unshipped.txt`).
 
-**Platform map:** [`docs/CORE.md`](../../../docs/CORE.md) §3.5 — goal, providers, CLR as first host, what not to reinvent.
+**Platform map:** [`docs/CORE.md`](../../docs/CORE.md) §3.5 — goal, providers, CLR as first host, what not to reinvent.
 
 ## Purpose
 
@@ -64,7 +66,7 @@ source declares in a namespace, `TypesIn`/`TypeIn`), `Resolve(qualifiedName)`, i
 a layered system names its `Target`. An analysis decides by its own layer (`Poly.Analysis.AnalysisTypeSystem`): its own
 sources answer a name first, then its target. `ITypeDefinitionProvider` and the fallback stack
 `TypeDefinitionProviderCollection` are gone (T12b). The runtime-`Type` handle is not on any contract: the CLR registry
-answers it internally, and a consumer reaches it through the internal `ClrDefinitionOf`, which walks the system and its
+answers it internally, and a consumer reaches it through `ClrDefinitionOf`, which walks the system and its
 target chain and answers null for a system with no CLR beneath it. `TypeDefinitionRuntimeTypeExtensions` (the
 `ITypeDefinition -> Type?` view) lives in `CommonLanguageRuntime/`.
 

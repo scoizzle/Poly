@@ -12,7 +12,7 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// identical wins; otherwise exactly one applicable candidate is returned. Zero, or two or more of either, is none: fail
 /// closed. This is not C# 12.6.4 better-conversion: the pair-aware built-in set leaves nothing for it to rank.
 /// </remarks>
-internal static class ClrOperatorResolution {
+public static class ClrOperatorResolution {
     /// <param name="convert">The conversion rule that decides whether an operand applies to a parameter
     /// (source, destination): a type system passes its own (#998 T3), so a foreign parameter type's door never decides.</param>
     /// <param name="offeredBy">The candidates a type system offers for an operand beside the other (#998 T10): its

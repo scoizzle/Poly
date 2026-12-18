@@ -45,7 +45,7 @@ The suite is overwhelmingly behavior tests: 27 of 8,173 (0.3%) are invariant-onl
 
 ## Invariant-only, kept as tests
 
-These hold for types or source files, not for runtime state. A production guard would have to scan the assembly with reflection at startup in the shipped compiler. That costs startup time, works against trimming, and `System.Reflection` is banned in `Poly/Ast`, `Poly/Introspection` and `Poly/Interpretation/Analysis` (`Style/ArchitectureBoundaryTests`). A build-time check is the right home: these tests, or a Roslyn analyzer later.
+These hold for types or source files, not for runtime state. A production guard would have to scan the assembly with reflection at startup in the shipped compiler. That costs startup time, works against trimming, and `System.Reflection` is banned in `Poly/Ast`, `Poly.Introspection` and `Poly/Interpretation/Analysis` (`Style/ArchitectureBoundaryTests`). A build-time check is the right home: these tests, or a Roslyn analyzer later.
 
 | test | invariant | where a guard would belong |
 |---|---|---|

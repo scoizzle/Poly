@@ -25,7 +25,7 @@ namespace Poly.Tests.Style;
 public class ArchitectureBoundaryTests {
     private static readonly string[] ScannedRoots = [
         "src/Poly/Ast",
-        "src/Poly/Introspection",
+        "src/Poly.Introspection",
         "src/Poly/Interpretation/Analysis"
     ];
 
@@ -84,7 +84,7 @@ public class ArchitectureBoundaryTests {
                 if (relative.Contains("/obj/") || relative.EndsWith(".g.cs", StringComparison.Ordinal))
                     continue;
                 // The host folder is where the CLR keeps its own facts.
-                if (relative.StartsWith("src/Poly/Introspection/CommonLanguageRuntime/", StringComparison.Ordinal))
+                if (relative.StartsWith("src/Poly.Introspection/CommonLanguageRuntime/", StringComparison.Ordinal))
                     continue;
 
                 var text = await File.ReadAllTextAsync(file);
@@ -142,7 +142,7 @@ public class ArchitectureBoundaryTests {
         // surface's, and the declarations' node lookup is the analysis'; neither lives here.
         var repo = GetRepoRoot();
         var offenders = new List<string>();
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(repo, "src/Poly/Introspection"), "*.cs", SearchOption.AllDirectories)) {
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(repo, "src/Poly.Introspection"), "*.cs", SearchOption.AllDirectories)) {
             var relative = Path.GetRelativePath(repo, file).Replace('\\', '/');
             if (relative.Contains("/obj/") || relative.EndsWith(".g.cs", StringComparison.Ordinal))
                 continue;
@@ -151,7 +151,7 @@ public class ArchitectureBoundaryTests {
         }
 
         await Assert.That(string.Join(", ", offenders)).IsEmpty()
-            .Because("Poly/Introspection names no Poly.Ast type");
+            .Because("Poly.Introspection names no Poly.Ast type");
     }
 
     [Test]
@@ -252,7 +252,7 @@ public class ArchitectureBoundaryTests {
         }
 
         await Assert.That(string.Join("; ", offenders)).IsEmpty()
-            .Because("Poly/Introspection's compiled code uses no Poly.Ast type");
+            .Because("Poly.Introspection's compiled code uses no Poly.Ast type");
 
         static bool IsIntrospection(Type type) {
             var outer = type;

@@ -34,6 +34,7 @@
              BCL-only assembly. Transitive, so consumers need no edit. -->
         <ProjectReference Include="..\Poly.Runtime\Poly.Runtime.csproj" />
         <ProjectReference Include="..\Poly.Grammar\Poly.Grammar.csproj" />
+        <ProjectReference Include="..\Poly.Introspection\Poly.Introspection.csproj" />
     </ItemGroup>
 
     <ItemGroup>

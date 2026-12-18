@@ -15,6 +15,7 @@
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\Poly\Poly.csproj" />
+		<ProjectReference Include="..\Poly.Introspection\Poly.Introspection.csproj" />
 		<ProjectReference Include="..\Poly.Mcp\Poly.Mcp.csproj" />
 		<ProjectReference Include="..\Poly.Compile\Poly.Compile.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.CSharp\Poly.Extensions.CSharp.csproj" />

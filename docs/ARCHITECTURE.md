@@ -298,7 +298,7 @@ Interpreter.Execute(program) → program.Delegate(VmState)
 | `VmState.cs` | Execution state: stack, heap, frame, `DebugHook`, status |
 | `VmValueStack.cs` | `long[]` backed by `ArrayPool<long>.Shared` |
 | `VmManagedObjectHeap.cs` | Object heap with free-list recycling |
-| `Ref.cs` (in `Poly/Introspection/CommonLanguageRuntime`) | Compile-time `MemberInfo` lookups (`Ref.Method`, `Ref<T>.Property`, …) |
+| `Ref.cs` (in `Poly.Introspection/CommonLanguageRuntime`) | Compile-time `MemberInfo` lookups (`Ref.Method`, `Ref<T>.Property`, …) |
 | `Abi/RingCodec.cs` | The ABI codec: value classification and both-direction conversion |
 | `VmCall.cs` | The one call-frame protocol (2-word header, frame pointer, result slot) |
 
@@ -388,7 +388,7 @@ Generates C# source code as `string`. Supports:
 
 ## 9. Introspection — Type System Abstraction
 
-**Location:** `Poly/Introspection/`
+**Location:** `Poly.Introspection/`
 
 A provider-based type abstraction decoupled from CLR reflection. Consumers work against interfaces, allowing composition of multiple type sources.
 
@@ -509,8 +509,8 @@ the libraries its `uses` ids load.
 - Mermaid visualization: `Poly/Interpretation/Mermaid/`
 
 ### Introspection
-- Interfaces: `Poly/Introspection/` (ITypeDefinition, ITypeMember, etc.)
-- CLR backing: `Poly/Introspection/CommonLanguageRuntime/`
+- Interfaces: `Poly.Introspection/` (ITypeDefinition, ITypeMember, etc.)
+- CLR backing: `Poly.Introspection/CommonLanguageRuntime/`
 
 ### Domain Modeling
 - Core: `Poly/DomainModeling/` (Domain, Entity, Action, Effect, Policy, Relationship, etc.)

@@ -10,7 +10,7 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// <c>Ref&lt;VmState&gt;.Property(s =&gt; s.Stack)</c> without reflection strings
 /// or BindingFlags — dead-member analysis can discover the references.
 /// Do not use <c>typeof(T).GetMethod(...)</c> / <c>GetProperty</c> for a known member.</summary>
-internal static class Ref {
+public static class Ref {
     /// <summary>No-argument void-returning method, e.g. <c>() =&gt; foo.Bar()</c>.</summary>
     public static MethodInfo Method(Expression<Action> expr) =>
         ((MethodCallExpression)expr.Body).Method;
@@ -43,7 +43,7 @@ internal static class Ref {
 /// <summary>Compile-time-safe member lookups for type <typeparamref name="T"/>.
 /// Use <c>Ref&lt;T&gt;.Property(x =&gt; x.Foo)</c> or
 /// <c>Ref&lt;T&gt;.Method(x =&gt; x.Bar())</c> — not <c>typeof(T).GetMethod</c>.</summary>
-internal static class Ref<T> {
+public static class Ref<T> {
     /// <summary>Instance void-returning method on <typeparamref name="T"/>,
     /// e.g. <c>Ref&lt;VmValueStack&gt;.Method(s =&gt; s.SetStackPointer(0))</c>.</summary>
     public static MethodInfo Method(Expression<Action<T>> expr) =>

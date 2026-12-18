@@ -8,7 +8,7 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// Instances are immutable and safe for concurrent reads.
 /// </summary>
 [DebuggerDisplay("{MemberType} {DeclaringType}.{Name}")]
-internal sealed class ClrMethod : ClrTypeMember, ITypeMethod {
+public sealed class ClrMethod : ClrTypeMember, ITypeMethod {
     private readonly Lazy<ClrTypeDefinition> _memberTypeResolver;
 
     public ClrMethod(Lazy<ClrTypeDefinition> memberTypeResolver, ClrTypeDefinition declaringType, IEnumerable<ClrParameter> parameters, MethodInfo methodInfo) {

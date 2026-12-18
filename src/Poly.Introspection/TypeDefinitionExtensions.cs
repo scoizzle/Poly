@@ -9,7 +9,7 @@ public enum ConversionOperatorKind {
 public static class TypeDefinitionExtensions {
     /// <summary>The conversion from <paramref name="source"/> into <paramref name="destination"/> that
     /// <paramref name="system"/> decides (#998 T9: no definition answers it).</summary>
-    internal static ITypeConversion? ConversionInto(ITypeDefinition destination, ITypeDefinition source, ITypeSystem system) =>
+    public static ITypeConversion? ConversionInto(ITypeDefinition destination, ITypeDefinition source, ITypeSystem system) =>
         system.Conversion(source, destination);
 
     /// <summary>
@@ -17,11 +17,11 @@ public static class TypeDefinitionExtensions {
     /// so (<see cref="ITypeSystem.IsSame"/>; #998 T9, decision §2.4). <see cref="IsAssignableFrom"/>, <c>GetOperator</c>,
     /// <c>GetCommonType</c> and overload scoring share it.
     /// </summary>
-    internal static bool IsSameType(ITypeDefinition a, ITypeDefinition b) =>
+    public static bool IsSameType(ITypeDefinition a, ITypeDefinition b) =>
         a is not null && b is not null && ReferenceEquals(a.System, b.System) && a.System.IsSame(a, b);
 
     /// <summary>The platform-neutral part of assignability: the same type, a base type, or an interface.</summary>
-    internal static bool IsAssignableByHierarchy(ITypeDefinition destination, ITypeDefinition source) {
+    public static bool IsAssignableByHierarchy(ITypeDefinition destination, ITypeDefinition source) {
         if (IsSameType(destination, source))
             return true;
         for (var current = source.BaseType; current != null; current = current.BaseType) {

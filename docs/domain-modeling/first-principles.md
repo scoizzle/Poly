@@ -46,9 +46,9 @@ The rest of this document marks, as an observation rather than a ranking, whethe
 - Base node, stable identity, child walk, and a compact trace string: `Poly/Ast/Node.cs`, `Poly/Ast/NodeId.cs`. Fluent construction: `Poly/Ast/NodeExtensions.cs`.
 - Expression and statement node types (the vocabulary of a snippet): `Poly/Ast/Nodes/` — among them `Constant.cs`, `Block.cs`, `Assignment.cs`, `IfStatement.cs`, `Invoke.cs`, `Member.cs`, `Lambda.cs`, `ThisReference.cs`, `SuspendNode.cs`, plus arithmetic, comparison, and loop nodes.
 - Type-shaped nodes the lowered domain becomes: `Poly/Ast/Nodes/TypeDefinitions/TypeDefinitionNode.cs`, `MethodDefinitionNode.cs`, `PrimitiveTypeReference.cs`, and `Poly/Ast/Nodes/CompilationUnitNode.cs`.
-- Primitive types the interpreter and printers understand (bool, integers, floats, text, dates, guid, bytes, and so on): `Poly/Introspection/PrimitiveType.cs`. A syntax-tree reference to one of those: `Poly/Ast/Nodes/TypeDefinitions/PrimitiveTypeReference.cs`.
+- Primitive types the interpreter and printers understand (bool, integers, floats, text, dates, guid, bytes, and so on): `Poly.Introspection/PrimitiveType.cs`. A syntax-tree reference to one of those: `Poly/Ast/Nodes/TypeDefinitions/PrimitiveTypeReference.cs`.
 - The interpreter façade — analyze, compile (errors stop compilation), execute: `Poly/Interpretation/Interpreter.cs`. Compile walks the analyzed tree and emits a delegate; there is no separate primitive-instruction flattening step: `Poly/Interpretation/Vm/Abi/AbiEmitter.cs` (with `AbiEmitter.Statements.cs`, `AbiEmitter.Invoke.cs`). Runtime state (stack, heap, registers, current node): `Poly/Interpretation/Vm/VmState.cs`, `Poly/Interpretation/Vm/VmProgram.cs`, `Poly/Interpretation/Vm/Heap.cs`. Result plus inspectable state: `Poly/Interpretation/ExecutionResult.cs`.
-- Types and members the analyzer can resolve, with the CLR as the first host: `Poly/Introspection/ITypeDefinition.cs`, `Poly/Introspection/CommonLanguageRuntime/ClrTypeDefinitionRegistry.cs`.
+- Types and members the analyzer can resolve, with the CLR as the first host: `Poly.Introspection/ITypeDefinition.cs`, `Poly.Introspection/CommonLanguageRuntime/ClrTypeDefinitionRegistry.cs`.
 
 **Roadmap phase.** Serves phase 1 (verify business behavior by simulation), phase 2 (agents review simulated outcomes), and phase 3 (heuristics extracted from model weights become trivial syntax trees the interpreter runs cheaply). The syntax tree and interpreter are **earning their place for phase 1**.
 
@@ -99,7 +99,7 @@ Secondary context only (naming, not a source of principles): `docs/decisions/202
 
 **Where it lives in code.**
 
-- The hand-written core is ordinary C# with no source generators (the only generated-code attribute in the repo is a test-only regex in `Poly.Tests/Style/AssertionStyleTests.cs`): syntax-tree nodes in `Poly/Ast/`, the interpreter in `Poly/Interpretation/Interpreter.cs` and `Poly/Interpretation/Vm/`, primitives in `Poly/Introspection/`.
+- The hand-written core is ordinary C# with no source generators (the only generated-code attribute in the repo is a test-only regex in `Poly.Tests/Style/AssertionStyleTests.cs`): syntax-tree nodes in `Poly/Ast/`, the interpreter in `Poly/Interpretation/Interpreter.cs` and `Poly/Interpretation/Vm/`, primitives in `Poly.Introspection/`.
 - The authoring language is plain text (`.poly`) parsed by hand-written tables: `Poly/DomainModeling/Language/DslGrammar.cs`, `Poly/DomainModeling/Language/PolyDslParser.cs`.
 - Project wiring is plain `.csproj` files listed in `Poly.slnx`; there are no checked-in generated `.g.cs` or designer files.
 

@@ -1,6 +1,6 @@
 # Introspection — Technical Deep Dive
 
-**Files:** `Poly/Introspection/` + `Poly/Introspection/CommonLanguageRuntime/` (22 files, ~1,800 lines)
+**Files:** `Poly.Introspection/` + `Poly.Introspection/CommonLanguageRuntime/` (22 files, ~1,800 lines)
 
 ## Qualification Standard
 

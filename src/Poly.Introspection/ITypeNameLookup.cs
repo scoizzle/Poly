@@ -6,7 +6,7 @@ namespace Poly.Introspection;
 /// hand-built test model are others. It is deliberately not <c>Resolve</c> on a system: the thing a declaration asks is
 /// "what does this name mean here", and only the owning scope can answer it.
 /// </summary>
-internal interface ITypeNameLookup {
+public interface ITypeNameLookup {
     /// <summary>The definition <paramref name="name"/> means in this scope, or null.</summary>
     ITypeDefinition? Lookup(string name);
 }

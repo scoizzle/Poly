@@ -7,7 +7,7 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// Thread-safe registry and provider for CLR-backed <see cref="ClrTypeDefinition"/> instances.
 /// Caches definitions by fully-qualified name and supports deferred resolution.
 /// </summary>
-internal sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNameLookup {
+public sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNameLookup {
     public static ClrTypeDefinitionRegistry Shared => ClrTypeSystem.Shared.Registry;
 
     internal ITypeSystem Owner { get; }

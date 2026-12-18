@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../Poly/Poly.csproj" />
+    <ProjectReference Include="../Poly.Introspection/Poly.Introspection.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -69,5 +69,5 @@ public interface ITypeDefinition {
     /// applies is the type system's <see cref="ITypeSystem.Conversion"/>. Optionality is the caller's (T-06), so the lift
     /// into a nullable target is not listed, and reference conversions are assignability, not conversion.
     /// </summary>
-    internal IEnumerable<ITypeConversion> Conversions { get; }
+    IEnumerable<ITypeConversion> Conversions { get; }
 }

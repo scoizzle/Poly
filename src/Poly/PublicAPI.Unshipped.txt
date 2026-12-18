@@ -492,23 +492,23 @@ static readonly Poly.DomainModeling.Compile.LibraryCatalog.ProductLanguage -> Sy
 *REMOVED*~override Poly.Interpretation.CSharp.CSharpComment.ToString() -> string
 *REMOVED*~override Poly.Interpretation.CSharp.CSharpToken.Equals(object obj) -> bool
 *REMOVED*~override Poly.Interpretation.CSharp.CSharpToken.ToString() -> string
-Poly.Introspection.ClrTypeSystem
-Poly.Introspection.ClrTypeSystem.Bind(string! word) -> Poly.Introspection.ITypeDefinition?
-Poly.Introspection.ClrTypeSystem.Conversion(Poly.Introspection.ITypeDefinition! source, Poly.Introspection.ITypeDefinition! destination) -> Poly.Introspection.ITypeConversion?
-Poly.Introspection.ClrTypeSystem.ElementType(Poly.Introspection.ITypeDefinition! definition) -> Poly.Introspection.ITypeDefinition?
-Poly.Introspection.ClrTypeSystem.IsAssignableWithoutConversion(Poly.Introspection.ITypeDefinition! destination, Poly.Introspection.ITypeDefinition! source) -> bool
-Poly.Introspection.ClrTypeSystem.IsSame(Poly.Introspection.ITypeDefinition! a, Poly.Introspection.ITypeDefinition! b) -> bool
-Poly.Introspection.ClrTypeSystem.NullableOf(Poly.Introspection.ITypeDefinition! definition) -> Poly.Introspection.ITypeDefinition?
-Poly.Introspection.ClrTypeSystem.Operator(Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition! left, Poly.Introspection.ITypeDefinition? right) -> Poly.Introspection.ITypeOperator?
-Poly.Introspection.ClrTypeSystem.Resolve(string! qualifiedName) -> Poly.Introspection.ITypeDefinition?
-Poly.Introspection.ClrTypeSystem.Rule<TRule>() -> TRule?
-Poly.Introspection.ClrTypeSystem.Sources.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>!
-Poly.Introspection.ClrTypeSystem.Spell(Poly.Introspection.ITypeDefinition! definition) -> string?
-Poly.Introspection.ClrTypeSystem.Target.get -> Poly.Introspection.ITypeSystem?
-Poly.Introspection.IClrCollectionTypeDefinition
-Poly.Introspection.IClrCollectionTypeDefinition.CollectionShape.get -> string!
-Poly.Introspection.IClrCollectionTypeDefinition.ElementType.get -> Poly.Introspection.ITypeDefinition!
-static Poly.Introspection.ClrTypeSystem.Shared.get -> Poly.Introspection.ClrTypeSystem!
+*REMOVED*Poly.Introspection.ClrTypeSystem
+*REMOVED*Poly.Introspection.ClrTypeSystem.Bind(string! word) -> Poly.Introspection.ITypeDefinition?
+*REMOVED*Poly.Introspection.ClrTypeSystem.Conversion(Poly.Introspection.ITypeDefinition! source, Poly.Introspection.ITypeDefinition! destination) -> Poly.Introspection.ITypeConversion?
+*REMOVED*Poly.Introspection.ClrTypeSystem.ElementType(Poly.Introspection.ITypeDefinition! definition) -> Poly.Introspection.ITypeDefinition?
+*REMOVED*Poly.Introspection.ClrTypeSystem.IsAssignableWithoutConversion(Poly.Introspection.ITypeDefinition! destination, Poly.Introspection.ITypeDefinition! source) -> bool
+*REMOVED*Poly.Introspection.ClrTypeSystem.IsSame(Poly.Introspection.ITypeDefinition! a, Poly.Introspection.ITypeDefinition! b) -> bool
+*REMOVED*Poly.Introspection.ClrTypeSystem.NullableOf(Poly.Introspection.ITypeDefinition! definition) -> Poly.Introspection.ITypeDefinition?
+*REMOVED*Poly.Introspection.ClrTypeSystem.Operator(Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition! left, Poly.Introspection.ITypeDefinition? right) -> Poly.Introspection.ITypeOperator?
+*REMOVED*Poly.Introspection.ClrTypeSystem.Resolve(string! qualifiedName) -> Poly.Introspection.ITypeDefinition?
+*REMOVED*Poly.Introspection.ClrTypeSystem.Rule<TRule>() -> TRule?
+*REMOVED*Poly.Introspection.ClrTypeSystem.Sources.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>!
+*REMOVED*Poly.Introspection.ClrTypeSystem.Spell(Poly.Introspection.ITypeDefinition! definition) -> string?
+*REMOVED*Poly.Introspection.ClrTypeSystem.Target.get -> Poly.Introspection.ITypeSystem?
+*REMOVED*Poly.Introspection.IClrCollectionTypeDefinition
+*REMOVED*Poly.Introspection.IClrCollectionTypeDefinition.CollectionShape.get -> string!
+*REMOVED*Poly.Introspection.IClrCollectionTypeDefinition.ElementType.get -> Poly.Introspection.ITypeDefinition!
+*REMOVED*static Poly.Introspection.ClrTypeSystem.Shared.get -> Poly.Introspection.ClrTypeSystem!
 Poly.Interpretation.Vm.VmProgram.Deconstruct(out System.Action<Poly.Interpretation.Vm.VmState!>! Delegate, out int MaxRingDepth, out Poly.Interpretation.Vm.Abi.ValueRepresentationKind? RootValueKind, out System.Type? RootClrType, out System.Collections.Generic.IReadOnlyList<Poly.Ast.Node!>? StepNodes, out object? DebugInfo, out System.Collections.Generic.IReadOnlyList<System.Type?>? RootParameterClrTypes, out Poly.Introspection.ITypeSystem? TypeSystem) -> void
 Poly.Interpretation.Vm.VmProgram.TypeSystem.get -> Poly.Introspection.ITypeSystem?
 Poly.Interpretation.Vm.VmProgram.TypeSystem.init -> void
@@ -562,3 +562,144 @@ static Poly.Interpretation.Interpreter.CompileChecked(Poly.Ast.Node! node, Poly.
 static Poly.Interpretation.Interpreter.CompileChecked(Poly.Ast.Node! node, Poly.Introspection.ITypeSource! source, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
 static Poly.Interpretation.Interpreter.CompileChecked(Poly.Ast.Node! node, Poly.Introspection.ITypeSource! source, Poly.Introspection.ITypeSystem! typeSystem) -> Poly.Interpretation.Vm.VmProgram!
 Poly.DomainModeling.Evolution.DomainEvolution.DomainEvolution(Poly.DomainModeling.Compile.LibraryCatalog! catalog, Poly.DomainModeling.Ontology.Domain! current) -> void
+*REMOVED*Poly.Introspection.AccessModifier
+*REMOVED*Poly.Introspection.AccessModifier.Internal = 2 -> Poly.Introspection.AccessModifier
+*REMOVED*Poly.Introspection.AccessModifier.Private = 1 -> Poly.Introspection.AccessModifier
+*REMOVED*Poly.Introspection.AccessModifier.Protected = 3 -> Poly.Introspection.AccessModifier
+*REMOVED*Poly.Introspection.AccessModifier.Public = 0 -> Poly.Introspection.AccessModifier
+*REMOVED*Poly.Introspection.CommonLanguageRuntime.ClrAssemblySource
+*REMOVED*Poly.Introspection.CommonLanguageRuntime.ClrAssemblySource.ClrAssemblySource(System.Reflection.Assembly! assembly) -> void
+*REMOVED*Poly.Introspection.CommonLanguageRuntime.ClrAssemblySource.TypeIn(string? namespace, string! name) -> Poly.Introspection.ITypeDefinition?
+*REMOVED*Poly.Introspection.CommonLanguageRuntime.ClrAssemblySource.TypesIn(string? namespace) -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>!
+*REMOVED*Poly.Introspection.CommonLanguageRuntime.IClrTypeDefinition
+*REMOVED*Poly.Introspection.CommonLanguageRuntime.IClrTypeDefinition.RuntimeType.get -> System.Type!
+*REMOVED*Poly.Introspection.ConversionOperatorKind
+*REMOVED*Poly.Introspection.ConversionOperatorKind.Explicit = 1 -> Poly.Introspection.ConversionOperatorKind
+*REMOVED*Poly.Introspection.ConversionOperatorKind.Implicit = 0 -> Poly.Introspection.ConversionOperatorKind
+*REMOVED*Poly.Introspection.IParameter
+*REMOVED*Poly.Introspection.IParameter.DefaultValue.get -> object?
+*REMOVED*Poly.Introspection.IParameter.IsOptional.get -> bool
+*REMOVED*Poly.Introspection.IParameter.Name.get -> string!
+*REMOVED*Poly.Introspection.IParameter.ParameterTypeDefinition.get -> Poly.Introspection.ITypeDefinition!
+*REMOVED*Poly.Introspection.IParameter.Position.get -> int
+*REMOVED*Poly.Introspection.ITypeConstructor
+*REMOVED*Poly.Introspection.ITypeConversion
+*REMOVED*Poly.Introspection.ITypeConversion.Kind.get -> Poly.Introspection.ConversionOperatorKind
+*REMOVED*Poly.Introspection.ITypeConversion.Method.get -> Poly.Introspection.ITypeMethod?
+*REMOVED*Poly.Introspection.ITypeConversion.ResultTypeDefinition.get -> Poly.Introspection.ITypeDefinition!
+*REMOVED*Poly.Introspection.ITypeConversion.SourceTypeDefinition.get -> Poly.Introspection.ITypeDefinition!
+*REMOVED*Poly.Introspection.ITypeDefinition
+*REMOVED*Poly.Introspection.ITypeDefinition.BaseType.get -> Poly.Introspection.ITypeDefinition?
+*REMOVED*Poly.Introspection.ITypeDefinition.FullName.get -> string!
+*REMOVED*Poly.Introspection.ITypeDefinition.GenericParameters.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.IParameter!>!
+*REMOVED*Poly.Introspection.ITypeDefinition.Interfaces.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>!
+*REMOVED*Poly.Introspection.ITypeDefinition.Members.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeMember!>!
+*REMOVED*Poly.Introspection.ITypeDefinition.Name.get -> string!
+*REMOVED*Poly.Introspection.ITypeDefinition.Namespace.get -> string?
+*REMOVED*Poly.Introspection.ITypeDefinition.Operators.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeOperator!>!
+*REMOVED*Poly.Introspection.ITypeDefinition.System.get -> Poly.Introspection.ITypeSystem!
+*REMOVED*Poly.Introspection.ITypeField
+*REMOVED*Poly.Introspection.ITypeMember
+*REMOVED*Poly.Introspection.ITypeMember.AccessModifier.get -> Poly.Introspection.AccessModifier
+*REMOVED*Poly.Introspection.ITypeMember.DeclaringTypeDefinition.get -> Poly.Introspection.ITypeDefinition!
+*REMOVED*Poly.Introspection.ITypeMember.IsStatic.get -> bool
+*REMOVED*Poly.Introspection.ITypeMember.Kind.get -> Poly.Introspection.MemberKind
+*REMOVED*Poly.Introspection.ITypeMember.LifetimeModifier.get -> Poly.Introspection.LifetimeModifier
+*REMOVED*Poly.Introspection.ITypeMember.MemberTypeDefinition.get -> Poly.Introspection.ITypeDefinition!
+*REMOVED*Poly.Introspection.ITypeMember.Mutability.get -> Poly.Introspection.Mutability
+*REMOVED*Poly.Introspection.ITypeMember.Name.get -> string!
+*REMOVED*Poly.Introspection.ITypeMember.Parameters.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.IParameter!>!
+*REMOVED*Poly.Introspection.ITypeMethod
+*REMOVED*Poly.Introspection.ITypeOperator
+*REMOVED*Poly.Introspection.ITypeOperator.DeclaringTypeDefinition.get -> Poly.Introspection.ITypeDefinition!
+*REMOVED*Poly.Introspection.ITypeOperator.Kind.get -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.ITypeOperator.Method.get -> Poly.Introspection.ITypeMethod?
+*REMOVED*Poly.Introspection.ITypeOperator.Parameters.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.IParameter!>!
+*REMOVED*Poly.Introspection.ITypeOperator.ResultTypeDefinition.get -> Poly.Introspection.ITypeDefinition!
+*REMOVED*Poly.Introspection.ITypeProperty
+*REMOVED*Poly.Introspection.ITypeSource
+*REMOVED*Poly.Introspection.ITypeSource.TypeIn(string? namespace, string! name) -> Poly.Introspection.ITypeDefinition?
+*REMOVED*Poly.Introspection.ITypeSource.TypesIn(string? namespace) -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>!
+*REMOVED*Poly.Introspection.ITypeSystem
+*REMOVED*Poly.Introspection.ITypeSystem.Bind(string! word) -> Poly.Introspection.ITypeDefinition?
+*REMOVED*Poly.Introspection.ITypeSystem.Conversion(Poly.Introspection.ITypeDefinition! source, Poly.Introspection.ITypeDefinition! destination) -> Poly.Introspection.ITypeConversion?
+*REMOVED*Poly.Introspection.ITypeSystem.ElementType(Poly.Introspection.ITypeDefinition! definition) -> Poly.Introspection.ITypeDefinition?
+*REMOVED*Poly.Introspection.ITypeSystem.IsAssignableWithoutConversion(Poly.Introspection.ITypeDefinition! destination, Poly.Introspection.ITypeDefinition! source) -> bool
+*REMOVED*Poly.Introspection.ITypeSystem.IsSame(Poly.Introspection.ITypeDefinition! a, Poly.Introspection.ITypeDefinition! b) -> bool
+*REMOVED*Poly.Introspection.ITypeSystem.NullableOf(Poly.Introspection.ITypeDefinition! definition) -> Poly.Introspection.ITypeDefinition?
+*REMOVED*Poly.Introspection.ITypeSystem.Operator(Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition! left, Poly.Introspection.ITypeDefinition? right) -> Poly.Introspection.ITypeOperator?
+*REMOVED*Poly.Introspection.ITypeSystem.Resolve(string! qualifiedName) -> Poly.Introspection.ITypeDefinition?
+*REMOVED*Poly.Introspection.ITypeSystem.Rule<TRule>() -> TRule?
+*REMOVED*Poly.Introspection.ITypeSystem.Sources.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>!
+*REMOVED*Poly.Introspection.ITypeSystem.Spell(Poly.Introspection.ITypeDefinition! definition) -> string?
+*REMOVED*Poly.Introspection.ITypeSystem.Target.get -> Poly.Introspection.ITypeSystem?
+*REMOVED*Poly.Introspection.ITypeSystemRule
+*REMOVED*Poly.Introspection.LifetimeModifier
+*REMOVED*Poly.Introspection.LifetimeModifier.Instance = 1 -> Poly.Introspection.LifetimeModifier
+*REMOVED*Poly.Introspection.LifetimeModifier.Static = 0 -> Poly.Introspection.LifetimeModifier
+*REMOVED*Poly.Introspection.MemberKind
+*REMOVED*Poly.Introspection.MemberKind.Constructor = 4 -> Poly.Introspection.MemberKind
+*REMOVED*Poly.Introspection.MemberKind.Field = 0 -> Poly.Introspection.MemberKind
+*REMOVED*Poly.Introspection.MemberKind.Indexer = 2 -> Poly.Introspection.MemberKind
+*REMOVED*Poly.Introspection.MemberKind.Method = 3 -> Poly.Introspection.MemberKind
+*REMOVED*Poly.Introspection.MemberKind.Property = 1 -> Poly.Introspection.MemberKind
+*REMOVED*Poly.Introspection.Mutability
+*REMOVED*Poly.Introspection.Mutability.CompileTimeConst = 3 -> Poly.Introspection.Mutability
+*REMOVED*Poly.Introspection.Mutability.Mutable = 0 -> Poly.Introspection.Mutability
+*REMOVED*Poly.Introspection.Mutability.ReadOnlyAfterInit = 1 -> Poly.Introspection.Mutability
+*REMOVED*Poly.Introspection.Mutability.VolatileAccess = 4 -> Poly.Introspection.Mutability
+*REMOVED*Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.Add = 0 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.And = 10 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.BitwiseAnd = 16 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.BitwiseNot = 19 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.BitwiseOr = 17 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.BitwiseXor = 18 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.Divide = 3 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.Equal = 4 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.GreaterThan = 8 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.GreaterThanOrEqual = 9 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.LessThan = 6 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.LessThanOrEqual = 7 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.Modulo = 13 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.Multiply = 2 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.Not = 12 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.NotEqual = 5 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.Or = 11 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.ShiftLeft = 20 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.ShiftRight = 21 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.Subtract = 1 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.UnaryMinus = 14 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.OperatorKind.UnaryPlus = 15 -> Poly.Introspection.OperatorKind
+*REMOVED*Poly.Introspection.TypeDefinitionExtensions
+*REMOVED*Poly.Introspection.TypeDefinitionExtensions.extension(Poly.Introspection.ITypeDefinition!)
+*REMOVED*Poly.Introspection.TypeDefinitionExtensions.extension(Poly.Introspection.ITypeDefinition!).Constructors.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeConstructor!>!
+*REMOVED*Poly.Introspection.TypeDefinitionExtensions.extension(Poly.Introspection.ITypeDefinition!).Fields.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeField!>!
+*REMOVED*Poly.Introspection.TypeDefinitionExtensions.extension(Poly.Introspection.ITypeDefinition!).FindMatchingConstructors(System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>! argumentTypes, Poly.Introspection.ITypeSystem! system) -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeConstructor!>!
+*REMOVED*Poly.Introspection.TypeDefinitionExtensions.extension(Poly.Introspection.ITypeDefinition!).FindMatchingIndexers(System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>! indexParameterTypes, Poly.Introspection.ITypeSystem! system) -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeProperty!>!
+*REMOVED*Poly.Introspection.TypeDefinitionExtensions.extension(Poly.Introspection.ITypeDefinition!).FindMatchingMethodOverloads(string! name, System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>! argumentTypes, Poly.Introspection.ITypeSystem! system) -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeMethod!>!
+*REMOVED*Poly.Introspection.TypeDefinitionExtensions.extension(Poly.Introspection.ITypeDefinition!).GetElementType(Poly.Introspection.ITypeSystem! system, params Poly.Introspection.ITypeDefinition![]! indexParameterTypes) -> Poly.Introspection.ITypeDefinition?
+*REMOVED*Poly.Introspection.TypeDefinitionExtensions.extension(Poly.Introspection.ITypeDefinition!).IsAssignableFrom(Poly.Introspection.ITypeDefinition! other, Poly.Introspection.ITypeSystem! system) -> bool
+*REMOVED*Poly.Introspection.TypeDefinitionExtensions.extension(Poly.Introspection.ITypeDefinition!).IsAssignableTo(Poly.Introspection.ITypeDefinition! other, Poly.Introspection.ITypeSystem! system) -> bool
+*REMOVED*Poly.Introspection.TypeDefinitionExtensions.extension(Poly.Introspection.ITypeDefinition!).Methods.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeMethod!>!
+*REMOVED*Poly.Introspection.TypeDefinitionExtensions.extension(Poly.Introspection.ITypeDefinition!).Properties.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeProperty!>!
+*REMOVED*Poly.Introspection.TypeMemberQueryExtensions
+*REMOVED*Poly.Introspection.TypeMemberQueryExtensions.extension<T>(System.Collections.Generic.IEnumerable<T>!)
+*REMOVED*Poly.Introspection.TypeMemberQueryExtensions.extension<T>(System.Collections.Generic.IEnumerable<T>!).WithName(string! name) -> System.Collections.Generic.IEnumerable<T>!
+*REMOVED*Poly.Introspection.TypeMemberQueryExtensions.extension<T>(System.Collections.Generic.IEnumerable<T>!).WithParameterTypes(Poly.Introspection.ITypeSystem! system, System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>! parameterTypes) -> System.Collections.Generic.IEnumerable<T>!
+*REMOVED*Poly.Introspection.TypeSystemRules
+*REMOVED*Poly.Introspection.TypeSystemRules.Add<TRule>(TRule! rule) -> void
+*REMOVED*Poly.Introspection.TypeSystemRules.Find<TRule>() -> TRule?
+*REMOVED*Poly.Introspection.TypeSystemRules.TypeSystemRules() -> void
+*REMOVED*static Poly.Introspection.TypeDefinitionExtensions.FindMatchingConstructors(this Poly.Introspection.ITypeDefinition! typeDefinition, System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>! argumentTypes, Poly.Introspection.ITypeSystem! system) -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeConstructor!>!
+*REMOVED*static Poly.Introspection.TypeDefinitionExtensions.FindMatchingIndexers(this Poly.Introspection.ITypeDefinition! typeDefinition, System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>! indexParameterTypes, Poly.Introspection.ITypeSystem! system) -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeProperty!>!
+*REMOVED*static Poly.Introspection.TypeDefinitionExtensions.FindMatchingMethodOverloads(this Poly.Introspection.ITypeDefinition! typeDefinition, string! name, System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>! argumentTypes, Poly.Introspection.ITypeSystem! system) -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeMethod!>!
+*REMOVED*static Poly.Introspection.TypeDefinitionExtensions.GetElementType(this Poly.Introspection.ITypeDefinition! typeDefinition, Poly.Introspection.ITypeSystem! system, params Poly.Introspection.ITypeDefinition![]! indexParameterTypes) -> Poly.Introspection.ITypeDefinition?
+*REMOVED*static Poly.Introspection.TypeDefinitionExtensions.IsAssignableFrom(this Poly.Introspection.ITypeDefinition! typeDefinition, Poly.Introspection.ITypeDefinition! other, Poly.Introspection.ITypeSystem! system) -> bool
+*REMOVED*static Poly.Introspection.TypeDefinitionExtensions.IsAssignableTo(this Poly.Introspection.ITypeDefinition! typeDefinition, Poly.Introspection.ITypeDefinition! other, Poly.Introspection.ITypeSystem! system) -> bool
+*REMOVED*static Poly.Introspection.TypeDefinitionExtensions.get_Constructors(Poly.Introspection.ITypeDefinition! typeDefinition) -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeConstructor!>!
+*REMOVED*static Poly.Introspection.TypeDefinitionExtensions.get_Fields(Poly.Introspection.ITypeDefinition! typeDefinition) -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeField!>!
+*REMOVED*static Poly.Introspection.TypeDefinitionExtensions.get_Methods(Poly.Introspection.ITypeDefinition! typeDefinition) -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeMethod!>!
+*REMOVED*static Poly.Introspection.TypeDefinitionExtensions.get_Properties(Poly.Introspection.ITypeDefinition! typeDefinition) -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeProperty!>!
+*REMOVED*static Poly.Introspection.TypeMemberQueryExtensions.WithName<T>(this System.Collections.Generic.IEnumerable<T>! members, string! name) -> System.Collections.Generic.IEnumerable<T>!
+*REMOVED*static Poly.Introspection.TypeMemberQueryExtensions.WithParameterTypes<T>(this System.Collections.Generic.IEnumerable<T>! members, Poly.Introspection.ITypeSystem! system, System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>! parameterTypes) -> System.Collections.Generic.IEnumerable<T>!

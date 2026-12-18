@@ -1,6 +1,6 @@
 namespace Poly.Introspection.CommonLanguageRuntime;
 
-internal abstract class ClrTypeMember : ITypeMember {
+public abstract class ClrTypeMember : ITypeMember {
     public abstract ClrTypeDefinition MemberTypeDefinition { get; }
     public abstract ClrTypeDefinition DeclaringTypeDefinition { get; }
     public abstract IEnumerable<ClrParameter> Parameters { get; }

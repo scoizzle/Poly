@@ -5,7 +5,7 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// lives here, where the CLR keeps its own facts, and is internal: a scoped consumer that has a runtime type asks the
 /// chain, and a chain with no CLR source beneath it answers null (a ledger target states no CLR type).
 /// </summary>
-internal static class ClrDefinitionLookup {
+public static class ClrDefinitionLookup {
     /// <summary>
     /// The definition for <paramref name="type"/> in <paramref name="system"/>'s own sources, then its target chain's.
     /// The first CLR registry that holds an answer decides it.

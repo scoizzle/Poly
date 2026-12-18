@@ -6,7 +6,7 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// <c>op_*</c> member (<see cref="ClrOperatorNames"/>). Instances are immutable and safe for concurrent reads.
 /// </summary>
 [DebuggerDisplay("{ToString()}")]
-internal sealed class ClrTypeOperator : ITypeOperator {
+public sealed class ClrTypeOperator : ITypeOperator {
     private readonly IParameter[] _parameters;
 
     /// <summary>An operator the platform applies itself.</summary>
@@ -50,7 +50,7 @@ internal sealed class ClrTypeOperator : ITypeOperator {
         $"{ResultTypeDefinition} {DeclaringTypeDefinition}.{Method?.Name ?? $"operator {Kind}"}({string.Join(", ", _parameters.Select(static p => p.ParameterTypeDefinition))})";
 }
 
-internal sealed class ClrOperatorParameter(int position, string name, ITypeDefinition type) : IParameter {
+public sealed class ClrOperatorParameter(int position, string name, ITypeDefinition type) : IParameter {
     public int Position { get; } = position;
     public string Name { get; } = name;
     public ITypeDefinition ParameterTypeDefinition { get; } = type;

@@ -4,7 +4,7 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// The <c>System.Convert</c> method the CLR surface calls to convert to a destination type. A CLR encoding fact, so it
 /// lives here: the analysis states the intent, the host names the method.
 /// </summary>
-internal static class ClrConvertMethods {
+public static class ClrConvertMethods {
     /// <summary>The <c>Convert.To*</c> method name for the primitive <paramref name="destination"/> denotes, looking
     /// through a nullable form; null when the platform applies the conversion itself or the type has no method.</summary>
     public static string? NameOf(ITypeDefinition destination) {

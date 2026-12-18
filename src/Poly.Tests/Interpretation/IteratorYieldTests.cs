@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
@@ -18,7 +18,7 @@ public class IteratorYieldTests {
     private static CompilationUnitNode Read(string text) => CSharpLanguage.Read(text);
 
     private static string[] Codes(string text) =>
-        [.. Interpreter.Analyze(Read(text)).Diagnostics
+        [.. CSharpInterpreter.Analyze(Read(text)).Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error && d.Code is not null && d.Code.StartsWith("IT", StringComparison.Ordinal))
             .Select(d => d.Code!)];
 
@@ -99,9 +99,9 @@ public class IteratorYieldTests {
 
     [Test]
     public async Task Iterator_YieldAtScriptRoot_Rejected() {
-        var diagnostics = Interpreter.Analyze(new Block([new YieldStatement()])).Diagnostics;
+        var diagnostics = CSharpInterpreter.Analyze(new Block([new YieldStatement()])).Diagnostics;
         await Assert.That(diagnostics.Any(d => d.Code == "IT0001" && d.Severity == DiagnosticSeverity.Error)).IsTrue();
-        await Assert.That(() => Interpreter.Compile(new Block([new YieldStatement()])))
+        await Assert.That(() => CSharpInterpreter.Compile(new Block([new YieldStatement()])))
             .Throws<InvalidOperationException>();
     }
 
@@ -121,7 +121,7 @@ public class IteratorYieldTests {
     [Test]
     public async Task Iterator_Vm_FailsClosed_OnYieldNode() {
         var node = new YieldStatement(new Constant(1L));
-        var analysis = Interpreter.Analyze(node);
+        var analysis = CSharpInterpreter.Analyze(node);
         var thrown = await Assert.That(() => AbiEmitter.Build(node, analysis, CompilationMode.NoDebug))
             .Throws<InvalidOperationException>();
         await Assert.That(thrown!.Message).Contains("yield");
@@ -130,7 +130,7 @@ public class IteratorYieldTests {
     [Test]
     public async Task Iterator_Vm_FailsClosed_OnYieldBreakNode() {
         var node = new YieldStatement();
-        var analysis = Interpreter.Analyze(node);
+        var analysis = CSharpInterpreter.Analyze(node);
         var thrown = await Assert.That(() => AbiEmitter.Build(node, analysis, CompilationMode.NoDebug))
             .Throws<InvalidOperationException>();
         await Assert.That(thrown!.Message).Contains("yield");

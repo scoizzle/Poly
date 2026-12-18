@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Packs.Product;
 
 namespace Poly.Tests.TestHelpers;

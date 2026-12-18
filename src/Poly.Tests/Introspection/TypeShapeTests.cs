@@ -10,7 +10,7 @@ namespace Poly.Tests.Introspection;
 /// </summary>
 public class TypeShapeTests {
     private static ITypeDefinition Clr<T>() => ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(typeof(T));
-    private static readonly Poly.Interpretation.CSharp.CSharpTypeSystem CSharp = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared;
+    private static readonly Poly.Extensions.CSharp.CSharpTypeSystem CSharp = Poly.Extensions.CSharp.CSharpTypeSystem.Shared;
 
     [Test]
     public async Task ClrEnum_IsAnEnumByCSharpsRule() {
@@ -54,7 +54,7 @@ public class TypeShapeTests {
         await Assert.That(ledger.Rule<LedgerHost.ILedgerRules>()?.MinorUnits(host.Account)).IsNull();
         await Assert.That(CSharp.IsEnumType(host.Amount)).IsFalse();
         await Assert.That(CSharp.HasValueSemantics(host.Amount)).IsFalse();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Rule<LedgerHost.ILedgerRules>()).IsNull()
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Rule<LedgerHost.ILedgerRules>()).IsNull()
             .Because("a system is never asked a question it does not own");
     }
 

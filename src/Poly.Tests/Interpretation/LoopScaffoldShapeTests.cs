@@ -17,7 +17,7 @@ namespace Poly.Tests.Interpretation;
 /// </summary>
 public class LoopScaffoldShapeTests {
     private static AbiEmitter.BuiltVmProgram Build(Node node) =>
-        AbiEmitter.Build(node, Interpreter.Analyze(node), CompilationMode.Normal);
+        AbiEmitter.Build(node, CSharpInterpreter.Analyze(node), CompilationMode.Normal);
 
     private static VmTree.LoopShape OnlyLoop(Node node) {
         var built = Build(node);
@@ -29,7 +29,7 @@ public class LoopScaffoldShapeTests {
     }
 
     private static long Exec(Node node) {
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         return exec.GetValue<long>();
     }
 
@@ -67,7 +67,7 @@ public class LoopScaffoldShapeTests {
             new WhileLoop(new LessThan(i, new Constant(3L)), new Assignment(i, new Add(i, new Constant(1L)))),
             new ContinueStatement()
         ], [i]);
-        await Assert.That(() => Interpreter.Compile(outside))
+        await Assert.That(() => CSharpInterpreter.Compile(outside))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("outside an enclosing loop");
     }

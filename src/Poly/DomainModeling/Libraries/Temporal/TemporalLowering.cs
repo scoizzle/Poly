@@ -1,5 +1,5 @@
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Interpretation;
 
 using Add = Poly.DomainModeling.Ontology.Add;
 using SN = Poly.Ast.Nodes;

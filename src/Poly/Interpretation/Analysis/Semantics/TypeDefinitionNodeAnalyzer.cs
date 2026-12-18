@@ -948,7 +948,7 @@ internal static class DeclaredTypeVocabulary {
         new($"'{need}' needs the type '{typeName}', which the analysis type system ({system.GetType().Name}) does not bind.");
 }
 
-internal sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefinition {
+internal sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefinition, IClrCollectionTypeDefinition {
     private readonly AstCollectionItemProperty _item;
     private readonly ITypeProperty? _count;
     private readonly ITypeConstructor _ctor;
@@ -993,10 +993,11 @@ internal sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDef
     /// </summary>
     /// <summary>A synthetic collection follows its element (#998 T12c, owner ruling 13): an element an analysis layer
     /// owns (a declared type, or a collection over one) makes the collection that layer's; any other element leaves it
-    /// C#'s, so it is the same type across analyses.</summary>
+    /// the neutral CLR system's, so it is the same type across analyses (owner ruling 2026-12-17).</summary>
     public ITypeSystem System => ElementType.System is Poly.Analysis.AnalysisTypeSystem layer
         ? layer
-        : Poly.Interpretation.CSharp.CSharpTypeSystem.Shared;
+        : ClrTypeSystem.Shared;
+    string IClrCollectionTypeDefinition.CollectionShape => Kind.ToString();
     public Type RuntimeType => typeof(System.Collections.IList);
 }
 

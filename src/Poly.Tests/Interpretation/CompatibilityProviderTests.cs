@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Tests.DomainModeling.Analysis;
@@ -52,7 +52,7 @@ internal static class ExtraOperandGrid {
 
 public class CompatibilityProviderTests {
     private static long Run(Node body, params object?[] args) {
-        using var exec = Interpreter.Execute(Interpreter.Compile(body), s => s.SetArgs(args));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(body), s => s.SetArgs(args));
         return exec.RawValue;
     }
 
@@ -75,12 +75,12 @@ public class CompatibilityProviderTests {
 
     [Test]
     public async Task DeclaredComparisons_ProviderAnswersDeclaredOrPlatform() {
-        await Assert.That(OperatorOperands.Clr(typeof(string)).GetOperator(OperatorKind.Equal, OperatorOperands.Clr(typeof(string)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared) is { Method: not null }).IsTrue();
-        await Assert.That(OperatorOperands.Clr(typeof(Guid)).GetOperator(OperatorKind.Equal, OperatorOperands.Clr(typeof(Guid)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared) is { Method: not null }).IsTrue();
-        await Assert.That(OperatorOperands.Clr(typeof(DateTime)).GetOperator(OperatorKind.LessThan, OperatorOperands.Clr(typeof(DateTime)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared) is { Method: not null }).IsTrue();
-        await Assert.That(OperatorOperands.Clr(typeof(TimeSpan)).GetOperator(OperatorKind.Equal, OperatorOperands.Clr(typeof(TimeSpan)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared) is { Method: not null }).IsTrue();
-        await Assert.That(OperatorOperands.Clr(typeof(double)).GetOperator(OperatorKind.LessThan, OperatorOperands.Clr(typeof(double)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared) is { Method: null }).IsTrue();
-        await Assert.That(OperatorOperands.Clr(typeof(float)).GetOperator(OperatorKind.LessThan, OperatorOperands.Clr(typeof(float)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared) is { Method: null }).IsTrue();
+        await Assert.That(OperatorOperands.Clr(typeof(string)).GetOperator(OperatorKind.Equal, OperatorOperands.Clr(typeof(string)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared) is { Method: not null }).IsTrue();
+        await Assert.That(OperatorOperands.Clr(typeof(Guid)).GetOperator(OperatorKind.Equal, OperatorOperands.Clr(typeof(Guid)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared) is { Method: not null }).IsTrue();
+        await Assert.That(OperatorOperands.Clr(typeof(DateTime)).GetOperator(OperatorKind.LessThan, OperatorOperands.Clr(typeof(DateTime)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared) is { Method: not null }).IsTrue();
+        await Assert.That(OperatorOperands.Clr(typeof(TimeSpan)).GetOperator(OperatorKind.Equal, OperatorOperands.Clr(typeof(TimeSpan)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared) is { Method: not null }).IsTrue();
+        await Assert.That(OperatorOperands.Clr(typeof(double)).GetOperator(OperatorKind.LessThan, OperatorOperands.Clr(typeof(double)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared) is { Method: null }).IsTrue();
+        await Assert.That(OperatorOperands.Clr(typeof(float)).GetOperator(OperatorKind.LessThan, OperatorOperands.Clr(typeof(float)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared) is { Method: null }).IsTrue();
     }
 
     // ---- a nullable char beside a number (lock amendment 4): rejected on master, accepted since the VM is shown correct ----
@@ -88,7 +88,7 @@ public class CompatibilityProviderTests {
     [Test]
     public async Task NullableChar_BesideANumber_IsAccepted_AndRuns() {
         await Assert.That(Run(new GreaterThan(Param<char?>("c"), Param<int>("n")), 'a', 96)).IsEqualTo(1L);
-        using var sum = Interpreter.Execute(Interpreter.Compile(new Add(Param<char?>("c"), Param<int>("n"))), s => s.SetArgs('a', 1));
+        using var sum = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Add(Param<char?>("c"), Param<int>("n"))), s => s.SetArgs('a', 1));
         await Assert.That(sum.GetValue<int>()).IsEqualTo(98);
     }
 
@@ -96,7 +96,7 @@ public class CompatibilityProviderTests {
     public async Task NullableChar_BesideAChar_AndCharBesideANumber_AreAccepted() {
         await Assert.That(Run(new Equal(Param<char?>("c"), Param<char>("d")), 'a', 'a')).IsEqualTo(1L);
         await Assert.That(Run(new GreaterThan(Param<char>("c"), Param<int>("n")), 'a', 96)).IsEqualTo(1L);
-        await Assert.That(OperatorOperands.Clr(typeof(char)).GetOperator(OperatorKind.GreaterThan, OperatorOperands.Clr(typeof(int)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared) is not null).IsTrue();
+        await Assert.That(OperatorOperands.Clr(typeof(char)).GetOperator(OperatorKind.GreaterThan, OperatorOperands.Clr(typeof(int)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared) is not null).IsTrue();
     }
 
     // ---- a non-negative signed integral constant beside a ulong (owner ruling 6842272727, lock amendment 5) ----
@@ -106,17 +106,17 @@ public class CompatibilityProviderTests {
         await Assert.That(Run(new LessThanOrEqual(new Constant(1L), Param<ulong>("u")), 5UL)).IsEqualTo(1L);
         await Assert.That(Run(new Equal(new Constant((short)0), Param<ulong>("u")), 0UL)).IsEqualTo(1L);
         await Assert.That(Run(new GreaterThan(Param<ulong?>("u"), new Constant((sbyte)3)), 4UL)).IsEqualTo(1L);
-        using var sum = Interpreter.Execute(Interpreter.Compile(new Add(Param<ulong>("u"), new Constant(2))), s => s.SetArgs(ulong.MaxValue - 2));
+        using var sum = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Add(Param<ulong>("u"), new Constant(2))), s => s.SetArgs(ulong.MaxValue - 2));
         await Assert.That(sum.GetValue<ulong>()).IsEqualTo(ulong.MaxValue);
-        using var constants = Interpreter.Execute(Interpreter.Compile(new Multiply(new Constant(3), new Constant(5UL))));
+        using var constants = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Multiply(new Constant(3), new Constant(5UL))));
         await Assert.That(constants.GetValue<ulong>()).IsEqualTo(15UL);
     }
 
     [Test]
     public async Task SignedBesideULong_ProviderAnswersNone() {
         foreach (var signed in new[] { typeof(sbyte), typeof(short), typeof(int), typeof(long) }) {
-            await Assert.That(OperatorOperands.Clr(typeof(ulong)).GetOperator(OperatorKind.GreaterThan, OperatorOperands.Clr(signed), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsNull();
-            await Assert.That(OperatorOperands.Clr(signed).GetOperator(OperatorKind.Add, OperatorOperands.Clr(typeof(ulong)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsNull();
+            await Assert.That(OperatorOperands.Clr(typeof(ulong)).GetOperator(OperatorKind.GreaterThan, OperatorOperands.Clr(signed), Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsNull();
+            await Assert.That(OperatorOperands.Clr(signed).GetOperator(OperatorKind.Add, OperatorOperands.Clr(typeof(ulong)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsNull();
         }
     }
 
@@ -172,12 +172,12 @@ public class CompatibilityProviderTests {
     public async Task UndefinedOperator_IsAnErrorOnTheLeftOperand_AndCompileIsRefused(string name) {
         var row = FailClosed[name];
         var (node, left) = row.Rejected();
-        var errors = Interpreter.Analyze(node).Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        var errors = CSharpInterpreter.Analyze(node).Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray();
         await Assert.That(errors.Length).IsEqualTo(1);
         await Assert.That(errors[0].Code).IsEqualTo(Poly.Interpretation.Analysis.Semantics.SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
         await Assert.That(errors[0].Message).IsEqualTo(row.Message);
         await Assert.That(ReferenceEquals(errors[0].Node, left)).IsTrue();
-        var rejected = await Assert.That(() => Interpreter.Compile(row.Rejected().Node)).Throws<VmCompileRejectedException>();
+        var rejected = await Assert.That(() => CSharpInterpreter.Compile(row.Rejected().Node)).Throws<VmCompileRejectedException>();
         await Assert.That(rejected!.Code).IsEqualTo(Poly.Interpretation.Analysis.Semantics.SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
@@ -185,7 +185,7 @@ public class CompatibilityProviderTests {
     [MethodDataSource(nameof(FailClosedNames))]
     public async Task UndefinedOperator_AcceptingSibling_Runs(string name) {
         var row = FailClosed[name];
-        using var exec = Interpreter.Execute(Interpreter.Compile(row.Accepted()), s => s.SetArgs(row.Args));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(row.Accepted()), s => s.SetArgs(row.Args));
         // The untyped result of a UInt64 is its 64-bit word as Int64, so a ulong is read typed.
         object? actual = row.Value switch {
             bool => exec.RawValue != 0,
@@ -212,7 +212,7 @@ public class CompatibilityProviderTests {
     }
 
     private static string[] AssignErrors(string member, object? value) =>
-        [.. Interpreter.Analyze(AssignMember(member, value)).Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).Select(static d => d.Message)];
+        [.. CSharpInterpreter.Analyze(AssignMember(member, value)).Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).Select(static d => d.Message)];
 
     [Test]
     public async Task MemberAssign_TextIntoEnum_AndEnumIntoText_AreAccepted() {
@@ -245,7 +245,7 @@ public class CompatibilityProviderTests {
     [Test]
     public async Task And_TrueWithNullableBool_IsAccepted_UntilT28() {
         var node = new And(new Constant(true), new Parameter("f", TypeReference.To<bool?>()));
-        await Assert.That(Interpreter.Analyze(node).Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).Select(static d => d.Message).ToArray()).IsEmpty();
+        await Assert.That(CSharpInterpreter.Analyze(node).Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).Select(static d => d.Message).ToArray()).IsEmpty();
     }
 
     /// <summary>The operand arrives as a parameter, a CLR property read and a call result; each operator in both operand
@@ -269,8 +269,8 @@ public class CompatibilityProviderTests {
                 ("false or X", new Or(new Constant(false), operand())),
                 ("X or false", new Or(operand(), new Constant(false))),
             }) {
-                var program = Interpreter.Compile(node);
-                using var exec = Interpreter.Execute(program, args);
+                var program = CSharpInterpreter.Compile(node);
+                using var exec = CSharpInterpreter.Execute(program, args);
                 answers.Add($"{name} {shape}: {program.RootClrType?.Name} {exec.RawValue}");
             }
         }
@@ -278,9 +278,9 @@ public class CompatibilityProviderTests {
         await Assert.That(answers).IsEquivalentTo(sources.SelectMany(s => new[] { "true and X", "X and true", "false or X", "X or false" }
             .Select(shape => $"{s.Name} {shape}: Boolean {expected}")).ToArray());
 
-        var both = Interpreter.Compile(new And(new Parameter("f", TypeReference.To<bool?>()), new Parameter("g", TypeReference.To<bool?>())));
+        var both = CSharpInterpreter.Compile(new And(new Parameter("f", TypeReference.To<bool?>()), new Parameter("g", TypeReference.To<bool?>())));
         await Assert.That(both.RootClrType).IsEqualTo(typeof(bool));
-        using var pair = Interpreter.Execute(both, true, flag);
+        using var pair = CSharpInterpreter.Execute(both, true, flag);
         await Assert.That(pair.RawValue).IsEqualTo(expected);
     }
 
@@ -288,9 +288,9 @@ public class CompatibilityProviderTests {
     [Test]
     public async Task AndOr_OverNullableBool_DoNotRunTheRightOperand_WhenTheLeftDecides() {
         static Node Explode() => new Invoke(new Member(TypeReference.To(typeof(NullableFlagBox)), nameof(NullableFlagBox.Explode)));
-        using (var and = Interpreter.Execute(Interpreter.Compile(new And(new Constant(false), Explode()))))
+        using (var and = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new And(new Constant(false), Explode()))))
             await Assert.That(and.RawValue).IsEqualTo(0L);
-        using (var or = Interpreter.Execute(Interpreter.Compile(new Or(new Constant(true), Explode()))))
+        using (var or = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Or(new Constant(true), Explode()))))
             await Assert.That(or.RawValue).IsEqualTo(1L);
     }
 }

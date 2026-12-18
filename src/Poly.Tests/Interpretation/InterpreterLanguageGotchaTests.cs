@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -17,7 +17,7 @@ public class InterpreterLanguageGotchaTests {
             new And(new Constant(false), new Assignment(seen, new Constant(true))),
             seen
         ], [seen]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
@@ -29,7 +29,7 @@ public class InterpreterLanguageGotchaTests {
             new And(new Constant(true), new Assignment(seen, new Constant(true))),
             seen
         ], [seen]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
@@ -41,7 +41,7 @@ public class InterpreterLanguageGotchaTests {
             new Or(new Constant(true), new Assignment(seen, new Constant(true))),
             seen
         ], [seen]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
@@ -53,7 +53,7 @@ public class InterpreterLanguageGotchaTests {
             new Or(new Constant(false), new Assignment(seen, new Constant(true))),
             seen
         ], [seen]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
@@ -65,7 +65,7 @@ public class InterpreterLanguageGotchaTests {
             new Conditional(new Constant(true), new Constant(1L), new Assignment(seen, new Constant(99L))),
             seen
         ], [seen]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
@@ -77,7 +77,7 @@ public class InterpreterLanguageGotchaTests {
             new Conditional(new Constant(false), new Assignment(seen, new Constant(99L)), new Constant(1L)),
             seen
         ], [seen]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
@@ -93,35 +93,35 @@ public class InterpreterLanguageGotchaTests {
                 new Assignment(right, new Constant(10L))),
             new Add(left, right)
         ], [left, right]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(22L);
     }
 
     [Test]
     public async Task Equal_NaN_IsFalse() {
         var node = new Equal(new Constant(double.NaN), new Constant(double.NaN));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
     [Test]
     public async Task NotEqual_NaN_IsTrue() {
         var node = new NotEqual(new Constant(double.NaN), new Constant(double.NaN));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
     [Test]
     public async Task LessThan_NaN_IsFalse() {
         var node = new LessThan(new Constant(double.NaN), new Constant(0.0));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
     [Test]
     public async Task Divide_DoubleByZero_IsInfinity() {
         var node = new Divide(new Constant(1.0), new Constant(0.0));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(double.IsPositiveInfinity(exec.GetValue<double>())).IsTrue();
     }
 
@@ -129,14 +129,14 @@ public class InterpreterLanguageGotchaTests {
     public async Task Divide_IntByZero_Throws() {
         var node = new Divide(new Constant(1L), new Constant(0L));
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(Interpreter.Compile(node));
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         }).Throws<DivideByZeroException>();
     }
 
     [Test]
     public async Task Divide_NegativeInts_TruncatesTowardZero() {
         var node = new Divide(new Constant(-7L), new Constant(2L));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(-3L);
     }
 
@@ -144,14 +144,14 @@ public class InterpreterLanguageGotchaTests {
     public async Task Add_LongOverflow_WrapsUnchecked() {
         var node = new Add(new Constant(long.MaxValue), new Constant(1L));
         var expected = unchecked(long.MaxValue + 1L);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(expected);
     }
 
     [Test]
     public async Task Add_Double_PointOnePlusPointTwo_IsIeeeSum() {
         var node = new Add(new Constant(0.1), new Constant(0.2));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<double>()).IsEqualTo(0.1 + 0.2);
         await Assert.That(exec.GetValue<double>()).IsNotEqualTo(0.3);
     }
@@ -159,7 +159,7 @@ public class InterpreterLanguageGotchaTests {
     [Test]
     public async Task Equal_StringValues_AreEqualByContent() {
         var node = new Equal(new Constant("hi"), new Constant("hi"));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
@@ -172,7 +172,7 @@ public class InterpreterLanguageGotchaTests {
             new Assignment(captured, new Constant(2L)),
             new Invoke(lambda)
         ], [captured]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(2L);
     }
 
@@ -184,7 +184,7 @@ public class InterpreterLanguageGotchaTests {
             new Assignment(fn, lambda),
             new Invoke(fn)
         ], [fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(41L);
     }
 
@@ -197,7 +197,7 @@ public class InterpreterLanguageGotchaTests {
             new Assignment(fn, lambda),
             new Invoke(fn, new Constant(41L))
         ], [fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(42L);
     }
 
@@ -212,7 +212,7 @@ public class InterpreterLanguageGotchaTests {
             new Assignment(captured, new Constant(2L)),
             new Invoke(fn)
         ], [captured, fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(2L);
     }
 
@@ -227,7 +227,7 @@ public class InterpreterLanguageGotchaTests {
                 new Assignment(i, new Add(i, new Constant(1L)))),
             new Invoke(lambda)
         ], [i]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(3L);
     }
 
@@ -241,7 +241,7 @@ public class InterpreterLanguageGotchaTests {
             new Assignment(x, new Constant(0L)),
             new Invoke(lambda, new Assignment(x, new Constant(1L)), x)
         ], [x]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
@@ -251,7 +251,7 @@ public class InterpreterLanguageGotchaTests {
         var node = new Block([
             new Assignment(x, new Constant(7L))
         ], [x]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
     }
 
@@ -263,7 +263,7 @@ public class InterpreterLanguageGotchaTests {
             new WhileLoop(new Constant(false), new Assignment(seen, new Constant(1L))),
             seen
         ], [seen]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
@@ -275,7 +275,7 @@ public class InterpreterLanguageGotchaTests {
             new DoWhileLoop(new Assignment(seen, new Add(seen, new Constant(1L))), new Constant(false)),
             seen
         ], [seen]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
@@ -299,7 +299,7 @@ public class InterpreterLanguageGotchaTests {
                 ])),
             new Add(outer, inner)
         ], [outer, inner]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(3L);
     }
 
@@ -319,7 +319,7 @@ public class InterpreterLanguageGotchaTests {
                 "outer"),
             i
         ], [i]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node), s => s.MaxLoopIterations = 100);
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node), s => s.MaxLoopIterations = 100);
         await Assert.That(exec.GetValue<long>()).IsEqualTo(3L);
     }
 
@@ -339,7 +339,7 @@ public class InterpreterLanguageGotchaTests {
                 "outer"),
             outer
         ], [outer]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node), s => s.MaxLoopIterations = 100);
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node), s => s.MaxLoopIterations = 100);
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
@@ -354,7 +354,7 @@ public class InterpreterLanguageGotchaTests {
                 new Assignment(taken, new Constant(2L))),
             taken
         ], [taken]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(2L);
     }
 
@@ -369,7 +369,7 @@ public class InterpreterLanguageGotchaTests {
                 new Assignment(taken, new Constant(2L))),
             taken
         ], [taken]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
@@ -380,7 +380,7 @@ public class InterpreterLanguageGotchaTests {
             new Return(new Constant(7L)),
             CatchClauses: null,
             FinallyBlock: new Invoke(new Member(new Constant(bag), "Add"), new Constant(1L)));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
         await Assert.That(bag).IsEquivalentTo(new long[] { 1L });
     }
@@ -393,7 +393,7 @@ public class InterpreterLanguageGotchaTests {
             CatchClauses: null,
             FinallyBlock: new Invoke(new Member(new Constant(bag), "Add"), new Constant(1L)));
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(Interpreter.Compile(node));
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         }).Throws<InvalidOperationException>();
         await Assert.That(bag).IsEquivalentTo(new long[] { 1L });
     }
@@ -405,7 +405,7 @@ public class InterpreterLanguageGotchaTests {
             CatchClauses: null,
             FinallyBlock: new ThrowStatement(new New(TypeReference.To<ArgumentException>())));
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(Interpreter.Compile(node));
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         }).Throws<ArgumentException>();
     }
 
@@ -428,7 +428,7 @@ public class InterpreterLanguageGotchaTests {
                 ]),
             caught
         ], [caught]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
@@ -439,7 +439,7 @@ public class InterpreterLanguageGotchaTests {
             new Constant(resource),
             new ThrowStatement(new New(TypeReference.To<InvalidOperationException>())));
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(Interpreter.Compile(node));
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         }).Throws<InvalidOperationException>();
         await Assert.That(resource.Disposed).IsTrue();
     }
@@ -453,7 +453,7 @@ public class InterpreterLanguageGotchaTests {
             new Constant(list),
             new Invoke(new Member(new Constant(list), "Add"), new Constant(99L)));
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(Interpreter.Compile(node));
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         }).Throws<InvalidOperationException>();
     }
 
@@ -465,14 +465,14 @@ public class InterpreterLanguageGotchaTests {
             new IndexAccess(arr, new Constant(9L))
         ], [arr]);
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(Interpreter.Compile(node));
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         }).Throws<IndexOutOfRangeException>();
     }
 
     [Test]
     public async Task Member_OnNull_CompileRejects() {
         var node = new Member(new Constant(null), "Length");
-        await Assert.That(() => Interpreter.Compile(node))
+        await Assert.That(() => CSharpInterpreter.Compile(node))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("does not contain a member");
     }
@@ -490,7 +490,7 @@ public class InterpreterLanguageGotchaTests {
                 new Assignment(seen, new Constant(1L))),
             new Add(i, seen)
         ], [i, seen]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(5L);
     }
 
@@ -499,7 +499,7 @@ public class InterpreterLanguageGotchaTests {
         var node = new LessThan(
             new LessThan(new Constant(1L), new Constant(2L)),
             new Constant(3L));
-        await Assert.That(() => Interpreter.Compile(node)).Throws<InvalidOperationException>();
+        await Assert.That(() => CSharpInterpreter.Compile(node)).Throws<InvalidOperationException>();
     }
 
     private sealed class TrackingDisposable : IDisposable {

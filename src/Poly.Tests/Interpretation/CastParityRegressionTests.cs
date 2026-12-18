@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -207,9 +207,9 @@ public class CastParityRegressionTests {
                 new SuspendNode(new Constant(0L), "mid"),
                 new TypeCast(new Constant(3), TypeReference.To<double>()),
             ]));
-        var program = Interpreter.Compile(node);
+        var program = CSharpInterpreter.Compile(node);
 
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { null }));
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { null }));
         await Assert.That(exec.IsSuspended).IsTrue();
         using var resumed = exec.Resume();
         await Assert.That(resumed.Result.GetValue<double>()).IsEqualTo(3.0);
@@ -224,9 +224,9 @@ public class CastParityRegressionTests {
                 new SuspendNode(new Constant(0L), "mid"),
                 new TypeCast(new Constant(3), TypeReference.To<double>()),
             ]));
-        var program = Interpreter.Compile(node);
+        var program = CSharpInterpreter.Compile(node);
 
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { 1.5 }));
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { 1.5 }));
         await Assert.That(exec.IsSuspended).IsFalse();
         await Assert.That(exec.Result.GetValue<double>()).IsEqualTo(1.5);
     }

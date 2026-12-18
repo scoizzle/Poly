@@ -269,6 +269,9 @@ public static partial class AbiEmitter {
         /// this stays false.</summary>
         public bool IsRootBody { get; set; }
         public AnalysisResult? Analysis { get; set; }
+        /// <summary>The analysis' explicit type system (required for runtime argument writes).</summary>
+        public ITypeSystem TypeSystem => Analysis?.TypeSystem
+            ?? throw new InvalidOperationException("the ABI emitter has no analysis type system.");
         /// <summary>The declared <c>Task</c> / <c>Task&lt;T&gt;</c> return of an <c>IsAsync</c>
         /// function body being compiled; <see cref="EmitReturn"/> wraps every return in a
         /// completed task while it is set. Null for lambdas and non-async bodies.</summary>

@@ -45,6 +45,7 @@ public class ModuleArchitectureTests {
         ["DomainModeling"] = 6,
         ["CSharp"] = 7,
         ["Extension"] = 7,
+        ["TestGeneration"] = 7,
         ["Compile"] = 8,
         ["DslCompiler"] = 9,
         ["Mcp"] = 9,
@@ -62,43 +63,9 @@ public class ModuleArchitectureTests {
     private static readonly Dictionary<string, string> WrongWayAllowList = new(StringComparer.Ordinal) {
         // Edge 1: Analysis -> Interpretation (AstTypeIdentity and AST-backed definitions move down in slice 6).
         ["Poly/Analysis/AnalysisTypeSystem.cs"] = "slice 6",
-        // Edge 2: Analysis -> C# default type system (slice 4 cuts the default and moves C# out).
-        ["Poly/Analysis/AnalysisContext.cs"] = "slice 4",
-        ["Poly/Analysis/AnalysisResult.cs"] = "slice 4",
-        // Edge 3: Introspection -> C# built-ins/shared (slice 4 adds the neutral CLR type system).
-        ["Poly/Introspection/CommonLanguageRuntime/ClrTypeDefinition.cs"] = "slice 4",
-        // Edge 4: Interpretation.Analysis -> C# rules (slice 4 declares neutral rule interfaces).
-        ["Poly/Interpretation/Analysis/ConstantFolding/ConstantFoldingPass.cs"] = "slice 4 (C#), slice 7 (DomainObject)",
-        ["Poly/Interpretation/Analysis/Semantics/AwaitPattern.cs"] = "slice 4",
-        ["Poly/Interpretation/Analysis/Semantics/DateOffsetRule.cs"] = "slice 4",
-        ["Poly/Interpretation/Analysis/Semantics/SyntaxTypeCompatibilityAnalyzer.cs"] = "slice 4",
-        ["Poly/Interpretation/Analysis/Semantics/TypeDefinitionNodeAnalyzer.cs"] = "slice 4",
-        // Edge 5: Interpretation.Vm.Abi -> C# shared type system (slice 4 passes the caller's ITypeSystem).
-        ["Poly/Interpretation/Vm/Abi/LocalType.cs"] = "slice 4",
-        // Edge 6: DomainModeling -> C# (slice 4 moves the C# extension and cuts these 23 files).
-        ["Poly/DomainModeling/Compile/CatalogIndex.cs"] = "slice 4",
-        ["Poly/DomainModeling/Compile/ConstraintCompiler.cs"] = "slice 4",
-        ["Poly/DomainModeling/Compile/DomainSession.Emit.cs"] = "slice 4",
-        ["Poly/DomainModeling/Compile/DomainSession.cs"] = "slice 4",
-        ["Poly/DomainModeling/Libraries/Storage/UniqueConstraintCompiler.cs"] = "slice 4",
-        ["Poly/DomainModeling/Libraries/Temporal/TemporalLowering.cs"] = "slice 4",
-        ["Poly/DomainModeling/Libraries/Tests/TestsArtifactContributor.cs"] = "slice 4",
-        ["Poly/DomainModeling/Lowering/ConstraintCheckWriter.cs"] = "slice 4",
-        ["Poly/DomainModeling/Lowering/DomainExpressionLoweringPass.Calls.cs"] = "slice 4",
-        ["Poly/DomainModeling/Lowering/DomainExpressionLoweringPass.Match.cs"] = "slice 4",
-        ["Poly/DomainModeling/Lowering/DomainExpressionLoweringPass.Temporal.cs"] = "slice 4",
-        ["Poly/DomainModeling/Lowering/DomainToCSharpExporter.Actions.cs"] = "slice 4",
-        ["Poly/DomainModeling/Lowering/DomainToCSharpExporter.Invariants.cs"] = "slice 4",
-        ["Poly/DomainModeling/Lowering/DomainToCSharpExporter.Notify.Deferral.cs"] = "slice 4",
-        ["Poly/DomainModeling/Lowering/DomainToCSharpExporter.Notify.Dispatch.cs"] = "slice 4",
-        ["Poly/DomainModeling/Lowering/DomainToCSharpExporter.Stages.cs"] = "slice 4",
-        ["Poly/DomainModeling/Lowering/DomainToCSharpExporter.StoreBind.cs"] = "slice 4",
-        ["Poly/DomainModeling/Lowering/DomainToCSharpExporter.cs"] = "slice 4",
-        ["Poly/DomainModeling/Lowering/EffectLoweringPass.cs"] = "slice 4",
-        ["Poly/DomainModeling/Lowering/FailureLowering.cs"] = "slice 4",
-        ["Poly/DomainModeling/Meaning/DomainTypeDefinitionProvider.cs"] = "slice 4",
-        ["Poly/DomainModeling/Meaning/DomainTypeMapping.cs"] = "slice 4",
-        ["Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs"] = "slice 4",
+        // ConstantFoldingPass still references DomainObject (slice 7 extracts Interpretation without DomainModeling);
+        // its C# edge is gone in slice 4.
+        ["Poly/Interpretation/Analysis/ConstantFolding/ConstantFoldingPass.cs"] = "slice 7",
         // Outside the plan's 35: Interpretation -> DomainModeling.Ontology.DomainObject (slice 7 extracts Interpretation
         // without DomainModeling; discovered while writing the guard).
         ["Poly/Interpretation/NodeFacts.cs"] = "slice 7",
@@ -253,7 +220,7 @@ public class ModuleArchitectureTests {
     [Test]
     public async Task Guard_ScansInterpolationHoles_AndIgnoresEscapedBraces() {
         var monolith = SolutionProjects().Single(project => project.Name == "Poly");
-        const string reference = "Interpretation.CSharp.CSharpTypeSystem.Shared";
+        const string reference = "Poly.Extensions.CSharp.CSharpTypeSystem.Shared";
         var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
             ["Poly/Analysis/GuardProbeFormat.cs"] =
                 "namespace Poly.Analysis;\ninternal sealed class GuardProbeFormat { private string Value => $\"{" + reference + ":N2}\"; }\n",
@@ -306,7 +273,7 @@ public class ModuleArchitectureTests {
                 "using Hint = Poly.DomainModeling.Compile.DomainSession;\nnamespace Poly.Interpretation;\ninternal sealed class GuardProbeAlias { }\n",
             // A comment and a string literal name higher namespaces but are not references.
             ["Poly/Ast/GuardProbeText.cs"] =
-                "namespace Poly.Ast;\ninternal sealed class GuardProbeText {\n    // using Poly.DomainModeling.Compile;\n    private const string Note = \"Poly.Interpretation.CSharp\";\n}\n",
+                "namespace Poly.Ast;\ninternal sealed class GuardProbeText {\n    // using Poly.DomainModeling.Compile;\n    private const string Note = \"Poly.Extensions.CSharp\";\n}\n",
         };
         var violations = ScanProject(monolith, probes);
 
@@ -425,7 +392,7 @@ public class ModuleArchitectureTests {
     private static readonly Regex NamespaceReferencePattern = new(@"\bPoly(?:\.[A-Za-z_][A-Za-z0-9_]*)+", RegexOptions.Compiled);
 
     private static readonly Regex PartialModuleRootPattern = new(
-        @"(?<![\w.:@])(?<root>Ast|Analysis|Introspection|Interpretation|CSharp|DomainModeling|Runtime|Grammar|Mcp|Compile|DslCompiler|Packs)(?<rest>(?:\.[A-Za-z_]\w*)+)",
+        @"(?<![\w.:@])(?<root>Ast|Analysis|Introspection|Interpretation|CSharp|DomainModeling|Runtime|Grammar|Mcp|Compile|DslCompiler|Packs|Extensions)(?<rest>(?:\.[A-Za-z_]\w*)+)",
         RegexOptions.Compiled);
 
     private static readonly Regex TypeDeclarationPattern = new(
@@ -719,6 +686,8 @@ public class ModuleArchitectureTests {
         "Poly" => "DomainModeling",
         "Poly.Runtime" => "Runtime",
         "Poly.Grammar" => "Grammar",
+        "Poly.Extensions.CSharp" => "CSharp",
+        "Poly.Extensions.TestGeneration" => "TestGeneration",
         "Poly.Mcp" => "Mcp",
         "Poly.Compile" => "Compile",
         "Poly.DslCompiler" => "DslCompiler",
@@ -753,11 +722,12 @@ public class ModuleArchitectureTests {
     }
 
     private static string? ModuleOfFile(string logicalPath) {
+        if (logicalPath.StartsWith("Poly.Extensions.CSharp/", StringComparison.Ordinal)) return "CSharp";
+        if (logicalPath.StartsWith("Poly.Extensions.TestGeneration/", StringComparison.Ordinal)) return "TestGeneration";
         if (logicalPath.StartsWith("Poly/Grammar/", StringComparison.Ordinal)) return "Grammar";
         if (logicalPath.StartsWith("Poly/Introspection/", StringComparison.Ordinal)) return "Introspection";
         if (logicalPath.StartsWith("Poly/Ast/", StringComparison.Ordinal)) return "Ast";
         if (logicalPath.StartsWith("Poly/Analysis/", StringComparison.Ordinal)) return "Analysis";
-        if (logicalPath.StartsWith("Poly/Interpretation/CSharp/", StringComparison.Ordinal)) return "CSharp";
         if (logicalPath.StartsWith("Poly/Interpretation/", StringComparison.Ordinal)) return "Interpretation";
         if (logicalPath.StartsWith("Poly/DomainModeling/", StringComparison.Ordinal)) return "DomainModeling";
         if (logicalPath.StartsWith("Poly.Grammar/", StringComparison.Ordinal)) return "Grammar";
@@ -776,7 +746,7 @@ public class ModuleArchitectureTests {
     }
 
     private static string? TargetModule(string namespaceName) {
-        if (NamespaceIs(namespaceName, "Poly.Interpretation.CSharp")) return "CSharp";
+        if (NamespaceIs(namespaceName, "Poly.Extensions.CSharp")) return "CSharp";
         if (NamespaceIs(namespaceName, "Poly.Grammar")) return "Grammar";
         if (NamespaceIs(namespaceName, "Poly.Introspection")) return "Introspection";
         if (NamespaceIs(namespaceName, "Poly.Ast")) return "Ast";

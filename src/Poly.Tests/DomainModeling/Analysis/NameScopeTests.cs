@@ -3,7 +3,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.DomainModeling.Analysis;
 
@@ -905,7 +905,7 @@ public sealed class NameScopeTests {
             throw new InvalidOperationException($"Probe DSL did not apply: {mutation.FailureSummary}");
         analysis = session.Analyze(mutation.Root);
         var module = DomainProgramProjection.ToSyntax(mutation.Root, (INodeMetadataProvider)analysis);
-        var vm = DomainSession.AnalyzeModule(module);
+        var vm = DomainSession.AnalyzeModule(module, CSharpTypeSystem.Shared);
         var source = new CSharpWriter(vm).Write(module);
         return ExportedCSharp.CompileWithWarningsAsErrors("S02Probe", [("Probe.cs", source)]);
     }

@@ -8,7 +8,7 @@ public class UsingStatementVmTests {
     public async Task Using_NonIDisposable_SkipsDispose_Completes() {
         // Product: Dispose only when resource is IDisposable (IfThen TypeIs) — non-disposable skips.
         var node = new UsingStatement(new Constant("not-disposable"), new Constant(42L));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         // Product skips Dispose when resource is not IDisposable; using body is void-coerced.
         await Assert.That(exec.Result.IsVoid).IsTrue();
     }
@@ -20,7 +20,7 @@ public class UsingStatementVmTests {
         var node = new UsingStatement(
             new Constant(outer),
             new UsingStatement(new Constant(inner), new Constant(1L)));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(inner.Disposed).IsTrue();
         await Assert.That(outer.Disposed).IsTrue();
     }

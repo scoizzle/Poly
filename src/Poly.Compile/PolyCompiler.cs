@@ -8,6 +8,7 @@ using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Language;
 using Poly.DomainModeling.Ontology;
+using Poly.Extensions.CSharp;
 using Poly.Grammar;
 
 namespace Poly.Compile;
@@ -51,7 +52,10 @@ public sealed class PolyCompiler {
         if (!ReferenceEquals(catalog, options.Catalog))
             throw new ArgumentException(
                 "The catalog must be the one the session options resolve against.", nameof(catalog));
-        _options = options with { Authoring = true };
+        _options = options with {
+            Authoring = true,
+            TargetTypeSystem = options.TargetTypeSystem ?? Poly.Extensions.CSharp.CSharpTypeSystem.Shared,
+        };
     }
 
     /// <summary>The domain name when the document sets none. Defaults to <c>PolyDomain</c>.</summary>

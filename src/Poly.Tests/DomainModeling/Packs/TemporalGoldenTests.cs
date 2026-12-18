@@ -3,8 +3,9 @@ using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
+using Poly.Interpretation;
 namespace Poly.Tests.DomainModeling.Packs;
 
 /// <summary>
@@ -26,7 +27,7 @@ namespace Poly.Tests.DomainModeling.Packs;
 /// </summary>
 public sealed class TemporalGoldenTests {
     private static DomainSession TemporalInputs() =>
-        LibraryCatalog.Core.Language;
+        TestCatalogs.Core.Language;
 
     private static Domain Apply(string poly, DomainSession inputs) {
         var changes = new PolyDslParser(poly, inputs).Parse();
@@ -291,7 +292,7 @@ public sealed class TemporalGoldenTests {
     [Test]
     public async Task SessionWithoutTemporalPack_AssignNowMinusDays_RejectsAuthoring() {
         // Raw session never calls LoadTemporal, so Now/duration forms stay unregistered.
-        var raw = SessionBuilder.CreateEmpty().LoadCore().Build();
+        var raw = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build();
         await Assert.That(() => new PolyDslParser(PackAbsentDomain, raw).Parse())
             .Throws<FormatException>();
     }

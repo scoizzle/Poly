@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -13,9 +13,9 @@ public class ParameterNodeTests {
         var param = new Parameter("x", TypeReference.To<int>());
 
         // Act
-        var program = Interpreter.Compile(param);
-        using var exec42 = Interpreter.Execute(program, s => s.SetArgs(42));
-        using var exec100 = Interpreter.Execute(program, s => s.SetArgs(100));
+        var program = CSharpInterpreter.Compile(param);
+        using var exec42 = CSharpInterpreter.Execute(program, s => s.SetArgs(42));
+        using var exec100 = CSharpInterpreter.Execute(program, s => s.SetArgs(100));
 
         // Assert
         await Assert.That(exec42.GetValue<long>()).IsEqualTo(42L);
@@ -28,9 +28,9 @@ public class ParameterNodeTests {
         var param = new Parameter("name", TypeReference.To<string>());
 
         // Act
-        var program = Interpreter.Compile(param);
-        using var execHello = Interpreter.Execute(program, s => s.SetArgs("hello"));
-        using var execWorld = Interpreter.Execute(program, s => s.SetArgs("world"));
+        var program = CSharpInterpreter.Compile(param);
+        using var execHello = CSharpInterpreter.Execute(program, s => s.SetArgs("hello"));
+        using var execWorld = CSharpInterpreter.Execute(program, s => s.SetArgs("world"));
 
         // Assert
         await Assert.That(execHello.GetValue<string>()).IsEqualTo("hello");
@@ -43,9 +43,9 @@ public class ParameterNodeTests {
         var param = new Parameter("value", TypeReference.To<double>());
 
         // Act
-        var program = Interpreter.Compile(param);
-        using var execPi = Interpreter.Execute(program, s => s.SetArgs(3.14));
-        using var execE = Interpreter.Execute(program, s => s.SetArgs(2.71));
+        var program = CSharpInterpreter.Compile(param);
+        using var execPi = CSharpInterpreter.Execute(program, s => s.SetArgs(3.14));
+        using var execE = CSharpInterpreter.Execute(program, s => s.SetArgs(2.71));
 
         // Assert
         await Assert.That(execPi.GetValue<double>()).IsEqualTo(3.14);
@@ -58,9 +58,9 @@ public class ParameterNodeTests {
         var param = new Parameter("flag", TypeReference.To<bool>());
 
         // Act
-        var program = Interpreter.Compile(param);
-        using var execTrue = Interpreter.Execute(program, s => s.SetArgs(true));
-        using var execFalse = Interpreter.Execute(program, s => s.SetArgs(false));
+        var program = CSharpInterpreter.Compile(param);
+        using var execTrue = CSharpInterpreter.Execute(program, s => s.SetArgs(true));
+        using var execFalse = CSharpInterpreter.Execute(program, s => s.SetArgs(false));
 
         // Assert
         await Assert.That(execTrue.GetValue<bool>()).IsTrue();
@@ -74,9 +74,9 @@ public class ParameterNodeTests {
         var y = new Parameter("y", TypeReference.To<int>());
 
         // Act - Just return the first parameter
-        var program = Interpreter.Compile(x);
-        using var exec10 = Interpreter.Execute(program, s => s.SetArgs(10));
-        using var exec5 = Interpreter.Execute(program, s => s.SetArgs(5));
+        var program = CSharpInterpreter.Compile(x);
+        using var exec10 = CSharpInterpreter.Execute(program, s => s.SetArgs(10));
+        using var exec5 = CSharpInterpreter.Execute(program, s => s.SetArgs(5));
 
         // Assert
         await Assert.That(exec10.GetValue<long>()).IsEqualTo(10L);
@@ -89,9 +89,9 @@ public class ParameterNodeTests {
         var param = new Parameter("value");
 
         // Act
-        var program = Interpreter.Compile(param);
-        using var execInt = Interpreter.Execute(program, s => s.SetArgs(42));
-        using var execStr = Interpreter.Execute(program, s => s.SetArgs("test"));
+        var program = CSharpInterpreter.Compile(param);
+        using var execInt = CSharpInterpreter.Execute(program, s => s.SetArgs(42));
+        using var execStr = CSharpInterpreter.Execute(program, s => s.SetArgs("test"));
 
         // Assert - Can accept any object
         await Assert.That(execInt.GetValue<long>()).IsEqualTo(42L);
@@ -105,7 +105,7 @@ public class ParameterNodeTests {
         var node = new Add(param, param);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node), s => s.SetArgs(7));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node), s => s.SetArgs(7));
 
         // Assert - both uses of the parameter resolve to the one argument
         await Assert.That(exec.GetValue<long>()).IsEqualTo(14L);

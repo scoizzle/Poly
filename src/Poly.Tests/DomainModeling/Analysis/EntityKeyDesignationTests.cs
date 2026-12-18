@@ -4,7 +4,7 @@ using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Queries;
 using Poly.Grammar;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.DomainModeling.Analysis;
 
@@ -239,7 +239,7 @@ public sealed class EntityKeyDesignationTests {
 
     // ── #405 key authoring arm: `key(a, b)` is an entity header clause immediately before `{` ──
 
-    private static DomainSession Session => LibraryCatalog.Core.Authoring;
+    private static DomainSession Session => TestCatalogs.Core.Authoring;
 
     private static Poly.DomainModeling.Evolution.EvolutionResult Compile(string poly) =>
         new Poly.DomainModeling.Evolution.DomainEvolution(DomainTestFactory.Create("_", [], []))

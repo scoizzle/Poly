@@ -2,7 +2,7 @@ using Poly.DomainModeling.Ontology;
 using Poly.Ast.Nodes;
 using Poly.DomainModeling.Compile;
 
-namespace Poly.DomainModeling.Libraries.Tests;
+namespace Poly.Extensions.TestGeneration;
 
 /// <summary>
 /// The generated test compilation unit for one entity. Id path is the domain name plus the entity

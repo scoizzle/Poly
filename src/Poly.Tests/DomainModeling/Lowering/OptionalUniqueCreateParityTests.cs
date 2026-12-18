@@ -2,7 +2,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 using Poly.Tests.TestHelpers;
 

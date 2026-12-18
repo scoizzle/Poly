@@ -143,7 +143,7 @@ internal static class PrintBaselineBuiltCases {
         cases.Add(Printed("facet-unregistered-type", bare, () => Dom(Ent("A", [Prop("Name") with { Facets = [new UnregisteredFacet()] }]))));
         cases.Add(Printed("annotation-registry-printer", "AnnotationRegistry of LibraryCatalog.Core.Authoring",
             () => Dom(Ent("A", [Prop("Name") with { Facets = [new Annotation("column", new Dictionary<string, AnnotationValue> { ["0"] = new AnnotationString("N") })] }]) with { Facets = [new Annotation("table", new Dictionary<string, AnnotationValue> { ["0"] = new AnnotationString("T") })] }),
-            () => new DomainDslPrinter(LibraryCatalog.Core.Authoring.Annotations)));
+            () => new DomainDslPrinter(TestCatalogs.Core.Authoring.Annotations)));
 
         // uses: elision against the implicit set, and a pinned uses
         var implicitIds = ProductCatalog.ImplicitIds;

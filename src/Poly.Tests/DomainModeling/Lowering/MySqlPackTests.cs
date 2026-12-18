@@ -9,7 +9,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 public class MySqlPackTests {
     [Test]
     public async Task AddPack_MySql_AppliesTypeMaps() {
-        var builder = SessionBuilder.CreateEmpty();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared);
 
         builder.Load(new MySqlLibrary());
 

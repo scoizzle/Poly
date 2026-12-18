@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
@@ -13,20 +13,20 @@ namespace Poly.Tests.Interpretation;
 /// </summary>
 public class SuspendStateTests {
     private static async Task AssertSuspendRejected(Node node) {
-        var error = Assert.Throws<VmCompileRejectedException>(() => Interpreter.Compile(node));
+        var error = Assert.Throws<VmCompileRejectedException>(() => CSharpInterpreter.Compile(node));
         await Assert.That(error.Message).Contains("SuspendNode");
     }
 
     [Test]
     public async Task VariableSetBeforeSuspend_ReadsThatValueAfterResume() {
         var x = new Variable("x");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(x, new Constant(41L)),
             new SuspendNode(new Constant(0L), "mid"),
             new Add(x, new Constant(1L)),
         ], [x]));
 
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.IsSuspended).IsTrue();
         using var resumed = exec.Resume();
         await Assert.That(resumed.Result.GetValue<long>()).IsEqualTo(42L);
@@ -43,7 +43,7 @@ public class SuspendStateTests {
             new Add(b, new Constant(1L)),
         ], [a, b]);
 
-        var built = AbiEmitter.Build(node, Interpreter.Analyze(node), CompilationMode.NoDebug);
+        var built = AbiEmitter.Build(node, CSharpInterpreter.Analyze(node), CompilationMode.NoDebug);
         var aOffset = built.DebugInfo.Variables.Single(v => v.Name == "a").FrameOffset;
         var bOffset = built.DebugInfo.Variables.Single(v => v.Name == "b").FrameOffset;
 
@@ -69,13 +69,13 @@ public class SuspendStateTests {
     [Test]
     public async Task DoubleVariableAcrossSuspend_KeepsItsValue() {
         var d = new Variable("d");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(d, new Constant(1.5)),
             new SuspendNode(new Constant(0L), "mid"),
             new Multiply(d, new Constant(2.0)),
         ], [d]));
 
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.IsSuspended).IsTrue();
         using var resumed = exec.Resume();
         await Assert.That(resumed.Result.GetValue<double>()).IsEqualTo(3.0);
@@ -84,14 +84,14 @@ public class SuspendStateTests {
     [Test]
     public async Task ArrayHandleAcrossSuspend_SurvivesResume() {
         var cols = new Variable("cols");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(cols, new NewArray(TypeReference.To<long>(), new Constant(4L))),
             new Assignment(new IndexAccess(cols, new Constant(1L)), new Constant(5L)),
             new SuspendNode(new Constant(0L), "mid"),
             new IndexAccess(cols, new Constant(1L)),
         ], [cols]));
 
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.IsSuspended).IsTrue();
         using var resumed = exec.Resume();
         await Assert.That(resumed.Result.GetValue<long>()).IsEqualTo(5L);
@@ -114,7 +114,7 @@ public class SuspendStateTests {
             new Assignment(i, new Add(i, new Constant(1L))),
             new Assignment(sum, new Add(sum, i)));
 
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(sum, new Constant(0L)),
             before,
             new SuspendNode(new Constant(0L), "mid"),
@@ -122,7 +122,7 @@ public class SuspendStateTests {
             sum,
         ], [sum, i]));
 
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.IsSuspended).IsTrue();
         using var resumed = exec.Resume();
         await Assert.That(resumed.Result.GetValue<long>()).IsEqualTo(37L);
@@ -141,9 +141,9 @@ public class SuspendStateTests {
                 new SuspendNode(new Constant(0L), "mid"),
                 new Constant(41L),
             ]));
-        var program = Interpreter.Compile(node);
+        var program = CSharpInterpreter.Compile(node);
 
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { null }));
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { null }));
         await Assert.That(exec.IsSuspended).IsTrue();
         using var resumed = exec.Resume();
         await Assert.That(resumed.Result.GetValue<long>()).IsEqualTo(41L);
@@ -159,9 +159,9 @@ public class SuspendStateTests {
             new SuspendNode(new Constant(0L), "mid"),
             new Constant(1L),
         ]));
-        var program = Interpreter.Compile(node);
+        var program = CSharpInterpreter.Compile(node);
 
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(4L));
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(4L));
         await Assert.That(exec.IsSuspended).IsTrue();
         using var resumed = exec.Resume();
         await Assert.That(resumed.Result.GetValue<long>()).IsEqualTo(8L);
@@ -183,9 +183,9 @@ public class SuspendStateTests {
             x,
         ])));
         var outer = new Invoke(new Lambda([a, b], new Block([inner, b])));
-        var program = Interpreter.Compile(outer);
+        var program = CSharpInterpreter.Compile(outer);
 
-        using var exec = Interpreter.Execute(program, s => {
+        using var exec = CSharpInterpreter.Execute(program, s => {
             s.Stack.SetStackPointer(4);
             s.Stack.RawSlots[0] = 0L;
             s.Stack.RawSlots[4] = 7L;
@@ -199,13 +199,13 @@ public class SuspendStateTests {
     [Test]
     public async Task GetLocalsAtSuspend_ReturnsSuspendedValues() {
         var x = new Variable("x");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(x, new Constant(41L)),
             new SuspendNode(new Constant(0L), "mid"),
             new Add(x, new Constant(1L)),
         ], [x]));
 
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.IsSuspended).IsTrue();
         var locals = VmDebugger.GetLocals(exec.State);
         var xEntry = locals.FirstOrDefault(l => l.Name == "x");
@@ -216,7 +216,7 @@ public class SuspendStateTests {
     [Test]
     public async Task DebuggerContinueToSuspend_ReportsSuspendedLocals() {
         var x = new Variable("x");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(x, new Constant(41L)),
             new SuspendNode(new Constant(0L), "mid"),
             new Add(x, new Constant(1L)),

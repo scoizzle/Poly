@@ -5,8 +5,8 @@ using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
 using Poly.Interpretation.Vm;
+using Poly.Introspection;
 using Poly.Runtime;
 
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -32,6 +32,7 @@ namespace Poly.DomainModeling.Runtime;
 public sealed partial class ModuleInstanceExecutor {
     private readonly object _gate = new();
     private readonly Domain _domain;
+    private readonly ITypeSystem _moduleTypeSystem;
     private readonly AnalysisResult _analysis;
     private IReadOnlyList<TypeDefinitionNode> _module;
     private IReadOnlyList<ITypeSource> _types;
@@ -79,15 +80,16 @@ public sealed partial class ModuleInstanceExecutor {
         _domain = domain;
         _module = [.. RuntimeAnalysisCache.GetOrLower(domain).Select(BindParameterBodies)];
         _analysis = RuntimeAnalysisCache.Analysis(domain);
-        (_types, _declarations) = BuildTypes(_module);
+        _moduleTypeSystem = RuntimeAnalysisCache.Session(domain).ModuleTypeSystem;
+        (_types, _declarations) = BuildTypes(_module, _moduleTypeSystem);
     }
 
     private static (IReadOnlyList<ITypeSource> Sources, AstTypeRegistry Declarations) BuildTypes(
-        IReadOnlyList<TypeDefinitionNode> module) {
+        IReadOnlyList<TypeDefinitionNode> module, ITypeSystem typeSystem) {
         // The AST definitions capture this context's scope at construction, so the
         // CLR DomainResult pair (Poly.Runtime) must be in the context before the module types are
         // registered.
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(typeSystem);
         ctx.AddSource(DomainResultTypeProvider.Instance);
         var analyzer = new TypeDefinitionNodeAnalyzer();
         foreach (var type in module) {
@@ -430,7 +432,7 @@ public sealed partial class ModuleInstanceExecutor {
         // Nested When calls compile against the type provider, not the cache list.
         // Rebuild so the next action sees the replaced or cleared handler.
         _module = [.. module.Select(BindParameterBodies)];
-        (_types, _declarations) = BuildTypes(_module);
+        (_types, _declarations) = BuildTypes(_module, _moduleTypeSystem);
         _compiled.Clear();
         _bound.Clear();
     }
@@ -631,7 +633,7 @@ public sealed partial class ModuleInstanceExecutor {
             ?? throw new InvalidOperationException(
                 $"Type '{entityName}' is missing from the module declarations.");
         var program = Interpreter.TryCompile(
-            body, _types, ctx => {
+            body, _types, _moduleTypeSystem, ctx => {
                 AnnotateThis(ctx, body, entityType);
                 if (parameters.Count > 0)
                     BindRootParameterUses(ctx, body, parameters);

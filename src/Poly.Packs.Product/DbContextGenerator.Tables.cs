@@ -3,9 +3,10 @@ using Poly.Ast.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
+using Poly.Interpretation;
 namespace Poly.Packs.Product;
 
 // DbContextGenerator (Tables) — entity config block: ToTable, shadow key, columns, indexes, navigations, table names.

@@ -28,7 +28,7 @@ static class ModuleExec {
             _ = RuntimeAnalysisCache.GetOrLower(domain, bound, boundAnalysis.RequireClean());
             return new ModuleInstanceExecutor(domain);
         }
-        var builder = SessionBuilder.CreateEmpty();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared);
         builder.LoadCore();
         var ids = domain.Extensions.Count > 0
             ? domain.Extensions
@@ -36,7 +36,7 @@ static class ModuleExec {
         foreach (var id in ids) {
             if (string.Equals(id, "persistence", StringComparison.Ordinal))
                 continue;
-            builder.Load(LibraryCatalog.Core.Resolve(id));
+            builder.Load(TestCatalogs.Core.Resolve(id));
         }
         builder.Load(new PersistenceEmitLibrary());
         var session = builder.Build();

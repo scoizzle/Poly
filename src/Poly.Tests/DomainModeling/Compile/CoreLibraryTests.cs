@@ -18,13 +18,13 @@ public sealed class CoreLibraryTests {
 
     [Test]
     public async Task Core_RegistrationEntersThroughLoad() {
-        var core = SessionBuilder.CreateEmpty().LoadCore().Build();
+        var core = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build();
         await Assert.That(core.Contributions
                 .Count(c => c == new StageContribution(PipelineStage.Analyze, CoreLibrary.CoreId))).IsEqualTo(1);
         await Assert.That(core.Contributions
                 .Count(c => c == new StageContribution(PipelineStage.Lower, CoreLibrary.CoreId))).IsEqualTo(1);
 
-        var bare = SessionBuilder.CreateEmpty().Load(new MarkerLibrary()).Build();
+        var bare = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new MarkerLibrary()).Build();
         var domain = DomainFactory.Create("D");
         var analysis = DomainSession.ForExtensions([]).Analyze(domain);
 
@@ -47,7 +47,7 @@ public sealed class CoreLibraryTests {
 
     [Test]
     public async Task Core_RegisteredOutsideLoad_AnalyzeStillRefuses() {
-        var builder = SessionBuilder.CreateEmpty().Load(new MarkerLibrary());
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new MarkerLibrary());
         builder.AddContribution(PipelineStage.Analyze, CoreLibrary.CoreId);
 
         var session = builder.Build();
@@ -59,7 +59,7 @@ public sealed class CoreLibraryTests {
 
     [Test]
     public async Task Core_AnalyzerPipelineRequiresCoreLibrary() {
-        var session = SessionBuilder.CreateEmpty().Load(new MarkerLibrary()).Build();
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new MarkerLibrary()).Build();
 
         await Assert.That(() => session.Analyze(DomainFactory.Create("D")))
             .Throws<InvalidOperationException>()
@@ -68,7 +68,7 @@ public sealed class CoreLibraryTests {
 
     [Test]
     public async Task Core_LoadingCoreTwice_Throws() {
-        await Assert.That(() => SessionBuilder.CreateEmpty().LoadCore().LoadCore())
+        await Assert.That(() => SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadCore())
             .Throws<InvalidOperationException>()
             .WithMessageContaining(CoreLibrary.CoreId);
     }

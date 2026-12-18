@@ -1,5 +1,5 @@
 using Poly.DomainModeling.Analysis;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 using static Poly.Tests.TestHelpers.ContractContributions;
 

@@ -14,7 +14,7 @@ namespace Poly.Tests.DomainModeling.Packs;
 /// </summary>
 public sealed class TemporalPackPrintRoundTripTests {
     private static DomainSession TemporalInputs() =>
-        LibraryCatalog.Core.Language;
+        TestCatalogs.Core.Language;
 
     private const string TemporalDomain = """
         domain TemporalDomain
@@ -180,7 +180,7 @@ public sealed class TemporalPackPrintRoundTripTests {
 
     [Test]
     public async Task TemporalParse_WithoutPack_NowMinusDays_Rejects() {
-        var raw = SessionBuilder.CreateEmpty().LoadCore().Build();
+        var raw = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build();
         await Assert.That(() => DslExpressionFragment.Resolve(
                 DslExpressionFragment.ParseExpressionFragment("Now - 12 Days"), raw))
             .Throws<FormatException>()
@@ -193,12 +193,12 @@ public sealed class TemporalPackPrintRoundTripTests {
     public async Task TemporalPrint_WithoutPack_DateOperation_Throws() {
         var domain = Apply(TemporalDomain, TemporalInputs());
 
-        var raw = SessionBuilder.CreateEmpty().LoadCore().Build();
+        var raw = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build();
         var noInputsPrinter = new DomainDslPrinter(raw);
         await Assert.That(() => noInputsPrinter.Print(domain))
             .Throws<InvalidOperationException>();
 
-        var rawAgain = new DomainDslPrinter(SessionBuilder.CreateEmpty().LoadCore().Build());
+        var rawAgain = new DomainDslPrinter(SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build());
         await Assert.That(() => rawAgain.Print(domain))
             .Throws<InvalidOperationException>();
     }

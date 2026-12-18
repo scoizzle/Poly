@@ -483,7 +483,7 @@ public class InfrastructureAnalyzerTests {
     // ╚══════════════════════════════════════════════════════════╝
 
     private static TestInfra AnalyzeWithPacks(string poly) {
-        var ctx = LibraryCatalog.Core.Authoring;
+        var ctx = TestCatalogs.Core.Authoring;
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
@@ -665,7 +665,7 @@ public class InfrastructureAnalyzerTests {
             Item: entity { Name: Text }
             """);
 
-        var ctx = SessionBuilder.CreateEmpty()
+        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared)
             .AddStorageConvention(new TestPrefixConvention("p_"))
             .Build();
         ctx.TypeMaps.OverrideSqlColumnType("Text", "text");
@@ -815,7 +815,7 @@ public class InfrastructurePipelineTests {
             .AddAnalyzer(new StoragePass())
             .Build();
 
-        var result = pipeline.Analyze(domain);
+        var result = pipeline.Analyze(domain, settings: CSharpAnalysisSettings.Settings);
 
         var storage = result.GetMetadata<StorageMappingMetadata>(domain);
         await Assert.That(storage).IsNotNull();
@@ -833,7 +833,7 @@ public class InfrastructurePipelineTests {
             Item: entity { Name: Text }
             """);
 
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         var storagePass = new StoragePass();
         storagePass.Analyze(context, domain);
 

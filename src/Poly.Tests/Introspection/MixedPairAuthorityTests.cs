@@ -11,7 +11,7 @@ namespace Poly.Tests.Introspection;
 /// definition that answers anything decided every pair it stood on the deciding side of.
 /// </summary>
 public class MixedPairAuthorityTests {
-    private static readonly ITypeSystem Target = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared;
+    private static readonly ITypeSystem Target = Poly.Extensions.CSharp.CSharpTypeSystem.Shared;
 
     [Test]
     public async Task Operator_ForeignOperandOnTheRight_TheTargetFindsTheOperatorItDeclares() {
@@ -57,7 +57,7 @@ public class MixedPairAuthorityTests {
     public async Task Operator_ModeledLeftOperand_ForeignRight_TheTargetFindsTheRightsDeclaration() {
         var third = new ThirdPlatformDefinition("Third");
         ITypeDefinition modeled = new Poly.Interpretation.Analysis.Semantics.AstTypeDefinition(
-            new Poly.Ast.Nodes.TypeDefinitionNode("Modeled"), new Poly.Interpretation.Analysis.Semantics.AstTypeRegistry(), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+            new Poly.Ast.Nodes.TypeDefinitionNode("Modeled"), new Poly.Interpretation.Analysis.Semantics.AstTypeRegistry(), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
 
         await Assert.That(Target.Operator(OperatorKind.Add, modeled, third)).IsNull()
             .Because("+(long, Third) needs a long on the left; a modeled class does not convert to long");

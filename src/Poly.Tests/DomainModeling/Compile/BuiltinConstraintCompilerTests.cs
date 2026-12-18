@@ -98,7 +98,7 @@ public class BuiltinConstraintCompilerTests {
     }
 
     private static DomainSession Session() =>
-        SessionBuilder.CreateEmpty().LoadCore().Load(new PersistenceEmitLibrary()).Build();
+        SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Load(new PersistenceEmitLibrary()).Build();
 
     /// <summary>Every concrete constraint record in the assembly, in stable order.</summary>
     private static IEnumerable<Constraint> BuiltinConstraints() =>

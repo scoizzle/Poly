@@ -1,8 +1,9 @@
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
+using Poly.Interpretation;
 namespace Poly.Tests.Interpretation;
 
 public class TypeDefinitionNodeAnalyzerTests {
@@ -35,7 +36,7 @@ public class TypeDefinitionNodeAnalyzerTests {
         var analysis = new AnalyzerBuilder()
             .AddAnalyzer(new TypeDefinitionNodeAnalyzer())
             .Build()
-            .Analyze(new Block([baseType, interfaceType, subjectType]));
+            .Analyze(new Block([baseType, interfaceType, subjectType]), settings: CSharpAnalysisSettings.Settings);
         var resolvedType = analysis.GetMetadata<TypeDefinitionMetadata>(subjectType)?.TypeDefinition;
 
         await Assert.That(resolvedType).IsNotNull();
@@ -84,7 +85,7 @@ public class TypeDefinitionNodeAnalyzerTests {
         var analysis = new AnalyzerBuilder()
             .AddAnalyzer(new TypeDefinitionNodeAnalyzer())
             .Build()
-            .Analyze(box);
+            .Analyze(box, settings: CSharpAnalysisSettings.Settings);
         var resolvedType = analysis.GetMetadata<TypeDefinitionMetadata>(box)?.TypeDefinition;
 
         await Assert.That(resolvedType).IsNotNull();
@@ -123,7 +124,7 @@ public class TypeDefinitionNodeAnalyzerTests {
         var analysis = new AnalyzerBuilder()
             .AddAnalyzer(new TypeDefinitionNodeAnalyzer())
             .Build()
-            .Analyze(new Block([widget, box, holder]));
+            .Analyze(new Block([widget, box, holder]), settings: CSharpAnalysisSettings.Settings);
         var closed = analysis.GetMetadata<TypeDefinitionMetadata>(holder)?.TypeDefinition?
             .Properties.Single().MemberTypeDefinition;
 
@@ -148,14 +149,14 @@ public class TypeDefinitionNodeAnalyzerTests {
         var analysis = new AnalyzerBuilder()
             .AddAnalyzer(new TypeDefinitionNodeAnalyzer())
             .Build()
-            .Analyze(new Block([widget, holder]));
+            .Analyze(new Block([widget, holder]), settings: CSharpAnalysisSettings.Settings);
         var resolvedHolder = analysis.GetMetadata<TypeDefinitionMetadata>(holder)?.TypeDefinition;
         var resolvedWidget = analysis.GetMetadata<TypeDefinitionMetadata>(widget)?.TypeDefinition;
 
         await Assert.That(resolvedHolder).IsNotNull();
         await Assert.That(resolvedWidget).IsNotNull();
         var itemsType = resolvedHolder!.Properties.Single().MemberTypeDefinition;
-        await Assert.That(itemsType.GetElementType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsEqualTo(resolvedWidget);
+        await Assert.That(itemsType.GetElementType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsEqualTo(resolvedWidget);
     }
 
     [Test]
@@ -170,7 +171,7 @@ public class TypeDefinitionNodeAnalyzerTests {
         var analysis = new AnalyzerBuilder()
             .AddAnalyzer(new TypeDefinitionNodeAnalyzer())
             .Build()
-            .Analyze(new Block([stay, orderState]));
+            .Analyze(new Block([stay, orderState]), settings: CSharpAnalysisSettings.Settings);
         var resolvedStay = analysis.GetMetadata<TypeDefinitionMetadata>(stay)?.TypeDefinition;
 
         await Assert.That(resolvedStay).IsNotNull();
@@ -189,7 +190,7 @@ public class TypeDefinitionNodeAnalyzerTests {
         var analysis = new AnalyzerBuilder()
             .AddAnalyzer(new TypeDefinitionNodeAnalyzer())
             .Build()
-            .Analyze(holder);
+            .Analyze(holder, settings: CSharpAnalysisSettings.Settings);
         var resolved = analysis.GetMetadata<TypeDefinitionMetadata>(holder)?.TypeDefinition;
 
         await Assert.That(resolved).IsNotNull();
@@ -227,7 +228,7 @@ public class TypeDefinitionNodeAnalyzerTests {
         var analysis = new AnalyzerBuilder()
             .AddAnalyzer(new TypeDefinitionNodeAnalyzer())
             .Build()
-            .Analyze(new Block([sameTypeUnion, mixedTypeUnion]));
+            .Analyze(new Block([sameTypeUnion, mixedTypeUnion]), settings: CSharpAnalysisSettings.Settings);
 
         var sameTypeDefinition = analysis.GetMetadata<TypeDefinitionMetadata>(sameTypeUnion)?.TypeDefinition;
         var mixedTypeDefinition = analysis.GetMetadata<TypeDefinitionMetadata>(mixedTypeUnion)?.TypeDefinition;
@@ -276,7 +277,7 @@ public class TypeDefinitionNodeAnalyzerTests {
         var analysis = new AnalyzerBuilder()
             .AddAnalyzer(new TypeDefinitionNodeAnalyzer())
             .Build()
-            .Analyze(new Block([baseType, subjectType]));
+            .Analyze(new Block([baseType, subjectType]), settings: CSharpAnalysisSettings.Settings);
         var resolvedType = analysis.GetMetadata<TypeDefinitionMetadata>(subjectType)?.TypeDefinition;
 
         await Assert.That(resolvedType).IsNotNull();
@@ -303,7 +304,7 @@ public class TypeDefinitionNodeAnalyzerTests {
         var analysis = new AnalyzerBuilder()
             .AddAnalyzer(new TypeDefinitionNodeAnalyzer())
             .Build()
-            .Analyze(subjectType);
+            .Analyze(subjectType, settings: CSharpAnalysisSettings.Settings);
         var resolvedType = analysis.GetMetadata<TypeDefinitionMetadata>(subjectType)?.TypeDefinition;
 
         await Assert.That(resolvedType).IsNotNull();
@@ -331,7 +332,7 @@ public class TypeDefinitionNodeAnalyzerTests {
         var analysis = new AnalyzerBuilder()
             .AddAnalyzer(new TypeDefinitionNodeAnalyzer())
             .Build()
-            .Analyze(typeNode);
+            .Analyze(typeNode, settings: CSharpAnalysisSettings.Settings);
         var td = analysis.GetMetadata<TypeDefinitionMetadata>(typeNode)?.TypeDefinition;
         await Assert.That(td).IsNotNull();
         var maybe = td!.Properties.Single(p => p.Name == "Maybe");
@@ -371,7 +372,7 @@ public class TypeDefinitionNodeAnalyzerTests {
             ]);
 
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(ctx, new Block([plain, generic, holder]));
 
         var plainDef = ctx.TypeSystem.Resolve("DomainResult");

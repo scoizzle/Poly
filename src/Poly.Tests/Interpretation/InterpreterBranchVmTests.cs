@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
 namespace Poly.Tests.Interpretation;
@@ -24,9 +24,9 @@ public class InterpreterBranchVmTests {
                     Body: WipeThen(new Return(plate)))
             ]));
         var entity = new Parameter("entity", new TypeReference("Branch.ReadLot"));
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new Invoke(new Member(entity, "Read"), new Constant("KEEP")), tda);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new Dictionary<string, object?>()));
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new Dictionary<string, object?>()));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("KEEP");
     }
 
@@ -43,10 +43,10 @@ public class InterpreterBranchVmTests {
                     Body: WipeThen(new Return(plate)),
                     IsStatic: true)
             ]));
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new Invoke(new Member(new TypeReference("Branch.StaticLot"), "Read"), new Constant("KEEP")),
             tda);
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.GetValue<string>()).IsEqualTo("KEEP");
     }
 
@@ -81,9 +81,9 @@ public class InterpreterBranchVmTests {
             ]));
         var bag = new Dictionary<string, object?>();
         var entity = new Parameter("entity", new TypeReference("Branch.RelayLot"));
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new Invoke(new Member(entity, "Wrap"), new Constant("KEEP")), tda);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(bag));
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(bag));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("KEEP");
         await Assert.That(bag["Seen"]).IsEqualTo("KEEP");
         await Assert.That(bag["Plate"]).IsEqualTo("KEEP");
@@ -115,9 +115,9 @@ public class InterpreterBranchVmTests {
             ]));
         var bag = new Dictionary<string, object?>();
         var entity = new Parameter("entity", new TypeReference("Branch.StampLot"));
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new Invoke(new Member(entity, "Relay"), new Constant("KEEP")), tda);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(bag));
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(bag));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("KEEP");
         await Assert.That(bag["Plate"]).IsEqualTo("KEEP");
     }
@@ -135,8 +135,8 @@ public class InterpreterBranchVmTests {
             ]));
         var bag = new Dictionary<string, object?> { ["Name"] = "LOT" };
         var entity = new Parameter("entity", new TypeReference("Branch.NamedLot"));
-        var program = Interpreter.Compile(new Invoke(new Member(entity, "Read")), tda);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(bag));
+        var program = CSharpInterpreter.Compile(new Invoke(new Member(entity, "Read")), tda);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(bag));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("LOT");
     }
 
@@ -157,9 +157,9 @@ public class InterpreterBranchVmTests {
                     ], [a, b]))
             ],
             Properties: [new PropertyDefinitionNode("Plate", TypeReference.To<string>())]));
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new New(new TypeReference("Branch.BuiltLot"), new Constant("KEEP")), tda);
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         var bag = exec.GetValue<Dictionary<string, object?>>();
         await Assert.That(bag).IsNotNull();
         await Assert.That(bag!["Plate"]).IsEqualTo("KEEP");
@@ -173,8 +173,8 @@ public class InterpreterBranchVmTests {
                 new ConstructorDefinitionNode(
                     Body: new Block([new Return(new Constant("nope"))]))
             ]));
-        var program = Interpreter.Compile(new New(new TypeReference("Branch.ReturnedLot")), tda);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(new New(new TypeReference("Branch.ReturnedLot")), tda);
+        using var exec = CSharpInterpreter.Execute(program);
         var bag = exec.GetValue<Dictionary<string, object?>>();
         await Assert.That(bag).IsNotNull();
         await Assert.That(bag!.Count).IsEqualTo(0);
@@ -185,8 +185,8 @@ public class InterpreterBranchVmTests {
         var tda = Analyze(new TypeDefinitionNode(
             "EmptyLot", "Branch",
             Constructors: [new ConstructorDefinitionNode(Body: new Block([]))]));
-        var program = Interpreter.Compile(new New(new TypeReference("Branch.EmptyLot")), tda);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(new New(new TypeReference("Branch.EmptyLot")), tda);
+        using var exec = CSharpInterpreter.Execute(program);
         var bag = exec.GetValue<Dictionary<string, object?>>();
         await Assert.That(bag).IsNotNull();
         await Assert.That(bag!.Count).IsEqualTo(0);
@@ -195,21 +195,21 @@ public class InterpreterBranchVmTests {
     [Test]
     public async Task AstMethod_OmittedTrailingDefaults_UseDefaults() {
         var (tda, call) = Pick(arguments: 0);
-        using var exec = Interpreter.Execute(Interpreter.Compile(call, tda));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(call, tda));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(8L);
     }
 
     [Test]
     public async Task AstMethod_OneExplicitArgument_FillsOnlyTheTrailingDefault() {
         var (tda, call) = Pick(arguments: 1);
-        using var exec = Interpreter.Execute(Interpreter.Compile(call, tda));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(call, tda));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(12L);
     }
 
     [Test]
     public async Task AstMethod_ExplicitArgument_OverridesDefault() {
         var (tda, call) = Pick(arguments: 2);
-        using var exec = Interpreter.Execute(Interpreter.Compile(call, tda));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(call, tda));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(11L);
     }
 
@@ -229,10 +229,10 @@ public class InterpreterBranchVmTests {
                     Body: new Return(extra),
                     IsStatic: true)
             ]));
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new Invoke(new Member(new TypeReference("Branch.TextLot"), "Pick"), new Constant("KEEP")),
             tda);
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.GetValue<string>()).IsEqualTo("DEF");
     }
 
@@ -255,17 +255,17 @@ public class InterpreterBranchVmTests {
                     Body: new Return(extra),
                     IsStatic: true)
             ]));
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new Invoke(new Member(new TypeReference("Branch.OpenLot"), "Pick"), new Constant(4L)),
             tda);
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
     [Test]
     public async Task AstMethod_TooManyArguments_CompileRejected() {
         var (tda, call) = Pick(arguments: 3);
-        await Assert.That(() => Interpreter.Compile(call, tda))
+        await Assert.That(() => CSharpInterpreter.Compile(call, tda))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("argument");
     }
@@ -282,7 +282,7 @@ public class InterpreterBranchVmTests {
                     Parameters: [plate],
                     Body: new Return(plate))
             ]));
-        await Assert.That(() => Interpreter.Compile(
+        await Assert.That(() => CSharpInterpreter.Compile(
                 new Invoke(new Member(new TypeReference("Branch.InstanceLot"), "Read"), new Constant("KEEP")),
                 tda))
             .Throws<InvalidOperationException>()
@@ -291,17 +291,17 @@ public class InterpreterBranchVmTests {
 
     [Test]
     public async Task Not_True_IsFalse() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Not(new Constant(true))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Not(new Constant(true))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
     [Test]
     public async Task ForEach_NonEnumerable_Throws() {
         var item = new Variable("item");
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new ForEachLoop(item, new Constant(new object()), new Constant(0L)));
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(program);
+            using var exec = CSharpInterpreter.Execute(program);
         }).Throws<InvalidOperationException>()
             .WithMessageContaining("not IEnumerable");
     }
@@ -323,8 +323,8 @@ public class InterpreterBranchVmTests {
                 ])),
             n
         ], [i, n]);
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program, s => s.MaxLoopIterations = 20);
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program, s => s.MaxLoopIterations = 20);
         await Assert.That(exec.GetValue<long>()).IsEqualTo(2L);
     }
 
@@ -343,32 +343,32 @@ public class InterpreterBranchVmTests {
                 ])),
             n
         ], [n]);
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program, s => s.MaxLoopIterations = 5);
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program, s => s.MaxLoopIterations = 5);
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
     [Test]
     public async Task NewArray_LengthOne_StoresAndLoads() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(StoreLoad(1L, 0L, 9L)));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(StoreLoad(1L, 0L, 9L)));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(9L);
     }
 
     [Test]
     public async Task NewArray_LengthZero_IndexThrows() {
         var arr = new Variable("arr");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(arr, new NewArray(TypeReference.To<long>(), new Constant(0L))),
             new IndexAccess(arr, new Constant(0L))
         ], [arr]));
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(program);
+            using var exec = CSharpInterpreter.Execute(program);
         }).Throws<IndexOutOfRangeException>();
     }
 
     [Test]
     public async Task NewArray_PastSmallThreshold_StoresLastElement() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(StoreLoad(17L, 16L, 9L)));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(StoreLoad(17L, 16L, 9L)));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(9L);
     }
 
@@ -380,18 +380,18 @@ public class InterpreterBranchVmTests {
             new StridedSetBits(arr, new Constant(4L), new Constant(2L), new Constant(8L)),
             new IndexAccess(arr, new Constant(0L))
         ], [arr]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(336L);
     }
 
     [Test]
     public async Task Return_WithoutValue_SkipsLaterCall() {
         var probe = new MarkProbe();
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Return(),
             new Invoke(new Member(new Constant(probe), "Mark"))
         ]));
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.Result.IsVoid).IsTrue();
         await Assert.That(probe.Hits).IsEqualTo(0);
     }
@@ -399,7 +399,7 @@ public class InterpreterBranchVmTests {
     [Test]
     public async Task Lambda_TooManyArguments_CompileRejected() {
         var x = new Parameter("x", TypeReference.To<long>());
-        await Assert.That(() => Interpreter.Compile(
+        await Assert.That(() => CSharpInterpreter.Compile(
                 new Invoke(new Lambda([x], x), new Constant(1L), new Constant(2L))))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("argument");
@@ -407,7 +407,7 @@ public class InterpreterBranchVmTests {
 
     [Test]
     public async Task Invoke_ConstantTarget_CompileRejected() {
-        await Assert.That(() => Interpreter.Compile(new Invoke(new Constant(1L))))
+        await Assert.That(() => CSharpInterpreter.Compile(new Invoke(new Constant(1L))))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("Invoke target");
     }
@@ -420,37 +420,37 @@ public class InterpreterBranchVmTests {
             new Assignment(new IndexAccess(arr), new Constant(4L)),
             new IndexAccess(arr)
         ], [arr]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(4L);
     }
 
     [Test]
     public async Task Default_Guid_IsEmptyStruct() {
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(new Default(TypeReference.To<Guid>())));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(new Default(TypeReference.To<Guid>())));
         await Assert.That(exec.GetValue<Guid>()).IsEqualTo(Guid.Empty);
     }
 
     [Test]
     public async Task Using_NonDisposable_RunsBody() {
         var probe = new MarkProbe();
-        var program = Interpreter.Compile(new UsingStatement(
+        var program = CSharpInterpreter.Compile(new UsingStatement(
             new Constant("text"),
             new Invoke(new Member(new Constant(probe), "Mark"))));
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(probe.Hits).IsEqualTo(1);
     }
 
     [Test]
     public async Task Try_WithoutCatchOrFinally_RunsBody() {
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(new TryCatchFinally(new Constant(4L))));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(new TryCatchFinally(new Constant(4L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(4L);
     }
 
     private static ITypeSource Analyze(TypeDefinitionNode typeNode) {
         var tda = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         tda.Analyze(ctx, typeNode);
         return ctx.Declarations();
     }

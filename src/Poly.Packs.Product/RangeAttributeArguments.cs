@@ -2,8 +2,9 @@ using System.Globalization;
 
 using Poly.Ast.Nodes;
 
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
+using Poly.Interpretation;
 namespace Poly.Packs.Product;
 
 /// <summary>

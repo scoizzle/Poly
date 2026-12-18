@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
@@ -28,7 +28,7 @@ public class VmSnapshotCorpusTests {
         foreach (var (name, program) in Corpus()) {
             var text = new StringBuilder();
             foreach (var mode in new[] { CompilationMode.NoDebug, CompilationMode.Normal }) {
-                var built = AbiEmitter.Build(program, Interpreter.Analyze(program), mode);
+                var built = AbiEmitter.Build(program, CSharpInterpreter.Analyze(program), mode);
                 text.AppendLine($"// {mode}");
                 text.AppendLine(NodeIdText.Replace(ExpressionText.Render(built.Expression), "<nodeid>"));
             }

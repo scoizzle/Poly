@@ -10,10 +10,10 @@ namespace Poly.Tests.Introspection;
 public class ClrDefinitionFactTests {
     [Test]
     public async Task FindMatchingMethodOverloads_SingleOverload_ReturnsMethod() {
-        var registry = new ClrTypeDefinitionRegistry();
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
         var stringType = registry.GetTypeDefinition<string>();
 
-        var methods = stringType.FindMatchingMethodOverloads("ToString", [], Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var methods = stringType.FindMatchingMethodOverloads("ToString", [], Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
 
         await Assert.That(methods).HasSingleItem();
         await Assert.That(methods.Single().Name).IsEqualTo("ToString");
@@ -21,11 +21,11 @@ public class ClrDefinitionFactTests {
 
     [Test]
     public async Task FindMatchingMethodOverloads_MultipleOverloads_ReturnsBestMatch() {
-        var registry = new ClrTypeDefinitionRegistry();
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
         var stringType = registry.GetTypeDefinition<string>();
         var charType = registry.GetTypeDefinition<char>();
 
-        var methods = stringType.FindMatchingMethodOverloads("IndexOf", [charType], Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var methods = stringType.FindMatchingMethodOverloads("IndexOf", [charType], Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
 
         await Assert.That(methods).HasSingleItem();
         await Assert.That(methods.Single().Name).IsEqualTo("IndexOf");
@@ -33,17 +33,17 @@ public class ClrDefinitionFactTests {
 
     [Test]
     public async Task FindMatchingMethodOverloads_NoMatch_ReturnsEmpty() {
-        var registry = new ClrTypeDefinitionRegistry();
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
         var stringType = registry.GetTypeDefinition<string>();
 
-        var methods = stringType.FindMatchingMethodOverloads("NonExistentMethod", [], Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var methods = stringType.FindMatchingMethodOverloads("NonExistentMethod", [], Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
 
         await Assert.That(methods).IsEmpty();
     }
 
     [Test]
     public async Task GroundTypeFacts_AreExposedForClrTypes() {
-        var registry = new ClrTypeDefinitionRegistry();
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
 
         // Test primitive types
         ITypeDefinition intType = registry.GetTypeDefinition(typeof(int));
@@ -65,8 +65,8 @@ public class ClrDefinitionFactTests {
 
         // List<int> is a class; its element type is structural, not a flag
         await Assert.That(ClrBuiltInRules.IsPrimitive(listType)).IsFalse();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.HasValueSemantics(listType)).IsFalse();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsEnumType(listType)).IsFalse();
-        await Assert.That(listType.GetElementType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)!.GetRuntimeTypeOrThrow()).IsEqualTo(typeof(int));
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.HasValueSemantics(listType)).IsFalse();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsEnumType(listType)).IsFalse();
+        await Assert.That(listType.GetElementType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared)!.GetRuntimeTypeOrThrow()).IsEqualTo(typeof(int));
     }
 }

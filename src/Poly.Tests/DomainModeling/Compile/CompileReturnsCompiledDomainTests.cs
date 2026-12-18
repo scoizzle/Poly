@@ -1,5 +1,5 @@
 using Poly.DomainModeling.Analysis;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.DomainModeling.Compile;
 
@@ -50,7 +50,7 @@ public sealed class CompileReturnsCompiledDomainTests {
     /// </summary>
     private static List<(string FileName, string Source)> FilesFrom(DomainSession session, CompiledDomain compiled) {
         var writer = new CSharpWriter(compiled.VmAnalysis);
-        var ns = DomainSession.CSharpNamespace(compiled.Domain);
+        var ns = CSharpEmit.CSharpNamespace(compiled.Domain);
         var files = new List<(string FileName, string Source)>();
         foreach (var tree in session.ArtifactCatalog.Artifacts.Where(a => a.Descriptor.Id.Type == "entity")) {
             var entityName = tree.Descriptor.Id.Segments[^1];

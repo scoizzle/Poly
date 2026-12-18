@@ -1,7 +1,7 @@
 using System.Globalization;
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection.CommonLanguageRuntime;
 
 namespace Poly.Tests.Interpretation.Analysis;
@@ -35,13 +35,13 @@ public class DateOffsetNestingTests {
     };
 
     private static string Run(Node node, object?[] args) {
-        var analysis = Interpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
+        var analysis = CSharpInterpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
         var errors = string.Join(" / ", analysis.Diagnostics.Where(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message));
         if (errors.Length > 0)
             return "ERROR: " + errors;
         try {
-            var program = Interpreter.Compile(node, analysis);
-            using var execution = Interpreter.Execute(program, args);
+            var program = CSharpInterpreter.Compile(node, analysis);
+            using var execution = CSharpInterpreter.Execute(program, args);
             var type = program.RootClrType;
             object? value = type == typeof(bool) ? execution.GetValue<bool>()
                 : type == typeof(DateTime) ? execution.GetValue<DateTime>()

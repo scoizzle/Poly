@@ -2,7 +2,7 @@ using Poly.Interpretation;
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.ControlFlow;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -32,9 +32,9 @@ public class TypeIsVmTests {
     [Test]
     public async Task TypeIs_StringConstant_IsString_ReturnsTrue() {
         var node = new TypeIs(new Constant("hello"), TypeReference.To<string>());
-        var analysis = _analyzer.Analyze(node);
-        var result = Interpreter.Compile(node, analysis);
-        using var exec = Interpreter.Execute(result);
+        var analysis = _analyzer.Analyze(node, settings: CSharpAnalysisSettings.Settings);
+        var result = CSharpInterpreter.Compile(node, analysis);
+        using var exec = CSharpInterpreter.Execute(result);
         await Assert.That(exec.RawValue).IsEqualTo(1L);
     }
 
@@ -44,9 +44,9 @@ public class TypeIsVmTests {
     [Test]
     public async Task TypeIs_StringConstant_IsInt_ReturnsFalse() {
         var node = new TypeIs(new Constant("hello"), TypeReference.To<int>());
-        var analysis = _analyzer.Analyze(node);
-        var result = Interpreter.Compile(node, analysis);
-        using var exec = Interpreter.Execute(result);
+        var analysis = _analyzer.Analyze(node, settings: CSharpAnalysisSettings.Settings);
+        var result = CSharpInterpreter.Compile(node, analysis);
+        using var exec = CSharpInterpreter.Execute(result);
         await Assert.That(exec.RawValue).IsEqualTo(0L);
     }
 
@@ -56,9 +56,9 @@ public class TypeIsVmTests {
     [Test]
     public async Task TypeIs_NullConstant_ReturnsFalse() {
         var node = new TypeIs(Null, TypeReference.To<string>());
-        var analysis = _analyzer.Analyze(node);
-        var result = Interpreter.Compile(node, analysis);
-        using var exec = Interpreter.Execute(result);
+        var analysis = _analyzer.Analyze(node, settings: CSharpAnalysisSettings.Settings);
+        var result = CSharpInterpreter.Compile(node, analysis);
+        using var exec = CSharpInterpreter.Execute(result);
         await Assert.That(exec.RawValue).IsEqualTo(0L);
     }
 
@@ -69,9 +69,9 @@ public class TypeIsVmTests {
     [Test]
     public async Task TypeIs_IntConstant_IsInt_ReturnsTrue() {
         var node = new TypeIs(new Constant(1), TypeReference.To<int>());
-        var analysis = _analyzer.Analyze(node);
-        var result = Interpreter.Compile(node, analysis);
-        using var exec = Interpreter.Execute(result);
+        var analysis = _analyzer.Analyze(node, settings: CSharpAnalysisSettings.Settings);
+        var result = CSharpInterpreter.Compile(node, analysis);
+        using var exec = CSharpInterpreter.Execute(result);
         await Assert.That(exec.RawValue).IsEqualTo(1L);
     }
 
@@ -81,9 +81,9 @@ public class TypeIsVmTests {
     [Test]
     public async Task TypeIs_IntConstant_IsLong_ReturnsFalse() {
         var node = new TypeIs(new Constant(1), TypeReference.To<long>());
-        var analysis = _analyzer.Analyze(node);
-        var result = Interpreter.Compile(node, analysis);
-        using var exec = Interpreter.Execute(result);
+        var analysis = _analyzer.Analyze(node, settings: CSharpAnalysisSettings.Settings);
+        var result = CSharpInterpreter.Compile(node, analysis);
+        using var exec = CSharpInterpreter.Execute(result);
         await Assert.That(exec.RawValue).IsEqualTo(0L);
     }
 
@@ -94,9 +94,9 @@ public class TypeIsVmTests {
     [Test]
     public async Task TypeIs_IntConstant_IsValueType_ReturnsTrue() {
         var node = new TypeIs(new Constant(1), TypeReference.To<ValueType>());
-        var analysis = _analyzer.Analyze(node);
-        var result = Interpreter.Compile(node, analysis);
-        using var exec = Interpreter.Execute(result);
+        var analysis = _analyzer.Analyze(node, settings: CSharpAnalysisSettings.Settings);
+        var result = CSharpInterpreter.Compile(node, analysis);
+        using var exec = CSharpInterpreter.Execute(result);
         await Assert.That(exec.RawValue).IsEqualTo(1L);
     }
 }

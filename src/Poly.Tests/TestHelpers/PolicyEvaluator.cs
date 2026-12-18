@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.DomainModeling.Lowering;
 
@@ -40,10 +40,10 @@ public static class PolicyEvaluator {
         var lowered = pass.Lower(policy.Expression, entityParam);
 
         // Standard VM interpretation pipeline
-        var compiled = Interpreter.Compile(lowered);
+        var compiled = CSharpInterpreter.Compile(lowered);
 
         return e => {
-            using var exec = Interpreter.Execute(compiled, s => s.SetArgs(new object?[] { e }));
+            using var exec = CSharpInterpreter.Execute(compiled, s => s.SetArgs(new object?[] { e }));
             return exec.Result.GetValue<bool>();
         };
     }

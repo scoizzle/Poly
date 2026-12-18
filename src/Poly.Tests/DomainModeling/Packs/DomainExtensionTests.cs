@@ -139,7 +139,7 @@ public sealed class DomainExtensionTests {
             domain T
             Item: entity { Due: Date }
             """;
-        var raw = SessionBuilder.CreateEmpty().LoadCore().Build();
+        var raw = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build();
         await Assert.That(() => new PolyDslParser(poly, raw).Parse())
             .Throws<FormatException>()
             .WithMessageContaining("Date");

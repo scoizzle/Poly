@@ -2,7 +2,7 @@ using Poly.Analysis;
 using Poly.Ast;
 using Poly.Ast.Nodes;
 
-namespace Poly.Interpretation.CSharp;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>C# source code generator. Produces readable C# code from analyzed
 /// AST nodes through the grammar-backed <see cref="CSharpWriter"/>.</summary>

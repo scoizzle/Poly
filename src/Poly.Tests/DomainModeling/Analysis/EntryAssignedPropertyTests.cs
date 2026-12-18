@@ -24,7 +24,7 @@ public sealed class EntryAssignedPropertyTests {
 
     /// <summary>Applies without the analysis gate so a failing analysis still returns its diagnostics.</summary>
     private static (Domain Domain, AnalysisResult Analysis) Analyze(string dsl) {
-        var session = LibraryCatalog.Core.Authoring;
+        var session = TestCatalogs.Core.Authoring;
         var applied = new DomainEvolution(DomainTestFactory.Create("_", [], []))
             .Apply(new PolyDslParser(dsl, session).Parse(), session: session);
         if (!applied.Succeeded)

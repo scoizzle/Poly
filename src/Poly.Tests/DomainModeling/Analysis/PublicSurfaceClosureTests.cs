@@ -35,7 +35,7 @@ public sealed class PublicSurfaceClosureTests {
             .ToList();
 
     private static (Domain Domain, AnalysisResult Analysis, DomainSession Session) Evolve(string dsl) {
-        var session = LibraryCatalog.Core.Authoring;
+        var session = TestCatalogs.Core.Authoring;
         var applied = new DomainEvolution(DomainTestFactory.Create("_", [], []))
             .Apply(new PolyDslParser(dsl, session).Parse(), session: session);
         if (!applied.Succeeded)

@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -22,7 +22,7 @@ public class VariableMultiAssignTypeExperimentTests {
             new Assignment(x, new Constant(2L)),
             x
         ], [x]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(2L);
     }
 
@@ -35,7 +35,7 @@ public class VariableMultiAssignTypeExperimentTests {
             new Assignment(x, new Constant(2L)),
             x
         ], [x]);
-        await Assert.That(() => Interpreter.Compile(node)).Throws<InvalidOperationException>();
+        await Assert.That(() => CSharpInterpreter.Compile(node)).Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -62,7 +62,7 @@ public class VariableMultiAssignTypeExperimentTests {
         var analysis = new AnalyzerBuilder()
             .AddAnalyzer(new TypeDefinitionNodeAnalyzer())
             .Build()
-            .Analyze(typeDef);
+            .Analyze(typeDef, settings: CSharpAnalysisSettings.Settings);
         var td = analysis.GetMetadata<TypeDefinitionMetadata>(typeDef)?.TypeDefinition;
         await Assert.That(td).IsNotNull();
         await Assert.That(td!.Properties.Single().MemberTypeDefinition.GetRuntimeType())

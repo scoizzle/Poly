@@ -18,7 +18,7 @@ namespace Poly.Tests.DomainModeling.Parsing;
 public sealed class DomainDslPrinterTests {
     [Test]
     public async Task PrintExpression_DateOperation_WithoutBinder_Throws() {
-        var printer = new DomainDslPrinter(SessionBuilder.CreateEmpty().LoadCore().Build());
+        var printer = new DomainDslPrinter(SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build());
         var expr = new DateOperation(
             DomainExpression.Property("DueDate"),
             DomainExpression.Literal(14),
@@ -142,7 +142,7 @@ public sealed class DomainDslPrinterTests {
         """;
 
     private static (EvolutionResult Result, string Text) Generate(string poly) {
-        var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, SessionOptions.Bare(LibraryCatalog.Core));
+        var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, SessionOptions.Bare(TestCatalogs.Core));
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
         if (!result.Succeeded)

@@ -66,7 +66,7 @@ public class NumberWordRangeTests {
         // Its name binds the definition; the semantics is the family a name with no binding falls back to.
         var semantics = word is "Decimal" ? PrimitiveSemantics.Decimal : PrimitiveSemantics.Number;
         var domain = DomainTestFactory.Create("Lab", [new PrimitiveType(word, semantics, []), widget], []);
-        var session = SessionBuilder.CreateEmpty().LoadCore().Build();
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build();
         var analysis = session.Analyze(domain);
         if (analysis.HasErrors)
             throw new InvalidOperationException(string.Join("; ", analysis.Diagnostics

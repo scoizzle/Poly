@@ -18,7 +18,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// Run it with: dotnet run --project src/Poly.Tests/Poly.Tests.csproj -- --treenode-filter "/*/*/CascadingErrorReportTests/*" --output Detailed
 /// </summary>
 public sealed class CascadingErrorReportTests {
-    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
+    private static readonly LibraryCatalog Catalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 

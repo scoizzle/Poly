@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Tests.Introspection;
 
@@ -631,7 +631,7 @@ public class InvalidProgramTests {
         var call = new Invoke(
             new Member(new New(new NamedTypeReference("Widget", "Sample")), "MemberwiseClone"));
 
-        var analysis = Interpreter.Analyze(new Block([widget, call]));
+        var analysis = CSharpInterpreter.Analyze(new Block([widget, call]));
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Error
@@ -655,7 +655,7 @@ public class InvalidProgramTests {
                     Body: new New(new NamedTypeReference("Order"), new Parameter("total")),
                     IsStatic: true)
             ]);
-        var analysis = Interpreter.Analyze(order);
+        var analysis = CSharpInterpreter.Analyze(order);
         var created = ((MethodDefinitionNode)order.Methods!.Single()).Body!;
         await Assert.That(analysis.GetResolvedMember(created) as ITypeConstructor).IsNotNull();
         await Assert.That(analysis.Diagnostics.Any(d =>
@@ -714,7 +714,7 @@ public class InvalidProgramTests {
             new Constant(true),
             new Default(null), // an argument whose type does not resolve (an untyped parameter is object since T-21a)
             new Constant(null));
-        var analysis = Interpreter.Analyze(new Block([plain, generic, plainNew, genericNew]));
+        var analysis = CSharpInterpreter.Analyze(new Block([plain, generic, plainNew, genericNew]));
         await Assert.That(analysis.GetResolvedMember(plainNew) as ITypeConstructor).IsNotNull();
         await Assert.That(analysis.GetResolvedMember(genericNew) as ITypeConstructor).IsNotNull();
         await Assert.That(analysis.Diagnostics.Any(d =>
@@ -723,7 +723,7 @@ public class InvalidProgramTests {
     }
 
     private static async Task AssertNoVmMemberError(Node node) {
-        var analysis = Interpreter.Analyze(node);
+        var analysis = CSharpInterpreter.Analyze(node);
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Error
             && d.Message.Contains("no matching member", StringComparison.OrdinalIgnoreCase))).IsFalse();
@@ -731,7 +731,7 @@ public class InvalidProgramTests {
 
     private static async Task AssertAnalysisThenCompileRejects(
         Node node, string messageNeedle, string? expectedCode) {
-        var analysis = Interpreter.Analyze(node);
+        var analysis = CSharpInterpreter.Analyze(node);
         var errors = analysis.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .ToArray();
@@ -741,20 +741,20 @@ public class InvalidProgramTests {
         if (expectedCode is not null)
             await Assert.That(errors.Any(d => d.Code == expectedCode)).IsTrue();
 
-        await Assert.That(() => Interpreter.Compile(node))
+        await Assert.That(() => CSharpInterpreter.Compile(node))
             .Throws<VmCompileRejectedException>();
     }
 
     private static async Task AssertCompileRejectsReadable(Node node, string messageNeedle) {
-        await Assert.That(() => Interpreter.Compile(node))
+        await Assert.That(() => CSharpInterpreter.Compile(node))
             .Throws<InvalidOperationException>()
             .WithMessageContaining(messageNeedle);
     }
 
     private static async Task AssertExecuteRejectsReadable(Node node, string messageNeedle) {
-        var program = Interpreter.Compile(node);
+        var program = CSharpInterpreter.Compile(node);
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(program);
+            using var exec = CSharpInterpreter.Execute(program);
         }).Throws<Exception>().WithMessageContaining(messageNeedle);
     }
 }

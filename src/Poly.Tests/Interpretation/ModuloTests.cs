@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -10,7 +10,7 @@ public class ModuloTests {
         var node = new Modulo(Wrap(17), Wrap(5));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(2L);
@@ -22,7 +22,7 @@ public class ModuloTests {
         var node = new Modulo(Wrap(20), Wrap(5));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
@@ -34,7 +34,7 @@ public class ModuloTests {
         var node = new Modulo(Wrap(5.5), Wrap(2.0));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<double>()).IsEqualTo(1.5);
@@ -48,8 +48,8 @@ public class ModuloTests {
         var node = new Modulo(param1, param2);
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(17, 5));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(17, 5));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(2L);
@@ -61,7 +61,7 @@ public class ModuloTests {
         var node = new Modulo(Wrap(-17), Wrap(5));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(-2L);

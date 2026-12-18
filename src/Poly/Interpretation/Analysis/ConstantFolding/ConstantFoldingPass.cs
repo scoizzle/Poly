@@ -67,7 +67,7 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         // A type keyword is the name the source wrote (`nameof(int)` is "int"); a dotted type name rewritten to the
         // same definition keeps its last identifier (`nameof(System.Int32)` is "Int32").
         if (argument is TypeDefinitionReference keyword
-            && Poly.Interpretation.CSharp.CSharpTypeNames.SpellingOf(keyword.TypeDefinition) is { } spelled)
+            && context.TypeSystem.Rule<ITypeShapeRules>()?.KeywordOf(keyword.TypeDefinition) is { } spelled)
             return spelled;
         var effective = context.GetNodeReplacement(argument) ?? argument;
         return effective switch {
@@ -336,18 +336,18 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         return mask is null ? null : new BitwiseAnd(mod.LeftHandValue, mask);
     }
 
-    // C#'s simple type of the operand, asked of the analysis' target (#998 T6a): a target that is not C#, or a definition
-    // that is no C# simple type, answers none, and nothing is reduced.
-    private static Poly.Interpretation.CSharp.SimpleType? SimpleTypeOf(AnalysisContext context, Node node) =>
+    // The primitive shape of the operand, asked of the analysis' target's neutral shape rule (#998 T6a): a target with
+    // no rule, or a definition of no primitive shape, answers none, and nothing is reduced.
+    private static PrimitiveShape? ShapeOf(AnalysisContext context, Node node) =>
         context.GetResolvedType(node) is { } definition
-            ? context.TypeSystem.Rule<Poly.Interpretation.CSharp.ICSharpTypeRules>()?.SimpleTypeOf(definition)
+            ? context.TypeSystem.Rule<ITypeShapeRules>()?.ShapeOf(definition)
             : null;
 
     private static bool IsIntegerOperand(AnalysisContext context, Node node) =>
-        SimpleTypeOf(context, node) is Poly.Interpretation.CSharp.SimpleType.SByte or Poly.Interpretation.CSharp.SimpleType.Byte
-            or Poly.Interpretation.CSharp.SimpleType.Short or Poly.Interpretation.CSharp.SimpleType.UShort
-            or Poly.Interpretation.CSharp.SimpleType.Int or Poly.Interpretation.CSharp.SimpleType.UInt
-            or Poly.Interpretation.CSharp.SimpleType.Long or Poly.Interpretation.CSharp.SimpleType.ULong;
+        ShapeOf(context, node) is PrimitiveShape.SByte or PrimitiveShape.Byte
+            or PrimitiveShape.Int16 or PrimitiveShape.UInt16
+            or PrimitiveShape.Int32 or PrimitiveShape.UInt32
+            or PrimitiveShape.Int64 or PrimitiveShape.UInt64;
 
     /// <summary>
     /// True only for an unsigned integral operand. <c>x &gt;&gt; n</c> and <c>x &amp; (2^n - 1)</c> equal
@@ -356,15 +356,15 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
     /// complement bits, so the two disagree for every negative dividend.
     /// </summary>
     private static bool IsUnsignedOperand(AnalysisContext context, Node node) =>
-        SimpleTypeOf(context, node) is Poly.Interpretation.CSharp.SimpleType.Byte or Poly.Interpretation.CSharp.SimpleType.UShort
-            or Poly.Interpretation.CSharp.SimpleType.UInt or Poly.Interpretation.CSharp.SimpleType.ULong;
+        ShapeOf(context, node) is PrimitiveShape.Byte or PrimitiveShape.UInt16
+            or PrimitiveShape.UInt32 or PrimitiveShape.UInt64;
 
     private static Constant? BuildMaskConstant(AnalysisContext context, Node left, long mask) {
-        object? value = SimpleTypeOf(context, left) switch {
-            Poly.Interpretation.CSharp.SimpleType.Byte => (byte)mask,
-            Poly.Interpretation.CSharp.SimpleType.UShort => (ushort)mask,
-            Poly.Interpretation.CSharp.SimpleType.UInt => (uint)mask,
-            Poly.Interpretation.CSharp.SimpleType.ULong => (ulong)mask,
+        object? value = ShapeOf(context, left) switch {
+            PrimitiveShape.Byte => (byte)mask,
+            PrimitiveShape.UInt16 => (ushort)mask,
+            PrimitiveShape.UInt32 => (uint)mask,
+            PrimitiveShape.UInt64 => (ulong)mask,
             _ => (object?)null
         };
         return value is null ? null : new Constant(value);

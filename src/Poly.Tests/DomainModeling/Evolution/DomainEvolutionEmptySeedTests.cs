@@ -12,7 +12,7 @@ public class DomainEvolutionEmptySeedTests {
     [Test]
     public async Task Apply_EmptySeed_AnalyzesOnlyTheProposal() {
         var recorder = new RecordingAnalyzer();
-        var session = SessionBuilder.CreateEmpty().LoadCore().AddAnalyzer(recorder).Build();
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().AddAnalyzer(recorder).Build();
 
         var evolution = new DomainEvolution(new Domain("D", []));
         var result = evolution.ApplyAndAnalyze([new AddEntityChange("Order", [])], session: session);
@@ -25,7 +25,7 @@ public class DomainEvolutionEmptySeedTests {
     [Test]
     public async Task Apply_NonEmptySeed_StillAnalyzesSeedThenProposal() {
         var recorder = new RecordingAnalyzer();
-        var session = SessionBuilder.CreateEmpty().LoadCore().AddAnalyzer(recorder).Build();
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().AddAnalyzer(recorder).Build();
 
         var seed = DomainFactory.Create("D");
         var evolution = new DomainEvolution(seed);
@@ -39,7 +39,7 @@ public class DomainEvolutionEmptySeedTests {
 
     [Test]
     public async Task Apply_EmptySeed_InBatchTarget_ResolvesOnLiveOverlay() {
-        var session = SessionBuilder.CreateEmpty().LoadCore().Build();
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build();
 
         var result = new DomainEvolution(new Domain("D", [])).ApplyAndAnalyze(
             [

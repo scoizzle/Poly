@@ -18,7 +18,19 @@ public class AnalysisTypeSystemTests {
         .Build();
 
     private static AnalysisResult Analyze(Node node, ITypeSystem? target = null) =>
-        Analyzer.Analyze(node, settings: target is null ? null : AnalysisSettings.Default.With<ITypeSystem>(target));
+        Analyzer.Analyze(node, settings: AnalysisSettings.Default.With<ITypeSystem>(target ?? CSharpTypeSystem.Shared));
+
+    [Test]
+    public async Task AnalysisContext_WithoutExplicitTypeSystem_FailsClosed() {
+        await Assert.That(() => new AnalysisContext(AnalysisSettings.Default))
+            .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task Interpreter_WithoutExplicitTypeSystem_FailsClosed() {
+        await Assert.That(() => Poly.Interpretation.Interpreter.Analyze(new Constant(1)))
+            .Throws<InvalidOperationException>();
+    }
 
     [Test]
     public async Task QualifiedClrName_IsUnresolved_UnderALedgerTarget() {
@@ -80,17 +92,17 @@ public class AnalysisTypeSystemTests {
         await Assert.That(underLedger.TypeSystem.Bind("int")).IsNull()
             .Because("the ledger binds no word and no C# sits beneath it");
 
-        var underCSharp = new AnalysisContext();
+        var underCSharp = new AnalysisContext(CSharpTypeSystem.Shared);
         await Assert.That(underCSharp.TypeSystem.Bind("int")?.Name).IsEqualTo("Int32")
             .Because("the C# target's own vocabulary still answers");
     }
 
     [Test]
     public async Task ClrByTypeLookup_FollowsTheTargetChain_AndAnswersNullWithNoClrBeneath() {
-        var underCSharp = new AnalysisContext();
+        var underCSharp = new AnalysisContext(CSharpTypeSystem.Shared);
         await Assert.That(underCSharp.TypeSystem.ClrDefinitionOf(typeof(decimal)))
             .IsSameReferenceAs(Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(typeof(decimal)))
-            .Because("the default target's sources hold the CLR registry");
+            .Because("the C# target's sources hold the CLR registry");
 
         var underLedger = new AnalysisContext(AnalysisSettings.Default.With<ITypeSystem>(new LedgerHost()));
         await Assert.That(underLedger.TypeSystem.ClrDefinitionOf(typeof(decimal))).IsNull()

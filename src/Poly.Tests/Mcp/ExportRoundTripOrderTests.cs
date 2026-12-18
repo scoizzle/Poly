@@ -146,7 +146,7 @@ public sealed class ExportRoundTripOrderTests {
         CompilableDomains().ToDictionary(d => d.Name, d => Generate(d.Poly), StringComparer.Ordinal));
 
     private static (Domain Model, string Text) Generate(string poly) {
-        var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, new SessionOptions(LibraryCatalog.Core, ProductCatalog.ImplicitIds));
+        var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, new SessionOptions(TestCatalogs.Core, ProductCatalog.ImplicitIds));
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
         if (!result.Succeeded)

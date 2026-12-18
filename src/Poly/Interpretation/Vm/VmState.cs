@@ -108,8 +108,10 @@ public sealed class VmState : IDisposable {
             var declared = types is not null && i < types.Count ? types[i] : null;
             // A slot with no recorded type is `object`: a module body's `this` (slot 0, always a reference) or a
             // parameter with no type, which compiles as object. Nothing is encoded by the argument's runtime type.
+            var typeSystem = Program.TypeSystem
+                ?? throw new InvalidOperationException("VM rejected: the program carries no type system for an argument write.");
             try {
-                slots[i] = LocalType.Write(arg, declared ?? typeof(object), Heap);
+                slots[i] = LocalType.Write(arg, declared ?? typeof(object), Heap, typeSystem);
             }
             catch (Exception ex) when (ex is InvalidOperationException or InvalidCastException or OverflowException) {
                 throw new InvalidOperationException(

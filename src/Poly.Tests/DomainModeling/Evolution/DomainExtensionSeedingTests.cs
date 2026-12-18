@@ -8,7 +8,7 @@ namespace Poly.Tests.DomainModeling.Evolution;
 
 /// <summary>
 /// #464: extension primitive seeding consults the session that loaded the extension,
-/// not <see cref="LibraryCatalog.Core"/>.
+/// not <see cref="TestCatalogs.Core"/>.
 /// </summary>
 public class DomainExtensionSeedingTests {
     private sealed class WidgetsLibrary : IDomainLibrary {
@@ -21,7 +21,7 @@ public class DomainExtensionSeedingTests {
     }
 
     private static DomainSession WidgetsSession() {
-        var builder = SessionBuilder.CreateEmpty();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared);
         builder.LoadCore();
         builder.Load(new WidgetsLibrary());
         return builder.Build();
@@ -58,7 +58,7 @@ public class DomainExtensionSeedingTests {
 
     [Test]
     public async Task Compile_UsesLibraryOutsideCore_SeedsItsPrimitive() {
-        var catalog = LibraryCatalog.Core.With(new WidgetsLibrary());
+        var catalog = TestCatalogs.Core.With(new WidgetsLibrary());
         var compiler = new PolyCompiler(catalog, SessionOptions.Bare(catalog));
 
         var result = compiler.Analyze("domain D\nuses widgets\n", "w.poly");
@@ -73,7 +73,7 @@ public class DomainExtensionSeedingTests {
     /// </summary>
     [Test]
     public async Task Compile_HostLibraryWithSeed_UsesDocument_SeedsItsPrimitiveOnce() {
-        var catalog = LibraryCatalog.Core.With(new WidgetsLibrary());
+        var catalog = TestCatalogs.Core.With(new WidgetsLibrary());
         var compiler = new PolyCompiler(catalog, new SessionOptions(catalog, []) { HostIds = ["widgets"] });
 
         var result = compiler.Analyze("domain D\nuses temporal\n", "w.poly");
@@ -91,7 +91,7 @@ public class DomainExtensionSeedingTests {
     [Arguments("domain D\n")]
     [Arguments("domain D\nuses temporal\n")]
     public async Task Compile_HostLibraryContract_IsSeededOnBothPaths(string text) {
-        var catalog = LibraryCatalog.Core.With(TestHelpers.ContractContributions.StripeLibrary());
+        var catalog = TestCatalogs.Core.With(TestHelpers.ContractContributions.StripeLibrary());
         var compiler = new PolyCompiler(catalog, new SessionOptions(catalog, []) { HostIds = ["stripe"] });
 
         var result = compiler.Analyze(text, "c.poly");
@@ -103,7 +103,7 @@ public class DomainExtensionSeedingTests {
     }
 
     private static PolyCompiler SqliteVendorCompiler() {
-        var catalog = LibraryCatalog.Core
+        var catalog = TestCatalogs.Core
             .With(TestHelpers.ContractContributions.StripeLibrary())
             .With(new SqliteLibrary())
             .With(new SqlServerLibrary());

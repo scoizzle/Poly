@@ -685,7 +685,7 @@ public class PolicyGuardFactsTests {
         var (domain, analysis) = EvolvedDomain.FromDsl(StageGateDocument);
         var order = EntityNamed(domain, "Order");
         var open = order.Stages.Single();
-        var cs = new Poly.Interpretation.CSharp.CSharpGenerator().Generate(
+        var cs = new Poly.Extensions.CSharp.CSharpGenerator().Generate(
             Poly.DomainModeling.Lowering.DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         var rows = new List<string>();
         foreach (var name in new[] { "Peek", "Lift", "Keep" }) {

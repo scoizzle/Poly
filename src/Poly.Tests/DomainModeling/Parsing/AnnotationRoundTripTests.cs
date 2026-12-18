@@ -8,12 +8,12 @@ namespace Poly.Tests.DomainModeling.Parsing;
 
 public class AnnotationRoundTripTests {
     private static DomainSession CreateTestContext() =>
-        LibraryCatalog.Core.Authoring;
+        TestCatalogs.Core.Authoring;
 
     // Print path is unchanged v1 machinery (DomainDslPrinter walks the domain);
     // it needs the v1 annotation registry. Same SQL-pack handlers, v1 registry.
     private static AnnotationRegistry PrintAnnotations =>
-        LibraryCatalog.Core.Authoring.Annotations;
+        TestCatalogs.Core.Authoring.Annotations;
 
     [Test]
     public async Task ColumnAnnotation_ParsePrint_RoundTrips() {
@@ -131,7 +131,7 @@ public class AnnotationRoundTripTests {
 
         var session = LibrarySelection.Load(
             DslSyntaxTree.Parse(poly),
-            new SessionOptions(LibraryCatalog.Core, LibraryCatalog.ProductLanguage) { Authoring = true });
+            new SessionOptions(TestCatalogs.Core, LibraryCatalog.ProductLanguage) { Authoring = true });
         var changes = new PolyDslParser(poly, session).Parse();
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         await Assert.That(result.Succeeded).IsTrue();

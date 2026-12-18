@@ -10,7 +10,7 @@ using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Language;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 using RoslynDiagnostic = Microsoft.CodeAnalysis.Diagnostic;
 using StepResult = (bool Success, string? Message, object? Value);
@@ -64,11 +64,11 @@ public static class ParitySessions {
     /// the authoring seed, the same default <see cref="ModuleExec.For"/> uses.
     /// </summary>
     public static DomainSession Create(IReadOnlyList<string>? extensionIds = null) {
-        var builder = SessionBuilder.CreateEmpty();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared);
         builder.LoadCore();
         foreach (var id in extensionIds is { Count: > 0 } ? extensionIds : LibraryCatalog.ProductAuthoring)
             if (!string.Equals(id, "persistence", StringComparison.Ordinal))
-                builder.Load(LibraryCatalog.Core.Resolve(id));
+                builder.Load(TestCatalogs.Core.Resolve(id));
         builder.Load(new PersistenceEmitLibrary());
         return builder.Build();
     }

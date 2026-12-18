@@ -2,7 +2,7 @@ using Poly.Interpretation;
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.ControlFlow;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -19,7 +19,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         await Assert.That(result.IsConstant(ast)).IsTrue();
@@ -42,7 +42,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -61,7 +61,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -80,7 +80,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -99,7 +99,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -118,7 +118,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -139,7 +139,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -162,7 +162,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -181,7 +181,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -200,7 +200,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -219,7 +219,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -238,7 +238,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -257,7 +257,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -276,7 +276,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -295,7 +295,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -314,7 +314,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -334,7 +334,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -353,7 +353,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert - division by zero should not fold
@@ -371,7 +371,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -390,7 +390,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         await Assert.That(result.IsConstant(ast)).IsTrue();
@@ -408,7 +408,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         await Assert.That(result.IsConstant(ast)).IsTrue();
@@ -426,7 +426,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -445,7 +445,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -465,7 +465,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         await Assert.That(result.IsConstant(ast)).IsTrue();
@@ -485,7 +485,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         await Assert.That(result.IsConstant(ast)).IsTrue();
@@ -506,7 +506,7 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
 
         // Assert
@@ -526,7 +526,7 @@ public class ConstantFoldingTests {
             .UseConstantFolding()
             .UseControlFlowAnalysis()
             .Build()
-            .Analyze(add);
+            .Analyze(add, settings: CSharpAnalysisSettings.Settings);
         await Assert.That(analysis.GetConstantValue(add)).IsEqualTo(5);
         var replacement = analysis.GetNodeReplacement(add);
         await Assert.That(replacement).IsNotNull();
@@ -534,7 +534,7 @@ public class ConstantFoldingTests {
         await Assert.That(((Constant)replacement!).Value).IsEqualTo(5);
 
         // Emitter compiles GetNodeReplacement — execute must yield the folded constant.
-        using var exec = Interpreter.Execute(Interpreter.Compile(add));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(add));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(5L);
     }
 
@@ -570,7 +570,7 @@ public class ConstantFoldingTests {
     public async Task ULongMax_GreaterThan_IntOne_DeclinesAsProviderUndefined_AndTheVmAnswersTrue() {
         var ast = new GreaterThan(Wrap(ulong.MaxValue), Wrap(1));
         await Assert.That(Fold(ast).IsConstant(ast)).IsFalse();
-        using var exec = Interpreter.Execute(Interpreter.Compile(ast));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(ast));
         await Assert.That(exec.GetValue<bool>()).IsTrue();
     }
 
@@ -586,7 +586,7 @@ public class ConstantFoldingTests {
     public async Task SignedMinusOne_Equal_ULongMax_DeclinesToFold_AndCompileIsRejected() {
         var ast = new Equal(Wrap(-1), Wrap(ulong.MaxValue));
         await Assert.That(Fold(ast).IsConstant(ast)).IsFalse();
-        var rejected = await Assert.That(() => Interpreter.Compile(ast)).Throws<VmCompileRejectedException>();
+        var rejected = await Assert.That(() => CSharpInterpreter.Compile(ast)).Throws<VmCompileRejectedException>();
         await Assert.That(rejected!.Code).IsEqualTo(Poly.Interpretation.Analysis.Semantics.SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
@@ -609,5 +609,5 @@ public class ConstantFoldingTests {
             .UseSideEffectAnalysis()
             .UseJumpTargetResolution()
             .UseConstantFolding()
-            .UseControlFlowAnalysis().Build().Analyze(ast);
+            .UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 }

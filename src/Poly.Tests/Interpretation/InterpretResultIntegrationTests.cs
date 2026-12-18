@@ -16,13 +16,13 @@ public class InterpretResultIntegrationTests {
         var node = new Add(new Constant(1), new Constant(1));
 
         // Compile via the standard pipeline; the root slot kind is recorded at emit.
-        var program = Interpreter.Compile(node, CompilationMode.Normal);
+        var program = CSharpInterpreter.Compile(node, CompilationMode.Normal);
 
         // Execute with heap pre-seeded so handle 2 would be a valid object reference.
         // Pre-populate 3 heap entries BEFORE the delegate runs, making handle 2
         // a valid heap index. If InterpretResult used the old heuristic, it would
         // dereference handle 2 as a heap object instead of returning the scalar 2.
-        var result = Interpreter.Execute(program, s => {
+        var result = CSharpInterpreter.Execute(program, s => {
             s.Heap.Allocate("obj0"); // handle 0
             s.Heap.Allocate("obj1"); // handle 1
             s.Heap.Allocate("obj2"); // handle 2 — would be valid for old heuristic
@@ -46,8 +46,8 @@ public class InterpretResultIntegrationTests {
         // InterpretResult should dereference the handle automatically.
         var node = new Constant("hello-world");
 
-        var program = Interpreter.Compile(node, CompilationMode.Normal);
-        var result = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(node, CompilationMode.Normal);
+        var result = CSharpInterpreter.Execute(program);
 
         await Assert.That(result.HasValue).IsTrue();
         await Assert.That(result.GetValue<string>()).IsEqualTo("hello-world");
@@ -57,8 +57,8 @@ public class InterpretResultIntegrationTests {
     public async Task BoolResult_WithPopulatedHeap_ReturnsBool() {
         var node = new Equal(new Constant(1), new Constant(1));
 
-        var program = Interpreter.Compile(node, CompilationMode.Normal);
-        var result = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(node, CompilationMode.Normal);
+        var result = CSharpInterpreter.Execute(program);
 
         await Assert.That(result.HasValue).IsTrue();
         // True is handle 1 — the old heuristic would have dereferenced handle 1
@@ -70,11 +70,11 @@ public class InterpretResultIntegrationTests {
     [Test]
     public async Task BlockRootedScalar_WithPopulatedHeap_ReturnsRawValue() {
         var node = new Block(new Add(new Constant(1), new Constant(1)));
-        var program = Interpreter.Compile(node, CompilationMode.Normal);
+        var program = CSharpInterpreter.Compile(node, CompilationMode.Normal);
 
         await Assert.That(program.RootValueKind).IsEqualTo(ValueRepresentationKind.StackScalar);
 
-        var result = Interpreter.Execute(program, s => {
+        var result = CSharpInterpreter.Execute(program, s => {
             s.Heap.Allocate("a");
             s.Heap.Allocate("b");
             s.Heap.Allocate("c");
@@ -90,8 +90,8 @@ public class InterpretResultIntegrationTests {
         // A null constant is the heap null sentinel; the scalar read of 0L stays supported.
         var node = new Constant(null);
 
-        var program = Interpreter.Compile(node, CompilationMode.Normal);
-        var result = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(node, CompilationMode.Normal);
+        var result = CSharpInterpreter.Execute(program);
 
         await Assert.That(result.HasValue).IsTrue();
         await Assert.That(result.GetValue<long>()).IsEqualTo(0L);
@@ -102,17 +102,17 @@ public class InterpretResultIntegrationTests {
         // The standard pipeline records the root's slot kind at emit,
         // so VmProgram.RootValueKind must be set.
         var scalar = new Add(new Constant(1), new Constant(2));
-        var progScalar = Interpreter.Compile(scalar, CompilationMode.Normal);
+        var progScalar = CSharpInterpreter.Compile(scalar, CompilationMode.Normal);
         await Assert.That(progScalar.RootValueKind).IsNotNull();
         await Assert.That(progScalar.RootValueKind!.Value).IsEqualTo(ValueRepresentationKind.StackScalar);
 
         var heapExpr = new Constant("hello");
-        var progHeap = Interpreter.Compile(heapExpr, CompilationMode.Normal);
+        var progHeap = CSharpInterpreter.Compile(heapExpr, CompilationMode.Normal);
         await Assert.That(progHeap.RootValueKind).IsNotNull();
         await Assert.That(progHeap.RootValueKind!.Value).IsEqualTo(ValueRepresentationKind.HeapRef);
 
         var boolExpr = new Equal(new Constant(1), new Constant(1));
-        var progBool = Interpreter.Compile(boolExpr, CompilationMode.Normal);
+        var progBool = CSharpInterpreter.Compile(boolExpr, CompilationMode.Normal);
         await Assert.That(progBool.RootValueKind).IsNotNull();
         await Assert.That(progBool.RootValueKind!.Value).IsEqualTo(ValueRepresentationKind.StackScalar);
         await Assert.That(progBool.RootClrType).IsEqualTo(typeof(bool));

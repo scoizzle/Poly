@@ -1,6 +1,6 @@
 using Poly.Grammar;
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Grammar;
 
@@ -167,7 +167,7 @@ public class CSharpRowRoundTripTests {
         var unit = CSharpLanguage.Read($"class C {{ void M() {{ {body} }} }}");
         await Assert.That(() => CSharpLanguage.Write(unit)).Throws<InvalidOperationException>();
 
-        var analysed = new CSharpWriter(Interpreter.Analyze(unit)).Write(unit);
+        var analysed = new CSharpWriter(CSharpInterpreter.Analyze(unit)).Write(unit);
         await Assert.That(CSharpLanguage.Read(analysed).Types.Single().Methods!.Single().Name).IsEqualTo("M");
         await Assert.That(analysed).Contains(printedDeclaration);
         await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(analysed))).IsEqualTo(analysed);
@@ -182,7 +182,7 @@ public class CSharpRowRoundTripTests {
     public async Task NestedShadowedLambdaParameters_PrintDistinctNames_AndTheOriginalComputes16() {
         const string source = "class C { public static long M() { var s = 1000; var n = ((long s) => ((long s) => s + 1)(5) + s)(10); return n; } }";
         var unit = CSharpLanguage.Read(source);
-        var analysed = new CSharpWriter(Interpreter.Analyze(unit)).Write(unit);
+        var analysed = new CSharpWriter(CSharpInterpreter.Analyze(unit)).Write(unit);
 
         var parameters = PrintedLocals(analysed, @"\(long (\w+)\) =>");
         await Assert.That(parameters.Distinct().Count()).IsEqualTo(parameters.Length).Because(analysed);
@@ -190,7 +190,7 @@ public class CSharpRowRoundTripTests {
 
         static long RunBody(CompilationUnitNode unit) {
             var body = unit.Types[0].Members.OfType<MethodDefinitionNode>().Single().Body!;
-            using var exec = Interpreter.Execute(Interpreter.Compile(body));
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(body));
             return exec.GetValue<long>();
         }
         // 5 + 1 + 10. The re-read unit cannot run: the VM rejects a cast-wrapped lambda callee ("Invoke target

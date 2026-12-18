@@ -35,7 +35,7 @@ public class DomainTypeModelTests {
         var maps = new TypeMappingRegistry();
         TemporalTypeMaps.Apply(maps);
         configure?.Invoke(maps);
-        return new DomainTypeModel(BuildDomain(), maps, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        return new DomainTypeModel(BuildDomain(), maps, Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
     }
 
     private static ITypeDefinition Clr(Type type) => ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(type)!;
@@ -46,7 +46,7 @@ public class DomainTypeModelTests {
         // analysis the model is built with that analysis' layer, so its entities are the layer's.
         var maps = new TypeMappingRegistry();
         TemporalTypeMaps.Apply(maps);
-        var layer = new Poly.Analysis.AnalysisTypeSystem(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var layer = new Poly.Analysis.AnalysisTypeSystem(Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         var model = new DomainTypeModel(BuildDomain(), maps, layer);
 
         await Assert.That(model.Resolve("Order").Definition!.System).IsSameReferenceAs(layer);
@@ -60,7 +60,7 @@ public class DomainTypeModelTests {
         var maps = new TypeMappingRegistry();
         TemporalTypeMaps.Apply(maps);
         var layer = new Poly.Analysis.AnalysisTypeSystem(
-            new Poly.DomainModeling.Meaning.DomainTypeSystem(maps, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared));
+            new Poly.DomainModeling.Meaning.DomainTypeSystem(maps, Poly.Extensions.CSharp.CSharpTypeSystem.Shared));
         var model = new DomainTypeModel(BuildDomain(), maps, layer);
 
         await Assert.That(model.Resolve("Order").Definition!.Methods.WithName("ToString").Any()).IsTrue();
@@ -217,7 +217,7 @@ public class DomainTypeModelTests {
     [Test]
     public async Task Resolve_UnknownDomainTypeSubclass_Throws() {
         var domain = DomainTestFactory.Create("Odd", [new UnknownDomainType()], []);
-        var model = new DomainTypeModel(domain, new TypeMappingRegistry(), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var model = new DomainTypeModel(domain, new TypeMappingRegistry(), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         await Assert.That(() => model.Resolve("Odd")).ThrowsExactly<InvalidOperationException>();
         // The sibling: the four known shapes still resolve.
         await Assert.That(Model().Resolve("Order").IsResolved).IsTrue();
@@ -226,7 +226,7 @@ public class DomainTypeModelTests {
     [Test]
     public async Task Assign_NumberToDecimal_IsWidening() {
         var model = Model();
-        var door = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(long)), Clr(typeof(decimal)));
+        var door = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(long)), Clr(typeof(decimal)));
         await Assert.That(door?.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
         await Assert.That(model.Assign(model.Resolve("Number"), model.Resolve("Decimal"))).IsEqualTo(Assignability.Widening);
     }
@@ -267,7 +267,7 @@ public class DomainTypeModelTests {
         var decimalType = model.Resolve("Decimal");
         // The first assertion used to pin the rank table's disagreement (it called Float64 -> Decimal widening). The
         // member is gone; the provider's own answer is stronger: explicit, through the declared decimal.op_Explicit(double).
-        var conversion = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(floatType.Definition!, decimalType.Definition!);
+        var conversion = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(floatType.Definition!, decimalType.Definition!);
         await Assert.That(conversion?.Kind).IsEqualTo(ConversionOperatorKind.Explicit);
         await Assert.That(conversion?.Method?.Name).IsEqualTo("op_Explicit");
         await Assert.That(model.Assign(floatType, decimalType)).IsEqualTo(Assignability.RoundingNarrowing);

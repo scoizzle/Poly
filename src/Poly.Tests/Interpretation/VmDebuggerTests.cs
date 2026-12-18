@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 
 namespace Poly.Tests.Interpretation;
@@ -13,12 +13,12 @@ public class VmDebuggerTests {
     public async Task DebugHook_FiresBeforeEachBlockStatement() {
         var nodes = new List<string>();
         var x = new Variable("x");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(x, new Constant(1L)),
             new Assignment(x, new Constant(2L)),
             x
         ], [x]));
-        Interpreter.Execute(program, s => s.DebugHook = (n, _, _) => nodes.Add(n.GetType().Name));
+        CSharpInterpreter.Execute(program, s => s.DebugHook = (n, _, _) => nodes.Add(n.GetType().Name));
         await Assert.That(nodes).IsEquivalentTo(new[] { "Block", "Assignment", "Assignment", "Variable" });
     }
 
@@ -26,12 +26,12 @@ public class VmDebuggerTests {
     public async Task DebugHook_IfNakedAssignment_DoesNotHookInnerStatement() {
         var nodes = new List<string>();
         var x = new Variable("x");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(x, new Constant(0L)),
             new IfStatement(new Constant(true), new Assignment(x, new Constant(1L))),
             x
         ], [x]));
-        Interpreter.Execute(program, s => s.DebugHook = (n, _, _) => nodes.Add(n.GetType().Name));
+        CSharpInterpreter.Execute(program, s => s.DebugHook = (n, _, _) => nodes.Add(n.GetType().Name));
         await Assert.That(nodes.Count(n => n == "IfStatement")).IsEqualTo(1);
         await Assert.That(nodes.Count(n => n == "Assignment")).IsEqualTo(1);
     }
@@ -40,14 +40,14 @@ public class VmDebuggerTests {
     public async Task DebugHook_IfBlockThen_HooksInnerStatements() {
         var nodes = new List<string>();
         var x = new Variable("x");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(x, new Constant(0L)),
             new IfStatement(new Constant(true), new Block([
                 new Assignment(x, new Constant(1L))
             ], [x])),
             x
         ], [x]));
-        Interpreter.Execute(program, s => s.DebugHook = (n, _, _) => nodes.Add(n.GetType().Name));
+        CSharpInterpreter.Execute(program, s => s.DebugHook = (n, _, _) => nodes.Add(n.GetType().Name));
         await Assert.That(nodes.Count(n => n == "Assignment")).IsEqualTo(2);
         await Assert.That(nodes.Count(n => n == "Block")).IsEqualTo(1);
     }
@@ -56,7 +56,7 @@ public class VmDebuggerTests {
     public async Task DebugHook_WhileBlockBody_FiresEachIteration() {
         var assignments = 0;
         var i = new Variable("i");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(i, new Constant(0L)),
             new WhileLoop(
                 new LessThan(i, new Constant(3L)),
@@ -65,7 +65,7 @@ public class VmDebuggerTests {
                 ])),
             i
         ], [i]));
-        Interpreter.Execute(program, s => s.DebugHook = (n, _, _) => {
+        CSharpInterpreter.Execute(program, s => s.DebugHook = (n, _, _) => {
             if (n is Assignment) assignments++;
         });
         await Assert.That(assignments).IsEqualTo(4);
@@ -75,14 +75,14 @@ public class VmDebuggerTests {
     public async Task DebugHook_WhileHeader_FiresOnce() {
         var whiles = 0;
         var i = new Variable("i");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(i, new Constant(0L)),
             new WhileLoop(
                 new LessThan(i, new Constant(2L)),
                 new Assignment(i, new Add(i, new Constant(1L)))),
             i
         ], [i]));
-        Interpreter.Execute(program, s => s.DebugHook = (n, _, _) => {
+        CSharpInterpreter.Execute(program, s => s.DebugHook = (n, _, _) => {
             if (n is WhileLoop) whiles++;
         });
         await Assert.That(whiles).IsEqualTo(1);
@@ -92,7 +92,7 @@ public class VmDebuggerTests {
     public async Task DebugHook_TryCatchFinally_HooksBlockBodies() {
         var kinds = new List<string>();
         var x = new Variable("x");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(x, new Constant(0L)),
             new TryCatchFinally(
                 new Block([
@@ -107,7 +107,7 @@ public class VmDebuggerTests {
                 FinallyBlock: new Block([new Assignment(x, new Constant(2L))])),
             x
         ], [x]));
-        Interpreter.Execute(program, s => s.DebugHook = (n, _, _) => kinds.Add(n.GetType().Name));
+        CSharpInterpreter.Execute(program, s => s.DebugHook = (n, _, _) => kinds.Add(n.GetType().Name));
         await Assert.That(kinds).Contains("TryCatchFinally");
         await Assert.That(kinds).Contains("ThrowStatement");
         await Assert.That(kinds.Count(k => k == "Assignment")).IsEqualTo(3);
@@ -118,8 +118,8 @@ public class VmDebuggerTests {
         var kinds = new List<string>();
         var x = new Parameter("x", TypeReference.To<long>());
         var lambda = new Lambda([x], new Block([new Add(x, new Constant(1L))]));
-        var program = Interpreter.Compile(new Invoke(lambda, new Constant(41L)));
-        Interpreter.Execute(program, s => s.DebugHook = (n, _, _) => kinds.Add(n.GetType().Name));
+        var program = CSharpInterpreter.Compile(new Invoke(lambda, new Constant(41L)));
+        CSharpInterpreter.Execute(program, s => s.DebugHook = (n, _, _) => kinds.Add(n.GetType().Name));
         await Assert.That(kinds).Contains("Invoke");
         await Assert.That(kinds).Contains("Add");
     }
@@ -127,17 +127,17 @@ public class VmDebuggerTests {
     [Test]
     public async Task DebugHook_ReceivesHeapAndCanReadAllocations() {
         VmManagedObjectHeap? seen = null;
-        var program = Interpreter.Compile(new Constant("hi"));
-        Interpreter.Execute(program, s => s.DebugHook = (_, _, heap) => seen = heap);
+        var program = CSharpInterpreter.Compile(new Constant("hi"));
+        CSharpInterpreter.Execute(program, s => s.DebugHook = (_, _, heap) => seen = heap);
         await Assert.That(seen).IsNotNull();
         await Assert.That(seen!.Get(0)).IsNull();
     }
 
     [Test]
     public async Task DebugHook_ThrowingHandler_Propagates() {
-        var program = Interpreter.Compile(new Constant(1L));
+        var program = CSharpInterpreter.Compile(new Constant(1L));
         await Assert.That(() => {
-            Interpreter.Execute(program, s => s.DebugHook = (_, _, _) =>
+            CSharpInterpreter.Execute(program, s => s.DebugHook = (_, _, _) =>
                 throw new InvalidOperationException("hook"));
         }).Throws<InvalidOperationException>().WithMessage("hook");
     }
@@ -145,28 +145,28 @@ public class VmDebuggerTests {
     [Test]
     public async Task DebugInterrupt_IsNotInvokedByEmitter() {
         var fired = false;
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Constant(1L),
             new Constant(2L)
         ]));
-        Interpreter.Execute(program, s => s.DebugInterrupt = _ => fired = true);
+        CSharpInterpreter.Execute(program, s => s.DebugInterrupt = _ => fired = true);
         await Assert.That(fired).IsFalse();
     }
 
     [Test]
     public async Task DebugHook_NoDebug_DoesNotFireOnBlock() {
         var calls = 0;
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Constant(1L),
             new Constant(2L)
         ]), CompilationMode.NoDebug);
-        Interpreter.Execute(program, s => s.DebugHook = (_, _, _) => calls++);
+        CSharpInterpreter.Execute(program, s => s.DebugHook = (_, _, _) => calls++);
         await Assert.That(calls).IsEqualTo(0);
     }
 
     [Test]
     public async Task VmDebugger_NoDebug_StartCompletesWithoutPause() {
-        var program = Interpreter.Compile(new Constant(7L), CompilationMode.NoDebug);
+        var program = CSharpInterpreter.Compile(new Constant(7L), CompilationMode.NoDebug);
         using var dbg = new VmDebugger(program);
         var result = dbg.Start();
         await Assert.That(result.IsCompleted).IsTrue();
@@ -175,7 +175,7 @@ public class VmDebuggerTests {
 
     [Test]
     public async Task VmDebugger_Start_PausesAtRootStatement() {
-        var program = Interpreter.Compile(new Constant(42L));
+        var program = CSharpInterpreter.Compile(new Constant(42L));
         using var dbg = new VmDebugger(program);
         var result = dbg.Start();
         await Assert.That(result.IsCompleted).IsFalse();
@@ -187,7 +187,7 @@ public class VmDebuggerTests {
     [Test]
     public async Task VmDebugger_Continue_RunsToCompletion() {
         var x = new Variable("x");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(x, new Constant(1L)),
             new Assignment(x, new Constant(2L)),
             x
@@ -202,7 +202,7 @@ public class VmDebuggerTests {
 
     [Test]
     public async Task VmDebugger_StepOver_AfterComplete_ReturnsCompleted() {
-        var program = Interpreter.Compile(new Constant(1L));
+        var program = CSharpInterpreter.Compile(new Constant(1L));
         using var dbg = new VmDebugger(program);
         dbg.Start();
         dbg.StepOver();
@@ -212,7 +212,7 @@ public class VmDebuggerTests {
 
     [Test]
     public async Task VmDebugger_StepOver_BeforeStart_Throws() {
-        var program = Interpreter.Compile(new Constant(1L));
+        var program = CSharpInterpreter.Compile(new Constant(1L));
         using var dbg = new VmDebugger(program);
         await Assert.That(() => dbg.StepOver())
             .Throws<InvalidOperationException>()
@@ -221,7 +221,7 @@ public class VmDebuggerTests {
 
     [Test]
     public async Task VmDebugger_Continue_BeforeStart_Throws() {
-        var program = Interpreter.Compile(new Constant(1L));
+        var program = CSharpInterpreter.Compile(new Constant(1L));
         using var dbg = new VmDebugger(program);
         await Assert.That(() => dbg.Continue())
             .Throws<InvalidOperationException>()
@@ -230,7 +230,7 @@ public class VmDebuggerTests {
 
     [Test]
     public async Task VmDebugger_Start_Twice_Throws() {
-        var program = Interpreter.Compile(new Constant(1L));
+        var program = CSharpInterpreter.Compile(new Constant(1L));
         using var dbg = new VmDebugger(program);
         dbg.Start();
         await Assert.That(() => dbg.Start())
@@ -241,7 +241,7 @@ public class VmDebuggerTests {
 
     [Test]
     public async Task VmDebugger_Dispose_UnblocksPausedHook() {
-        var program = Interpreter.Compile(new Constant(1L));
+        var program = CSharpInterpreter.Compile(new Constant(1L));
         var dbg = new VmDebugger(program);
         dbg.Start();
         dbg.Dispose();
@@ -250,7 +250,7 @@ public class VmDebuggerTests {
 
     [Test]
     public async Task VmDebugger_Dispose_Twice_IsIdempotent() {
-        var program = Interpreter.Compile(new Constant(1L));
+        var program = CSharpInterpreter.Compile(new Constant(1L));
         var dbg = new VmDebugger(program);
         dbg.Start();
         dbg.Dispose();
@@ -260,7 +260,7 @@ public class VmDebuggerTests {
 
     [Test]
     public async Task VmDebugger_AfterDispose_StartThrows() {
-        var program = Interpreter.Compile(new Constant(1L));
+        var program = CSharpInterpreter.Compile(new Constant(1L));
         var dbg = new VmDebugger(program);
         dbg.Dispose();
         await Assert.That(() => dbg.Start()).Throws<ObjectDisposedException>();
@@ -268,7 +268,7 @@ public class VmDebuggerTests {
 
     [Test]
     public async Task VmDebugger_ProgramThrow_IsCapturedAsFault() {
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new ThrowStatement(new New(TypeReference.To<InvalidOperationException>(), new Constant("boom"))));
         using var dbg = new VmDebugger(program);
         var start = dbg.Start();
@@ -282,7 +282,7 @@ public class VmDebuggerTests {
     [Test]
     public async Task VmDebugger_Start_HonorsCancellation() {
         var i = new Variable("i");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(i, new Constant(0L)),
             new WhileLoop(new Constant(true), new Assignment(i, new Add(i, new Constant(1L)))),
             i
@@ -297,7 +297,7 @@ public class VmDebuggerTests {
     [Test, Timeout(10_000)]
     public async Task VmDebugger_Continue_HonorsCancellation(CancellationToken ct) {
         var i = new Variable("i");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(i, new Constant(0L)),
             new WhileLoop(new Constant(true), new Block([
                 new Assignment(i, new Add(i, new Constant(1L)))
@@ -312,7 +312,7 @@ public class VmDebuggerTests {
 
     [Test]
     public async Task VmDebugger_GetLocals_EmptyDebugInfo_IsEmpty() {
-        var program = Interpreter.Compile(new Constant(1L));
+        var program = CSharpInterpreter.Compile(new Constant(1L));
         var locals = VmDebugger.GetLocals(program, ReadOnlySpan<long>.Empty);
         await Assert.That(locals).IsEmpty();
     }
@@ -320,7 +320,7 @@ public class VmDebuggerTests {
     [Test]
     public async Task VmDebugger_GetLocals_OffsetPastSpan_IsZero() {
         var layout = new VmDebugInfo([new VariableLayout("x", 5)]);
-        var program = Interpreter.Compile(new Constant(1L)) with { DebugInfo = layout };
+        var program = CSharpInterpreter.Compile(new Constant(1L)) with { DebugInfo = layout };
         var locals = VmDebugger.GetLocals(program, new long[] { 9L }.AsSpan());
         await Assert.That(locals).Count().IsEqualTo(1);
         await Assert.That(locals[0].Name).IsEqualTo("x");
@@ -330,11 +330,11 @@ public class VmDebuggerTests {
     [Test]
     public async Task VmDebugger_GetLocals_FromState_AfterExecute() {
         var x = new Variable("x");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(x, new Constant(11L)),
             x
         ], [x]));
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         var locals = VmDebugger.GetLocals(exec.State);
         var xEntry = locals.FirstOrDefault(l => l.Name == "x");
         await Assert.That(xEntry.Name).IsEqualTo("x");
@@ -351,19 +351,19 @@ public class VmDebuggerTests {
             x
         ], [x, y]);
 
-        var bare = Interpreter.Compile(body);
-        using (var exec = Interpreter.Execute(bare)) {
+        var bare = CSharpInterpreter.Compile(body);
+        using (var exec = CSharpInterpreter.Execute(bare)) {
             await Assert.That(exec.RawValue).IsEqualTo(11L);
             await Assert.That(Local(exec.State, "y")).IsEqualTo(0L);
         }
 
-        var hooked = Interpreter.Compile(body);
-        using (var exec = Interpreter.Execute(hooked, s => s.DebugHook = (_, _, _) => { })) {
+        var hooked = CSharpInterpreter.Compile(body);
+        using (var exec = CSharpInterpreter.Execute(hooked, s => s.DebugHook = (_, _, _) => { })) {
             await Assert.That(Local(exec.State, "y")).IsEqualTo(22L);
         }
 
-        var noDebug = Interpreter.Compile(body, CompilationMode.NoDebug);
-        using (var exec = Interpreter.Execute(noDebug)) {
+        var noDebug = CSharpInterpreter.Compile(body, CompilationMode.NoDebug);
+        using (var exec = CSharpInterpreter.Execute(noDebug)) {
             await Assert.That(exec.RawValue).IsEqualTo(11L);
             await Assert.That(Local(exec.State, "y")).IsEqualTo(0L);
         }
@@ -373,7 +373,7 @@ public class VmDebuggerTests {
     public async Task VmDebugger_NestedBlocks_FrameOffsetsAreDistinct() {
         var outer = new Variable("outer");
         var inner = new Variable("inner");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(outer, new Constant(1L)),
             new Block([
                 new Assignment(inner, new Constant(2L)),
@@ -386,7 +386,7 @@ public class VmDebuggerTests {
         var outerLayout = info!.Variables.First(v => v.Name == "outer");
         var innerLayout = info.Variables.First(v => v.Name == "inner");
         await Assert.That(outerLayout.FrameOffset).IsNotEqualTo(innerLayout.FrameOffset);
-        using var exec = Interpreter.Execute(program, s => s.DebugHook = (_, _, _) => { });
+        using var exec = CSharpInterpreter.Execute(program, s => s.DebugHook = (_, _, _) => { });
         var locals = VmDebugger.GetLocals(exec.State);
         await Assert.That(locals.First(l => l.Name == "outer").Value).IsEqualTo(1L);
         await Assert.That(locals.First(l => l.Name == "inner").Value).IsEqualTo(2L);
@@ -397,7 +397,7 @@ public class VmDebuggerTests {
         var outer = new Variable("outer");
         var a = new Variable("a");
         var b = new Variable("b");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(outer, new Constant(0L)),
             new Block([
                 new Assignment(a, new Constant(1L)),
@@ -415,7 +415,7 @@ public class VmDebuggerTests {
         await Assert.That(bLayout.FrameOffset).IsEqualTo(2);
 
         IReadOnlyList<(string Name, long Value)>? innerBLocals = null;
-        Interpreter.Execute(program, s => s.DebugHook = (n, span, heap) => {
+        CSharpInterpreter.Execute(program, s => s.DebugHook = (n, span, heap) => {
             if (n is Variable v && ReferenceEquals(v, b))
                 innerBLocals = VmDebugger.GetLocals(program, span, heap);
         });
@@ -428,7 +428,7 @@ public class VmDebuggerTests {
         var i = new Variable("i");
         var sum = new Variable("sum");
         var bump = new Assignment(i, new Add(i, new Constant(1L)));
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(i, new Constant(0L)),
             new Assignment(sum, new Constant(0L)),
             new WhileLoop(
@@ -441,7 +441,7 @@ public class VmDebuggerTests {
         ], [i, sum]));
 
         var seen = new List<IReadOnlyList<(string Name, long Value)>>();
-        Interpreter.Execute(program, s => s.DebugHook = (n, span, heap) => {
+        CSharpInterpreter.Execute(program, s => s.DebugHook = (n, span, heap) => {
             if (ReferenceEquals(n, bump))
                 seen.Add(VmDebugger.GetLocals(program, span, heap));
         });
@@ -460,7 +460,7 @@ public class VmDebuggerTests {
         var a = new Variable("a");
         var assignTwo = new Assignment(a, new Constant(2L));
         var assignThree = new Assignment(a, new Constant(3L));
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(a, new Constant(1L)),
             new IfStatement(
                 new Equal(a, new Constant(1L)),
@@ -469,7 +469,7 @@ public class VmDebuggerTests {
         ], [a]));
 
         var atThree = new List<long>();
-        Interpreter.Execute(program, s => s.DebugHook = (n, span, heap) => {
+        CSharpInterpreter.Execute(program, s => s.DebugHook = (n, span, heap) => {
             if (ReferenceEquals(n, assignThree))
                 atThree.Add(VmDebugger.GetLocals(program, span, heap).First(l => l.Name == "a").Value);
         });
@@ -481,12 +481,12 @@ public class VmDebuggerTests {
     public async Task VmDebugger_GetLocals_CapturedVariable_IsCellValueNotHandle() {
         var x = new Variable("x");
         var fn = new Variable("fn");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(x, new Constant(11L)),
             new Assignment(fn, new Lambda([], x)),
             x
         ], [x, fn]));
-        using var exec = Interpreter.Execute(program, s => s.DebugHook = (_, _, _) => { });
+        using var exec = CSharpInterpreter.Execute(program, s => s.DebugHook = (_, _, _) => { });
         var locals = VmDebugger.GetLocals(exec.State);
         var xEntry = locals.First(l => l.Name == "x");
         await Assert.That(xEntry.Value).IsEqualTo(11L);
@@ -494,18 +494,18 @@ public class VmDebuggerTests {
 
     [Test]
     public async Task VmDebugger_FormatCurrentFrame_NoNode_UsesQuestionMark() {
-        var program = Interpreter.Compile(new Constant(1L), CompilationMode.NoDebug);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(new Constant(1L), CompilationMode.NoDebug);
+        using var exec = CSharpInterpreter.Execute(program);
         var text = VmDebugger.FormatCurrentFrame(exec.State);
         await Assert.That(text).Contains("?");
     }
 
     [Test]
     public async Task VmDebugger_CurrentAstNode_SetOnlyWhenDebugHookAttached() {
-        var program = Interpreter.Compile(new Constant(1L));
-        using var without = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(new Constant(1L));
+        using var without = CSharpInterpreter.Execute(program);
         await Assert.That(without.State.CurrentAstNode).IsNull();
-        using var withHook = Interpreter.Execute(program, s => s.DebugHook = (_, _, _) => { });
+        using var withHook = CSharpInterpreter.Execute(program, s => s.DebugHook = (_, _, _) => { });
         await Assert.That(withHook.State.CurrentAstNode).IsTypeOf<Constant>();
         var text = VmDebugger.FormatCurrentFrame(withHook.State);
         await Assert.That(text).Contains("Constant");
@@ -513,7 +513,7 @@ public class VmDebuggerTests {
 
     [Test]
     public async Task VmDebugger_PreexistingState_UsesSameState() {
-        var program = Interpreter.Compile(new Constant(3L));
+        var program = CSharpInterpreter.Compile(new Constant(3L));
         var state = new VmState(program);
         using var dbg = new VmDebugger(program, state);
         dbg.Start();
@@ -524,7 +524,7 @@ public class VmDebuggerTests {
     [Test]
     public async Task VmDebugger_Return_StopsSteppingAtExit() {
         var x = new Variable("x");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(x, new Constant(1L)),
             new Return(new Constant(9L)),
             new Assignment(x, new Constant(2L))
@@ -541,7 +541,7 @@ public class VmDebuggerTests {
     [Test]
     public async Task VmDebugger_StepOver_CurrentLocalsMatchesResult() {
         var x = new Variable("x");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(x, new Constant(4L)),
             x
         ], [x]));
@@ -555,7 +555,7 @@ public class VmDebuggerTests {
     [Test]
     public async Task VmDebugger_NoDebug_StillHasVariableLayouts() {
         var x = new Variable("x");
-        var program = Interpreter.Compile(new Block([
+        var program = CSharpInterpreter.Compile(new Block([
             new Assignment(x, new Constant(1L)),
             x
         ], [x]), CompilationMode.NoDebug);
@@ -566,7 +566,7 @@ public class VmDebuggerTests {
 
     [Test]
     public async Task VmDebugger_Continue_OnSuspendNode_ReportsSuspend() {
-        var program = Interpreter.Compile(new SuspendNode(new Constant(5L), "bp"));
+        var program = CSharpInterpreter.Compile(new SuspendNode(new Constant(5L), "bp"));
         using var dbg = new VmDebugger(program);
         var start = dbg.Start();
         var r = start.IsSuspend ? start : dbg.Continue();

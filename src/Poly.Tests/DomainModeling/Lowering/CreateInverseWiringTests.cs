@@ -2,7 +2,7 @@ using System.Reflection;
 
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 

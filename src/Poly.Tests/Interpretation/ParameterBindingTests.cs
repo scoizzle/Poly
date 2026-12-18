@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
 namespace Poly.Tests.Interpretation;
@@ -21,7 +21,7 @@ public class ParameterBindingTests {
 
     private static ITypeSource Analyze(TypeDefinitionNode type) {
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(ctx, type);
         return ctx.Declarations();
     }
@@ -43,13 +43,13 @@ public class ParameterBindingTests {
             ]);
         var provider = Analyze(type);
         var forwarder = new Parameter("forwarder", new TypeReference("Sample.Forwarder"));
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new Invoke(
                 new Member(forwarder, "Count"),
                 new Invoke(Probe(nameof(HostPredicate)))),
             provider);
 
-        using var exec = Interpreter.Execute(program,
+        using var exec = CSharpInterpreter.Execute(program,
             state => state.SetArgs(new object?[] { new Dictionary<string, object?>(), }));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
@@ -74,11 +74,11 @@ public class ParameterBindingTests {
             ]);
         var provider = Analyze(type);
         var counter = new Parameter("counter", new TypeReference("Sample.Counter"));
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new Invoke(new Member(counter, "Bump"), new Constant(4L)),
             provider);
 
-        using var exec = Interpreter.Execute(program,
+        using var exec = CSharpInterpreter.Execute(program,
             state => state.SetArgs(new object?[] { new Dictionary<string, object?>(), }));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(5L);
@@ -110,11 +110,11 @@ public class ParameterBindingTests {
             ]);
         var provider = Analyze(type);
         var formatter = new Parameter("formatter", new TypeReference("Sample.Formatter"));
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new Invoke(new Member(formatter, "HasLength"), new Constant("abc")),
             provider);
 
-        using var exec = Interpreter.Execute(program,
+        using var exec = CSharpInterpreter.Execute(program,
             state => state.SetArgs(new object?[] { new Dictionary<string, object?>(), }));
 
         await Assert.That(exec.GetValue<bool>()).IsTrue();
@@ -133,7 +133,7 @@ public class ParameterBindingTests {
                     Body: new Assignment(new Variable("value"), new Constant("hi")))
             ]);
 
-        var analysis = Interpreter.Analyze(type);
+        var analysis = CSharpInterpreter.Analyze(type);
 
         await Assert.That(analysis.HasErrors).IsTrue();
         await Assert.That(analysis.Diagnostics.Any(d => d.Message.Contains("cannot assign"))).IsTrue();
@@ -148,7 +148,7 @@ public class ParameterBindingTests {
         var member = new Member(new Variable("System"), "Console");
         var lambda = new Lambda([system], member);
 
-        var analysis = Interpreter.Analyze(lambda);
+        var analysis = CSharpInterpreter.Analyze(lambda);
 
         await Assert.That(analysis.GetNodeReplacement(member)).IsNull();
     }

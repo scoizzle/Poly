@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation.Vm.Abi;
 
@@ -16,14 +16,14 @@ public class TimeSpanCoalesceTests {
     [Test]
     public async Task OptionalTimeSpan_Absent_CoalescesToFallback() {
         var body = Body();
-        using var exec = Interpreter.Execute(Interpreter.Compile(body), s => s.SetArgs([null]));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(body), s => s.SetArgs([null]));
         await Assert.That(exec.GetValue<TimeSpan>()).IsEqualTo(TimeSpan.FromMinutes(30));
     }
 
     [Test]
     public async Task OptionalTimeSpan_Present_KeepsLeft() {
         var body = Body();
-        using var exec = Interpreter.Execute(Interpreter.Compile(body), s => s.SetArgs([TimeSpan.FromHours(2)]));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(body), s => s.SetArgs([TimeSpan.FromHours(2)]));
         await Assert.That(exec.GetValue<TimeSpan>()).IsEqualTo(TimeSpan.FromHours(2));
     }
 }

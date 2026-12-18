@@ -49,7 +49,7 @@ public sealed class ContractToleranceTests {
         string? target = null,
         IReadOnlyList<ObservedFlow>? flows = null) {
         var tree = DslSyntaxTree.Parse(poly);
-        var builder = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal();
         if (library is not null)
             builder.Load(library);
         var session = builder
@@ -125,7 +125,7 @@ public sealed class ContractToleranceTests {
     [Test]
     public async Task Tolerant_AnalysisIsNonFatal_WhileLowerRefuses() {
         var tree = DslSyntaxTree.Parse(MissingEndpointDsl);
-        var session = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal()
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal()
             .Load(Billing())
             .WithDiagnosticAllowances([Allow("DMCON013", "Shop/ChargeOrder")])
             .Build();

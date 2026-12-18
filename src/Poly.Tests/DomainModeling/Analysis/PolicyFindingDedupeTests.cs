@@ -192,10 +192,10 @@ public class PolicyFindingDedupeTests {
     /// </summary>
     [Test]
     public async Task SecondAnalysisOfOneDomain_ReportsDMSEM005Once() {
-        var builder = SessionBuilder.CreateEmpty();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared);
         builder.LoadCore();
         foreach (var id in LibraryCatalog.ProductAuthoring)
-            builder.Load(LibraryCatalog.Core.Resolve(id));
+            builder.Load(TestCatalogs.Core.Resolve(id));
         var session = builder.Build();
 
         var changes = new PolyDslParser(SelfReferential("Fire: action require NoReports { }"), session).Parse();
@@ -376,10 +376,10 @@ public class PolicyFindingDedupeTests {
     /// <summary>R11 / S1: the type pass's call gate is per run, not per pass instance.</summary>
     [Test]
     public async Task SecondAnalysisOfOneDomain_ReportsDMFUN001Once() {
-        var builder = SessionBuilder.CreateEmpty();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared);
         builder.LoadCore();
         foreach (var id in LibraryCatalog.ProductAuthoring)
-            builder.Load(LibraryCatalog.Core.Resolve(id));
+            builder.Load(TestCatalogs.Core.Resolve(id));
         var session = builder.Build();
 
         var changes = new PolyDslParser("""

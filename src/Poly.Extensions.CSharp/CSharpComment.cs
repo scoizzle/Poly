@@ -1,4 +1,4 @@
-namespace Poly.Interpretation.CSharp;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>
 /// One source comment the scanner kept, with where its opening delimiter started. The reader turns

@@ -5,7 +5,8 @@ using Poly.Analysis;
 using Poly.Ast;
 using Poly.Ast.Nodes;
 
-namespace Poly.Interpretation.CSharp;
+using Poly.Interpretation;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>
 /// Runs a C#-subset snippet on the Poly VM: reads the text with
@@ -38,7 +39,7 @@ public static class CSharpScript {
         try {
             var unit = ReadUnit(snippet);
             var node = ProgramBlock(unit);
-            var analysis = Interpreter.Analyze(unit);
+            var analysis = Interpreter.Analyze(unit, CSharpTypeSystem.Shared);
             var errors = Errors(analysis);
             if (errors.Count > 0)
                 return new ScriptResult(false, errors, null, null);
@@ -187,7 +188,7 @@ public sealed class ScriptDebugSession : IDisposable {
         try {
             var unit = CSharpScript.ReadUnit(snippet);
             var node = CSharpScript.ProgramBlock(unit);
-            var analysis = Interpreter.Analyze(unit);
+            var analysis = Interpreter.Analyze(unit, CSharpTypeSystem.Shared);
             var errors = CSharpScript.Errors(analysis);
             if (errors.Count > 0) {
                 diagnostics = errors;

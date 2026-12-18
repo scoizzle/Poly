@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Interpretation;
 using Poly.Runtime;
 
 using AccessModifier = Poly.Introspection.AccessModifier;

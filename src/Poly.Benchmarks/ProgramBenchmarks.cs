@@ -1,7 +1,7 @@
 using BenchmarkDotNet.Attributes;
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 
 namespace Poly.Benchmarks;
@@ -228,7 +228,7 @@ public class ProgramBenchmarks {
     public long Collatz() => Run(_collatz);
 
     private static long Run(VmProgram program) {
-        using var execution = Interpreter.Execute(program);
+        using var execution = CSharpInterpreter.Execute(program);
         return execution.RawValue;
     }
 
@@ -237,7 +237,7 @@ public class ProgramBenchmarks {
         var entry = unit.TopLevelStatements is [var statement]
             ? statement
             : throw new InvalidOperationException("a benchmark program is one top-level statement");
-        return Interpreter.Compile(entry, Interpreter.Analyze(unit), CompilationMode.NoDebug);
+        return CSharpInterpreter.Compile(entry, CSharpInterpreter.Analyze(unit), CompilationMode.NoDebug);
     }
 
     private static void Verify(VmProgram program, long expected) {

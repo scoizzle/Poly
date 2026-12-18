@@ -1,8 +1,9 @@
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.ControlFlow;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
+using Poly.Interpretation;
 namespace Poly.Tests.Interpretation;
 
 public class CallSiteCatalogTests {
@@ -18,7 +19,7 @@ public class CallSiteCatalogTests {
             .UseLambdaReturnTypeResolution()
                 .UseCallSiteCatalog()
             .Build()
-            .Analyze(node);
+            .Analyze(node, settings: CSharpAnalysisSettings.Settings);
     }
 
     [Test]
@@ -111,7 +112,7 @@ public class CallSiteCatalogTests {
     [Test]
     public async Task SameAnalyzer_TwoSequentialAnalyses_NoCatalogLeak() {
         // ANA-FIX-014: State isolation across sequential analyze calls.
-        // Use a single cached analyzer instance (mirrors Interpreter._analyzer reuse).
+        // Use a single cached analyzer instance (mirrors CSharpInterpreter._analyzer reuse).
         var analyzer = new AnalyzerBuilder()
             .UseThisReferenceContext()
             .UseVariableScopeValidator()
@@ -126,14 +127,14 @@ public class CallSiteCatalogTests {
 
         // Analyze tree A with a CLR invoke
         var treeA = new Invoke(new Member(Wrap("hello"), "IndexOf"), Wrap('e'));
-        var resultA = analyzer.Analyze(treeA);
+        var resultA = analyzer.Analyze(treeA, settings: CSharpAnalysisSettings.Settings);
         var catalogA = resultA.GetCallSiteCatalog();
         await Assert.That(catalogA).IsNotNull();
         await Assert.That(catalogA!.Count).IsGreaterThan(0);
 
         // Analyze tree B with no call sites — catalog must be empty and fresh
         var treeB = new Block(new Constant(42), new Constant(true));
-        var resultB = analyzer.Analyze(treeB);
+        var resultB = analyzer.Analyze(treeB, settings: CSharpAnalysisSettings.Settings);
         var catalogB = resultB.GetCallSiteCatalog();
         await Assert.That(catalogB).IsNotNull();
         await Assert.That(catalogB!.Count).IsEqualTo(0);

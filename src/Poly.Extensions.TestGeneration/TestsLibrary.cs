@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Compile;
 
-namespace Poly.DomainModeling.Libraries.Tests;
+namespace Poly.Extensions.TestGeneration;
 
 /// <summary>
 /// Product door: <c>uses tests</c> registers <see cref="TestsArtifactContributor"/>, which adds

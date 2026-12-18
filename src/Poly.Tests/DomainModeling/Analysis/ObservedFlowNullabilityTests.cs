@@ -55,7 +55,7 @@ public class ObservedFlowNullabilityTests {
         string poly,
         IReadOnlyList<ObservedFlow>? flows = null,
         IReadOnlyList<DiagnosticAllowance>? allowances = null) {
-        var session = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal()
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal()
             .WithObservedFlows(flows)
             .WithDiagnosticAllowances(allowances)
             .Build();
@@ -145,7 +145,7 @@ public class ObservedFlowNullabilityTests {
 
     [Test]
     public async Task OrdinaryNullableParameterAssign_ToRequiredProperty_IsDMEFF014() {
-        var session = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal().Build();
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal().Build();
         var analysis = session.Analyze(NullableParameterAssignDomain());
 
         await Assert.That(Of(analysis, "DMEFF014").Single().Severity).IsEqualTo(DiagnosticSeverity.Error);

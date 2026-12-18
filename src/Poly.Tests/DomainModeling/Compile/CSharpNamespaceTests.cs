@@ -35,7 +35,7 @@ public sealed class CSharpNamespaceTests {
     public async Task CSharpNamespace_DerivesFromDomainName() {
         var (domain, _, _) = SliceCProducerLoopCatalogTests.Evolve(Shop);
 
-        await Assert.That(DomainSession.CSharpNamespace(domain)).IsEqualTo("Shop");
+        await Assert.That(CSharpEmit.CSharpNamespace(domain)).IsEqualTo("Shop");
     }
 
     [Test]
@@ -50,7 +50,7 @@ public sealed class CSharpNamespaceTests {
         var (domain, _, _) = SliceCProducerLoopCatalogTests.Evolve(Shop);
 
         var thrown = Assert.Throws<InvalidOperationException>(
-            () => DomainSession.CSharpNamespace(domain with { Name = name }));
+            () => CSharpEmit.CSharpNamespace(domain with { Name = name }));
 
         await Assert.That(thrown!.Message).Contains(expectedInMessage);
         await Assert.That(thrown.Message).Contains("E-10");
@@ -94,7 +94,7 @@ public sealed class CSharpNamespaceTests {
             if (ns is null)
                 continue;
             checkedFiles++;
-            await Assert.That(ns.Name.ToString()).IsEqualTo(DomainSession.CSharpNamespace(domain)).Because(name);
+            await Assert.That(ns.Name.ToString()).IsEqualTo(CSharpEmit.CSharpNamespace(domain)).Because(name);
         }
         await Assert.That(checkedFiles).IsGreaterThan(0);
     }

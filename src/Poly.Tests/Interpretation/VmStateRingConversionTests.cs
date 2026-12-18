@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
@@ -16,10 +16,10 @@ public class VmStateRingConversionTests {
     [Test]
     public async Task ToRing_NarrowIntegers_WidenToLong() {
         using var heap = new VmManagedObjectHeap();
-        await Assert.That(LocalType.Write((byte)200, typeof(byte), heap)).IsEqualTo(200L);
-        await Assert.That(LocalType.Write((sbyte)-1, typeof(sbyte), heap)).IsEqualTo(-1L);
-        await Assert.That(LocalType.Write((short)300, typeof(short), heap)).IsEqualTo(300L);
-        await Assert.That(LocalType.Write((ushort)40000, typeof(ushort), heap)).IsEqualTo(40000L);
+        await Assert.That(LocalType.Write((byte)200, typeof(byte), heap, CSharpTypeSystem.Shared)).IsEqualTo(200L);
+        await Assert.That(LocalType.Write((sbyte)-1, typeof(sbyte), heap, CSharpTypeSystem.Shared)).IsEqualTo(-1L);
+        await Assert.That(LocalType.Write((short)300, typeof(short), heap, CSharpTypeSystem.Shared)).IsEqualTo(300L);
+        await Assert.That(LocalType.Write((ushort)40000, typeof(ushort), heap, CSharpTypeSystem.Shared)).IsEqualTo(40000L);
     }
 
     private static Parameter ObjectParameter(string name) => new(name, TypeReference.To(typeof(object)));
@@ -34,11 +34,11 @@ public class VmStateRingConversionTests {
     [Arguments("x", "x")]
     public async Task ObjectParameter_HoldingAValue_ReachesACallAsThatValue(object argument, string expected) {
         var a = ObjectParameter("a");
-        using (var text = Interpreter.Execute(Interpreter.Compile(Call(typeof(Convert), nameof(Convert.ToString), a)), argument))
+        using (var text = CSharpInterpreter.Execute(CSharpInterpreter.Compile(Call(typeof(Convert), nameof(Convert.ToString), a)), argument))
             await Assert.That(text.GetValue<string>()).IsEqualTo(expected);
-        using (var hash = Interpreter.Execute(Interpreter.Compile(Call(typeof(RuntimeHelpers), nameof(RuntimeHelpers.GetHashCode), a)), argument))
+        using (var hash = CSharpInterpreter.Execute(CSharpInterpreter.Compile(Call(typeof(RuntimeHelpers), nameof(RuntimeHelpers.GetHashCode), a)), argument))
             await Assert.That(hash.GetValue<int>()).IsNotEqualTo(0);
-        using (var root = Interpreter.Execute(Interpreter.Compile(a), argument))
+        using (var root = CSharpInterpreter.Execute(CSharpInterpreter.Compile(a), argument))
             await Assert.That(root.Result.Value).IsEqualTo(argument);
     }
 
@@ -50,7 +50,7 @@ public class VmStateRingConversionTests {
     public async Task CastToObject_OfATypedParameter_ReachesACallAsThatValue(object argument, string expected) {
         var x = new Parameter("x", TypeReference.To(argument.GetType()));
         var cast = new TypeCast(x, TypeReference.To(typeof(object)));
-        using var text = Interpreter.Execute(Interpreter.Compile(Call(typeof(Convert), nameof(Convert.ToString), cast)), argument);
+        using var text = CSharpInterpreter.Execute(CSharpInterpreter.Compile(Call(typeof(Convert), nameof(Convert.ToString), cast)), argument);
         await Assert.That(text.GetValue<string>()).IsEqualTo(expected);
     }
 
@@ -62,7 +62,7 @@ public class VmStateRingConversionTests {
     [Arguments("x")]
     public async Task CastFromObject_IsTheValueItHolds(object argument) {
         var unbox = new TypeCast(ObjectParameter("o"), TypeReference.To(argument.GetType()));
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Equal(unbox, new Constant(argument))), argument);
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Equal(unbox, new Constant(argument))), argument);
         await Assert.That(exec.GetValue<bool>()).IsTrue();
     }
 
@@ -70,13 +70,13 @@ public class VmStateRingConversionTests {
     [Test]
     public async Task CastToObject_ConstantAndDate_RoundTrip() {
         var boxed = new TypeCast(new Constant(7), TypeReference.To(typeof(object)));
-        using (var text = Interpreter.Execute(Interpreter.Compile(Call(typeof(Convert), nameof(Convert.ToString), boxed))))
+        using (var text = CSharpInterpreter.Execute(CSharpInterpreter.Compile(Call(typeof(Convert), nameof(Convert.ToString), boxed))))
             await Assert.That(text.GetValue<string>()).IsEqualTo("7");
-        using (var back = Interpreter.Execute(Interpreter.Compile(new TypeCast(boxed, TypeReference.To<int>()))))
+        using (var back = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new TypeCast(boxed, TypeReference.To<int>()))))
             await Assert.That(back.GetValue<int>()).IsEqualTo(7);
         var date = new Parameter("d", TypeReference.To<DateOnly>());
         var dateText = Call(typeof(Convert), nameof(Convert.ToString), new TypeCast(date, TypeReference.To(typeof(object))));
-        using (var text = Interpreter.Execute(Interpreter.Compile(dateText), new DateOnly(2024, 2, 28)))
+        using (var text = CSharpInterpreter.Execute(CSharpInterpreter.Compile(dateText), new DateOnly(2024, 2, 28)))
             await Assert.That(text.GetValue<string>()).IsEqualTo(Convert.ToString((object)new DateOnly(2024, 2, 28)));
     }
 
@@ -84,14 +84,14 @@ public class VmStateRingConversionTests {
     [Test]
     public async Task CastToNullable_OfAnInt_IsPresentWithTheValue() {
         var cast = new TypeCast(new Parameter("x", TypeReference.To<int>()), TypeReference.To<int?>());
-        using (var root = Interpreter.Execute(Interpreter.Compile(cast), 7))
+        using (var root = CSharpInterpreter.Execute(CSharpInterpreter.Compile(cast), 7))
             await Assert.That(root.Result.Value).IsEqualTo((object)7);
-        using var passed = Interpreter.Execute(Interpreter.Compile(Call(typeof(NullableIntProbe), nameof(NullableIntProbe.OrMinusOne), cast)), 7);
+        using var passed = CSharpInterpreter.Execute(CSharpInterpreter.Compile(Call(typeof(NullableIntProbe), nameof(NullableIntProbe.OrMinusOne), cast)), 7);
         await Assert.That(passed.GetValue<int>()).IsEqualTo(7);
     }
 
     private static T Root<T>(object? argument) {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Parameter("p", TypeReference.To(typeof(T)))), argument);
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Parameter("p", TypeReference.To(typeof(T)))), argument);
         return exec.GetValue<T>()!;
     }
 
@@ -125,19 +125,19 @@ public class VmStateRingConversionTests {
     /// </summary>
     [Test]
     public async Task UntypedParameter_IsObject_InTheAnalysisAsAtTheDoor() {
-        var refused = Interpreter.Analyze(new Equal(new Parameter("x"), new Constant(42)))
+        var refused = CSharpInterpreter.Analyze(new Equal(new Parameter("x"), new Constant(42)))
             .Diagnostics.Where(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message).ToArray();
         await Assert.That(refused.Length).IsEqualTo(1);
         await Assert.That(refused[0]).Contains($"'{nameof(Object)}'").And.Contains($"'{nameof(Int32)}'");
         foreach (var value in new object?[] { 42, "s", null }) {
-            using var root = Interpreter.Execute(Interpreter.Compile(new Parameter("x")), value);
+            using var root = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Parameter("x")), value);
             await Assert.That(root.Result.Value).IsEqualTo(value);
-            using var passed = Interpreter.Execute(Interpreter.Compile(Call(typeof(VmStateRingConversionTests), nameof(Shown), new Parameter("x"))), value);
+            using var passed = CSharpInterpreter.Execute(CSharpInterpreter.Compile(Call(typeof(VmStateRingConversionTests), nameof(Shown), new Parameter("x"))), value);
             await Assert.That(passed.GetValue<string>()).IsEqualTo(Shown(value));
         }
         object same = "s";
         object left = same, right = same;
-        using var equal = Interpreter.Execute(Interpreter.Compile(new Equal(new Parameter("x"), new Parameter("y"))), same, same);
+        using var equal = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Equal(new Parameter("x"), new Parameter("y"))), same, same);
         await Assert.That(equal.GetValue<bool>()).IsEqualTo(left == right);
     }
 
@@ -148,9 +148,9 @@ public class VmStateRingConversionTests {
     [Arguments(typeof(decimal), 1.5)]
     [Arguments(typeof(DayOfWeek), 1)]
     public async Task RootArgument_WithNoImplicitConversion_IsRefusedNamingBothTypes(Type declared, object given) {
-        var program = Interpreter.Compile(new Parameter("p", TypeReference.To(declared)));
+        var program = CSharpInterpreter.Compile(new Parameter("p", TypeReference.To(declared)));
         var ex = Assert.Throws<InvalidOperationException>(() => {
-            using var exec = Interpreter.Execute(program, given);
+            using var exec = CSharpInterpreter.Execute(program, given);
         });
         await Assert.That(ex!.Message).Contains($"'{given.GetType().Name}'");
         await Assert.That(ex.Message).Contains($"'{declared.Name}'");
@@ -158,9 +158,9 @@ public class VmStateRingConversionTests {
 
     [Test]
     public async Task RootArgument_NullForANonNullableValueType_IsRefused() {
-        var program = Interpreter.Compile(new Parameter("p", TypeReference.To<int>()));
+        var program = CSharpInterpreter.Compile(new Parameter("p", TypeReference.To<int>()));
         var ex = Assert.Throws<InvalidOperationException>(() => {
-            using var exec = Interpreter.Execute(program, (object?)null);
+            using var exec = CSharpInterpreter.Execute(program, (object?)null);
         });
         await Assert.That(ex!.Message).Contains("null").And.Contains($"'{nameof(Int32)}'");
     }
@@ -170,10 +170,10 @@ public class VmStateRingConversionTests {
     private static async Task PresentZero<T>(T zero, T other) where T : struct {
         var cast = new TypeCast(new Parameter("x", TypeReference.To(typeof(T))), TypeReference.To(typeof(T?)));
         var fallback = new TypeCast(new Constant(other), TypeReference.To(typeof(T?)));
-        using (var coalesce = Interpreter.Execute(Interpreter.Compile(new Coalesce(cast, fallback)), zero))
+        using (var coalesce = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Coalesce(cast, fallback)), zero))
             await Assert.That(coalesce.GetValue<T>()).IsEqualTo(Coalesced(zero, other)!.Value);
         var isNull = new TypeCast(new Parameter("x", TypeReference.To(typeof(T))), TypeReference.To(typeof(T?)));
-        using var compared = Interpreter.Execute(Interpreter.Compile(new Equal(isNull, new Constant(null))), zero);
+        using var compared = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Equal(isNull, new Constant(null))), zero);
         T? present = zero;
         await Assert.That(compared.GetValue<bool>()).IsEqualTo(!present.HasValue);
     }
@@ -190,7 +190,7 @@ public class VmStateRingConversionTests {
     }
 
     private static string Text(Node value, params object?[] args) {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Invoke(new Member(TypeReference.To(typeof(Convert)), nameof(Convert.ToString)), value)), args);
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Invoke(new Member(TypeReference.To(typeof(Convert)), nameof(Convert.ToString)), value)), args);
         return exec.GetValue<string>()!;
     }
 

@@ -198,7 +198,7 @@ public class AnalyzerBehaviourPinTests {
                     var src = Host("Src", [new Property("N", Ref(source!), [])]);
                     var dst = Host("Dst", [new Property("N", Ref(target), [])]);
                     var domain = Dom(types, [src, dst]);
-                    var session = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal()
+                    var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal()
                         .WithObservedFlows([new ObservedFlow("Src.N", "Dst.N")]).Build();
                     return Verdict(session.Analyze(domain));
                 }

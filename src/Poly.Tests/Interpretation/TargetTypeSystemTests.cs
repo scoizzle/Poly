@@ -1,15 +1,16 @@
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.ControlFlow;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
+using Poly.Interpretation;
 namespace Poly.Tests.Interpretation;
 
 /// <summary>
 /// The analysis asks its target type system, not a definition, which operator applies (#998 T4a;
-/// docs/decisions/2026-11-19-a-type-system-owns-definitions-vocabulary-and-rules.md §2.3). The target is an analysis
-/// setting; with none, it is C# over the CLR.
+/// docs/decisions/2026-11-19-a-type-system-owns-definitions-vocabulary-and-rules.md §2.3). The target is an explicit
+/// analysis setting; the tests supply C# unless a ledger target is named.
 /// </summary>
 public class TargetTypeSystemTests {
     private static readonly Analyzer Analyzer = new AnalyzerBuilder()
@@ -33,13 +34,13 @@ public class TargetTypeSystemTests {
             setup: target is null
                 ? null
                 : context => context.AddSource(Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared),
-            settings: target is null ? null : AnalysisSettings.Default.With<ITypeSystem>(target));
+            settings: AnalysisSettings.Default.With<ITypeSystem>(target ?? CSharpTypeSystem.Shared));
 
     [Test]
     public async Task BinaryOperator_TheTargetDecides() {
         var sum = new Add(new Constant(1), new Constant(2));
 
-        await Assert.That(Analyze(sum).HasErrors).IsFalse().Because("C#, the default target, has int + int");
+        await Assert.That(Analyze(sum).HasErrors).IsFalse().Because("C#, supplied as the target, has int + int");
 
         var underLedger = Analyze(new Add(new Constant(1), new Constant(2)), new LedgerHost());
         await Assert.That(underLedger.HasErrors).IsTrue().Because("the ledger has no operator for two CLR ints");
@@ -56,9 +57,9 @@ public class TargetTypeSystemTests {
     }
 
     [Test]
-    public async Task Context_TargetIsTheSetting_ElseCSharp() {
+    public async Task Context_TargetIsTheSetting() {
         var ledger = new LedgerHost();
-        await Assert.That(new AnalysisContext().TypeSystem.Target).IsSameReferenceAs(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        await Assert.That(new AnalysisContext(CSharpTypeSystem.Shared).TypeSystem.Target).IsSameReferenceAs(Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         await Assert.That(new AnalysisContext(
             AnalysisSettings.Default.With<ITypeSystem>(ledger)).TypeSystem.Target).IsSameReferenceAs(ledger);
     }
@@ -125,11 +126,11 @@ public class TargetTypeSystemTests {
         var call = new Invoke(
             new Member(TypeReference.To(typeof(BridgeProbe<int, int, object>)), "Apply"),
             new Lambda([x, y], new Add(x, y)), new Constant(1), new Constant(2));
-        var analysis = Poly.Interpretation.Interpreter.Analyze(call, Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared);
+        var analysis = CSharpInterpreter.Analyze(call, Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared);
         await Assert.That(analysis.HasErrors).IsFalse();
-        await Assert.That(analysis.TypeSystem.Target).IsSameReferenceAs(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        await Assert.That(analysis.TypeSystem.Target).IsSameReferenceAs(Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
 
-        await Assert.That(() => Poly.Interpretation.Interpreter.Compile(call, analysis)).ThrowsNothing();
+        await Assert.That(() => CSharpInterpreter.Compile(call, analysis)).ThrowsNothing();
 
         // The analysis is clean under C#; emit then asks the result's system, so a result whose system is a layer over the
         // ledger (holding the CLR's definitions, as the ledger has none) makes the bridge itself refuse the body's operator
@@ -138,7 +139,7 @@ public class TargetTypeSystemTests {
         ledgerLayer.AddSource(Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared);
         var underLedger = analysis with { TypeSystem = ledgerLayer };
         await Assert.That(underLedger.HasErrors).IsFalse();
-        await Assert.That(() => Poly.Interpretation.Interpreter.Compile(call, underLedger)).Throws<InvalidOperationException>()
+        await Assert.That(() => CSharpInterpreter.Compile(call, underLedger)).Throws<InvalidOperationException>()
             .WithMessageContaining("defines no Add operator");
     }
 
@@ -162,18 +163,18 @@ public class TargetTypeSystemTests {
 
     [Test]
     public async Task CSharpRules_AnswerOnlyForCSharpsOwnDefinitions() {
-        var rules = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Rule<Poly.Interpretation.CSharp.ICSharpTypeRules>();
+        var rules = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Rule<Poly.Interpretation.Analysis.Semantics.ITypeShapeRules>();
         var clr = Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared;
 
         await Assert.That(rules).IsNotNull();
-        await Assert.That(rules!.SimpleTypeOf(clr.GetTypeDefinition(typeof(uint)))).IsEqualTo(Poly.Interpretation.CSharp.SimpleType.UInt);
-        await Assert.That(rules.SimpleTypeOf(clr.GetTypeDefinition(typeof(string)))).IsNull().Because("string is not a C# simple type");
-        await Assert.That(rules.SimpleTypeOf(new ForeignUnsignedWord())).IsNull();
-        await Assert.That(rules.SimpleTypeOf(new LedgerHost().Amount)).IsNull();
+        await Assert.That(rules!.ShapeOf(clr.GetTypeDefinition(typeof(uint)))).IsEqualTo(PrimitiveShape.UInt32);
+        await Assert.That(rules.ShapeOf(clr.GetTypeDefinition(typeof(string)))).IsNull().Because("string is no primitive shape");
+        await Assert.That(rules.ShapeOf(new ForeignUnsignedWord())).IsNull();
+        await Assert.That(rules.ShapeOf(new LedgerHost().Amount)).IsNull();
         await Assert.That(rules.IsEnumType(clr.GetTypeDefinition(typeof(DayOfWeek)))).IsTrue();
         await Assert.That(rules.HasValueSemantics(clr.GetTypeDefinition(typeof(DayOfWeek)))).IsTrue();
         await Assert.That(rules.HasValueSemantics(clr.GetTypeDefinition(typeof(string)))).IsFalse();
-        await Assert.That(((ITypeSystem)new LedgerHost()).Rule<Poly.Interpretation.CSharp.ICSharpTypeRules>()).IsNull();
+        await Assert.That(((ITypeSystem)new LedgerHost()).Rule<Poly.Interpretation.Analysis.Semantics.ITypeShapeRules>()).IsNull();
     }
 
     [Test]
@@ -181,7 +182,7 @@ public class TargetTypeSystemTests {
         // A date plus a number of days is an offset only when the target's C# rule knows the number (#998 T6a). A
         // foreign definition that answers "decimal number" is no C# number; a target with no C# rule decides none.
         static ITypeDefinition Clr(Type type) => Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(type);
-        var csharp = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared;
+        var csharp = Poly.Extensions.CSharp.CSharpTypeSystem.Shared;
         var date = Clr(typeof(DateTime));
 
         await Assert.That(DateOffsetRule.Applies(csharp, OperatorKind.Add, date, Clr(typeof(int)))).IsTrue();
@@ -201,7 +202,7 @@ public class TargetTypeSystemTests {
     public async Task CompatibilityCategory_IsCSharpsRule_NotWhatAForeignTypeAnswers() {
         // The ledger's amount answers that it is a decimal number; it is no C# type, so the C# category table files it
         // under nothing (#998 T6b).
-        var csharp = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared;
+        var csharp = Poly.Extensions.CSharp.CSharpTypeSystem.Shared;
         var clr = Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared;
 
         await Assert.That(SyntaxTypeCompatibilityAnalyzer.CategoryOf(csharp, new LedgerHost().Amount)).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.Cat.Unknown);
@@ -217,7 +218,7 @@ public class TargetTypeSystemTests {
         // integers (#998 T6c). A foreign definition's collection shape is its own system's rule (T9), so C# states no
         // element type for one, whatever its indexer takes.
         var clr = Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared;
-        var csharp = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared;
+        var csharp = Poly.Extensions.CSharp.CSharpTypeSystem.Shared;
         var text = clr.GetTypeDefinition(typeof(string));
 
         await Assert.That(csharp.ElementType(new ForeignIndexed(clr.GetTypeDefinition(typeof(int)), text))).IsNull()

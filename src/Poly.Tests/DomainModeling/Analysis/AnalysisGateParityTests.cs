@@ -1079,7 +1079,7 @@ public class AnalysisGateParityTests {
     [Test]
     public async Task Sum_UnderClrOverride_AnalysisAndLoweringAgree() {
         var (domain, sum) = SumDomain();
-        var builder = SessionBuilder.CreateEmpty().LoadCore();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore();
         builder.TypeMaps.OverrideClrTypeName("Decimal", "double");
         var analysis = builder.Build().Analyze(domain);
 
@@ -1093,7 +1093,7 @@ public class AnalysisGateParityTests {
     [Test]
     public async Task Sum_WithoutOverride_AnalysisAndLoweringAgreeOnDecimal() {
         var (domain, sum) = SumDomain();
-        var analysis = SessionBuilder.CreateEmpty().LoadCore().Build().Analyze(domain);
+        var analysis = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build().Analyze(domain);
 
         var typed = analysis.GetMetadata<TypedExpressionMetadata>(sum);
         await Assert.That(typed).IsNotNull().Because("analysis states the sum's type on the node");

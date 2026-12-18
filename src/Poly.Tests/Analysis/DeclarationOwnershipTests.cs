@@ -1,8 +1,9 @@
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
+using Poly.Interpretation;
 namespace Poly.Tests.Analysis;
 
 /// <summary>
@@ -17,7 +18,7 @@ public class DeclarationOwnershipTests {
         .Build();
 
     private static AnalysisResult Analyze(Node node, ITypeSystem? target = null) =>
-        Analyzer.Analyze(node, settings: target is null ? null : AnalysisSettings.Default.With<ITypeSystem>(target));
+        Analyzer.Analyze(node, settings: AnalysisSettings.Default.With<ITypeSystem>(target ?? CSharpTypeSystem.Shared));
 
     private static ITypeDefinition DefinitionOf(AnalysisResult analysis, TypeDefinitionNode node) {
         var definition = analysis.GetMetadata<TypeDefinitionMetadata>(node)?.TypeDefinition;
@@ -31,7 +32,7 @@ public class DeclarationOwnershipTests {
 
         await Assert.That(DefinitionOf(analysis, declared).System).IsSameReferenceAs(analysis.TypeSystem)
             .Because("a declaration is the analysis' own type, not the shared C# system's");
-        await Assert.That(analysis.TypeSystem).IsNotSameReferenceAs(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        await Assert.That(analysis.TypeSystem).IsNotSameReferenceAs(Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
     }
 
     [Test]
@@ -46,7 +47,7 @@ public class DeclarationOwnershipTests {
         var stringBuilder = Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared
             .GetTypeDefinition(typeof(System.Text.StringBuilder));
 
-        var analysis = Poly.Interpretation.Interpreter.Analyze(new CompilationUnitNode(["System.Text"], null, [holder], [created]));
+        var analysis = CSharpInterpreter.Analyze(new CompilationUnitNode(["System.Text"], null, [holder], [created]));
 
         await Assert.That(analysis.HasErrors).IsFalse();
         await Assert.That(DefinitionOf(analysis, holder).Properties.Single().MemberTypeDefinition)
@@ -65,7 +66,7 @@ public class DeclarationOwnershipTests {
         // Owner, 2026-11-20: the unit's own declaration answers its name, so `Action<int>` beside a declared non-generic
         // `Action` is neither System.Action<int> nor the declaration with its argument dropped. C# refuses it (CS0308,
         // CS0305), and so does the analysis, at the reference.
-        var analysis = Poly.Interpretation.Interpreter.Analyze(CSharpLanguage.Read(source));
+        var analysis = CSharpInterpreter.Analyze(CSharpLanguage.Read(source));
 
         await Assert.That(analysis.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
             .Select(static diagnostic => diagnostic.Message)).Contains(message);
@@ -77,7 +78,7 @@ public class DeclarationOwnershipTests {
         var reference = new NamedTypeReference("Action", TypeArguments: [TypeReference.To<int>()]);
         var holder = new TypeDefinitionNode("Holder", Properties: [new PropertyDefinitionNode("Callback", reference)]);
 
-        var analysis = Poly.Interpretation.Interpreter.Analyze(new CompilationUnitNode([], null, [declared, holder], null));
+        var analysis = CSharpInterpreter.Analyze(new CompilationUnitNode([], null, [declared, holder], null));
 
         var error = analysis.Diagnostics.Single(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
         await Assert.That(error.Message)
@@ -95,7 +96,7 @@ public class DeclarationOwnershipTests {
     public async Task GenericName_WithAnotherArityThanItsDeclaration_IsRefusedByADiagnostic_WhereItsMemberIsUsed(string source) {
         // A use of the member reads its type. Refusing the reference by answering no type made that read throw out of the
         // analysis ("Type with name 'Action' not found"), and the positioned error was lost with it.
-        var analysis = Poly.Interpretation.Interpreter.Analyze(CSharpLanguage.Read(source));
+        var analysis = CSharpInterpreter.Analyze(CSharpLanguage.Read(source));
 
         await Assert.That(analysis.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
             .Select(static diagnostic => diagnostic.Message))
@@ -106,7 +107,7 @@ public class DeclarationOwnershipTests {
     /// <c>InvalidOperationException: Type with name 'Action' not found.</c></summary>
     [Test]
     public async Task GenericName_ReadThroughThis_IsAnAnalysisErrorNotAThrow() {
-        var analysis = Poly.Interpretation.Interpreter.Analyze(CSharpLanguage.Read("""
+        var analysis = CSharpInterpreter.Analyze(CSharpLanguage.Read("""
             class Action { }
             class Holder {
                 public Action<int> Callback { get; set; }
@@ -123,7 +124,7 @@ public class DeclarationOwnershipTests {
     [Arguments("class Box<T> { }\nclass Holder { public Box<int> One { get; set; } }")]
     [Arguments("class Action { }\nclass Holder { public Action Plain { get; set; } public System.Action<int> Host { get; set; } }")]
     public async Task GenericName_MatchingItsDeclaration_OrQualifiedToTheHost_IsNotRefused(string source) {
-        var analysis = Poly.Interpretation.Interpreter.Analyze(CSharpLanguage.Read(source));
+        var analysis = CSharpInterpreter.Analyze(CSharpLanguage.Read(source));
 
         await Assert.That(analysis.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
             .Select(static diagnostic => diagnostic.Message)).IsEmpty();
@@ -149,8 +150,8 @@ public class DeclarationOwnershipTests {
             .IsSameReferenceAs(analysis.TypeSystem)
             .Because("List<Order> holds a declared type, so it is the analysis layer's");
         await Assert.That(resolved.Properties.Single(static property => property.Name == "Counts").MemberTypeDefinition.System)
-            .IsSameReferenceAs(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)
-            .Because("List<int> holds only CLR types, so it stays C#'s");
+            .IsSameReferenceAs(Poly.Introspection.ClrTypeSystem.Shared)
+            .Because("List<int> holds only CLR types, so it is the neutral CLR system's");
     }
 
     [Test]
@@ -238,7 +239,7 @@ public class DeclarationOwnershipTests {
         // The domain's words are its own (Text, Number, …); object is not one, so its target, C#, answers it: a domain
         // session's declarations keep System.Object's members and an untyped parameter is object (#998 T12c).
         var domain = new Poly.DomainModeling.Meaning.DomainTypeSystem(
-            new Poly.DomainModeling.Meaning.TypeMappingRegistry(), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+            new Poly.DomainModeling.Meaning.TypeMappingRegistry(), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         var declared = new TypeDefinitionNode(
             "Order",
             Methods: [
@@ -266,7 +267,7 @@ public class DeclarationOwnershipTests {
             new PropertyDefinitionNode("Counts", new NamedTypeReference("Dictionary", TypeArguments: [TypeReference.To<string>(), TypeReference.To<int>()])),
         ]);
 
-        var analysis = Poly.Interpretation.Interpreter.Analyze(new CompilationUnitNode([], null, [holder], null));
+        var analysis = CSharpInterpreter.Analyze(new CompilationUnitNode([], null, [holder], null));
         var properties = DefinitionOf(analysis, holder).Properties.ToDictionary(static property => property.Name, static property => property.MemberTypeDefinition.GetRuntimeType());
 
         await Assert.That(properties["Callback"]).IsEqualTo(typeof(Action<int>));

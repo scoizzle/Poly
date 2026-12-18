@@ -5,7 +5,7 @@ using System.Reflection;
 using Microsoft.CodeAnalysis.CSharp;
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 
 namespace Poly.Tests.Interpretation;
@@ -173,12 +173,12 @@ public static class AstParity {
     /// </summary>
     public static ParityRow CompareIterator(string program, string script, string typeName, string methodName) {
         var unit = CSharpScript.ReadUnit(script);
-        var analysis = Interpreter.Analyze(unit);
+        var analysis = CSharpInterpreter.Analyze(unit);
 
         (ParityDisposal, string) vm;
         try {
-            var compiled = Interpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
-            using var exec = Interpreter.Execute(compiled);
+            var compiled = CSharpInterpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
+            using var exec = CSharpInterpreter.Execute(compiled);
             vm = (ParityDisposal.Executed, DescribeSequence(exec.Result.Value as System.Collections.IEnumerable));
         }
         catch (Exception ex) {
@@ -264,14 +264,14 @@ public static class AstParity {
     public static (ParityDisposal Disposal, string Outcome) RunVm(Node node, params object?[] args) {
         VmProgram program;
         try {
-            program = Interpreter.Compile(node);
+            program = CSharpInterpreter.Compile(node);
         }
         catch (Exception ex) {
             return (ParityDisposal.Rejected, $"{ex.GetType().Name}: {ex.Message}");
         }
 
         try {
-            using var exec = Interpreter.Execute(
+            using var exec = CSharpInterpreter.Execute(
                 program,
                 state => {
                     state.MaxLoopIterations = 100_000_000;
@@ -313,7 +313,7 @@ public static class AstParity {
     public static string Print(Node node) {
         AnalysisResult? analysis;
         try {
-            analysis = Interpreter.Analyze(node);
+            analysis = CSharpInterpreter.Analyze(node);
         }
         catch (Exception) {
             analysis = null;

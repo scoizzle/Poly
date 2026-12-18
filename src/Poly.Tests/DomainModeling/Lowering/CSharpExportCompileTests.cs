@@ -19,7 +19,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// with warnings as errors. Created standalone here; later export slices extend it.
 /// </summary>
 public sealed class CSharpExportCompileTests {
-    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
+    private static readonly LibraryCatalog Catalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 

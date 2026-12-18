@@ -1,8 +1,9 @@
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.ControlFlow;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
+using Poly.Interpretation;
 namespace Poly.Tests.Interpretation;
 
 /// <summary>
@@ -23,7 +24,7 @@ public class SideEffectElisionTests {
         .UseConstantFolding()
         .UseControlFlowAnalysis()
         .Build()
-        .Analyze(ast);
+        .Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
     [Test]
     public async Task BareIndexedRead_NonFinal_IsNotElidable() {
@@ -157,7 +158,7 @@ public class SideEffectElisionTests {
             read,
             Wrap(1),
         ], [a, i]);
-        var settings = AnalysisSettings.Default.With(new SideEffectAnalysisOptions { EmitElisionDiagnostics = true });
+        var settings = AnalysisSettings.Default.With(new SideEffectAnalysisOptions { EmitElisionDiagnostics = true }).With<Poly.Introspection.ITypeSystem>(CSharpTypeSystem.Shared);
         var analysis = new AnalyzerBuilder()
             .UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver()
             .UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding()

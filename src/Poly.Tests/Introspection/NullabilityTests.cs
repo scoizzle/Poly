@@ -21,12 +21,12 @@ public class NullabilityTests {
         var nullableLong = (ITypeDefinition)registry.GetTypeDefinition(typeof(long?));
         var longType = (ITypeDefinition)registry.GetTypeDefinition(typeof(long));
 
-        var csharp = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared;
+        var csharp = Poly.Extensions.CSharp.CSharpTypeSystem.Shared;
         await Assert.That(csharp.NullableOf(nullableLong)).IsSameReferenceAs(longType);
         await Assert.That(csharp.NullableOf(longType)).IsNull();
 
         // The stated relation agrees with the conversion: Int32 -> Int64? is implicit and the platform applies it.
-        var conversion = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(registry.GetTypeDefinition(typeof(int)), nullableLong);
+        var conversion = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(registry.GetTypeDefinition(typeof(int)), nullableLong);
 
         await Assert.That(conversion).IsNotNull();
         await Assert.That(conversion!.Kind).IsEqualTo(ConversionOperatorKind.Implicit);

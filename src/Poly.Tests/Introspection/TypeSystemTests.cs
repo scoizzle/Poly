@@ -1,4 +1,4 @@
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -43,7 +43,7 @@ public class TypeSystemTests {
         await Assert.That(csharp.IsAssignableWithoutConversion(Clr(typeof(string)), Clr(typeof(object)))).IsFalse();
         await Assert.That(TypeDefinitionExtensions.IsSameType(csharp.Resolve("System.Uri")!, Clr(typeof(Uri)))).IsTrue();
         await Assert.That(csharp.Sources).Contains((ITypeSource)ClrTypeDefinitionRegistry.Shared);
-        await Assert.That(csharp.Target).IsNull().Because("C# over the CLR is a base system");
+        await Assert.That(csharp.Target).IsSameReferenceAs(ClrTypeSystem.Shared).Because("C# layers its rules over the neutral CLR system");
     }
 
     [Test]

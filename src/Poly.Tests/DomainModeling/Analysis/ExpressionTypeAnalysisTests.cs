@@ -504,7 +504,7 @@ public class ExpressionTypeAnalysisTests {
             .AddAnalyzer(new DomainCatalogPass())
             .AddAnalyzer(new ExpressionTypeAnalyzer())
             .Build()
-            .Analyze(parsed.Root!);
+            .Analyze(parsed.Root!, settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == Poly.Analysis.DiagnosticSeverity.Error)).IsFalse();
@@ -648,7 +648,7 @@ public class ExpressionTypeAnalysisTests {
     /// </summary>
     [Test]
     public async Task OptionalPropertyOfUnmodelledType_IsNeverCompatible() {
-        var builder = SessionBuilder.CreateEmpty().LoadCore();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore();
         builder.TypeMaps.OverrideClrTypeName("Number", "short");
         var session = builder.Build();
         var changes = new PolyDslParser("""

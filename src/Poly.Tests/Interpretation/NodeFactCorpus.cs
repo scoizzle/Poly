@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -130,7 +130,7 @@ internal static class NodeFactCorpus {
         foreach (var (kind, source, program, root) in DeclaredSamples()) {
             var node = Walk(program).FirstOrDefault(n => n.GetType() == kind)
                 ?? throw new InvalidOperationException($"Sample '{source}' does not contain {kind.Name}.");
-            cases[kind] = new CorpusCase(kind, source, node, root ?? program, root is null ? null : Interpreter.Analyze(program));
+            cases[kind] = new CorpusCase(kind, source, node, root ?? program, root is null ? null : CSharpInterpreter.Analyze(program));
         }
         return (units, [.. cases.Values.OrderBy(c => c.Kind.Name, StringComparer.Ordinal)], parsed,
             CompilingPrograms(units, cases.Values));
@@ -147,7 +147,7 @@ internal static class NodeFactCorpus {
         foreach (var (_, unit) in units) {
             try {
                 var program = CSharpScript.ProgramBlock(unit);
-                Interpreter.Compile(program);
+                CSharpInterpreter.Compile(program);
                 foreach (var kind in KindsOf(program))
                     kinds.Add(kind);
             }
@@ -157,9 +157,9 @@ internal static class NodeFactCorpus {
         foreach (var corpusCase in cases.Where(c => c.Source.StartsWith("sample:", StringComparison.Ordinal))) {
             try {
                 if (corpusCase.Analysis is { } analysis)
-                    Interpreter.Compile(corpusCase.Root, analysis, CompilationMode.Normal);
+                    CSharpInterpreter.Compile(corpusCase.Root, analysis, CompilationMode.Normal);
                 else
-                    Interpreter.Compile(corpusCase.Root);
+                    CSharpInterpreter.Compile(corpusCase.Root);
                 foreach (var kind in KindsOf(corpusCase.Root))
                     kinds.Add(kind);
                 // A method body is not a child of the program block, so the sample's own kind is

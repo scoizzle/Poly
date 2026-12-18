@@ -1,9 +1,10 @@
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
 
+using Poly.Interpretation;
 namespace Poly.Tests.TestHelpers;
 
 /// <summary>
@@ -70,7 +71,7 @@ public static class ContractContributions {
             });
 
     public static LibraryCatalog Catalog(params IDomainLibrary[] libraries) {
-        var catalog = new LibraryCatalog();
+        var catalog = TestCatalogs.Blank;
         foreach (var library in libraries)
             catalog = catalog.With(library);
         return catalog;

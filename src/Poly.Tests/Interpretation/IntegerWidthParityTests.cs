@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -82,7 +82,7 @@ public class IntegerWidthParityTests {
     [Test]
     public async Task ConstantFolded_NegOfIntMinValueConstant_FoldsToIntConstant() {
         var node = new UnaryMinus(new Constant(int.MinValue));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         int operand = int.MinValue;
         await Assert.That(exec.GetValue<long>()).IsEqualTo((long)unchecked(-operand));
     }
@@ -95,7 +95,7 @@ public class IntegerWidthParityTests {
     public async Task PureLambda_NegOfIntMinValueParameter_WrapsAtIntWidth() {
         var x = new Parameter("x", TypeReference.To<int>());
         var lambda = new Lambda([x], new UnaryMinus(x));
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Invoke(
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Invoke(
             new Member(TypeReference.To(typeof(NegProbe)), nameof(NegProbe.ApplyInt)),
             lambda, new Constant(int.MinValue))));
         int operand = int.MinValue;

@@ -11,7 +11,7 @@ public class BlockTests {
         var node = new Block(Wrap(42));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
@@ -23,7 +23,7 @@ public class BlockTests {
         var node = new Block(Wrap(10), Wrap(20), Wrap(99));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(99L);
@@ -37,7 +37,7 @@ public class BlockTests {
         var node = new Block([assignNode, varNode], [varNode]);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(50L);
@@ -53,7 +53,7 @@ public class BlockTests {
         );
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(100L);
@@ -66,7 +66,7 @@ public class BlockTests {
         var node = new Block(conditional);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(55L);
@@ -81,7 +81,7 @@ public class BlockTests {
         );
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
@@ -90,7 +90,7 @@ public class BlockTests {
     [Test]
     public async Task Block_GetTypeDefinition_ReturnsLastExpressionType() {
         var node = new Block(Wrap(10), Wrap(20));
-        var analysis = Interpreter.Analyze(node);
+        var analysis = CSharpInterpreter.Analyze(node);
         var resolved = analysis.GetResolvedType(node);
         await Assert.That(resolved).IsNotNull();
         await Assert.That(resolved!.GetRuntimeType()).IsEqualTo(typeof(int));

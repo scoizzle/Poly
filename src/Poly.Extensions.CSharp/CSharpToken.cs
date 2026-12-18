@@ -1,6 +1,6 @@
 using Poly.Grammar;
 
-namespace Poly.Interpretation.CSharp;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>
 /// Language-owned C# token: kind + text + source position. Position is

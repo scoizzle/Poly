@@ -3,7 +3,7 @@ using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Packs.Sqlite;
 
 namespace Poly.Tests.DomainModeling.Lowering;
@@ -1349,7 +1349,7 @@ public class ParityTests {
     // Probes declare `uses`; parse them with the product authoring seed and the
     // shipped library catalog (the same construction VmAnalyzerReportTests uses),
     // so a probe that reaches for temporal/storage/http loads here too.
-    static readonly LibraryCatalog ProbeCatalog = LibraryCatalog.Core
+    static readonly LibraryCatalog ProbeCatalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
     static readonly string[] ProbeSeed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];

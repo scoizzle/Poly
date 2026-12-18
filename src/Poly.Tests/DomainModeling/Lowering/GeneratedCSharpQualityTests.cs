@@ -17,7 +17,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// persistence pack, which materializes rows with it.
 /// </summary>
 public sealed class GeneratedCSharpQualityTests {
-    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
+    private static readonly LibraryCatalog Catalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
@@ -138,7 +138,7 @@ public sealed class GeneratedCSharpQualityTests {
     private static IReadOnlyList<(string FileName, string Source)> Export(string poly, bool persistence = true) {
         var catalog = persistence
             ? Catalog
-            : LibraryCatalog.Core.With(new HttpLibrary());
+            : TestCatalogs.Core.With(new HttpLibrary());
         string[] seed = persistence
             ? Seed
             : [.. LibraryCatalog.ProductAuthoring];

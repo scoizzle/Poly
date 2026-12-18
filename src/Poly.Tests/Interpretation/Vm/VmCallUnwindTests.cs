@@ -27,7 +27,7 @@ public class VmCallUnwindTests {
 
         Exception? failure = null;
         try {
-            Interpreter.Execute(state);
+            CSharpInterpreter.Execute(state);
         }
         catch (InvalidOperationException ex) {
             failure = ex;

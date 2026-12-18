@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Integration;
 
@@ -21,17 +21,17 @@ public class MiddlewareInterpreterIntegrationTests {
         var x = new Parameter("x", TypeReference.To<int>());
 
         // Act - interpret the first AST (x + 10), then a second (x * 2)
-        var program1 = Interpreter.Compile(new Add(x, Wrap(10)));
-        var program2 = Interpreter.Compile(new Multiply(x, Wrap(2)));
+        var program1 = CSharpInterpreter.Compile(new Add(x, Wrap(10)));
+        var program2 = CSharpInterpreter.Compile(new Multiply(x, Wrap(2)));
 
         // Assert - one parameter binding serves both fragments
-        using (var exec = Interpreter.Execute(program1, s => s.SetArgs(5)))
+        using (var exec = CSharpInterpreter.Execute(program1, s => s.SetArgs(5)))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(15L);
-        using (var exec = Interpreter.Execute(program2, s => s.SetArgs(5)))
+        using (var exec = CSharpInterpreter.Execute(program2, s => s.SetArgs(5)))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(10L);
-        using (var exec = Interpreter.Execute(program1, s => s.SetArgs(10)))
+        using (var exec = CSharpInterpreter.Execute(program1, s => s.SetArgs(10)))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(20L);
-        using (var exec = Interpreter.Execute(program2, s => s.SetArgs(10)))
+        using (var exec = CSharpInterpreter.Execute(program2, s => s.SetArgs(10)))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(20L);
     }
 
@@ -45,12 +45,12 @@ public class MiddlewareInterpreterIntegrationTests {
         var y = new Parameter("y", TypeReference.To<int>());
 
         // Act
-        var program = Interpreter.Compile(new Add(x, y));
+        var program = CSharpInterpreter.Compile(new Add(x, y));
 
         // Assert
-        using (var exec = Interpreter.Execute(program, s => s.SetArgs(3, 7)))
+        using (var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(3, 7)))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(10L);
-        using (var exec = Interpreter.Execute(program, s => s.SetArgs(15, 5)))
+        using (var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(15, 5)))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(20L);
     }
 
@@ -64,7 +64,7 @@ public class MiddlewareInterpreterIntegrationTests {
         var ast = new Add(Wrap(10), Wrap(20));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(ast));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(ast));
 
         // Assert - the constant expression folds to 30
         await Assert.That(exec.GetValue<long>()).IsEqualTo(30L);
@@ -82,7 +82,7 @@ public class MiddlewareInterpreterIntegrationTests {
         var ast = new Add(left, right);           // 30 + 8 = 38
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(ast));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(ast));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(38L);
@@ -102,12 +102,12 @@ public class MiddlewareInterpreterIntegrationTests {
         var timesTwo = new Multiply(addTen, Wrap(2));
 
         // Act
-        var program = Interpreter.Compile(timesTwo);
+        var program = CSharpInterpreter.Compile(timesTwo);
 
         // Assert
-        using (var exec = Interpreter.Execute(program, s => s.SetArgs(5)))
+        using (var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(5)))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(30L);
-        using (var exec = Interpreter.Execute(program, s => s.SetArgs(10)))
+        using (var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(10)))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(40L);
     }
 
@@ -121,7 +121,7 @@ public class MiddlewareInterpreterIntegrationTests {
         var ast = new Add(Wrap(5), Wrap("hello"));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(ast));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(ast));
 
         // Assert
         await Assert.That(exec.GetValue<object>()).IsEqualTo("5hello");
@@ -137,7 +137,7 @@ public class MiddlewareInterpreterIntegrationTests {
         var ast = new Add(Wrap(10), Wrap(5.5));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(ast));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(ast));
 
         // Assert
         await Assert.That(exec.GetValue<double>()).IsEqualTo(15.5);
@@ -153,7 +153,7 @@ public class MiddlewareInterpreterIntegrationTests {
         var ast = new Multiply(Wrap(10), Wrap(2.5));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(ast));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(ast));
 
         // Assert
         await Assert.That(exec.GetValue<double>()).IsEqualTo(25.0);
@@ -173,14 +173,14 @@ public class MiddlewareInterpreterIntegrationTests {
         var minusThree = new Subtract(timesTwo, Wrap(3));
 
         // Act
-        var program = Interpreter.Compile(minusThree);
+        var program = CSharpInterpreter.Compile(minusThree);
 
         // Assert
-        using (var exec = Interpreter.Execute(program, s => s.SetArgs(0)))
+        using (var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(0)))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
-        using (var exec = Interpreter.Execute(program, s => s.SetArgs(5)))
+        using (var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(5)))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(17L);
-        using (var exec = Interpreter.Execute(program, s => s.SetArgs(10)))
+        using (var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(10)))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(27L);
     }
 
@@ -196,14 +196,14 @@ public class MiddlewareInterpreterIntegrationTests {
         var ast = new Coalesce(x, Wrap(42));
 
         // Act
-        var program = Interpreter.Compile(ast);
+        var program = CSharpInterpreter.Compile(ast);
 
         // Assert
-        using (var exec = Interpreter.Execute(program, s => s.SetArgs([null])))
+        using (var exec = CSharpInterpreter.Execute(program, s => s.SetArgs([null])))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
-        using (var exec = Interpreter.Execute(program, s => s.SetArgs(10)))
+        using (var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(10)))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(10L);
-        using (var exec = Interpreter.Execute(program, s => s.SetArgs(0)))
+        using (var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(0)))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
@@ -216,7 +216,7 @@ public class MiddlewareInterpreterIntegrationTests {
         var ast = new UnaryMinus(Wrap(42));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(ast));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(ast));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(-42L);
@@ -231,7 +231,7 @@ public class MiddlewareInterpreterIntegrationTests {
         var ast = new TypeCast(Wrap(42), TypeReference.To<double>());
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(ast));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(ast));
 
         // Assert
         await Assert.That(exec.GetValue<double>()).IsEqualTo(42.0);
@@ -247,7 +247,7 @@ public class MiddlewareInterpreterIntegrationTests {
         var node = new Add(x, x);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node), s => s.SetArgs(6));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node), s => s.SetArgs(6));
 
         // Assert - both references read the one argument
         await Assert.That(exec.GetValue<long>()).IsEqualTo(12L);
@@ -265,7 +265,7 @@ public class MiddlewareInterpreterIntegrationTests {
             Wrap(30));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(ast));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(ast));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(30L);
@@ -280,7 +280,7 @@ public class MiddlewareInterpreterIntegrationTests {
         var ast = new Modulo(Wrap(10), Wrap(3));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(ast));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(ast));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);

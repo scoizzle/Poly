@@ -13,7 +13,7 @@ namespace Poly.Tests.TestHelpers;
 /// </summary>
 public sealed class GoldenDomainsTests {
     // Same session factory EmitGoldenTests compiles with.
-    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
+    private static readonly LibraryCatalog Catalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 

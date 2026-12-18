@@ -15,7 +15,7 @@ public class BlockScopeTests {
         var outerBlock = new Block([outerAssign, innerBlock], [outerVar]);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(outerBlock));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(outerBlock));
 
         // Assert - inner block returns 50, but outer scope still has its variable at 100
         await Assert.That(exec.GetValue<long>()).IsEqualTo(50L);
@@ -34,7 +34,7 @@ public class BlockScopeTests {
         var outerBlock = new Block([outerAssign, innerBlock], [outerVar]);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(outerBlock));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(outerBlock));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(50L);
@@ -52,7 +52,7 @@ public class BlockScopeTests {
         var node = new Block([assign1, assign2, var2], [var1, var2]);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert - last expression should be var2 = 20
         await Assert.That(exec.GetValue<long>()).IsEqualTo(20L);
@@ -68,7 +68,7 @@ public class BlockScopeTests {
         var outerBlock = new Block([outerAssign, addExpr], [outerVar]);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(outerBlock));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(outerBlock));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(150L);
@@ -89,7 +89,7 @@ public class BlockScopeTests {
         var combined = new Block(block1, block2);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(combined));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(combined));
 
         // Assert - should return last block's value
         await Assert.That(exec.GetValue<long>()).IsEqualTo(20L);

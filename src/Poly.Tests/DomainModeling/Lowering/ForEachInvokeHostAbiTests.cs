@@ -18,8 +18,8 @@ public class ForEachInvokeHostAbiTests {
                 new Assignment(sum, new Poly.Ast.Nodes.Add(sum, new Constant(1L)))),
             sum
         ], [sum]);
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.Result.GetValue<long>()).IsEqualTo(3L);
     }
 

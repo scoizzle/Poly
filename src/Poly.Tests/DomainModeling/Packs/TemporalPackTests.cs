@@ -14,7 +14,7 @@ public sealed class TemporalPackTests {
     public async Task SqlParser_NowMinus1Days_ParsesAsDateOperation() {
         var expr = Resolved(
             "Now - 1 Days",
-            LibraryCatalog.Core.Authoring);
+            TestCatalogs.Core.Authoring);
 
         await Assert.That(expr).IsTypeOf<DateOperation>();
         var dateOp = (DateOperation)expr;

@@ -680,7 +680,7 @@ public class GuardNarrowingTests {
             .Build();
 
         InvalidOperationException? thrown = null;
-        try { analyzer.Analyze(domain); }
+        try { analyzer.Analyze(domain, settings: CSharpAnalysisSettings.Settings); }
         catch (InvalidOperationException ex) { thrown = ex; }
 
         await Assert.That(thrown).IsNotNull();

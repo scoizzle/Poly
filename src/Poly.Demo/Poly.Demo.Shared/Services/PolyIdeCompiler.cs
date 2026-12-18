@@ -5,7 +5,7 @@ using Poly.Ast.Nodes;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 using CompileMode = Poly.DslCompiler.CompileMode;
 using DbmsPack = Poly.DslCompiler.DbmsPack;
@@ -65,7 +65,7 @@ public sealed class PolyIdeCompiler {
             .ToList();
         var moduleAnalysis = module.Count == 0
             ? null
-            : DomainSession.AnalyzeModule(module);
+            : DomainSession.AnalyzeModule(module, CSharpTypeSystem.Shared);
         return catalog.Artifacts.Select(artifact => Render(artifact, moduleAnalysis)).ToList();
     }
 
@@ -92,7 +92,7 @@ public sealed class PolyIdeCompiler {
 
     private static string GenerateModule(IReadOnlyList<TypeDefinitionNode> types, AnalysisResult? moduleAnalysis) {
         var analysis = moduleAnalysis
-            ?? DomainSession.AnalyzeModule(types);
+            ?? DomainSession.AnalyzeModule(types, CSharpTypeSystem.Shared);
         return new CSharpGenerator(analysis).Generate(types);
     }
 

@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using Poly.Analysis;
@@ -8,7 +8,7 @@ using Poly.Ast;
 using Poly.Ast.Nodes;
 using Poly.DomainModeling.Compile;
 
-namespace Poly.DomainModeling.Libraries.Tests;
+namespace Poly.Extensions.TestGeneration;
 
 /// <summary>
 /// <c>uses tests</c>: one <c>test-tree</c> plus one <c>test-file</c> per entity, catalog-only
@@ -116,7 +116,7 @@ public sealed class TestsArtifactContributor : IArtifactContributor {
     private static CompilationUnitNode BuildUnit(Domain domain, Entity entity) {
         var initial = entity.InitialStage!;
         var create = new Invoke(
-            new Member(new TypeReference(DomainSession.QualifyForHost(domain, entity.Name)), "Create"),
+            new Member(new TypeReference(CSharpEmit.QualifyForHost(domain, entity.Name)), "Create"),
             Arguments(entity.Name, entity.Properties));
         var fresh = new Member(create, "Value");
 
@@ -137,7 +137,7 @@ public sealed class TestsArtifactContributor : IArtifactContributor {
         }
 
         return new CompilationUnitNode(
-            Usings: [DomainSession.CSharpNamespace(domain)],
+            Usings: [CSharpEmit.CSharpNamespace(domain)],
             Namespace: null,
             Types: [new TypeDefinitionNode($"{entity.Name}Tests", Methods: methods)],
             TopLevelStatements: null);

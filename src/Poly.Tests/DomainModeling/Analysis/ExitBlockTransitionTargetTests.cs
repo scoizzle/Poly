@@ -432,7 +432,7 @@ public class ExitBlockTransitionTargetTests {
     [Test]
     public async Task Analyze_DiagnosticAllowance_CannotAcknowledgeDMEFF017() {
         string[] paths = ["D1", "D1/Z", "D1/Z/A", "D1/Z/A/exit", "D1/Z/A/C"];
-        var session = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal()
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal()
             .WithDiagnosticAllowances([.. paths.Select(path => new DiagnosticAllowance("DMEFF017", path, ["perl-1"]))])
             .Build();
         var changes = new PolyDslParser("""

@@ -1,7 +1,7 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Dispatch;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Interpretation;
 using Poly.Analysis;
 using Poly.Ast;
 using Poly.Ast.Nodes;

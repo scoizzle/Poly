@@ -15,7 +15,7 @@ namespace Poly.Tests.DomainModeling.Compile;
 /// after Emit) for every sample domain, plus DslCompiler host files for CRM.
 /// </summary>
 public sealed class EmitGoldenTests {
-    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
+    private static readonly LibraryCatalog Catalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 

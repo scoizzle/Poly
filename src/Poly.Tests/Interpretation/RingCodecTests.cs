@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm.Abi;
 
 namespace Poly.Tests.Interpretation;
@@ -99,7 +99,7 @@ public class RingCodecTests {
     [Test]
     public async Task IsStackScalar_StringConcatAdd_IsNotScalar() {
         var add = new Add(new Constant("a"), new Constant("b"));
-        var analysis = Interpreter.Analyze(add);
+        var analysis = CSharpInterpreter.Analyze(add);
         await Assert.That(ValueRepresentationClassifier.KindOf(analysis, add)).IsEqualTo(ValueRepresentationKind.HeapRef);
         await Assert.That(RingCodec.IsStackScalar(add, analysis)).IsFalse();
     }

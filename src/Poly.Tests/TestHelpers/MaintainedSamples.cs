@@ -21,7 +21,7 @@ public static class MaintainedSamples {
     public sealed record Sample(
         string Path, string Outcome, int VmErrors, int VmWarnings, string VmErrorMessages, string[] Diagnostics);
 
-    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
+    private static readonly LibraryCatalog Catalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 

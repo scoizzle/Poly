@@ -28,7 +28,7 @@ public class ProvableGuardTests {
         string poly,
         IReadOnlyList<ObservedFlow>? flows = null,
         IReadOnlyList<DiagnosticAllowance>? allowances = null) {
-        var session = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal()
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal()
             .WithObservedFlows(flows)
             .WithDiagnosticAllowances(allowances)
             .Build();
@@ -173,7 +173,7 @@ public class ProvableGuardTests {
             }
             """));
         await Assert.That(analysis.HasErrors).IsFalse();
-        var cs = new Poly.Interpretation.CSharp.CSharpGenerator().Generate(
+        var cs = new Poly.Extensions.CSharp.CSharpGenerator().Generate(
             Poly.DomainModeling.Lowering.DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         await Assert.That(cs).DoesNotContain("not_HasNote");
         Poly.Tests.TestHelpers.ExportedCSharp.CompileAndLoad(cs);
@@ -688,7 +688,7 @@ public class ProvableGuardTests {
 
     [Test]
     public async Task Parameter_Unguarded_IsDMEFF014_AndDominatingIfClears() {
-        var session = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal().Build();
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal().Build();
 
         var bare = session.Analyze(ParameterDomain([CopyFromParameter()]));
         await Assert.That(Of(bare, "DMEFF014").Count()).IsEqualTo(1);
@@ -704,7 +704,7 @@ public class ProvableGuardTests {
 
     [Test]
     public async Task Parameter_StageRequireOnProperty_DoesNotClearParameterCopy() {
-        var session = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal().Build();
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal().Build();
         var analysis = session.Analyze(ParameterDomain([CopyFromParameter()], inStage: true));
         await Assert.That(Of(analysis, "DMEFF014").Count()).IsEqualTo(1);
     }

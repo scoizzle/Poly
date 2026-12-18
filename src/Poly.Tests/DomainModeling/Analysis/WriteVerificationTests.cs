@@ -61,7 +61,7 @@ public class WriteVerificationTests {
     [Test]
     public async Task Facts_AreKeyedOnDomain() {
         // V-04 reads one facts bucket per domain; two domains in one run must not share it.
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         var first = DomainTestFactory.Create("First", [], []);
         var second = DomainTestFactory.Create("Second", [], []);
 

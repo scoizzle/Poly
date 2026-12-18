@@ -26,7 +26,7 @@ public class EffectAnalyzerFailClosedTests {
     }
 
     private static AnalysisContext CatalogContext(Domain domain) {
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         new DomainCatalogPass().Analyze(context, domain);
         return context;
     }
@@ -67,7 +67,7 @@ public class EffectAnalyzerFailClosedTests {
     [Test]
     public async Task EffectAnalyzer_WithoutAnyLookupBags_FailsClosedWithStructuralFailure() {
         var domain = BuildCreateInDomain();
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
 
         new EffectAnalyzer().Analyze(context, domain);
 
@@ -99,7 +99,7 @@ public class EffectAnalyzerFailClosedTests {
     [Test]
     public async Task EffectFactsPass_WithoutAnyLookupBags_PublishesNothingWithoutError() {
         var domain = BuildCreateInDomain();
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
 
         new EffectFactsPass().Analyze(context, domain);
 

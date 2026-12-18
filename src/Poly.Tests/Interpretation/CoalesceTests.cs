@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -10,7 +10,7 @@ public class CoalesceTests {
         var node = new Coalesce(Wrap(null as int?), Wrap(42));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
@@ -22,7 +22,7 @@ public class CoalesceTests {
         var node = new Coalesce(Wrap(100 as int?), Wrap(42));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(100L);
@@ -35,12 +35,12 @@ public class CoalesceTests {
         var node = new Coalesce(param, Wrap(99));
 
         // Act
-        var program = Interpreter.Compile(node);
+        var program = CSharpInterpreter.Compile(node);
 
         // Assert
-        using (var exec = Interpreter.Execute(program, s => s.SetArgs(50)))
+        using (var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(50)))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(50L);
-        using (var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { null })))
+        using (var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { null })))
             await Assert.That(exec.GetValue<long>()).IsEqualTo(99L);
     }
 
@@ -53,7 +53,7 @@ public class CoalesceTests {
         );
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(10L);
@@ -65,7 +65,7 @@ public class CoalesceTests {
         var node = new Coalesce(Wrap(null as string), Wrap("default"));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<string>()).IsEqualTo("default");
@@ -75,8 +75,8 @@ public class CoalesceTests {
     public async Task Coalesce_NullableZero_IsValueNotNull() {
         var param = new Parameter("x", TypeReference.To<int?>());
         var node = new Coalesce(param, Wrap(100));
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(0));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(0));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
@@ -91,13 +91,13 @@ public class CoalesceTests {
     [Test]
     public async Task Coalesce_NullableBool_AnswersTheCSharpValue() {
         var flag = new Parameter("flag", TypeReference.To<bool?>());
-        var program = Interpreter.Compile(new Coalesce(flag, new Constant(true)));
+        var program = CSharpInterpreter.Compile(new Coalesce(flag, new Constant(true)));
 
-        using (var exec = Interpreter.Execute(program, false))
+        using (var exec = CSharpInterpreter.Execute(program, false))
             await Assert.That(exec.GetValue<bool>()).IsFalse();
-        using (var exec = Interpreter.Execute(program, true))
+        using (var exec = CSharpInterpreter.Execute(program, true))
             await Assert.That(exec.GetValue<bool>()).IsTrue();
-        using (var exec = Interpreter.Execute(program, (object?)null))
+        using (var exec = CSharpInterpreter.Execute(program, (object?)null))
             await Assert.That(exec.GetValue<bool>()).IsTrue();
     }
 
@@ -106,16 +106,16 @@ public class CoalesceTests {
     [Test]
     public async Task Coalesce_NullableClrEnum_AnswersTheCSharpValue() {
         var day = new Parameter("day", TypeReference.To<DayOfWeek?>());
-        var takesValue = Interpreter.Compile(
+        var takesValue = CSharpInterpreter.Compile(
             new Equal(new Coalesce(day, new Constant(DayOfWeek.Friday)), new Constant(DayOfWeek.Tuesday)));
-        using (var exec = Interpreter.Execute(takesValue, DayOfWeek.Tuesday))
+        using (var exec = CSharpInterpreter.Execute(takesValue, DayOfWeek.Tuesday))
             await Assert.That(exec.GetValue<bool>()).IsTrue();
 
-        var takesFallback = Interpreter.Compile(
+        var takesFallback = CSharpInterpreter.Compile(
             new Equal(new Coalesce(day, new Constant(DayOfWeek.Friday)), new Constant(DayOfWeek.Friday)));
-        using (var exec = Interpreter.Execute(takesFallback, (object?)null))
+        using (var exec = CSharpInterpreter.Execute(takesFallback, (object?)null))
             await Assert.That(exec.GetValue<bool>()).IsTrue();
-        using (var exec = Interpreter.Execute(takesFallback, DayOfWeek.Tuesday))
+        using (var exec = CSharpInterpreter.Execute(takesFallback, DayOfWeek.Tuesday))
             await Assert.That(exec.GetValue<bool>()).IsFalse();
     }
 

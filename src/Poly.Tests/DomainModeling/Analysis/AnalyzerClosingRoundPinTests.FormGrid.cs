@@ -534,7 +534,7 @@ public partial class AnalyzerClosingRoundPinTests {
                 lines.Add($"{type} | {position} = {SumVerdict(DomainModelAnalyzer.Analyze(SumDomain(type, position)))}");
         foreach (var (label, name, clr) in SumOverrides)
             foreach (var position in positions) {
-                var builder = SessionBuilder.CreateEmpty().LoadCore();
+                var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore();
                 builder.TypeMaps.OverrideClrTypeName(name, clr);
                 lines.Add($"{name} [{label}] | {position} = {SumVerdict(builder.Build().Analyze(SumDomain(name, position)))}");
             }

@@ -12,7 +12,7 @@ public class ConstantNodeTests {
         var node = new Constant(42);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
@@ -24,7 +24,7 @@ public class ConstantNodeTests {
         var node = new Constant("hello");
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<string>()).IsEqualTo("hello");
@@ -36,7 +36,7 @@ public class ConstantNodeTests {
         var node = new Constant(3.14);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<double>()).IsEqualTo(3.14);
@@ -48,7 +48,7 @@ public class ConstantNodeTests {
         var node = new Constant(true);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<bool>()).IsTrue();
@@ -60,7 +60,7 @@ public class ConstantNodeTests {
         var node = new Constant(false);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<bool>()).IsFalse();
@@ -72,7 +72,7 @@ public class ConstantNodeTests {
         var node = new Constant(null);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<object>()).IsNull();
@@ -84,7 +84,7 @@ public class ConstantNodeTests {
         var node = new Constant(99.99m);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<decimal>()).IsEqualTo(99.99m);
@@ -97,7 +97,7 @@ public class ConstantNodeTests {
         var node = new Constant(expected);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<DateTime>()).IsEqualTo(expected);
@@ -110,7 +110,7 @@ public class ConstantNodeTests {
         var node = new Constant(expected);
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<List<int>>()).IsEqualTo(expected);

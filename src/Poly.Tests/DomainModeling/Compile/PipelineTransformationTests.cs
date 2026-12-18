@@ -3,7 +3,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Packs.Sqlite;
 
 namespace Poly.Tests.DomainModeling.Compile;
@@ -177,7 +177,7 @@ public class PipelineTransformationTests {
 
     [Test]
     public async Task Analyze_WithSqlite_GetOrAnalyzeSeesSqliteMaps() {
-        var catalog = LibraryCatalog.Core.With(new SqliteLibrary());
+        var catalog = TestCatalogs.Core.With(new SqliteLibrary());
         var poly = """
             domain Parking
             uses sqlite

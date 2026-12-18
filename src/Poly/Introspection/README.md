@@ -70,7 +70,7 @@ target chain and answers null for a system with no CLR beneath it. `TypeDefiniti
 
 **What a type is, is its type system's rule (#998 T8).** `ITypeDefinition` states no classification: the answers
 (`IsEnumeration` … `IsTopType`), `IsGround()` and the CLR's answer table are gone. A consumer asks the system that owns
-the question: C#'s rule (`Poly.Interpretation.CSharp.ICSharpTypeRules`) and its words, the CLR host's own table
+the question: the target's neutral shape rule (`ITypeShapeRules` in Interpretation; `CSharpTypeSystem` implements it) and its words, the CLR host's own table
 (`ClrBuiltInRules.IsPrimitive`, `IsCalendarType`, `IsTimestamp`, `IsGuid`, `IsByteArray`), a foreign host's own rule
 (the test-only `LedgerHost.ILedgerRules`), the domain's words and declarations. There is no shared list of kinds
 (`TypeKind` is gone), no shared list of primitive types (`PrimitiveType`, `PrimitiveAtom` and the
@@ -79,7 +79,7 @@ the question: C#'s rule (`Poly.Interpretation.CSharp.ICSharpTypeRules`) and its 
 The CLR's definitions live in `CommonLanguageRuntime/` (`ClrTypeDefinition`, from the runtime type). A question only one
 host can answer goes on that host's own rule or interface, never on the neutral contract (`IClrTypeDefinition`). The
 CLR host keeps identity facts only (`ClrBuiltInRules.IsPrimitive` and its siblings); C#'s built-in rules are C#'s
-(`Poly.Interpretation.CSharp/CSharpBuiltIns`, keyed on `SimpleType`; `ClrPrimitive` is gone, #998 T10b); C#'s keywords are the C# surface's names for CLR definitions (`Poly.Interpretation.CSharp/CSharpTypeNames`). A
+(`Poly.Extensions.CSharp/CSharpBuiltIns`, keyed on `SimpleType`; `ClrPrimitive` is gone, #998 T10b); C#'s keywords are the C# surface's names for CLR definitions (`Poly.Extensions.CSharp/CSharpTypeNames`). The neutral `ClrTypeSystem` (`CommonLanguageRuntime/ClrTypeSystem.cs`) owns process-wide CLR definitions and CLR-element collection definitions (`List<int>`); `CSharpTypeSystem` layers over it. A
 type position in a tree is a definition reference (`TypeDefinitionReference`), which the writer spells as its language
 does.
 
@@ -96,7 +96,7 @@ definition only lists what it declares (`Operators`, `Conversions`, each naming 
 computes it, or none when the platform applies it). The target system decides a mixed pair, whichever system each
 operand comes from (#998 T3, `MixedPairAuthorityTests`).
 
-C# is the rule set over CLR definitions: `src/Poly/Interpretation/CSharp/CSharpBuiltIns` holds every conversion and
+C# is the rule set over CLR definitions: `src/Poly.Extensions.CSharp/CSharpBuiltIns` holds every conversion and
 operator C# defines for its built-in types, and `CommonLanguageRuntime/ClrOperatorResolution` is C#'s selection
 (12.4.4, 12.4.5). Modeled definitions declare an operator or a conversion with a static method marked
 `MethodDefinitionNode.Operator` or `.Conversion`; the method's name plays no part. The section that stood here before

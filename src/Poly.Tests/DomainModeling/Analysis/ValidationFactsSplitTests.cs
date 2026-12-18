@@ -11,7 +11,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// </summary>
 public class ValidationFactsSplitTests {
     private static Domain ParseDomain(string poly) {
-        var ctx = LibraryCatalog.Core.Authoring;
+        var ctx = TestCatalogs.Core.Authoring;
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
@@ -104,7 +104,7 @@ public class ValidationFactsSplitTests {
             .AddAnalyzer(new DomainCatalogPass())
             .AddAnalyzer(new EffectLintWithoutFactPasses())
             .Build()
-            .Analyze(domain);
+            .Analyze(domain, settings: CSharpAnalysisSettings.Settings);
         var order = domain.Types.OfType<Entity>().First(e => e.Name == "Order");
         var place = order.Actions.First(a => a.Name == "Place");
         var createIn = place.Effects.OfType<CreateEntityInRelationshipEffect>().First();

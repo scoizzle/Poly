@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 
 namespace Poly.Tests.Interpretation;
@@ -13,8 +13,8 @@ namespace Poly.Tests.Interpretation;
 public class RepeatedAstInvocationTests {
     private static long Run(string source) {
         var unit = CSharpLanguage.Read(source);
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(unit.TopLevelStatements![0], Interpreter.Analyze(unit), CompilationMode.NoDebug));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(unit.TopLevelStatements![0], CSharpInterpreter.Analyze(unit), CompilationMode.NoDebug));
         return exec.RawValue;
     }
 

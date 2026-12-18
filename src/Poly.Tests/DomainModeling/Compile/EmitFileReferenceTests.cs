@@ -1,5 +1,5 @@
 using Poly.DomainModeling.Analysis;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 using CompileMode = Poly.DslCompiler.CompileMode;
 using Compiler = Poly.DslCompiler.DslCompiler;

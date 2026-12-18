@@ -5,7 +5,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Tests.DomainModeling.Compile;
 
 namespace Poly.Tests.DomainModeling.Language;

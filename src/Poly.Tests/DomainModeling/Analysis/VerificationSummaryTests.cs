@@ -163,7 +163,7 @@ public class VerificationSummaryTests {
             [], []);
         var model = Domain(entity);
 
-        var analysis = new AnalyzerBuilder().AddAnalyzer(new EffectAnalyzer()).Build().Analyze(model);
+        var analysis = new AnalyzerBuilder().AddAnalyzer(new EffectAnalyzer()).Build().Analyze(model, settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Error
@@ -274,7 +274,7 @@ public class VerificationSummaryTests {
             [Act("Run", [], new AssignEffect(DomainExpression.Property("A"), DomainExpression.Literal(5)))],
             [], []);
         var model = Domain(entity);
-        var analysis = new AnalyzerBuilder().AddAnalyzer(new EffectAnalyzer()).Build().Analyze(model);
+        var analysis = new AnalyzerBuilder().AddAnalyzer(new EffectAnalyzer()).Build().Analyze(model, settings: CSharpAnalysisSettings.Settings);
 
         var scoped = analysis.GetVerification(model, "Item");
 
@@ -295,7 +295,7 @@ public class VerificationSummaryTests {
             .AddAnalyzer(new StructuralDomainAnalyzer())
             .AddAnalyzer(new DomainCatalogPass())
             .Build()
-            .Analyze(domain);
+            .Analyze(domain, settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(analysis.GetMetadata<WriteVerificationFacts>(domain)).IsNull();
         var summary = analysis.GetVerification(domain);
@@ -324,7 +324,7 @@ public class VerificationSummaryTests {
 
     private static (Domain Domain, AnalysisResult Analysis) RunFlowed(
         string poly, IReadOnlyList<ObservedFlow> flows, IReadOnlyList<DiagnosticAllowance>? allowances = null) {
-        var session = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal()
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal()
             .WithObservedFlows(flows)
             .WithDiagnosticAllowances(allowances)
             .Build();

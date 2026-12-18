@@ -1,4 +1,4 @@
-namespace Poly.Interpretation.CSharp;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>
 /// C#'s simple types (C# standard §8.3.5), with the native-sized integers: the closed list the C# specification itself

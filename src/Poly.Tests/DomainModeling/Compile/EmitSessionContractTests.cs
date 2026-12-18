@@ -4,12 +4,13 @@ using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.DslCompiler;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Packs.Product;
 using Poly.Packs.Sqlite;
 
 using Compiler = Poly.DslCompiler.DslCompiler;
 
+using Poly.Interpretation;
 namespace Poly.Tests.DomainModeling.Compile;
 
 /// <summary>
@@ -18,7 +19,7 @@ namespace Poly.Tests.DomainModeling.Compile;
 /// asserted as Syntax trees — not rendered C# text.
 /// </summary>
 public sealed class EmitSessionContractTests {
-    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
+    private static readonly LibraryCatalog Catalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
@@ -190,7 +191,7 @@ public sealed class EmitSessionContractTests {
         var (session, domain, analysis) = AnalyzePoly(poly);
         var types = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
 
-        var interp = DomainSession.AnalyzeModule(types);
+        var interp = DomainSession.AnalyzeModule(types, CSharpTypeSystem.Shared);
         await Assert.That(interp.Diagnostics.Count(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)).IsEqualTo(0);
 
         var files = session.Emit(domain, analysis.RequireClean());
@@ -305,7 +306,7 @@ public sealed class EmitSessionContractTests {
               Due: policy { Expiry < Now }
             }
             """;
-        var session = SessionBuilder.CreateEmpty().LoadCore().Build();
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build();
         var changes = new PolyDslParser(poly, session).Parse();
         var addPolicy = changes.OfType<AddPolicyToEntityChange>().Single();
         await Assert.That(addPolicy.Policy.Expression).IsTypeOf<Comparison>();

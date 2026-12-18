@@ -28,8 +28,8 @@ namespace Poly.Benchmarks;
 /// <para>
 /// <b>Read the row as a rebinding cost, not an invoke cost.</b> <c>Relabel</c> takes a parameter, so
 /// every invoke goes <c>FindMethod</c> → <c>BindOne</c>, which builds a fresh method body; the
-/// compiled cache's <c>ReferenceEquals</c> check can never hit, and <c>Interpreter.Analyze</c> plus
-/// <c>Interpreter.Compile</c> re-run per call. That is the 1.77 MB in this row. The storage-port
+/// compiled cache's <c>ReferenceEquals</c> check can never hit, and <c>CSharpInterpreter.Analyze</c> plus
+/// <c>CSharpInterpreter.Compile</c> re-run per call. That is the 1.77 MB in this row. The storage-port
 /// unique check is still exercised, but its cost is not separable from the recompilation until that
 /// cache miss is fixed, so a Q1 after-number on this row is not attributable either.
 /// </para>

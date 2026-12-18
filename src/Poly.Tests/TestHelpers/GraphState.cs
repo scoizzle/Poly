@@ -3,8 +3,9 @@ using System.Globalization;
 using System.Reflection;
 using System.Text;
 
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
+using Poly.Interpretation;
 namespace Poly.Tests.TestHelpers;
 
 /// <summary>
@@ -76,7 +77,7 @@ public static class GraphState {
     /// <summary>The table for <paramref name="roots"/>: the roots, then everything reachable, breadth first.</summary>
     public static IReadOnlyList<object> Table(Reader reader, IEnumerable<object> roots) {
         var table = new List<object>();
-        var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var seen = new HashSet<object>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
         void Add(object entity) {
             if (seen.Add(entity))
                 table.Add(entity);
@@ -101,7 +102,7 @@ public static class GraphState {
     /// them. An enum renders as its quoted member name on both hosts (the simulator stores the name).
     /// </summary>
     public static string Render(Reader reader, IReadOnlyList<object> table, bool parity = false) {
-        var index = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
+        var index = new Dictionary<object, int>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
         for (var i = 0; i < table.Count; i++)
             index[table[i]] = i;
         var text = new StringBuilder();

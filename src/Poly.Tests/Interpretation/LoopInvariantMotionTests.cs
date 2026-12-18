@@ -23,11 +23,11 @@ public class LoopInvariantMotionTests {
             acc,
         ], [x, acc, i]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         var effective = analysis.GetEffectiveNode(loop);
         await Assert.That(Count<Multiply>(LoopOf(effective, analysis), analysis)).IsEqualTo(0);
         await Assert.That(Count<Multiply>(effective, analysis)).IsEqualTo(1);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(18L);
     }
 
@@ -51,10 +51,10 @@ public class LoopInvariantMotionTests {
             acc,
         ], [x, acc, i]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<Multiply>(analysis.GetEffectiveNode(loop), analysis)).IsEqualTo(1);
         await Assert.That(CountVariables(analysis.GetEffectiveNode(loop), analysis, "li")).IsEqualTo(0);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(25L);
     }
 
@@ -88,7 +88,7 @@ public class LoopInvariantMotionTests {
             acc,
         ], [x, acc, i, j]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         var effectiveOuter = analysis.GetEffectiveNode(outer);
         // Nothing is lifted above the outer loop: the outer body assigns x.
         await Assert.That(effectiveOuter).IsTypeOf<WhileLoop>();
@@ -98,7 +98,7 @@ public class LoopInvariantMotionTests {
         await Assert.That(innerEffective).IsTypeOf<Block>();
         await Assert.That(Count<Multiply>(LoopOf(innerEffective, analysis), analysis)).IsEqualTo(0);
         // x: 3 then 4 -> (9 + 9) + (16 + 16) = 50.
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(50L);
     }
 
@@ -124,10 +124,10 @@ public class LoopInvariantMotionTests {
             acc,
         ], [p, x, acc, i]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<Multiply>(analysis.GetEffectiveNode(loop), analysis)).IsEqualTo(1);
         await Assert.That(CountVariables(analysis.GetEffectiveNode(loop), analysis, "li")).IsEqualTo(0);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(41L);
     }
 
@@ -147,10 +147,10 @@ public class LoopInvariantMotionTests {
             acc,
         ], [x, acc, i]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<Divide>(analysis.GetEffectiveNode(loop), analysis)).IsEqualTo(1);
         await Assert.That(CountVariables(analysis.GetEffectiveNode(loop), analysis, "li")).IsEqualTo(0);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(0L);
     }
 

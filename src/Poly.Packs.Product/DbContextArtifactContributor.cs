@@ -1,6 +1,6 @@
 using Poly.Analysis;
 using Poly.DomainModeling.Analysis;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Packs.Product;
 

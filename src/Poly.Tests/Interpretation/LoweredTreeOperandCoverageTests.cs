@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
@@ -264,7 +264,7 @@ public class LoweredTreeOperandCoverageTests {
 
     /// <summary>A modelled struct with no declared operator, as a lowered value type is.</summary>
     static readonly Lazy<ITypeDefinition> ModelledStruct = new(static () =>
-        new AstTypeDefinition(new TypeDefinitionNode("InterimMoney", Form: TypeDeclarationForm.Struct), Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared));
+        new AstTypeDefinition(new TypeDefinitionNode("InterimMoney", Form: TypeDeclarationForm.Struct), Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared, Poly.Extensions.CSharp.CSharpTypeSystem.Shared));
 
     public sealed class Holder {
         public static List<long> Items { get; } = [];
@@ -384,7 +384,7 @@ public class LoweredTreeOperandCoverageTests {
         AnalysisResult analysis;
         try {
             root = row.Build();
-            analysis = Interpreter.Analyze(root);
+            analysis = CSharpInterpreter.Analyze(root);
             var tree = new HashSet<Node>(Walk(root), System.Collections.Generic.ReferenceEqualityComparer.Instance);
             firstError = analysis.Diagnostics.FirstOrDefault(
                 d => d.Severity == DiagnosticSeverity.Error && d.Node is { } node && tree.Contains(node));
@@ -398,7 +398,7 @@ public class LoweredTreeOperandCoverageTests {
 
         VmProgram program;
         try {
-            program = Interpreter.Compile(root, analysis);
+            program = CSharpInterpreter.Compile(root, analysis);
         }
         catch (InvalidOperationException ex) {
             var byAnalysis = firstError is not null && ex.Message.Contains(firstError.Message, StringComparison.Ordinal);
@@ -412,7 +412,7 @@ public class LoweredTreeOperandCoverageTests {
             return new(verdict, "ok", "");
 
         try {
-            using var exec = Interpreter.Execute(program, state => state.SetArgs(row.Args));
+            using var exec = CSharpInterpreter.Execute(program, state => state.SetArgs(row.Args));
             if (row.Read is null && row.ResultType is null)
                 return new(verdict, "ok", "");
             var read = row.Read is not null
@@ -499,7 +499,7 @@ public class LoweredTreeOperandCoverageTests {
         var checkedRows = 0;
         foreach (var row in Rows.Where(row => arithmetic.Contains(row.Kind))) {
             var root = row.Build();
-            var analysis = Interpreter.Analyze(root);
+            var analysis = CSharpInterpreter.Analyze(root);
             var node = Walk(root).First(candidate => candidate.GetType() == row.Kind);
             var operands = node.Children.Where(static child => child is not null).Take(2)
                 .Select(child => analysis.GetResolvedType(child!)
@@ -510,7 +510,7 @@ public class LoweredTreeOperandCoverageTests {
                 problems.Add($"{row}: an operand has no type");
                 continue;
             }
-            var common = operands.Cast<ITypeDefinition>().GetCommonType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)?.GetRuntimeType();
+            var common = operands.Cast<ITypeDefinition>().GetCommonType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared)?.GetRuntimeType();
             if (common != row.OperandCommonType)
                 problems.Add($"{row}: GetCommonType {common?.Name ?? "none"}, literal {row.OperandCommonType?.Name ?? "none"}");
         }
@@ -551,7 +551,7 @@ public class LoweredTreeOperandCoverageTests {
         foreach (var row in InterimRows) {
             var seen = Observe(row);
             var root = row.Build();
-            var analysis = Interpreter.Analyze(root);
+            var analysis = CSharpInterpreter.Analyze(root);
             var node = Walk(root).First(candidate => candidate.GetType() == row.Kind);
             var stamp = analysis.GetResolvedType(node)?.GetRuntimeType()?.Name ?? "none";
             var observed = $"{seen.Observed};type={stamp};csharp={(Met(row, seen) ? "agrees" : "differs")}";
@@ -578,7 +578,7 @@ public class LoweredTreeOperandCoverageTests {
         await Assert.That(DelegateNotEqualAsCSharp).IsTrue();
         foreach (var (kind, csharp) in new[] { (typeof(Equal), DelegateEqualAsCSharp), (typeof(NotEqual), DelegateNotEqualAsCSharp) }) {
             var row = InterimRows.Single(r => r.Kind == kind && r.Name == "DelegateBesideDelegateSameMethod");
-            using var exec = Interpreter.Execute(Interpreter.Compile(row.Build()), row.Args);
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(row.Build()), row.Args);
             await Assert.That(exec.GetValue<bool>()).IsEqualTo(!csharp);
         }
     }

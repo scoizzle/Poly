@@ -2,7 +2,7 @@ using Poly.Grammar;
 using Poly.Ast;
 using Poly.Ast.Nodes;
 
-namespace Poly.Interpretation.CSharp;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>
 /// The C# language surface: one grammar table drives both directions.  The

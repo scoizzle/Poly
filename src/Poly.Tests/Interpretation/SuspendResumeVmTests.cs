@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -8,7 +8,7 @@ namespace Poly.Tests.Interpretation;
 public class SuspendResumeVmTests {
     [Test]
     public async Task Resume_WhenNotSuspended_Throws() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Constant(1L)));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Constant(1L)));
         await Assert.That(exec.IsSuspended).IsFalse();
         await Assert.That(() => { using var _ = exec.Resume(); })
             .Throws<InvalidOperationException>()
@@ -24,8 +24,8 @@ public class SuspendResumeVmTests {
             new Assignment(x, new Constant(2L)),
             x
         ], [x]);
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.IsSuspended).IsTrue();
         await Assert.That(exec.State.Status).IsEqualTo(InterpreterStatus.Suspended);
         using var resumed = exec.Resume();
@@ -48,12 +48,12 @@ public class SuspendResumeVmTests {
                     ]))
             ]);
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(ctx, typeDef);
         var invoke = new Invoke(
             new Member(new Parameter("entity", new TypeReference("Sample.Widget")), "Tick"));
 
-        await Assert.That(() => Interpreter.Compile(invoke, ctx.Declarations()))
+        await Assert.That(() => CSharpInterpreter.Compile(invoke, ctx.Declarations()))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("SuspendNode");
     }
@@ -70,7 +70,7 @@ public class SuspendResumeVmTests {
             new Invoke(new Variable("fn"), new Constant(6L))
         ], [declaration]);
 
-        await Assert.That(() => Interpreter.Compile(node))
+        await Assert.That(() => CSharpInterpreter.Compile(node))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("SuspendNode");
     }
@@ -82,8 +82,8 @@ public class SuspendResumeVmTests {
             new SuspendNode(new Constant(0L), "mid"),
             x
         ])));
-        var program = Interpreter.Compile(body);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(42L));
+        var program = CSharpInterpreter.Compile(body);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(42L));
         await Assert.That(exec.IsSuspended).IsTrue();
         using var resumed = exec.Resume();
         await Assert.That(resumed.Result.GetValue<long>()).IsEqualTo(42L);

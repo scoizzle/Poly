@@ -21,11 +21,11 @@ public class ConstantFoldingStrengthReductionTests {
         .UseConstantFolding()
         .UseControlFlowAnalysis()
         .Build()
-        .Analyze(ast);
+        .Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
     static long Run(Block program) {
         try {
-            var result = Interpreter.Execute(Interpreter.Compile(program));
+            var result = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program));
             return Convert.ToInt64(result.Result.Value, System.Globalization.CultureInfo.InvariantCulture);
         }
         catch (Exception ex) {

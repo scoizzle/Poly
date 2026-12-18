@@ -1,7 +1,6 @@
 using System.Collections.Frozen;
 using System.Globalization;
 
-using Poly.Interpretation.CSharp;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Analysis;
 using Poly.Ast;
@@ -264,16 +263,15 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     /// <summary>
-    /// Poly's shift-count policy (<see cref="Poly.Interpretation.CSharp.CSharpBuiltIns.IsPolicyShiftCount"/>): a count of a wider integer type is converted to
-    /// <c>int</c> unchecked, and the tree states it. The shift node is replaced by one whose count is that cast (lifted to
-    /// <c>int?</c> for a nullable count), so the emitter shifts by an <c>int</c> and decides nothing.
+    /// Poly's shift-count policy, asked of the target's <see cref="IShiftCountRules"/>: a count of a wider integer type
+    /// is converted to <c>int</c> unchecked, and the tree states it. The shift node is replaced by one whose count is that
+    /// cast (lifted to <c>int?</c> for a nullable count), so the emitter shifts by an <c>int</c> and decides nothing.
     /// </summary>
     private static void StatePolicyShiftCount(
         AnalysisContext context, Node shift, Node count, ITypeDefinition countDefinition, ITypeOperator resolution) {
         var parameters = resolution.Parameters.ToArray();
         if (parameters.Length != 2
-            || !Poly.Interpretation.CSharp.CSharpBuiltIns.IsPolicyShiftCount(
-                context.TypeSystem.Rule<Poly.Interpretation.CSharp.ICSharpTypeRules>()?.SimpleTypeOf(parameters[1].ParameterTypeDefinition)))
+            || context.TypeSystem.Rule<IShiftCountRules>()?.IsWiderIntegerCount(parameters[1].ParameterTypeDefinition) != true)
             return;
         var target = countDefinition.GetRuntimeType() is { } runtime && Nullable.GetUnderlyingType(runtime) is not null ? typeof(int?) : typeof(int);
         var targetDefinition = context.TypeSystem.ClrDefinitionOf(target)
@@ -317,24 +315,24 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     private static string NameOf(ITypeDefinition definition) => definition.GetRuntimeType()?.Name ?? definition.Name;
 
 
-    // C#'s rules as the analysis' target states them (#998 T6b; owner rulings 2026-11-19): a simple type, an enum or a
-    // value type is the target's C# rule; string is the definition the target's own word "string" binds; a target that
-    // is not C# states none of them. Date and Guid are the CLR host's own definitions (ClrBuiltInRules), the category
-    // table's interim removed by I8b (#972).
-    private static Poly.Interpretation.CSharp.ICSharpTypeRules? CSharpRules(ITypeSystem system) => system.Rule<Poly.Interpretation.CSharp.ICSharpTypeRules>();
+    // The target's language shape rule as the analysis states it (#998 T6b; owner rulings 2026-11-19): a primitive shape,
+    // an enum or a value type is the target's <see cref="ITypeShapeRules"/>; string is the definition the target's own
+    // word "string" binds; a target that states no shape rule states none of them. Date and Guid are the CLR host's own
+    // definitions (ClrBuiltInRules), the category table's interim removed by I8b (#972).
+    private static ITypeShapeRules? ShapeRules(ITypeSystem system) => system.Rule<ITypeShapeRules>();
 
-    private static Poly.Interpretation.CSharp.SimpleType? SimpleTypeOf(ITypeSystem system, ITypeDefinition? definition) =>
-        definition is null ? null : CSharpRules(system)?.SimpleTypeOf(definition);
+    private static PrimitiveShape? ShapeOf(ITypeSystem system, ITypeDefinition? definition) =>
+        definition is null ? null : ShapeRules(system)?.ShapeOf(definition);
 
-    private static bool IsEnumType(ITypeSystem system, ITypeDefinition definition) => CSharpRules(system)?.IsEnumType(definition) ?? false;
+    private static bool IsEnumType(ITypeSystem system, ITypeDefinition definition) => ShapeRules(system)?.IsEnumType(definition) ?? false;
 
-    private static bool IsBool(ITypeSystem system, ITypeDefinition definition) => SimpleTypeOf(system, definition) is Poly.Interpretation.CSharp.SimpleType.Bool;
+    private static bool IsBool(ITypeSystem system, ITypeDefinition definition) => ShapeOf(system, definition) is PrimitiveShape.Boolean;
 
     private static bool IsString(ITypeSystem system, ITypeDefinition definition) =>
-        CSharpRules(system) is not null && system.Bind("string") is { } text && system.IsSame(text, definition);
+        ShapeRules(system) is not null && system.Bind("string") is { } text && system.IsSame(text, definition);
 
     private static bool IsText(ITypeSystem system, ITypeDefinition definition) =>
-        SimpleTypeOf(system, definition) is Poly.Interpretation.CSharp.SimpleType.Char || IsString(system, definition);
+        ShapeOf(system, definition) is PrimitiveShape.Character || IsString(system, definition);
 
     /// <summary>
     /// Enum comparisons, which the provider leaves undefined (T-24's deliberate none): two enums compare when they are
@@ -360,7 +358,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     /// </summary>
     /// <summary>A value type that is neither a primitive nor an enumeration: the struct a declared equality is asked of.</summary>
     private static bool IsPlainValueType(ITypeSystem system, ITypeDefinition definition) =>
-        CSharpRules(system)?.HasValueSemantics(definition) == true && SimpleTypeOf(system, definition) is null
+        ShapeRules(system)?.HasValueSemantics(definition) == true && ShapeOf(system, definition) is null
         && !ClrBuiltInRules.IsCalendarType(definition) && !ClrBuiltInRules.IsGuid(definition) && !IsEnumType(system, definition);
 
     private static bool UndeclaredComparisonRule(ITypeSystem system, OperatorKind kind, ITypeDefinition left, ITypeDefinition right) {
@@ -715,7 +713,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         // An implicit native-integer conversion has no method: the tree states it as a cast, which the emitter executes
         // through the word type (a nuint widening to double or decimal is unsigned; a decimal store is a handle).
         if (destDef is not null && srcDef is not null && !destDef.IsAssignableFrom(srcDef, context.TypeSystem)
-            && Poly.Interpretation.CSharp.CSharpBuiltIns.NativeIntegerConversionFrom(destDef, srcDef, context.TypeSystem) is ConversionOperatorKind.Implicit) {
+            && context.TypeSystem.Rule<INumericConversionRules>()?.ImplicitConversion(destDef, srcDef, context.TypeSystem) is ConversionOperatorKind.Implicit) {
             var cast = new TypeCast(assignment.Value, new TypeDefinitionReference(destDef));
             context.SetResolvedType(cast, destDef);
             var stated = assignment with { Value = cast };
@@ -769,7 +767,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (destDef is not null && srcDef is not null) {
             // A native-integer cast is the platform's own conversion: the emitter converts through the word type, never
             // through IntPtr's declared operator or a Convert.To* overload pick.
-            if (Poly.Interpretation.CSharp.CSharpBuiltIns.NativeIntegerConversionFrom(destDef, srcDef, context.TypeSystem) is not null)
+            if (context.TypeSystem.Rule<INumericConversionRules>()?.ImplicitConversion(destDef, srcDef, context.TypeSystem) is not null)
                 return;
             if (RewriteOperatorConversion(context, typeCast, typeCast.Operand, destDef, srcDef, implicitOnly: false))
                 return;
@@ -1141,7 +1139,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private static bool IsIeeeFloating(ITypeSystem system, ITypeDefinition? definition) =>
-        SimpleTypeOf(system, definition) is Poly.Interpretation.CSharp.SimpleType.Float or Poly.Interpretation.CSharp.SimpleType.Double;
+        ShapeOf(system, definition) is PrimitiveShape.Float32 or PrimitiveShape.Float64;
 
     /// <summary>An unchecked cast between integer widths. The emitter narrows it;
     /// <see cref="Convert"/> would throw instead of wrapping.</summary>
@@ -1153,9 +1151,9 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     /// The platform names the primitive, so this is not a CLR listing.</summary>
     private static bool IsIntegerType(ITypeSystem system, ITypeDefinition? definition) =>
         definition is not null
-        && (SimpleTypeOf(system, definition) is Poly.Interpretation.CSharp.SimpleType.SByte or Poly.Interpretation.CSharp.SimpleType.Byte or Poly.Interpretation.CSharp.SimpleType.Short
-                or Poly.Interpretation.CSharp.SimpleType.UShort or Poly.Interpretation.CSharp.SimpleType.Int or Poly.Interpretation.CSharp.SimpleType.UInt or Poly.Interpretation.CSharp.SimpleType.Long
-                or Poly.Interpretation.CSharp.SimpleType.ULong or Poly.Interpretation.CSharp.SimpleType.Char
+        && (ShapeOf(system, definition) is PrimitiveShape.SByte or PrimitiveShape.Byte or PrimitiveShape.Int16
+                or PrimitiveShape.UInt16 or PrimitiveShape.Int32 or PrimitiveShape.UInt32 or PrimitiveShape.Int64
+                or PrimitiveShape.UInt64 or PrimitiveShape.Character
             || IsEnumType(system, definition));
 
     /// <summary>The Date-offset fence's amount conversion; its <c>Convert.To*</c> fallback is a private conversion rule. Removed by T-10.</summary>
@@ -1232,10 +1230,10 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         ArgumentNullException.ThrowIfNull(system);
         ArgumentNullException.ThrowIfNull(definition);
         var underlying = system.NullableOf(definition) ?? definition;
-        if (CSharpRules(system) is null) return Cat.Unknown;
-        var simple = SimpleTypeOf(system, underlying);
-        if (simple is Poly.Interpretation.CSharp.SimpleType.Bool) return Cat.Boolean;
-        if (simple is Poly.Interpretation.CSharp.SimpleType.Char || IsString(system, underlying)) return Cat.Text;
+        if (ShapeRules(system) is null) return Cat.Unknown;
+        var simple = ShapeOf(system, underlying);
+        if (simple is PrimitiveShape.Boolean) return Cat.Boolean;
+        if (simple is PrimitiveShape.Character || IsString(system, underlying)) return Cat.Text;
         if (ClrBuiltInRules.IsCalendarType(underlying)) return Cat.Date;
         if (ClrBuiltInRules.IsGuid(underlying)) return Cat.Guid;
         if (simple is not null) return Cat.Number;
@@ -1249,12 +1247,12 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
 
     /// <summary>A timestamp is exactly <c>DateTime</c> or <c>DateTimeOffset</c>; a nullable form is not one, as before.</summary>
     internal static bool IsTimestamp(ITypeSystem system, ITypeDefinition definition) =>
-        CSharpRules(system) is not null && ClrBuiltInRules.IsTimestamp(definition);
+        ShapeRules(system) is not null && ClrBuiltInRules.IsTimestamp(definition);
 
     /// <summary>A number for a cast: <c>char</c> is <see cref="Cat.Text"/> but converts as a number, and so does a number;
     /// a nullable <c>char</c> is not numeric, as before.</summary>
     internal static bool IsNumericLike(ITypeSystem system, ITypeDefinition definition) =>
-        SimpleTypeOf(system, definition) is Poly.Interpretation.CSharp.SimpleType.Char || CategoryOf(system, definition) is Cat.Number;
+        ShapeOf(system, definition) is PrimitiveShape.Character || CategoryOf(system, definition) is Cat.Number;
 
     /// <summary>Member assignment by CLR-type category, as before T-18 (no provider verdict yet). Removed by T-27.</summary>
     private static bool AssignCategoryRule(ITypeSystem system, Cat lc, ITypeDefinition left, Cat rc, ITypeDefinition right) {

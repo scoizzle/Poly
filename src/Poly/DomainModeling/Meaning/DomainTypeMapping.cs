@@ -44,11 +44,11 @@ public static class DomainTypeMapping {
         "int" or "long" or "double" or "decimal" or "float" or "bool"
         or "DateTime" or "DateOnly" or "TimeOnly" or "TimeSpan" or "Guid";
 
-    /// <summary>Maps a C# type spelling (after <see cref="ToClrTypeName"/>) to the CLR type it names, when that type
-    /// is one the domain prelude holds (<see cref="DomainTypeSystem.Ground"/>): C# states each one's spelling, so no
-    /// table here can drift from the names above.</summary>
+    /// <summary>Maps a type spelling (after <see cref="ToClrTypeName"/>) to the CLR type it names, when that type is one
+    /// the domain prelude holds (<see cref="DomainTypeSystem.Ground"/>), through the neutral CLR type system's ground
+    /// vocabulary: no table here can drift from the names above.</summary>
     public static bool TryClrType(string clrTypeName, out Type type) {
-        type = DomainTypeSystem.Ground(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared, clrTypeName)?.GetRuntimeType()!;
+        type = DomainTypeSystem.Ground(Poly.Introspection.ClrTypeSystem.Shared, clrTypeName)?.GetRuntimeType()!;
         return type is not null;
     }
 

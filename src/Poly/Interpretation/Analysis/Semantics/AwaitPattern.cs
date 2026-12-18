@@ -113,7 +113,7 @@ internal static class AwaitPattern {
     private static ClrMethod? ParameterlessInstance(ITypeDefinition type, string name) =>
         type.Methods
             .WithName(name)
-            .WithParameterTypes(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared, [])
+            .WithParameterTypes(Poly.Introspection.ClrTypeSystem.Shared, [])
             .OfType<ClrMethod>()
             .FirstOrDefault(method => !method.MethodInfo.IsStatic);
 

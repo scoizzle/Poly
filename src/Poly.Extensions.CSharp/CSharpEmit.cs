@@ -1,11 +1,12 @@
-// DomainSession emit path: module printing and contributed artifacts.
-using Poly.DomainModeling.Analysis;
-using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+// C# emit path: module printing and contributed artifacts (moved out of DomainModeling).
+
 using Poly.Analysis;
 using Poly.Ast.Nodes;
+using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Ontology;
 
-namespace Poly.DomainModeling.Compile;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>The single-unit C# source, or the VM's refusal messages.</summary>
 public union SingleUnitResult(GeneratedSource, EmitRefusal);
@@ -16,25 +17,64 @@ public sealed record GeneratedSource(string Source);
 /// <summary>The VM analysis error messages that refused an emit.</summary>
 public sealed record EmitRefusal(IReadOnlyList<string> Errors);
 
-public sealed partial class DomainSession {
+/// <summary>C# naming rules the emission path and generated host files share.</summary>
+public static class CSharpEmit {
+    /// <summary>The domain's C# namespace: its name, when every dot-separated segment is an ASCII
+    /// identifier that is not a C# keyword and the first is not <c>Poly</c> or <c>System</c>. Anything
+    /// else fails closed: keyword and non-ASCII names are rejected until E-10 (@-escaping).</summary>
+    public static string CSharpNamespace(Domain domain) {
+        ArgumentNullException.ThrowIfNull(domain);
+        var name = domain.Name;
+        var segments = name.Split('.');
+        foreach (var segment in segments) {
+            if (!CSharpWriter.IsIdentifierSegment(segment))
+                throw RefusedNamespace(name, $"segment '{segment}' is not an ASCII C# identifier");
+            if (CSharpWriter.IsKeyword(segment))
+                throw RefusedNamespace(name, $"segment '{segment}' is a C# keyword");
+        }
+        if (segments[0] is "Poly" or "System")
+            throw RefusedNamespace(name, $"'{segments[0]}' is reserved for the generated runtime namespaces");
+        return name;
+    }
+
+    private static InvalidOperationException RefusedNamespace(string name, string reason) =>
+        new($"Domain '{name}' cannot name a C# namespace: {reason}. Keyword and non-ASCII names are rejected until E-10 escapes them.");
+
+    /// <summary>A host file (global scope, <c>using &lt;ns&gt;;</c>) sees the global <c>Program</c>, the domain's
+    /// own root namespace and every type its other usings import (an entity named <c>Task</c> is ambiguous with
+    /// <c>System.Threading.Tasks.Task</c>) ahead of or beside a using-imported domain type, so a generated domain type is
+    /// spelled <c>&lt;ns&gt;.&lt;name&gt;</c> there, with a keyword name escaped (<c>&lt;ns&gt;.@event</c>). Any other
+    /// name stays bare: a CLR type, and a library primitive such as the temporal <c>DateTime</c>, which is no generated type.</summary>
+    public static string QualifyForHost(Domain domain, string typeName) =>
+        domain.Types.Any(t => t is not Poly.DomainModeling.Ontology.PrimitiveType && t.Name == typeName)
+            ? CSharpNamespace(domain) + "." + (CSharpWriter.IsKeyword(typeName) ? "@" + typeName : typeName)
+            : typeName;
+}
+
+/// <summary>C# emission extensions on the platform-neutral session.</summary>
+public static class DomainSessionEmitExtensions {
     private const string VmAnalysisReportType = "vm-analysis-report";
     private const string EmitProducer = "Emit";
+    private const string EntityType = "entity";
+    private const string ScaffoldingType = "scaffolding";
 
     /// <summary>
     /// Entity-module C# files from the lowered module, then each new
-    /// <see cref="ContributedFile"/> from <see cref="Artifacts"/>. The writer consumes
-    /// the <see cref="CompiledDomain"/> from <see cref="Compile"/>. VM analysis of the
+    /// <see cref="ContributedFile"/> from <see cref="DomainSession.Artifacts"/>. The writer consumes
+    /// the <see cref="CompiledDomain"/> from <see cref="DomainSession.Compile"/>. VM analysis of the
     /// module runs once for a domain, its domain analysis, and that module reference
     /// on this session. Contributors run once per call, against that call's catalog,
     /// so a second Emit of the same compilation lists each host file once.
     /// </summary>
-    public IReadOnlyList<(string FileName, string Source)> Emit(Domain domain, CleanAnalysis analysis) {
+    public static IReadOnlyList<(string FileName, string Source)> Emit(
+        this DomainSession session, Domain domain, CleanAnalysis analysis) {
+        ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
-        RequireCoreLoaded();
-        var ns = CSharpNamespace(domain);
+        session.RequireCoreLoaded();
+        var ns = CSharpEmit.CSharpNamespace(domain);
         var files = new List<(string FileName, string Source)>();
-        var (writer, catalog) = LowerAndPrint(domain, analysis);
+        var (writer, catalog) = LowerAndPrint(session, domain, analysis);
         // Files come in registration order: entities in domain order, then the scaffolding.
         // Snapshot first: registering a file appends to the catalog being enumerated.
         var entityTrees = catalog.Artifacts.Where(a => a.Descriptor.Id.Type == EntityType).ToList();
@@ -57,8 +97,8 @@ public sealed partial class DomainSession {
             ? writer.Write(scaffoldingTypes)
             : writer.Write(Unit(ns, scaffoldingTypes));
         AddPrintedFile(catalog, domain, files, "Poly.Types.cs", scaffoldingSource, scaffolding);
-        RegisterContributedArtifacts(domain, analysis.Result, catalog, files);
-        RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
+        RegisterContributedArtifacts(session, domain, analysis.Result, catalog, files);
+        DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
         return files;
     }
 
@@ -69,18 +109,19 @@ public sealed partial class DomainSession {
     /// C# export as one <c>.cs</c> file (#489): a <c>using</c> after a type, or a second file-scoped
     /// namespace, is CS1529/CS8954.
     /// </summary>
-    public string EmitSingleUnit(Domain domain, CleanAnalysis analysis) {
+    public static string EmitSingleUnit(this DomainSession session, Domain domain, CleanAnalysis analysis) {
+        ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
-        RequireCoreLoaded();
-        var ns = CSharpNamespace(domain);
-        var (writer, catalog) = LowerAndPrint(domain, analysis);
+        session.RequireCoreLoaded();
+        var ns = CSharpEmit.CSharpNamespace(domain);
+        var (writer, catalog) = LowerAndPrint(session, domain, analysis);
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
             .ToList();
         var source = types.Count == 0 ? writer.Write(types) : writer.Write(Unit(ns, types));
-        RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
+        DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
         return source;
     }
 
@@ -89,13 +130,14 @@ public sealed partial class DomainSession {
     /// carrying every error message. The catalog and the VM report stay on the session for inspection, as
     /// the throwing form leaves them.
     /// </summary>
-    public SingleUnitResult TryEmitSingleUnit(Domain domain, CleanAnalysis analysis) {
+    public static SingleUnitResult TryEmitSingleUnit(this DomainSession session, Domain domain, CleanAnalysis analysis) {
+        ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
-        RequireCoreLoaded();
+        session.RequireCoreLoaded();
         // A domain name that is not a C# namespace is the domain's own refusal, not the VM's: it still throws.
-        var ns = CSharpNamespace(domain);
-        switch (TryLowerAndPrint(domain, analysis)) {
+        var ns = CSharpEmit.CSharpNamespace(domain);
+        switch (TryLowerAndPrint(session, domain, analysis)) {
             case EmitRefusal refusal:
                 return refusal;
             case LoweredPrint printed:
@@ -104,7 +146,7 @@ public sealed partial class DomainSession {
                     .SelectMany(TypesOf)
                     .ToList();
                 var source = types.Count == 0 ? printed.Writer.Write(types) : printed.Writer.Write(Unit(ns, types));
-                RegisterCatalogReferenceReport(printed.Catalog, domain, EmitProducer);
+                DomainSession.RegisterCatalogReferenceReport(printed.Catalog, domain, EmitProducer);
                 return new GeneratedSource(source);
         }
         throw new UnreachableException("Unreachable lower/print outcome.");
@@ -120,8 +162,9 @@ public sealed partial class DomainSession {
     /// analysis report, and refuse a module the VM rejects (leaving the reference report registered, as
     /// before). Returns the writer bound to that analysis and the catalog it printed from.
     /// </summary>
-    private (CSharpWriter Writer, ArtifactCatalog Catalog) LowerAndPrint(Domain domain, CleanAnalysis analysis) =>
-        TryLowerAndPrint(domain, analysis) switch {
+    private static (CSharpWriter Writer, ArtifactCatalog Catalog) LowerAndPrint(
+        DomainSession session, Domain domain, CleanAnalysis analysis) =>
+        TryLowerAndPrint(session, domain, analysis) switch {
             LoweredPrint printed => (printed.Writer, printed.Catalog),
             EmitRefusal refusal => throw new InvalidOperationException(
                 refusal.Errors.Count > 0 ? refusal.Errors[0] : "VM analysis reported errors."),
@@ -131,11 +174,11 @@ public sealed partial class DomainSession {
     /// The shared body of <see cref="LowerAndPrint"/>: a refused module is a refusal case with the VM's
     /// error messages, after the refusal report is registered on this call's catalog.
     /// </summary>
-    private LoweredPrintResult TryLowerAndPrint(
-        Domain domain, CleanAnalysis analysis) {
-        var (_, lowered) = LowerToCatalog(domain, analysis);
-        ArtifactCatalog = lowered;
-        var compiled = Compile(domain, analysis);
+    private static LoweredPrintResult TryLowerAndPrint(
+        DomainSession session, Domain domain, CleanAnalysis analysis) {
+        var (_, lowered) = session.LowerToCatalog(domain, analysis);
+        session.ArtifactCatalog = lowered;
+        var compiled = session.Compile(domain, analysis);
         RegisterVmAnalysisReport(lowered, domain, compiled.VmAnalysis);
         var errors = new List<string>(compiled.VmAnalysis.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -144,24 +187,25 @@ public sealed partial class DomainSession {
             // A refused Emit leaves the new catalog on the session (and the VM report
             // above) so the failure is inspectable; the reference report is normally
             // registered after printing.
-            RegisterCatalogReferenceReport(lowered, domain, EmitProducer);
+            DomainSession.RegisterCatalogReferenceReport(lowered, domain, EmitProducer);
             return new EmitRefusal(errors);
         }
         return new LoweredPrint(new CSharpWriter(compiled.VmAnalysis), lowered);
     }
 
     /// <summary>
-    /// Runs each <see cref="Artifacts"/> contributor once and registers what it
+    /// Runs each <see cref="DomainSession.Artifacts"/> contributor once and registers what it
     /// returns. A contributed text file whose name is not already in
     /// <paramref name="files"/> is appended. The artifact is stored as returned.
     /// </summary>
-    private void RegisterContributedArtifacts(
+    private static void RegisterContributedArtifacts(
+        DomainSession session,
         Domain domain,
         AnalysisResult analysis,
         ArtifactCatalog catalog,
         List<(string FileName, string Source)> files) {
         var seen = new HashSet<string>(files.Select(f => f.FileName), StringComparer.Ordinal);
-        foreach (var contributor in Artifacts) {
+        foreach (var contributor in session.Artifacts) {
             foreach (var artifact in contributor.Contribute(domain, analysis, catalog)) {
                 catalog.Register(artifact);
                 if (artifact.Descriptor.Id.Type != ContributedFile.Type)
@@ -203,37 +247,6 @@ public sealed partial class DomainSession {
         files.Add((fileName, source));
         catalog.Register(ContributedFile.Create(domain, fileName, source, EmitProducer, [tree.Descriptor.Id]));
     }
-
-    /// <summary>The domain's C# namespace: its name, when every dot-separated segment is an ASCII
-    /// identifier that is not a C# keyword and the first is not <c>Poly</c> or <c>System</c>. Anything
-    /// else fails closed: keyword and non-ASCII names are rejected until E-10 (@-escaping).</summary>
-    public static string CSharpNamespace(Domain domain) {
-        ArgumentNullException.ThrowIfNull(domain);
-        var name = domain.Name;
-        var segments = name.Split('.');
-        foreach (var segment in segments) {
-            if (!CSharpWriter.IsIdentifierSegment(segment))
-                throw RefusedNamespace(name, $"segment '{segment}' is not an ASCII C# identifier");
-            if (CSharpWriter.IsKeyword(segment))
-                throw RefusedNamespace(name, $"segment '{segment}' is a C# keyword");
-        }
-        if (segments[0] is "Poly" or "System")
-            throw RefusedNamespace(name, $"'{segments[0]}' is reserved for the generated runtime namespaces");
-        return name;
-    }
-
-    private static InvalidOperationException RefusedNamespace(string name, string reason) =>
-        new($"Domain '{name}' cannot name a C# namespace: {reason}. Keyword and non-ASCII names are rejected until E-10 escapes them.");
-
-    /// <summary>A host file (global scope, <c>using &lt;ns&gt;;</c>) sees the global <c>Program</c>, the domain's
-    /// own root namespace and every type its other usings import (an entity named <c>Task</c> is ambiguous with
-    /// <c>System.Threading.Tasks.Task</c>) ahead of or beside a using-imported domain type, so a generated domain type is
-    /// spelled <c>&lt;ns&gt;.&lt;name&gt;</c> there, with a keyword name escaped (<c>&lt;ns&gt;.@event</c>). Any other
-    /// name stays bare: a CLR type, and a library primitive such as the temporal <c>DateTime</c>, which is no generated type.</summary>
-    internal static string QualifyForHost(Domain domain, string typeName) =>
-        domain.Types.Any(t => t is not Ontology.PrimitiveType && t.Name == typeName)
-            ? CSharpNamespace(domain) + "." + (CSharpWriter.IsKeyword(typeName) ? "@" + typeName : typeName)
-            : typeName;
 
     private static CompilationUnitNode Unit(string ns, IReadOnlyList<TypeDefinitionNode> types) =>
         new([], ns, types, null);

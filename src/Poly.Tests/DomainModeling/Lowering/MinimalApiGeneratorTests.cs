@@ -26,7 +26,7 @@ public partial class MinimalApiGeneratorTests {
 
     private static Domain ParseDomain(string poly) {
         poly = WithPersistence(poly);
-        var ctx = LibraryCatalog.Core.Authoring;
+        var ctx = TestCatalogs.Core.Authoring;
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);

@@ -16,7 +16,7 @@ public class DomainCatalogPassFailClosedTests {
             .AddAnalyzer(new StructuralDomainAnalyzer())
             .AddAnalyzer(new DomainCatalogPass())
             .Build()
-            .Analyze(domain);
+            .Analyze(domain, settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(analysis.HasErrors).IsFalse();
         var catalog = analysis.GetCatalog(domain);
@@ -37,7 +37,7 @@ public class DomainCatalogPassFailClosedTests {
         var analysis = new AnalyzerBuilder()
             .AddAnalyzer(new DomainCatalogPass())
             .Build()
-            .Analyze(domain);
+            .Analyze(domain, settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(analysis.GetCatalog(domain)).IsNotNull();
         DomainModelAnalyzer.RequireCatalog(analysis, domain);

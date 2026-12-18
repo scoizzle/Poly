@@ -66,7 +66,7 @@ public class InitialEntryAssignTests {
         var changes = new PolyDslParser(HandlerElisionDsl, session).Parse();
         var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);
-        var cs = new Poly.Interpretation.CSharp.CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
+        var cs = new Poly.Extensions.CSharp.CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
 
         var handler = ExportedCSharp.ExtractMethod(cs, "internal DomainResult When");
 

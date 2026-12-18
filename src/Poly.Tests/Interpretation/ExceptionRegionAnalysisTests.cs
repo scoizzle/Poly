@@ -18,7 +18,7 @@ public class ExceptionRegionAnalysisTests {
             .UseLambdaReturnTypeResolution()
             .UseExceptionRegionAnalysis()
             .Build()
-            .Analyze(node);
+            .Analyze(node, settings: CSharpAnalysisSettings.Settings);
     }
 
     [Test]
@@ -172,14 +172,14 @@ public class ExceptionRegionAnalysisTests {
             VariableName: "ex",
             Body: catchBody);
         var treeA = new TryCatchFinally(tryBody, CatchClauses: [clause]);
-        var resultA = analyzer.Analyze(treeA);
+        var resultA = analyzer.Analyze(treeA, settings: CSharpAnalysisSettings.Settings);
         var regionsA = resultA.GetExceptionRegions();
         await Assert.That(regionsA).IsNotNull();
         await Assert.That(regionsA!.Count).IsGreaterThan(0);
 
         // Analyze tree B with no EH — regions must be empty
         var treeB = new Block(new Constant(1), new Constant(2));
-        var resultB = analyzer.Analyze(treeB);
+        var resultB = analyzer.Analyze(treeB, settings: CSharpAnalysisSettings.Settings);
         var regionsB = resultB.GetExceptionRegions();
         await Assert.That(regionsB).IsNotNull();
         await Assert.That(regionsB!.Count).IsEqualTo(0);

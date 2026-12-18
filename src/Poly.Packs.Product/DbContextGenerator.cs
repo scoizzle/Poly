@@ -1,10 +1,11 @@
 using Poly.Ast;
 using Poly.Ast.Nodes;
 using Poly.DomainModeling.Analysis;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Runtime;
 
+using Poly.Interpretation;
 namespace Poly.Packs.Product;
 
 /// <summary>
@@ -53,7 +54,7 @@ public sealed partial class DbContextGenerator {
 
     /// <summary>Generates the DbContext as a Syntax IR compilation unit.</summary>
     public CompilationUnitNode GenerateCompilationUnit(string? @namespace = null) {
-        @namespace ??= DomainSession.CSharpNamespace(_domain);
+        @namespace ??= CSharpEmit.CSharpNamespace(_domain);
         var props = new List<PropertyDefinitionNode>();
         var entityConfigMethods = new List<Node>();
 

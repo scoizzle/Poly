@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -19,7 +19,7 @@ public class ClosureCaptureTests {
             new Assignment(offset, new Constant(20L)),
             new Invoke(fn, new Constant(32L))
         ], [offset, fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(52L);
     }
 
@@ -33,7 +33,7 @@ public class ClosureCaptureTests {
             new Assignment(captured, new Constant("b")),
             new Invoke(fn)
         ], [captured, fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("b");
     }
 
@@ -47,7 +47,7 @@ public class ClosureCaptureTests {
             new Assignment(captured, new Constant(true)),
             new Invoke(fn)
         ], [captured, fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<bool>()).IsTrue();
     }
 
@@ -61,7 +61,7 @@ public class ClosureCaptureTests {
             new Assignment(captured, new Constant(2.5)),
             new Invoke(fn)
         ], [captured, fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<double>()).IsEqualTo(2.5);
     }
 
@@ -77,7 +77,7 @@ public class ClosureCaptureTests {
             new Invoke(fn),
             captured
         ], [captured, fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<double>()).IsEqualTo(2.0);
     }
 
@@ -93,7 +93,7 @@ public class ClosureCaptureTests {
             new Invoke(fn),
             captured
         ], [captured, fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<double>()).IsEqualTo(2.5);
     }
 
@@ -107,7 +107,7 @@ public class ClosureCaptureTests {
             new Assignment(captured, new Constant(2.5m)),
             new Invoke(fn)
         ], [captured, fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<decimal>()).IsEqualTo(2.5m);
     }
 
@@ -123,7 +123,7 @@ public class ClosureCaptureTests {
             new Assignment(captured, new Constant(10L)),
             new Add(new Invoke(fn1), new Invoke(fn2))
         ], [captured, fn1, fn2]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(20L);
     }
 
@@ -140,7 +140,7 @@ public class ClosureCaptureTests {
             new Assignment(b, new Constant(20L)),
             new Invoke(fn)
         ], [a, b, fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(30L);
     }
 
@@ -152,8 +152,8 @@ public class ClosureCaptureTests {
             new Assignment(fn, new Lambda([], outer)),
             new Invoke(fn)
         ], [fn]);
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(7L));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(7L));
         await Assert.That(exec.RawValue).IsEqualTo(7L);
     }
 
@@ -170,7 +170,7 @@ public class ClosureCaptureTests {
             new Assignment(resultFn, new Invoke(outer, new Constant(9L))),
             new Invoke(resultFn)
         ], [resultFn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(9L);
     }
 
@@ -186,7 +186,7 @@ public class ClosureCaptureTests {
             new Assignment(captured, new Constant(2L)),
             new Add(first, new Invoke(fn))
         ], [captured, fn, first]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(3L);
     }
 
@@ -202,7 +202,7 @@ public class ClosureCaptureTests {
             new Assignment(captured, new Constant(2L)),
             captured
         ], [captured, fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(2L);
     }
 
@@ -218,7 +218,7 @@ public class ClosureCaptureTests {
             new Assignment(captured, new Constant(2L)),
             new Invoke(fn)
         ], [captured, fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(2L);
     }
 
@@ -238,7 +238,7 @@ public class ClosureCaptureTests {
             new Assignment(i, new Add(i, new Constant(1L))),
             new Add(new Invoke(f0), new Add(new Invoke(f1), new Invoke(f2)))
         ], [i, f0, f1, f2]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(9L);
     }
 
@@ -253,7 +253,7 @@ public class ClosureCaptureTests {
                 new Assignment(fn, new Lambda([], item))),
             new Invoke(fn)
         ], [fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(3L);
     }
 
@@ -267,7 +267,7 @@ public class ClosureCaptureTests {
             new Assignment(captured, new Constant(2L)),
             new Invoke(fn)
         ], [captured, fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(2L);
     }
 
@@ -287,7 +287,7 @@ public class ClosureCaptureTests {
             new Assignment(resultFn, new Invoke(outer)),
             new Invoke(resultFn)
         ], [captured, outer, resultFn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(4L);
     }
 
@@ -298,7 +298,7 @@ public class ClosureCaptureTests {
         var f = new Parameter("f");
         var apply = new Lambda([f], new Invoke(f, new Constant(41L)));
         var node = new Invoke(apply, add1);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
     }
 
@@ -317,7 +317,7 @@ public class ClosureCaptureTests {
             ], [inner]))),
             new Invoke(outer)
         ], [outer]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(5L);
     }
 
@@ -341,7 +341,7 @@ public class ClosureCaptureTests {
             ], [inner]))),
             new Invoke(outer)
         ], [outer]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(3L);
     }
 
@@ -352,7 +352,7 @@ public class ClosureCaptureTests {
             new Block([])
         ]));
         var node = new Invoke(lambda);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
     }
 
@@ -367,7 +367,7 @@ public class ClosureCaptureTests {
             new Assignment(applyVar, apply),
             new Invoke(applyVar, notX)
         ], [applyVar]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<bool>()).IsTrue();
     }
 
@@ -384,7 +384,7 @@ public class ClosureCaptureTests {
             ], [inner]))),
             new Invoke(fn)
         ], [outer, fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 }

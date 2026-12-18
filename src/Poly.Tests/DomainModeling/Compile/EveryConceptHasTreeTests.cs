@@ -1,9 +1,10 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 using Artifact = Poly.DomainModeling.Compile.Artifact;
 
+using Poly.Interpretation;
 namespace Poly.Tests.DomainModeling.Compile;
 
 /// <summary>

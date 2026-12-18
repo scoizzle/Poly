@@ -25,7 +25,7 @@ public sealed class DomainSessionTests {
     public async Task Create_LoadsDocumentUses() {
         var tree = DslSyntaxTree.Parse("domain D\nuses temporal\n");
 
-        var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(LibraryCatalog.Core));
+        var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(TestCatalogs.Core));
 
         await Assert.That(session.Extensions).Contains("temporal");
     }
@@ -61,7 +61,7 @@ public sealed class DomainSessionTests {
     [Test]
     public async Task Lowering_Now_WithoutMeaning_FailsClosed() {
         // A domain bound to a core-only session: the pass finds no temporal meaning for Now.
-        var coreOnly = SessionBuilder.CreateEmpty().LoadCore().Build();
+        var coreOnly = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build();
         var pass = new DomainExpressionLoweringPass(
             LoweringFixtures.MinimalContext(new Parameter("entity"), coreOnly));
         await Assert.That(() => pass.Lower(new Now(), new Parameter("entity")))
@@ -182,7 +182,7 @@ public sealed class DomainSessionTests {
 
     [Test]
     public async Task Analyze_LibraryPass_PublishesBag() {
-        var catalog = LibraryCatalog.Core.With(new MarkerLibrary());
+        var catalog = TestCatalogs.Core.With(new MarkerLibrary());
         var domain = DomainFactory.Create("D") with { Extensions = ["marker"] };
         var session = DomainSession.Open(domain, catalog);
         var analysis = session.Analyze(domain);
@@ -191,7 +191,7 @@ public sealed class DomainSessionTests {
 
     [Test]
     public async Task AddAnalyzer_DuplicatePassName_Throws() {
-        var builder = SessionBuilder.CreateEmpty().AddAnalyzer(new MarkerPass());
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).AddAnalyzer(new MarkerPass());
         await Assert.That(() => builder.AddAnalyzer(new MarkerPass()))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("marker-pass");
@@ -199,7 +199,7 @@ public sealed class DomainSessionTests {
 
     [Test]
     public async Task Load_LibraryPassClashesWithCorePassName_Throws() {
-        var catalog = LibraryCatalog.Core.With(new CoreClashLibrary());
+        var catalog = TestCatalogs.Core.With(new CoreClashLibrary());
         var domain = DomainFactory.Create("D") with { Extensions = ["core-clash"] };
         await Assert.That(() => DomainSession.Open(domain, catalog))
             .Throws<InvalidOperationException>()

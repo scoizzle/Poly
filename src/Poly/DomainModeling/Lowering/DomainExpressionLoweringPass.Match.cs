@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Interpretation;
 
 using SN = Poly.Ast.Nodes;
 using Poly.Ast;
@@ -18,7 +18,7 @@ public sealed partial class DomainExpressionLoweringPass {
     /// conditions. Keyed by node identity; the entry is written when <see cref="LowerMatch"/> builds the chain,
     /// before any consumer asks (each consumer lowers the value first).
     /// </summary>
-    private readonly Dictionary<MatchExpr, Node> _matchResults = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<MatchExpr, Node> _matchResults = new(Poly.Interpretation.ReferenceEqualityComparer.Instance);
 
     /// <summary>
     /// <c>match</c> (#409) lowers to a right-nested <see cref="SN.Conditional"/> chain with the

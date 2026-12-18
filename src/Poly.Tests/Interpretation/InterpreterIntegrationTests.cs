@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -18,7 +18,7 @@ public class InterpreterIntegrationTests {
         var node = new Add(subtract, new Constant(1));                  // 27
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<int>()).IsEqualTo(27);
@@ -32,10 +32,10 @@ public class InterpreterIntegrationTests {
         var node = new Add(multiply, new Constant(10));
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var exec5 = Interpreter.Execute(program, s => s.SetArgs(5));
-        using var exec0 = Interpreter.Execute(program, s => s.SetArgs(0));
-        using var execNeg = Interpreter.Execute(program, s => s.SetArgs(-3));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec5 = CSharpInterpreter.Execute(program, s => s.SetArgs(5));
+        using var exec0 = CSharpInterpreter.Execute(program, s => s.SetArgs(0));
+        using var execNeg = CSharpInterpreter.Execute(program, s => s.SetArgs(-3));
 
         // Assert
         await Assert.That(exec5.GetValue<int>()).IsEqualTo(20);
@@ -53,10 +53,10 @@ public class InterpreterIntegrationTests {
         var node = new Multiply(add, z);
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var exec1 = Interpreter.Execute(program, s => s.SetArgs(2, 3, 4));
-        using var exec2 = Interpreter.Execute(program, s => s.SetArgs(5, 5, 2));
-        using var exec3 = Interpreter.Execute(program, s => s.SetArgs(1, 1, 10));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec1 = CSharpInterpreter.Execute(program, s => s.SetArgs(2, 3, 4));
+        using var exec2 = CSharpInterpreter.Execute(program, s => s.SetArgs(5, 5, 2));
+        using var exec3 = CSharpInterpreter.Execute(program, s => s.SetArgs(1, 1, 10));
 
         // Assert
         await Assert.That(exec1.GetValue<int>()).IsEqualTo(20);
@@ -74,10 +74,10 @@ public class InterpreterIntegrationTests {
         var node = new Conditional(condition, ifTrue, ifFalse);
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var exec15 = Interpreter.Execute(program, s => s.SetArgs(15));
-        using var exec5 = Interpreter.Execute(program, s => s.SetArgs(5));
-        using var exec10 = Interpreter.Execute(program, s => s.SetArgs(10));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec15 = CSharpInterpreter.Execute(program, s => s.SetArgs(15));
+        using var exec5 = CSharpInterpreter.Execute(program, s => s.SetArgs(5));
+        using var exec10 = CSharpInterpreter.Execute(program, s => s.SetArgs(10));
 
         // Assert
         await Assert.That(exec15.GetValue<int>()).IsEqualTo(30);
@@ -93,7 +93,7 @@ public class InterpreterIntegrationTests {
             new Constant(2));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<double>()).IsEqualTo(15.0);
@@ -107,10 +107,10 @@ public class InterpreterIntegrationTests {
         var node = new Add(coalesce, new Constant(5));
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var execNull = Interpreter.Execute(program, s => s.SetArgs([null]));
-        using var exec20 = Interpreter.Execute(program, s => s.SetArgs(20));
-        using var exec0 = Interpreter.Execute(program, s => s.SetArgs(0));
+        var program = CSharpInterpreter.Compile(node);
+        using var execNull = CSharpInterpreter.Execute(program, s => s.SetArgs([null]));
+        using var exec20 = CSharpInterpreter.Execute(program, s => s.SetArgs(20));
+        using var exec0 = CSharpInterpreter.Execute(program, s => s.SetArgs(0));
 
         // Assert
         await Assert.That(execNull.GetValue<int>()).IsEqualTo(15);   // (null ?? 10) + 5 = 15
@@ -126,7 +126,7 @@ public class InterpreterIntegrationTests {
         var node = new Multiply(subtract, new Constant(2));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<int>()).IsEqualTo(30);
@@ -142,10 +142,10 @@ public class InterpreterIntegrationTests {
         var node = new Conditional(outerCondition, innerConditional, new Constant(0));
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var exec25 = Interpreter.Execute(program, s => s.SetArgs(25));
-        using var exec15 = Interpreter.Execute(program, s => s.SetArgs(15));
-        using var exec5 = Interpreter.Execute(program, s => s.SetArgs(5));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec25 = CSharpInterpreter.Execute(program, s => s.SetArgs(25));
+        using var exec15 = CSharpInterpreter.Execute(program, s => s.SetArgs(15));
+        using var exec5 = CSharpInterpreter.Execute(program, s => s.SetArgs(5));
 
         // Assert
         await Assert.That(exec25.GetValue<int>()).IsEqualTo(100);
@@ -162,7 +162,7 @@ public class InterpreterIntegrationTests {
             new Constant(30));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<int>()).IsEqualTo(30);
@@ -177,7 +177,7 @@ public class InterpreterIntegrationTests {
             new Divide(new Constant(100), new Constant(4)));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<int>()).IsEqualTo(25);
@@ -198,10 +198,10 @@ public class InterpreterIntegrationTests {
         var node = new Subtract(bSquared, fourAC);
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var exec1 = Interpreter.Execute(program, s => s.SetArgs(5, 1, 6));
-        using var exec2 = Interpreter.Execute(program, s => s.SetArgs(4, 1, 3));
-        using var exec3 = Interpreter.Execute(program, s => s.SetArgs(10, 2, 5));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec1 = CSharpInterpreter.Execute(program, s => s.SetArgs(5, 1, 6));
+        using var exec2 = CSharpInterpreter.Execute(program, s => s.SetArgs(4, 1, 3));
+        using var exec3 = CSharpInterpreter.Execute(program, s => s.SetArgs(10, 2, 5));
 
         // Assert
         await Assert.That(exec1.GetValue<int>()).IsEqualTo(1);
@@ -215,7 +215,7 @@ public class InterpreterIntegrationTests {
         var node = new Add(new Constant("Hello "), new Constant("World"));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<string>()).IsEqualTo("Hello World");
@@ -228,9 +228,9 @@ public class InterpreterIntegrationTests {
         var node = new Add(new Constant("Hello, "), param);
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var execA = Interpreter.Execute(program, s => s.SetArgs("Alice"));
-        using var execB = Interpreter.Execute(program, s => s.SetArgs("Bob"));
+        var program = CSharpInterpreter.Compile(node);
+        using var execA = CSharpInterpreter.Execute(program, s => s.SetArgs("Alice"));
+        using var execB = CSharpInterpreter.Execute(program, s => s.SetArgs("Bob"));
 
         // Assert
         await Assert.That(execA.GetValue<string>()).IsEqualTo("Hello, Alice");

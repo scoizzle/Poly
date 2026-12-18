@@ -3,10 +3,11 @@ using Poly.Ast;
 using Poly.Ast.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Libraries.Storage;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Runtime;
 
 
+using Poly.Interpretation;
 namespace Poly.Packs.Product;
 
 /// <summary>
@@ -172,7 +173,7 @@ public sealed partial class MinimalApiGenerator {
     private static Block Stmts(IEnumerable<Node> nodes) {
         var list = nodes as IList<Node> ?? nodes.ToList();
         var locals = new List<Node>();
-        var seen = new HashSet<Variable>(ReferenceEqualityComparer.Instance);
+        var seen = new HashSet<Variable>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
         foreach (var n in list) {
             if (n is Assignment { Destination: Variable v } && seen.Add(v))
                 locals.Add(v);
@@ -203,8 +204,8 @@ public sealed partial class MinimalApiGenerator {
             string.Equals(n.PropertyName, pascalRel, StringComparison.Ordinal));
     /// <summary>Host top-level statements synthesize global <c>Program</c>, and the host's
     /// <c>using &lt;ns&gt;;</c> does not outrank a namespace named like a domain type, so such an
-    /// entity is spelled <c>&lt;ns&gt;.&lt;name&gt;</c> (<see cref="DomainSession.QualifyForHost"/>).</summary>
-    private string VisibleType(string typeName) => DomainSession.QualifyForHost(_domain, typeName);
+    /// entity is spelled <c>&lt;ns&gt;.&lt;name&gt;</c> (<see cref="CSharpEmit.QualifyForHost"/>).</summary>
+    private string VisibleType(string typeName) => CSharpEmit.QualifyForHost(_domain, typeName);
 
     private string GetClrTypeName(string domainType) =>
         VisibleType(RuntimeAnalysisCache.ClrTypeName(_domain, domainType));
@@ -338,7 +339,7 @@ public sealed partial class MinimalApiGenerator {
         topLevelStatements.Add(new Invoke(new Member(new TypeReference(AppVar), "Run")));
 
         var unit = new CompilationUnitNode(
-            Usings: ["System.Text.Json", "System.Text.Json.Serialization", "Microsoft.EntityFrameworkCore", "System.ComponentModel.DataAnnotations", DomainSession.CSharpNamespace(_domain)],
+            Usings: ["System.Text.Json", "System.Text.Json.Serialization", "Microsoft.EntityFrameworkCore", "System.ComponentModel.DataAnnotations", CSharpEmit.CSharpNamespace(_domain)],
             Namespace: null,
             Types: dtoTypes,
             TopLevelStatements: topLevelStatements

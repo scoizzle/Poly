@@ -3,12 +3,13 @@ using System.Globalization;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using OntologyValueType = Poly.DomainModeling.Ontology.ValueType;
 
+using Poly.Interpretation;
 namespace Poly.Tests.DomainModeling.Analysis;
 
 /// <summary>Operand definitions shared by the operator tests and the cross-check ledger.</summary>
@@ -25,7 +26,7 @@ internal static class OperatorOperands {
     public static DomainTypeModel Model() {
         var maps = new TypeMappingRegistry();
         TemporalTypeMaps.Apply(maps);
-        return new DomainTypeModel(BuildDomain(), maps, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        return new DomainTypeModel(BuildDomain(), maps, Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
     }
 
     public static ITypeDefinition Clr(Type type) => ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(type);
@@ -39,7 +40,7 @@ internal sealed class ModeledTypeSet : ITypeSystem, ITypeNameLookup {
     private readonly Dictionary<string, AstTypeDefinition> _types = new(StringComparer.Ordinal);
 
     public AstTypeDefinition Add(string name, params MethodDefinitionNode[] methods) {
-        var definition = new AstTypeDefinition(new TypeDefinitionNode(name, Form: TypeDeclarationForm.Struct, Methods: methods), this, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var definition = new AstTypeDefinition(new TypeDefinitionNode(name, Form: TypeDeclarationForm.Struct, Methods: methods), this, Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         _types[name] = definition;
         return definition;
     }
@@ -100,7 +101,7 @@ public class OperatorLookupTests {
     private static ITypeDefinition Def(string name) => Model.Resolve(name).Definition!;
 
     private static ITypeOperator? Op(string left, OperatorKind kind, string? right) =>
-        Def(left).GetOperator(kind, right is null ? null : Def(right), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        Def(left).GetOperator(kind, right is null ? null : Def(right), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
 
     private static ITypeDefinition[] ParametersOf(ITypeOperator resolution) =>
         [.. resolution.Parameters.Select(static p => p.ParameterTypeDefinition)];
@@ -116,13 +117,13 @@ public class OperatorLookupTests {
     public async Task Float32_Add_IsFloat32_AndItsComparisonIsPlatformApplied() {
         // T-24 flipped this pin: Float32 arithmetic is built in, and the CLR-declared comparison is subsumed.
         var single = OperatorOperands.Clr(typeof(float));
-        await AssertResult(single.GetOperator(OperatorKind.Add, single, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared), single);
-        await AssertResult(single.GetOperator(OperatorKind.Multiply, single, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared), single);
-        var comparison = single.GetOperator(OperatorKind.LessThan, single, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        await AssertResult(single.GetOperator(OperatorKind.Add, single, Poly.Extensions.CSharp.CSharpTypeSystem.Shared), single);
+        await AssertResult(single.GetOperator(OperatorKind.Multiply, single, Poly.Extensions.CSharp.CSharpTypeSystem.Shared), single);
+        var comparison = single.GetOperator(OperatorKind.LessThan, single, Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         await AssertResult(comparison, OperatorOperands.Clr(typeof(bool)));
         await Assert.That(comparison!.Method).IsNull();
         // The sibling: Float32 with Float64 is Float64.
-        await AssertResult(single.GetOperator(OperatorKind.Add, OperatorOperands.Clr(typeof(double)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared), OperatorOperands.Clr(typeof(double)));
+        await AssertResult(single.GetOperator(OperatorKind.Add, OperatorOperands.Clr(typeof(double)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared), OperatorOperands.Clr(typeof(double)));
     }
 
     // ---- text and boolean ----
@@ -133,8 +134,8 @@ public class OperatorLookupTests {
         await Assert.That(Op("Decimal", OperatorKind.Or, "Decimal")).IsNull();
         // BigInteger declares op_BitwiseAnd, which is BitwiseAnd, not logical-and: And has no reflected name.
         var big = OperatorOperands.Clr(typeof(System.Numerics.BigInteger));
-        await Assert.That(big.GetOperator(OperatorKind.And, big, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsNull();
-        await AssertResult(big.GetOperator(OperatorKind.BitwiseAnd, big, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared), big);
+        await Assert.That(big.GetOperator(OperatorKind.And, big, Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsNull();
+        await AssertResult(big.GetOperator(OperatorKind.BitwiseAnd, big, Poly.Extensions.CSharp.CSharpTypeSystem.Shared), big);
         await AssertResult(Op("Boolean", OperatorKind.And, "Boolean"), OperatorOperands.Clr(typeof(bool)));
     }
 
@@ -171,7 +172,7 @@ public class OperatorLookupTests {
     [Test]
     public async Task ValueTypeOperatorMember_Clr_IsFoundOnTheValueType_WithNoRegistry() {
         var vec = OperatorOperands.Clr(typeof(Vec));
-        var resolution = vec.GetOperator(OperatorKind.Add, vec, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var resolution = vec.GetOperator(OperatorKind.Add, vec, Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         await AssertResult(resolution, vec);
         await Assert.That(resolution!.Method).IsNotNull();
         await Assert.That(resolution.Method!.DeclaringTypeDefinition).IsSameReferenceAs(vec);
@@ -181,12 +182,12 @@ public class OperatorLookupTests {
     public async Task ValueTypeOperatorMember_Modeled_IsFoundOnTheDeclaringDefinition() {
         var set = new ModeledTypeSet();
         var vec = set.Add("Vec", ModeledTypeSet.Operator(OperatorKind.Add, "Vec", "Vec", "Vec"));
-        var resolution = ((ITypeDefinition)vec).GetOperator(OperatorKind.Add, vec, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var resolution = ((ITypeDefinition)vec).GetOperator(OperatorKind.Add, vec, Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         await AssertResult(resolution, vec);
         await Assert.That(resolution!.Method).IsNotNull();
         await Assert.That(resolution.Method!.DeclaringTypeDefinition).IsSameReferenceAs(vec);
         // The sibling: an operator the type does not declare is none.
-        await Assert.That(((ITypeDefinition)vec).GetOperator(OperatorKind.Subtract, vec, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsNull();
+        await Assert.That(((ITypeDefinition)vec).GetOperator(OperatorKind.Subtract, vec, Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsNull();
     }
 
     [Test]
@@ -196,16 +197,16 @@ public class OperatorLookupTests {
         var y = set.Add("Y", ModeledTypeSet.Conversion(ConversionOperatorKind.Implicit, "Y", "R"));
         var l = set.Add("L", ModeledTypeSet.Operator(OperatorKind.Add, "X", "X", "R"));
         var r = set.Add("R", ModeledTypeSet.Operator(OperatorKind.Add, "Y", "L", "Y"));
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(l, ((ITypeDefinition)x))).IsNotNull();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(r, ((ITypeDefinition)y))).IsNotNull();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(l, ((ITypeDefinition)x))).IsNotNull();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(r, ((ITypeDefinition)y))).IsNotNull();
         // (X, R) needs L to X; (L, Y) needs R to Y. Both apply and neither is all-identity.
-        await Assert.That(((ITypeDefinition)l).GetOperator(OperatorKind.Add, r, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsNull();
+        await Assert.That(((ITypeDefinition)l).GetOperator(OperatorKind.Add, r, Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsNull();
         // The sibling: with the second candidate gone the first is the only one.
         var set2 = new ModeledTypeSet();
         set2.Add("X", ModeledTypeSet.Conversion(ConversionOperatorKind.Implicit, "X", "L"));
         var l2 = set2.Add("L", ModeledTypeSet.Operator(OperatorKind.Add, "X", "X", "R"));
         var r2 = set2.Add("R");
-        await AssertResult(((ITypeDefinition)l2).GetOperator(OperatorKind.Add, r2, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared), set2.GetTypeDefinition("X")!);
+        await AssertResult(((ITypeDefinition)l2).GetOperator(OperatorKind.Add, r2, Poly.Extensions.CSharp.CSharpTypeSystem.Shared), set2.GetTypeDefinition("X")!);
     }
 
     [Test]
@@ -213,12 +214,12 @@ public class OperatorLookupTests {
         var set = new ModeledTypeSet();
         var l = set.Add("L", ModeledTypeSet.Operator(OperatorKind.Add, "L", "L", "R"));
         var r = set.Add("R", ModeledTypeSet.Operator(OperatorKind.Add, "R", "L", "R"));
-        await Assert.That(((ITypeDefinition)l).GetOperator(OperatorKind.Add, r, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsNull();
+        await Assert.That(((ITypeDefinition)l).GetOperator(OperatorKind.Add, r, Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsNull();
         // The sibling: one identity candidate wins.
         var set2 = new ModeledTypeSet();
         var l2 = set2.Add("L", ModeledTypeSet.Operator(OperatorKind.Add, "L", "L", "R"));
         var r2 = set2.Add("R");
-        await AssertResult(((ITypeDefinition)l2).GetOperator(OperatorKind.Add, r2, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared), l2);
+        await AssertResult(((ITypeDefinition)l2).GetOperator(OperatorKind.Add, r2, Poly.Extensions.CSharp.CSharpTypeSystem.Shared), l2);
     }
 
     // ---- temporal: what the CLR declares, and what it does not ----
@@ -352,7 +353,7 @@ public class OperatorLookupTests {
                     }
                     var expected = Binder(kind, One(left, kind), right is null ? null : One(right, kind));
                     var operands = right is null ? new[] { OperatorOperands.Clr(left) } : [OperatorOperands.Clr(left), OperatorOperands.Clr(right)];
-                    var resolution = operands[0].GetOperator(kind, right is null ? null : operands[1], Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+                    var resolution = operands[0].GetOperator(kind, right is null ? null : operands[1], Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
                     if (expected is null) {
                         undefined++;
                         if (resolution is { } extra)
@@ -372,7 +373,7 @@ public class OperatorLookupTests {
                         if (!parameters[i].TryGetRuntimeType(out var parameter) || parameter != bound[i])
                             mismatches.Add($"{cell}: parameter {i} C# {(bound[i] is { } b ? NameOf(b) : "?")}, provider {parameters[i].Name}");
                         else if (!ReferenceEquals(parameters[i], operands[i])
-                            && Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(operands[i], parameters[i]) is not { Kind: ConversionOperatorKind.Implicit })
+                            && Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(operands[i], parameters[i]) is not { Kind: ConversionOperatorKind.Implicit })
                             mismatches.Add($"{cell}: operand {i} does not convert implicitly to {parameters[i].Name}");
                     }
                 }
@@ -388,10 +389,10 @@ public class OperatorLookupTests {
 
     private static bool IsPolicyShift(OperatorKind kind, Type? count) =>
         kind is OperatorKind.ShiftLeft or OperatorKind.ShiftRight
-        && CSharpBuiltIns.IsPolicyShiftCount(Poly.Interpretation.CSharp.CSharpTypeSystem.SimpleTypeOf(count));
+        && CSharpBuiltIns.IsPolicyShiftCount(Poly.Extensions.CSharp.CSharpTypeSystem.SimpleTypeOf(count));
 
     private static ITypeOperator? ClrOp(Type left, OperatorKind kind, Type? right) =>
-        OperatorOperands.Clr(left).GetOperator(kind, right is null ? null : OperatorOperands.Clr(right), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        OperatorOperands.Clr(left).GetOperator(kind, right is null ? null : OperatorOperands.Clr(right), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
 
     private static async Task AssertParameters(ITypeOperator? resolution, params Type[] expected) {
         await Assert.That(resolution).IsNotNull();
@@ -491,7 +492,7 @@ public class OperatorLookupTests {
         await AssertResult(resolution, text);
         await Assert.That(resolution!.Method).IsNull();
         await AssertParameters(resolution, typeof(string), typeof(object));
-        var boxing = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(OperatorOperands.Clr(typeof(int)), OperatorOperands.Clr(typeof(object)));
+        var boxing = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(OperatorOperands.Clr(typeof(int)), OperatorOperands.Clr(typeof(object)));
         await Assert.That(boxing?.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
         await Assert.That(boxing!.Method).IsNull();
         // The mirror, and the sibling: Text + Text stays (String, String).
@@ -512,15 +513,15 @@ public class OperatorLookupTests {
         var offered = CSharpBuiltIns.OperatorsBeside((ClrTypeDefinition)number, OperatorKind.Add, cents).Single();
         await Assert.That(offered.Method).IsNull();
         await Assert.That(offered.Parameters.All(p => ReferenceEquals(p.ParameterTypeDefinition, number))).IsTrue();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(cents, number)?.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
-        var resolution = number.GetOperator(OperatorKind.Add, cents, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(cents, number)?.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
+        var resolution = number.GetOperator(OperatorKind.Add, cents, Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         await AssertResult(resolution, number);
         await AssertParameters(resolution, typeof(long), typeof(long));
-        await AssertResult(cents.GetOperator(OperatorKind.Add, number, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared), number);
+        await AssertResult(cents.GetOperator(OperatorKind.Add, number, Poly.Extensions.CSharp.CSharpTypeSystem.Shared), number);
         // The sibling: without the conversion the same operator is offered and does not apply.
         ITypeDefinition plain = set.Add("Plain");
         await Assert.That(CSharpBuiltIns.OperatorsBeside((ClrTypeDefinition)number, OperatorKind.Add, plain).Count).IsEqualTo(1);
-        await Assert.That(number.GetOperator(OperatorKind.Add, plain, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsNull();
+        await Assert.That(number.GetOperator(OperatorKind.Add, plain, Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsNull();
     }
 
     [Test]

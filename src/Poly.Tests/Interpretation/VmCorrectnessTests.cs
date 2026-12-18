@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 
 using SN = Poly.Ast.Nodes;
@@ -11,11 +11,11 @@ public record PersonRecord(string Name, int Age);
 public class VmCorrectnessTests {
 
     private static VmProgram Compile(Node node, CompilationMode mode = CompilationMode.Normal) =>
-        Interpreter.Compile(node, mode);
+        CSharpInterpreter.Compile(node, mode);
 
     private static (VmState State, long Result) ExecVm(Node node, Action<VmState>? setup = null) {
         var prog = Compile(node);
-        var exec = Interpreter.Execute(prog, s => {
+        var exec = CSharpInterpreter.Execute(prog, s => {
             s.MaxLoopIterations = 100_000_000;
             setup?.Invoke(s);
         });
@@ -76,7 +76,7 @@ public class VmCorrectnessTests {
         var d = new VmState(prog);
         d.Stack.RawSlots[0] = 999;
         d.Dispose();
-        using var s = Interpreter.Execute(prog, s => s.SetArgs(42));
+        using var s = CSharpInterpreter.Execute(prog, s => s.SetArgs(42));
         await Assert.That(s.RawValue).IsEqualTo(42L);
     }
 
@@ -227,13 +227,13 @@ public class VmCorrectnessTests {
                 new LessThan(new Member(e, "Age"), new Constant(21L)))));
 
         var vmProg = Compile(body);
-        using var exec20 = Interpreter.Execute(vmProg, s => {
+        using var exec20 = CSharpInterpreter.Execute(vmProg, s => {
             s.MaxLoopIterations = 100_000_000;
             s.SetArgs(new PersonRecord("Test", 20));
         });
         long vm20Result = exec20.RawValue;
 
-        using var exec17 = Interpreter.Execute(vmProg, s => {
+        using var exec17 = CSharpInterpreter.Execute(vmProg, s => {
             s.MaxLoopIterations = 100_000_000;
             s.SetArgs(new PersonRecord("Test", 17));
         });
@@ -253,7 +253,7 @@ public class VmCorrectnessTests {
         var body = new Invoke(new Lambda([x], x));
         var prog = Compile(body);
         for (int i = 0; i < 100; i++) {
-            using var s = Interpreter.Execute(prog, s => s.SetArgs(i));
+            using var s = CSharpInterpreter.Execute(prog, s => s.SetArgs(i));
             await Assert.That(s.RawValue).IsEqualTo((long)i);
         }
     }
@@ -264,9 +264,9 @@ public class VmCorrectnessTests {
         var add = Compile(new Invoke(new Lambda([x], new SN.Add(x, new Constant(1L)))));
         var mul = Compile(new Invoke(new Lambda([x], new SN.Multiply(x, new Constant(2L)))));
         for (int i = 0; i < 50; i++) {
-            using var s1 = Interpreter.Execute(add, s => s.SetArgs(i));
+            using var s1 = CSharpInterpreter.Execute(add, s => s.SetArgs(i));
             await Assert.That(s1.RawValue).IsEqualTo(i + 1L);
-            using var s2 = Interpreter.Execute(mul, s => s.SetArgs(i));
+            using var s2 = CSharpInterpreter.Execute(mul, s => s.SetArgs(i));
             await Assert.That(s2.RawValue).IsEqualTo(i * 2L);
         }
     }
@@ -300,10 +300,10 @@ public class VmCorrectnessTests {
              c], [c]);
 
         var norm = Compile(body, mode: CompilationMode.Normal);
-        using var sn = Interpreter.Execute(norm, s => s.MaxLoopIterations = 100_000_000);
+        using var sn = CSharpInterpreter.Execute(norm, s => s.MaxLoopIterations = 100_000_000);
 
         var nd = Compile(body, mode: CompilationMode.NoDebug);
-        using var sd = Interpreter.Execute(nd);
+        using var sd = CSharpInterpreter.Execute(nd);
 
         await Assert.That(sd.RawValue).IsEqualTo(sn.RawValue);
     }
@@ -403,7 +403,7 @@ public class VmCorrectnessTests {
             [arr]);
         var prog = Compile(body);
         var state = new VmState(prog);
-        await Assert.That(() => Interpreter.Execute(state)).Throws<IndexOutOfRangeException>();
+        await Assert.That(() => CSharpInterpreter.Execute(state)).Throws<IndexOutOfRangeException>();
     }
 
     // ── Function call edge cases ─────────────────────────────────
@@ -530,7 +530,7 @@ public class VmCorrectnessTests {
         for (int i = 0; i < 10; i++) {
             state.Reset();
             state.SetArgs(i * 10);
-            Interpreter.Execute(state);
+            CSharpInterpreter.Execute(state);
             await Assert.That(state.Stack.Pop()).IsEqualTo((long)i * 10);
         }
         state.Dispose();
@@ -544,12 +544,12 @@ public class VmCorrectnessTests {
 
         var state = new VmState(prog) { MaxLoopIterations = 100_000_000 };
         state.SetArgs(new PersonRecord("A", 10));
-        Interpreter.Execute(state);
+        CSharpInterpreter.Execute(state);
         await Assert.That(state.Stack.Pop()).IsEqualTo(10L);
 
         state.Reset();
         state.SetArgs(new PersonRecord("B", 20));
-        Interpreter.Execute(state);
+        CSharpInterpreter.Execute(state);
         await Assert.That(state.Stack.Pop()).IsEqualTo(20L);
 
         state.Dispose();
@@ -617,17 +617,17 @@ public class VmCorrectnessTests {
         // host process. The VM doesn't catch CLR DivideByZeroException, so the
         // exception propagates to the host rather than being swallowed.
         await Assert.That(() => {
-            using var _ = Interpreter.Execute(prog);
+            using var _ = CSharpInterpreter.Execute(prog);
         }).Throws<DivideByZeroException>();
     }
 
     // ── New pipeline helpers ──────────────────────────────────────
 
     private static VmProgram CompileNew(Node node) =>
-        Interpreter.Compile(node, CompilationMode.Normal);
+        CSharpInterpreter.Compile(node, CompilationMode.Normal);
 
     private static long ExecNew(Node node) {
-        using var exec = Interpreter.Execute(Interpreter.Compile(node), s => s.MaxLoopIterations = 10_000);
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node), s => s.MaxLoopIterations = 10_000);
         return (long)(exec.Result.Value ?? 0);
     }
 
@@ -775,8 +775,8 @@ public class VmCorrectnessTests {
 
     [Test, Timeout(10_000)]
     public async Task New_StringConstant_ReturnsString(CancellationToken ct) {
-        var program = Interpreter.Compile(new Constant("hello"));
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(new Constant("hello"));
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.Result.HasValue).IsTrue();
         await Assert.That(exec.Result.Value).IsEqualTo("hello");
     }
@@ -785,16 +785,16 @@ public class VmCorrectnessTests {
 
     [Test, Timeout(10_000)]
     public async Task New_Member_ToStringOnInt_ReturnsString(CancellationToken ct) {
-        var program = Interpreter.Compile(new Member(new Constant(42L), "ToString"));
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(new Member(new Constant(42L), "ToString"));
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.Result.HasValue).IsTrue();
         await Assert.That(exec.Result.Value).IsEqualTo("42");
     }
 
     [Test, Timeout(10_000)]
     public async Task New_Invoke_ToStringOnInt_ReturnsString(CancellationToken ct) {
-        var program = Interpreter.Compile(new Invoke(new Member(new Constant(42L), "ToString")));
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(new Invoke(new Member(new Constant(42L), "ToString")));
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.Result.HasValue).IsTrue();
         await Assert.That(exec.Result.Value).IsEqualTo("42");
     }

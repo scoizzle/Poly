@@ -12,7 +12,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology.Bootstrap;
 using Poly.DomainModeling.Queries;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Mcp.Sessions;
 
 using ValueType = Poly.DomainModeling.Ontology.ValueType;

@@ -2,7 +2,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Packs.Sqlite;
 
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -20,7 +20,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// shapes covers the mechanism; a sweep over every golden domain re-proved it per domain.
 /// </summary>
 public class CatalogArtifactOracleTests {
-    static readonly LibraryCatalog ProbeCatalog = LibraryCatalog.Core
+    static readonly LibraryCatalog ProbeCatalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
     static readonly string[] ProbeSeed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];

@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 
 using Poly.DomainModeling.Libraries.Storage;
 using Poly.DomainModeling.Libraries.Temporal;
-using Poly.DomainModeling.Libraries.Tests;
 using Poly.DomainModeling.Ontology;
 
 namespace Poly.DomainModeling.Compile;
@@ -88,20 +87,38 @@ public sealed class LibraryCatalog {
     private readonly IReadOnlyDictionary<string, string> _unavailable;
     private readonly ConcurrentDictionary<string, Lazy<LibraryProbe>> _probes = new(StringComparer.Ordinal);
 
-    public static LibraryCatalog Core { get; } = new LibraryCatalog()
+    /// <summary>The target type system the host supplies for a session created from this catalog, or null when the
+    /// host supplied none (the session then fails closed rather than defaulting to a language).</summary>
+    public Poly.Introspection.ITypeSystem? TargetTypeSystem { get; }
+
+    public static LibraryCatalog Core { get; private set; } = new LibraryCatalog()
         .With(new TemporalLibrary())
         .With(new StorageFacetLibrary())
-        .With(new PersistenceEmitLibrary())
-        .With(new TestsLibrary());
+        .With(new PersistenceEmitLibrary());
+
+    /// <summary>A host (the test host included) supplies the core catalog's target type system explicitly; the monolith
+    /// states no language default.</summary>
+    internal static void SetCoreTargetTypeSystem(Poly.Introspection.ITypeSystem targetTypeSystem) {
+        ArgumentNullException.ThrowIfNull(targetTypeSystem);
+        Core = Core.WithTargetTypeSystem(targetTypeSystem);
+    }
 
     public LibraryCatalog() {
         _libraries = new Dictionary<string, IDomainLibrary>(StringComparer.Ordinal);
         _unavailable = new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
-    private LibraryCatalog(Dictionary<string, IDomainLibrary> libraries, IReadOnlyDictionary<string, string> unavailable) {
+    private LibraryCatalog(Dictionary<string, IDomainLibrary> libraries, IReadOnlyDictionary<string, string> unavailable,
+        Poly.Introspection.ITypeSystem? targetTypeSystem = null) {
         _libraries = libraries;
         _unavailable = unavailable;
+        TargetTypeSystem = targetTypeSystem;
+    }
+
+    /// <summary>Returns a copy of this catalog with the host's explicit target type system.</summary>
+    public LibraryCatalog WithTargetTypeSystem(Poly.Introspection.ITypeSystem targetTypeSystem) {
+        ArgumentNullException.ThrowIfNull(targetTypeSystem);
+        return new LibraryCatalog(_libraries, _unavailable, targetTypeSystem);
     }
 
     public LibraryCatalog With(IDomainLibrary library) {
@@ -113,7 +130,7 @@ public sealed class LibraryCatalog {
         var next = new Dictionary<string, IDomainLibrary>(_libraries, StringComparer.Ordinal) {
             [library.Id] = library
         };
-        return new LibraryCatalog(next, _unavailable);
+        return new LibraryCatalog(next, _unavailable, TargetTypeSystem);
     }
 
     /// <summary>
@@ -133,7 +150,7 @@ public sealed class LibraryCatalog {
         var next = new Dictionary<string, string>(_unavailable, StringComparer.Ordinal) {
             [id] = reason
         };
-        return new LibraryCatalog(_libraries, next);
+        return new LibraryCatalog(_libraries, next, TargetTypeSystem);
     }
 
     /// <summary>

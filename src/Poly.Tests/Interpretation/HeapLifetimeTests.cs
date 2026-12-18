@@ -2,7 +2,7 @@ using System.Linq.Expressions;
 using System.Text.RegularExpressions;
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
@@ -108,7 +108,7 @@ public class HeapLifetimeTests {
     private static readonly Regex RegisterLocal = new("^_(?:[rdfi]\\d+|n\\d+_\\w+)$", RegexOptions.Compiled);
 
     private static AbiEmitter.BuiltVmProgram Build(Node program) =>
-        AbiEmitter.Build(program, Interpreter.Analyze(program), CompilationMode.NoDebug);
+        AbiEmitter.Build(program, CSharpInterpreter.Analyze(program), CompilationMode.NoDebug);
 
     private static Block ArrayProgram(Node newArray, Variable array, params Node[] rest) {
         var statements = new List<Node> { new Assignment(array, newArray) };
@@ -180,7 +180,7 @@ public class HeapLifetimeTests {
     }
 
     private static (long Value, int Count, object?[] Slots) RunWithHeap(Node program) {
-        using var exec = Interpreter.Execute(Interpreter.Compile(program, CompilationMode.NoDebug));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program, CompilationMode.NoDebug));
         var heap = exec.State.Heap;
         int count = heap.Count;
         var slots = new object?[count];

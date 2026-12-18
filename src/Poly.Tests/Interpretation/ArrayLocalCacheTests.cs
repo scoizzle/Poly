@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
@@ -15,12 +15,12 @@ namespace Poly.Tests.Interpretation;
 /// </summary>
 public class ArrayLocalCacheTests {
     private static AbiEmitter.BuiltVmProgram Build(Node program) =>
-        AbiEmitter.Build(program, Interpreter.Analyze(program), CompilationMode.NoDebug);
+        AbiEmitter.Build(program, CSharpInterpreter.Analyze(program), CompilationMode.NoDebug);
 
     private static VmTree.Scan Scan(Node program) => VmTree.Read(Build(program).Expression);
 
     private static long Run(Node program) {
-        using var exec = Interpreter.Execute(Interpreter.Compile(program, CompilationMode.NoDebug));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program, CompilationMode.NoDebug));
         return exec.RawValue;
     }
 
@@ -276,7 +276,7 @@ public class ArrayLocalCacheTests {
         await Assert.That(scan.HeapDerefs).IsEmpty()
             .Because("no deref remains between a double element and the ring slot");
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(program, CompilationMode.NoDebug));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program, CompilationMode.NoDebug));
         await Assert.That(exec.GetValue<double>()).IsEqualTo(1.5);
     }
 

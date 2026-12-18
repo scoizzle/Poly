@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Interpretation;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Ast;
 using Poly.Ast.Nodes;

@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -162,7 +162,7 @@ public class NodeFactsTotalityTests {
             }
             Exception? thrown = null;
             try {
-                Interpreter.Compile(corpusCase.Root);
+                CSharpInterpreter.Compile(corpusCase.Root);
             }
             catch (Exception ex) {
                 thrown = ex;
@@ -193,7 +193,7 @@ public class NodeFactsTotalityTests {
                 continue;
             }
             try {
-                Interpreter.Compile(corpusCase.Root);
+                CSharpInterpreter.Compile(corpusCase.Root);
                 failures.Add($"{fact.Label}: the VM executes it");
             }
             catch (Exception) {

@@ -1,6 +1,7 @@
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Mermaid;
 
+using Poly.Interpretation;
 namespace Poly.Tests.Integration;
 
 /// <summary>

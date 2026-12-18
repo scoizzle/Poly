@@ -1,7 +1,7 @@
 using System.Reflection;
 
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Tests.DomainModeling.Analysis;
@@ -81,12 +81,12 @@ public class TypeRulesTests {
             for (var i = 0; i < prims.Length; i++) {
                 var from = prims[i];
                 var source = Clr(from);
-                var conversion = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(source, target);
+                var conversion = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(source, target);
                 var declared = conversion is { Method: not null } stated
                     ? (stated.Kind == ConversionOperatorKind.Implicit ? 'I' : 'E')
                     : 'N';
                 var convertible = to != typeof(object) && ((from == to && IsRankedNumber(from)) || conversion is { Kind: ConversionOperatorKind.Implicit });
-                var actual = string.Concat(declared, target.IsAssignableFrom(source, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared) ? 'T' : 'F', convertible ? 'T' : 'F');
+                var actual = string.Concat(declared, target.IsAssignableFrom(source, Poly.Extensions.CSharp.CSharpTypeSystem.Shared) ? 'T' : 'F', convertible ? 'T' : 'F');
                 var expected = string.Concat(cells[i][0], cells[i][1], cells[i][2] == 'T' && !removed.Contains((from, to)) ? 'T' : 'F');
                 if (actual != expected)
                     mismatches.Add($"{from} -> {to}: expected {expected}, was {actual}");
@@ -116,7 +116,7 @@ public class TypeRulesTests {
     [Arguments(typeof(double), typeof(int), ConversionOperatorKind.Explicit)]
     [Arguments(typeof(long), typeof(int), ConversionOperatorKind.Explicit)]
     public async Task ResolveConversionFrom_ClosedNumericSet_IsIntrinsic(Type from, Type to, ConversionOperatorKind kind) {
-        var conversion = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(from), Clr(to));
+        var conversion = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(from), Clr(to));
         await Assert.That(conversion).IsNotNull();
         await Assert.That(conversion!.Kind).IsEqualTo(kind);
         await Assert.That(conversion.Method).IsNull();
@@ -124,7 +124,7 @@ public class TypeRulesTests {
 
     [Test]
     public async Task ResolveConversionFrom_Float64ToDecimal_IsExplicitReflected() {
-        var conversion = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(double)), Clr(typeof(decimal)));
+        var conversion = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(double)), Clr(typeof(decimal)));
         await Assert.That(conversion!.Kind).IsEqualTo(ConversionOperatorKind.Explicit);
         await Assert.That(conversion.Method).IsNotNull();
         await Assert.That(conversion.Method!.DeclaringTypeDefinition).IsSameReferenceAs(Clr(typeof(decimal)));
@@ -132,7 +132,7 @@ public class TypeRulesTests {
 
     [Test]
     public async Task ResolveConversionFrom_Int64ToDecimal_IsImplicitReflected() {
-        var conversion = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(long)), Clr(typeof(decimal)));
+        var conversion = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(long)), Clr(typeof(decimal)));
         await Assert.That(conversion!.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
         await Assert.That(conversion.Method).IsNotNull();
     }
@@ -148,11 +148,11 @@ public class TypeRulesTests {
             (typeof(float), typeof(int), ConversionOperatorKind.Explicit),
             (typeof(float), typeof(long), ConversionOperatorKind.Explicit),
             (typeof(double), typeof(float), ConversionOperatorKind.Explicit) }) {
-            var conversion = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(from), Clr(to));
+            var conversion = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(from), Clr(to));
             await Assert.That(conversion?.Kind).IsEqualTo(kind);
             await Assert.That(conversion!.Method).IsNull();
         }
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(single, single)).IsNull();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(single, single)).IsNull();
     }
 
     // ---- T-24: the numeric conversion table, with the C# binder as the oracle ----
@@ -200,7 +200,7 @@ public class TypeRulesTests {
         var (implicitCount, explicitCount) = (0, 0);
         foreach (var from in NumericTypes) {
             foreach (var to in NumericTypes) {
-                var conversion = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(from), Clr(to));
+                var conversion = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(from), Clr(to));
                 if (from == to) {
                     if (conversion is not null)
                         mismatches.Add($"{NameOf(from)} -> {NameOf(to)}: identity is not a conversion, provider {conversion.Kind}");
@@ -229,32 +229,32 @@ public class TypeRulesTests {
     public async Task ResolveConversionFrom_NothingConvertsImplicitlyIntoChar_AndInt32ToCharIsExplicit() {
         var character = Clr(typeof(char));
         foreach (var from in NumericTypes.Where(static t => t != typeof(char)))
-            await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(from), character)?.Kind).IsNotEqualTo(ConversionOperatorKind.Implicit);
-        var narrowing = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), character);
+            await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(from), character)?.Kind).IsNotEqualTo(ConversionOperatorKind.Implicit);
+        var narrowing = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), character);
         await Assert.That(narrowing?.Kind).IsEqualTo(ConversionOperatorKind.Explicit);
         await Assert.That(narrowing!.Method).IsNull();
         // The sibling: Char widens to Int32.
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(character, Clr(typeof(int)))?.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(character, Clr(typeof(int)))?.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
     }
 
     [Test]
     public async Task ResolveConversionFrom_ClrToObject_IsImplicit() {
         var objectType = Clr(typeof(object));
         foreach (var source in new[] { typeof(int), typeof(string), typeof(Guid), typeof(DayOfWeek), typeof(List<int>) }) {
-            var conversion = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(source), objectType);
+            var conversion = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(source), objectType);
             await Assert.That(conversion?.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
             await Assert.That(conversion!.Method).IsNull();
         }
         // Identity is not a conversion, a modeled definition does not box, and nothing leaves Object implicitly.
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(objectType, objectType)).IsNull();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(new ModeledTypeSet().Add("Money"), objectType)).IsNull();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(objectType, Clr(typeof(int)))).IsNull();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(objectType, objectType)).IsNull();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(new ModeledTypeSet().Add("Money"), objectType)).IsNull();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(objectType, Clr(typeof(int)))).IsNull();
     }
 
     [Test]
     public async Task ResolveConversionFrom_UnrelatedTypes_IsNone() {
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(long)), Clr(typeof(string)))).IsNull();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(long)), Clr(typeof(bool)))).IsNull();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(long)), Clr(typeof(string)))).IsNull();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(long)), Clr(typeof(bool)))).IsNull();
     }
 
     [Test]
@@ -262,10 +262,10 @@ public class TypeRulesTests {
         var set = new ModeledTypeSet();
         var money = set.Add("Money", ModeledTypeSet.Conversion(ConversionOperatorKind.Implicit, "Money", "Cents"));
         var cents = set.Add("Cents");
-        var conversion = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(cents, ((ITypeDefinition)money));
+        var conversion = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(cents, ((ITypeDefinition)money));
         await Assert.That(conversion!.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
         await Assert.That(conversion.Method).IsNotNull();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(money, ((ITypeDefinition)cents))).IsNull();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(money, ((ITypeDefinition)cents))).IsNull();
     }
 
     // ---- Conversions: the one member, declared ends and platform built-ins ----
@@ -282,7 +282,7 @@ public class TypeRulesTests {
         await Assert.That(conversions.All(static conversion => conversion.Method is not null)).IsTrue()
             .Because("a type lists only what it declares (#998 T10)");
         // The box is C#'s answer, with no method.
-        var box = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(offset, Clr(typeof(object)));
+        var box = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(offset, Clr(typeof(object)));
         await Assert.That(box!.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
         await Assert.That(box.Method).IsNull();
         await Assert.That(box.SourceTypeDefinition.GetRuntimeTypeOrThrow()).IsEqualTo(typeof(DateTimeOffset));
@@ -298,18 +298,18 @@ public class TypeRulesTests {
         // and Int32 -> Object implicit (a box), neither with a method.
         var conversions = ((ITypeDefinition)Clr(typeof(int))).Conversions.ToArray();
         await Assert.That(conversions).IsEmpty();
-        var toLong = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), Clr(typeof(long)))!;
+        var toLong = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), Clr(typeof(long)))!;
         await Assert.That(toLong.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
         await Assert.That(toLong.Method).IsNull();
-        var toObject = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), Clr(typeof(object)))!;
+        var toObject = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), Clr(typeof(object)))!;
         await Assert.That(toObject.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
         await Assert.That(toObject.Method).IsNull();
         // An explicit numeric conversion is C#'s too.
-        var toUInt32 = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), Clr(typeof(uint)))!;
+        var toUInt32 = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), Clr(typeof(uint)))!;
         await Assert.That(toUInt32.Kind).IsEqualTo(ConversionOperatorKind.Explicit);
         await Assert.That(toUInt32.Method).IsNull();
         // A conversion the other end declares is the query's: decimal owns Int32 -> Decimal.
-        var toDecimal = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), ((ITypeDefinition)Clr(typeof(decimal))));
+        var toDecimal = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), ((ITypeDefinition)Clr(typeof(decimal))));
         await Assert.That(toDecimal!.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
         await Assert.That(toDecimal.Method).IsNotNull();
     }
@@ -422,7 +422,7 @@ public class TypeRulesTests {
         var set = new ModeledTypeSet();
         var vec = set.Add("Vec", ModeledTypeSet.Static("op_Addition", "Vec", "Vec", "Vec"));
         await Assert.That(((ITypeDefinition)vec).Operators).IsEmpty();
-        await Assert.That(((ITypeDefinition)vec).GetOperator(OperatorKind.Add, vec, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsNull();
+        await Assert.That(((ITypeDefinition)vec).GetOperator(OperatorKind.Add, vec, Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsNull();
     }
 
     [Test]
@@ -438,7 +438,7 @@ public class TypeRulesTests {
 
     // ---- GetCommonType (B9) ----
 
-    private static ITypeDefinition?[] Common(params Type[][] sets) => [.. sets.Select(set => set.Select(Clr).GetCommonType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared))];
+    private static ITypeDefinition?[] Common(params Type[][] sets) => [.. sets.Select(set => set.Select(Clr).GetCommonType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared))];
 
     [Test]
     public async Task GetCommonType_NumericSets() {
@@ -469,8 +469,8 @@ public class TypeRulesTests {
 
     [Test]
     public async Task GetCommonType_NullInput_Throws() {
-        await Assert.That(() => ((IEnumerable<ITypeDefinition>)null!).GetCommonType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => new ITypeDefinition[] { null! }.GetCommonType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => ((IEnumerable<ITypeDefinition>)null!).GetCommonType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => new ITypeDefinition[] { null! }.GetCommonType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).ThrowsExactly<ArgumentNullException>();
     }
 
     // ---- contract neutrality (R1, R6a) ----
@@ -527,12 +527,12 @@ public class TypeRulesTests {
         ITypeDefinition first = new AstCollectionTypeDefinition(element, CollectionKind.List);
         ITypeDefinition second = new AstCollectionTypeDefinition(element, CollectionKind.List);
         await Assert.That(ReferenceEquals(first, second)).IsFalse();
-        var common = new[] { first, second }.GetCommonType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var common = new[] { first, second }.GetCommonType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         await Assert.That(common).IsNotNull();
         await Assert.That(ReferenceEquals(common, first) || ReferenceEquals(common, second)).IsTrue();
         // The sibling: collections of different elements, or kinds, have no common type.
         ITypeDefinition other = new AstCollectionTypeDefinition(Clr(typeof(long)), CollectionKind.List);
-        await Assert.That(new[] { first, other }.GetCommonType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsNull();
+        await Assert.That(new[] { first, other }.GetCommonType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsNull();
     }
 
     [Test]
@@ -543,7 +543,7 @@ public class TypeRulesTests {
             IsStatic: true) { Operator = OperatorKind.Add });
         ITypeDefinition bagType = bag;
         ITypeDefinition freshList = new AstCollectionTypeDefinition(bag, CollectionKind.List);
-        var resolution = bagType.GetOperator(OperatorKind.Add, freshList, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var resolution = bagType.GetOperator(OperatorKind.Add, freshList, Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         await Assert.That(resolution).IsNotNull();
         await Assert.That(resolution!.ResultTypeDefinition).IsSameReferenceAs(bag);
     }
@@ -560,7 +560,7 @@ public class TypeRulesTests {
             await Assert.That(operators.Length).IsEqualTo(1);
             await Assert.That(operators[0].Method is null).IsEqualTo(platform);
             await Assert.That(operators[0].ResultTypeDefinition).IsSameReferenceAs(boolean);
-            var resolution = definition.GetOperator(OperatorKind.LessThan, definition, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+            var resolution = definition.GetOperator(OperatorKind.LessThan, definition, Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
             await Assert.That(resolution!.Method is null).IsEqualTo(platform);
             await Assert.That(resolution.ResultTypeDefinition).IsSameReferenceAs(boolean);
         }
@@ -573,7 +573,7 @@ public class TypeRulesTests {
         var set = new ModeledTypeSet();
         var money = set.Add("Money", ModeledTypeSet.Static("op_Implicit", "Money", "Cents"));
         var cents = set.Add("Cents");
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(cents, ((ITypeDefinition)money))).IsNull();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(cents, ((ITypeDefinition)money))).IsNull();
     }
 
     [Test]
@@ -582,7 +582,7 @@ public class TypeRulesTests {
         var bag = set.Add("Bag", new MethodDefinitionNode("op_Implicit", new NamedTypeReference("Bag"),
             [new Parameter("a", new CollectionTypeReference(new NamedTypeReference("Bag"), CollectionKind.List))], IsStatic: true) { Conversion = ConversionOperatorKind.Implicit });
         ITypeDefinition fresh = new AstCollectionTypeDefinition(bag, CollectionKind.List);
-        var conversion = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(fresh, ((ITypeDefinition)bag));
+        var conversion = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(fresh, ((ITypeDefinition)bag));
         await Assert.That(conversion).IsNotNull();
         await Assert.That(conversion!.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
     }

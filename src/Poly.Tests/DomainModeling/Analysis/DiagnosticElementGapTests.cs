@@ -20,7 +20,7 @@ public sealed class DiagnosticElementGapTests {
         // Empty on purpose: every fixture diagnostic today points at a DomainObject.
     };
 
-    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
+    private static readonly LibraryCatalog Catalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 

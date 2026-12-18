@@ -1,6 +1,6 @@
 using Poly.Grammar;
 
-namespace Poly.Interpretation.CSharp;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>
 /// The C# language table: the read/write surface for the C# subset the project

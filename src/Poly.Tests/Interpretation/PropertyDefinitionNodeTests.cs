@@ -1,7 +1,8 @@
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
+using Poly.Interpretation;
 namespace Poly.Tests.Interpretation;
 
 public class PropertyDefinitionNodeTests {
@@ -29,7 +30,7 @@ public class PropertyDefinitionNodeTests {
         var analysis = new AnalyzerBuilder()
             .AddAnalyzer(new TypeDefinitionNodeAnalyzer())
             .Build()
-            .Analyze(typeNode);
+            .Analyze(typeNode, settings: CSharpAnalysisSettings.Settings);
         var td = analysis.GetMetadata<TypeDefinitionMetadata>(typeNode)?.TypeDefinition;
         await Assert.That(td).IsNotNull();
         await Assert.That(td!.Properties.Single().Name).IsEqualTo("Name");

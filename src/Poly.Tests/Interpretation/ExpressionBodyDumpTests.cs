@@ -1,6 +1,6 @@
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
@@ -16,7 +16,7 @@ public class ExpressionBodyDumpTests {
     [Test]
     public async Task Sieve_Body_Renders_AndStridedLoopUsesTheCache() {
         var body = SieveStrided();
-        var built = AbiEmitter.Build(body, Interpreter.Analyze(body), CompilationMode.NoDebug);
+        var built = AbiEmitter.Build(body, CSharpInterpreter.Analyze(body), CompilationMode.NoDebug);
         var text = ExpressionText.Render(built.Expression.Body);
         File.WriteAllText("/tmp/expr-sieve-strided.txt", text);
 

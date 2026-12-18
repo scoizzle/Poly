@@ -48,7 +48,7 @@ public class DomainTypeModelMetadataTests {
             .AddAnalyzer(new DomainCatalogPass())
             .AddAnalyzer(new ExpressionTypeAnalyzer())
             .Build()
-            .Analyze(item);
+            .Analyze(item, settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(analysis.GetMetadata<DomainTypeModelMetadata>(item)).IsNull();
         await Assert.That(analysis.Diagnostics.Any(d => d.Code == "DMSEM006")).IsTrue();

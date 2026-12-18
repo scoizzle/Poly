@@ -11,10 +11,11 @@ using Poly.Introspection;
 public sealed class AnalysisContext : INodeMetadataProvider {
     private readonly List<Diagnostic> _diagnostics = [];
 
-    public static AnalysisContext CreateDefault() => new();
+    /// <summary>An analysis context over an explicit target type system.</summary>
+    public static AnalysisContext CreateDefault(ITypeSystem typeSystem) => new(typeSystem);
 
-    /// <summary>The type system the analysis decides by: this analysis' own layer over the <see cref="ITypeSystem"/>
-    /// setting, else over C# (#998 T12a, T12b). Its own sources answer a name first; its <see cref="ITypeSystem.Target"/>
+    /// <summary>The type system the analysis decides by: this analysis' own layer over the explicit <see cref="ITypeSystem"/>
+    /// target (#998 T12a, T12b). Its own sources answer a name first; its <see cref="ITypeSystem.Target"/>
     /// answers the rest. Every analysis-time operator lookup (#998 T4a), conversion and assignability check, and overload
     /// ranking (T4b) asks it.</summary>
     public ITypeSystem TypeSystem => Layer;
@@ -22,16 +23,20 @@ public sealed class AnalysisContext : INodeMetadataProvider {
     /// <summary>The layer behind <see cref="TypeSystem"/>, where the analysis registers what it declares.</summary>
     internal AnalysisTypeSystem Layer { get; }
 
-    public AnalysisContext() : this(AnalysisSettings.Default) { }
+    /// <summary>An analysis context over an explicit target type system.</summary>
+    public AnalysisContext(ITypeSystem typeSystem) : this(AnalysisSettings.Default.With(typeSystem)) { }
 
     /// <summary>
-    /// Initializes a new instance with the given settings: the target type system is the <see cref="ITypeSystem"/> setting,
-    /// else C# over the CLR (#998 T12a, T12b).
+    /// Initializes a new instance with the given settings. The target type system is the <see cref="ITypeSystem"/>
+    /// setting and is required: an analysis with none fails closed (#998 T12a, T12b).
     /// </summary>
     public AnalysisContext(AnalysisSettings settings) {
         ArgumentNullException.ThrowIfNull(settings);
         Settings = settings;
-        Layer = new AnalysisTypeSystem(settings.Get<ITypeSystem>() ?? Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var target = settings.Get<ITypeSystem>()
+            ?? throw new InvalidOperationException(
+                "An analysis requires an explicit target type system: set AnalysisSettings ITypeSystem.");
+        Layer = new AnalysisTypeSystem(target);
         AnalysisDiagnosticConfiguration = Settings.Get<AnalysisDiagnosticConfiguration>() ?? AnalysisDiagnosticConfiguration.Default;
     }
 

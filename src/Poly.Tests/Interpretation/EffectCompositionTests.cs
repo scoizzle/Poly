@@ -2,7 +2,7 @@ using Poly.Interpretation;
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.ControlFlow;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -22,7 +22,7 @@ public class EffectCompositionTests {
         .UseConstantFolding()
         .UseControlFlowAnalysis()
         .Build()
-        .Analyze(ast);
+        .Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
     [Test]
     public async Task Divide_ThrowsWithoutAStateEffect() {
@@ -184,7 +184,7 @@ public class EffectCompositionTests {
         var program = new Block([tryCatch, Wrap(1)]);
         var analysis = Analyze(program);
 
-        var printed = new Poly.Interpretation.CSharp.CSharpGenerator(analysis).Generate(program);
+        var printed = new Poly.Extensions.CSharp.CSharpGenerator(analysis).Generate(program);
 
         await Assert.That(analysis.CanElide(tryCatch)).IsTrue();
         await Assert.That(printed).DoesNotContain("catch")

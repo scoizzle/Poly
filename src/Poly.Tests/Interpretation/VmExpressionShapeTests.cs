@@ -1,7 +1,7 @@
 using System.Linq.Expressions;
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
@@ -22,7 +22,7 @@ public class VmExpressionShapeTests {
         Build(Sample(), mode);
 
     private static AbiEmitter.BuiltVmProgram Build(Node node, CompilationMode mode = CompilationMode.Normal) =>
-        AbiEmitter.Build(node, Interpreter.Analyze(node), mode);
+        AbiEmitter.Build(node, CSharpInterpreter.Analyze(node), mode);
 
     /// <summary>Variable leases. A variable is a pool lease in the ring family, so
     /// the count is not every <c>_rN</c>: statement temps share those names. The

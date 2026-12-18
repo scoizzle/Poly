@@ -41,7 +41,7 @@ public sealed class ContractContributionTests {
         };
 
     private static LibraryCatalog Catalog(params IDomainLibrary[] libraries) {
-        var catalog = new LibraryCatalog();
+        var catalog = TestCatalogs.Blank;
         foreach (var library in libraries)
             catalog = catalog.With(library);
         return catalog;
@@ -62,7 +62,7 @@ public sealed class ContractContributionTests {
 
     [Test]
     public async Task AddContract_OutsideRegister_FailsClosed() {
-        await Assert.That(() => SessionBuilder.CreateEmpty().AddContract(BillingSurface()))
+        await Assert.That(() => SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).AddContract(BillingSurface()))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("Register");
     }

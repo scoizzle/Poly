@@ -99,7 +99,7 @@ public class StrictGateCensusTests {
     /// <summary>A8: a pack override onto a CLR type the model has no primitive for leaves the type untyped: DMSEM006 names it.</summary>
     [Test]
     public async Task PackOverrideToShort_IsDMSEM006_NamingTheMapping() {
-        var builder = SessionBuilder.CreateEmpty().LoadCore();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore();
         builder.TypeMaps.OverrideClrTypeName("Number", "short");
         var analysis = builder.Build().Analyze(Hand("Number", [new DmPrimitive("Number", PrimitiveSemantics.Number, [])]));
         var errors = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();

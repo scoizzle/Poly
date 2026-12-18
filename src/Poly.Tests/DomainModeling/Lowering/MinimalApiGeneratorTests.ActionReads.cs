@@ -1,11 +1,12 @@
 using Poly.Compile;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Packs.Product;
 using Poly.Tests.Docs;
 using Poly.Tests.DomainModeling.Analysis;
 
+using Poly.Interpretation;
 namespace Poly.Tests.DomainModeling.Lowering;
 
 /// <summary>

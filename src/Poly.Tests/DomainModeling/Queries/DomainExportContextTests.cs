@@ -31,7 +31,7 @@ public class DomainExportContextTests {
             _ => throw new ArgumentOutOfRangeException(nameof(format), format, null),
         };
 
-    private static DomainSession BinderlessSession() => SessionBuilder.CreateEmpty().LoadCore().Build();
+    private static DomainSession BinderlessSession() => SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build();
 
     private static Domain WithPolicy(string name) => new Domain("Lazy", [
         new Entity("Item", [], [], name.Length == 0 ? [] : [new Policy(name, DomainExpression.Literal(true))], []),

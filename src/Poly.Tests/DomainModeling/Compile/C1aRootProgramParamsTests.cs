@@ -3,7 +3,7 @@ using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.DomainModeling.Compile;
 
@@ -123,13 +123,13 @@ public class C1aRootProgramParamsTests {
         // SetArgs(this, plate): plate must be the string, never the receiver object.
         var plate = new Parameter("plate", TypeReference.To<string>());
         var body = plate;
-        var analysis = Interpreter.Analyzer.Analyze(body);
-        var program = Interpreter.Compile(body, analysis, [plate]);
+        var analysis = CSharpInterpreter.Analyzer.Analyze(body);
+        var program = CSharpInterpreter.Compile(body, analysis, [plate]);
         await Assert.That(program.RootParameterClrTypes).IsNotNull();
         await Assert.That(program.RootParameterClrTypes!.Count).IsGreaterThanOrEqualTo(2);
 
         var receiver = new object();
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(receiver, "AAA-1"));
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(receiver, "AAA-1"));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("AAA-1");
     }
 
@@ -144,9 +144,9 @@ public class C1aRootProgramParamsTests {
             new Assignment(create1, new Constant("local-wipe-1")),
             new Return(plate)
         ], [create0, create1]);
-        var analysis = Interpreter.Analyzer.Analyze(body);
-        var program = Interpreter.Compile(body, analysis, [plate]);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new object(), "KEEP"));
+        var analysis = CSharpInterpreter.Analyzer.Analyze(body);
+        var program = CSharpInterpreter.Compile(body, analysis, [plate]);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object(), "KEEP"));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("KEEP");
     }
 

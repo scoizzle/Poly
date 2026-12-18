@@ -1,7 +1,7 @@
 using System.Linq.Expressions;
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
@@ -53,8 +53,8 @@ public class TypeOfAllocationTests {
         ], [i, t]);
 
         var counts = new List<int>();
-        using var execution = Interpreter.Execute(
-            Interpreter.Compile(program),
+        using var execution = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(program),
             state => {
                 state.MaxLoopIterations = 100_000;
                 state.DebugHook = (_, _, heap) => counts.Add(heap.Count);
@@ -85,7 +85,7 @@ public class TypeOfAllocationTests {
             .Because("both sites read the same seeded handle");
         await Assert.That(calls.HandleReads.Count).IsEqualTo(2);
 
-        using var execution = Interpreter.Execute(Interpreter.Compile(new Block([
+        using var execution = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Block([
             new TypeOf(TypeReference.To<long>()),
             new TypeOf(TypeReference.To<long>())
         ], [])));
@@ -109,7 +109,7 @@ public class TypeOfAllocationTests {
         await Assert.That(calls.HandleLocalNames.Distinct().Count()).IsEqualTo(2)
             .Because("each distinct type gets its own seeded handle");
 
-        using var execution = Interpreter.Execute(Interpreter.Compile(program));
+        using var execution = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program));
         var raw = execution.State.Heap.RawSlots;
         int longSlot = Array.FindIndex(raw, o => ReferenceEquals(o, typeof(long)));
         int stringSlot = Array.FindIndex(raw, o => ReferenceEquals(o, typeof(string)));
@@ -121,15 +121,15 @@ public class TypeOfAllocationTests {
     /// <summary>The representation changed; the meaning did not.</summary>
     [Test]
     public async Task TypeOf_StillYieldsItsType() {
-        using var longExec = Interpreter.Execute(Interpreter.Compile(new TypeOf(TypeReference.To<long>())));
+        using var longExec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new TypeOf(TypeReference.To<long>())));
         await Assert.That(longExec.GetValue<Type>()).IsEqualTo(typeof(long));
 
-        using var stringExec = Interpreter.Execute(Interpreter.Compile(new TypeOf(TypeReference.To<string>())));
+        using var stringExec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new TypeOf(TypeReference.To<string>())));
         await Assert.That(stringExec.GetValue<Type>()).IsEqualTo(typeof(string));
     }
 
     private static AbiEmitter.BuiltVmProgram Build(Node program) =>
-        AbiEmitter.Build(program, Interpreter.Analyze(program), CompilationMode.NoDebug);
+        AbiEmitter.Build(program, CSharpInterpreter.Analyze(program), CompilationMode.NoDebug);
 
     /// <summary>Collects the heap allocations and the reads of a seeded type handle.</summary>
     private sealed class HeapCalls : ExpressionVisitor {

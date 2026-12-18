@@ -42,10 +42,10 @@ Poly.DomainModeling.Compile.AnalysisReport.AnalysisReport(System.Collections.Gen
 Poly.DomainModeling.Compile.AnalysisReport.Findings.get -> System.Collections.Immutable.ImmutableArray<Poly.DomainModeling.Compile.AnalysisFinding!>
 Poly.DomainModeling.Compile.ArtifactCatalog.Artifacts.get -> System.Collections.Immutable.ImmutableList<Poly.DomainModeling.Compile.Artifact!>!
 Poly.DomainModeling.Compile.ArtifactCatalog.FindDanglingOrWrongType() -> System.Collections.Immutable.ImmutableArray<Poly.DomainModeling.Compile.ArtifactReferenceProblem!>
-Poly.DomainModeling.Compile.DomainSession.Emit(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> System.Collections.Generic.IReadOnlyList<(string! FileName, string! Source)>!
-Poly.DomainModeling.Compile.DomainSession.EmitSingleUnit(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> string!
+*REMOVED*Poly.DomainModeling.Compile.DomainSession.Emit(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> System.Collections.Generic.IReadOnlyList<(string! FileName, string! Source)>!
+*REMOVED*Poly.DomainModeling.Compile.DomainSession.EmitSingleUnit(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> string!
 Poly.DomainModeling.Compile.DomainSession.Lower(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>!
-Poly.DomainModeling.Compile.DomainSession.TryEmitSingleUnit(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> Poly.DomainModeling.Compile.SingleUnitResult
+*REMOVED*Poly.DomainModeling.Compile.DomainSession.TryEmitSingleUnit(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> Poly.DomainModeling.Compile.SingleUnitResult
 Poly.DomainModeling.Lowering.EffectLoweringPass.TryLowerVmNode(Poly.DomainModeling.Ontology.Effect! effect) -> Poly.Ast.Node!
 Poly.Interpretation.VmCompileRejectedException
 Poly.Interpretation.VmCompileRejectedException.At.get -> Poly.Ast.Node?
@@ -193,3 +193,339 @@ static Poly.DomainModeling.Evolution.AddDomainLibraryChange.operator ==(Poly.Dom
 static readonly Poly.DomainModeling.Compile.LibraryCatalog.ProductAuthoring -> System.Collections.Generic.IReadOnlyList<string!>!
 *REMOVED*static readonly Poly.DomainModeling.Compile.ExtensionCatalog.ProductLanguage -> System.Collections.Generic.IReadOnlyList<string!>!
 static readonly Poly.DomainModeling.Compile.LibraryCatalog.ProductLanguage -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*Poly.Analysis.AnalysisContext.AnalysisContext() -> void
+*REMOVED*Poly.DomainModeling.Compile.EmitRefusal
+*REMOVED*Poly.DomainModeling.Compile.EmitRefusal.<Clone>$() -> Poly.DomainModeling.Compile.EmitRefusal!
+*REMOVED*Poly.DomainModeling.Compile.EmitRefusal.Deconstruct(out System.Collections.Generic.IReadOnlyList<string!>! Errors) -> void
+*REMOVED*Poly.DomainModeling.Compile.EmitRefusal.EmitRefusal(System.Collections.Generic.IReadOnlyList<string!>! Errors) -> void
+*REMOVED*Poly.DomainModeling.Compile.EmitRefusal.Equals(Poly.DomainModeling.Compile.EmitRefusal? other) -> bool
+*REMOVED*Poly.DomainModeling.Compile.EmitRefusal.Errors.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*Poly.DomainModeling.Compile.EmitRefusal.Errors.init -> void
+*REMOVED*Poly.DomainModeling.Compile.GeneratedSource
+*REMOVED*Poly.DomainModeling.Compile.GeneratedSource.<Clone>$() -> Poly.DomainModeling.Compile.GeneratedSource!
+*REMOVED*Poly.DomainModeling.Compile.GeneratedSource.Deconstruct(out string! Source) -> void
+*REMOVED*Poly.DomainModeling.Compile.GeneratedSource.Equals(Poly.DomainModeling.Compile.GeneratedSource? other) -> bool
+*REMOVED*Poly.DomainModeling.Compile.GeneratedSource.GeneratedSource(string! Source) -> void
+*REMOVED*Poly.DomainModeling.Compile.GeneratedSource.Source.get -> string!
+*REMOVED*Poly.DomainModeling.Compile.GeneratedSource.Source.init -> void
+*REMOVED*Poly.DomainModeling.Compile.SingleUnitResult
+*REMOVED*Poly.DomainModeling.Compile.SingleUnitResult.SingleUnitResult() -> void
+*REMOVED*Poly.DomainModeling.Compile.SingleUnitResult.SingleUnitResult(Poly.DomainModeling.Compile.EmitRefusal! value) -> void
+*REMOVED*Poly.DomainModeling.Compile.SingleUnitResult.SingleUnitResult(Poly.DomainModeling.Compile.GeneratedSource! value) -> void
+*REMOVED*Poly.DomainModeling.Compile.SingleUnitResult.Value.get -> object?
+*REMOVED*Poly.DomainModeling.Libraries.Tests.TestFile
+*REMOVED*Poly.DomainModeling.Libraries.Tests.TestTree
+*REMOVED*Poly.DomainModeling.Libraries.Tests.TestUnsupported
+*REMOVED*Poly.DomainModeling.Libraries.Tests.TestsArtifactContributor
+*REMOVED*Poly.DomainModeling.Libraries.Tests.TestsArtifactContributor.Contribute(Poly.DomainModeling.Ontology.Domain! domain, Poly.Analysis.AnalysisResult! analysis, Poly.DomainModeling.Compile.ArtifactCatalog! catalog) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.Artifact!>!
+*REMOVED*Poly.DomainModeling.Libraries.Tests.TestsArtifactContributor.TestsArtifactContributor() -> void
+*REMOVED*Poly.DomainModeling.Libraries.Tests.TestsLibrary
+*REMOVED*Poly.DomainModeling.Libraries.Tests.TestsLibrary.Id.get -> string!
+*REMOVED*Poly.DomainModeling.Libraries.Tests.TestsLibrary.Register(Poly.DomainModeling.Compile.SessionBuilder! builder) -> void
+*REMOVED*Poly.DomainModeling.Libraries.Tests.TestsLibrary.TestsLibrary() -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpComment
+*REMOVED*Poly.Interpretation.CSharp.CSharpComment.CSharpComment() -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpComment.CSharpComment(string! Text, bool IsBlock, int Line, int Col) -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpComment.Col.get -> int
+*REMOVED*Poly.Interpretation.CSharp.CSharpComment.Col.init -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpComment.Deconstruct(out string! Text, out bool IsBlock, out int Line, out int Col) -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpComment.Equals(Poly.Interpretation.CSharp.CSharpComment other) -> bool
+*REMOVED*Poly.Interpretation.CSharp.CSharpComment.IsBlock.get -> bool
+*REMOVED*Poly.Interpretation.CSharp.CSharpComment.IsBlock.init -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpComment.Line.get -> int
+*REMOVED*Poly.Interpretation.CSharp.CSharpComment.Line.init -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpComment.Text.get -> string!
+*REMOVED*Poly.Interpretation.CSharp.CSharpComment.Text.init -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpGenerator
+*REMOVED*Poly.Interpretation.CSharp.CSharpGenerator.CSharpGenerator() -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpGenerator.CSharpGenerator(Poly.Analysis.AnalysisResult! analysisResult) -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpGenerator.Generate(Poly.Ast.Node! node) -> string!
+*REMOVED*Poly.Interpretation.CSharp.CSharpGenerator.Generate(Poly.Ast.Nodes.CompilationUnitNode! unit) -> string!
+*REMOVED*Poly.Interpretation.CSharp.CSharpGenerator.Generate(System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>! typeDefs) -> string!
+*REMOVED*Poly.Interpretation.CSharp.CSharpGenerator.Generate(System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>! typeDefs, System.Collections.Generic.IReadOnlyList<Poly.Ast.Node!>? testStatements) -> string!
+*REMOVED*Poly.Interpretation.CSharp.CSharpGrammar
+*REMOVED*Poly.Interpretation.CSharp.CSharpLanguage
+*REMOVED*Poly.Interpretation.CSharp.CSharpReadResult
+*REMOVED*Poly.Interpretation.CSharp.CSharpReadResult.CSharpReadResult() -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpReadResult.CSharpReadResult(Poly.Ast.Nodes.CompilationUnitNode! value) -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpReadResult.CSharpReadResult(Poly.Interpretation.CSharp.InvalidCSharp! value) -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpReadResult.Value.get -> object?
+*REMOVED*Poly.Interpretation.CSharp.CSharpReader
+*REMOVED*Poly.Interpretation.CSharp.CSharpScript
+*REMOVED*Poly.Interpretation.CSharp.CSharpScript.ScriptResult
+*REMOVED*Poly.Interpretation.CSharp.CSharpScript.ScriptResult.<Clone>$() -> Poly.Interpretation.CSharp.CSharpScript.ScriptResult!
+*REMOVED*Poly.Interpretation.CSharp.CSharpScript.ScriptResult.Deconstruct(out bool Success, out System.Collections.Generic.IReadOnlyList<string!>! Diagnostics, out string? Value, out string? ValueType) -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpScript.ScriptResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*Poly.Interpretation.CSharp.CSharpScript.ScriptResult.Diagnostics.init -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpScript.ScriptResult.Equals(Poly.Interpretation.CSharp.CSharpScript.ScriptResult? other) -> bool
+*REMOVED*Poly.Interpretation.CSharp.CSharpScript.ScriptResult.ScriptResult(bool Success, System.Collections.Generic.IReadOnlyList<string!>! Diagnostics, string? Value, string? ValueType) -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpScript.ScriptResult.Success.get -> bool
+*REMOVED*Poly.Interpretation.CSharp.CSharpScript.ScriptResult.Success.init -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpScript.ScriptResult.Value.get -> string?
+*REMOVED*Poly.Interpretation.CSharp.CSharpScript.ScriptResult.Value.init -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpScript.ScriptResult.ValueType.get -> string?
+*REMOVED*Poly.Interpretation.CSharp.CSharpScript.ScriptResult.ValueType.init -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpToken
+*REMOVED*Poly.Interpretation.CSharp.CSharpToken.CSharpToken() -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpToken.CSharpToken(Poly.Interpretation.CSharp.CSharpTokenKind Kind, string! Text, int Line, int Col) -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpToken.Col.get -> int
+*REMOVED*Poly.Interpretation.CSharp.CSharpToken.Col.init -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpToken.Deconstruct(out Poly.Interpretation.CSharp.CSharpTokenKind Kind, out string! Text, out int Line, out int Col) -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpToken.Equals(Poly.Interpretation.CSharp.CSharpToken other) -> bool
+*REMOVED*Poly.Interpretation.CSharp.CSharpToken.Kind.get -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpToken.Kind.init -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpToken.Line.get -> int
+*REMOVED*Poly.Interpretation.CSharp.CSharpToken.Line.init -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpToken.Text.get -> string!
+*REMOVED*Poly.Interpretation.CSharp.CSharpToken.Text.init -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Amp = 99 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.AmpAmp = 100 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.AmpAssign = 88 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Arrow = 93 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Assign = 82 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Bang = 105 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Caret = 103 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.CaretAssign = 90 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.CharLiteral = 4 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Colon = 80 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Comma = 78 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Dot = 79 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.EndOfFile = 0 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.EqEq = 106 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Gt = 110 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.GtEq = 111 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Identifier = 1 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.InterpolatedStringLiteral = 5 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwAs = 52 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwAsync = 21 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwAwait = 22 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwBase = 25 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwBool = 56 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwBreak = 42 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwByte = 57 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwCase = 36 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwCatch = 39 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwChar = 68 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwClass = 8 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwConst = 17 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwContinue = 43 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwDecimal = 67 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwDefault = 37 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwDo = 31 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwDouble = 66 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwElse = 29 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwEnum = 11 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwFalse = 55 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwFinally = 40 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwFloat = 65 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwFor = 32 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwForeach = 33 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwGet = 45 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwGoto = 41 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwIf = 28 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwIn = 34 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwInit = 47 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwInt = 61 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwInterface = 10 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwInternal = 15 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwIs = 51 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwLong = 63 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwNamespace = 7 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwNew = 23 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwNull = 53 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwObject = 70 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwOverride = 20 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwPrivate = 13 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwProtected = 14 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwPublic = 12 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwReadonly = 18 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwRecord = 9 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwReturn = 26 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwSbyte = 58 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwSet = 46 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwShort = 59 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwStatic = 16 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwString = 69 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwSwitch = 35 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwThis = 24 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwThrow = 27 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwTrue = 54 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwTry = 38 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwTypeof = 50 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwUint = 62 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwUlong = 64 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwUshort = 60 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwUsing = 6 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwVar = 48 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwVoid = 49 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwVolatile = 19 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwWhile = 30 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.KwYield = 44 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.LBrace = 71 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.LBracket = 75 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.LParen = 73 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Lt = 108 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.LtEq = 109 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.LtLtAssign = 92 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Minus = 95 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.MinusAssign = 84 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.NotEq = 107 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.NumberLiteral = 2 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Percent = 98 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.PercentAssign = 87 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Pipe = 101 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.PipeAssign = 89 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.PipePipe = 102 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Plus = 94 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.PlusAssign = 83 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Question = 81 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.QuestionDot = 113 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.QuestionQuestion = 112 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.QuestionQuestionAssign = 91 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.RBrace = 72 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.RBracket = 76 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.RParen = 74 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Semicolon = 77 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Slash = 97 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.SlashAssign = 86 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Star = 96 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.StarAssign = 85 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.StringLiteral = 3 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenKind.Tilde = 104 -> Poly.Interpretation.CSharp.CSharpTokenKind
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenWriter
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenWriter.CSharpTokenWriter() -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenWriter.ToText() -> string!
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenWriter.Write(Poly.Interpretation.CSharp.CSharpTokenKind kind) -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenWriter.Write(Poly.Interpretation.CSharp.CSharpTokenKind kind, string! text) -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenizer
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenizer.CSharpTokenizer(string! text) -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenizer.Comments.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.CSharp.CSharpComment>!
+*REMOVED*Poly.Interpretation.CSharp.CSharpTokenizer.Prime() -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpTypeNames
+*REMOVED*Poly.Interpretation.CSharp.CSharpWriter
+*REMOVED*Poly.Interpretation.CSharp.CSharpWriter.CSharpWriter() -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpWriter.CSharpWriter(Poly.Analysis.AnalysisResult! analysisResult) -> void
+*REMOVED*Poly.Interpretation.CSharp.CSharpWriter.Write(Poly.Ast.Node! node) -> string!
+*REMOVED*Poly.Interpretation.CSharp.CSharpWriter.Write(Poly.Ast.Nodes.CompilationUnitNode! unit) -> string!
+*REMOVED*Poly.Interpretation.CSharp.CSharpWriter.Write(System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>! typeDefs) -> string!
+*REMOVED*Poly.Interpretation.CSharp.CSharpWriter.Write(System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>! typeDefs, System.Collections.Generic.IReadOnlyList<Poly.Ast.Node!>? testStatements) -> string!
+*REMOVED*Poly.Interpretation.CSharp.InvalidCSharp
+*REMOVED*Poly.Interpretation.CSharp.InvalidCSharp.<Clone>$() -> Poly.Interpretation.CSharp.InvalidCSharp!
+*REMOVED*Poly.Interpretation.CSharp.InvalidCSharp.Deconstruct(out string! Message) -> void
+*REMOVED*Poly.Interpretation.CSharp.InvalidCSharp.Equals(Poly.Interpretation.CSharp.InvalidCSharp? other) -> bool
+*REMOVED*Poly.Interpretation.CSharp.InvalidCSharp.InvalidCSharp(string! Message) -> void
+*REMOVED*Poly.Interpretation.CSharp.InvalidCSharp.Message.get -> string!
+*REMOVED*Poly.Interpretation.CSharp.InvalidCSharp.Message.init -> void
+*REMOVED*Poly.Interpretation.CSharp.ScriptDebugSession
+*REMOVED*Poly.Interpretation.CSharp.ScriptDebugSession.ContinueAsync() -> System.Threading.Tasks.Task!
+*REMOVED*Poly.Interpretation.CSharp.ScriptDebugSession.CurrentNodeText.get -> string!
+*REMOVED*Poly.Interpretation.CSharp.ScriptDebugSession.Dispose() -> void
+*REMOVED*Poly.Interpretation.CSharp.ScriptDebugSession.Fault.get -> System.Exception?
+*REMOVED*Poly.Interpretation.CSharp.ScriptDebugSession.IsBusy.get -> bool
+*REMOVED*Poly.Interpretation.CSharp.ScriptDebugSession.IsCompleted.get -> bool
+*REMOVED*Poly.Interpretation.CSharp.ScriptDebugSession.Locals.get -> System.Collections.Generic.IReadOnlyList<(string! Name, long Value)>!
+*REMOVED*Poly.Interpretation.CSharp.ScriptDebugSession.StepAsync() -> System.Threading.Tasks.Task!
+*REMOVED*Poly.Interpretation.Vm.VmProgram.Deconstruct(out System.Action<Poly.Interpretation.Vm.VmState!>! Delegate, out int MaxRingDepth, out Poly.Interpretation.Vm.Abi.ValueRepresentationKind? RootValueKind, out System.Type? RootClrType, out System.Collections.Generic.IReadOnlyList<Poly.Ast.Node!>? StepNodes, out object? DebugInfo, out System.Collections.Generic.IReadOnlyList<System.Type?>? RootParameterClrTypes) -> void
+*REMOVED*Poly.Interpretation.Vm.VmProgram.VmProgram(System.Action<Poly.Interpretation.Vm.VmState!>! Delegate, int MaxRingDepth, Poly.Interpretation.Vm.Abi.ValueRepresentationKind? RootValueKind = null, System.Type? RootClrType = null, System.Collections.Generic.IReadOnlyList<Poly.Ast.Node!>? StepNodes = null, object? DebugInfo = null, System.Collections.Generic.IReadOnlyList<System.Type?>? RootParameterClrTypes = null) -> void
+*REMOVED*const Poly.DomainModeling.Libraries.Tests.TestFile.Type = "test-file" -> string!
+*REMOVED*const Poly.DomainModeling.Libraries.Tests.TestTree.Type = "test-tree" -> string!
+*REMOVED*const Poly.DomainModeling.Libraries.Tests.TestUnsupported.Type = "test-unsupported" -> string!
+*REMOVED*const Poly.DomainModeling.Libraries.Tests.TestsLibrary.LibraryId = "tests" -> string!
+*REMOVED*const Poly.Interpretation.CSharp.CSharpScript.DefaultMaxLoopIterations = 1000000 -> long
+*REMOVED*override Poly.DomainModeling.Compile.EmitRefusal.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Compile.EmitRefusal.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Compile.EmitRefusal.ToString() -> string!
+*REMOVED*override Poly.DomainModeling.Compile.GeneratedSource.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Compile.GeneratedSource.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Compile.GeneratedSource.ToString() -> string!
+*REMOVED*override Poly.Interpretation.CSharp.CSharpComment.GetHashCode() -> int
+*REMOVED*override Poly.Interpretation.CSharp.CSharpScript.ScriptResult.Equals(object? obj) -> bool
+*REMOVED*override Poly.Interpretation.CSharp.CSharpScript.ScriptResult.GetHashCode() -> int
+*REMOVED*override Poly.Interpretation.CSharp.CSharpScript.ScriptResult.ToString() -> string!
+*REMOVED*override Poly.Interpretation.CSharp.CSharpToken.GetHashCode() -> int
+*REMOVED*override Poly.Interpretation.CSharp.CSharpTokenizer.EndOfStream(Poly.Interpretation.CSharp.CSharpTokenKind kind) -> bool
+*REMOVED*override Poly.Interpretation.CSharp.InvalidCSharp.Equals(object? obj) -> bool
+*REMOVED*override Poly.Interpretation.CSharp.InvalidCSharp.GetHashCode() -> int
+*REMOVED*override Poly.Interpretation.CSharp.InvalidCSharp.ToString() -> string!
+*REMOVED*static Poly.Analysis.AnalysisContext.CreateDefault() -> Poly.Analysis.AnalysisContext!
+*REMOVED*static Poly.DomainModeling.Compile.DomainSession.AnalyzeModule(System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>! module) -> Poly.Analysis.AnalysisResult!
+*REMOVED*static Poly.DomainModeling.Compile.DomainSession.CSharpNamespace(Poly.DomainModeling.Ontology.Domain! domain) -> string!
+*REMOVED*static Poly.DomainModeling.Compile.EmitRefusal.operator !=(Poly.DomainModeling.Compile.EmitRefusal? left, Poly.DomainModeling.Compile.EmitRefusal? right) -> bool
+*REMOVED*static Poly.DomainModeling.Compile.EmitRefusal.operator ==(Poly.DomainModeling.Compile.EmitRefusal? left, Poly.DomainModeling.Compile.EmitRefusal? right) -> bool
+*REMOVED*static Poly.DomainModeling.Compile.GeneratedSource.operator !=(Poly.DomainModeling.Compile.GeneratedSource? left, Poly.DomainModeling.Compile.GeneratedSource? right) -> bool
+*REMOVED*static Poly.DomainModeling.Compile.GeneratedSource.operator ==(Poly.DomainModeling.Compile.GeneratedSource? left, Poly.DomainModeling.Compile.GeneratedSource? right) -> bool
+*REMOVED*static Poly.DomainModeling.Libraries.Tests.TestFile.Create(Poly.DomainModeling.Ontology.Domain! domain, string! entityName, string! text, string! producer, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.ArtifactId!>! references) -> Poly.DomainModeling.Compile.Artifact!
+*REMOVED*static Poly.DomainModeling.Libraries.Tests.TestFile.IdFor(Poly.DomainModeling.Ontology.Domain! domain, string! entityName) -> Poly.DomainModeling.Compile.ArtifactId!
+*REMOVED*static Poly.DomainModeling.Libraries.Tests.TestFile.Text(Poly.DomainModeling.Compile.Artifact! artifact) -> string!
+*REMOVED*static Poly.DomainModeling.Libraries.Tests.TestTree.Create(Poly.DomainModeling.Ontology.Domain! domain, string! entityName, Poly.Ast.Nodes.CompilationUnitNode! unit, string! producer) -> Poly.DomainModeling.Compile.Artifact!
+*REMOVED*static Poly.DomainModeling.Libraries.Tests.TestTree.IdFor(Poly.DomainModeling.Ontology.Domain! domain, string! entityName) -> Poly.DomainModeling.Compile.ArtifactId!
+*REMOVED*static Poly.DomainModeling.Libraries.Tests.TestUnsupported.Create(Poly.DomainModeling.Ontology.Domain! domain, string! entityName, string! reason, string! producer, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.ArtifactId!>! references) -> Poly.DomainModeling.Compile.Artifact!
+*REMOVED*static Poly.DomainModeling.Libraries.Tests.TestUnsupported.IdFor(Poly.DomainModeling.Ontology.Domain! domain, string! entityName) -> Poly.DomainModeling.Compile.ArtifactId!
+*REMOVED*static Poly.DomainModeling.Libraries.Tests.TestUnsupported.Reason(Poly.DomainModeling.Compile.Artifact! artifact) -> string!
+*REMOVED*static Poly.Interpretation.CSharp.CSharpComment.operator !=(Poly.Interpretation.CSharp.CSharpComment left, Poly.Interpretation.CSharp.CSharpComment right) -> bool
+*REMOVED*static Poly.Interpretation.CSharp.CSharpComment.operator ==(Poly.Interpretation.CSharp.CSharpComment left, Poly.Interpretation.CSharp.CSharpComment right) -> bool
+*REMOVED*static Poly.Interpretation.CSharp.CSharpGrammar.CanonicalText(Poly.Interpretation.CSharp.CSharpTokenKind kind) -> string!
+*REMOVED*static Poly.Interpretation.CSharp.CSharpGrammar.Table.get -> Poly.Grammar.Grammar<Poly.Interpretation.CSharp.CSharpToken, Poly.Interpretation.CSharp.CSharpTokenKind>!
+*REMOVED*static Poly.Interpretation.CSharp.CSharpLanguage.Canonical.get -> System.Func<Poly.Interpretation.CSharp.CSharpTokenKind, string!>!
+*REMOVED*static Poly.Interpretation.CSharp.CSharpLanguage.Grammar.get -> Poly.Grammar.Grammar<Poly.Interpretation.CSharp.CSharpToken, Poly.Interpretation.CSharp.CSharpTokenKind>!
+*REMOVED*static Poly.Interpretation.CSharp.CSharpLanguage.Printer.get -> Poly.Grammar.Printer<Poly.Interpretation.CSharp.CSharpToken, Poly.Interpretation.CSharp.CSharpTokenKind>!
+*REMOVED*static Poly.Interpretation.CSharp.CSharpLanguage.Read(string! text) -> Poly.Ast.Nodes.CompilationUnitNode!
+*REMOVED*static Poly.Interpretation.CSharp.CSharpLanguage.TryRead(string! text) -> Poly.Interpretation.CSharp.CSharpReadResult
+*REMOVED*static Poly.Interpretation.CSharp.CSharpLanguage.Write(Poly.Ast.Node! node) -> string!
+*REMOVED*static Poly.Interpretation.CSharp.CSharpLanguage.Write(Poly.Ast.Nodes.CompilationUnitNode! unit) -> string!
+*REMOVED*static Poly.Interpretation.CSharp.CSharpLanguage.Write(System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>! typeDefs, System.Collections.Generic.IReadOnlyList<Poly.Ast.Node!>? testStatements = null) -> string!
+*REMOVED*static Poly.Interpretation.CSharp.CSharpReader.Read(string! text) -> Poly.Ast.Nodes.CompilationUnitNode!
+*REMOVED*static Poly.Interpretation.CSharp.CSharpScript.ReadProgram(string! snippet) -> Poly.Ast.Node!
+*REMOVED*static Poly.Interpretation.CSharp.CSharpScript.Run(string! snippet, long maxLoopIterations = 1000000) -> Poly.Interpretation.CSharp.CSharpScript.ScriptResult!
+*REMOVED*static Poly.Interpretation.CSharp.CSharpScript.ScriptResult.operator !=(Poly.Interpretation.CSharp.CSharpScript.ScriptResult? left, Poly.Interpretation.CSharp.CSharpScript.ScriptResult? right) -> bool
+*REMOVED*static Poly.Interpretation.CSharp.CSharpScript.ScriptResult.operator ==(Poly.Interpretation.CSharp.CSharpScript.ScriptResult? left, Poly.Interpretation.CSharp.CSharpScript.ScriptResult? right) -> bool
+*REMOVED*static Poly.Interpretation.CSharp.CSharpToken.operator !=(Poly.Interpretation.CSharp.CSharpToken left, Poly.Interpretation.CSharp.CSharpToken right) -> bool
+*REMOVED*static Poly.Interpretation.CSharp.CSharpToken.operator ==(Poly.Interpretation.CSharp.CSharpToken left, Poly.Interpretation.CSharp.CSharpToken right) -> bool
+*REMOVED*static Poly.Interpretation.CSharp.CSharpTypeNames.SpellingOf(Poly.Introspection.ITypeDefinition! definition) -> string?
+*REMOVED*static Poly.Interpretation.CSharp.CSharpTypeNames.SpellingOf(System.Type! type) -> string?
+*REMOVED*static Poly.Interpretation.CSharp.CSharpTypeNames.TypeOf(string! keyword) -> System.Type?
+*REMOVED*static Poly.Interpretation.CSharp.InvalidCSharp.operator !=(Poly.Interpretation.CSharp.InvalidCSharp? left, Poly.Interpretation.CSharp.InvalidCSharp? right) -> bool
+*REMOVED*static Poly.Interpretation.CSharp.InvalidCSharp.operator ==(Poly.Interpretation.CSharp.InvalidCSharp? left, Poly.Interpretation.CSharp.InvalidCSharp? right) -> bool
+*REMOVED*static Poly.Interpretation.CSharp.ScriptDebugSession.TryStart(string! snippet, out System.Collections.Generic.IReadOnlyList<string!>! diagnostics, long maxLoopIterations = 1000000) -> Poly.Interpretation.CSharp.ScriptDebugSession?
+*REMOVED*~override Poly.Interpretation.CSharp.CSharpComment.Equals(object obj) -> bool
+*REMOVED*~override Poly.Interpretation.CSharp.CSharpComment.ToString() -> string
+*REMOVED*~override Poly.Interpretation.CSharp.CSharpToken.Equals(object obj) -> bool
+*REMOVED*~override Poly.Interpretation.CSharp.CSharpToken.ToString() -> string
+Poly.Introspection.ClrTypeSystem
+Poly.Introspection.ClrTypeSystem.Bind(string! word) -> Poly.Introspection.ITypeDefinition?
+Poly.Introspection.ClrTypeSystem.Conversion(Poly.Introspection.ITypeDefinition! source, Poly.Introspection.ITypeDefinition! destination) -> Poly.Introspection.ITypeConversion?
+Poly.Introspection.ClrTypeSystem.ElementType(Poly.Introspection.ITypeDefinition! definition) -> Poly.Introspection.ITypeDefinition?
+Poly.Introspection.ClrTypeSystem.IsAssignableWithoutConversion(Poly.Introspection.ITypeDefinition! destination, Poly.Introspection.ITypeDefinition! source) -> bool
+Poly.Introspection.ClrTypeSystem.IsSame(Poly.Introspection.ITypeDefinition! a, Poly.Introspection.ITypeDefinition! b) -> bool
+Poly.Introspection.ClrTypeSystem.NullableOf(Poly.Introspection.ITypeDefinition! definition) -> Poly.Introspection.ITypeDefinition?
+Poly.Introspection.ClrTypeSystem.Operator(Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition! left, Poly.Introspection.ITypeDefinition? right) -> Poly.Introspection.ITypeOperator?
+Poly.Introspection.ClrTypeSystem.Resolve(string! qualifiedName) -> Poly.Introspection.ITypeDefinition?
+Poly.Introspection.ClrTypeSystem.Rule<TRule>() -> TRule?
+Poly.Introspection.ClrTypeSystem.Sources.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>!
+Poly.Introspection.ClrTypeSystem.Spell(Poly.Introspection.ITypeDefinition! definition) -> string?
+Poly.Introspection.ClrTypeSystem.Target.get -> Poly.Introspection.ITypeSystem?
+Poly.Introspection.IClrCollectionTypeDefinition
+Poly.Introspection.IClrCollectionTypeDefinition.CollectionShape.get -> string!
+Poly.Introspection.IClrCollectionTypeDefinition.ElementType.get -> Poly.Introspection.ITypeDefinition!
+static Poly.Introspection.ClrTypeSystem.Shared.get -> Poly.Introspection.ClrTypeSystem!
+Poly.Interpretation.Vm.VmProgram.Deconstruct(out System.Action<Poly.Interpretation.Vm.VmState!>! Delegate, out int MaxRingDepth, out Poly.Interpretation.Vm.Abi.ValueRepresentationKind? RootValueKind, out System.Type? RootClrType, out System.Collections.Generic.IReadOnlyList<Poly.Ast.Node!>? StepNodes, out object? DebugInfo, out System.Collections.Generic.IReadOnlyList<System.Type?>? RootParameterClrTypes, out Poly.Introspection.ITypeSystem? TypeSystem) -> void
+Poly.Interpretation.Vm.VmProgram.TypeSystem.get -> Poly.Introspection.ITypeSystem?
+Poly.Interpretation.Vm.VmProgram.TypeSystem.init -> void
+Poly.Interpretation.Vm.VmProgram.VmProgram(System.Action<Poly.Interpretation.Vm.VmState!>! Delegate, int MaxRingDepth, Poly.Interpretation.Vm.Abi.ValueRepresentationKind? RootValueKind = null, System.Type? RootClrType = null, System.Collections.Generic.IReadOnlyList<Poly.Ast.Node!>? StepNodes = null, object? DebugInfo = null, System.Collections.Generic.IReadOnlyList<System.Type?>? RootParameterClrTypes = null, Poly.Introspection.ITypeSystem? TypeSystem = null) -> void
+Poly.Analysis.AnalysisContext.AnalysisContext(Poly.Introspection.ITypeSystem! typeSystem) -> void
+static Poly.Analysis.AnalysisContext.CreateDefault(Poly.Introspection.ITypeSystem! typeSystem) -> Poly.Analysis.AnalysisContext!
+Poly.DomainModeling.Compile.SessionOptions.TargetTypeSystem.get -> Poly.Introspection.ITypeSystem?
+Poly.DomainModeling.Compile.SessionOptions.TargetTypeSystem.init -> void
+Poly.DomainModeling.Compile.LibraryCatalog.TargetTypeSystem.get -> Poly.Introspection.ITypeSystem?
+Poly.DomainModeling.Compile.LibraryCatalog.WithTargetTypeSystem(Poly.Introspection.ITypeSystem! targetTypeSystem) -> Poly.DomainModeling.Compile.LibraryCatalog!
+static Poly.DomainModeling.Compile.DomainSession.AnalyzeModule(System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>! module, Poly.Introspection.ITypeSystem! typeSystem) -> Poly.Analysis.AnalysisResult!
+Poly.Interpretation.Vm.Abi.AbiEmitter.Context.TypeSystem.get -> Poly.Introspection.ITypeSystem!
+static Poly.Interpretation.Interpreter.Analyze(Poly.Ast.Node! node, Poly.Introspection.ITypeSystem! typeSystem) -> Poly.Analysis.AnalysisResult!
+static Poly.Interpretation.Interpreter.Analyze(Poly.Ast.Node! node, Poly.Introspection.ITypeSource! source, Poly.Introspection.ITypeSystem! typeSystem, System.Action<Poly.Analysis.AnalysisContext!>? setup) -> Poly.Analysis.AnalysisResult!
+static Poly.Interpretation.Interpreter.Analyze(Poly.Ast.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, Poly.Introspection.ITypeSystem! typeSystem, System.Action<Poly.Analysis.AnalysisContext!>? setup) -> Poly.Analysis.AnalysisResult!
+static Poly.Interpretation.Interpreter.Compile(Poly.Ast.Node! node, Poly.Introspection.ITypeSource! source, Poly.Introspection.ITypeSystem! typeSystem, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.Ast.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, Poly.Introspection.ITypeSystem! typeSystem, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.CompileChecked(Poly.Ast.Node! node, Poly.Introspection.ITypeSource! source, Poly.Introspection.ITypeSystem! typeSystem, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.Ast.Node! node, Poly.Introspection.ITypeSystem! typeSystem, Poly.Interpretation.Vm.CompilationMode mode = Poly.Interpretation.Vm.CompilationMode.Normal) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Execute(Poly.Ast.Node! node, Poly.Introspection.ITypeSystem! typeSystem) -> long

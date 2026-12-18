@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 
 using Poly.Introspection.CommonLanguageRuntime;
 
-namespace Poly.Interpretation.CSharp;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>
 /// What the .NET platform leaves to its compiler: the conversions and operators C# defines for its simple types and
@@ -63,7 +63,7 @@ internal static class CSharpBuiltIns {
     /// IntPtr's and UIntPtr's own <c>op_*</c> members, so the provider's definition does too: their reflected operators
     /// stand down, and an implicit built-in conversion answers before a declared one.
     /// </summary>
-    public static bool IsNativeInteger(Type type) => type == typeof(nint) || type == typeof(nuint);
+    public static bool IsNativeInteger(Type type) => ClrBuiltInRules.IsNativeInteger(type);
 
     private static bool IsNativeInteger(SimpleType? type) => type is SimpleType.NInt or SimpleType.NUInt;
 

@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
@@ -37,7 +37,7 @@ public class StridedSetBitsCacheTests {
         ], [a]);
 
         // Bits 2, 5, 8, 11, 14, 17 and 20 are set: 4+32+256+2048+16384+131072+1048576 = 1,198,372.
-        using var exec = Interpreter.Execute(Interpreter.Compile(body, CompilationMode.NoDebug));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(body, CompilationMode.NoDebug));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1_198_372L)
             .Because("the promoted store must set exactly the bits the heap path set");
     }
@@ -53,7 +53,7 @@ public class StridedSetBitsCacheTests {
             new IndexAccess(a, new Constant(0L))
         ], [a]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(body, CompilationMode.NoDebug));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(body, CompilationMode.NoDebug));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0x3CL)
             .Because("bits 2..5 are set, so word 0 is 0b111100");
     }
@@ -95,7 +95,7 @@ public class StridedSetBitsCacheTests {
     }
 
     static string Dump(Node program) {
-        var built = AbiEmitter.Build(program, Interpreter.Analyze(program), CompilationMode.NoDebug);
+        var built = AbiEmitter.Build(program, CSharpInterpreter.Analyze(program), CompilationMode.NoDebug);
         return ExpressionText.Render(built.Expression.Body);
     }
 

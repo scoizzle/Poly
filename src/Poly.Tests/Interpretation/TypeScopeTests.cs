@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -12,11 +12,11 @@ public class TypeScopeTests {
     private static (object? Value, string Errors) Run(string text) {
         try {
             var unit = CSharpLanguage.Read(text);
-            var analysis = Interpreter.Analyze(unit);
+            var analysis = CSharpInterpreter.Analyze(unit);
             var errors = analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).Select(static d => d.Message).ToList();
             if (errors.Count > 0)
                 return (null, string.Join("; ", errors));
-            using var execution = Interpreter.Execute(Interpreter.Compile(CSharpScript.ProgramBlock(unit), analysis));
+            using var execution = CSharpInterpreter.Execute(CSharpInterpreter.Compile(CSharpScript.ProgramBlock(unit), analysis));
             return (execution.Result.Value, "");
         }
         catch (Exception refusal) when (refusal is InvalidOperationException or FormatException or NotSupportedException) {

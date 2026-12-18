@@ -15,14 +15,17 @@ internal sealed class ClrTypeDefinition : IClrTypeDefinition {
     private readonly Lazy<IReadOnlyList<ClrTypeMember>> _members;
 
     private readonly ClrTypeDefinitionRegistry _provider;
+    private readonly ITypeSystem _owner;
     private readonly Lazy<IReadOnlyList<ClrTypeOperator>> _operators;
     private readonly Lazy<IReadOnlyList<ITypeConversion>> _conversions;
 
-    public ClrTypeDefinition(Type type, ClrTypeDefinitionRegistry provider) {
+    public ClrTypeDefinition(Type type, ClrTypeDefinitionRegistry provider, ITypeSystem owner) {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(provider);
+        ArgumentNullException.ThrowIfNull(owner);
 
         _provider = provider;
+        _owner = owner;
         RuntimeType = type;
         BaseType = GetBaseTypeResolver(type, provider);
         Interfaces = GetInterfacesResolver(type, provider);
@@ -57,7 +60,7 @@ internal sealed class ClrTypeDefinition : IClrTypeDefinition {
         _members = new(() => BuildMemberCollection(Fields, Properties, Methods, Constructors));
         // Declared only (owner ruling 1, #998 T10): the reflected op_* members; C#'s built-ins are its type system's, and
         // C# 11 does not consult a native integer's own members.
-        _operators = new(() => Poly.Interpretation.CSharp.CSharpBuiltIns.IsNativeInteger(RuntimeType)
+        _operators = new(() => ClrBuiltInRules.IsNativeInteger(RuntimeType)
             ? []
             : [.. Enum.GetValues<OperatorKind>().SelectMany(kind => FindOperators(kind).Select(method => new ClrTypeOperator(kind, method)))]);
         _conversions = new(ReadConversions);
@@ -84,9 +87,9 @@ internal sealed class ClrTypeDefinition : IClrTypeDefinition {
     public IReadOnlyList<ClrTypeOperator> Operators => _operators.Value;
 
     /// <summary>A CLR type is its definition instance: the registry builds one per runtime type and hands it out.</summary>
-    /// <summary>C# over the CLR: the CLR's definitions are cached process-wide, so they belong to its one shared system
-    /// (#998 T9, decision §2.4).</summary>
-    public ITypeSystem System => Poly.Interpretation.CSharp.CSharpTypeSystem.Shared;
+    /// <summary>The type system that owns this definition: the registry's owner, the neutral CLR system (#998 T12c,
+    /// owner ruling 2026-12-17).</summary>
+    public ITypeSystem System => _owner;
 
     /// <summary>
     /// A CLR sequence shape: an array or a closed <c>IEnumerable&lt;&gt;</c>, and not itself a primitive (so

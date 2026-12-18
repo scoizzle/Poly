@@ -1,6 +1,6 @@
 using Poly.Grammar;
 
-namespace Poly.Interpretation.CSharp;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>
 /// C# scanner for the exported subset, on the buffered reader base. The base

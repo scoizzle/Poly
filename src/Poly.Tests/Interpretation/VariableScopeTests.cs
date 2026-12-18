@@ -10,7 +10,7 @@ public class VariableScopeTests {
             .UseVariableScopeValidator()
             .UseTypeAndMemberResolver()
             .Build()
-            .Analyze(node);
+            .Analyze(node, settings: CSharpAnalysisSettings.Settings);
 
     [Test]
     public async Task Root_HasVariableAnalysisMetadata() {

@@ -36,7 +36,7 @@ public sealed class PlatformTargetTests {
         """;
 
     private static LibraryCatalog PlatformCatalog(params IDomainLibrary[] extra) {
-        var catalog = LibraryCatalog.Core.With(new PosixLibrary());
+        var catalog = TestCatalogs.Core.With(new PosixLibrary());
         foreach (var library in extra)
             catalog = catalog.With(library);
         return catalog;
@@ -188,7 +188,7 @@ public sealed class PlatformTargetTests {
     }
 
     private static DomainSession SessionFor(IDomainLibrary library) =>
-        DomainSession.ForExtensions([library.Id], new LibraryCatalog().With(library));
+        DomainSession.ForExtensions([library.Id], TestCatalogs.Blank.With(library));
 
     private static Dictionary<string, Func<Poly.Ast.Nodes.Block>> Bodies(int value) =>
         new(StringComparer.Ordinal) {

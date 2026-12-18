@@ -76,7 +76,7 @@ public class DslExpressionE1Tests {
     }
 
     private static DomainSession BuildMagicPackInputs() {
-        var builder = SessionBuilder.CreateEmpty().LoadCore();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore();
         builder.Meaning.Inference.Register(new NumberTyped<MagicLiteral>());
         foreach (var rule in new[] { "expr-primary" })
             builder.ExpressionForms.RegisterFold(rule, "magic", _ => new MagicLiteral(42));
@@ -93,7 +93,7 @@ public class DslExpressionE1Tests {
     }
 
     private static DomainSession BuildDurationPackInputs() {
-        var builder = SessionBuilder.CreateEmpty().LoadCore();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore();
         builder.Meaning.Inference.Register(new NumberTyped<DurationLiteral>());
         foreach (var rule in new[] { "expr-primary" }) {
             builder.ExpressionForms.RegisterFold(rule, "duration", match => {

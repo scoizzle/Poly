@@ -4,7 +4,7 @@ using BenchmarkDotNet.Attributes;
 
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Language;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Benchmarks;
 

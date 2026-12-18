@@ -38,7 +38,7 @@ public enum InvokeShape {
 /// are dominated by per-invoke <em>rebinding and recompilation</em>, not by the invoke: every call to
 /// a method with parameters goes <c>FindMethod</c> → <c>BindOne</c>, which builds a fresh method
 /// body, so <c>Compile</c>'s <c>ReferenceEquals(cached.Body, body)</c> check can never hit and
-/// <c>Interpreter.Analyze</c> plus <c>Interpreter.Compile</c> re-run on every invoke. That is the
+/// <c>CSharpInterpreter.Analyze</c> plus <c>CSharpInterpreter.Compile</c> re-run on every invoke. That is the
 /// 10.7 MB / ~8 ms in those rows.
 /// </para>
 /// <para>

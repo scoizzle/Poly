@@ -4,9 +4,10 @@ using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Packs.Sqlite;
 
+using Poly.Interpretation;
 namespace Poly.Tests.DomainModeling.Lowering;
 
 /// <summary>
@@ -52,7 +53,7 @@ public class ActionScopeTouchShapeTests {
 
     // ── the closed-set tripwire (amendment 2) ──────────────────────────
 
-    static readonly LibraryCatalog ProbeCatalog = LibraryCatalog.Core.With(new SqliteLibrary()).With(new HttpLibrary());
+    static readonly LibraryCatalog ProbeCatalog = TestCatalogs.Core.With(new SqliteLibrary()).With(new HttpLibrary());
     static readonly string[] ProbeSeed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
 
     /// <summary>

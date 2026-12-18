@@ -8,8 +8,15 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// Caches definitions by fully-qualified name and supports deferred resolution.
 /// </summary>
 internal sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNameLookup {
-    public static readonly ClrTypeDefinitionRegistry Shared = new();
+    public static ClrTypeDefinitionRegistry Shared => ClrTypeSystem.Shared.Registry;
+
+    internal ITypeSystem Owner { get; }
     private readonly ConcurrentDictionary<string, ClrTypeDefinition> _types = new();
+
+    internal ClrTypeDefinitionRegistry(ITypeSystem owner) {
+        ArgumentNullException.ThrowIfNull(owner);
+        Owner = owner;
+    }
 
     /// <summary>
     /// Names that resolved to no type, each with the assembly-load generation it was looked up under. A miss scans
@@ -58,7 +65,7 @@ internal sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNam
         return _types.GetOrAdd(name, CreateTypeDefinition, (type, this));
 
         static ClrTypeDefinition CreateTypeDefinition(string typeName, (Type clrType, ClrTypeDefinitionRegistry registry) context) {
-            return new ClrTypeDefinition(context.clrType, context.registry);
+            return new ClrTypeDefinition(context.clrType, context.registry, context.registry.Owner);
         }
     }
 

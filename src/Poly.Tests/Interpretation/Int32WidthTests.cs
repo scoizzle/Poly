@@ -148,7 +148,7 @@ public class Int32WidthTests {
         var unresolved = new List<string>();
         foreach (var corpusCase in AstParityTests.Corpus()) {
             try {
-                Interpreter.Compile(corpusCase.Program);
+                CSharpInterpreter.Compile(corpusCase.Program);
             }
             catch (InvalidOperationException rejection) {
                 if (rejection.Message.Contains("cannot resolve the integer width", StringComparison.Ordinal))
@@ -164,13 +164,13 @@ public class Int32WidthTests {
     }
 
     private static long Raw(Node program) {
-        using var execution = Interpreter.Execute(Interpreter.Compile(program));
+        using var execution = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program));
         return execution.RawValue;
     }
 
     private static IReadOnlyList<BinaryExpression> ArithmeticNodes(Node program, ExpressionType kind) {
         var finder = new ArithmeticFinder(kind);
-        finder.Visit(AbiEmitter.Build(program, Interpreter.Analyze(program), CompilationMode.NoDebug).Expression);
+        finder.Visit(AbiEmitter.Build(program, CSharpInterpreter.Analyze(program), CompilationMode.NoDebug).Expression);
         return finder.Found;
     }
 

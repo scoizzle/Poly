@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -10,7 +10,7 @@ public class LambdaInvokeTests {
     public async Task Lambda_WithNoParameters_CompilesAndReturnsConstant() {
         var lambda = new Lambda([], Wrap(42));
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Invoke(lambda)));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Invoke(lambda)));
         await Assert.That(exec.GetValue<int>()).IsEqualTo(42);
     }
 
@@ -19,7 +19,7 @@ public class LambdaInvokeTests {
         var p = new Parameter("x", TypeReference.To<int>());
         var lambda = new Lambda([p], p);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Invoke(lambda, Wrap(7))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Invoke(lambda, Wrap(7))));
         await Assert.That(exec.GetValue<int>()).IsEqualTo(7);
     }
 
@@ -29,7 +29,7 @@ public class LambdaInvokeTests {
         var y = new Parameter("y", TypeReference.To<int>());
         var lambda = new Lambda([x, y], new Add(x, y));
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Invoke(lambda, Wrap(3), Wrap(4))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Invoke(lambda, Wrap(3), Wrap(4))));
         await Assert.That(exec.GetValue<int>()).IsEqualTo(7);
     }
 
@@ -50,11 +50,11 @@ public class LambdaInvokeTests {
         // outer: the lambda is just created and immediately invoked on n
         var invoke = new Invoke(innerLambda, n);
 
-        using var execPos = Interpreter.Execute(Interpreter.Compile(new Invoke(innerLambda, Wrap(5))));
+        using var execPos = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Invoke(innerLambda, Wrap(5))));
         await Assert.That(execPos.GetValue<bool>()).IsTrue();
-        using var execNeg = Interpreter.Execute(Interpreter.Compile(new Invoke(innerLambda, Wrap(-3))));
+        using var execNeg = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Invoke(innerLambda, Wrap(-3))));
         await Assert.That(execNeg.GetValue<bool>()).IsFalse();
-        using var execZero = Interpreter.Execute(Interpreter.Compile(new Invoke(innerLambda, Wrap(0))));
+        using var execZero = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Invoke(innerLambda, Wrap(0))));
         await Assert.That(execZero.GetValue<bool>()).IsFalse();
     }
 
@@ -66,7 +66,7 @@ public class LambdaInvokeTests {
         var lambda = new Lambda([p], new Add(p, Wrap(10)));
         var invoke = new Invoke(lambda, Wrap(5));
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(invoke));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(invoke));
         await Assert.That(exec.GetValue<int>()).IsEqualTo(15);
     }
 
@@ -77,10 +77,10 @@ public class LambdaInvokeTests {
         var lambda = new Lambda([inner], new Add(inner, Wrap(1)));
         var invoke = new Invoke(lambda, outer);
 
-        var program = Interpreter.Compile(invoke);
-        using var exec9 = Interpreter.Execute(program, s => s.SetArgs(9));
+        var program = CSharpInterpreter.Compile(invoke);
+        using var exec9 = CSharpInterpreter.Execute(program, s => s.SetArgs(9));
         await Assert.That(exec9.GetValue<int>()).IsEqualTo(10);
-        using var exec0 = Interpreter.Execute(program, s => s.SetArgs(0));
+        using var exec0 = CSharpInterpreter.Execute(program, s => s.SetArgs(0));
         await Assert.That(exec0.GetValue<int>()).IsEqualTo(1);
     }
 
@@ -91,10 +91,10 @@ public class LambdaInvokeTests {
         var lambda = new Lambda([inner], new Add(inner, outer));
         var invoke = new Invoke(lambda, Wrap(5));
 
-        var program = Interpreter.Compile(invoke);
-        using var exec10 = Interpreter.Execute(program, s => s.SetArgs(10));
+        var program = CSharpInterpreter.Compile(invoke);
+        using var exec10 = CSharpInterpreter.Execute(program, s => s.SetArgs(10));
         await Assert.That(exec10.GetValue<int>()).IsEqualTo(15);
-        using var exec0 = Interpreter.Execute(program, s => s.SetArgs(0));
+        using var exec0 = CSharpInterpreter.Execute(program, s => s.SetArgs(0));
         await Assert.That(exec0.GetValue<int>()).IsEqualTo(5);
     }
 
@@ -106,7 +106,7 @@ public class LambdaInvokeTests {
         var lambda = new Lambda([p], new Add(p, Wrap(100)));
         var invoke = lambda.InvokeWith(Wrap(7));
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(invoke));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(invoke));
         await Assert.That(exec.GetValue<int>()).IsEqualTo(107);
     }
 
@@ -120,10 +120,10 @@ public class LambdaInvokeTests {
             Return.False
         ], []);
 
-        var program = Interpreter.Compile(block);
-        using var execTrue = Interpreter.Execute(program, s => s.SetArgs(true));
+        var program = CSharpInterpreter.Compile(block);
+        using var execTrue = CSharpInterpreter.Execute(program, s => s.SetArgs(true));
         await Assert.That(execTrue.GetValue<bool>()).IsTrue();
-        using var execFalse = Interpreter.Execute(program, s => s.SetArgs(false));
+        using var execFalse = CSharpInterpreter.Execute(program, s => s.SetArgs(false));
         await Assert.That(execFalse.GetValue<bool>()).IsFalse();
     }
 }

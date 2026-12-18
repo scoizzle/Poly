@@ -1,4 +1,4 @@
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -58,7 +58,7 @@ public class PrimitiveVocabularyTests {
     public async Task DateTimeOffset_IsItsOwnGroundType_ByRuntimeIdentity() {
         ITypeDefinition definition = ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(typeof(DateTimeOffset));
         await Assert.That(definition.GetRuntimeTypeOrThrow()).IsEqualTo(typeof(DateTimeOffset));
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.SimpleTypeOf(definition)).IsNull()
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.SimpleTypeOf(definition)).IsNull()
             .Because("it is no C# simple type");
         await Assert.That(ClrBuiltInRules.IsPrimitive(definition)).IsTrue();
         await Assert.That((ClrBuiltInRules.IsCalendarType(definition), ClrBuiltInRules.IsTimestamp(definition))).IsEqualTo((true, true))

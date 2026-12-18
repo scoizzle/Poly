@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation.Vm.Abi;
 
@@ -14,7 +14,7 @@ public class ConditionalArmsTests {
         new Block([new Conditional(new Parameter("pickFirst", TypeReference.To<bool>()), ifTrue, ifFalse)]);
 
     private static ExecutionResult Run(Node body, params object?[] args) =>
-        Interpreter.Execute(Interpreter.Compile(body), s => s.SetArgs(args.Length == 0 ? [false] : args));
+        CSharpInterpreter.Execute(CSharpInterpreter.Compile(body), s => s.SetArgs(args.Length == 0 ? [false] : args));
 
     private static async Task AssertRejected(Node body, string construct, params object?[] args) {
         var thrown = Assert.Throws<VmCompileRejectedException>(() => {

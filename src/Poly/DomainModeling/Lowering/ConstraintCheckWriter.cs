@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Interpretation;
 using Poly.Runtime;
 
 using Syntactic = Poly.Ast.Nodes;

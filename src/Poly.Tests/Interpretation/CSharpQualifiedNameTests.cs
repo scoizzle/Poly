@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -16,7 +16,7 @@ public class CSharpQualifiedNameTests {
     [Test]
     public async Task QualifiedStaticCall_ReadsAsExecutable() {
         var unit = CSharpLanguage.Read(QualifiedPopCountUnit);
-        var analysis = Interpreter.Analyze(unit);
+        var analysis = CSharpInterpreter.Analyze(unit);
         var invoke = Find<Invoke>(unit, node => (node.Delegate as Member)?.MemberName == "PopCount");
 
         await Assert.That(invoke).IsNotNull();
@@ -42,7 +42,7 @@ public class CSharpQualifiedNameTests {
         var unit = CSharpLanguage.Read("using System;\nMath.Abs(-1);");
         var receiver = Find<Member>(unit, node => node.MemberName == "Abs")?.Value;
         await Assert.That(receiver).IsTypeOf<Variable>();
-        await Assert.That(Interpreter.Analyze(unit).GetNodeReplacement(receiver!).States(typeof(Math))).IsTrue()
+        await Assert.That(CSharpInterpreter.Analyze(unit).GetNodeReplacement(receiver!).States(typeof(Math))).IsTrue()
             .Because("a using names the namespace a short type name resolves through");
 
         await Assert.That(Execute(unit)).IsEqualTo(1L);
@@ -101,7 +101,7 @@ public class CSharpQualifiedNameTests {
         await Assert.That(printed).IsEqualTo("return System.Numerics.BitOperations.PopCount((ulong)7L);");
 
         var read = CSharpLanguage.Read("{ " + printed + " }");
-        using var original = Interpreter.Execute(Interpreter.Compile(new PopCount(new Constant(7L))));
+        using var original = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new PopCount(new Constant(7L))));
         await Assert.That(Execute(read)).IsEqualTo(Convert.ToInt64(original.Result.Value));
     }
 
@@ -131,7 +131,7 @@ public class CSharpQualifiedNameTests {
         var receiver = Find<Member>(unit, node => node.MemberName == "Next")?.Value;
         await Assert.That(receiver).IsNotNull();
 
-        var analysis = Interpreter.Analyze(unit);
+        var analysis = CSharpInterpreter.Analyze(unit);
 
         await Assert.That(analysis.GetNodeReplacement(receiver!)).IsNull()
             .Because("a member of the enclosing type is not a type name");
@@ -139,26 +139,26 @@ public class CSharpQualifiedNameTests {
 
     [Test]
     public async Task ShortTypeReceiver_OutsideTheImplicitUsings_NeedsItsUsing() {
-        await Assert.That(Errors(Interpreter.Analyze(CSharpLanguage.Read("Encoding.UTF8.WebName;"))))
+        await Assert.That(Errors(CSharpInterpreter.Analyze(CSharpLanguage.Read("Encoding.UTF8.WebName;"))))
             .Contains(static message => message.Contains("Encoding", StringComparison.Ordinal));
-        await Assert.That(Errors(Interpreter.Analyze(CSharpLanguage.Read("using System.Text;\nEncoding.UTF8.WebName;"))))
+        await Assert.That(Errors(CSharpInterpreter.Analyze(CSharpLanguage.Read("using System.Text;\nEncoding.UTF8.WebName;"))))
             .IsEmpty();
     }
 
     [Test]
     public async Task ShortTypeReceiver_ImportedTwice_IsAmbiguous() {
-        var errors = Errors(Interpreter.Analyze(CSharpLanguage.Read(
+        var errors = Errors(CSharpInterpreter.Analyze(CSharpLanguage.Read(
             "using System.Threading;\nusing System.Timers;\nTimer.ReferenceEquals(null, null);")));
         await Assert.That(errors).Contains(static message => message.Contains("ambiguous", StringComparison.Ordinal));
     }
 
     private static long Execute(CompilationUnitNode unit) {
         var program = CSharpScript.ProgramBlock(unit);
-        var analysis = Interpreter.Analyze(unit);
+        var analysis = CSharpInterpreter.Analyze(unit);
         var errors = Errors(analysis);
         if (errors.Count > 0)
             throw new InvalidOperationException(string.Join("; ", errors));
-        using var execution = Interpreter.Execute(Interpreter.Compile(program, analysis));
+        using var execution = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program, analysis));
         return Convert.ToInt64(execution.Result.Value);
     }
 
@@ -189,7 +189,7 @@ public class CSharpQualifiedNameTests {
         var receiver = Find<Member>(unit, node => node.MemberName == member)?.Value;
         await Assert.That(receiver).IsNotNull();
 
-        await Assert.That(Interpreter.Analyze(unit).GetNodeReplacement(receiver!)).IsNull();
+        await Assert.That(CSharpInterpreter.Analyze(unit).GetNodeReplacement(receiver!)).IsNull();
     }
 
     [Test]
@@ -201,7 +201,7 @@ public class CSharpQualifiedNameTests {
         var receiver = Find<Member>(unit, node => node.MemberName == "Combine")?.Value;
         await Assert.That(receiver).IsNotNull();
 
-        var replacement = Interpreter.Analyze(unit).GetNodeReplacement(receiver!);
+        var replacement = CSharpInterpreter.Analyze(unit).GetNodeReplacement(receiver!);
 
         await Assert.That(replacement.States(typeof(System.IO.Path))).IsTrue();
     }

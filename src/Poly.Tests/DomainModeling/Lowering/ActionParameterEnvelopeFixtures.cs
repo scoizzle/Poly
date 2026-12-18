@@ -102,7 +102,7 @@ internal static class ActionParameterEnvelopeFixtures {
     internal static Domain ParseDomain(string poly) {
         var nl = poly.IndexOf('\n');
         poly = poly[..(nl + 1)] + "uses persistence\n" + poly[(nl + 1)..];
-        var ctx = LibraryCatalog.Core.Authoring;
+        var ctx = TestCatalogs.Core.Authoring;
         var changes = new PolyDslParser(poly, ctx).Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
         var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);

@@ -1,21 +1,21 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
 namespace Poly.Tests.Interpretation;
 
-/// <summary>Language-VM oracles: Interpreter.Compile + execute (or compile-reject) per executable CompileNodeInner kind, no DomainModeling.</summary>
+/// <summary>Language-VM oracles: CSharpInterpreter.Compile + execute (or compile-reject) per executable CompileNodeInner kind, no DomainModeling.</summary>
 public class LanguageVmTests {
     [Test]
     public async Task EmptyBlock_AsProgram_IsVoid() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Block([])));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Block([])));
         await Assert.That(exec.Result.IsVoid).IsTrue();
     }
 
     [Test]
     public async Task EmptyBlock_AsValue_CompileRejected() {
-        await Assert.That(() => Interpreter.Compile(new Add(new Block([]), new Constant(1L))))
+        await Assert.That(() => CSharpInterpreter.Compile(new Add(new Block([]), new Constant(1L))))
             .Throws<InvalidOperationException>();
     }
 
@@ -23,7 +23,7 @@ public class LanguageVmTests {
     public async Task Await_CompletedTask_ReturnsResult() {
         var host = new AwaitHost();
         var node = new Await(new Invoke(new Member(new Constant(host), nameof(AwaitHost.Completed))));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
     }
 
@@ -32,7 +32,7 @@ public class LanguageVmTests {
         var host = new AwaitHost();
         var node = new Await(new Invoke(new Member(new Constant(host), nameof(AwaitHost.Faulted))));
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(Interpreter.Compile(node));
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         }).Throws<InvalidOperationException>();
     }
 
@@ -40,7 +40,7 @@ public class LanguageVmTests {
     public async Task Await_NonGenericTask_IsVoid() {
         var host = new AwaitHost();
         var node = new Await(new Invoke(new Member(new Constant(host), nameof(AwaitHost.VoidCompleted))));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.Result.IsVoid).IsTrue();
     }
 
@@ -48,7 +48,7 @@ public class LanguageVmTests {
     public async Task Await_NonAwaitable_CompileRejected() {
         var host = new AwaitHost();
         var node = new Await(new Invoke(new Member(new Constant(host), nameof(AwaitHost.Plain))));
-        await Assert.That(() => Interpreter.Compile(node)).Throws<InvalidOperationException>();
+        await Assert.That(() => CSharpInterpreter.Compile(node)).Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -61,7 +61,7 @@ public class LanguageVmTests {
                 new Await(new Invoke(new Member(new Constant(host), nameof(AwaitHost.Completed)))))),
             x
         ], [x]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
     }
 
@@ -74,7 +74,7 @@ public class LanguageVmTests {
                 new Await(new Invoke(new Member(new Constant(host), nameof(AwaitHost.Completed)))))),
             new Invoke(fn)
         ], [fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
     }
 
@@ -82,7 +82,7 @@ public class LanguageVmTests {
     public async Task Await_ValueTask_ReturnsResult() {
         var host = new AwaitHost();
         var node = new Await(new Invoke(new Member(new Constant(host), nameof(AwaitHost.ValueTaskCompleted))));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
     }
 
@@ -91,7 +91,7 @@ public class LanguageVmTests {
         var host = new AwaitHost();
         var node = new Await(new Invoke(new Member(new Constant(host), nameof(AwaitHost.ValueTaskFaulted))));
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(Interpreter.Compile(node));
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         }).Throws<InvalidOperationException>();
     }
 
@@ -99,7 +99,7 @@ public class LanguageVmTests {
     public async Task Await_NonGenericValueTask_IsVoid() {
         var host = new AwaitHost();
         var node = new Await(new Invoke(new Member(new Constant(host), nameof(AwaitHost.ValueTaskVoid))));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.Result.IsVoid).IsTrue();
     }
 
@@ -107,14 +107,14 @@ public class LanguageVmTests {
     public async Task Await_CustomAwaitable_Executes() {
         var host = new AwaitHost();
         var node = new Await(new Invoke(new Member(new Constant(host), nameof(AwaitHost.Custom))));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(77L);
     }
 
     [Test, Timeout(10_000)]
     public async Task Await_IncompleteCustomAwaitable_WaitsForResult(CancellationToken ct) {
         var node = new Await(new Constant(new PendingAwaitable()));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(5L);
     }
 
@@ -124,7 +124,7 @@ public class LanguageVmTests {
         SynchronizationContext.SetSynchronizationContext(new DroppingSyncContext());
         try {
             var node = new Await(new Constant(new PendingAwaitable()));
-            using var exec = Interpreter.Execute(Interpreter.Compile(node));
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
             await Assert.That(exec.GetValue<long>()).IsEqualTo(5L);
         }
         finally {
@@ -135,7 +135,7 @@ public class LanguageVmTests {
     [Test]
     public async Task Await_AwaiterWithoutIsCompleted_CompileRejected() {
         var node = new Await(new Constant(new BareAwaitable()));
-        await Assert.That(() => Interpreter.Compile(node)).Throws<InvalidOperationException>();
+        await Assert.That(() => CSharpInterpreter.Compile(node)).Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -153,7 +153,7 @@ public class LanguageVmTests {
                 ]),
             caught
         ], [caught]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
@@ -172,7 +172,7 @@ public class LanguageVmTests {
                 ]),
             x
         ], [x]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
     }
 
@@ -180,7 +180,7 @@ public class LanguageVmTests {
     public async Task Await_TaskLong_VmExecutes() {
         var host = new AwaitHost();
         var node = new Await(new Invoke(new Member(new Constant(host), nameof(AwaitHost.Completed))));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
     }
 
@@ -245,7 +245,7 @@ public class LanguageVmTests {
 
     [Test]
     public async Task ParameterReference_CompileRejected() {
-        await Assert.That(() => Interpreter.Compile(new ParameterReference()))
+        await Assert.That(() => CSharpInterpreter.Compile(new ParameterReference()))
             .Throws<InvalidOperationException>();
     }
 
@@ -258,11 +258,11 @@ public class LanguageVmTests {
             assignLength,
             new Member(host, "Length")
         ], [host]);
-        var analysis = Interpreter.Analyze(node);
+        var analysis = CSharpInterpreter.Analyze(node);
         var rewritten = analysis.GetNodeReplacement(assignLength) as Assignment;
         await Assert.That(rewritten).IsNotNull();
         await Assert.That(rewritten!.Value).IsTypeOf<Invoke>();
-        using var exec = Interpreter.Execute(Interpreter.Compile(node, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node, analysis));
         await Assert.That(exec.GetValue<Poly.Tests.Introspection.TypeCompatibilityTests.Meters>().Value)
             .IsEqualTo(2.5);
     }
@@ -270,14 +270,14 @@ public class LanguageVmTests {
     [Test]
     public async Task TypeCast_IntToDouble_BitcastResult() {
         var node = new TypeCast(new Constant(42), TypeReference.To<double>());
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<double>()).IsEqualTo(42.0);
     }
 
     [Test]
     public async Task TypeCast_DoubleToInt_Truncates() {
         var node = new TypeCast(new Constant(3.9), TypeReference.To<int>());
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<int>()).IsEqualTo(3);
     }
 
@@ -288,12 +288,12 @@ public class LanguageVmTests {
         var c = new Parameter("c", TypeReference.To<string>());
         var d = new Parameter("d", TypeReference.To<string>());
         var nested = new Add(new Add(a, b), new Add(c, d));
-        var analysis = Interpreter.Analyze(nested);
+        var analysis = CSharpInterpreter.Analyze(nested);
         var rewritten = analysis.GetNodeReplacement(nested) as Invoke;
         await Assert.That(rewritten).IsNotNull();
         await Assert.That(rewritten!.Arguments.Length).IsEqualTo(4);
-        var program = Interpreter.Compile(nested, analysis);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs("a", "b", "c", "d"));
+        var program = CSharpInterpreter.Compile(nested, analysis);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs("a", "b", "c", "d"));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("abcd");
     }
 
@@ -305,12 +305,12 @@ public class LanguageVmTests {
         var y2 = new Parameter("y2", TypeReference.To<string>());
         var z = new Parameter("z", TypeReference.To<string>());
         var node = new Add(new Add(new Add(w, x), y), new Add(y2, z));
-        var analysis = Interpreter.Analyze(node);
+        var analysis = CSharpInterpreter.Analyze(node);
         var rewritten = analysis.GetNodeReplacement(node) as Invoke;
         await Assert.That(rewritten).IsNotNull();
         await Assert.That(rewritten!.Arguments.Length).IsEqualTo(5);
-        var program = Interpreter.Compile(node, analysis);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs("w", "x", "y", "y", "z"));
+        var program = CSharpInterpreter.Compile(node, analysis);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs("w", "x", "y", "y", "z"));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("wxyyz");
     }
 
@@ -319,14 +319,14 @@ public class LanguageVmTests {
     [Test]
     public async Task InterpolatedString_LiteralAndArithmeticHole_Evaluates() {
         var node = new InterpolatedString(["x = ", ""], [new Add(new Constant(1), new Constant(1))]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("x = 2");
     }
 
     [Test]
     public async Task InterpolatedString_OnlyHole_Evaluates() {
         var node = new InterpolatedString(["", ""], [new Multiply(new Constant(6L), new Constant(7L))]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("42");
     }
 
@@ -337,42 +337,42 @@ public class LanguageVmTests {
             new Assignment(y, new Constant(5L)),
             new InterpolatedString(["y = ", ""], [y])
         ], [y]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("y = 5");
     }
 
     [Test]
     public async Task InterpolatedString_StringHole_Concatenates() {
         var node = new InterpolatedString(["hello ", "!"], [new Constant("world")]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("hello world!");
     }
 
     [Test]
     public async Task InterpolatedString_LiteralBraces_AreLiteral() {
         var node = new InterpolatedString(["{braces}"], []);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("{braces}");
     }
 
     [Test]
     public async Task InterpolatedString_NoHoles_IsPlainString() {
         var node = new InterpolatedString(["plain"], []);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("plain");
     }
 
     [Test]
     public async Task InterpolatedString_DoubleHole_BoxesIeeeBits() {
         var node = new InterpolatedString(["v = ", ""], [new Constant(2.5)]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("v = 2.5");
     }
 
     [Test]
     public async Task InterpolatedString_ReadFromSource_Executes() {
-        var unit = Poly.Interpretation.CSharp.CSharpLanguage.Read("$\"x = {1 + 1}\";");
-        using var exec = Interpreter.Execute(Interpreter.Compile(unit.TopLevelStatements![0]));
+        var unit = Poly.Extensions.CSharp.CSharpLanguage.Read("$\"x = {1 + 1}\";");
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(unit.TopLevelStatements![0]));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("x = 2");
     }
 
@@ -383,7 +383,7 @@ public class LanguageVmTests {
             new Assignment(s, new InterpolatedString(["hi"], [])),
             new Member(s, "Length")
         ], [s]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<int>()).IsEqualTo(2);
     }
 
@@ -392,13 +392,13 @@ public class LanguageVmTests {
         var name = new Parameter("name", TypeReference.To<string>());
         var sep = new Parameter("sep", TypeReference.To<string>());
         var node = new Add(new Add(name, sep), name);
-        var analysis = Interpreter.Analyze(node);
+        var analysis = CSharpInterpreter.Analyze(node);
         var rewritten = analysis.GetNodeReplacement(node) as Invoke;
         await Assert.That(rewritten).IsNotNull();
         await Assert.That(rewritten!.Arguments.Length).IsEqualTo(3);
         await Assert.That(ReferenceEquals(rewritten.Arguments[0], rewritten.Arguments[2])).IsTrue();
-        var program = Interpreter.Compile(node, analysis);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs("Ada", "-"));
+        var program = CSharpInterpreter.Compile(node, analysis);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs("Ada", "-"));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("Ada-Ada");
     }
 
@@ -406,43 +406,43 @@ public class LanguageVmTests {
     public async Task Add_DateTimePlusDays_RewritesToAddDays() {
         var start = new DateTime(2026, 1, 1);
         var add = new Add(new Constant(start), new Constant(14));
-        var analysis = Interpreter.Analyze(add);
+        var analysis = CSharpInterpreter.Analyze(add);
         var rewritten = analysis.GetNodeReplacement(add);
         await Assert.That(rewritten).IsTypeOf<Invoke>();
-        using var exec = Interpreter.Execute(Interpreter.Compile(add, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(add, analysis));
         await Assert.That(exec.GetValue<DateTime>()).IsEqualTo(new DateTime(2026, 1, 15));
     }
 
     [Test]
     public async Task TypeAs_MatchingReference_KeepsObject() {
         var node = new TypeAs(new Constant("hello"), TypeReference.To<object>());
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("hello");
     }
 
     [Test]
     public async Task TypeAs_Mismatch_IsNull() {
         var node = new TypeAs(new Constant("hello"), TypeReference.To<Uri>());
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<object>()).IsNull();
     }
 
     [Test]
     public async Task TypeOf_String_ReturnsRuntimeType() {
         var node = new TypeOf(TypeReference.To<string>());
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<Type>()).IsEqualTo(typeof(string));
     }
 
     [Test]
     public async Task Default_Untyped_IsZero() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Default()));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Default()));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
     [Test]
     public async Task Default_String_IsAbiNull() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Default(TypeReference.To<string>())));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Default(TypeReference.To<string>())));
         await Assert.That(exec.GetValue<object>()).IsNull();
     }
 
@@ -450,7 +450,7 @@ public class LanguageVmTests {
     public async Task ThrowExpression_ThrowsOperand() {
         var node = new ThrowExpression(new New(TypeReference.To<InvalidOperationException>()));
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(Interpreter.Compile(node));
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         }).Throws<InvalidOperationException>();
     }
 
@@ -459,21 +459,21 @@ public class LanguageVmTests {
         var x = new Parameter("x", TypeReference.To<long>());
         var y = new Parameter("y", TypeReference.To<long>());
         var node = new Invoke(new Lambda([x, y], new Add(x, y)), new Constant(3L), new Constant(4L));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
     }
 
     [Test]
     public async Task ClrMethod_ToString_OnConstantString() {
         var node = new Invoke(new Member(new Constant("hi"), "ToString"));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("hi");
     }
 
     [Test]
     public async Task New_Exception_IsHeapObject() {
         var node = new New(TypeReference.To<InvalidOperationException>(), new Constant("boom"));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         var ex = exec.GetValue<InvalidOperationException>();
         await Assert.That(ex).IsNotNull();
         await Assert.That(ex!.Message).IsEqualTo("boom");
@@ -482,7 +482,7 @@ public class LanguageVmTests {
     [Test]
     public async Task NewArray_Object_IsHeapArray() {
         var node = new NewArray(TypeReference.To<object>(), new Constant(3L));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         var arr = exec.GetValue<Array>();
         await Assert.That(arr).IsNotNull();
         await Assert.That(arr!.Length).IsEqualTo(3);
@@ -495,22 +495,22 @@ public class LanguageVmTests {
             new Assignment(arr, new Constant(new long[] { 10, 20, 30 })),
             new IndexAccess(arr, new Constant(1))
         ], [arr]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(20L);
     }
 
     [Test]
     public async Task Parameter_SetArgs_ReturnsArg() {
         var p = new Parameter("x", TypeReference.To<long>());
-        var program = Interpreter.Compile(p);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(9L));
+        var program = CSharpInterpreter.Compile(p);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(9L));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(9L);
     }
 
     [Test]
     public async Task BitwiseAnd_Mask() {
         var node = new BitwiseAnd(new Constant(0b1100L), new Constant(0b1010L));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0b1000L);
     }
 
@@ -525,7 +525,7 @@ public class LanguageVmTests {
                 new Assignment(taken, new Constant(9L))),
             taken
         ], [taken]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
@@ -537,7 +537,7 @@ public class LanguageVmTests {
             new Constant("alloc-b"),
             new Assignment(x, new Constant(7L))
         ], [x]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.Result.Kind).IsEqualTo(InterpreterResult.ResultKind.Value);
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
     }
@@ -549,41 +549,41 @@ public class LanguageVmTests {
             new Assignment(x, new Constant(1L)),
             new IfStatement(new Constant(true), new Constant(2L))
         ], [x]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.Result.IsVoid).IsTrue();
     }
 
     [Test]
     public async Task EmptyBlock_OnlyInBlock_IsVoid() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Block([new Block([])])));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Block([new Block([])])));
         await Assert.That(exec.Result.IsVoid).IsTrue();
     }
 
     [Test]
     public async Task Coalesce_EmptyString_KeepsLeft() {
         var node = new Coalesce(new Constant(""), new Constant("fallback"));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<string>()).IsEqualTo("");
     }
 
     [Test]
     public async Task Coalesce_NonNullableZero_KeepsZero() {
         var node = new Coalesce(new Constant(0), new Constant(99));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
     [Test]
     public async Task Coalesce_LongZero_KeepsZero() {
         var node = new Coalesce(new Constant(0L), new Constant(99L));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
     [Test]
     public async Task TypeCast_GroundTypeReference_Int32() {
         var node = new TypeCast(new Constant(42L), TypeReference.To(typeof(int)));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<int>()).IsEqualTo(42);
     }
 
@@ -594,14 +594,14 @@ public class LanguageVmTests {
         var outerP = new Parameter("x", TypeReference.To<long>());
         var outer = new Lambda([outerP], new Invoke(inner, outerP));
         var node = new Invoke(outer, new Constant(41L));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
     }
 
     [Test]
     public async Task Subtract_IntAndDouble_Promotes() {
         var node = new Subtract(new Constant(10), new Constant(2.5));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<double>()).IsEqualTo(7.5);
     }
 
@@ -611,7 +611,7 @@ public class LanguageVmTests {
             new Return(new Constant(7L)),
             new Constant(99L)
         ]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
     }
 
@@ -620,7 +620,7 @@ public class LanguageVmTests {
         var own = new Parameter("x", TypeReference.To<long>());
         var other = new Parameter("x", TypeReference.To<long>());
         var node = new Invoke(new Lambda([own], other), new Constant(7L));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
     }
 
@@ -633,14 +633,14 @@ public class LanguageVmTests {
             new Assignment(fn, new Lambda([own], other)),
             new Invoke(fn, new Constant(7L))
         ], [fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(7L);
     }
 
     [Test]
     public async Task ULong_MaxValue_RoundTripsAsBits() {
         var node = new Constant(ulong.MaxValue);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(unchecked((long)ulong.MaxValue));
         await Assert.That(exec.GetValue<ulong>()).IsEqualTo(ulong.MaxValue);
     }
@@ -648,15 +648,15 @@ public class LanguageVmTests {
     [Test]
     public async Task ULong_SmallValue_IsUnsigned() {
         var node = new Constant(150UL);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<ulong>()).IsEqualTo(150UL);
     }
 
     [Test]
     public async Task SetArgs_ULongMaxValue_RoundTrips() {
         var p = new Parameter("x", TypeReference.To<ulong>());
-        var program = Interpreter.Compile(p);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(ulong.MaxValue));
+        var program = CSharpInterpreter.Compile(p);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(ulong.MaxValue));
         await Assert.That(exec.GetValue<ulong>()).IsEqualTo(ulong.MaxValue);
     }
 
@@ -670,7 +670,7 @@ public class LanguageVmTests {
             new Assignment(captured, new Constant(2L)),
             new Invoke(fn)
         ], [captured, fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(2L);
     }
 
@@ -684,7 +684,7 @@ public class LanguageVmTests {
             new Invoke(fn),
             captured
         ], [captured, fn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(2L);
     }
 
@@ -700,7 +700,7 @@ public class LanguageVmTests {
             new Invoke(writer),
             new Invoke(reader)
         ], [captured, reader, writer]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(3L);
     }
 
@@ -720,85 +720,85 @@ public class LanguageVmTests {
             new Assignment(resultFn, new Invoke(outer)),
             new Invoke(resultFn)
         ], [captured, outer, resultFn]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(4L);
     }
 
     [Test]
     public async Task Multiply_Longs() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Multiply(new Constant(6L), new Constant(7L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Multiply(new Constant(6L), new Constant(7L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
     }
 
     [Test]
     public async Task Divide_Longs() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Divide(new Constant(20L), new Constant(4L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Divide(new Constant(20L), new Constant(4L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(5L);
     }
 
     [Test]
     public async Task Modulo_Longs() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Modulo(new Constant(17L), new Constant(5L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Modulo(new Constant(17L), new Constant(5L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(2L);
     }
 
     [Test]
     public async Task BitwiseOr_Bits() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new BitwiseOr(new Constant(6L), new Constant(3L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new BitwiseOr(new Constant(6L), new Constant(3L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
     }
 
     [Test]
     public async Task BitwiseXor_Bits() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new BitwiseXor(new Constant(6L), new Constant(3L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new BitwiseXor(new Constant(6L), new Constant(3L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(5L);
     }
 
     [Test]
     public async Task ShiftLeft_Bits() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new ShiftLeft(new Constant(3L), new Constant(2L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new ShiftLeft(new Constant(3L), new Constant(2L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(12L);
     }
 
     [Test]
     public async Task ShiftRight_Bits() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new ShiftRight(new Constant(12L), new Constant(2L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new ShiftRight(new Constant(12L), new Constant(2L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(3L);
     }
 
     [Test]
     public async Task Equal_MatchingLongs_IsTrue() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Equal(new Constant(3L), new Constant(3L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Equal(new Constant(3L), new Constant(3L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
     [Test]
     public async Task NotEqual_DifferentLongs_IsTrue() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new NotEqual(new Constant(3L), new Constant(4L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new NotEqual(new Constant(3L), new Constant(4L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
     [Test]
     public async Task LessThan_OrderedLongs_IsTrue() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new LessThan(new Constant(1L), new Constant(2L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new LessThan(new Constant(1L), new Constant(2L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
     [Test]
     public async Task LessThanOrEqual_EqualLongs_IsTrue() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new LessThanOrEqual(new Constant(2L), new Constant(2L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new LessThanOrEqual(new Constant(2L), new Constant(2L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
     [Test]
     public async Task GreaterThan_OrderedLongs_IsTrue() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new GreaterThan(new Constant(5L), new Constant(2L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new GreaterThan(new Constant(5L), new Constant(2L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
     [Test]
     public async Task GreaterThanOrEqual_EqualLongs_IsTrue() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new GreaterThanOrEqual(new Constant(2L), new Constant(2L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new GreaterThanOrEqual(new Constant(2L), new Constant(2L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
@@ -809,71 +809,71 @@ public class LanguageVmTests {
             new Assignment(x, new Constant(11L)),
             x
         ], [x]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(11L);
     }
 
     [Test]
     public async Task ThisReference_SetArgsSlot0_ReturnsInstance() {
         var instance = new object();
-        var program = Interpreter.Compile(new ThisReference());
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(instance));
+        var program = CSharpInterpreter.Compile(new ThisReference());
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(instance));
         await Assert.That(exec.GetValue<object>()).IsSameReferenceAs(instance);
     }
 
     [Test]
     public async Task NamedTypeReference_AsValue_CompileRejected() {
-        await Assert.That(() => Interpreter.Compile(new Add(new NamedTypeReference("DateTime"), new Constant(1L))))
+        await Assert.That(() => CSharpInterpreter.Compile(new Add(new NamedTypeReference("DateTime"), new Constant(1L))))
             .Throws<InvalidOperationException>();
     }
 
     [Test]
     public async Task TypeReference_AsValue_CompileRejected() {
-        await Assert.That(() => Interpreter.Compile(new Add(TypeReference.To<string>(), new Constant(1L))))
+        await Assert.That(() => CSharpInterpreter.Compile(new Add(TypeReference.To<string>(), new Constant(1L))))
             .Throws<InvalidOperationException>();
     }
 
     [Test]
     public async Task GroundTypeReference_AsValue_CompileRejected() {
-        await Assert.That(() => Interpreter.Compile(new Add(TypeReference.To(typeof(int)), new Constant(1L))))
+        await Assert.That(() => CSharpInterpreter.Compile(new Add(TypeReference.To(typeof(int)), new Constant(1L))))
             .Throws<InvalidOperationException>();
     }
 
     [Test]
     public async Task TypeDefinitionReference_AsValue_CompileRejected() {
         ITypeDefinition stringType = ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(typeof(string));
-        await Assert.That(() => Interpreter.Compile(new Add(new TypeDefinitionReference(stringType), new Constant(1L))))
+        await Assert.That(() => CSharpInterpreter.Compile(new Add(new TypeDefinitionReference(stringType), new Constant(1L))))
             .Throws<InvalidOperationException>();
     }
 
     [Test]
     public async Task NullForgiving_YieldsOperand() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new NullForgiving(new Constant(42L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new NullForgiving(new Constant(42L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
     }
 
     [Test]
     public async Task Not_False_IsTrue() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Not(new Constant(false))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Not(new Constant(false))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
     [Test]
     public async Task UnaryMinus_Long() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new UnaryMinus(new Constant(7L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new UnaryMinus(new Constant(7L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(-7L);
     }
 
     [Test]
     public async Task BitwiseNot_Long() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new BitwiseNot(new Constant(0L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new BitwiseNot(new Constant(0L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(~0L);
     }
 
     [Test]
     public async Task Conditional_TrueBranch() {
         var node = new Conditional(new Constant(true), new Constant(1L), new Constant(2L));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
@@ -887,7 +887,7 @@ public class LanguageVmTests {
             new Equal(receiver, new Constant(null)),
             new Constant(null),
             new Member(receiver, "Length"));
-        using var exec = Interpreter.Execute(Interpreter.Compile(access), s => s.SetArgs((object?)null));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(access), s => s.SetArgs((object?)null));
         await Assert.That(exec.GetValue<object>()).IsNull();
     }
 
@@ -898,7 +898,7 @@ public class LanguageVmTests {
             new Equal(receiver, new Constant(null)),
             new Constant(null),
             new Member(receiver, "Length"));
-        using var exec = Interpreter.Execute(Interpreter.Compile(access), s => s.SetArgs("hi"));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(access), s => s.SetArgs("hi"));
         await Assert.That(exec.GetValue<int>()).IsEqualTo(2);
     }
 
@@ -914,39 +914,39 @@ public class LanguageVmTests {
             new Member(receiver, "Length"),
             new Constant(null));
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(Interpreter.Compile(access), s => s.SetArgs((object?)null));
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(access), s => s.SetArgs((object?)null));
         }).Throws<InvalidOperationException>();
     }
 
     [Test]
     public async Task And_TrueTrue_IsTrue() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new And(new Constant(true), new Constant(true))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new And(new Constant(true), new Constant(true))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
     [Test]
     public async Task Or_FalseTrue_IsTrue() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Or(new Constant(false), new Constant(true))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Or(new Constant(false), new Constant(true))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
     [Test]
     public async Task PopCount_SetBits() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new PopCount(new Constant(11L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new PopCount(new Constant(11L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(3L);
     }
 
     [Test]
     public async Task TypeIs_StringIsString_IsTrue() {
         var node = new TypeIs(new Constant("hello"), TypeReference.To<string>());
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.RawValue).IsEqualTo(1L);
     }
 
     [Test]
     public async Task Member_StringLength() {
         var node = new Member(new Constant("hi"), "Length");
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<int>()).IsEqualTo(2);
     }
 
@@ -958,7 +958,7 @@ public class LanguageVmTests {
             new WhileLoop(new LessThan(i, new Constant(3L)), new Assignment(i, new Add(i, new Constant(1L)))),
             i
         ], [i]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(3L);
     }
 
@@ -970,7 +970,7 @@ public class LanguageVmTests {
             new DoWhileLoop(new Assignment(i, new Add(i, new Constant(1L))), new LessThan(i, new Constant(3L))),
             i
         ], [i]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(3L);
     }
 
@@ -985,7 +985,7 @@ public class LanguageVmTests {
                 new Constant(0L)),
             i
         ], [i]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(5L);
     }
 
@@ -998,7 +998,7 @@ public class LanguageVmTests {
             new ForEachLoop(item, new Constant(new long[] { 1L, 2L, 3L }), new Assignment(sum, new Add(sum, item))),
             sum
         ], [sum]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(6L);
     }
 
@@ -1015,7 +1015,7 @@ public class LanguageVmTests {
                 ])),
             i
         ], [i]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(3L);
     }
 
@@ -1035,7 +1035,7 @@ public class LanguageVmTests {
                 ])),
             seen
         ], [i, seen]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(2L);
     }
 
@@ -1048,7 +1048,7 @@ public class LanguageVmTests {
             new Assignment(x, new Constant(20L)),
             new LabelDeclaration("exit", x)
         ], [x]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(10L);
     }
 
@@ -1056,7 +1056,7 @@ public class LanguageVmTests {
     public async Task ThrowStatement_ThrowsOperand() {
         var node = new ThrowStatement(new New(TypeReference.To<InvalidOperationException>(), new Constant("vm")));
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(Interpreter.Compile(node));
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         }).Throws<InvalidOperationException>();
     }
 
@@ -1072,7 +1072,7 @@ public class LanguageVmTests {
                 ]),
             caught
         ], [caught]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
 
@@ -1080,14 +1080,14 @@ public class LanguageVmTests {
     public async Task UsingStatement_DisposesResource() {
         var resource = new TrackingDisposable();
         var node = new UsingStatement(new Constant(resource), new Constant(1L));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(resource.Disposed).IsTrue();
     }
 
     [Test]
     public async Task SuspendNode_Suspends() {
-        var program = Interpreter.Compile(new SuspendNode(new Constant(5L), "bp"));
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(new SuspendNode(new Constant(5L), "bp"));
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.IsSuspended).IsTrue();
     }
 
@@ -1099,7 +1099,7 @@ public class LanguageVmTests {
             new StridedSetBits(arr, new Constant(4L), new Constant(2L), new Constant(8L)),
             new IndexAccess(arr, new Constant(0L))
         ], [arr]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(336L);
     }
 
@@ -1111,20 +1111,20 @@ public class LanguageVmTests {
             new IfStatement(new Constant(true), new Assignment(x, new Constant(7L)), new Assignment(x, new Constant(9L))),
             x
         ], [x]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
     }
 
     [Test]
     public async Task CompilationUnit_AsProgram_CompileRejected() {
-        await Assert.That(() => Interpreter.Compile(new CompilationUnitNode([], null, [], null)))
+        await Assert.That(() => CSharpInterpreter.Compile(new CompilationUnitNode([], null, [], null)))
             .Throws<Exception>();
     }
 
     [Test]
     public async Task TypeDefinitionNode_AsProgram_NotExecutable() {
         var node = new TypeDefinitionNode("Widget", "Sample");
-        await Assert.That(() => Interpreter.Compile(node)).Throws<Exception>();
+        await Assert.That(() => CSharpInterpreter.Compile(node)).Throws<Exception>();
     }
 
     private sealed class TrackingDisposable : IDisposable {

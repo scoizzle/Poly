@@ -91,7 +91,7 @@ public class QuantifierLoopTests {
         var (domain, analysis) = Evolve(BasketDsl);
         var order = domain.Types.OfType<Entity>().First(e => e.Name == "Order");
         var policy = order.Policies.First(p => p.Name == "AnyOpen");
-        var body = DomainToCSharpExporter.LowerExpressionToMethodBody(
+        var body = DomainModuleLowering.LowerExpressionToMethodBody(
             policy.Expression, order, domain, analysis);
         await Assert.That(body).IsNotNull();
         var loop = Flatten(body!).OfType<ForEachLoop>().FirstOrDefault();
@@ -177,7 +177,7 @@ public class QuantifierLoopTests {
         var (domain, analysis) = Evolve(BasketDsl);
         var order = domain.Types.OfType<Entity>().First(e => e.Name == "Order");
         var policy = order.Policies.First(p => p.Name == "ReadyWithOpenLine");
-        var body = DomainToCSharpExporter.LowerExpressionToMethodBody(
+        var body = DomainModuleLowering.LowerExpressionToMethodBody(
             policy.Expression, order, domain, analysis);
         await Assert.That(body).IsTypeOf<Block>();
         var ifs = ((Block)body!).Nodes.OfType<IfStatement>().FirstOrDefault();

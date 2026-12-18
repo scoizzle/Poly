@@ -160,8 +160,8 @@ public sealed class NameScopeTests {
             var entity = domain.Types.OfType<Entity>().First(e => e.Name == typeDef.Name);
             // An action, the static Create factory and each Create{Nav} are scope wrappers with a private body partner (L-04b).
             var bodies = entity.Actions.Concat(entity.Stages.SelectMany(s => s.Actions)).Select(a => a.Name)
-                .Concat(["Create"]).Concat(entity.Navigations.Select(n => "Create" + Poly.DomainModeling.Lowering.DomainToCSharpExporter.ToPascalCase(n.Name)))
-                .Select(n => Poly.DomainModeling.Lowering.DomainToCSharpExporter.ActionBodyPrefix + n).Distinct(StringComparer.Ordinal);
+                .Concat(["Create"]).Concat(entity.Navigations.Select(n => "Create" + Poly.DomainModeling.Lowering.DomainModuleLowering.ToPascalCase(n.Name)))
+                .Select(n => Poly.DomainModeling.Lowering.DomainModuleLowering.ActionBodyPrefix + n).Distinct(StringComparer.Ordinal);
             var expected = bodies.Concat(["__Restore", "__Snapshot"]).Order(StringComparer.Ordinal);
             await Assert.That(string.Join(",", scopeNames)).IsEqualTo(string.Join(",", expected));
         }
@@ -172,8 +172,8 @@ public sealed class NameScopeTests {
     /// the name of a generated wrapper (<c>Create</c>, <c>Create{Nav}</c>), which is a reserved row.
     /// </summary>
     private static bool IsBodyOfAuthoredAction(string name, IReadOnlySet<string> authored, IReadOnlySet<string> reserved) =>
-        name.StartsWith(Poly.DomainModeling.Lowering.DomainToCSharpExporter.ActionBodyPrefix, StringComparison.Ordinal)
-        && name[Poly.DomainModeling.Lowering.DomainToCSharpExporter.ActionBodyPrefix.Length..] is var wrapped
+        name.StartsWith(Poly.DomainModeling.Lowering.DomainModuleLowering.ActionBodyPrefix, StringComparison.Ordinal)
+        && name[Poly.DomainModeling.Lowering.DomainModuleLowering.ActionBodyPrefix.Length..] is var wrapped
         && (authored.Contains(wrapped) || reserved.Contains(wrapped));
 
     [Test]

@@ -33,7 +33,7 @@ public class C1bConstraintFailureTests {
         var module = session.Lower(domain, analysis.RequireClean());
         var widget = module.First(t => t.Name == "Widget");
         var ctor = widget.Constructors!.First(c => c.Parameters is { Count: > 0 });
-        var entry = widget.Methods!.Single(m => m.Name == DomainToCSharpExporter.EnterInitialStageMethodName);
+        var entry = widget.Methods!.Single(m => m.Name == DomainModuleLowering.EnterInitialStageMethodName);
         // The constructor is assignments only; the entry method returns the typed failure.
         await Assert.That(HasConstraintFailureThrow(ctor.Body!)).IsFalse();
         await Assert.That(HasDomainResultFailureReturn(ctor.Body!)).IsFalse();

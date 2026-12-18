@@ -44,11 +44,11 @@ Read-only exports hand the analyzed domain to other toolchains without re-derivi
 - **SHACL** (`format:"shacl"`) — `sh:NodeShape` per entity/value type with `sh:targetClass`, `sh:closed`, and `sh:PropertyShape` per property/navigation. Range/length/pattern map to SHACL keywords; `equals` is a one-value `sh:in` list; `unique` is a context-defined `x-poly-unique`. A default is one typed `x-poly-default` literal of the property's datatype (an enum member as its IRI), and a runtime default (`Now`) is omitted: no static artifact can name it.
 - **Markdown** (`format:"markdown"`) and **HTML** (`format:"html"`) — the same facts for a human.
 
-All are pure projections over `Domain` under `src/Poly/DomainModeling/Queries/`.
+All are pure projections over `Domain` under `src/Poly.DomainModeling/Queries/`.
 
 ## Term Metadata
 
-`iri`, `label`, `description`, and (on enum members) `term` are **core** annotations, not a vendor pack. They attach to entity/enum headers, property tails, and enum members, round-trip through `poly_export(format:"dsl")`, and are read in code through `TermFacets.Read(...)` / `TermMetadata` (`src/Poly/DomainModeling/Ontology/TermMetadata.cs`). The parser accepts exactly one non-empty string argument — `iri` must be an absolute `http(s)` or `urn` IRI — and fails closed on anything else.
+`iri`, `label`, `description`, and (on enum members) `term` are **core** annotations, not a vendor pack. They attach to entity/enum headers, property tails, and enum members, round-trip through `poly_export(format:"dsl")`, and are read in code through `TermFacets.Read(...)` / `TermMetadata` (`src/Poly.DomainModeling/Ontology/TermMetadata.cs`). The parser accepts exactly one non-empty string argument — `iri` must be an absolute `http(s)` or `urn` IRI — and fails closed on anything else.
 
 ```poly
 Color: enum iri("https://example.com/Color") {

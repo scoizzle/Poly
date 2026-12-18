@@ -6,12 +6,12 @@ namespace Poly.Tests.Style;
 
 /// <summary>
 /// The module layering guard (module split plan, slice 1). A project or source file may
-/// reference only the modules to its left in the target layering, with the monolith's
-/// current wrong-way files allow-listed one by one with the slice that removes them.
+/// reference only the modules to its left in the target layering, with today's
+/// wrong-way files allow-listed one by one with the slice that removes them.
 ///
-/// Two levels because a project reference check cannot see inside the monolith:
+/// Two levels because a project reference check alone cannot see every source edge:
 /// <list type="bullet">
-/// <item>every ProjectReference points leftward (or at the monolith until slice 8);</item>
+/// <item>every ProjectReference points leftward;</item>
 /// <item>every explicit <c>using</c>/<c>using static</c>/<c>using Alias =</c> directive,
 /// namespace declaration, qualified <c>Poly.*</c> reference and partially qualified module-root
 /// chain (<c>Root.X</c>, resolved through the enclosing <c>Poly</c> namespace) points leftward;
@@ -21,8 +21,7 @@ namespace Poly.Tests.Style;
 /// imports a namespace from a module above the lowest module compiled in that assembly;</item>
 /// <item>no module file uses the root <c>namespace Poly;</c> to reach sibling or higher modules
 /// without a <c>Poly.</c> reference;</item>
-/// <item>an InternalsVisibleTo grant points only to tests or to a module to the left (the
-/// monolith's existing grants are the exception slice 8 removes);</item>
+/// <item>an InternalsVisibleTo grant points only to tests or to a module to the left;</item>
 /// <item>Poly.Grammar, including its read ports and write/print ports and adapters, references
 /// only Grammar and the BCL.</item>
 /// </list>
@@ -97,10 +96,6 @@ public class ModuleArchitectureTests {
                     offenders.Add($"{project.RelativePath} -> {target.RelativePath}: Runtime references only Runtime/BCL");
                     continue;
                 }
-                // The monolith contains the core layers through DomainModeling (and the C#/DSL front ends for now),
-                // so every higher module may still reference it until slice 8 dissolves it.
-                if (target.Name == "Poly")
-                    continue;
                 var sourceRank = ModuleRank(source!);
                 var targetRank = ModuleRank(target.Module!);
                 if (targetRank > sourceRank)
@@ -128,31 +123,31 @@ public class ModuleArchitectureTests {
 
     [Test]
     public async Task Guard_RejectsUpwardGlobalAndProjectUsings() {
-        var monolith = SolutionProjects().Single(project => project.Name == "Poly");
+        var domainModeling = SolutionProjects().Single(project => project.Name == "Poly.DomainModeling");
         var sourceProbes = new Dictionary<string, string>(StringComparer.Ordinal) {
-            ["Poly/LowerGlobalProbe.cs"] = "global using Poly.AbstractSyntax;\n",
-            ["Poly/GlobalProbe.cs"] = "global using Poly.Extensions.TestGeneration;\n",
+            ["Poly.DomainModeling/LowerGlobalProbe.cs"] = "global using Poly.AbstractSyntax;\n",
+            ["Poly.DomainModeling/GlobalProbe.cs"] = "global using Poly.Extensions.TestGeneration;\n",
             ["Poly.AbstractSyntax/Analysis/TestGenerationProbe.cs"] = "using Poly.Extensions.TestGeneration;\n",
         };
-        var sourceViolations = ScanProject(monolith, sourceProbes);
-        await Assert.That(sourceViolations.ContainsKey("Poly/LowerGlobalProbe.cs")).IsFalse()
-            .Because("Poly.AbstractSyntax is to the left of the monolith's lowest compiled module");
-        await Assert.That(sourceViolations.ContainsKey("Poly/GlobalProbe.cs")).IsTrue()
-            .Because("a global using of Poly.Extensions.TestGeneration in the monolith is above its lowest compiled module (Interpretation)");
+        var sourceViolations = ScanProject(domainModeling, sourceProbes);
+        await Assert.That(sourceViolations.ContainsKey("Poly.DomainModeling/LowerGlobalProbe.cs")).IsFalse()
+            .Because("Poly.AbstractSyntax is to the left of DomainModeling, its lowest compiled module");
+        await Assert.That(sourceViolations.ContainsKey("Poly.DomainModeling/GlobalProbe.cs")).IsTrue()
+            .Because("a global using of Poly.Extensions.TestGeneration in DomainModeling is above its lowest compiled module");
         await Assert.That(sourceViolations.ContainsKey("Poly.AbstractSyntax/Analysis/TestGenerationProbe.cs")).IsTrue()
             .Because("Poly.Extensions.TestGeneration is a rightward extension module and is mapped to its rank");
 
-        var projectViolations = ScanProject(monolith, extraProjectUsings: ["Poly.Extensions.TestGeneration"]);
-        await Assert.That(projectViolations.ContainsKey("Poly/Poly.csproj")).IsTrue()
-            .Because("a .csproj <Using Include=\"Poly.Extensions.TestGeneration\"> in the monolith is upward");
+        var projectViolations = ScanProject(domainModeling, extraProjectUsings: ["Poly.Extensions.TestGeneration"]);
+        await Assert.That(projectViolations.ContainsKey("Poly.DomainModeling/Poly.DomainModeling.csproj")).IsTrue()
+            .Because("a .csproj <Using Include=\"Poly.Extensions.TestGeneration\"> in DomainModeling is upward");
     }
 
     [Test]
     public async Task Guard_RejectsUnqualifiedReferencesFromHigherModules() {
-        var monolith = SolutionProjects().Single(project => project.Name == "Poly");
+        var domainModeling = SolutionProjects().Single(project => project.Name == "Poly.DomainModeling");
         var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
             // Higher-module declarations the probes would resolve unqualified.
-            ["Poly/DomainModeling/Compile/GuardProbeDecl.cs"] =
+            ["Poly.DomainModeling/Compile/GuardProbeDecl.cs"] =
                 "namespace Poly.DomainModeling.Compile;\npublic union ProbeOutcome { int A; string B; }\ninternal closed record ProbeBase(string Name);\n",
             // (ii) Interpretation -> unqualified DomainSession (enabled by the explicit import).
             ["Poly.Interpretation/GuardProbe.cs"] =
@@ -189,7 +184,7 @@ public class ModuleArchitectureTests {
             ["Poly.Interpretation/ProbeG.cs"] =
                 "namespace Poly.Interpretation;\ninternal sealed class ProbeG { internal const string N = nameof(DomainModeling.Compile.DomainSession); }\n",
         };
-        var violations = ScanProject(monolith, probes);
+        var violations = ScanProject(domainModeling, probes);
 
         foreach (var probe in new[] {
             "Poly.Interpretation/GuardProbe.cs",
@@ -209,7 +204,7 @@ public class ModuleArchitectureTests {
             await Assert.That(violations.ContainsKey(probe)).IsTrue()
                 .Because($"{probe} reaches a higher module without a Poly.-qualified reference");
         }
-        await Assert.That(violations.ContainsKey("Poly/DomainModeling/Compile/GuardProbeDecl.cs")).IsFalse()
+        await Assert.That(violations.ContainsKey("Poly.DomainModeling/Compile/GuardProbeDecl.cs")).IsFalse()
             .Because("union/closed declarations in their own module are not parsed and are not violations");
     }
 
@@ -266,7 +261,7 @@ public class ModuleArchitectureTests {
 
     [Test]
     public async Task Guard_ScansInterpolationHoles_AndIgnoresEscapedBraces() {
-        var monolith = SolutionProjects().Single(project => project.Name == "Poly");
+        var domainModeling = SolutionProjects().Single(project => project.Name == "Poly.DomainModeling");
         const string reference = "Poly.Extensions.CSharp.CSharpTypeSystem.Shared";
         var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
             ["Poly.AbstractSyntax/Analysis/GuardProbeFormat.cs"] =
@@ -286,7 +281,7 @@ public class ModuleArchitectureTests {
             ["Poly.AbstractSyntax/Analysis/GuardProbeStringified.cs"] =
                 "namespace Poly.AbstractSyntax.Analysis;\ninternal sealed class GuardProbeStringified { private const string Value = \"" + reference + "\"; }\n",
         };
-        var violations = ScanProject(monolith, probes);
+        var violations = ScanProject(domainModeling, probes);
 
         foreach (var probe in new[] {
             "Poly.AbstractSyntax/Analysis/GuardProbeFormat.cs",
@@ -307,7 +302,7 @@ public class ModuleArchitectureTests {
 
     [Test]
     public async Task Guard_ScansDirectiveForms_AndIgnoresCommentsAndStrings() {
-        var monolith = SolutionProjects().Single(project => project.Name == "Poly");
+        var domainModeling = SolutionProjects().Single(project => project.Name == "Poly.DomainModeling");
         var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
             // (vii) namespace-scoped using.
             ["Poly.Interpretation/GuardProbeScoped.cs"] =
@@ -322,7 +317,7 @@ public class ModuleArchitectureTests {
             ["Poly.AbstractSyntax/GuardProbeText.cs"] =
                 "namespace Poly.AbstractSyntax;\ninternal sealed class GuardProbeText {\n    // using Poly.DomainModeling.Compile;\n    private const string Note = \"Poly.Extensions.CSharp\";\n}\n",
         };
-        var violations = ScanProject(monolith, probes);
+        var violations = ScanProject(domainModeling, probes);
 
         await Assert.That(violations.ContainsKey("Poly.Interpretation/GuardProbeScoped.cs")).IsTrue();
         await Assert.That(violations.ContainsKey("Poly.Interpretation/GuardProbeStatic.cs")).IsTrue();
@@ -356,11 +351,6 @@ public class ModuleArchitectureTests {
         foreach (var (sourceName, targetName) in csprojGrants.Concat(sourceGrants)) {
             if (TestProjects.Contains(targetName))
                 continue;
-            if (sourceName == "Poly") {
-                // Monolith exception: hosts/packs already consume its internals; slice 8 dissolves the monolith
-                // and removes this exception from the guard.
-                continue;
-            }
             if (!projectsByName.TryGetValue(sourceName, out var source))
                 offenders.Add($"{sourceName} -> {targetName}: source project not found");
             else if (!projectsByName.TryGetValue(targetName, out var target))
@@ -393,8 +383,7 @@ public class ModuleArchitectureTests {
         var projects = SolutionProjects();
         var offenders = new List<string>();
         var found = new HashSet<string>(StringComparer.Ordinal);
-        // Before extraction Grammar lives in the monolith; after extraction it is its own project. Either way its
-        // own project must stay BCL-only (the monolith's references are checked by the project-reference test).
+        // Grammar's own project must stay BCL-only (its references are checked by the project-reference test).
         foreach (var project in projects.Where(project => project.Module == "Grammar")) {
             var document = XDocument.Load(project.FullPath);
             foreach (var reference in document.Descendants("ProjectReference"))
@@ -762,7 +751,7 @@ public class ModuleArchitectureTests {
     }
 
     private static string? ProjectModule(string projectName) => projectName switch {
-        "Poly" => "DomainModeling",
+        "Poly.DomainModeling" => "DomainModeling",
         "Poly.Runtime" => "Runtime",
         "Poly.Grammar" => "Grammar",
         "Poly.Introspection" => "Introspection",
@@ -808,7 +797,7 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly.Extensions.TestGeneration/", StringComparison.Ordinal)) return "TestGeneration";
         if (logicalPath.StartsWith("Poly/Grammar/", StringComparison.Ordinal)) return "Grammar";
         if (logicalPath.StartsWith("Poly.Interpretation/", StringComparison.Ordinal)) return "Interpretation";
-        if (logicalPath.StartsWith("Poly/DomainModeling/", StringComparison.Ordinal)) return "DomainModeling";
+        if (logicalPath.StartsWith("Poly.DomainModeling/", StringComparison.Ordinal)) return "DomainModeling";
         if (logicalPath.StartsWith("Poly.Grammar/", StringComparison.Ordinal)) return "Grammar";
         if (logicalPath.StartsWith("Poly.Introspection/", StringComparison.Ordinal)) return "Introspection";
         if (logicalPath.StartsWith("Poly.AbstractSyntax/", StringComparison.Ordinal)) return "AbstractSyntax";

@@ -251,7 +251,7 @@ the extension module; host/pack downward edges stay.
    `PersistenceEmitLibrary.LibraryId`, calls `StorageFacetLibrary.EnsureRegistered`;
    `Compile/ExtensionCatalog.cs:52-56` Core wires StorageFacet, PersistenceEmit
    and Tests; `Compile/ConstraintCompilation.cs:94`;
-   `Lowering/DomainToCSharpExporter.Create.cs:580` reads
+   `Lowering/DomainModuleLowering.Create.cs:580` reads
    `PersistenceSurfaceMetadata`. Moving libraries out of `ExtensionCatalog.Core`
    also changes how unbound domains resolve ids (CORE.md:107).
 3. **HTTP and platform libraries in core**: `Libraries/Http/HttpLibrary.cs`,
@@ -259,7 +259,7 @@ the extension module; host/pack downward edges stay.
    `Libraries/Platform/PosixLibrary.cs`.
 4. **C#-specific names/rules in core**: `Analysis/ReservedNames.cs` (C# errors
    CS0542/CS0076, `System`/`Poly` namespaces, generated C# member names);
-   `DomainToCSharpExporter` name/comments; `TestsArtifactContributor` prints C#
+   `DomainModuleLowering` name/comments; `TestsArtifactContributor` prints C#
    through `CSharpWriter`; `Meaning/SqlAnnotationSyntax.cs`.
 5. **Default target type systems**: `DomainSession.TargetTypeSystem`,
    `AnalysisContext`/`AnalysisResult`, `DomainTypeMapping.TryClrType` fall back
@@ -349,7 +349,7 @@ existing projects (slice 1) and to each later extraction slice.
   passes; storage/HTTP/C# reserved rows removed in extension slices),
   `Compile/**` (session, catalog, artifacts, pipeline; no `Emit`/
   `CSharpNamespace`/C# default), `Evolution/**`, `Queries/**`, `Runtime/**`,
-  `Lowering/**` (rename `DomainToCSharpExporter`/related files to neutral
+  `Lowering/**` (rename `DomainModuleLowering`/related files to neutral
   `DomainModuleLowering` in slice 8, keeping behavior), `ContractFill/**`,
   `Dispatch/**`. References Grammar, Introspection, `Poly.AbstractSyntax`,
   Interpretation. No CSharp, no DSL tokens/parser/printer, no extension, no
@@ -629,7 +629,7 @@ green, and its diff is confined to the slice paths; a red slice never merges.
 8. **Extract `Poly.DomainModeling` and dissolve the monolith.** Move remaining
    DomainModeling files (incl. `ContractFill/`, `Dispatch/`, `Libraries/*` and
    `Language/*` for now) to `src/Poly.DomainModeling`; references Grammar + Introspection +
-   `Poly.AbstractSyntax` + Interpretation; rename `DomainToCSharpExporter`/
+   `Poly.AbstractSyntax` + Interpretation; rename `DomainModuleLowering`/
    `.cs` partials to neutral `DomainModuleLowering`; move `BannedSymbols.Lowering.txt`
    to the project and verify every ban resolves; update solution, benchmarks,
    demos, tests, CORE.md, scripts/config/opencode paths. Delete empty
@@ -759,7 +759,7 @@ slice starts from updated master.
   shipped to customer code in the end state; during the split `Poly.Runtime`
   stays a leaf; `Poly.Extensions.*` are compiler-side tooling, not part of
   generated binary. No new NuGet dependencies (existing pinned packages only).
-- **`DomainToCSharpExporter` rename** happens in slice 8 (neutral
+- **`DomainModuleLowering` rename** happens in slice 8 (neutral
   `DomainModuleLowering`); actual C# printing lives in `Poly.Extensions.CSharp`.
 - **Naming**: resolved — the `uses` concept is renamed "library" in slice 2,
   so `Poly.Extensions.*` is unambiguous.

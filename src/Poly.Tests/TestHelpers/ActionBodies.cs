@@ -13,7 +13,7 @@ namespace Poly.Tests.TestHelpers;
 /// reads the same-named method itself and does not use these.
 /// </summary>
 internal static class ActionBodies {
-    public const string Prefix = DomainToCSharpExporter.ActionBodyPrefix;
+    public const string Prefix = DomainModuleLowering.ActionBodyPrefix;
 
     /// <summary>The method holding the action's lowered body. Throws when there is none.</summary>
     public static MethodDefinitionNode BodyMethod(this IEnumerable<MethodDefinitionNode>? methods, string action) =>

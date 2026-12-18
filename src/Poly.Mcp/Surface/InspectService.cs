@@ -247,7 +247,7 @@ internal static class InspectService {
         var analysis = state.LatestAnalysis;
         if (analysis is null)
             return NoAnalysis(workspace);
-        if (analysis.GetCatalog(state.Domain) is null)
+        if (!analysis.HasCatalog(state.Domain))
             return new InspectOutcome(false, $"Session analysis is missing DomainCatalogMetadata required to describe action '{element.Name}'.", null);
 
         var transitionTargets = analysis.GetMetadata<ActionCapabilityMetadata>(action)?.View.TransitionTargets.Select(static t => t.Name).ToList() ?? [];
@@ -267,7 +267,7 @@ internal static class InspectService {
         var analysis = state.LatestAnalysis;
         if (analysis is null)
             return NoAnalysis(workspace);
-        if (analysis.GetCatalog(state.Domain) is null)
+        if (!analysis.HasCatalog(state.Domain))
             return new InspectOutcome(false, $"Session analysis is missing DomainCatalogMetadata required to describe policy '{element.Name}'.", null);
 
         var entity = state.Domain.Types.OfType<Entity>().First(e => string.Equals(e.Name, element.Entity, StringComparison.Ordinal));

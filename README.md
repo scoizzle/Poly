@@ -19,7 +19,7 @@ Domain models, discovered heuristics, and natural-language specifications all ex
 ## Repository Layout
 
 ```
-src/Poly/                      Core library (zero external dependencies)
+src/Poly.DomainModeling/       Domain language, ontology, analysis and lowering
   Ast/                     Node records, NodeId, fluent construction API
   Analysis/                Analysis framework, metadata, node replacement
   Interpretation/          Semantic passes, VM runtime, C# code generation

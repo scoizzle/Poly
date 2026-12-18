@@ -154,8 +154,8 @@ public class ActionScopeTouchShapeTests {
                     continue;
                 if (TouchesBeforeWriting(method, requireWrite: true))
                     continue;
-                if (method.Name.StartsWith(DomainToCSharpExporter.ActionBodyPrefix, StringComparison.Ordinal)) {
-                    var wrapperName = method.Name[DomainToCSharpExporter.ActionBodyPrefix.Length..];
+                if (method.Name.StartsWith(DomainModuleLowering.ActionBodyPrefix, StringComparison.Ordinal)) {
+                    var wrapperName = method.Name[DomainModuleLowering.ActionBodyPrefix.Length..];
                     var wrapper = methods.FirstOrDefault(m => m.Name == wrapperName && m.Body is not null);
                     if (wrapper is not null && TouchesBeforeWriting(wrapper, requireWrite: false)
                         && PreOrder(wrapper.Body!).Any(IsTouchOfThis))

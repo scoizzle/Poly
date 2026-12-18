@@ -281,7 +281,7 @@ A test is a legal driver. The MCP harness becomes one only when a tool calls `Re
 
 One `VmState` has one `ProgramCounter`, one `FramePos`, one `Status`, and one `ResumeValue` (`VmState.cs:284-294`, and the field above). It holds one suspended activation. A second `Await` in the same activation is a second suspend of that same continuation, after the first resume. It is not a second stack.
 
-There is no scheduler and no resumption queue in the VM. Coordinating several waits means the driver holds several `VmState` values and resumes them in an order the script names. That order is the semantics. A `Task.WhenAll` inside the VM would be a scheduler, and this design does not add one. `WhenAny` / `WhenAll` in `DomainToCSharpExporter` are subscription quantifiers (`DomainToCSharpExporter.cs:99`), not task combinators.
+There is no scheduler and no resumption queue in the VM. Coordinating several waits means the driver holds several `VmState` values and resumes them in an order the script names. That order is the semantics. A `Task.WhenAll` inside the VM would be a scheduler, and this design does not add one. `WhenAny` / `WhenAll` in `DomainModuleLowering` are subscription quantifiers (`DomainModuleLowering.cs:99`), not task combinators.
 
 Non-determinism is a wrong answer, not a flaky test. The VM is the authoritative semantics (`2026-06-08-vm-as-canonical-semantics.md`). Two drivers that resume the same states in different orders are different programs. The suite pins the order.
 

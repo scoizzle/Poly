@@ -113,7 +113,7 @@ public class LoweringContextBoundaryTests {
         var entity = RequiredNameWidget();
         var (_, analysis) = LoweringFixtures.Analyze(entity);
 
-        var thrown = await Assert.That(() => DomainToCSharpExporter.CreateSlotsOf(
+        var thrown = await Assert.That(() => DomainModuleLowering.CreateSlotsOf(
                 entity, new BagOmittedProvider(analysis, typeof(EntityStructureMetadata))))
             .Throws<InvalidOperationException>();
         await Assert.That(thrown!.Message).Contains("EntityStructureMetadata");

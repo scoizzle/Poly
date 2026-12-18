@@ -105,7 +105,7 @@ Present today:
 |---|---|
 | Executable sim + fail-closed analyze + Lower | `docs/CORE.md`, `docs/decisions/2026-09-05-lowered-module-is-domain-meaning.md` |
 | Sim/print parity tests | `Poly.Tests/DomainModeling/Lowering/ParityTests.cs` |
-| C# emit | `Poly/DomainModeling/Lowering/DomainToCSharpExporter*.cs` |
+| C# emit | `Poly/DomainModeling/Lowering/DomainModuleLowering*.cs` |
 | EF Core `DbContext` + Minimal API + `.http` emit | `src/Poly.DslCompiler/{DbContextGenerator,MinimalApiGenerator,HttpFileGenerator}.cs`; goldens `Poly.Tests/DomainModeling/Compile/EmitGolden/crm-dslcompiler/` |
 | Mermaid visualization | `src/Poly.Interpretation/Mermaid/MermaidAstGenerator.cs` |
 | MCP authoring/runtime tools | `Poly.Mcp/Tools/*.cs` |

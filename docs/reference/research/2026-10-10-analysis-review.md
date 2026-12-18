@@ -45,8 +45,8 @@ Not run: the TUnit suite itself (`VmAnalyzerReportTests` etc.). My harness copie
 | D4 | DMAS001 | Hint | 37 | Gadget | entity has no stages | Expected (advisory) | AuthoringSuggestionAnalyzer | — |
 | D5 | DMSYS001 / DMSS002 | Hint | 1 / 1 | warehouse Truck.Dispatch / peer-tracking Tr | coverage gap / replay idempotency | Expected | RuleCoverage / Subscription | — |
 | D6 | DMSEM003 | Error | 1 | nested-invoke-type-mismatch | Gadget→Widget | Expected (invalid by design) | — | — |
-| R1 | CS8602 (Roslyn) | Warning | 1 | peer-tracking-transition Tr.cs:51 | `this.Tracks.RegisterTrBSubscriber(this)` with `Paper? Tracks` | **Real bug.** `Tr.Create()` with no paper throws NRE in the ctor (`InitializeSubscriptions` runs at the end of the ctor). It also never registers if Tracks is linked later. | `DomainToCSharpExporter.cs:728-733, 858` | new |
-| R2 | CS8618 / CS8625 (Roslyn) | Warning | 3 | entry-transition-in-first-stage Z.cs:13, :323 | non-nullable `HashSet<string> _automaticStageChain` uninitialized, set to null | **Real (production-quality).** It should be `HashSet<string>?`. | `DomainToCSharpExporter.Actions.cs:1052-1055` | new (G5 neighbourhood) |
+| R1 | CS8602 (Roslyn) | Warning | 1 | peer-tracking-transition Tr.cs:51 | `this.Tracks.RegisterTrBSubscriber(this)` with `Paper? Tracks` | **Real bug.** `Tr.Create()` with no paper throws NRE in the ctor (`InitializeSubscriptions` runs at the end of the ctor). It also never registers if Tracks is linked later. | `DomainModuleLowering.cs:728-733, 858` | new |
+| R2 | CS8618 / CS8625 (Roslyn) | Warning | 3 | entry-transition-in-first-stage Z.cs:13, :323 | non-nullable `HashSet<string> _automaticStageChain` uninitialized, set to null | **Real (production-quality).** It should be `HashSet<string>?`. | `DomainModuleLowering.Actions.cs:1052-1055` | new (G5 neighbourhood) |
 
 ### VM true positives that exist but are drowned (archive)
 In 13 of the 28 archive domains that emit non-compiling C#, the VM report *did* carry a non-FP error that predicts the break. Examples:

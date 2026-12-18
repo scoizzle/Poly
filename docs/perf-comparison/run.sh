@@ -278,7 +278,7 @@ run_polyvm() {
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="$poly_root/Poly/Poly.csproj" />
+    <ProjectReference Include="$poly_root/Poly.DomainModeling/Poly.DomainModeling.csproj" />
   </ItemGroup>
 </Project>
 ENDPROJ
@@ -328,7 +328,7 @@ run_polyvm_normal() {
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="$poly_root/Poly/Poly.csproj" />
+    <ProjectReference Include="$poly_root/Poly.DomainModeling/Poly.DomainModeling.csproj" />
   </ItemGroup>
 </Project>
 ENDPROJ
@@ -382,7 +382,7 @@ run_polyvm_variant() {
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="$poly_root/Poly/Poly.csproj" />
+    <ProjectReference Include="$poly_root/Poly.DomainModeling/Poly.DomainModeling.csproj" />
   </ItemGroup>
 </Project>
 ENDPROJ

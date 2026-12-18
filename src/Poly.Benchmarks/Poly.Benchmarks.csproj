@@ -11,7 +11,8 @@
 		<PackageReference Include="System.CommandLine" />
 	</ItemGroup>
 	<ItemGroup>
-		<ProjectReference Include="..\Poly\Poly.csproj" />
+		<ProjectReference Include="..\Poly.DomainModeling\Poly.DomainModeling.csproj" />
+		<ProjectReference Include="..\Poly.Runtime\Poly.Runtime.csproj" />
 		<ProjectReference Include="..\Poly.Interpretation\Poly.Interpretation.csproj" />
 		<ProjectReference Include="..\Poly.Grammar\Poly.Grammar.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.CSharp\Poly.Extensions.CSharp.csproj" />

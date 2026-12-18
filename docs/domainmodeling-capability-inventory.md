@@ -21,8 +21,8 @@ Codegen (optional host):
 
 | Concern | Owner |
 |---------|--------|
-| Domain facts + evolution gate | `Poly/DomainModeling` + `Syntax/Analysis` |
-| VM execution | `Poly/Interpretation` |
+| Domain facts + evolution gate | `src/Poly.DomainModeling` + `src/Poly.AbstractSyntax` |
+| VM execution | `src/Poly.Interpretation` |
 | MCP session tools | `Poly.Mcp` (thin) |
 | File codegen host | `src/Poly.DslCompiler` |
 

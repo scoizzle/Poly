@@ -2,7 +2,7 @@
 
 **Audience:** Developers extending the DomainModeling module or adding new effect/expression types.  
 **Prerequisites:** [`src/Poly.Interpretation/README.md`](../../src/Poly.Interpretation/README.md), [`docs/CORE.md`](../CORE.md).  
-**Corpus:** Lowering passes live under `Poly/DomainModeling/Lowering/`. Simulation is the interpreter host in `Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs` (the instance is the module dictionary). Policy evaluation runs through `ModuleInstanceExecutor.EvaluatePolicy` on the cached policy body → `Interpreter`; the CLR-subject wrapper `PolicyEvaluator` is test-only (`Poly.Tests/TestHelpers/`).
+**Corpus:** Lowering passes live under `src/Poly.DomainModeling/Lowering/`. Simulation is the interpreter host in `src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.cs` (the instance is the module dictionary). Policy evaluation runs through `ModuleInstanceExecutor.EvaluatePolicy` on the cached policy body → `Interpreter`; the CLR-subject wrapper `PolicyEvaluator` is test-only (`Poly.Tests/TestHelpers/`).
 
 This document describes the execution model that bridges **domain concepts** (effects, policies, expressions) to **executable results** through the Syntax AST and VM pipeline. It is the missing layer between `Poly.DomainModeling` and the Interpretation system documented in this directory.
 
@@ -291,7 +291,7 @@ public abstract class EffectDispatch<TResult> {
 
 ### 6c. LoweringContext
 
-Both lowering passes accept `LoweringContext` (`Poly/DomainModeling/Lowering/LoweringContext.cs`). It is a record whose first members are the current-instance `Subject` and optional `Parameters`, followed by optional lowering state: analysis metadata, domain, `UseThisReference` (export vs runtime shape), stage and enum names, navigation resolvers, the action result type, and `Names`, the shared `LocalNames` generator that keeps every local in one method unique.
+Both lowering passes accept `LoweringContext` (`src/Poly.DomainModeling/Lowering/LoweringContext.cs`). It is a record whose first members are the current-instance `Subject` and optional `Parameters`, followed by optional lowering state: analysis metadata, domain, `UseThisReference` (export vs runtime shape), stage and enum names, navigation resolvers, the action result type, and `Names`, the shared `LocalNames` generator that keeps every local in one method unique.
 
 ```csharp
 public sealed record LoweringContext(
@@ -357,9 +357,9 @@ The registry is host bookkeeping beside the bag. The effects are the module.
 | [`src/Poly.Interpretation/README.md`](../../src/Poly.Interpretation/README.md) | Interpretation system overview (below this layer) |
 | [`vm-abi-reference.md`](vm-abi-reference.md) | VM ABI, frame layout, register model (below this layer) |
 | [`docs/CORE.md`](../CORE.md) | Module boundaries and pipeline ownership |
-| `Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs` | Interpreter host; named invoke runs the cached module on the dictionary |
-| `Poly/DomainModeling/Lowering/DomainExpressionLoweringPass.cs` and its `DomainExpressionLoweringPass.*.cs` partials | Expression → Syntax AST lowering |
-| `Poly/DomainModeling/Lowering/EffectLoweringPass.cs` | Effect → Syntax AST lowering |
-| `Poly/DomainModeling/EffectDispatch.cs` | Effect dispatch base class |
-| `Poly/DomainModeling/DomainExpressionDispatch.cs` | Expression dispatch base class |
-| `Poly/DomainModeling/Lowering/LoweringContext.cs` | Shared lowering context |
+| `src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.cs` | Interpreter host; named invoke runs the cached module on the dictionary |
+| `src/Poly.DomainModeling/Lowering/DomainExpressionLoweringPass.cs` and its `DomainExpressionLoweringPass.*.cs` partials | Expression → Syntax AST lowering |
+| `src/Poly.DomainModeling/Lowering/EffectLoweringPass.cs` | Effect → Syntax AST lowering |
+| `src/Poly.DomainModeling/EffectDispatch.cs` | Effect dispatch base class |
+| `src/Poly.DomainModeling/DomainExpressionDispatch.cs` | Expression dispatch base class |
+| `src/Poly.DomainModeling/Lowering/LoweringContext.cs` | Shared lowering context |

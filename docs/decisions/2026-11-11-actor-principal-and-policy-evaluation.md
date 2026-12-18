@@ -106,8 +106,8 @@ The call site is the lowered module's policy body, so the simulator and printed 
 VM's `ModuleInstanceExecutor.EvaluatePolicy`
 (`Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs:127`) and the generated
 `AddPolicyMethods`/`AddPolicyMethod`
-(`Poly/DomainModeling/Lowering/DomainToCSharpExporter.Invariants.cs:58,:69-82`), reached from the guard by
-the `this.Name()` call (`Poly/DomainModeling/Lowering/DomainToCSharpExporter.Actions.Guards.cs:24`).
+(`Poly/DomainModeling/Lowering/DomainModuleLowering.Invariants.cs:58,:69-82`), reached from the guard by
+the `this.Name()` call (`Poly/DomainModeling/Lowering/DomainModuleLowering.Actions.Guards.cs:24`).
 
 **Rejected.** An async interface now: the runtime cannot await until F-31/F-32, so lowering would carry a
 suspension point it cannot execute; cost is a second policy path. Per-policy adapter methods: a
@@ -119,8 +119,8 @@ evaluator is indistinguishable from a denial.
 slice lands first, this ADR is amended before code, not after.
 
 **Consumer.** R-09 fixes the interface; F-26 wires the call site. **Constrains today:**
-`ModuleInstanceExecutor.cs:127`; `DomainToCSharpExporter.Invariants.cs:58,:69-82`;
-`DomainToCSharpExporter.Actions.Guards.cs:24`; `DomainFailureKind.cs:35`.
+`ModuleInstanceExecutor.cs:127`; `DomainModuleLowering.Invariants.cs:58,:69-82`;
+`DomainModuleLowering.Actions.Guards.cs:24`; `DomainFailureKind.cs:35`.
 
 ### D4 — `policy external` exists
 
@@ -139,13 +139,13 @@ not an endpoint bind; cost is contract payload and exposure rules leaking into p
 
 **Consumer.** F-25 (parser, ontology, lowering), F-26 (evaluation and the analysis migration).
 **Constrains today:** `Policy.cs:8-13`; `DomainResolver.cs:24`; `DomainResolver.Entities.cs:229-264`;
-`NameScopes.cs:93`; `DomainToCSharpExporter.Invariants.cs:85-88`.
+`NameScopes.cs:93`; `DomainModuleLowering.Invariants.cs:85-88`.
 
 ## Consequences
 
 - **D4's five consequences hold as stated.** (1) *Identity*: an inline body keeps expression instance
   identity — `ReferenceEquals(existing.Expression, policy.Expression)`
-  (`Poly/DomainModeling/Analysis/NameScopes.cs:93`, `…/Lowering/DomainToCSharpExporter.Invariants.cs:85-88`)
+  (`Poly/DomainModeling/Analysis/NameScopes.cs:93`, `…/Lowering/DomainModuleLowering.Invariants.cs:85-88`)
   — while external policies dedupe by name only. (2) *Negation moves to lowering*: the parser today
   resolves `require not X` into `DomainExpression.Not(expr)`
   (`DomainResolver.Entities.cs:237-239`; stage requires `:259-261`); with the union, `not` wraps the

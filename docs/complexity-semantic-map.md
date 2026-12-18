@@ -57,7 +57,7 @@ Everything else is either a **facet of that spine** or a **satellite** (export, 
 | Grammar | 1 100 | Pattern-table engine |
 | Docs (markdown) | ~535 files | Process + history (plans alone ~455) |
 
-**Largest single files (heat):** `AbiEmitter` ~3k · `DomainToCSharpExporter` ~1.5k · `DomainEntityInstance` ~1.4k.
+**Largest single files (heat):** `AbiEmitter` ~3k · `DomainModuleLowering` ~1.5k · `DomainEntityInstance` ~1.4k.
 
 ---
 
@@ -192,7 +192,7 @@ Everything else is either a **facet of that spine** or a **satellite** (export, 
 
 | Facet | Semantic statement | Live | Demon |
 |-------|-------------------|------|------:|
-| **DomainToCSharpExporter** | *Domain model → C# type/method surface.* | Yes | 2 |
+| **DomainModuleLowering** | *Domain model → C# type/method surface.* | Yes | 2 |
 | **DomainProgramProjection** | *Domain → program Syntax IR for export paths.* | Yes | 2 |
 | **EffectLoweringPass** | *Effects → Ast statements for compile/export.* | Yes | 2 |
 | **Storage conventions / emitters** | *Map domain properties to store columns.* | Packs | 2 |

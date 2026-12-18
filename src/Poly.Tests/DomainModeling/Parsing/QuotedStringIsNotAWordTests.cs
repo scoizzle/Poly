@@ -1,4 +1,4 @@
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Parsing;

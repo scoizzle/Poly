@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BIN = ROOT / "src/polyc/bin/Debug/net11.0/polyc"
+BIN = ROOT / "src/Poly/bin/Debug/net11.0/Poly"
 
 
 class Client:

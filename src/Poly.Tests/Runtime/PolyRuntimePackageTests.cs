@@ -95,9 +95,9 @@ public class PolyRuntimePackageTests {
         var runtime = XDocument.Load(Path.Combine(GoldenDomains.RepoRoot, "src", "Poly.Runtime", "Poly.Runtime.csproj"));
         var framework = ProjectProperty(runtime, "TargetFramework");
 
-        await Assert.That(Poly.Compile.CSharpHostDependencies.Requirement(["Widget.cs"]))
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(["Widget.cs"]))
             .IsEqualTo($"Poly.Runtime, on a {framework} project");
-        await Assert.That(Poly.Compile.CSharpHostDependencies.Requirement(["src/ShopDbContext.cs", "Widget.cs"]))
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(["src/ShopDbContext.cs", "Widget.cs"]))
             .IsEqualTo($"Poly.Runtime (and Microsoft.EntityFrameworkCore for ShopDbContext.cs), on a {framework} project");
     }
 

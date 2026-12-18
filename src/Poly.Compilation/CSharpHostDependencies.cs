@@ -1,4 +1,4 @@
-namespace Poly.Compile;
+namespace Poly.Compilation;
 
 /// <summary>
 /// What printed C# needs from the project that compiles it (#490): a Poly.Runtime reference for

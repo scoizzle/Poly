@@ -80,8 +80,8 @@ Order: entity {
 ### Check and build with polyc
 
 ```bash
-dotnet run --project src/polyc -- check Orders.poly
-dotnet run --project src/polyc -- build Orders.poly --out ./polyc-out
+dotnet run --project src/Poly/Poly.csproj -- check Orders.poly
+dotnet run --project src/Poly/Poly.csproj -- build Orders.poly --out ./polyc-out
 ```
 
 `polyc check` runs the same pipeline as `build` (load, parse, evolve, analyze, lower) and writes
@@ -115,9 +115,9 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
 - **`polyc lsp`** serves diagnostics, hover, go-to-definition and document symbols over stdio;
   its diagnostics are the `check --format json` records. A malformed notification is reported and
   the server keeps serving; a broken frame exits 2. **`polyc mcp`** serves the seven tools below.
-- **Install:** `dotnet pack src/polyc/polyc.csproj` then
+- **Install:** `dotnet pack src/Poly/Poly.csproj` then
   `dotnet tool install --tool-path .tools --add-source <nupkg-dir> Poly.Polyc`, or
-  `dotnet publish src/polyc/polyc.csproj -c Release -p:PublishSingleFile=true` for a single file.
+  `dotnet publish src/Poly/Poly.csproj -c Release -p:PublishSingleFile=true` for a single file.
   Framework-dependent is enough; there is no native AOT build.
 
 ### Build and run

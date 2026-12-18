@@ -2,7 +2,7 @@ using System.Text.Json;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.Mcp.Surface;
 using Poly.Extensions.Product;
 

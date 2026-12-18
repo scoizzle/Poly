@@ -8,7 +8,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.Product;

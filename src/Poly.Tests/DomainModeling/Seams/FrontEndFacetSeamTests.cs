@@ -1,6 +1,6 @@
 using System.Reflection;
 
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;

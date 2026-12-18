@@ -1,4 +1,4 @@
-namespace Poly.Compile;
+namespace Poly.Compilation;
 
 /// <summary>
 /// One finding, used unchanged by batch text, JSON and LSP. Lines and columns are 1-based and

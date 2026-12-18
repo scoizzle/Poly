@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.Mcp;
 using Poly.Extensions.Product;
 using Poly.Tests.Polyc;
@@ -39,18 +39,18 @@ public class PolycMcpTests {
         });
         var command = document.RootElement.GetProperty("mcp").GetProperty("poly-local").GetProperty("command")
             .EnumerateArray().Select(e => e.GetString()).ToArray();
-        string[] expected = ["dotnet", "run", "--project", "./src/polyc/polyc.csproj", "--", "mcp"];
+        string[] expected = ["dotnet", "run", "--project", "./src/Poly/Poly.csproj", "--", "mcp"];
         await Assert.That(command.SequenceEqual(expected)).IsTrue();
     }
 
     /// <summary>#758: the restart script rebuilds and kills the polyc host only. <c>polyc</c> is a general CLI, so
-    /// the host pattern keeps the <c>polyc/bin</c> anchor plus <c>$</c> and never matches a bare <c>polyc mcp</c>.</summary>
+    /// the host pattern keeps the <c>Poly/bin</c> anchor plus <c>$</c> and never matches a bare <c>polyc mcp</c>.</summary>
     [Test]
     public async Task RestartScript_TargetsOnlyThePolycHost() {
         var script = File.ReadAllText(Path.Combine(PolycTestSupport.RepoRoot(), "scripts/restart-poly-mcp.sh"));
-        await Assert.That(script).Contains("src/polyc/polyc.csproj");
+        await Assert.That(script).Contains("src/Poly/Poly.csproj");
         await Assert.That(script).DoesNotContain("Poly.Mcp");
-        await Assert.That(script).Contains("polyc/bin.* mcp$");
+        await Assert.That(script).Contains("Poly/bin.* mcp$");
         await Assert.That(script).DoesNotContain("polyc mcp$");
     }
 
@@ -62,7 +62,7 @@ public class PolycMcpTests {
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
         var spec = new ChildSpec("run", [
             "--no-build",
-            "--project", Path.Combine(root, "src/polyc/polyc.csproj"),
+            "--project", Path.Combine(root, "src/Poly/Poly.csproj"),
             "-c", configuration,
             "--", "mcp",
         ]);

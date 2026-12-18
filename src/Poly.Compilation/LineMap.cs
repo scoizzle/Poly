@@ -1,4 +1,4 @@
-namespace Poly.Compile;
+namespace Poly.Compilation;
 
 /// <summary>Converts character offsets to 1-based line/column positions for one text.</summary>
 public sealed class LineMap {

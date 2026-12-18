@@ -1,4 +1,4 @@
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
@@ -45,7 +45,7 @@ public class RecursivePassDepthTests {
     private static string Document(string body) =>
         "domain Deep\n\nA: entity {\n  Flag: Boolean\n  Ok: policy { " + body + " }\n}\n";
 
-    private static (PolyCompiler Compiler, Poly.Compile.CompileResult Compiled) Analyzed(string body) {
+    private static (PolyCompiler Compiler, Poly.Compilation.CompileResult Compiled) Analyzed(string body) {
         var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds));
         var compiled = compiler.Analyze(Document(body));
         if (!compiled.Succeeded || compiled.Domain is null || compiled.Session is null)
@@ -188,7 +188,7 @@ public class RecursivePassDepthTests {
     /// <summary>Expression shapes keep G-10's three doors; the print door is new with G-25.</summary>
     private static IEnumerable<string> DoorsOf(string shape) => shape is "not" or "paren" ? Doors[..3] : Doors;
 
-    private static string Outcome(Poly.Compile.CompileResult result) {
+    private static string Outcome(Poly.Compilation.CompileResult result) {
         var errors = result.Diagnostics.Where(d => d.IsError).ToList();
         return errors.Count == 1
             ? $"{errors[0].Code} {errors[0].Line}:{errors[0].Column} {errors[0].Message}"

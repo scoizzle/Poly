@@ -6,7 +6,7 @@ namespace Poly.IntegrationTests.TestHelpers;
 public class PolycProcessTests {
     [Test]
     public async Task Run_TimesOut_KillsChild() {
-        var (dll, _) = PolycProcess.HostFiles("polyc");
+        var (dll, _) = PolycProcess.HostFiles("Poly");
         var pid = 0;
         var spec = new ChildSpec(dll, ["mcp"]) { Timeout = TimeSpan.FromSeconds(2), Started = p => pid = p };
 

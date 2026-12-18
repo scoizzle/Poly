@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.Tests.Docs;
 
 namespace Poly.Tests.DomainModeling.Analysis;

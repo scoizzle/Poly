@@ -48,7 +48,7 @@ prepare_http_probe() {
 if grep -Eq '^[[:space:]]*uses[[:space:]]+http([[:space:]]|$)' "$PROBE"; then
   echo "== Exporting $PROBE (http host) =="
   prepare_http_probe "$PROBE" "$TMP/probe.poly"
-  dotnet run --project src/polyc/polyc.csproj -c Release -- build "$TMP/probe.poly" --out "$TMP/out"
+  dotnet run --project src/Poly/Poly.csproj -c Release -- build "$TMP/probe.poly" --out "$TMP/out"
 
   OUTDIR="$(find "$TMP/out" -mindepth 1 -maxdepth 1 -type d -print -quit)"
   [ -n "$OUTDIR" ] || { echo "no export directory produced" >&2; exit 1; }
@@ -77,7 +77,7 @@ EOF
   echo "errors: 0, warnings: 0"
 else
   echo "== Exporting $PROBE =="
-  dotnet run --project src/polyc/polyc.csproj -c Release -- build "$PROBE" --out "$TMP/out"
+  dotnet run --project src/Poly/Poly.csproj -c Release -- build "$PROBE" --out "$TMP/out"
 
   OUTDIR="$(find "$TMP/out" -mindepth 1 -maxdepth 1 -type d -print -quit)"
   [ -n "$OUTDIR" ] || { echo "no export directory produced" >&2; exit 1; }

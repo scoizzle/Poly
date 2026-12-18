@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.DomainModeling.Analysis;
 using Poly.Extensions.Dsl;
 using Poly.DomainModeling.Ontology;

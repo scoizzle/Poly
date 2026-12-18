@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.Extensions.Product;
 
 using Polyc.Lsp;

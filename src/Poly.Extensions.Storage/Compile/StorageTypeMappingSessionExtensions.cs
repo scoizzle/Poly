@@ -16,7 +16,9 @@ public static class StorageTypeMappingSessionExtensions {
                 var existing = builder.SessionExtensions.Of<TypeMappingRegistry>().FirstOrDefault();
                 if (existing is not null)
                     return existing;
-                var maps = new TypeMappingRegistry(builder.TypeMaps);
+                var maps = builder.TargetTypeSystem is { } target
+                    ? new TypeMappingRegistry(builder.TypeMaps, target)
+                    : new TypeMappingRegistry(builder.TypeMaps);
                 builder.SessionExtensions.Add(maps);
                 return maps;
             }
@@ -27,6 +29,6 @@ public static class StorageTypeMappingSessionExtensions {
         /// <summary>The storage type maps registered on the built session, projected over its neutral word map.</summary>
         public TypeMappingRegistry StorageTypeMaps =>
             session.SessionExtensions.Of<TypeMappingRegistry>().FirstOrDefault()
-            ?? new TypeMappingRegistry(session.TypeMaps);
+            ?? new TypeMappingRegistry(session.TypeMaps, session.HostTargetTypeSystem);
     }
 }

@@ -3561,7 +3561,7 @@ Poly.DomainModeling.Compile.SessionOptions.Authoring.get -> bool
 Poly.DomainModeling.Compile.SessionOptions.Authoring.init -> void
 Poly.DomainModeling.Ontology.Entity.InitialStage.get -> Poly.DomainModeling.Ontology.Stage?
 const Poly.DomainModeling.Compile.DomainSession.EntityType = "entity" -> string!
-static Poly.DomainModeling.Analysis.RuntimeAnalysisCache.ClrTypeName(Poly.DomainModeling.Ontology.Domain? domain, string! domainType) -> string!
+*REMOVED*static Poly.DomainModeling.Analysis.RuntimeAnalysisCache.ClrTypeName(Poly.DomainModeling.Ontology.Domain? domain, string! domainType) -> string!
 static Poly.DomainModeling.Analysis.RuntimeAnalysisCache.GetOrLower(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Compile.DomainSession! session, Poly.DomainModeling.Analysis.CleanAnalysis! clean) -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>!
 static Poly.DomainModeling.Analysis.RuntimeAnalysisCache.Session(Poly.DomainModeling.Ontology.Domain! domain) -> Poly.DomainModeling.Compile.DomainSession!
 static Poly.DomainModeling.Analysis.StageEnumName.Default(string! entityName) -> string!
@@ -4828,7 +4828,8 @@ Poly.DomainModeling.Meaning.DomainTypeMap.DomainTypeMap() -> void
 Poly.DomainModeling.Meaning.DomainTypeMap.IncludesTemporalMappings.get -> bool
 Poly.DomainModeling.Meaning.DomainTypeMap.Override(string! domainType, string! targetType) -> void
 Poly.DomainModeling.Meaning.DomainTypeMap.Resolve(string! domainType) -> string!
-static Poly.DomainModeling.Meaning.DomainTypeMap.TryPreludeType(string! spelling, out System.Type! type) -> bool
+*REMOVED*static Poly.DomainModeling.Meaning.DomainTypeMap.TryPreludeType(string! spelling, out System.Type! type) -> bool
+Poly.DomainModeling.Meaning.DomainTypeMap.TargetSpelling(string! domainType, Poly.Introspection.ITypeSystem! target) -> string?
 Poly.DomainModeling.Compile.DomainSession.TypeMaps.get -> Poly.DomainModeling.Meaning.DomainTypeMap!
 Poly.DomainModeling.Compile.SessionBuilder.TypeMaps.get -> Poly.DomainModeling.Meaning.DomainTypeMap!
 static Poly.DomainModeling.Libraries.Temporal.TemporalTypeMaps.Apply(Poly.DomainModeling.Meaning.DomainTypeMap! maps) -> void
@@ -4892,3 +4893,31 @@ static Poly.DomainModeling.Lowering.FailureCalls.Return(Poly.AbstractSyntax.Node
 *REMOVED*static Poly.DomainModeling.Analysis.HttpSurfaceMetadata.operator ==(Poly.DomainModeling.Analysis.HttpSurfaceMetadata? left, Poly.DomainModeling.Analysis.HttpSurfaceMetadata? right) -> bool
 Poly.DomainModeling.Compile.LibraryCatalog.WithSeed(string! name, System.Collections.Generic.IReadOnlyList<string!>! ids) -> Poly.DomainModeling.Compile.LibraryCatalog!
 Poly.DomainModeling.Compile.LibraryCatalog.WithSelectionRule(Poly.DomainModeling.Compile.ILibrarySelectionRule! rule) -> Poly.DomainModeling.Compile.LibraryCatalog!
+Poly.DomainModeling.Compile.DomainSession.HostTargetTypeSystem.get -> Poly.Introspection.ITypeSystem!
+Poly.DomainModeling.Compile.SessionBuilder.TargetTypeSystem.get -> Poly.Introspection.ITypeSystem?
+Poly.DomainModeling.Analysis.ReservedSurface
+Poly.DomainModeling.Analysis.ReservedSurface.Language = 0 -> Poly.DomainModeling.Analysis.ReservedSurface
+Poly.DomainModeling.Analysis.ReservedSurface.Member = 1 -> Poly.DomainModeling.Analysis.ReservedSurface
+Poly.DomainModeling.Analysis.ReservedSurface.Type = 2 -> Poly.DomainModeling.Analysis.ReservedSurface
+Poly.DomainModeling.Analysis.ReservedSurface.Reference = 3 -> Poly.DomainModeling.Analysis.ReservedSurface
+Poly.DomainModeling.Analysis.ReservedSurface.Namespace = 4 -> Poly.DomainModeling.Analysis.ReservedSurface
+Poly.DomainModeling.Analysis.ReservedNameRule
+Poly.DomainModeling.Analysis.ReservedNameRule.<Clone>$() -> Poly.DomainModeling.Analysis.ReservedNameRule!
+Poly.DomainModeling.Analysis.ReservedNameRule.Deconstruct(out string! Name, out Poly.DomainModeling.Analysis.ReservedSurface Surface, out string! Reason) -> void
+Poly.DomainModeling.Analysis.ReservedNameRule.Equals(Poly.DomainModeling.Analysis.ReservedNameRule? other) -> bool
+override Poly.DomainModeling.Analysis.ReservedNameRule.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ReservedNameRule.GetHashCode() -> int
+Poly.DomainModeling.Analysis.ReservedNameRule.Name.get -> string!
+Poly.DomainModeling.Analysis.ReservedNameRule.Name.init -> void
+Poly.DomainModeling.Analysis.ReservedNameRule.Reason.get -> string!
+Poly.DomainModeling.Analysis.ReservedNameRule.Reason.init -> void
+Poly.DomainModeling.Analysis.ReservedNameRule.ReservedNameRule(string! Name, Poly.DomainModeling.Analysis.ReservedSurface Surface, string! Reason) -> void
+Poly.DomainModeling.Analysis.ReservedNameRule.Surface.get -> Poly.DomainModeling.Analysis.ReservedSurface
+Poly.DomainModeling.Analysis.ReservedNameRule.Surface.init -> void
+override Poly.DomainModeling.Analysis.ReservedNameRule.ToString() -> string!
+static Poly.DomainModeling.Analysis.ReservedNameRule.operator !=(Poly.DomainModeling.Analysis.ReservedNameRule? left, Poly.DomainModeling.Analysis.ReservedNameRule? right) -> bool
+static Poly.DomainModeling.Analysis.ReservedNameRule.operator ==(Poly.DomainModeling.Analysis.ReservedNameRule? left, Poly.DomainModeling.Analysis.ReservedNameRule? right) -> bool
+Poly.DomainModeling.Analysis.IReservedNameProvider
+Poly.DomainModeling.Analysis.IReservedNameProvider.Rows.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ReservedNameRule!>!
+Poly.DomainModeling.Meaning.IDomainTypeSpelling
+Poly.DomainModeling.Meaning.IDomainTypeSpelling.Spell(string! domainType) -> string!

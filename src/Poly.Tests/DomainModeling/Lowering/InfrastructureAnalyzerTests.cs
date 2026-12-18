@@ -603,7 +603,7 @@ public class InfrastructureAnalyzerTests {
 
         // Concrete expected values: the neutral word map and the storage registry's defaults are
         // each pinned directly, not compared through the same path.
-        await Assert.That(new DomainTypeMap().Resolve("Number")).IsEqualTo("long");
+        await Assert.That(new DomainTypeMap().Resolve("Number")).IsEqualTo("Number");
         await Assert.That(registry.ToSqlColumnType("Text")).IsEqualTo("varchar");
     }
 

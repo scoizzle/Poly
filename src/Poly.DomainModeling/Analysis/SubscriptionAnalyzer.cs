@@ -312,7 +312,7 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
     /// </summary>
     private static void ReportReservedPeerBinder(AnalysisContext context, StageSubscription subscription, Entity entity, Domain domain) {
         if (subscription.PeerBinding is not { Length: > 0 } binder
-            || !ReservedNames.TryReservedAsPeerBinder(binder, domain, out var row))
+            || !ReservedNames.TryReservedAsPeerBinder(binder, domain, context.TypeSystem, out var row))
             return;
         var handler = $"Peer binder '{binder}' of the 'when {subscription.RelationshipName} " +
             $"{string.Join(", ", subscription.StageNames)}' handler on entity '{entity.Name}'";

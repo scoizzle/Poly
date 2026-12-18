@@ -8,10 +8,10 @@ namespace Poly.DomainModeling.Meaning;
 /// session's type maps, and a definition is spelled by the domain word that binds it. A family is the set of definitions
 /// the domain's words bind, compared by identity, never what a type answers about itself: a type no word binds is in no
 /// family. Everything it does not own (identity, conversions, operators, rules) its target answers.
-/// The prelude is <see cref="Canonical"/>: the definitions a domain word may bind. A word's C# spelling (core's default
-/// or a pack's override, <see cref="DomainTypeMap"/>) binds the prelude definition the target spells that way
-/// (#998 S3), so no spelling-to-type table exists beside the prelude and a name C# could resolve (<c>Uri</c>,
-/// <c>short</c>) never becomes a domain type.
+/// The prelude is <see cref="Canonical"/>: the definitions a domain word may bind. A domain word resolves through
+/// <see cref="DomainTypeMap"/> to a canonical neutral domain word (or a pack override), which binds its prelude
+/// definition; a target-spelling override still binds the prelude definition the target spells that way (#998 S3).
+/// How the target spells the definition is the target's answer (<see cref="ITypeSystem.Spell"/>).
 /// </summary>
 internal sealed class DomainTypeSystem(DomainTypeMap typeMaps, ITypeSystem target)
     : ITypeSystem, Poly.Interpretation.Analysis.Semantics.IImplicitUsings {
@@ -45,7 +45,30 @@ internal sealed class DomainTypeSystem(DomainTypeMap typeMaps, ITypeSystem targe
     public ITypeDefinition? Resolve(string qualifiedName) => target.Resolve(qualifiedName);
 
     /// <summary>The definition a domain word binds on this session (pack overrides included), or null.</summary>
-    public ITypeDefinition? Bind(string word) => Ground(target, typeMaps.Resolve(word));
+    public ITypeDefinition? Bind(string word) => Bind(typeMaps, target, word);
+
+    internal static ITypeDefinition? Bind(DomainTypeMap maps, ITypeSystem target, string word) {
+        var resolved = maps.Resolve(word);
+        return Prelude(resolved, maps.IncludesTemporalMappings) ?? Ground(target, resolved);
+    }
+
+    /// <summary>The prelude definition bound by a canonical neutral domain word, or null. The temporal words
+    /// <c>Date</c>, <c>Time</c> and <c>Duration</c> bind only once the temporal library's map is applied;
+    /// <c>DateTime</c> is already a prelude definition.</summary>
+    internal static ITypeDefinition? Prelude(string word, bool includesTemporal) {
+        foreach (var (definition, canonical) in Canonical) {
+            if (!string.Equals(canonical, word, StringComparison.Ordinal))
+                continue;
+            if (!includesTemporal && canonical is "Date" or "Time" or "Duration")
+                return null;
+            return definition;
+        }
+        return null;
+    }
+
+    /// <summary>The CLR runtime type of the prelude definition bound by a canonical neutral domain word, or null.</summary>
+    internal static Type? PreludeType(string word, bool includesTemporal) =>
+        Prelude(word, includesTemporal)?.GetRuntimeType();
 
     /// <summary>The prelude definition <paramref name="target"/> spells as <paramref name="spelling"/>, or null: only a
     /// definition the prelude holds is a domain ground type, and how one is spelled is the target's answer.</summary>

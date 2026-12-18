@@ -18,7 +18,9 @@ public sealed class CSharpTypeSystem : ITypeSystem,
     Poly.Interpretation.Analysis.Semantics.IImplicitUsings {
     public static CSharpTypeSystem Shared { get; } = new();
 
-    internal CSharpTypeSystem() { }
+    internal CSharpTypeSystem() {
+        Rules.Add<Poly.DomainModeling.Analysis.IReservedNameProvider>(CSharpReservedNames.Instance);
+    }
 
     public TypeSystemRules Rules { get; } = new();
 

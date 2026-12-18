@@ -49,8 +49,8 @@ public class TypeSystemOwnershipTests {
 
     [Test]
     public async Task DomainWord_BindsThroughCSharpsSpelling_ToAPreludeDefinitionOnly() {
-        // #998 S3: a word's C# spelling (core's or a pack's) binds the prelude definition C# spells that way. No
-        // second spelling-to-type table can drift from the first: Binary's `byte[]` binds.
+        // #998 S3: a domain word resolves to its canonical neutral word (or a target-spelling override), which binds
+        // a prelude definition, never a type outside the prelude: Binary's `byte[]` binds.
         var domain = new DomainTypeSystem(new DomainTypeMap(), CSharp);
         await Assert.That(domain.Bind("Binary")).IsSameReferenceAs(Clr(typeof(byte[])));
         await Assert.That(domain.Bind("Number")).IsSameReferenceAs(Clr(typeof(long)));
@@ -64,10 +64,17 @@ public class TypeSystemOwnershipTests {
         await Assert.That(overridden.Bind("Number")).IsNull().Because("short is C#'s, but the prelude holds no Int16");
         await Assert.That(overridden.Bind("Stamp")).IsSameReferenceAs(Clr(typeof(DateTime)));
 
-        await Assert.That(DomainTypeMap.TryPreludeType("byte[]", out var bytes)).IsTrue();
-        await Assert.That(bytes).IsEqualTo(typeof(byte[]));
-        await Assert.That(DomainTypeMap.TryPreludeType("short", out _)).IsFalse();
-        await Assert.That(DomainTypeMap.TryPreludeType("Uri", out _)).IsFalse();
+        await Assert.That(domain.Bind("short")).IsNull();
+    }
+
+    [Test]
+    public async Task DomainTypeMap_TargetSpelling_AsksTheTarget() {
+        var map = new Poly.DomainModeling.Meaning.DomainTypeMap();
+        await Assert.That(map.TargetSpelling("Number", CSharp)).IsEqualTo("long");
+        await Assert.That(new Poly.DomainModeling.Meaning.DomainTypeMap().TargetSpelling("Number", ClrTypeSystem.Shared))
+            .IsNull().Because("the neutral CLR system spells no definition");
+        Poly.DomainModeling.Libraries.Temporal.TemporalTypeMaps.Apply(map);
+        await Assert.That(map.TargetSpelling("Date", CSharp)).IsEqualTo("DateOnly");
     }
 
     [Test]

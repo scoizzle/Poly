@@ -121,22 +121,6 @@ internal static class ReservedNames {
             "shadows the DomainResult type the generated members call",
             static (entity, _) => EmitsUnqualifiedDomainResult(entity),
             static action => action.Result is not { Members.Count: > 0 }),
-        // CSharpWriter.cs Header — `using Poly.Runtime;` for the result family, so a user type
-        // named Poly would shadow the namespace the import names.
-        new("Poly", ReservedKind.Namespace,
-            "shadows the Poly.Runtime namespace the generated C# imports"),
-        // CSharpWriter.cs:99-100 — `using System;` when UseSystem.
-        new("System", ReservedKind.Namespace,
-            "shadows the System namespace the generated C# imports"),
-        // CSharpWriter.cs:1346-1353 and ConstraintCheckWriter.cs:82 — member bodies call
-        // System.Convert.(ToInt32|ToInt64|…) for a folded non-constant zero divisor and
-        // System.Text.RegularExpressions.Regex.IsMatch for a pattern check, both from
-        // expression position, where the member wins the name (CS0120/CS1061). Probed
-        // (g): `public string System` breaks a pattern property's Create. Conservative and
-        // unconditional: `new System.X(...)` in type position compiles (probed h), so only
-        // some shapes collide, and enumerating them would twin the writer's decisions.
-        new("System", ReservedKind.GeneratedReference,
-            "shadows the System namespace the generated member bodies call"),
         // FailureLowering.Call — constraint failures print `Poly.Runtime.DomainFailure.<Kind>(...)`
         // from expression position inside the entity, where a member named Poly wins the name
         // (CS0120). Unconditional like System: the language shrinks by one member name.
@@ -154,6 +138,27 @@ internal static class ReservedNames {
     /// <see cref="ReservedKind.Language"/> to the CS0542 (enclosing type) message.
     /// </summary>
     public static IReadOnlyList<ReservedName> All => Fixed;
+
+    /// <summary>The fixed rows plus the target type system's contributed rows, when it has a provider rule.</summary>
+    public static IReadOnlyList<ReservedName> AllFor(Poly.Introspection.ITypeSystem? target) =>
+        target?.Rule<IReservedNameProvider>() is { } provider
+            ? [.. Fixed, .. External(provider)]
+            : Fixed;
+
+    private static IEnumerable<ReservedName> External(IReservedNameProvider provider) {
+        foreach (var rule in provider.Rows) {
+            yield return new ReservedName(rule.Name, KindOf(rule.Surface), rule.Reason);
+        }
+    }
+
+    private static ReservedKind KindOf(ReservedSurface surface) => surface switch {
+        ReservedSurface.Language => ReservedKind.Language,
+        ReservedSurface.Member => ReservedKind.GeneratedMember,
+        ReservedSurface.Type => ReservedKind.GeneratedType,
+        ReservedSurface.Reference => ReservedKind.GeneratedReference,
+        ReservedSurface.Namespace => ReservedKind.Namespace,
+        _ => throw new InvalidOperationException($"Unknown reserved surface '{surface}'."),
+    };
 
     /// <summary>
     /// The names C# reserves on every enum's member list (S-02, #530). An enum member is a
@@ -182,9 +187,10 @@ internal static class ReservedNames {
     /// action with no result members, because a typed action prints <c>DomainResult&lt;T&gt;</c>, which
     /// binds as a type beside the parameter.
     /// </summary>
-    public static bool TryReservedAsActionParameter(string identity, Ontology.Action action, Domain? domain, out ReservedName row) =>
+    public static bool TryReservedAsActionParameter(
+        string identity, Ontology.Action action, Domain? domain, Poly.Introspection.ITypeSystem? target, out ReservedName row) =>
         // A stage-dispatched method merged from a void and a typed copy is deliberately over-rejected.
-        TryReservedInGeneratedBody(identity, domain,
+        TryReservedInGeneratedBody(identity, domain, target,
             candidate => candidate.AppliesToAction is null || candidate.AppliesToAction(action), out row);
 
     /// <summary>
@@ -195,8 +201,9 @@ internal static class ReservedNames {
     /// The fan-out <c>for Rel as name</c> and general <c>for name in Rel</c> binders need no row: they lower to a
     /// generated <c>target{N}</c> local, never to the authored name.
     /// </summary>
-    public static bool TryReservedAsPeerBinder(string identity, Domain? domain, out ReservedName row) =>
-        TryReservedInGeneratedBody(identity, domain, static _ => true, out row);
+    public static bool TryReservedAsPeerBinder(
+        string identity, Domain? domain, Poly.Introspection.ITypeSystem? target, out ReservedName row) =>
+        TryReservedInGeneratedBody(identity, domain, target, static _ => true, out row);
 
     /// <summary>True for a row <see cref="TryReservedAsActionParameter"/> or <see cref="TryReservedAsPeerBinder"/> built for a stage enum.</summary>
     internal static bool IsStageEnumRow(ReservedName row) =>
@@ -211,7 +218,8 @@ internal static class ReservedNames {
     }
 
     private static bool TryReservedInGeneratedBody(
-        string identity, Domain? domain, Func<ReservedName, bool> applies, out ReservedName row) {
+        string identity, Domain? domain, Poly.Introspection.ITypeSystem? target,
+        Func<ReservedName, bool> applies, out ReservedName row) {
         if (IsActionScopeName(identity)) {
             row = ActionScopeRow;
             return true;
@@ -223,7 +231,7 @@ internal static class ReservedNames {
                 $"the generated stage enum of entity '{owner}'");
             return true;
         }
-        foreach (var candidate in Fixed) {
+        foreach (var candidate in AllFor(target)) {
             if (candidate.Kind != ReservedKind.GeneratedReference)
                 continue;
             if (!string.Equals(candidate.Name, identity, StringComparison.Ordinal))
@@ -266,8 +274,9 @@ internal static class ReservedNames {
     /// needed to tell an implicit single stage (no enum, no <c>CurrentStage</c>) from a
     /// generated one; null skips the subscription-watch check of that test.
     /// </summary>
-    public static IReadOnlyList<ReservedName> ForEntity(Entity entity, Domain? domain = null) =>
-        [.. Rows(entity, domain, includeNavigationProperty: true)];
+    public static IReadOnlyList<ReservedName> ForEntity(
+        Entity entity, Domain? domain = null, Poly.Introspection.ITypeSystem? target = null) =>
+        [.. Rows(entity, domain, includeNavigationProperty: true, target)];
 
     /// <summary>
     /// True when <paramref name="identity"/> is reserved on <paramref name="owner"/>. A
@@ -282,12 +291,13 @@ internal static class ReservedNames {
     /// navigation's own generated property is not listed here either: it is the member
     /// itself, not a name it can collide with. Its backing collection field is listed.
     /// </summary>
-    public static bool TryReserved(string identity, Entity owner, Domain? domain, out ReservedName row) {
+    public static bool TryReserved(
+        string identity, Entity owner, Domain? domain, Poly.Introspection.ITypeSystem? target, out ReservedName row) {
         if (IsActionScopeName(identity)) {
             row = ActionScopeRow;
             return true;
         }
-        foreach (var candidate in Rows(owner, domain, includeNavigationProperty: false)) {
+        foreach (var candidate in Rows(owner, domain, includeNavigationProperty: false, target)) {
             if (candidate.Kind is not (ReservedKind.Language or ReservedKind.GeneratedMember
                 or ReservedKind.GeneratedReference))
                 continue;
@@ -322,8 +332,9 @@ internal static class ReservedNames {
         || entity.Actions.Concat(entity.Stages.SelectMany(static stage => stage.Actions))
             .Any(static action => action.Result is not { Members.Count: > 0 });
 
-    private static IEnumerable<ReservedName> Rows(Entity entity, Domain? domain, bool includeNavigationProperty) {
-        foreach (var row in Fixed) {
+    private static IEnumerable<ReservedName> Rows(
+        Entity entity, Domain? domain, bool includeNavigationProperty, Poly.Introspection.ITypeSystem? target) {
+        foreach (var row in AllFor(target)) {
             if (row.AppliesTo is null || row.AppliesTo(entity, domain))
                 yield return row;
         }

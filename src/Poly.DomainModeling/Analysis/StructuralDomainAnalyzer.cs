@@ -52,7 +52,7 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
         foreach (var entity in domain.Types.OfType<Entity>())
             DomainAnalysis.ForEachAction(entity, action => {
                 foreach (var parameter in action.Parameters) {
-                    if (ReservedNames.TryReservedAsActionParameter(parameter.Name, action, domain, out var row)
+                    if (ReservedNames.TryReservedAsActionParameter(parameter.Name, action, domain, context.TypeSystem, out var row)
                         && ReservedNames.IsStageEnumRow(row))
                         context.ReportError(
                             parameter,
@@ -741,7 +741,7 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
     /// </summary>
     private static void ReportReservedGeneratedNames(AnalysisContext context, Domain domain) {
         foreach (var type in domain.Types) {
-            foreach (var row in ReservedNames.All) {
+            foreach (var row in ReservedNames.AllFor(context.TypeSystem)) {
                 if (row.Kind is not (ReservedKind.GeneratedType or ReservedKind.Namespace))
                     continue;
                 if (!string.Equals(type.Name, row.Name, StringComparison.Ordinal))
@@ -833,7 +833,7 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
         foreach (var entry in scope) {
             if (AlreadyReported(entry.Node))
                 continue;
-            if (!ReservedNames.TryReserved(entry.MemberIdentity, entity, domain, out var row))
+            if (!ReservedNames.TryReserved(entry.MemberIdentity, entity, domain, context.TypeSystem, out var row))
                 continue;
             reported.Add(entry.Node);
             context.ReportError(
@@ -950,7 +950,7 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
     private static void AnalyzeAction(AnalysisContext context, Action action) {
         ReportDuplicateNames(context, action.Parameters, "action", action.Name);
         foreach (var parameter in action.Parameters) {
-            if (!ReservedNames.TryReservedAsActionParameter(parameter.Name, action, null, out var row))
+            if (!ReservedNames.TryReservedAsActionParameter(parameter.Name, action, null, context.TypeSystem, out var row))
                 continue;
             context.ReportError(
                 parameter,

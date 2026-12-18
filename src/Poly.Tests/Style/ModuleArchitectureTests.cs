@@ -582,6 +582,74 @@ public class ModuleArchitectureTests {
         await Assert.That(WrongWayAllowList).IsEmpty().Because("the wrong-way allow-list stays at 0 entries");
     }
 
+    [Test]
+    public async Task Guard_DomainTypeMapIsNeutral() {
+        // DomainTypeMap is the neutral domain-word map: no System.Type in its public surface,
+        // and every canonical word/alias resolves to a canonical neutral word.
+        var mapType = typeof(Poly.DomainModeling.Meaning.DomainTypeMap);
+        var typeOffenders = new List<string>();
+        foreach (var member in mapType.GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)) {
+            switch (member) {
+                case MethodInfo method:
+                    if (UsesSystemType(method.ReturnType) || method.GetParameters().Any(parameter => UsesSystemType(parameter.ParameterType)))
+                        typeOffenders.Add(method.Name);
+                    break;
+                case ConstructorInfo constructor:
+                    if (constructor.GetParameters().Any(parameter => UsesSystemType(parameter.ParameterType)))
+                        typeOffenders.Add(constructor.Name);
+                    break;
+                case PropertyInfo property:
+                    if (UsesSystemType(property.PropertyType))
+                        typeOffenders.Add(property.Name);
+                    break;
+                case FieldInfo field:
+                    if (UsesSystemType(field.FieldType))
+                        typeOffenders.Add(field.Name);
+                    break;
+                case EventInfo @event when @event.EventHandlerType is not null && UsesSystemType(@event.EventHandlerType):
+                    typeOffenders.Add(@event.Name);
+                    break;
+            }
+        }
+        await Assert.That(string.Join(",", typeOffenders)).IsEmpty()
+            .Because("DomainTypeMap exposes no System.Type-returning/taking type-mapping member");
+
+        string[] canonical = ["Number", "Int32", "Float32", "Float", "Decimal", "Text", "Boolean", "Date", "DateTime", "Time", "Duration", "Uuid", "Binary"];
+        var neutral = canonical.ToHashSet(StringComparer.Ordinal);
+        var map = new Poly.DomainModeling.Meaning.DomainTypeMap();
+        foreach (var word in canonical) {
+            var resolved = map.Resolve(word);
+            await Assert.That(neutral.Contains(resolved)).IsTrue()
+                .Because($"canonical word '{word}' resolves to a neutral word, got '{resolved}'");
+            await Assert.That(resolved).IsEqualTo(word)
+                .Because($"canonical word '{word}' resolves to itself");
+        }
+        var aliases = new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["String"] = "Text", ["Int"] = "Number", ["Int64"] = "Number", ["Bool"] = "Boolean",
+            ["Double"] = "Float", ["Guid"] = "Uuid",
+        };
+        foreach (var (alias, word) in aliases)
+            await Assert.That(map.Resolve(alias)).IsEqualTo(word).Because($"alias '{alias}' resolves to '{word}'");
+        await Assert.That(map.Resolve("Unknown")).IsEqualTo("Unknown").Because("an unknown word resolves to itself");
+
+        var source = File.ReadAllText(Path.Combine(Repo, "src", "Poly.DomainModeling", "Meaning", "DomainTypeMap.cs"))
+            .Split('\n')
+            .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal))
+            .Aggregate(new StringBuilder(), (builder, line) => builder.AppendLine(line))
+            .ToString();
+        var csharpSpelling = Regex.Match(source, "\"(?:string|long|int|bool|decimal|double|float|byte\\[\\])\"");
+        await Assert.That(csharpSpelling.Success).IsFalse()
+            .Because($"DomainTypeMap defaults carry no C# keyword type spelling, found {csharpSpelling.Value}");
+    }
+
+    private static bool UsesSystemType(Type type) {
+        if (type == typeof(Type))
+            return true;
+        if (type.HasElementType && UsesSystemType(type.GetElementType()!))
+            return true;
+        return type.IsGenericType && type.GetGenericArguments().Any(UsesSystemType);
+    }
+
     private static bool StartsWithStorageOrPersistence(string name) =>
         name.StartsWith("Storage", StringComparison.Ordinal)
         || name.StartsWith("Persistence", StringComparison.Ordinal);

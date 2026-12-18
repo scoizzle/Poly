@@ -1,4 +1,5 @@
 using Poly.DomainModeling.Meaning;
+using Poly.Introspection;
 
 namespace Poly.Extensions.Storage;
 
@@ -8,17 +9,22 @@ namespace Poly.Extensions.Storage;
 /// words add their SQL defaults when the temporal language is loaded; vendor libraries register
 /// per-key SQL / CLR overrides (last wins). Raises no edge back into DomainModeling.
 /// </summary>
-public sealed class TypeMappingRegistry : ICloneable {
+public sealed class TypeMappingRegistry : ICloneable, IDomainTypeSpelling {
     private readonly Dictionary<string, string> _sqlOverrides = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _clrOverrides = new(StringComparer.OrdinalIgnoreCase);
     private readonly DomainTypeMap _words;
+    private readonly ITypeSystem? _target;
 
-    public TypeMappingRegistry(DomainTypeMap? words = null) {
+    /// <summary>A registry over the neutral word map; <paramref name="target"/> supplies CLR spellings. A
+    /// target that spells no definition, or no target, falls back to the host CLR spellings the neutral word names.</summary>
+    public TypeMappingRegistry(DomainTypeMap? words = null, ITypeSystem? target = null) {
         _words = words ?? new DomainTypeMap();
+        _target = target;
     }
 
     private TypeMappingRegistry(TypeMappingRegistry source) {
         _words = source._words.Clone();
+        _target = source._target;
         foreach (var pair in source._sqlOverrides)
             _sqlOverrides[pair.Key] = pair.Value;
         foreach (var pair in source._clrOverrides)
@@ -40,12 +46,42 @@ public sealed class TypeMappingRegistry : ICloneable {
         return GenericSqlDefault(domainType);
     }
 
-    /// <summary>Looks up the CLR type name for a domain type (override or neutral word spelling).</summary>
+    /// <summary>Looks up the CLR type name for a domain type (override, target spelling, or host fallback).</summary>
     public string ToClrTypeName(string domainType) {
         ArgumentException.ThrowIfNullOrWhiteSpace(domainType);
-        return _clrOverrides.TryGetValue(domainType, out var clrType)
-            ? clrType
-            : _words.Resolve(domainType);
+        if (_clrOverrides.TryGetValue(domainType, out var clrType))
+            return clrType;
+        if (_target is not null && _words.TargetSpelling(domainType, _target) is { } spelled)
+            return spelled;
+        return LegacyClrDefault(domainType);
+    }
+
+    /// <summary>
+    /// The permanent no-target fallback: the host CLR spelling a session with no target type system
+    /// keeps for master parity (also used when a target spells no definition). It is a named rule,
+    /// not a second spelling table: a target that spells a definition answers before this is reached.
+    /// </summary>
+    private string LegacyClrDefault(string domainType) {
+        var word = _words.Resolve(domainType);
+        if (_words.IncludesTemporalMappings) {
+            switch (word) {
+                case "DateTime": return "DateTime";
+                case "Date": return "DateOnly";
+                case "Time": return "TimeOnly";
+                case "Duration": return "TimeSpan";
+            }
+        }
+        return word switch {
+            "Text" => "string",
+            "Number" => "long",
+            "Int32" => "int",
+            "Boolean" => "bool",
+            "Decimal" => "decimal",
+            "Float" => "double",
+            "Uuid" => "Guid",
+            "Binary" => "byte[]",
+            _ => word,
+        };
     }
 
     /// <summary>Registers a per-key override for SQL column types. Last call wins.</summary>
@@ -61,6 +97,9 @@ public sealed class TypeMappingRegistry : ICloneable {
         ArgumentException.ThrowIfNullOrWhiteSpace(clrTypeName);
         _clrOverrides[domainType] = clrTypeName;
     }
+
+    /// <summary>The host spelling of a domain word for a session whose target spells none (the no-target fallback).</summary>
+    string IDomainTypeSpelling.Spell(string domainType) => ToClrTypeName(domainType);
 
     public TypeMappingRegistry Clone() => new(this);
 

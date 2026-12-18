@@ -208,7 +208,12 @@ public sealed partial class MinimalApiGenerator {
     private string VisibleType(string typeName) => CSharpEmit.QualifyForHost(_domain, typeName);
 
     private string GetClrTypeName(string domainType) =>
-        VisibleType(RuntimeAnalysisCache.ClrTypeName(_domain, domainType));
+        VisibleType(StorageTypeName(domainType));
+
+    // Storage's registry owns the CLR spelling (target spelling or the no-target host fallback),
+    // so generated host DTOs agree with the storage model's columns in every session.
+    private string StorageTypeName(string domainType) =>
+        RuntimeAnalysisCache.Session(_domain).StorageTypeMaps.ToClrTypeName(domainType);
 
     /// <summary>Generates the Minimal API Program.cs as a Syntax IR compilation unit.</summary>
     public CompilationUnitNode GenerateCompilationUnit(string dbContextName) {

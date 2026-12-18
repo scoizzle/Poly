@@ -1,7 +1,7 @@
 # Array access: cache the array in a typed local, don't window its elements
 
 **Status:** implemented as [IS7d](https://github.com/scoizzle/Poly/blob/067bde75f69646fdf134f7c53ffdf62b463f24fd/docs/plans/interpretation-simplification/tasks/IS7d.md) (`slice/IS7d`, merged `6db19380`). Numeric agreement is 92 across every nqueens run. Measurements taken 2026-10-23 on `plan/interpretation-simplification`.
-**Scope:** `Poly/Interpretation/Vm/Abi/` — `IndexAccess` emission, `SlotLocation`, the variable/storage model.
+**Scope:** `src/Poly.Interpretation/Vm/Abi/` — `IndexAccess` emission, `SlotLocation`, the variable/storage model.
 **Input:** [#262](https://github.com/scoizzle/Poly/pull/262) (frame windows) and the measurement in [`docs/perf-comparison/README.md`](../perf-comparison/README.md) §Why nqueens is the weakest row.
 
 ## The problem, measured
@@ -60,7 +60,7 @@ Every other use of the variable — assignment, argument, return, capture, `.Len
 That difference is what makes it cheaper than the window to get right:
 
 - **identity is preserved by construction.** The variable's slot still holds the handle, so nothing can observe a difference. A window replaces the representation and therefore needs an escape analysis proving the buffer cannot leak; a cache needs only that the name is not rebound.
-- **the heap contract already guarantees stability.** `VmManagedObjectHeap` exposes `Set`/`UnsafeSet`, but **no emitter site calls either** (`grep -rn "UnsafeSet\|\.Set(" Poly/Interpretation/Vm/Abi/` is empty), so entries are append-only and a handle maps to one object for the heap's lifetime. A cached element cannot go stale. If a future change starts recycling, this note's assumption is the thing to re-check.
+- **the heap contract already guarantees stability.** `VmManagedObjectHeap` exposes `Set`/`UnsafeSet`, but **no emitter site calls either** (`grep -rn "UnsafeSet\|\.Set(" src/Poly.Interpretation/Vm/Abi/` is empty), so entries are append-only and a handle maps to one object for the heap's lifetime. A cached element cannot go stale. If a future change starts recycling, this note's assumption is the thing to re-check.
 - **assignment order is the only predicate.** The local must be assigned before every use on every path, so the definition must dominate the uses.
 
 ## Conditions (all must hold, else the handle path)

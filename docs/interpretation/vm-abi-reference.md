@@ -53,7 +53,7 @@ through `heap.UnsafeGet`.
 
 ## Call Frame Layout
 
-The layout is defined once in `VmCall` (`Poly/Interpretation/Vm/VmCall.cs`).
+The layout is defined once in `VmCall` (`src/Poly.Interpretation/Vm/VmCall.cs`).
 A frame starts at `callSp = state.Stack.StackPointer`:
 
 ```

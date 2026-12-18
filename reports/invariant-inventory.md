@@ -45,7 +45,7 @@ The suite is overwhelmingly behavior tests: 27 of 8,173 (0.3%) are invariant-onl
 
 ## Invariant-only, kept as tests
 
-These hold for types or source files, not for runtime state. A production guard would have to scan the assembly with reflection at startup in the shipped compiler. That costs startup time, works against trimming, and `System.Reflection` is banned in `Poly.AbstractSyntax`, `Poly.Introspection` and `Poly/Interpretation/Analysis` (`Style/ArchitectureBoundaryTests`). A build-time check is the right home: these tests, or a Roslyn analyzer later.
+These hold for types or source files, not for runtime state. A production guard would have to scan the assembly with reflection at startup in the shipped compiler. That costs startup time, works against trimming, and `System.Reflection` is banned in `Poly.AbstractSyntax`, `Poly.Introspection` and `src/Poly.Interpretation/Analysis` (`Style/ArchitectureBoundaryTests`). A build-time check is the right home: these tests, or a Roslyn analyzer later.
 
 | test | invariant | where a guard would belong |
 |---|---|---|
@@ -86,4 +86,4 @@ In each of these the invariant part is a completeness check on the test's own ex
 
 ## Analyzer rules
 
-`CA1510`–`CA1513` are `warning` in the root `.editorconfig`. The solution raised four hits, all `CA1510`: `Poly.Runtime/PolicyRequest.cs` (3) and `Poly/Interpretation/Vm/Abi/AbiEmitter.cs` (1). Each was fixed with `ArgumentNullException.ThrowIfNull`. The custom whitespace messages in `PolicyRequest` are kept, because they are public behavior. The repo's 118 other explicit throws carry custom messages, which these rules do not flag.
+`CA1510`–`CA1513` are `warning` in the root `.editorconfig`. The solution raised four hits, all `CA1510`: `Poly.Runtime/PolicyRequest.cs` (3) and `src/Poly.Interpretation/Vm/Abi/AbiEmitter.cs` (1). Each was fixed with `ArgumentNullException.ThrowIfNull`. The custom whitespace messages in `PolicyRequest` are kept, because they are public behavior. The repo's 118 other explicit throws carry custom messages, which these rules do not flag.

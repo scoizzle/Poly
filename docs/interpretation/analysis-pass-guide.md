@@ -8,7 +8,7 @@ semantic analysis passes for the Poly Interpretation system.
 Analysis passes implement `INodeAnalyzer` and are composed into an `Analyzer` via
 `AnalyzerBuilder`. Each pass walks the AST in post-order, attaches metadata to nodes,
 and reports diagnostics. `Build` is registration order — the `Use*` chain is the schedule
-(align with CORE and `Poly/Interpretation/Analysis/README.md`).
+(align with CORE and `src/Poly.Interpretation/Analysis/README.md`).
 
 ## Pass Lifecycle
 

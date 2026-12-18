@@ -23,7 +23,7 @@ internal sealed record CatchBindingMetadata(Variable Declaration) : IAnalysisMet
 
 /// <summary>A <see cref="Parameter"/> use that is a different instance from the
 /// parameter in scope. The emitter follows this edge; it does not scan names.</summary>
-internal sealed record ParameterBindingMetadata(Parameter Declaration) : IAnalysisMetadata;
+public sealed record ParameterBindingMetadata(Parameter Declaration) : IAnalysisMetadata;
 
 /// <summary>One free binding of a <see cref="Lambda"/>, in tree-walk order.</summary>
 internal readonly record struct LambdaCaptureBinding(Variable? Variable, Parameter? Parameter);

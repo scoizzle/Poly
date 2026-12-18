@@ -42,7 +42,7 @@ Each item: what, why, evidence/anchors, rough size (S/M/L).
 
 1. **JSON Schema emitter** (S). Agents and tooling ask for it first. A thin artifact over the existing lowering; today there is no JSON Schema output anywhere in `Poly/`/`src/`.
 2. **JSON-LD context + RDFS export** (S). Cheapest door into the semantic-web world; gives every entity/property a resolvable term.
-3. **Per-domain docs + data dictionary** (S). `Poly/Interpretation/Mermaid/MermaidAstGenerator.cs` already emits Mermaid; add a searchable docs artifact and Excel/CSV export (LinkML ships both).
+3. **Per-domain docs + data dictionary** (S). `src/Poly.Interpretation/Mermaid/MermaidAstGenerator.cs` already emits Mermaid; add a searchable docs artifact and Excel/CSV export (LinkML ships both).
 4. **Annotated enums / value sets** (S). Enums exist; add optional `iri`/`term` metadata per member so a value set can map to schema.org/FHIR/OBO (LinkML's flagship feature).
 5. **Term annotations** (S). Optional `iri`, `label`, `description`, `deprecated`, `version` on entities/properties. Ontologies without IRIs/terms are not ontologies, and governance needs provenance.
 6. **Shipped Poly Agent Skill** (S). A `SKILL.md` teaching the golden workflow (`get_dsl_guide` → `.poly` → `apply_dsl` → analyze → export). OntoGPT and Neo4j both ship skills; the repo already has the skill infrastructure in use.
@@ -107,7 +107,7 @@ Present today:
 | Sim/print parity tests | `Poly.Tests/DomainModeling/Lowering/ParityTests.cs` |
 | C# emit | `Poly/DomainModeling/Lowering/DomainToCSharpExporter*.cs` |
 | EF Core `DbContext` + Minimal API + `.http` emit | `src/Poly.DslCompiler/{DbContextGenerator,MinimalApiGenerator,HttpFileGenerator}.cs`; goldens `Poly.Tests/DomainModeling/Compile/EmitGolden/crm-dslcompiler/` |
-| Mermaid visualization | `Poly/Interpretation/Mermaid/MermaidAstGenerator.cs` |
+| Mermaid visualization | `src/Poly.Interpretation/Mermaid/MermaidAstGenerator.cs` |
 | MCP authoring/runtime tools | `Poly.Mcp/Tools/*.cs` |
 | Domain libraries + `uses` | `docs/decisions/2026-08-14-domain-libraries.md` |
 | Storage packs (SQLite/SQL Server/MySQL) | `src/Poly.Packs.*` |

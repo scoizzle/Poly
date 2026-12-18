@@ -5,7 +5,7 @@ namespace Poly.Interpretation.Analysis.Semantics;
 /// <see cref="MethodDefinitionNode.Conversion"/>, declared on the source or the destination, implicit preferred. The
 /// marker is the whole convention: a method's name never makes it a conversion.
 /// </summary>
-internal static class ModeledConversions {
+public static class ModeledConversions {
     /// <summary>The conversion from <paramref name="source"/> to <paramref name="destination"/> a modeled definition declares, implicit preferred.</summary>
     public static ITypeConversion? Find(ITypeDefinition source, ITypeDefinition destination) {
         if (Find(source, destination, ConversionOperatorKind.Implicit) is { } declaredImplicit)

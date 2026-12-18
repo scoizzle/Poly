@@ -165,7 +165,7 @@ Fail-closed: missing storage (db/all); missing behavior/aggregate (all) → `Inv
 |-------|----------|
 | Analyzer builder / context / result | `Poly/Syntax/Analysis/` |
 | Node replacement | `NodeReplacementMetadata` |
-| Interpretation semantic passes | `Poly/Interpretation/Analysis/` |
+| Interpretation semantic passes | `src/Poly.Interpretation/Analysis/` |
 | Policy VM path | `DomainEntityInstance.EvaluatePolicy` → `DomainExpressionLoweringPass` → `Interpreter` |
 
 ---

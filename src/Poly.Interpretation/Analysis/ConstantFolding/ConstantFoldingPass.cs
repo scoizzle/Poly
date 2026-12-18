@@ -144,7 +144,6 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             TypeDefinitionReference or TypeIs or TypeOf or TypeReference => FoldResult.NotFoldable,
             UnionTypeReference or UsingStatement or Variable or YieldStatement => FoldResult.NotFoldable,
             WhileLoop => FoldResult.NotFoldable,
-            Poly.DomainModeling.Ontology.DomainObject => FoldResult.NotFoldable,
             Poly.AbstractSyntax.ExtensionNode => FoldResult.NotFoldable
         };
     }

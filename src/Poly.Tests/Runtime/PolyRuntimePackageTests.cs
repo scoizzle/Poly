@@ -7,9 +7,7 @@ namespace Poly.Tests.Runtime;
 /// <summary>
 /// Guards the R-01 assembly move and the R-05 namespace move: <see cref="IStoragePort"/>
 /// and <see cref="ConstraintFailureException"/> ship in their own BCL-only, separately
-/// packable assembly <c>Poly.Runtime</c>. The port is <c>Poly.Runtime.IStoragePort</c> in
-/// the emitted C#; only <see cref="ConstraintFailureException"/> keeps
-/// <c>Poly.DomainModeling.Runtime</c>, until R-07.
+/// packable assembly <c>Poly.Runtime</c>. Both are <c>Poly.Runtime.*</c> in the emitted C#.
 /// </summary>
 public class PolyRuntimePackageTests {
     [Test]

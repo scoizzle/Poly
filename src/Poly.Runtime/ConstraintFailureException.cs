@@ -1,4 +1,4 @@
-namespace Poly.DomainModeling.Runtime;
+namespace Poly.Runtime;
 
 /// <summary>
 /// Fail-closed constraint or create-job failure in a void export body

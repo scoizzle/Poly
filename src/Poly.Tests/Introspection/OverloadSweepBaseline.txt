@@ -28,7 +28,7 @@
   Poly.Runtime.DomainFailure.At(System.String)
   Poly.Runtime.DomainResult.get_IsSuccess()
   Poly.Runtime.DomainResult`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_ErrorMessage()
-  Poly.DomainModeling.Runtime.ConstraintFailureException.ctor(System.String)
+  Poly.Runtime.ConstraintFailureException.ctor(System.String)
   System.Text.RegularExpressions.Regex.IsMatch(System.String,System.String)
   Poly.Runtime.DomainFailure.Pattern(System.String,System.String,System.String)
   System.Collections.IList.Clear()
@@ -146,7 +146,7 @@
   Poly.Runtime.DomainResult.Failure(Poly.Runtime.DomainFailure)
   Poly.Runtime.DomainResult.Success()
   System.String.IsNullOrEmpty(System.String)
-  Poly.DomainModeling.Runtime.ConstraintFailureException.ctor(System.String)
+  Poly.Runtime.ConstraintFailureException.ctor(System.String)
   Poly.Runtime.DomainFailure.Required(System.String,System.String,System.String)
   System.Collections.IList.Clear()
   Poly.Runtime.DomainFailure.Stage(System.String,System.String,System.String)
@@ -171,7 +171,7 @@
   Poly.Runtime.DomainResult.Success()
   Poly.Runtime.DomainFailure.Stage(System.String,System.String,System.String)
   System.String.IsNullOrEmpty(System.String)
-  Poly.DomainModeling.Runtime.ConstraintFailureException.ctor(System.String)
+  Poly.Runtime.ConstraintFailureException.ctor(System.String)
   Poly.Runtime.DomainFailure.Required(System.String,System.String,System.String)
   System.Collections.IList.Clear()
   System.Object.ReferenceEquals(System.Object,System.Object)
@@ -478,7 +478,7 @@
   Poly.Runtime.DomainFailure.Policy(System.String,System.String,System.String)
   Poly.Runtime.DomainFailure.At(System.String)
   Poly.Runtime.DomainResult`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_ErrorMessage()
-  Poly.DomainModeling.Runtime.ConstraintFailureException.ctor(System.String)
+  Poly.Runtime.ConstraintFailureException.ctor(System.String)
   Poly.Runtime.DomainResult.Success()
   System.String.IsNullOrEmpty(System.String)
   Poly.Runtime.DomainFailure.Required(System.String,System.String,System.String)
@@ -518,7 +518,7 @@
   System.Collections.IList.Clear()
   System.Object.ReferenceEquals(System.Object,System.Object)
   Poly.Runtime.DomainResult`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_ErrorMessage()
-  Poly.DomainModeling.Runtime.ConstraintFailureException.ctor(System.String)
+  Poly.Runtime.ConstraintFailureException.ctor(System.String)
   System.String.Concat(System.String,System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
 ## poly file docs/probes/scratch-2026-10-14/banking.poly
@@ -714,7 +714,7 @@
   System.String.Concat(System.String,System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.DateOnly.AddDays(System.Int32)
-  Poly.DomainModeling.Runtime.ConstraintFailureException.ctor(System.String)
+  Poly.Runtime.ConstraintFailureException.ctor(System.String)
 ## poly file docs/probes/scratch-2026-10-14/restaurant.poly
   status: analysis-errors DMEFF011,DMEFF011,DMSTR006
 ## poly file docs/probes/scratch-2026-10-14/roastery.poly
@@ -731,7 +731,7 @@
   Poly.Runtime.DomainResult.get_IsSuccess()
   Poly.Runtime.DomainResult.Failure(Poly.Runtime.DomainFailure)
   Poly.Runtime.DomainResult.Success()
-  Poly.DomainModeling.Runtime.ConstraintFailureException.ctor(System.String)
+  Poly.Runtime.ConstraintFailureException.ctor(System.String)
   System.String.IsNullOrEmpty(System.String)
   Poly.Runtime.DomainFailure.Required(System.String,System.String,System.String)
   System.String.get_Length()
@@ -1722,13 +1722,13 @@
 ## csharp src/Poly.Tests/Interpretation/CSharpWriterUnitTests.cs #27
   errors: 0
 ## csharp src/Poly.Tests/Interpretation/CSharpWriterUnitTests.cs #28
-  errors: 0
+  errors: 1
 ## csharp src/Poly.Tests/Interpretation/CSharpWriterUnitTests.cs #29
-  errors: 1
-## csharp src/Poly.Tests/Interpretation/CSharpWriterUnitTests.cs #30
   errors: 0
-## csharp src/Poly.Tests/Interpretation/CSharpWriterUnitTests.cs #31
+## csharp src/Poly.Tests/Interpretation/CSharpWriterUnitTests.cs #30
   errors: 1
+## csharp src/Poly.Tests/Interpretation/CSharpWriterUnitTests.cs #31
+  errors: 0
 ## csharp src/Poly.Tests/Interpretation/CallFrameArgumentTests.cs #0
   errors: 0
 ## csharp src/Poly.Tests/Interpretation/CallFrameArgumentTests.cs #1

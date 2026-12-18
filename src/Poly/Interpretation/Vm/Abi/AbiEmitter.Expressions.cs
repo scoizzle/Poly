@@ -541,7 +541,7 @@ public static partial class AbiEmitter {
     private static Expression TemporalMemberWord(Expression read, Type clr, string name, Context ctx) {
         var box = Variable(typeof(object), "_temporal");
         var word = LocalType.Encode(Convert(box, clr), clr, ctx.HeapLocal);
-        var ctor = typeof(Poly.DomainModeling.Runtime.ConstraintFailureException)
+        var ctor = typeof(Poly.Runtime.ConstraintFailureException)
             .GetConstructor([typeof(string)]);
         if (ctor is null)
             throw new VmCompileRejectedException(

@@ -104,9 +104,7 @@ public sealed class CSharpWriter {
             names.Add("System");
         if (UsesCollections(body))
             names.Add("System.Collections.Generic");
-        if (UsesConstraintFailure(body))
-            names.Add("Poly.DomainModeling.Runtime");
-        if (UsesDomainResult(body))
+        if (UsesConstraintFailure(body) || UsesDomainResult(body))
             names.Add("Poly.Runtime");
         var ordered = new List<string>(names);
         ordered.Sort(CompareUsings);
@@ -206,10 +204,7 @@ public sealed class CSharpWriter {
             header.AppendLine();
         }
         if (constraintFailure || domainResult) {
-            if (constraintFailure)
-                header.AppendLine("using Poly.DomainModeling.Runtime;");
-            if (domainResult)
-                header.AppendLine("using Poly.Runtime;");
+            header.AppendLine("using Poly.Runtime;");
             header.AppendLine();
         }
         return header.ToString();

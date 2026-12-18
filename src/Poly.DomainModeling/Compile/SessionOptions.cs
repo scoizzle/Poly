@@ -3,8 +3,8 @@ namespace Poly.DomainModeling.Compile;
 /// <summary>
 /// The inputs a session's library selection came from: the catalog the ids
 /// resolve against, the implicit id set a document without <c>uses</c> falls
-/// back to, the host target, and the host's storage vendor and host-loaded
-/// libraries. A reload reuses them, so it never falls back to
+/// back to, the host target, and the host-loaded libraries. A reload reuses
+/// them, so it never falls back to
 /// <see cref="LibraryCatalog.Core"/>.
 /// </summary>
 public sealed record SessionOptions(
@@ -36,14 +36,6 @@ public sealed record SessionOptions(
     /// extension id, so a reload keeps it.
     /// </summary>
     public bool Authoring { get; init; }
-
-    /// <summary>
-    /// The storage library the host chose (a vendor id, or the generic persistence id), or null
-    /// when the host chose none. <see cref="LibrarySelection.Resolve"/> replaces a listed
-    /// <c>persistence</c> with it in place and appends it only when no storage compiler is
-    /// listed. Only a host that picks a database (a facade, not a document) sets it.
-    /// </summary>
-    public string? StorageVendor { get; init; }
 
     /// <summary>
     /// Libraries the host loaded outside the document's <c>uses</c>. They join the selection

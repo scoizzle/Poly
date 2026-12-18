@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
-using Poly.DomainModeling.Libraries.Http;
+using Poly.Extensions.Http;
 using Poly.DomainModeling.Ontology;
 using Poly.DslCompiler;
 using Poly.Extensions.Storage.Sqlite;
@@ -21,7 +21,7 @@ public sealed class GeneratedCSharpQualityTests {
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
-    private static readonly string[] Seed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
+    private static readonly string[] Seed = [.. ProductCatalog.AuthoringSeed, "sqlite"];
 
     // The issue's shapes: required Text with a length lower bound, an email pattern, and the same
     // property assigned by an action (create and assign both print a pattern guard).
@@ -141,7 +141,7 @@ public sealed class GeneratedCSharpQualityTests {
             : TestCatalogs.Core.With(new HttpLibrary());
         string[] seed = persistence
             ? Seed
-            : [.. LibraryCatalog.ProductAuthoring];
+            : [.. ProductCatalog.AuthoringSeed];
         var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, seed, catalog);
         var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), seed);
         var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);

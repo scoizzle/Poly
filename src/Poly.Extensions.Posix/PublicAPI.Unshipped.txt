@@ -1,0 +1,8 @@
+#nullable enable
+Poly.Extensions.Posix.PosixLibrary
+Poly.Extensions.Posix.PosixLibrary.Id.get -> string!
+Poly.Extensions.Posix.PosixLibrary.PosixLibrary() -> void
+Poly.Extensions.Posix.PosixLibrary.Register(Poly.DomainModeling.Compile.SessionBuilder! builder) -> void
+const Poly.Extensions.Posix.PosixLibrary.LibraryId = "posix" -> string!
+const Poly.Extensions.Posix.PosixLibrary.SurfaceVersion = "posix-2024" -> string!
+const Poly.Extensions.Posix.PosixLibrary.TargetId = "posix" -> string!

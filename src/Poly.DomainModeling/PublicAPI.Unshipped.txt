@@ -919,7 +919,7 @@ Poly.DomainModeling.Analysis.EffectPostcondition.EffectPostcondition(Poly.Abstra
 *REMOVED*Poly.DomainModeling.Analysis.ExpressionTypeCheckRegistry.TryCheck(Poly.Analysis.AnalysisContext! context, Poly.DomainModeling.Ontology.DomainExpression! expression, Poly.DomainModeling.Analysis.ExpressionTypeCheckScope scope) -> bool
 Poly.DomainModeling.Analysis.ExpressionTypeCheckRegistry.TryCheck(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.DomainModeling.Ontology.DomainExpression! expression, Poly.DomainModeling.Analysis.ExpressionTypeCheckScope scope) -> bool
 *REMOVED*Poly.DomainModeling.Analysis.HttpSurfacePass.Analyze(Poly.Analysis.AnalysisContext! context, Poly.Ast.Node! node) -> void
-Poly.DomainModeling.Analysis.HttpSurfacePass.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
+*REMOVED*Poly.DomainModeling.Analysis.HttpSurfacePass.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
 *REMOVED*Poly.DomainModeling.Analysis.IExpressionTypeCheck.Check(Poly.Analysis.AnalysisContext! context, Poly.DomainModeling.Ontology.DomainExpression! expression, Poly.DomainModeling.Analysis.ExpressionTypeCheckScope scope) -> void
 Poly.DomainModeling.Analysis.IExpressionTypeCheck.Check(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.DomainModeling.Ontology.DomainExpression! expression, Poly.DomainModeling.Analysis.ExpressionTypeCheckScope scope) -> void
 *REMOVED*Poly.DomainModeling.Analysis.PersistenceSurfacePass.Analyze(Poly.Analysis.AnalysisContext! context, Poly.Ast.Node! node) -> void
@@ -2407,7 +2407,7 @@ Poly.DomainModeling.Evolution.AddDomainLibraryChange.ExtensionId.init -> void
 *REMOVED*Poly.ZipAllExtension.extension<T1>(System.Collections.Generic.IEnumerable<T1>!)
 *REMOVED*Poly.ZipAllExtension.extension<T1>(System.Collections.Generic.IEnumerable<T1>!).ZipAll<T2>(System.Collections.Generic.IEnumerable<T2>! second) -> System.Collections.Generic.IEnumerable<(T1?, T2?)>!
 *REMOVED*const Poly.DomainModeling.Compile.ExtensionCatalog.StorageFacetsId = "storage" -> string!
-const Poly.DomainModeling.Compile.LibraryCatalog.StorageFacetsId = "storage" -> string!
+*REMOVED*const Poly.DomainModeling.Compile.LibraryCatalog.StorageFacetsId = "storage" -> string!
 *REMOVED*const Poly.DomainModeling.Compile.ExtensionCatalog.TemporalId = "temporal" -> string!
 const Poly.DomainModeling.Compile.LibraryCatalog.TemporalId = "temporal" -> string!
 *REMOVED*override Poly.DomainModeling.Evolution.AddDomainExtensionChange.<Clone>$() -> Poly.DomainModeling.Evolution.AddDomainExtensionChange!
@@ -2428,11 +2428,11 @@ static Poly.DomainModeling.Compile.DomainSession.Open(Poly.DomainModeling.Ontolo
 *REMOVED*static Poly.DomainModeling.Compile.ExtensionCatalog.Core.get -> Poly.DomainModeling.Compile.ExtensionCatalog!
 static Poly.DomainModeling.Compile.LibraryCatalog.Core.get -> Poly.DomainModeling.Compile.LibraryCatalog!
 *REMOVED*static Poly.DomainModeling.Compile.ExtensionCatalog.Seed(string! name) -> System.Collections.Generic.IReadOnlyList<string!>!
-static Poly.DomainModeling.Compile.LibraryCatalog.Seed(string! name) -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Compile.LibraryCatalog.Seed(string! name) -> System.Collections.Generic.IReadOnlyList<string!>!
 *REMOVED*static Poly.DomainModeling.Compile.ExtensionCatalog.SeedNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
 static Poly.DomainModeling.Compile.LibraryCatalog.SeedNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
 *REMOVED*static Poly.DomainModeling.Compile.ExtensionCatalog.TrySeed(string! name) -> Poly.DomainModeling.Compile.SeedResult
-static Poly.DomainModeling.Compile.LibraryCatalog.TrySeed(string! name) -> Poly.DomainModeling.Compile.SeedResult
+Poly.DomainModeling.Compile.LibraryCatalog.TrySeed(string! name) -> Poly.DomainModeling.Compile.SeedResult
 *REMOVED*static Poly.DomainModeling.Compile.SessionOptions.Bare(Poly.DomainModeling.Compile.ExtensionCatalog! catalog) -> Poly.DomainModeling.Compile.SessionOptions!
 static Poly.DomainModeling.Compile.SessionOptions.Bare(Poly.DomainModeling.Compile.LibraryCatalog! catalog) -> Poly.DomainModeling.Compile.SessionOptions!
 *REMOVED*static Poly.DomainModeling.Evolution.AddDomainExtensionChange.operator !=(Poly.DomainModeling.Evolution.AddDomainExtensionChange? left, Poly.DomainModeling.Evolution.AddDomainExtensionChange? right) -> bool
@@ -4589,7 +4589,7 @@ Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.extensi
 static Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.AddStorageConvention(this Poly.DomainModeling.Compile.SessionBuilder! builder, Poly.DomainModeling.Libraries.Storage.IStorageConvention! convention) -> Poly.DomainModeling.Compile.SessionBuilder!
 static Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.get_StorageConventions(Poly.DomainModeling.Compile.DomainSession! session) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Libraries.Storage.IStorageConvention!>!
 static Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.get_StorageConventions(Poly.DomainModeling.Compile.SessionBuilder! builder) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Libraries.Storage.IStorageConvention!>!
-Poly.DomainModeling.Compile.ILibrarySelectionRule.HandlesHostVendor.get -> bool
+*REMOVED*Poly.DomainModeling.Compile.ILibrarySelectionRule.HandlesHostVendor.get -> bool
 Poly.DomainModeling.Libraries.Storage.StorageLibrarySelectionRule.HandlesHostVendor.get -> bool
 *REMOVED*Poly.DomainModeling.Analysis.PersistenceSurfaceMetadata
 *REMOVED*Poly.DomainModeling.Analysis.PersistenceSurfaceMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.PersistenceSurfaceMetadata!
@@ -4824,7 +4824,7 @@ Poly.DomainModeling.Libraries.Storage.StorageLibrarySelectionRule.HandlesHostVen
 Poly.DomainModeling.Meaning.DomainTypeMap
 Poly.DomainModeling.Meaning.DomainTypeMap.Clone() -> Poly.DomainModeling.Meaning.DomainTypeMap!
 Poly.DomainModeling.Meaning.DomainTypeMap.DomainTypeMap() -> void
-Poly.DomainModeling.Meaning.DomainTypeMap.HasOverrides.get -> bool
+*REMOVED*Poly.DomainModeling.Meaning.DomainTypeMap.HasOverrides.get -> bool
 Poly.DomainModeling.Meaning.DomainTypeMap.IncludesTemporalMappings.get -> bool
 Poly.DomainModeling.Meaning.DomainTypeMap.Override(string! domainType, string! targetType) -> void
 Poly.DomainModeling.Meaning.DomainTypeMap.Resolve(string! domainType) -> string!
@@ -4839,7 +4839,7 @@ static Poly.DomainModeling.Analysis.EntityStructureFacts.SlotKindFor(Poly.Domain
 Poly.DomainModeling.Analysis.VerifiedRanges
 static Poly.DomainModeling.Analysis.VerifiedRanges.Compute(Poly.DomainModeling.Ontology.Entity! entity, System.Func<Poly.DomainModeling.Ontology.Action!, Poly.DomainModeling.Analysis.ActionInvariantMetadata?>! invariants) -> System.Collections.Generic.Dictionary<string!, (Poly.DomainModeling.Analysis.ValueRange? Range, bool Verified)>!
 static Poly.DomainModeling.Lowering.DomainModuleLowering.CreateValueOf(Poly.DomainModeling.Ontology.Property! property, Poly.AbstractSyntax.Nodes.Parameter! parameter) -> Poly.AbstractSyntax.Node!
-static Poly.DomainModeling.Lowering.DomainModuleLowering.ToCamelCase(string! name) -> string!
+*REMOVED*static Poly.DomainModeling.Lowering.DomainModuleLowering.ToCamelCase(string! name) -> string!
 Poly.DomainModeling.Ontology.StructuralExpressionPrinter
 static Poly.DomainModeling.Ontology.StructuralExpressionPrinter.EscapeStringLiteral(string! value) -> string!
 Poly.DomainModeling.Meaning.DomainTypeWords
@@ -4864,3 +4864,31 @@ static Poly.DomainModeling.Analysis.DomainSemanticLookupExtensions.GetTypeLookup
 Poly.DomainModeling.Lowering.FailureCalls
 static Poly.DomainModeling.Lowering.FailureCalls.Call(Poly.Runtime.DomainFailureKind kind, Poly.AbstractSyntax.Node! message, string? elementPath = null, string? guard = null) -> Poly.AbstractSyntax.Node!
 static Poly.DomainModeling.Lowering.FailureCalls.Return(Poly.AbstractSyntax.Node! resultType, Poly.Runtime.DomainFailureKind kind, Poly.AbstractSyntax.Node! message, string? elementPath = null, string? guard = null) -> Poly.AbstractSyntax.Nodes.Return!
+*REMOVED*Poly.DomainModeling.Analysis.HttpSurfaceMetadata
+*REMOVED*Poly.DomainModeling.Analysis.HttpSurfaceMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.HttpSurfaceMetadata!
+*REMOVED*Poly.DomainModeling.Analysis.HttpSurfaceMetadata.Equals(Poly.DomainModeling.Analysis.HttpSurfaceMetadata? other) -> bool
+*REMOVED*Poly.DomainModeling.Analysis.HttpSurfaceMetadata.HttpSurfaceMetadata() -> void
+*REMOVED*Poly.DomainModeling.Analysis.HttpSurfacePass
+*REMOVED*Poly.DomainModeling.Analysis.HttpSurfacePass.HttpSurfacePass() -> void
+*REMOVED*Poly.DomainModeling.Analysis.HttpSurfacePass.PassName.get -> string!
+*REMOVED*Poly.DomainModeling.Libraries.Http.HttpLibrary
+*REMOVED*Poly.DomainModeling.Libraries.Http.HttpLibrary.HttpLibrary(Poly.DomainModeling.Compile.IArtifactContributor? contributor = null) -> void
+*REMOVED*Poly.DomainModeling.Libraries.Http.HttpLibrary.Id.get -> string!
+*REMOVED*Poly.DomainModeling.Libraries.Http.HttpLibrary.Register(Poly.DomainModeling.Compile.SessionBuilder! builder) -> void
+*REMOVED*Poly.DomainModeling.Libraries.Platform.PosixLibrary
+*REMOVED*Poly.DomainModeling.Libraries.Platform.PosixLibrary.Id.get -> string!
+*REMOVED*Poly.DomainModeling.Libraries.Platform.PosixLibrary.PosixLibrary() -> void
+*REMOVED*Poly.DomainModeling.Libraries.Platform.PosixLibrary.Register(Poly.DomainModeling.Compile.SessionBuilder! builder) -> void
+*REMOVED*Poly.DomainModeling.Compile.SessionOptions.StorageVendor.get -> string?
+*REMOVED*Poly.DomainModeling.Compile.SessionOptions.StorageVendor.init -> void
+*REMOVED*const Poly.DomainModeling.Analysis.HttpSurfacePass.Id = "HttpSurface" -> string!
+*REMOVED*const Poly.DomainModeling.Libraries.Platform.PosixLibrary.LibraryId = "posix" -> string!
+*REMOVED*const Poly.DomainModeling.Libraries.Platform.PosixLibrary.SurfaceVersion = "posix-2024" -> string!
+*REMOVED*const Poly.DomainModeling.Libraries.Platform.PosixLibrary.TargetId = "posix" -> string!
+*REMOVED*override Poly.DomainModeling.Analysis.HttpSurfaceMetadata.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Analysis.HttpSurfaceMetadata.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Analysis.HttpSurfaceMetadata.ToString() -> string!
+*REMOVED*static Poly.DomainModeling.Analysis.HttpSurfaceMetadata.operator !=(Poly.DomainModeling.Analysis.HttpSurfaceMetadata? left, Poly.DomainModeling.Analysis.HttpSurfaceMetadata? right) -> bool
+*REMOVED*static Poly.DomainModeling.Analysis.HttpSurfaceMetadata.operator ==(Poly.DomainModeling.Analysis.HttpSurfaceMetadata? left, Poly.DomainModeling.Analysis.HttpSurfaceMetadata? right) -> bool
+Poly.DomainModeling.Compile.LibraryCatalog.WithSeed(string! name, System.Collections.Generic.IReadOnlyList<string!>! ids) -> Poly.DomainModeling.Compile.LibraryCatalog!
+Poly.DomainModeling.Compile.LibraryCatalog.WithSelectionRule(Poly.DomainModeling.Compile.ILibrarySelectionRule! rule) -> Poly.DomainModeling.Compile.LibraryCatalog!

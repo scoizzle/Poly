@@ -3,7 +3,7 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 // MinimalApiGenerator (RouteKey) — the one place the generated host reads an entity's route key.
 public sealed partial class MinimalApiGenerator {

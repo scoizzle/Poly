@@ -1,4 +1,4 @@
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 using Polyc;
 using Polyc.Lsp;

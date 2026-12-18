@@ -341,7 +341,5 @@ public sealed partial class DomainModuleLowering {
 
     // ── String helpers ──────────────────────────────────────────
 
-    public static string ToCamelCase(string name) => DomainTypeMapping.ToCamelCase(name);
-
     internal static string ToPascalCase(string name) => DomainTypeMapping.ToPascalCase(name);
 }

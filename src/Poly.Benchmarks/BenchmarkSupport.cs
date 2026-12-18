@@ -16,11 +16,17 @@ namespace Poly.Benchmarks;
 public static class BenchmarkSupport {
     /// <summary>The core language plus storage facet and generic persistence libraries over C#'s
     /// explicit target. Core itself holds no storage; the benchmark host composes the default set.</summary>
-    public static LibraryCatalog CoreStorageCatalog { get; } = new LibraryCatalog()
-        .With(new TemporalLibrary())
-        .With(new StorageFacetLibrary())
-        .With(new PersistenceEmitLibrary())
-        .WithTargetTypeSystem(CSharpTypeSystem.Shared);
+    public static LibraryCatalog CoreStorageCatalog { get; } = ComposeCoreStorageCatalog();
+
+    private static LibraryCatalog ComposeCoreStorageCatalog() {
+        var facets = new StorageFacetLibrary();
+        return new LibraryCatalog()
+            .With(new TemporalLibrary())
+            .With(facets)
+            .With(new PersistenceEmitLibrary())
+            .WithSeed("authoring", [facets.Id])
+            .WithTargetTypeSystem(CSharpTypeSystem.Shared);
+    }
 
     /// <summary>This checkout's root: the parent of the directory holding this file at build time.</summary>
     public static string RepoRoot { get; } = RootOfFile();
@@ -71,7 +77,7 @@ public static class BenchmarkSupport {
                 DslSyntaxTree.Parse(text),
                 new SessionOptions(
                     CoreStorageCatalog,
-                    [LibraryCatalog.StorageFacetsId, PersistenceEmitLibrary.LibraryId]) {
+                    [.. CoreStorageCatalog.Seed("authoring"), PersistenceEmitLibrary.LibraryId]) {
                     Authoring = true,
                     TargetTypeSystem = CSharpTypeSystem.Shared,
                 });

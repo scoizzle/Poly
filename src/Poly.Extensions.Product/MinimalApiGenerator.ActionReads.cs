@@ -10,7 +10,7 @@ using Poly.Runtime;
 
 
 using Poly.Interpretation;
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 // MinimalApiGenerator (ActionReads) — the stored navigation state an action route reads, from the final lowered module.
 public sealed partial class MinimalApiGenerator {

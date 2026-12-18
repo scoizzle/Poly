@@ -5,7 +5,7 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.CSharp;
 
 using Poly.Interpretation;
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 /// <summary>
 /// The two <c>[Range]</c> argument constants for a numeric DTO member, and the single place the

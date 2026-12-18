@@ -130,18 +130,19 @@ public sealed class DslCompiler {
         // always wins for the Minimal API provider, so its vendor is the host vendor the catalog
         // is built with, and it is the storage vendor library selection puts in place of generic
         // persistence.
+        var entities = mode is CompileMode.Entities;
         var vendor = VendorOf(dbms);
         var catalog = _catalogFactory(vendor);
         ArgumentNullException.ThrowIfNull(catalog);
+        // Selection binds the host vendor here, not in the catalog: Entities mode applies none.
+        catalog = catalog.WithSelectionRule(new StorageLibrarySelectionRule(entities ? null : vendor));
         foreach (var library in extraLibraries) {
             if (!catalog.Contains(library.Id))
                 catalog = catalog.With(library);
         }
 
-        var entities = mode is CompileMode.Entities;
         var options = new SessionOptions(
-            catalog, entities ? LibraryCatalog.ProductAuthoring : _implicitIds) {
-            StorageVendor = entities ? null : vendor,
+            catalog, entities ? catalog.Seed("authoring") : _implicitIds) {
             HostIds = extraLibraries.Select(library => library.Id).Distinct(StringComparer.Ordinal).ToList(),
         };
         var compiled = new PolyCompiler(catalog, options).Compile(polyText);

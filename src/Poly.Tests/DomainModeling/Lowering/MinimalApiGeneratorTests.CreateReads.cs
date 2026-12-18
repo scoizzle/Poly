@@ -1,7 +1,7 @@
 namespace Poly.Tests.DomainModeling.Lowering;
 
 /// <summary>P-11b (#687): the walk that gives an action route its loads, entered at a create
-/// (<see cref="Poly.Packs.Product.MinimalApiGenerator.ReadsOfCreate"/>): one root per Required link.</summary>
+/// (<see cref="Poly.Extensions.Product.MinimalApiGenerator.ReadsOfCreate"/>): one root per Required link.</summary>
 public partial class MinimalApiGeneratorTests {
     [Test]
     public async Task CreateReads_ARequiredLink_IsARootOfTheCreateTree() {
@@ -59,7 +59,7 @@ public partial class MinimalApiGeneratorTests {
         var compile = CompileForHost(SectionPoly);
         var section = compile.Domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Single(e => e.Name == "Section");
 
-        var refusal = Assert.Throws<Poly.Packs.Product.ActionReadsRefusedException>(
+        var refusal = Assert.Throws<Poly.Extensions.Product.ActionReadsRefusedException>(
             () => HostGenerator(compile).ReadsOfCreate(section, new HashSet<string> { "course", "nope" }));
 
         await Assert.That(refusal.Message).Contains("Section.Create");
@@ -76,7 +76,7 @@ public partial class MinimalApiGeneratorTests {
             new Poly.AbstractSyntax.Nodes.Member(new Poly.AbstractSyntax.Nodes.ThisReference(), "LinkRelated"),
             new Poly.AbstractSyntax.Nodes.Constant("course"), new Poly.AbstractSyntax.Nodes.Constant(null!)));
 
-        var refusal = Assert.Throws<Poly.Packs.Product.ActionReadsRefusedException>(
+        var refusal = Assert.Throws<Poly.Extensions.Product.ActionReadsRefusedException>(
             () => WithBody(compile, "Section", "__BodyOfCreate", body).Generate("Ctx"));
 
         await Assert.That(refusal.Message).Contains("Section.Create");

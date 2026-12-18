@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 using Poly.Tests.Docs;
 
 namespace Poly.Tests.DomainModeling.Parsing;
@@ -261,7 +261,7 @@ internal static class ResolverErrorSiteScanner {
             var session = DomainSession.ForSource(
                 DslFrontEnd.Instance,
                 text,
-                [.. LibraryCatalog.ProductAuthoring, ResolverFacetProbeLibrary.LibraryId],
+                [.. ProductCatalog.AuthoringSeed, ResolverFacetProbeLibrary.LibraryId],
                 catalog);
             new DomainResolver(DslSyntaxTree.Parse(text), session).Resolve();
             return null;

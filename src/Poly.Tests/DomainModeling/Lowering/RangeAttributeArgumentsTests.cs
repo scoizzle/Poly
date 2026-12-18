@@ -1,4 +1,4 @@
-using Poly.DomainModeling.Libraries.Http;
+using Poly.Extensions.Http;
 using Poly.Extensions.CSharp;
 
 using CompileMode = Poly.DslCompiler.CompileMode;
@@ -21,7 +21,7 @@ public class RangeAttributeArgumentsTests {
 
     private static (Constant Minimum, Constant Maximum) Bounds(
         string clrType, object? minimum, object? maximum) {
-        var args = Poly.Packs.Product.RangeAttributeArguments.Build(clrType, minimum, maximum);
+        var args = Poly.Extensions.Product.RangeAttributeArguments.Build(clrType, minimum, maximum);
         return ((Constant)args[0], (Constant)args[1]);
     }
 
@@ -86,7 +86,7 @@ public class RangeAttributeArgumentsTests {
         // Issue #800: long.MaxValue is beyond int, so the typed constructor carries it exactly.
         // The value is the CLR type's real max — never double.MaxValue, which would claim a
         // reachable range the member does not have.
-        var args = Poly.Packs.Product.RangeAttributeArguments.Build("long", 0L, null);
+        var args = Poly.Extensions.Product.RangeAttributeArguments.Build("long", 0L, null);
         await Assert.That(args.Count).IsEqualTo(3);
         await Assert.That(((Constant)args[1]).Value).IsEqualTo("0");
         await Assert.That(((Constant)args[2]).Value).IsEqualTo("9223372036854775807");
@@ -105,7 +105,7 @@ public class RangeAttributeArgumentsTests {
         // Issue #800: RangeAttribute has no (long, long), so an integral bound beyond int goes
         // through (Type, string, string). The double constructor rounded 2^53 + 1 down to 2^53
         // and long.MaxValue up to 2^63, which overflows when the attribute casts it back.
-        var args = Poly.Packs.Product.RangeAttributeArguments.Build("long", 0.0, 5_000_000_000.0);
+        var args = Poly.Extensions.Product.RangeAttributeArguments.Build("long", 0.0, 5_000_000_000.0);
         await Assert.That(args.Count).IsEqualTo(3);
         await Assert.That(((Constant)args[1]).Value).IsEqualTo("0");
         await Assert.That(((Constant)args[2]).Value).IsEqualTo("5000000000");
@@ -116,13 +116,13 @@ public class RangeAttributeArgumentsTests {
     [Test]
     public async Task BoundAboveDoublePrecision_OnLong_IsExact() {
         // 2^53 + 1 is the first long a double cannot carry; long.MaxValue - 1 rounds up to 2^63.
-        var abovePrecision = Poly.Packs.Product.RangeAttributeArguments.Build("long", 0L, 9_007_199_254_740_993L);
+        var abovePrecision = Poly.Extensions.Product.RangeAttributeArguments.Build("long", 0L, 9_007_199_254_740_993L);
         await Assert.That(((Constant)abovePrecision[2]).Value).IsEqualTo("9007199254740993");
 
-        var nearMax = Poly.Packs.Product.RangeAttributeArguments.Build("long", 0L, long.MaxValue - 1);
+        var nearMax = Poly.Extensions.Product.RangeAttributeArguments.Build("long", 0L, long.MaxValue - 1);
         await Assert.That(((Constant)nearMax[2]).Value).IsEqualTo("9223372036854775806");
 
-        var max = Poly.Packs.Product.RangeAttributeArguments.Build("long", null, null);
+        var max = Poly.Extensions.Product.RangeAttributeArguments.Build("long", null, null);
         await Assert.That(((Constant)max[1]).Value).IsEqualTo("-9223372036854775808");
         await Assert.That(((Constant)max[2]).Value).IsEqualTo("9223372036854775807");
     }
@@ -139,7 +139,7 @@ public class RangeAttributeArgumentsTests {
 
     [Test]
     public async Task DecimalTarget_UsesTypeofDecimalAndInvariantStrings() {
-        var args = Poly.Packs.Product.RangeAttributeArguments.Build("decimal", 0.0, 100.0);
+        var args = Poly.Extensions.Product.RangeAttributeArguments.Build("decimal", 0.0, 100.0);
         await Assert.That(args.Count).IsEqualTo(3);
         var printed = string.Concat(args.Select(a => new CSharpWriter().Write(a)));
         await Assert.That(printed).Contains("typeof(decimal)");
@@ -159,7 +159,7 @@ public class RangeAttributeArgumentsTests {
 
     [Test]
     public async Task OpenDecimalRange_CapsAtDecimalBoundsAsStrings() {
-        var args = Poly.Packs.Product.RangeAttributeArguments.Build("decimal", null, null);
+        var args = Poly.Extensions.Product.RangeAttributeArguments.Build("decimal", null, null);
         var minText = decimal.MinValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var maxText = decimal.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
         await Assert.That(((Constant)args[1]).Value).IsEqualTo(minText);
@@ -176,11 +176,11 @@ public class RangeAttributeArgumentsTests {
     /// shape and text are unchanged for ordinary bounds, and a bound above 2^53 stays exact.</summary>
     [Test]
     public async Task VerifiedRangeDto_AttributeUnchanged() {
-        var args = Poly.Packs.Product.RangeAttributeArguments.Build("decimal", 0m, 100m);
+        var args = Poly.Extensions.Product.RangeAttributeArguments.Build("decimal", 0m, 100m);
         await Assert.That(((Constant)args[1]).Value).IsEqualTo("0");
         await Assert.That(((Constant)args[2]).Value).IsEqualTo("100");
 
-        var exact = Poly.Packs.Product.RangeAttributeArguments.Build("decimal", 9007199254740993m, null);
+        var exact = Poly.Extensions.Product.RangeAttributeArguments.Build("decimal", 9007199254740993m, null);
         await Assert.That(((Constant)exact[1]).Value).IsEqualTo("9007199254740993");
     }
 

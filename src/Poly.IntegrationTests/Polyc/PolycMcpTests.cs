@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 using Poly.Compile;
 using Poly.Mcp;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 using Poly.Tests.Polyc;
 
 namespace Poly.IntegrationTests.Polyc;

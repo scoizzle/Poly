@@ -2,7 +2,7 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 // MinimalApiGenerator (Dtos) — entity and action DTO type builders and their validation attributes.
 public sealed partial class MinimalApiGenerator {

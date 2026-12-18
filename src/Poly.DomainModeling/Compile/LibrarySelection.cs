@@ -6,7 +6,7 @@ public union SelectionResult(SelectedIds, SelectionFailure);
 /// <summary>The chosen extension ids, in load order.</summary>
 public sealed record SelectedIds(IReadOnlyList<string> Ids);
 
-/// <summary>A blank, repeated, unknown or non-storage-vendor id.</summary>
+/// <summary>A blank, repeated or unknown id.</summary>
 public sealed record SelectionFailure(Exception Error);
 
 /// <summary>A loaded session, or why loading refused the ids.</summary>
@@ -42,7 +42,7 @@ public static class LibrarySelection {
     /// <summary>
     /// The failure-returning form of <see cref="Resolve"/>: the same
     /// <see cref="ArgumentException"/> / <see cref="InvalidOperationException"/> for a blank, repeated,
-    /// unknown or non-storage-vendor id instead of throwing it past this entry.
+    /// unknown id instead of throwing it past this entry.
     /// </summary>
     public static SelectionResult TryResolve(
         IReadOnlyList<string> documentUses,
@@ -71,11 +71,6 @@ public static class LibrarySelection {
         if (fromDocument)
             ValidateDocumentUses(documentUses);
         var rules = catalog.SelectionRules;
-        if (options.StorageVendor is { } vendor
-            && !rules.Any(rule => rule.HandlesHostVendor))
-            throw new InvalidOperationException(
-                $"Storage vendor '{vendor}' cannot be selected: no library in this catalog supplies a "
-                + "selection rule for host storage vendors.");
         var chosen = fromDocument ? documentUses : options.ImplicitIds;
         foreach (var id in chosen)
             catalog.Resolve(id);

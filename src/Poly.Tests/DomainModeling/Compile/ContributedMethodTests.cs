@@ -4,7 +4,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 using Poly.Interpretation;
 namespace Poly.Tests.DomainModeling.Compile;
@@ -528,7 +528,7 @@ public class ContributedMethodTests {
         string poly, IDomainLibrary library, bool withPersistence = true, params DomainChange[] afterParse) {
         var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared);
         builder.LoadCore();
-        foreach (var id in LibraryCatalog.ProductAuthoring)
+        foreach (var id in ProductCatalog.AuthoringSeed)
             builder.Load(TestCatalogs.Core.Resolve(id));
         // The storage request facts need the persistence pass. A proof that the
         // fail-closed error works opts out explicitly.

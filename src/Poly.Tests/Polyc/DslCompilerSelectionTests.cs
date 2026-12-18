@@ -1,6 +1,7 @@
 
 using Poly.Compile;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
+using Poly.Extensions.Storage;
 
 using CompileMode = Poly.DslCompiler.CompileMode;
 using Compiler = Poly.DslCompiler.DslCompiler;
@@ -26,8 +27,16 @@ public sealed class DslCompilerSelectionTests {
         _ => "persistence",
     };
 
-    private static SessionOptions DbOptions(LibraryCatalog catalog, DbmsPack pack) =>
-        new(catalog, ProductCatalog.ImplicitIds) { StorageVendor = VendorId(pack) };
+    private static LibraryCatalog WithVendor(LibraryCatalog catalog, DbmsPack pack) =>
+        catalog.WithSelectionRule(new StorageLibrarySelectionRule(VendorId(pack)));
+
+    private static SessionOptions DbOptions(LibraryCatalog catalog, DbmsPack pack) {
+        var bound = WithVendor(catalog, pack);
+        return new(bound, ProductCatalog.ImplicitIds);
+    }
+
+    private static SessionOptions DbOptions(LibraryCatalog catalog) =>
+        new(catalog, ProductCatalog.ImplicitIds);
 
     private static string DbContextOf(Compiler.CompileResult result) =>
         result.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
@@ -86,7 +95,7 @@ public sealed class DslCompilerSelectionTests {
             .Compile(Doc(expectedIds.ToArray()), "oracle.poly");
 
         await Assert.That(viaFacade.Success).IsTrue().Because(string.Join("; ", viaFacade.Errors ?? []));
-        await Assert.That(oracle.Succeeded).IsTrue();
+        await Assert.That(oracle.Succeeded).IsTrue().Because(string.Join("; ", oracle.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
         await Assert.That(Sorted(viaFacade.Files!)).IsEquivalentTo(Sorted(oracle.Files));
     }
 
@@ -97,7 +106,7 @@ public sealed class DslCompilerSelectionTests {
     /// </summary>
     [Test]
     public async Task DbMode_GenericWithHostHttp_NoUses_FileOrderIsPinned() {
-        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new Poly.DomainModeling.Libraries.Http.HttpLibrary())
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new Poly.Extensions.Http.HttpLibrary())
             .Compile("domain D\n" + Entity, CompileMode.Db, DbmsPack.Generic);
 
         await Assert.That(result.Success).IsTrue().Because(string.Join("; ", result.Errors ?? []));
@@ -111,8 +120,8 @@ public sealed class DslCompilerSelectionTests {
     [Arguments(DbmsPack.Sqlite, new[] { "http" }, new[] { "http", "sqlite" })]
     [Arguments(DbmsPack.Generic, new string[0], new[] { "storage", "persistence" })]
     public async Task DomainExtensions_CarryTheResolvedIds(DbmsPack pack, string[] uses, string[] expected) {
-        var catalog = ProductCatalog.Create(VendorId(pack));
-        var compiled = new PolyCompiler(catalog, DbOptions(catalog, pack)).Compile(Doc(uses));
+        var catalog = WithVendor(ProductCatalog.Create(VendorId(pack)), pack);
+        var compiled = new PolyCompiler(catalog, DbOptions(catalog)).Compile(Doc(uses));
 
         await Assert.That(compiled.Succeeded).IsTrue();
         await Assert.That(compiled.Session!.Extensions.SequenceEqual(expected)).IsTrue()
@@ -126,7 +135,6 @@ public sealed class DslCompilerSelectionTests {
     public async Task DomainExtensions_CarryHostIds_WhenDocumentOmitsUses() {
         var catalog = ProductCatalog.Create("generic");
         var options = new SessionOptions(catalog, ProductCatalog.ImplicitIds) {
-            StorageVendor = "persistence",
             HostIds = ["http"],
         };
         var compiled = new PolyCompiler(catalog, options).Compile(Doc());
@@ -140,7 +148,7 @@ public sealed class DslCompilerSelectionTests {
     [Test]
     public async Task UnknownUses_WithAStorageVendor_IsADiagnosticNotAnException() {
         var catalog = ProductCatalog.Create("sqlite");
-        var result = new PolyCompiler(catalog, DbOptions(catalog, DbmsPack.Sqlite)).Compile(Doc("nope"), "x.poly");
+        var result = new PolyCompiler(catalog, DbOptions(catalog)).Compile(Doc("nope"), "x.poly");
 
         var diagnostic = result.Diagnostics.Single(d => d.Code == DiagnosticCodes.UnknownExtension);
         await Assert.That(diagnostic.Message).Contains("nope");
@@ -151,7 +159,7 @@ public sealed class DslCompilerSelectionTests {
     [Test]
     public async Task UnknownUses_NamesTheIdsTheCatalogResolves() {
         var catalog = ProductCatalog.Create("sqlite");
-        var result = new PolyCompiler(catalog, DbOptions(catalog, DbmsPack.Sqlite)).Compile(Doc("nope"), "x.poly");
+        var result = new PolyCompiler(catalog, DbOptions(catalog)).Compile(Doc("nope"), "x.poly");
 
         var diagnostic = result.Diagnostics.Single(d => d.Code == DiagnosticCodes.UnknownExtension);
         await Assert.That(diagnostic.Message).Contains("storage");
@@ -169,6 +177,52 @@ public sealed class DslCompilerSelectionTests {
         var compiled = compiler.Compile("domain D\nA: entity { N: Number }");
         await Assert.That(compiled.Succeeded).IsTrue()
             .Because(string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
+    }
+
+    /// <summary>
+    /// B1 probe 1: an arbitrary catalog factory returning the shared <see cref="ProductCatalog.Catalog"/>
+    /// must still get the DbmsPack host vendor applied by the facade (master: Cd-04 options carried it).
+    /// </summary>
+    [Test]
+    public async Task DbMode_SharedCatalogFactory_StillAppliesHostVendor() {
+        var shared = new Compiler(_ => ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile(Doc(), CompileMode.Db, DbmsPack.Sqlite);
+        var created = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .Compile(Doc(), CompileMode.Db, DbmsPack.Sqlite);
+
+        await Assert.That(shared.Success).IsTrue().Because(string.Join("; ", shared.Errors ?? []));
+        await Assert.That(created.Success).IsTrue().Because(string.Join("; ", created.Errors ?? []));
+        await Assert.That(DbContextOf(shared)).IsEqualTo(DbContextOf(created));
+    }
+
+    /// <summary>
+    /// B1 probe 2: a catalog created with a host-file provider name that is not a library id must not
+    /// turn that name into a selection id; implicits still resolve and compile.
+    /// </summary>
+    [Test]
+    public async Task ProductCatalog_Create_UnknownHostVendor_DoesNotEnterSelection() {
+        var catalog = ProductCatalog.Create("memory");
+        var compiled = new PolyCompiler(catalog, new SessionOptions(catalog, ProductCatalog.ImplicitIds)).Compile(Doc());
+
+        await Assert.That(compiled.Succeeded).IsTrue().Because(string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        await Assert.That(compiled.Domain!.Extensions.SequenceEqual(["storage", "persistence"])).IsTrue()
+            .Because(string.Join(",", compiled.Domain.Extensions));
+    }
+
+    /// <summary>
+    /// B1 probe 3: a catalog created with a host-file provider name selects only the options' ids;
+    /// no host vendor is applied unless the facade binds one, and <c>SessionOptions.Bare</c> stays bare.
+    /// </summary>
+    [Test]
+    public async Task ProductCatalog_Create_WithNoVendorInOptions_SelectsImplicitSet_AndBareIsBare() {
+        var catalog = ProductCatalog.Create("sqlite");
+
+        var ids = LibrarySelection.Resolve([], new SessionOptions(catalog, ProductCatalog.ImplicitIds));
+        await Assert.That(ids.SequenceEqual(["storage", "persistence"])).IsTrue()
+            .Because(string.Join(",", ids));
+
+        var bare = LibrarySelection.Resolve([], SessionOptions.Bare(catalog));
+        await Assert.That(bare).IsEmpty();
     }
 
     private static List<string> Sorted(IEnumerable<(string FileName, string Source)> files) =>

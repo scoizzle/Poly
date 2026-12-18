@@ -11,7 +11,7 @@ using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Seams;
 

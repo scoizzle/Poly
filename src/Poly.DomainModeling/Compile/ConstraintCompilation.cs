@@ -1,5 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
@@ -94,7 +95,7 @@ internal static class ConstraintCompilation {
     private static ConstraintCompileRequest Request(
         Entity entity, Property property, Constraint constraint, TypeDefinitionNode type,
         Domain domain, AnalysisResult analysis) {
-        var parameterName = DomainModuleLowering.ToCamelCase(property.Name);
+        var parameterName = DomainTypeMapping.ToCamelCase(property.Name);
         var parameters = new Dictionary<string, Parameter>(StringComparer.Ordinal);
         if (type.Methods is not null) {
             foreach (var method in type.Methods) {

@@ -601,9 +601,10 @@ public class InfrastructureAnalyzerTests {
         await Assert.That(registry.ToClrTypeName("Unknown")).IsEqualTo("Unknown");
         await Assert.That(registry.ToClrTypeName("Date")).IsEqualTo("Date");
 
-        // Single source of truth: DomainTypeMapping and registry agree on core defaults.
-        await Assert.That(new TypeMappingRegistry().ToSqlColumnType("Text")).IsEqualTo(registry.ToSqlColumnType("Text"));
-        await Assert.That(new DomainTypeMap().Resolve("Number")).IsEqualTo(registry.ToClrTypeName("Number"));
+        // Concrete expected values: the neutral word map and the storage registry's defaults are
+        // each pinned directly, not compared through the same path.
+        await Assert.That(new DomainTypeMap().Resolve("Number")).IsEqualTo("long");
+        await Assert.That(registry.ToSqlColumnType("Text")).IsEqualTo("varchar");
     }
 
     [Test]

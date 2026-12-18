@@ -7,12 +7,17 @@ namespace Poly.Extensions.Storage;
 /// Storage's library-selection rule: generic <c>persistence</c> is dropped beside a vendor
 /// storage library, a host-chosen vendor replaces it in place (or is appended when no storage
 /// compiler is selected), and authoring ensures the <c>column</c>/<c>table</c> facet pack is
-/// registered. The catalog registers this rule because a storage library is present.
+/// registered. The catalog registers this rule because a storage library is present; the
+/// composition root binds the host vendor when it composes the catalog.
 /// </summary>
 public sealed class StorageLibrarySelectionRule : ILibrarySelectionRule {
+    /// <summary>The vendor-less rule shared by the storage libraries' selection-rule providers.</summary>
     public static StorageLibrarySelectionRule Instance { get; } = new();
 
-    private StorageLibrarySelectionRule() {
+    private readonly string? _hostVendor;
+
+    public StorageLibrarySelectionRule(string? hostVendor = null) {
+        _hostVendor = hostVendor;
     }
 
     public IReadOnlyList<string> SelectDocumentIds(IReadOnlyList<string> ids, LibraryCatalog catalog) =>
@@ -23,14 +28,12 @@ public sealed class StorageLibrarySelectionRule : ILibrarySelectionRule {
         ArgumentNullException.ThrowIfNull(ids);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(catalog);
-        if (options.StorageVendor is not { } vendor)
+        if (_hostVendor is not { } vendor)
             return ids;
         var updated = new List<string>(ids);
         ApplyStorageVendor(updated, vendor, fromDocument, catalog);
         return updated;
     }
-
-    public bool HandlesHostVendor => true;
 
     public void Complete(SessionBuilder builder, SessionOptions options) {
         ArgumentNullException.ThrowIfNull(builder);

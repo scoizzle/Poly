@@ -2,7 +2,7 @@ using System.Text;
 
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
-using Poly.DomainModeling.Libraries.Http;
+using Poly.Extensions.Http;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
@@ -34,7 +34,7 @@ public class OverloadSweepTests {
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
-    private static readonly string[] Seed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
+    private static readonly string[] Seed = [.. ProductCatalog.AuthoringSeed, "sqlite"];
 
     private static readonly string[] SkippedDirectories = ["bin", "obj", ".git", ".t3", "node_modules", ".vs", "artifacts"];
 

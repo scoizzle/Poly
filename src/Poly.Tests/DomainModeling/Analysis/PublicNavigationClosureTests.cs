@@ -3,7 +3,7 @@ using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Analysis;
 
@@ -212,7 +212,7 @@ public sealed class PublicNavigationClosureTests {
             }
             """;
 
-        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring))
+        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed))
             .Compile(Dsl, "n.poly");
 
         await Assert.That(result.Diagnostics.Count(d => d.Code == "DMCON019")).IsEqualTo(0);

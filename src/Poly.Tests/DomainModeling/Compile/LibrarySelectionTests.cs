@@ -1,12 +1,12 @@
 using Poly.Extensions.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 
-using Poly.DomainModeling.Libraries.Http;
-using Poly.DomainModeling.Libraries.Platform;
+using Poly.Extensions.Http;
+using Poly.Extensions.Posix;
 using Poly.DomainModeling.Ontology;
 using Poly.DslCompiler;
 using Poly.Mcp.Sessions;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 using Poly.Extensions.Storage.Sqlite;
 using Poly.Extensions.Storage.SqlServer;
 
@@ -485,8 +485,8 @@ public sealed class LibrarySelectionTests {
 
     private static IReadOnlyList<string> ResolveWithVendor(
         string vendor, string[] uses, string[]? host = null) =>
-        LibrarySelection.Resolve(uses, new SessionOptions(VendorCatalog(), ProductCatalog.ImplicitIds) {
-            StorageVendor = vendor,
+        LibrarySelection.Resolve(uses, new SessionOptions(
+            VendorCatalog().WithSelectionRule(new StorageLibrarySelectionRule(vendor)), ProductCatalog.ImplicitIds) {
             HostIds = host ?? [],
         });
 
@@ -514,14 +514,15 @@ public sealed class LibrarySelectionTests {
         await Assert.That(ids.SequenceEqual(expected)).IsTrue().Because(string.Join(",", ids));
     }
 
-    /// <summary>A host storage vendor with no catalog selection rule fails closed instead of being silently ignored.</summary>
+    /// <summary>A host vendor bound to a catalog that does not carry the vendor library fails closed.</summary>
     [Test]
-    public async Task StorageVendor_WithoutAStorageSelectionRule_FailsClosed() {
-        var options = new SessionOptions(TestCatalogs.Blank, []) { StorageVendor = "sqlite" };
+    public async Task StorageVendor_WithoutAStorageLibraryInTheCatalog_FailsClosed() {
+        var catalog = TestCatalogs.Blank.WithSelectionRule(new StorageLibrarySelectionRule("sqlite"));
+        var options = new SessionOptions(catalog, []);
 
         await Assert.That(() => LibrarySelection.Resolve([], options))
             .Throws<InvalidOperationException>()
-            .WithMessageContaining("selection rule");
+            .WithMessageContaining("sqlite");
     }
 
     /// <summary>C-04 A1: no vendor means the selection is unchanged.</summary>
@@ -569,7 +570,7 @@ public sealed class LibrarySelectionTests {
                 .Throws<InvalidOperationException>()
                 .WithMessageContaining("applies-boom");
         }
-        var options = new SessionOptions(catalog, []) { StorageVendor = "angry" };
+        var options = new SessionOptions(catalog.WithSelectionRule(new StorageLibrarySelectionRule("angry")), []);
         await Assert.That(() => LibrarySelection.Resolve([], options))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("applies-boom");
@@ -590,8 +591,8 @@ public sealed class LibrarySelectionTests {
     [Arguments("persistence", new string[0], new[] { "sqlite" })]
     [Arguments("persistence", new string[0], new[] { "http" })]
     public async Task Resolve_IsIdempotent_OverItsOwnOutput(string vendor, string[] uses, string[] host) {
-        var options = new SessionOptions(VendorCatalog(), ProductCatalog.ImplicitIds) {
-            StorageVendor = vendor,
+        var options = new SessionOptions(
+            VendorCatalog().WithSelectionRule(new StorageLibrarySelectionRule(vendor)), ProductCatalog.ImplicitIds) {
             HostIds = host,
         };
         var once = LibrarySelection.Resolve(uses, options);
@@ -603,7 +604,8 @@ public sealed class LibrarySelectionTests {
     /// <summary>C-04 F5: a storage vendor must be a storage library; anything else fails closed.</summary>
     [Test]
     public async Task StorageVendor_NotAStorageLibrary_FailsClosed() {
-        var options = new SessionOptions(VendorCatalog(), ProductCatalog.ImplicitIds) { StorageVendor = "http" };
+        var options = new SessionOptions(
+            VendorCatalog().WithSelectionRule(new StorageLibrarySelectionRule("http")), ProductCatalog.ImplicitIds);
 
         await Assert.That(() => LibrarySelection.Resolve([], options))
             .Throws<InvalidOperationException>()

@@ -3,7 +3,7 @@ using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Analysis;
 
@@ -297,7 +297,7 @@ public sealed class EntryAssignedPropertyTests {
               }
             }
             """;
-        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring)).Compile(dsl, "entry-assigned.poly");
+        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed)).Compile(dsl, "entry-assigned.poly");
 
         var errors = result.Diagnostics.Where(d => d.Code == Code).ToList();
         await Assert.That(errors.Count).IsEqualTo(1);

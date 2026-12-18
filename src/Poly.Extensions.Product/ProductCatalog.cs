@@ -1,13 +1,13 @@
 using Poly.DomainModeling.Compile;
-using Poly.DomainModeling.Libraries.Http;
-using Poly.DomainModeling.Libraries.Platform;
+using Poly.Extensions.Http;
+using Poly.Extensions.Posix;
 using Poly.Extensions.Storage;
 using Poly.DomainModeling.Libraries.Temporal;
 using Poly.Extensions.TestGeneration;
 using Poly.Extensions.Storage.Sqlite;
 using Poly.Extensions.Storage.SqlServer;
 
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 /// <summary>
 /// Core plus sqlite, sqlserver, http, and the posix platform header. <see cref="Catalog"/> has
@@ -21,6 +21,9 @@ namespace Poly.Packs.Product;
 /// </summary>
 public static class ProductCatalog {
     public static LibraryCatalog Catalog { get; } = Build(wired: true, hostVendor: null);
+
+    /// <summary>The composition root's <c>authoring</c> seed: the storage facet pack's id.</summary>
+    internal static IReadOnlyList<string> AuthoringSeed { get; } = Catalog.Seed("authoring");
 
     /// <summary>
     /// Why <c>uses mysql</c> is refused: <c>Poly.Extensions.Storage.MySql</c> ships a model library, but the
@@ -55,15 +58,19 @@ public static class ProductCatalog {
     /// </summary>
     public static LibraryCatalog Create(string? hostVendor = null) => Build(wired: true, hostVendor);
 
-    private static LibraryCatalog Build(bool wired, string? hostVendor) => new LibraryCatalog()
-        .With(new TemporalLibrary())
-        .With(new StorageFacetLibrary())
-        .With(new PersistenceEmitLibrary(wired ? new DbContextArtifactContributor() : null))
-        .With(new TestsLibrary())
-        .With(new SqliteLibrary(wired ? new DbContextArtifactContributor() : null))
-        .With(new SqlServerLibrary(wired ? new DbContextArtifactContributor() : null))
-        .With(new HttpLibrary(wired ? new MinimalApiHostArtifactContributor(vendor: hostVendor) : null))
-        .With(new PosixLibrary())
-        .WithUnavailable("mysql", MySqlRefusal)
-        .WithTargetTypeSystem(Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
+    private static LibraryCatalog Build(bool wired, string? hostVendor) {
+        var facets = new StorageFacetLibrary();
+        return new LibraryCatalog()
+            .With(new TemporalLibrary())
+            .With(facets)
+            .With(new PersistenceEmitLibrary(wired ? new DbContextArtifactContributor() : null))
+            .With(new TestsLibrary())
+            .With(new SqliteLibrary(wired ? new DbContextArtifactContributor() : null))
+            .With(new SqlServerLibrary(wired ? new DbContextArtifactContributor() : null))
+            .With(new HttpLibrary(wired ? new MinimalApiHostArtifactContributor(vendor: hostVendor) : null))
+            .With(new PosixLibrary())
+            .WithUnavailable("mysql", MySqlRefusal)
+            .WithSeed("authoring", [facets.Id])
+            .WithTargetTypeSystem(Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
+    }
 }

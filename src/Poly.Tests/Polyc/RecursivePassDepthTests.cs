@@ -4,7 +4,7 @@ using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
 using Poly.Extensions.CSharp;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 using Poly.Tests.DomainModeling.Parsing;
 
 using Poly.Interpretation;

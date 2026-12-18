@@ -8,6 +8,7 @@ using Poly.Runtime;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.Extensions.Storage;
@@ -38,7 +39,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
 
         var entityName = storage.Name;
         var propertyName = request.Property.Name;
-        var parameterName = DomainModuleLowering.ToCamelCase(propertyName);
+        var parameterName = DomainTypeMapping.ToCamelCase(propertyName);
         // The value Create has settled on: the effective-value local of a Required or
         // Defaulted property (its default applied), the parameter of an Optional one.
         var created = request.ParameterOn("Create");

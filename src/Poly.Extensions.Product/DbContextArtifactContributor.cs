@@ -3,7 +3,7 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 using Poly.Extensions.CSharp;
 
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 /// <summary>
 /// Persistence host call-site: emits <c>{Domain}DbContext.cs</c> from the

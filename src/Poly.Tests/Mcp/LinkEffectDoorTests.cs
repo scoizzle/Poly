@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Poly.Compile;
 using Poly.Mcp.Surface;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.Mcp;
 
@@ -78,7 +78,7 @@ public class LinkEffectDoorTests {
 
     [Test]
     public async Task PolycBuild_Refuses_AtTheActionPlacement() {
-        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.Seed("authoring")));
+        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.Catalog.Seed("authoring")));
 
         var result = compiler.Compile(Dsl, "board.poly");
 

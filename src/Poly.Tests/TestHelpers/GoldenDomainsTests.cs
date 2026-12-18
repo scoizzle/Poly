@@ -1,4 +1,4 @@
-using Poly.DomainModeling.Libraries.Http;
+using Poly.Extensions.Http;
 using Poly.Extensions.Storage.Sqlite;
 
 using GoldenEmitTests = Poly.Tests.DomainModeling.Compile.EmitGoldenTests;
@@ -17,7 +17,7 @@ public sealed class GoldenDomainsTests {
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
-    private static readonly string[] Seed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
+    private static readonly string[] Seed = [.. ProductCatalog.AuthoringSeed, "sqlite"];
 
     [Test]
     public async Task All_EveryPathExists_AndParsesWithTheSessionFactory() {

@@ -173,7 +173,7 @@ public class OptionalPropertyLoweringTests {
               Note: Text optional
             }
             """;
-        var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, ProductCatalog.AuthoringSeed, TestCatalogs.Core);
         var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
         await Assert.That(outcome.Succeeded).IsTrue();

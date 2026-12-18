@@ -1,5 +1,5 @@
 using Poly.DomainModeling.Evolution;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 using Poly.Tests.Docs;
 
 namespace Poly.Tests.DomainModeling.Parsing;
@@ -23,7 +23,7 @@ internal static class ParityDocuments {
     }
 
     public static List<DomainChange> Resolve(string text) {
-        var session = DomainSession.ForSource(DslFrontEnd.Instance, text, LibraryCatalog.ProductAuthoring, ProductCatalog.Catalog);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, text, ProductCatalog.AuthoringSeed, ProductCatalog.Catalog);
         return new DomainResolver(DslSyntaxTree.Parse(text), session).Resolve();
     }
 }

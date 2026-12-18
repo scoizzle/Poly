@@ -1,8 +1,8 @@
 namespace Poly.DomainModeling.Compile;
 
 /// <summary>
-/// A pack-contributed rewrite over the extension ids a session selects. Core selection runs
-/// every rule attached to the catalog, so vendor-specific replacement lives with its pack
+/// An extension-contributed rewrite over the library ids a session selects. Core selection runs
+/// every rule attached to the catalog, so host-specific replacement lives with its extension
 /// instead of in <see cref="LibrarySelection"/>.
 /// </summary>
 public interface ILibrarySelectionRule {
@@ -15,9 +15,6 @@ public interface ILibrarySelectionRule {
 
     /// <summary>Completes a session the selected ids built (for example registers an authoring facet pack).</summary>
     void Complete(SessionBuilder builder, SessionOptions options) { }
-
-    /// <summary>True when this rule owns rewriting the host's <see cref="SessionOptions.StorageVendor"/>.</summary>
-    bool HandlesHostVendor => false;
 }
 
 /// <summary>A library that contributes selection rules to any catalog holding it.</summary>

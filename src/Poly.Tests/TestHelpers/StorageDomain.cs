@@ -12,7 +12,7 @@ namespace Poly.Tests.TestHelpers;
 /// </summary>
 static class StorageDomain {
     public static (Domain Domain, AnalysisResult Analysis, DomainSession Session) FromDsl(string poly) {
-        var session = ParitySessions.Create(LibraryCatalog.ProductAuthoring);
+        var session = ParitySessions.Create(ProductCatalog.AuthoringSeed);
         var changes = new PolyDslParser(poly, session).Parse();
         var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);

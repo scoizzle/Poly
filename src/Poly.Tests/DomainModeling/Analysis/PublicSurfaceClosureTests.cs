@@ -3,7 +3,7 @@ using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Analysis;
 
@@ -402,7 +402,7 @@ public sealed class PublicSurfaceClosureTests {
             }
             """;
 
-        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring));
+        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed));
         var result = compiler.Compile(Dsl, "reachable.poly");
 
         var errors = result.Diagnostics
@@ -449,7 +449,7 @@ public sealed class PublicSurfaceClosureTests {
 
     [Test]
     public async Task Polyc_ReportsDmcon002PlacedAtTheMember() {
-        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring));
+        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed));
         var result = compiler.Compile(InternalParameterDsl, "closed.poly");
 
         var errors = result.Diagnostics.Where(d => d.Code == DomainModelDiagnosticCodes.PublicSurfaceNotClosed).ToList();

@@ -2,7 +2,7 @@ using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Analysis;
 
@@ -140,7 +140,7 @@ public class CacheSessionGuardTests {
     private static DomainSession Session(bool withPersistence) =>
         DomainSession.ForExtensions(
             withPersistence
-                ? [.. LibraryCatalog.ProductAuthoring, "persistence"]
-                : [.. LibraryCatalog.ProductAuthoring],
+                ? [.. ProductCatalog.AuthoringSeed, "persistence"]
+                : [.. ProductCatalog.AuthoringSeed],
             ProductCatalog.Catalog);
 }

@@ -4,7 +4,7 @@ using Poly.DomainModeling.Ontology.Contract;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
 using Poly.DomainModeling.Compile;
 
-namespace Poly.DomainModeling.Libraries.Platform;
+namespace Poly.Extensions.Posix;
 
 /// <summary>
 /// <c>uses posix</c>: the POSIX header as a platform contract. The surface is a handful of

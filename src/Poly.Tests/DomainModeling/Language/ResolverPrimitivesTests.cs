@@ -3,7 +3,7 @@ using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Language;
 
@@ -58,7 +58,7 @@ public sealed class ResolverPrimitivesTests {
         root.Types.OfType<PrimitiveType>().Select(p => p.Name).ToList();
 
     private static IReadOnlyList<CompileDiagnostic> ProductionDiagnostics(string dsl) =>
-        new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring))
+        new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed))
             .Analyze(dsl, "builtin-primitives.poly")
             .Diagnostics;
 

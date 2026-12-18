@@ -8,7 +8,7 @@ using Poly.Runtime;
 
 
 using Poly.Interpretation;
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 /// <summary>
 /// Generates an ASP.NET Minimal API Program.cs from a <see cref="Domain"/>.

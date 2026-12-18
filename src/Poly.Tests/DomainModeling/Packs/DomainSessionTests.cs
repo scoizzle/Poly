@@ -124,7 +124,7 @@ public sealed class DomainSessionTests {
 
     [Test]
     public async Task Lower_StagePolicy_IsMethodAndActionGuard() {
-        var session = DomainSession.ForExtensions(LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
+        var session = DomainSession.ForExtensions(ProductCatalog.AuthoringSeed, TestCatalogs.Core);
         var result = new DomainEvolution(TestCatalogs.Core, DomainFactory.Create("D")).Evolve()
             .AddEntity("Item")
             .AddStage("Item", "Open")

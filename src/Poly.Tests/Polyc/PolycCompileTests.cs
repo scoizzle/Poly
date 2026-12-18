@@ -1,11 +1,11 @@
 using Poly.Compile;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.Polyc;
 
 public class PolycCompileTests {
     private static PolyCompiler Compiler(string seed = "authoring") =>
-        new(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.Seed(seed)));
+        new(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.Catalog.Seed(seed)));
 
     /// <summary>A library declaring only the <c>windows</c> target, so a catalog can know it.</summary>
     private sealed class WindowsOnlyLibrary : IDomainLibrary {
@@ -139,8 +139,13 @@ public class PolycCompileTests {
 
     [Test]
     public async Task Seed_UnknownName_FailsClosed() {
-        Assert.Throws<ArgumentException>(() => LibraryCatalog.Seed("nope"));
-        await Assert.That(LibraryCatalog.Seed("Authoring")).IsEqualTo(LibraryCatalog.ProductAuthoring);
+        Assert.Throws<ArgumentException>(() => ProductCatalog.Catalog.Seed("nope"));
+        await Assert.That(ProductCatalog.Catalog.Seed("Authoring")).IsEquivalentTo(new[] { "storage" });
+    }
+
+    [Test]
+    public async Task WithSeed_Language_IsRefused() {
+        Assert.Throws<ArgumentException>(() => LibraryCatalog.Core.WithSeed("language", []));
     }
 
     [Test]

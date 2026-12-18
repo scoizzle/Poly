@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
-using Poly.DomainModeling.Libraries.Http;
+using Poly.Extensions.Http;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.Storage.Sqlite;
 
@@ -25,7 +25,7 @@ public static class MaintainedSamples {
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
-    private static readonly string[] Seed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
+    private static readonly string[] Seed = [.. ProductCatalog.AuthoringSeed, "sqlite"];
 
     private static readonly string[] SampleRoots = ["docs/probes", "demo/live"];
 

@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
-using Poly.DomainModeling.Libraries.Http;
+using Poly.Extensions.Http;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
 using Poly.Extensions.Storage.Sqlite;
@@ -23,7 +23,7 @@ public class CatalogArtifactOracleTests {
     static readonly LibraryCatalog ProbeCatalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
-    static readonly string[] ProbeSeed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
+    static readonly string[] ProbeSeed = [.. ProductCatalog.AuthoringSeed, "sqlite"];
 
     [Test]
     public async Task Skipped_StoredValueTypeProperty_StillProducesDmstr006() {

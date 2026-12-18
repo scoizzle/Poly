@@ -3,7 +3,7 @@ using Poly.Compile;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 using Poly.Tests.Docs;
 using Poly.Tests.DomainModeling.Analysis;
 
@@ -22,8 +22,8 @@ public partial class MinimalApiGeneratorTests {
     /// the analysis and the lowered catalog that the host generator reads. <paramref name="generateHost"/> false loads no host,
     /// so the compile does not run the generator (a refused action fails a host compile; these tests ask the walk itself).</summary>
     private static HostCompile CompileForHost(string poly, bool generateHost = true) {
-        var catalog = ProductCatalog.Create("sqlite");
-        var options = new SessionOptions(catalog, ProductCatalog.ImplicitIds) { StorageVendor = "sqlite", HostIds = generateHost ? ["http"] : [] };
+        var catalog = ProductCatalog.Create("sqlite").WithSelectionRule(new StorageLibrarySelectionRule("sqlite"));
+        var options = new SessionOptions(catalog, ProductCatalog.ImplicitIds) { HostIds = generateHost ? ["http"] : [] };
         var compiled = new PolyCompiler(catalog, options).Compile(poly);
         if (!compiled.Succeeded)
             throw new InvalidOperationException(string.Join("; ", compiled.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
@@ -325,7 +325,7 @@ public partial class MinimalApiGeneratorTests {
     [Test]
     public async Task ActionReads_HostContributorPath_PassesTheCatalog_SoTheTreeLoads() {
         var result = new global::Poly.DslCompiler.DslCompiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
-            .Load(new Poly.DomainModeling.Libraries.Http.HttpLibrary())
+            .Load(new Poly.Extensions.Http.HttpLibrary())
             .Compile(Poly.Tests.TestHelpers.PackOracleDomains.ReadDepth912.Poly, global::Poly.DslCompiler.CompileMode.All, global::Poly.DslCompiler.DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue();
         var program = result.Files!.Single(f => f.FileName == "Program.cs").Source;

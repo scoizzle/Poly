@@ -7,7 +7,7 @@ using Poly.Introspection;
 using Poly.Runtime;
 
 using Poly.Interpretation;
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 /// <summary>
 /// Generates an EF Core DbContext from a <see cref="Domain"/>.

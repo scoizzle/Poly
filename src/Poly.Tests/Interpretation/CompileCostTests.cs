@@ -4,7 +4,7 @@ using Poly.Compile;
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Extensions.CSharp;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.Interpretation;
 
@@ -106,7 +106,7 @@ public class CompileCostTests {
     [Arguments("mixed")]
     [Arguments("comparison")]
     public async Task AnalyzeAndProduce_LeftNestedChainThroughDsl_FinishesWithinTheBound(string shape, CancellationToken cancellationToken) {
-        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring));
+        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed));
         var text = PolicyDsl(DslExpression(shape, ChainLength));
         await AssertFinishesWithinBound("dsl " + shape, () => {
             var sw = Stopwatch.StartNew();

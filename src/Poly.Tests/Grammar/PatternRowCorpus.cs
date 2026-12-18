@@ -3,7 +3,7 @@ using Poly.DomainModeling.Evolution;
 using Poly.Grammar;
 using Poly.Interpretation;
 using Poly.Extensions.CSharp;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 using Poly.Tests.Interpretation;
 
 namespace Poly.Tests.Grammar;

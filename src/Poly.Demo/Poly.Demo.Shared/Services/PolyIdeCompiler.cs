@@ -6,7 +6,7 @@ using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 using Poly.Extensions.CSharp;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 using CompileMode = Poly.DslCompiler.CompileMode;
 using DbmsPack = Poly.DslCompiler.DbmsPack;

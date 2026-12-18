@@ -1,5 +1,6 @@
 using Poly.Compile;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
+using Poly.Extensions.Storage;
 using Poly.Tests.TestHelpers;
 
 namespace Poly.Tests.DomainModeling.Lowering;
@@ -18,8 +19,8 @@ public class BinaryPropertyTests {
         """;
 
     private static CompileResult Compile(params string[] hosts) {
-        var catalog = ProductCatalog.Create("sqlite");
-        var options = new SessionOptions(catalog, ProductCatalog.ImplicitIds) { StorageVendor = "sqlite", HostIds = hosts };
+        var catalog = ProductCatalog.Create("sqlite").WithSelectionRule(new StorageLibrarySelectionRule("sqlite"));
+        var options = new SessionOptions(catalog, ProductCatalog.ImplicitIds) { HostIds = hosts };
         return new PolyCompiler(catalog, options).Compile(Poly);
     }
 

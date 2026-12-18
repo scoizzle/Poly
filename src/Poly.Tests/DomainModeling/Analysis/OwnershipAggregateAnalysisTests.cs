@@ -575,12 +575,12 @@ public class OwnershipAggregateAnalysisTests {
         // Master lowered and printed the repro (the issue: "the C# export ignores
         // ownership entirely for the pair"). Analysis now fails closed, so Lower is never
         // reached; the same shape with the cycle broken still lowers and prints.
-        var session = ParitySessions.Create(LibraryCatalog.ProductAuthoring);
+        var session = ParitySessions.Create(ProductCatalog.AuthoringSeed);
         var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(MutuallyOwnedRepro, session).Parse(), session: session);
         await Assert.That(evolved.Succeeded).IsFalse();
 
-        var brokenSession = ParitySessions.Create(LibraryCatalog.ProductAuthoring);
+        var brokenSession = ParitySessions.Create(ProductCatalog.AuthoringSeed);
         var broken = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(MutuallyOwnedRepro.Replace("a: owned A", "a: A", StringComparison.Ordinal), brokenSession).Parse(),
                 session: brokenSession);

@@ -1,3 +1,4 @@
+using Poly.Extensions.Storage;
 using Poly.Compile;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
@@ -107,7 +108,8 @@ public class DomainExtensionSeedingTests {
             .With(TestHelpers.ContractContributions.StripeLibrary())
             .With(new SqliteLibrary())
             .With(new SqlServerLibrary());
-        return new PolyCompiler(catalog, new SessionOptions(catalog, []) { StorageVendor = "sqlite" });
+        var composed = catalog.WithSelectionRule(new StorageLibrarySelectionRule("sqlite"));
+        return new PolyCompiler(composed, new SessionOptions(composed, []));
     }
 
     /// <summary>

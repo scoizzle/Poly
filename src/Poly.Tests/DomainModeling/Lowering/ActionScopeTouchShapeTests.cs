@@ -1,7 +1,7 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
-using Poly.DomainModeling.Libraries.Http;
+using Poly.Extensions.Http;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
@@ -54,7 +54,7 @@ public class ActionScopeTouchShapeTests {
     // ── the closed-set tripwire (amendment 2) ──────────────────────────
 
     static readonly LibraryCatalog ProbeCatalog = TestCatalogs.Core.With(new SqliteLibrary()).With(new HttpLibrary());
-    static readonly string[] ProbeSeed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
+    static readonly string[] ProbeSeed = [.. ProductCatalog.AuthoringSeed, "sqlite"];
 
     /// <summary>
     /// Methods that write <c>this</c> with no Touch of their own, each with its reason. Anything else that writes

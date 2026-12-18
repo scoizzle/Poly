@@ -69,7 +69,7 @@ public class CompatibilityDslParityTests {
     }
 
     static string Evaluate(Domain domain) {
-        RuntimeAnalysisCache.Bind(domain, ParitySessions.Create(domain.Extensions.Count > 0 ? domain.Extensions : LibraryCatalog.ProductAuthoring));
+        RuntimeAnalysisCache.Bind(domain, ParitySessions.Create(domain.Extensions.Count > 0 ? domain.Extensions : ProductCatalog.AuthoringSeed));
         var side = new SimulateSide(domain);
         side.Create("Item", ("Price", 0.25m));
         side.EvaluatePolicy("Cheap");

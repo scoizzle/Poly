@@ -1,8 +1,9 @@
+using Poly.Extensions.Storage;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.SqlServer;
+using Poly.Extensions.Storage.SqlServer;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
@@ -30,7 +31,7 @@ public class SqlServerPackTests {
         Domain domain,
         DomainSession? authoring = null) {
         var ctx = authoring ?? TestCatalogs.Core.Authoring;
-        return new StorageAnalyzer(domain, typeMaps: ctx.TypeMaps, conventions: ctx.StorageConventions).Analyze();
+        return new StorageAnalyzer(domain, typeMaps: ctx.StorageTypeMaps, conventions: ctx.StorageConventions).Analyze();
     }
 
     #region Type-map overrides

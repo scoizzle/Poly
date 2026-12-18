@@ -1,7 +1,7 @@
 global using Poly.DomainModeling.Compile;
 global using Poly.DomainModeling.ContractFill;
 global using Poly.Extensions.Dsl;
-global using Poly.DomainModeling.Libraries.Storage;
+global using Poly.Extensions.Storage;
 global using Poly.DomainModeling.Libraries.Temporal;
 global using Poly.DomainModeling.Meaning;
 global using Poly.DomainModeling.Ontology.Bootstrap;

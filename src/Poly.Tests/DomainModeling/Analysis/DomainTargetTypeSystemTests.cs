@@ -1,3 +1,4 @@
+using Poly.Extensions.Storage;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
@@ -30,7 +31,7 @@ public class DomainTargetTypeSystemTests {
     [Test]
     public async Task Model_Assign_AsksTheTargetSystem() {
         var (domain, _) = Build();
-        var maps = new TypeMappingRegistry();
+        var maps = new DomainTypeMap();
 
         var csharp = new DomainTypeModel(domain, maps, CSharpTypeSystem.Shared);
         await Assert.That(csharp.Assign(csharp.Resolve("Number"), csharp.Resolve("Decimal"))).IsEqualTo(Assignability.Widening)
@@ -81,7 +82,7 @@ public class DomainTargetTypeSystemTests {
         // (#998 T5, decision §3.1). The CLR's decimal is bound by "Decimal" and stays in it.
         var ledger = new LedgerHost();
         var (domain, _) = Build();
-        var model = new DomainTypeModel(domain, new TypeMappingRegistry(), CSharpTypeSystem.Shared);
+        var model = new DomainTypeModel(domain, new DomainTypeMap(), CSharpTypeSystem.Shared);
 
         await Assert.That(model.KindOf(new ExprType(ledger.Amount, Optional: false, DomainName: null))).IsEqualTo(NumericKind.None);
         await Assert.That(model.KindOf(model.Resolve("Decimal"))).IsEqualTo(NumericKind.Decimal);
@@ -90,7 +91,7 @@ public class DomainTargetTypeSystemTests {
 
     [Test]
     public async Task DomainSystem_BindsItsWords_OnItsTarget_AndSpellsThemBack() {
-        var domain = new DomainTypeSystem(new TypeMappingRegistry(), CSharpTypeSystem.Shared);
+        var domain = new DomainTypeSystem(new DomainTypeMap(), CSharpTypeSystem.Shared);
         var clr = Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared;
 
         await Assert.That(domain.Target).IsSameReferenceAs(CSharpTypeSystem.Shared);
@@ -118,7 +119,7 @@ public class DomainTargetTypeSystemTests {
     public async Task ConstraintApplicability_IsTheDomainsRegisteredRule_KeyedByWhatTheWordBinds() {
         // A range applies to a property whose type a domain number word binds, whatever the spelling (Number, Int,
         // Int64, Decimal); a length to one Text binds; neither to a type no domain word binds (#998 T7, decision §3.2).
-        var domain = new DomainTypeSystem(new TypeMappingRegistry(), CSharpTypeSystem.Shared);
+        var domain = new DomainTypeSystem(new DomainTypeMap(), CSharpTypeSystem.Shared);
         var rule = domain.Rule<IConstraintApplicability>();
         var range = new RangeConstraint(0L, 10L);
         var length = new LengthConstraint(1, 5);

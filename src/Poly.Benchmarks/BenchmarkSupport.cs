@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 using Poly.DomainModeling.Compile;
 using Poly.Extensions.CSharp;
 using Poly.Extensions.Dsl;
-using Poly.DomainModeling.Libraries.Storage;
+using Poly.Extensions.Storage;
 using Poly.DomainModeling.Libraries.Temporal;
 
 namespace Poly.Benchmarks;

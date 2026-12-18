@@ -9,11 +9,11 @@ namespace Poly.DomainModeling.Meaning;
 /// the domain's words bind, compared by identity, never what a type answers about itself: a type no word binds is in no
 /// family. Everything it does not own (identity, conversions, operators, rules) its target answers.
 /// The prelude is <see cref="Canonical"/>: the definitions a domain word may bind. A word's C# spelling (core's default
-/// or a pack's override, <see cref="TypeMappingRegistry"/>) binds the prelude definition the target spells that way
+/// or a pack's override, <see cref="DomainTypeMap"/>) binds the prelude definition the target spells that way
 /// (#998 S3), so no spelling-to-type table exists beside the prelude and a name C# could resolve (<c>Uri</c>,
 /// <c>short</c>) never becomes a domain type.
 /// </summary>
-internal sealed class DomainTypeSystem(TypeMappingRegistry typeMaps, ITypeSystem target)
+internal sealed class DomainTypeSystem(DomainTypeMap typeMaps, ITypeSystem target)
     : ITypeSystem, Poly.Interpretation.Analysis.Semantics.IImplicitUsings {
     /// <summary>The domain language imports no host namespace (#998 S2b): it answers the question itself, so C#'s
     /// implicit usings never reach a domain analysis and a bare host name (<c>File</c>) stays unbound.</summary>
@@ -45,7 +45,7 @@ internal sealed class DomainTypeSystem(TypeMappingRegistry typeMaps, ITypeSystem
     public ITypeDefinition? Resolve(string qualifiedName) => target.Resolve(qualifiedName);
 
     /// <summary>The definition a domain word binds on this session (pack overrides included), or null.</summary>
-    public ITypeDefinition? Bind(string word) => Ground(target, typeMaps.ToClrTypeName(word));
+    public ITypeDefinition? Bind(string word) => Ground(target, typeMaps.Resolve(word));
 
     /// <summary>The prelude definition <paramref name="target"/> spells as <paramref name="spelling"/>, or null: only a
     /// definition the prelude holds is a domain ground type, and how one is spelled is the target's answer.</summary>

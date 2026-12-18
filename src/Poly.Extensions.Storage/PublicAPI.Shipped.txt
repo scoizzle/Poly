@@ -1,0 +1,223 @@
+#nullable enable
+Poly.Extensions.Storage.PersistenceSurfaceMetadata
+Poly.Extensions.Storage.PersistenceSurfaceMetadata.<Clone>$() -> Poly.Extensions.Storage.PersistenceSurfaceMetadata!
+Poly.Extensions.Storage.PersistenceSurfaceMetadata.Equals(Poly.Extensions.Storage.PersistenceSurfaceMetadata? other) -> bool
+Poly.Extensions.Storage.PersistenceSurfaceMetadata.PersistenceSurfaceMetadata() -> void
+Poly.Extensions.Storage.PersistenceSurfacePass
+Poly.Extensions.Storage.PersistenceSurfacePass.PassName.get -> string!
+Poly.Extensions.Storage.PersistenceSurfacePass.PersistenceSurfacePass() -> void
+Poly.Extensions.Storage.StorageAnalyzer
+Poly.Extensions.Storage.StorageAnalyzer.Analyze(Poly.DomainModeling.Analysis.AggregateModel? aggregate = null, Poly.DomainModeling.Analysis.EffectTopology? topology = null) -> Poly.Extensions.Storage.StorageModel!
+Poly.Extensions.Storage.StorageColumn
+Poly.Extensions.Storage.StorageColumn.ClrTypeName.get -> string!
+Poly.Extensions.Storage.StorageColumn.ClrTypeName.init -> void
+Poly.Extensions.Storage.StorageColumn.ColumnName.get -> string!
+Poly.Extensions.Storage.StorageColumn.ColumnName.init -> void
+Poly.Extensions.Storage.StorageColumn.ColumnType.get -> string!
+Poly.Extensions.Storage.StorageColumn.ColumnType.init -> void
+Poly.Extensions.Storage.StorageColumn.Constraints.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>!
+Poly.Extensions.Storage.StorageColumn.DomainType.get -> string!
+Poly.Extensions.Storage.StorageColumn.HasDefault.get -> bool
+Poly.Extensions.Storage.StorageColumn.HasDefault.init -> void
+Poly.Extensions.Storage.StorageColumn.IsEnum.get -> bool
+Poly.Extensions.Storage.StorageColumn.IsEnum.init -> void
+Poly.Extensions.Storage.StorageColumn.IsRangeVerified.get -> bool
+Poly.Extensions.Storage.StorageColumn.IsRangeVerified.init -> void
+Poly.Extensions.Storage.StorageColumn.IsRequired.get -> bool
+Poly.Extensions.Storage.StorageColumn.IsRequired.init -> void
+Poly.Extensions.Storage.StorageColumn.IsUnique.get -> bool
+Poly.Extensions.Storage.StorageColumn.IsUnique.init -> void
+Poly.Extensions.Storage.StorageColumn.MaxLength.get -> int?
+Poly.Extensions.Storage.StorageColumn.MaxLength.init -> void
+Poly.Extensions.Storage.StorageColumn.Name.get -> string!
+Poly.Extensions.Storage.StorageColumn.Source.get -> Poly.DomainModeling.Ontology.Property!
+Poly.Extensions.Storage.StorageColumn.StorageColumn(Poly.DomainModeling.Ontology.Property! source, string! columnType, string! clrTypeName, bool isEnum, bool isRequired, bool hasDefault, bool isUnique, int? maxLength, string? columnName = null, Poly.DomainModeling.Analysis.ValueRange? verifiedRange = null, bool isRangeVerified = false) -> void
+Poly.Extensions.Storage.StorageColumn.VerifiedRange.get -> Poly.DomainModeling.Analysis.ValueRange?
+Poly.Extensions.Storage.StorageColumn.VerifiedRange.init -> void
+Poly.Extensions.Storage.StorageDeleteBehavior
+Poly.Extensions.Storage.StorageDeleteBehavior.Cascade = 1 -> Poly.Extensions.Storage.StorageDeleteBehavior
+Poly.Extensions.Storage.StorageDeleteBehavior.ClientSetNull = 0 -> Poly.Extensions.Storage.StorageDeleteBehavior
+Poly.Extensions.Storage.StorageDeleteBehavior.Restrict = 2 -> Poly.Extensions.Storage.StorageDeleteBehavior
+Poly.Extensions.Storage.StorageEntity
+Poly.Extensions.Storage.StorageEntity.AggregateParentName.get -> string?
+Poly.Extensions.Storage.StorageEntity.CollectionNavigations.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageNavigation!>!
+Poly.Extensions.Storage.StorageEntity.Columns.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageColumn!>!
+Poly.Extensions.Storage.StorageEntity.ForeignKeys.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageForeignKey!>!
+Poly.Extensions.Storage.StorageEntity.HasShadowKey.get -> bool
+Poly.Extensions.Storage.StorageEntity.HasStages.get -> bool
+Poly.Extensions.Storage.StorageEntity.IsRoot.get -> bool
+Poly.Extensions.Storage.StorageEntity.KeyClrType.get -> string!
+Poly.Extensions.Storage.StorageEntity.KeyIndex.get -> Poly.Extensions.Storage.StorageIndex?
+Poly.Extensions.Storage.StorageEntity.KeyName.get -> string!
+Poly.Extensions.Storage.StorageEntity.KeyProperty.get -> Poly.DomainModeling.Ontology.Property?
+Poly.Extensions.Storage.StorageEntity.Name.get -> string!
+Poly.Extensions.Storage.StorageEntity.ReferenceNavigations.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageNavigation!>!
+Poly.Extensions.Storage.StorageEntity.RouteKeys.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.StorageEntity.Source.get -> Poly.DomainModeling.Ontology.Entity!
+Poly.Extensions.Storage.StorageEntity.StageEnumTypeName.get -> string?
+Poly.Extensions.Storage.StorageEntity.StagePropertyName.get -> string?
+Poly.Extensions.Storage.StorageEntity.StorageEntity(Poly.DomainModeling.Ontology.Entity! source, string! keyName, string! keyClrType, Poly.DomainModeling.Ontology.Property? keyProperty, bool isRoot, string? aggregateParentName, bool hasStages, string? stagePropertyName, string? stageEnumTypeName, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageColumn!>! columns, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageNavigation!>! collectionNavigations, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageNavigation!>! referenceNavigations, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageForeignKey!>! foreignKeys, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageSubscriptionList!>! subscriptionLists, string? tableName = null, Poly.Extensions.Storage.StorageIndex? keyIndex = null) -> void
+Poly.Extensions.Storage.StorageEntity.SubscriptionLists.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageSubscriptionList!>!
+Poly.Extensions.Storage.StorageEntity.TableName.get -> string!
+Poly.Extensions.Storage.StorageEntity.TableName.init -> void
+Poly.Extensions.Storage.StorageForeignKey
+Poly.Extensions.Storage.StorageForeignKey.<Clone>$() -> Poly.Extensions.Storage.StorageForeignKey!
+Poly.Extensions.Storage.StorageForeignKey.ChildPropertyName.get -> string!
+Poly.Extensions.Storage.StorageForeignKey.ChildPropertyName.init -> void
+Poly.Extensions.Storage.StorageForeignKey.Deconstruct(out string! ChildPropertyName, out string! ParentEntityName, out string! ParentKeyProperty) -> void
+Poly.Extensions.Storage.StorageForeignKey.Equals(Poly.Extensions.Storage.StorageForeignKey? other) -> bool
+Poly.Extensions.Storage.StorageForeignKey.ParentEntityName.get -> string!
+Poly.Extensions.Storage.StorageForeignKey.ParentEntityName.init -> void
+Poly.Extensions.Storage.StorageForeignKey.ParentKeyProperty.get -> string!
+Poly.Extensions.Storage.StorageForeignKey.ParentKeyProperty.init -> void
+Poly.Extensions.Storage.StorageForeignKey.StorageForeignKey(string! ChildPropertyName, string! ParentEntityName, string! ParentKeyProperty) -> void
+Poly.Extensions.Storage.StorageIndex
+Poly.Extensions.Storage.StorageIndex.<Clone>$() -> Poly.Extensions.Storage.StorageIndex!
+Poly.Extensions.Storage.StorageIndex.Columns.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageColumn!>!
+Poly.Extensions.Storage.StorageIndex.Columns.init -> void
+Poly.Extensions.Storage.StorageIndex.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageColumn!>! Columns, out bool IsUnique) -> void
+Poly.Extensions.Storage.StorageIndex.Equals(Poly.Extensions.Storage.StorageIndex? other) -> bool
+Poly.Extensions.Storage.StorageIndex.IsUnique.get -> bool
+Poly.Extensions.Storage.StorageIndex.IsUnique.init -> void
+Poly.Extensions.Storage.StorageIndex.StorageIndex(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageColumn!>! Columns, bool IsUnique) -> void
+Poly.Extensions.Storage.StorageMappingMetadata
+Poly.Extensions.Storage.StorageMappingMetadata.<Clone>$() -> Poly.Extensions.Storage.StorageMappingMetadata!
+Poly.Extensions.Storage.StorageMappingMetadata.Deconstruct(out Poly.Extensions.Storage.StorageModel! Storage) -> void
+Poly.Extensions.Storage.StorageMappingMetadata.Equals(Poly.Extensions.Storage.StorageMappingMetadata? other) -> bool
+Poly.Extensions.Storage.StorageMappingMetadata.Storage.get -> Poly.Extensions.Storage.StorageModel!
+Poly.Extensions.Storage.StorageMappingMetadata.Storage.init -> void
+Poly.Extensions.Storage.StorageMappingMetadata.StorageMappingMetadata(Poly.Extensions.Storage.StorageModel! Storage) -> void
+Poly.Extensions.Storage.StorageModel
+Poly.Extensions.Storage.StorageModel.<Clone>$() -> Poly.Extensions.Storage.StorageModel!
+Poly.Extensions.Storage.StorageModel.Deconstruct(out string! DomainName, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageEntity!>! Entities, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageRelationship!>! Relationships) -> void
+Poly.Extensions.Storage.StorageModel.DomainName.get -> string!
+Poly.Extensions.Storage.StorageModel.DomainName.init -> void
+Poly.Extensions.Storage.StorageModel.Entities.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageEntity!>!
+Poly.Extensions.Storage.StorageModel.Entities.init -> void
+Poly.Extensions.Storage.StorageModel.Equals(Poly.Extensions.Storage.StorageModel? other) -> bool
+Poly.Extensions.Storage.StorageModel.Relationships.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageRelationship!>!
+Poly.Extensions.Storage.StorageModel.Relationships.init -> void
+Poly.Extensions.Storage.StorageModel.StorageModel(string! DomainName, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageEntity!>! Entities, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.StorageRelationship!>! Relationships) -> void
+Poly.Extensions.Storage.StorageNavigation
+Poly.Extensions.Storage.StorageNavigation.ConfiguresForeignKey.get -> bool
+Poly.Extensions.Storage.StorageNavigation.InverseIsCollection.get -> bool
+Poly.Extensions.Storage.StorageNavigation.InversePropertyName.get -> string?
+Poly.Extensions.Storage.StorageNavigation.IsCollection.get -> bool
+Poly.Extensions.Storage.StorageNavigation.IsRequired.get -> bool
+Poly.Extensions.Storage.StorageNavigation.OnDelete.get -> Poly.Extensions.Storage.StorageDeleteBehavior?
+Poly.Extensions.Storage.StorageNavigation.PropertyName.get -> string!
+Poly.Extensions.Storage.StorageNavigation.Source.get -> Poly.DomainModeling.Ontology.Relationship!
+Poly.Extensions.Storage.StorageNavigation.SourceOwnsTarget.get -> bool
+Poly.Extensions.Storage.StorageNavigation.StorageNavigation(Poly.DomainModeling.Ontology.Relationship! source, string! propertyName, bool isCollection, string? inversePropertyName = null, bool inverseIsCollection = false, bool isRequired = false, Poly.Extensions.Storage.StorageDeleteBehavior? onDelete = null, bool configuresForeignKey = false) -> void
+Poly.Extensions.Storage.StorageNavigation.TargetEntityName.get -> string!
+Poly.Extensions.Storage.StoragePass
+Poly.Extensions.Storage.StoragePass.PassName.get -> string!
+Poly.Extensions.Storage.StorageRelationship
+Poly.Extensions.Storage.StorageRelationship.Cardinality.get -> Poly.DomainModeling.Ontology.RelationshipCardinality
+Poly.Extensions.Storage.StorageRelationship.Name.get -> string!
+Poly.Extensions.Storage.StorageRelationship.Source.get -> Poly.DomainModeling.Ontology.Relationship!
+Poly.Extensions.Storage.StorageRelationship.SourceOwnsTarget.get -> bool
+Poly.Extensions.Storage.StorageRelationship.SourceType.get -> string!
+Poly.Extensions.Storage.StorageRelationship.StorageRelationship(Poly.DomainModeling.Ontology.Relationship! source) -> void
+Poly.Extensions.Storage.StorageRelationship.TargetType.get -> string!
+Poly.Extensions.Storage.StorageSubscriptionList
+Poly.Extensions.Storage.StorageSubscriptionList.<Clone>$() -> Poly.Extensions.Storage.StorageSubscriptionList!
+Poly.Extensions.Storage.StorageSubscriptionList.Deconstruct(out string! NavigationName, out string! SubscriberEntity, out System.Collections.Generic.IReadOnlyList<string!>! EventNames) -> void
+Poly.Extensions.Storage.StorageSubscriptionList.Equals(Poly.Extensions.Storage.StorageSubscriptionList? other) -> bool
+Poly.Extensions.Storage.StorageSubscriptionList.EventNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.StorageSubscriptionList.EventNames.init -> void
+Poly.Extensions.Storage.StorageSubscriptionList.NavigationName.get -> string!
+Poly.Extensions.Storage.StorageSubscriptionList.NavigationName.init -> void
+Poly.Extensions.Storage.StorageSubscriptionList.StorageSubscriptionList(string! NavigationName, string! SubscriberEntity, System.Collections.Generic.IReadOnlyList<string!>! EventNames) -> void
+Poly.Extensions.Storage.StorageSubscriptionList.SubscriberEntity.get -> string!
+Poly.Extensions.Storage.StorageSubscriptionList.SubscriberEntity.init -> void
+Poly.Extensions.Storage.PersistenceEmitLibrary
+Poly.Extensions.Storage.PersistenceEmitLibrary.Id.get -> string!
+Poly.Extensions.Storage.PersistenceEmitLibrary.PersistenceEmitLibrary(Poly.DomainModeling.Compile.IArtifactContributor? contributor = null) -> void
+Poly.Extensions.Storage.PersistenceEmitLibrary.Register(Poly.DomainModeling.Compile.SessionBuilder! builder) -> void
+Poly.Extensions.Storage.StorageFacetLibrary
+Poly.Extensions.Storage.StorageFacetLibrary.Id.get -> string!
+Poly.Extensions.Storage.StorageFacetLibrary.Register(Poly.DomainModeling.Compile.SessionBuilder! builder) -> void
+Poly.Extensions.Storage.StorageFacetLibrary.StorageFacetLibrary() -> void
+Poly.Extensions.Storage.UniqueConstraintCompiler
+Poly.Extensions.Storage.UniqueConstraintCompiler.Applies(Poly.DomainModeling.Ontology.Constraint! constraint) -> bool
+Poly.Extensions.Storage.UniqueConstraintCompiler.Compile(Poly.DomainModeling.Compile.ConstraintCompileRequest! request) -> Poly.DomainModeling.Compile.ConstraintContribution!
+Poly.Extensions.Storage.UniqueConstraintCompiler.LibraryId.get -> string!
+Poly.Extensions.Storage.UniqueConstraintCompiler.UniqueConstraintCompiler(string! libraryId) -> void
+Poly.Extensions.Storage.TypeMappingRegistry
+Poly.Extensions.Storage.TypeMappingRegistry.Clone() -> Poly.Extensions.Storage.TypeMappingRegistry!
+Poly.Extensions.Storage.TypeMappingRegistry.HasOverrides.get -> bool
+Poly.Extensions.Storage.TypeMappingRegistry.OverrideClrTypeName(string! domainType, string! clrTypeName) -> void
+Poly.Extensions.Storage.TypeMappingRegistry.OverrideSqlColumnType(string! domainType, string! sqlColumnType) -> void
+Poly.Extensions.Storage.TypeMappingRegistry.ToClrTypeName(string! domainType) -> string!
+Poly.Extensions.Storage.TypeMappingRegistry.ToSqlColumnType(string! domainType) -> string!
+Poly.Extensions.Storage.TypeMappingRegistry.TypeMappingRegistry() -> void
+const Poly.Extensions.Storage.PersistenceSurfacePass.Id = "PersistenceSurface" -> string!
+const Poly.Extensions.Storage.StoragePass.Id = "StoragePass" -> string!
+const Poly.Extensions.Storage.PersistenceEmitLibrary.LibraryId = "persistence" -> string!
+override Poly.Extensions.Storage.PersistenceSurfaceMetadata.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.PersistenceSurfaceMetadata.GetHashCode() -> int
+override Poly.Extensions.Storage.PersistenceSurfaceMetadata.ToString() -> string!
+override Poly.Extensions.Storage.StorageForeignKey.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.StorageForeignKey.GetHashCode() -> int
+override Poly.Extensions.Storage.StorageForeignKey.ToString() -> string!
+override Poly.Extensions.Storage.StorageIndex.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.StorageIndex.GetHashCode() -> int
+override Poly.Extensions.Storage.StorageIndex.ToString() -> string!
+override Poly.Extensions.Storage.StorageMappingMetadata.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.StorageMappingMetadata.GetHashCode() -> int
+override Poly.Extensions.Storage.StorageMappingMetadata.ToString() -> string!
+override Poly.Extensions.Storage.StorageModel.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.StorageModel.GetHashCode() -> int
+override Poly.Extensions.Storage.StorageModel.ToString() -> string!
+override Poly.Extensions.Storage.StorageSubscriptionList.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.StorageSubscriptionList.GetHashCode() -> int
+override Poly.Extensions.Storage.StorageSubscriptionList.ToString() -> string!
+static Poly.Extensions.Storage.PersistenceSurfaceMetadata.operator !=(Poly.Extensions.Storage.PersistenceSurfaceMetadata? left, Poly.Extensions.Storage.PersistenceSurfaceMetadata? right) -> bool
+static Poly.Extensions.Storage.PersistenceSurfaceMetadata.operator ==(Poly.Extensions.Storage.PersistenceSurfaceMetadata? left, Poly.Extensions.Storage.PersistenceSurfaceMetadata? right) -> bool
+static Poly.Extensions.Storage.StorageForeignKey.operator !=(Poly.Extensions.Storage.StorageForeignKey? left, Poly.Extensions.Storage.StorageForeignKey? right) -> bool
+static Poly.Extensions.Storage.StorageForeignKey.operator ==(Poly.Extensions.Storage.StorageForeignKey? left, Poly.Extensions.Storage.StorageForeignKey? right) -> bool
+static Poly.Extensions.Storage.StorageIndex.operator !=(Poly.Extensions.Storage.StorageIndex? left, Poly.Extensions.Storage.StorageIndex? right) -> bool
+static Poly.Extensions.Storage.StorageIndex.operator ==(Poly.Extensions.Storage.StorageIndex? left, Poly.Extensions.Storage.StorageIndex? right) -> bool
+static Poly.Extensions.Storage.StorageMappingMetadata.operator !=(Poly.Extensions.Storage.StorageMappingMetadata? left, Poly.Extensions.Storage.StorageMappingMetadata? right) -> bool
+static Poly.Extensions.Storage.StorageMappingMetadata.operator ==(Poly.Extensions.Storage.StorageMappingMetadata? left, Poly.Extensions.Storage.StorageMappingMetadata? right) -> bool
+static Poly.Extensions.Storage.StorageModel.operator !=(Poly.Extensions.Storage.StorageModel? left, Poly.Extensions.Storage.StorageModel? right) -> bool
+static Poly.Extensions.Storage.StorageModel.operator ==(Poly.Extensions.Storage.StorageModel? left, Poly.Extensions.Storage.StorageModel? right) -> bool
+static Poly.Extensions.Storage.StorageSubscriptionList.operator !=(Poly.Extensions.Storage.StorageSubscriptionList? left, Poly.Extensions.Storage.StorageSubscriptionList? right) -> bool
+static Poly.Extensions.Storage.StorageSubscriptionList.operator ==(Poly.Extensions.Storage.StorageSubscriptionList? left, Poly.Extensions.Storage.StorageSubscriptionList? right) -> bool
+static Poly.Extensions.Storage.StorageFacetLibrary.EnsureRegistered(Poly.DomainModeling.Compile.SessionBuilder! builder) -> void
+static Poly.Extensions.Storage.UniqueConstraintCompiler.Violation(string! entity, string! property) -> string!
+Poly.Extensions.Storage.PersistenceSurfacePass.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
+Poly.Extensions.Storage.StorageAnalyzer.StorageAnalyzer(Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult? analysis = null, Poly.AbstractSyntax.Analysis.AnalysisContext? context = null, Poly.Extensions.Storage.TypeMappingRegistry? typeMaps = null, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.IStorageConvention!>? conventions = null) -> void
+Poly.Extensions.Storage.StoragePass.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
+Poly.Extensions.Storage.StoragePass.StoragePass(Poly.Extensions.Storage.TypeMappingRegistry? typeMaps = null, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.IStorageConvention!>? conventions = null, Poly.AbstractSyntax.Analysis.AnalysisResult? analysis = null) -> void
+Poly.Extensions.Storage.UniqueConstraintCompiler.AfterApply(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! module, Poly.Introspection.ITypeSystem? provider) -> Poly.DomainModeling.Compile.ModuleRewrite
+Poly.Extensions.Storage.UniqueConstraintCompiler.AssignObligations(Poly.DomainModeling.Compile.ConstraintCompileRequest! request, Poly.AbstractSyntax.Nodes.TypeDefinitionNode! type) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.ConstraintContribution!>!
+Poly.Extensions.Storage.IStorageConvention
+Poly.Extensions.Storage.IStorageConvention.ProjectColumn(Poly.DomainModeling.Ontology.Property! property, Poly.Extensions.Storage.StorageColumn! baseline) -> Poly.Extensions.Storage.StorageColumn?
+Poly.Extensions.Storage.IStorageConvention.ProjectEntity(Poly.DomainModeling.Ontology.Entity! entity, Poly.Extensions.Storage.StorageEntity! baseline) -> Poly.Extensions.Storage.StorageEntity?
+Poly.Extensions.Storage.PersistenceEmitLibrary.SelectionRules.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.ILibrarySelectionRule!>!
+Poly.Extensions.Storage.StorageFacetLibrary.SelectionRules.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.ILibrarySelectionRule!>!
+Poly.Extensions.Storage.StorageLibrarySelectionRule
+Poly.Extensions.Storage.StorageLibrarySelectionRule.Complete(Poly.DomainModeling.Compile.SessionBuilder! builder, Poly.DomainModeling.Compile.SessionOptions! options) -> void
+Poly.Extensions.Storage.StorageLibrarySelectionRule.SelectAllIds(System.Collections.Generic.IReadOnlyList<string!>! ids, bool fromDocument, Poly.DomainModeling.Compile.SessionOptions! options, Poly.DomainModeling.Compile.LibraryCatalog! catalog) -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.StorageLibrarySelectionRule.SelectDocumentIds(System.Collections.Generic.IReadOnlyList<string!>! ids, Poly.DomainModeling.Compile.LibraryCatalog! catalog) -> System.Collections.Generic.IReadOnlyList<string!>!
+static Poly.Extensions.Storage.StorageLibrarySelectionRule.Instance.get -> Poly.Extensions.Storage.StorageLibrarySelectionRule!
+Poly.Extensions.Storage.StorageConstraintCompileRequestExtensions
+Poly.Extensions.Storage.StorageConstraintCompileRequestExtensions.extension(Poly.DomainModeling.Compile.ConstraintCompileRequest!)
+Poly.Extensions.Storage.StorageConstraintCompileRequestExtensions.extension(Poly.DomainModeling.Compile.ConstraintCompileRequest!).RequireStorage() -> Poly.Extensions.Storage.StorageEntity!
+Poly.Extensions.Storage.StorageConstraintCompileRequestExtensions.extension(Poly.DomainModeling.Compile.ConstraintCompileRequest!).Storage.get -> Poly.Extensions.Storage.StorageEntity?
+Poly.Extensions.Storage.StorageConstraintCompileRequestExtensions.extension(Poly.DomainModeling.Compile.ConstraintCompileRequest!).StorageModel.get -> Poly.Extensions.Storage.StorageModel?
+static Poly.Extensions.Storage.StorageConstraintCompileRequestExtensions.RequireStorage(this Poly.DomainModeling.Compile.ConstraintCompileRequest! request) -> Poly.Extensions.Storage.StorageEntity!
+static Poly.Extensions.Storage.StorageConstraintCompileRequestExtensions.get_Storage(Poly.DomainModeling.Compile.ConstraintCompileRequest! request) -> Poly.Extensions.Storage.StorageEntity?
+static Poly.Extensions.Storage.StorageConstraintCompileRequestExtensions.get_StorageModel(Poly.DomainModeling.Compile.ConstraintCompileRequest! request) -> Poly.Extensions.Storage.StorageModel?
+Poly.Extensions.Storage.StorageConventionSessionExtensions
+Poly.Extensions.Storage.StorageConventionSessionExtensions.extension(Poly.DomainModeling.Compile.DomainSession!)
+Poly.Extensions.Storage.StorageConventionSessionExtensions.extension(Poly.DomainModeling.Compile.DomainSession!).StorageConventions.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.IStorageConvention!>!
+Poly.Extensions.Storage.StorageConventionSessionExtensions.extension(Poly.DomainModeling.Compile.SessionBuilder!)
+Poly.Extensions.Storage.StorageConventionSessionExtensions.extension(Poly.DomainModeling.Compile.SessionBuilder!).AddStorageConvention(Poly.Extensions.Storage.IStorageConvention! convention) -> Poly.DomainModeling.Compile.SessionBuilder!
+Poly.Extensions.Storage.StorageConventionSessionExtensions.extension(Poly.DomainModeling.Compile.SessionBuilder!).StorageConventions.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.IStorageConvention!>!
+static Poly.Extensions.Storage.StorageConventionSessionExtensions.AddStorageConvention(this Poly.DomainModeling.Compile.SessionBuilder! builder, Poly.Extensions.Storage.IStorageConvention! convention) -> Poly.DomainModeling.Compile.SessionBuilder!
+static Poly.Extensions.Storage.StorageConventionSessionExtensions.get_StorageConventions(Poly.DomainModeling.Compile.DomainSession! session) -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.IStorageConvention!>!
+static Poly.Extensions.Storage.StorageConventionSessionExtensions.get_StorageConventions(Poly.DomainModeling.Compile.SessionBuilder! builder) -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.IStorageConvention!>!
+Poly.Extensions.Storage.StorageLibrarySelectionRule.HandlesHostVendor.get -> bool

@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -43,6 +44,7 @@ public class ModuleArchitectureTests {
         ["DomainModeling"] = 6,
         ["CSharp"] = 7,
         ["Dsl"] = 7,
+        ["Storage"] = 7,
         ["Extension"] = 7,
         ["TestGeneration"] = 7,
         // Reserved verification row (not built): independently checks proposed rules and returns
@@ -427,6 +429,111 @@ public class ModuleArchitectureTests {
         await Assert.That(violations.ContainsKey("Poly.Interpretation/GuardProbeAlias.cs")).IsTrue();
         await Assert.That(violations.ContainsKey("Poly.AbstractSyntax/GuardProbeText.cs")).IsFalse()
             .Because("comments and string literals are stripped before the scan");
+    }
+
+    [Test]
+    public async Task Guard_RejectsDomainModelingStorageTypesAndEdges() {
+        var domainModeling = SolutionProjects().Single(project => project.Name == "Poly.DomainModeling");
+        var projectRefs = XDocument.Load(domainModeling.FullPath).Descendants("ProjectReference")
+            .Select(reference => (string?)reference.Attribute("Include"))
+            .Where(include => include is not null)
+            .ToList();
+        var storageProjectRefs = projectRefs
+            .Where(include => include!.Contains("Poly.Extensions.Storage", StringComparison.Ordinal))
+            .ToList();
+        await Assert.That(string.Join("\n", storageProjectRefs)).IsEmpty()
+            .Because("DomainModeling never references a Poly.Extensions.Storage* project; storage sits above it");
+
+        var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["Poly.DomainModeling/GuardStorageUsingProbe.cs"] =
+                "using Poly.Extensions.Storage;\nnamespace Poly.DomainModeling;\ninternal sealed class GuardStorageUsingProbe { private StorageModel? _model; }\n",
+            ["Poly.DomainModeling/GuardStorageQualifiedProbe.cs"] =
+                "namespace Poly.DomainModeling;\ninternal sealed class GuardStorageQualifiedProbe { private Poly.Extensions.Storage.StorageEntity? _entity; }\n",
+            ["Poly.DomainModeling/GuardStorageVendorProbe.cs"] =
+                "using Poly.Extensions.Storage.Sqlite;\nnamespace Poly.DomainModeling;\ninternal sealed class GuardStorageVendorProbe { private SqliteLibrary? _library; }\n",
+        };
+        var violations = ScanProject(domainModeling, probes);
+        foreach (var probe in probes.Keys) {
+            await Assert.That(violations.ContainsKey(probe)).IsTrue()
+                .Because($"{probe}: DomainModeling never references a storage type or Poly.Extensions.Storage* namespace");
+        }
+        var projectUsingViolations = ScanProject(domainModeling, extraProjectUsings: ["Poly.Extensions.Storage"]);
+        await Assert.That(projectUsingViolations.ContainsKey("Poly.DomainModeling/Poly.DomainModeling.csproj")).IsTrue()
+            .Because("a project-wide <Using Include=\"Poly.Extensions.Storage\"> in DomainModeling is upward");
+
+        // Type-level: the compiled DomainModeling module names no storage type, slot or edge.
+        var assembly = typeof(Poly.DomainModeling.Ontology.Domain).Assembly;
+        var storageTypes = new[] {
+            "StorageAnalyzer", "StoragePass", "StorageModel", "StorageEntity", "StorageColumn",
+            "StorageNavigation", "StorageDeleteBehavior", "StorageMappingMetadata", "PersistenceSurfaceMetadata",
+            "PersistenceSurfacePass", "IStorageConvention", "StorageFacetLibrary", "PersistenceEmitLibrary",
+            "StorageLibrarySelectionRule", "UniqueConstraintCompiler", "TypeMappingRegistry",
+        };
+        var forbiddenSlots = new[] {
+            "ToSqlColumnType", "ToClrTypeName", "OverrideSqlColumnType", "OverrideClrTypeName",
+            "IsNonNullableClrValueType", "TryClrType", "TryDefaultMember",
+        };
+        var offenders = new List<string>();
+        foreach (var type in assembly.GetTypes()) {
+            if (type.Namespace is not null && type.Namespace.StartsWith("Poly.Extensions.Storage", StringComparison.Ordinal))
+                offenders.Add($"{type.FullName}: storage namespace in DomainModeling");
+            if (storageTypes.Contains(type.Name, StringComparer.Ordinal))
+                offenders.Add($"{type.FullName}: storage type name in DomainModeling");
+            foreach (var member in type.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)) {
+                if (forbiddenSlots.Contains(member.Name, StringComparer.Ordinal))
+                    offenders.Add($"{type.FullName}.{member.Name}: storage/CLR mapping slot in DomainModeling");
+                foreach (var referenced in ReferencedTypes(member)) {
+                    if (referenced.Namespace is not null && referenced.Namespace.StartsWith("Poly.Extensions.Storage", StringComparison.Ordinal))
+                        offenders.Add($"{type.FullName}.{member.Name}: references storage type {referenced.FullName}");
+                }
+            }
+        }
+        await Assert.That(string.Join("\n", offenders)).IsEmpty()
+            .Because("DomainModeling is storage-agnostic: no storage types, slots or references remain");
+        await Assert.That(WrongWayAllowList).IsEmpty().Because("the wrong-way allow-list stays at 0 entries");
+    }
+
+    private static IEnumerable<Type> ReferencedTypes(MemberInfo member) {
+        switch (member) {
+            case ConstructorInfo constructor:
+                foreach (var type in constructor.GetParameters().SelectMany(parameter => Unwrap(parameter.ParameterType)))
+                    yield return type;
+                break;
+            case MethodInfo method:
+                foreach (var type in Unwrap(method.ReturnType))
+                    yield return type;
+                foreach (var type in method.GetParameters().SelectMany(parameter => Unwrap(parameter.ParameterType)))
+                    yield return type;
+                break;
+            case PropertyInfo property:
+                foreach (var type in Unwrap(property.PropertyType))
+                    yield return type;
+                break;
+            case FieldInfo field:
+                foreach (var type in Unwrap(field.FieldType))
+                    yield return type;
+                break;
+            case EventInfo @event when @event.EventHandlerType is not null:
+                foreach (var type in Unwrap(@event.EventHandlerType))
+                    yield return type;
+                break;
+        }
+    }
+
+    private static IEnumerable<Type> Unwrap(Type type) {
+        if (type.IsGenericParameter)
+            yield break;
+        if (type.HasElementType) {
+            foreach (var inner in Unwrap(type.GetElementType()!))
+                yield return inner;
+            yield break;
+        }
+        if (type.IsGenericType) {
+            foreach (var argument in type.GetGenericArguments().SelectMany(Unwrap))
+                yield return argument;
+            yield break;
+        }
+        yield return type;
     }
 
     [Test]
@@ -863,6 +970,7 @@ public class ModuleArchitectureTests {
         "Poly.Extensions.CSharp" => "CSharp",
         "Poly.Extensions.Dsl" => "Dsl",
         "Poly.Extensions.TestGeneration" => "TestGeneration",
+        "Poly.Extensions.Storage" => "Storage",
         "Poly.Verification" => "Verification",
         "Poly.Mcp" => "Mcp",
         "Poly.Compile" => "Compile",
@@ -871,6 +979,7 @@ public class ModuleArchitectureTests {
         "Poly.Tests" or "Poly.IntegrationTests" => "Tests",
         "Poly.Benchmarks" => "Benchmarks",
         "Poly.Demo" or "Poly.Demo.Shared" or "Poly.Demo.Web" or "Poly.RestApi" => "Demo",
+        _ when projectName.StartsWith("Poly.Extensions.Storage.", StringComparison.Ordinal) => "Extension",
         _ when projectName.StartsWith("Poly.Packs.", StringComparison.Ordinal) => "Extension",
         _ => null,
     };
@@ -901,6 +1010,8 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly.Extensions.CSharp/", StringComparison.Ordinal)) return "CSharp";
         if (logicalPath.StartsWith("Poly.Extensions.Dsl/", StringComparison.Ordinal)) return "Dsl";
         if (logicalPath.StartsWith("Poly.Extensions.TestGeneration/", StringComparison.Ordinal)) return "TestGeneration";
+        if (logicalPath.StartsWith("Poly.Extensions.Storage/", StringComparison.Ordinal)) return "Storage";
+        if (logicalPath.StartsWith("Poly.Extensions.Storage.", StringComparison.Ordinal)) return "Extension";
         if (logicalPath.StartsWith("Poly.Verification/", StringComparison.Ordinal)) return "Verification";
         if (logicalPath.StartsWith("Poly/Grammar/", StringComparison.Ordinal)) return "Grammar";
         if (logicalPath.StartsWith("Poly.Interpretation/", StringComparison.Ordinal)) return "Interpretation";
@@ -926,6 +1037,7 @@ public class ModuleArchitectureTests {
         if (NamespaceIs(namespaceName, "Poly.Extensions.CSharp")) return "CSharp";
         if (NamespaceIs(namespaceName, "Poly.Extensions.Dsl")) return "Dsl";
         if (NamespaceIs(namespaceName, "Poly.Extensions.TestGeneration")) return "TestGeneration";
+        if (NamespaceIs(namespaceName, "Poly.Extensions.Storage")) return "Storage";
         if (NamespaceIs(namespaceName, "Poly.Verification")) return "Verification";
         if (NamespaceIs(namespaceName, "Poly.Grammar")) return "Grammar";
         if (NamespaceIs(namespaceName, "Poly.Introspection")) return "Introspection";

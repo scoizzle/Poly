@@ -1,5 +1,5 @@
 using Poly.DomainModeling.Libraries.Http;
-using Poly.Packs.Sqlite;
+using Poly.Extensions.Storage.Sqlite;
 
 using CompileMode = Poly.DslCompiler.CompileMode;
 using Compiler = Poly.DslCompiler.DslCompiler;
@@ -132,8 +132,8 @@ public class DslCompilerSqliteOracleTests {
         var session = DomainSession.ForExtensions(
             [LibraryCatalog.TemporalId, LibraryCatalog.StorageFacetsId, "sqlite"],
             catalog);
-        await Assert.That(session.TypeMaps.ToSqlColumnType("Text")).IsEqualTo("TEXT");
-        await Assert.That(session.TypeMaps.ToSqlColumnType("Boolean")).IsEqualTo("INTEGER");
+        await Assert.That(session.StorageTypeMaps.ToSqlColumnType("Text")).IsEqualTo("TEXT");
+        await Assert.That(session.StorageTypeMaps.ToSqlColumnType("Boolean")).IsEqualTo("INTEGER");
         await Assert.That(session.Annotations.CanAccept("column")).IsTrue();
         await Assert.That(session.Annotations.CanAccept("table")).IsTrue();
     }

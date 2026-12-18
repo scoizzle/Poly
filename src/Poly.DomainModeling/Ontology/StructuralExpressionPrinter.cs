@@ -27,22 +27,22 @@ namespace Poly.DomainModeling.Ontology;
 /// token or grammar types. Its output matches the product DSL spelling for the core and temporal
 /// vocabulary; library expressions with no neutral spelling fail closed.
 /// </summary>
-internal static class StructuralExpressionPrinter {
+public static class StructuralExpressionPrinter {
     /// <summary>Prints one expression including the temporal vocabulary's spellings.</summary>
-    public static string PrintExpression(DomainExpression expression) =>
+    internal static string PrintExpression(DomainExpression expression) =>
         PrintExpression(expression, allowTemporal: true);
 
     /// <summary>
     /// Prints one expression; with <paramref name="allowTemporal"/> false a temporal or unknown library
     /// expression fails closed (the session that lacks the library's forms cannot print it).
     /// </summary>
-    public static string PrintExpression(DomainExpression expression, bool allowTemporal) {
+    internal static string PrintExpression(DomainExpression expression, bool allowTemporal) {
         ArgumentNullException.ThrowIfNull(expression);
         return new ExpressionPrinter(allowTemporal).Run(expression);
     }
 
     /// <summary>Prints one constraint in the canonical product DSL spelling.</summary>
-    public static string PrintConstraint(Constraint constraint) {
+    internal static string PrintConstraint(Constraint constraint) {
         ArgumentNullException.ThrowIfNull(constraint);
         return ConstraintKinds.Of(constraint).Print?.Invoke(constraint, PrintHost.Instance)
             ?? $"?{constraint.GetType().Name}";
@@ -52,7 +52,7 @@ internal static class StructuralExpressionPrinter {
     /// The canonical identity of one action fragment lowered into a dispatched stage body: the action's
     /// effects, require gates and parameter list, plus the source stage's policies and OnExit effects.
     /// </summary>
-    public static string PrintActionFragmentKey(Action action, Stage? sourceStage) {
+    internal static string PrintActionFragmentKey(Action action, Stage? sourceStage) {
         ArgumentNullException.ThrowIfNull(action);
         var sb = new StringBuilder();
         sb.Append("params:");

@@ -1,4 +1,4 @@
-using Poly.Packs.MySql;
+using Poly.Extensions.Storage.MySql;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
@@ -15,15 +15,15 @@ public class MySqlPackTests {
 
         var inputs = builder.Build();
 
-        await Assert.That(inputs.TypeMaps.ToSqlColumnType("Text")).IsEqualTo("longtext");
-        await Assert.That(inputs.TypeMaps.ToSqlColumnType("Number")).IsEqualTo("bigint");
-        await Assert.That(inputs.TypeMaps.ToSqlColumnType("Int32")).IsEqualTo("int");
-        await Assert.That(inputs.TypeMaps.ToSqlColumnType("Boolean")).IsEqualTo("tinyint(1)");
-        await Assert.That(inputs.TypeMaps.ToSqlColumnType("DateTime")).IsEqualTo("datetime(6)");
-        await Assert.That(inputs.TypeMaps.ToSqlColumnType("DateOnly")).IsEqualTo("date");
-        await Assert.That(inputs.TypeMaps.ToSqlColumnType("Double")).IsEqualTo("double");
-        await Assert.That(inputs.TypeMaps.ToSqlColumnType("Decimal")).IsEqualTo("decimal(65,30)");
-        await Assert.That(inputs.TypeMaps.ToSqlColumnType("Guid")).IsEqualTo("char(36)");
-        await Assert.That(inputs.TypeMaps.ToSqlColumnType("Binary")).IsEqualTo("blob");
+        await Assert.That(inputs.StorageTypeMaps.ToSqlColumnType("Text")).IsEqualTo("longtext");
+        await Assert.That(inputs.StorageTypeMaps.ToSqlColumnType("Number")).IsEqualTo("bigint");
+        await Assert.That(inputs.StorageTypeMaps.ToSqlColumnType("Int32")).IsEqualTo("int");
+        await Assert.That(inputs.StorageTypeMaps.ToSqlColumnType("Boolean")).IsEqualTo("tinyint(1)");
+        await Assert.That(inputs.StorageTypeMaps.ToSqlColumnType("DateTime")).IsEqualTo("datetime(6)");
+        await Assert.That(inputs.StorageTypeMaps.ToSqlColumnType("DateOnly")).IsEqualTo("date");
+        await Assert.That(inputs.StorageTypeMaps.ToSqlColumnType("Double")).IsEqualTo("double");
+        await Assert.That(inputs.StorageTypeMaps.ToSqlColumnType("Decimal")).IsEqualTo("decimal(65,30)");
+        await Assert.That(inputs.StorageTypeMaps.ToSqlColumnType("Guid")).IsEqualTo("char(36)");
+        await Assert.That(inputs.StorageTypeMaps.ToSqlColumnType("Binary")).IsEqualTo("blob");
     }
 }

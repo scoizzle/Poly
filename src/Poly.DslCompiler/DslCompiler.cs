@@ -1,7 +1,7 @@
 using Poly.AbstractSyntax.Nodes;
 using Poly.Compile;
 using Poly.DomainModeling.Compile;
-using Poly.DomainModeling.Libraries.Storage;
+using Poly.Extensions.Storage;
 
 namespace Poly.DslCompiler;
 

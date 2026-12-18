@@ -1,3 +1,4 @@
+using Poly.Extensions.Storage;
 using Poly.Compile;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
@@ -873,8 +874,8 @@ public partial class MinimalApiGeneratorTests {
         // Every assembly the solution builds that can define a node; a kind in a pack outside it refuses at run time.
         var kinds = new[] {
                 typeof(Node).Assembly, typeof(MinimalApiGenerator).Assembly, typeof(PolyCompiler).Assembly,
-                typeof(Poly.DslCompiler.DslCompiler).Assembly, typeof(Poly.Packs.Sqlite.SqliteLibrary).Assembly,
-                typeof(Poly.Packs.SqlServer.SqlServerLibrary).Assembly, typeof(Poly.Packs.MySql.MySqlLibrary).Assembly,
+                typeof(Poly.DslCompiler.DslCompiler).Assembly, typeof(Poly.Extensions.Storage.Sqlite.SqliteLibrary).Assembly,
+                typeof(Poly.Extensions.Storage.SqlServer.SqlServerLibrary).Assembly, typeof(Poly.Extensions.Storage.MySql.MySqlLibrary).Assembly,
                 typeof(Poly.Mcp.Surface.PolySurfaceTools).Assembly, typeof(IStoragePort).Assembly,
             }
             .Distinct()

@@ -5,7 +5,7 @@ using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
-using Poly.DomainModeling.Libraries.Storage;
+using Poly.Extensions.Storage;
 using Poly.DomainModeling.Libraries.Temporal;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
@@ -96,7 +96,7 @@ public sealed class StorageAgnosticSeamTests {
         }
 
         await Assert.That(string.Join("\n", violations)).IsEmpty();
-        await Assert.That(typeof(IStorageConvention).Namespace).IsEqualTo("Poly.DomainModeling.Libraries.Storage");
+        await Assert.That(typeof(IStorageConvention).Namespace).IsEqualTo("Poly.Extensions.Storage");
         await Assert.That(assembly.GetType("Poly.DomainModeling.Meaning.IStorageConvention")).IsNull();
     }
 
@@ -107,7 +107,7 @@ public sealed class StorageAgnosticSeamTests {
         || type == typeof(StorageMappingMetadata)
         || type == typeof(PersistenceSurfaceMetadata)
         || type == typeof(IStorageConvention)
-        || type.Namespace is not null && type.Namespace.StartsWith("Poly.DomainModeling.Libraries.Storage", StringComparison.Ordinal);
+        || type.Namespace is not null && type.Namespace.StartsWith("Poly.Extensions.Storage", StringComparison.Ordinal);
 
     private static IEnumerable<Type> ReferencedTypes(MemberInfo member) {
         switch (member) {

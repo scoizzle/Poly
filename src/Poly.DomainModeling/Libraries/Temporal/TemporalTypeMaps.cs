@@ -2,26 +2,17 @@ using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Libraries.Temporal;
 
-/// <summary>CLR/SQL projections for temporal catalog types. Core DomainTypeMapping does not name them.</summary>
+/// <summary>Target type spellings for temporal catalog types; storage adds their SQL column types.</summary>
 public static class TemporalTypeMaps {
-    public static void Apply(TypeMappingRegistry maps) {
+    public static void Apply(DomainTypeMap maps) {
         ArgumentNullException.ThrowIfNull(maps);
-        maps.OverrideClrTypeName("DateTime", "DateTime");
-        maps.OverrideClrTypeName("Timestamp", "DateTime");
-        maps.OverrideClrTypeName("Date", "DateOnly");
-        maps.OverrideClrTypeName("DateOnly", "DateOnly");
-        maps.OverrideClrTypeName("Time", "TimeOnly");
-        maps.OverrideClrTypeName("TimeOnly", "TimeOnly");
-        maps.OverrideClrTypeName("Duration", "TimeSpan");
-        maps.OverrideClrTypeName("TimeSpan", "TimeSpan");
-
-        maps.OverrideSqlColumnType("DateTime", "timestamp");
-        maps.OverrideSqlColumnType("Timestamp", "timestamp");
-        maps.OverrideSqlColumnType("Date", "date");
-        maps.OverrideSqlColumnType("DateOnly", "date");
-        maps.OverrideSqlColumnType("Time", "time");
-        maps.OverrideSqlColumnType("TimeOnly", "time");
-        maps.OverrideSqlColumnType("Duration", "interval");
-        maps.OverrideSqlColumnType("TimeSpan", "interval");
+        maps.Override("DateTime", "DateTime");
+        maps.Override("Timestamp", "DateTime");
+        maps.Override("Date", "DateOnly");
+        maps.Override("DateOnly", "DateOnly");
+        maps.Override("Time", "TimeOnly");
+        maps.Override("TimeOnly", "TimeOnly");
+        maps.Override("Duration", "TimeSpan");
+        maps.Override("TimeSpan", "TimeSpan");
     }
 }

@@ -1,3 +1,4 @@
+using Poly.Extensions.Storage;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.Analysis.Semantics;
@@ -105,7 +106,7 @@ public class TypeRuleOwnerTests {
             new Entity("Order", [], [], [], []),
             new Poly.DomainModeling.Ontology.ValueType("Money", [], []),
         ], []);
-        var model = new Poly.DomainModeling.Meaning.DomainTypeModel(domain, new TypeMappingRegistry(), CSharp);
+        var model = new Poly.DomainModeling.Meaning.DomainTypeModel(domain, new DomainTypeMap(), CSharp);
 
         await Assert.That(Owned(model.Resolve("Status").Definition!)).IsEqualTo("enum");
         await Assert.That(Owned(model.Resolve("Money").Definition!)).IsEqualTo("value");

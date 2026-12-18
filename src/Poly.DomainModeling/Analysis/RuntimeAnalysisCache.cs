@@ -68,8 +68,19 @@ public static class RuntimeAnalysisCache {
 
     public static string ClrTypeName(Domain? domain, string domainType) =>
         domain is null
-            ? DomainTypeMapping.ToClrTypeName(domainType)
-            : Session(domain).TypeMaps.ToClrTypeName(domainType);
+            ? new DomainTypeMap().Resolve(domainType)
+            : Session(domain).TypeMaps.Resolve(domainType);
+
+    /// <summary>The CLR type a domain word maps to in the prelude, or null when it maps to none.</summary>
+    internal static Type? ResolveClrType(Domain domain, string domainType)
+    {
+        ArgumentNullException.ThrowIfNull(domain);
+        return DomainTypeMap.TryPreludeType(ClrTypeName(domain, domainType), out var type) ? type : null;
+    }
+
+    /// <summary>True when the domain word maps to a non-nullable CLR value type in the prelude.</summary>
+    internal static bool IsNonNullableValueType(Domain domain, string domainType) =>
+        ResolveClrType(domain, domainType) is { IsValueType: true };
 
     internal static void Bind(Domain domain, DomainSession session, AnalysisResult? analysis = null) {
         ArgumentNullException.ThrowIfNull(domain);

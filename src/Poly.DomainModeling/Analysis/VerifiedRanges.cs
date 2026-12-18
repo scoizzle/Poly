@@ -13,8 +13,8 @@ namespace Poly.DomainModeling.Analysis;
 /// soundly, and the action-parameter envelope may use it. A property with any violating writer is
 /// <b>not</b> verified (a CHECK would false-positive).
 /// </summary>
-internal static class VerifiedRanges {
-    internal static Dictionary<string, (ValueRange? Range, bool Verified)> Compute(
+public static class VerifiedRanges {
+    public static Dictionary<string, (ValueRange? Range, bool Verified)> Compute(
         Entity entity,
         Func<Action, ActionInvariantMetadata?> invariants) {
         var violated = new HashSet<string>(StringComparer.Ordinal);

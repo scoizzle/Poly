@@ -1,3 +1,4 @@
+using Poly.Extensions.Storage;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
@@ -161,7 +162,7 @@ public class StoreBindUniqueTests {
             }
             """);
         var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Permit");
-        await Assert.That(analysis.GetMetadata<Poly.DomainModeling.Analysis.StorageMappingMetadata>(domain))
+        await Assert.That(analysis.GetMetadata<Poly.Extensions.Storage.StorageMappingMetadata>(domain))
             .IsNotNull();
 
         var pass = new EffectLoweringPass(entity, LoweringFixtures.Context(new Parameter("entity", new TypeReference(entity.Name)), entity) with { Analysis = analysis, Domain = domain });

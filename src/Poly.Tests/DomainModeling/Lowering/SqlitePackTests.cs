@@ -1,8 +1,9 @@
+using Poly.Extensions.Storage;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.Sqlite;
+using Poly.Extensions.Storage.Sqlite;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
@@ -40,7 +41,7 @@ public class SqlitePackTests {
     [Test]
     public async Task AddPack_Sqlite_OverridesNumberColumnType() {
         var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new SqliteLibrary()).Build();
-        await Assert.That(ctx.TypeMaps.ToSqlColumnType("Number")).IsEqualTo("INTEGER");
+        await Assert.That(ctx.StorageTypeMaps.ToSqlColumnType("Number")).IsEqualTo("INTEGER");
     }
 
     [Test]
@@ -51,7 +52,7 @@ public class SqlitePackTests {
     public async Task SqliteDefaults_PropertyMapsToColumnType(string property, string sqlType) {
         var domain = ParseDomain(SampleDomain);
         var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary()).Load(new SqliteLibrary()).Build();
-        var storage = new StorageAnalyzer(domain, typeMaps: ctx.TypeMaps, conventions: ctx.StorageConventions).Analyze();
+        var storage = new StorageAnalyzer(domain, typeMaps: ctx.StorageTypeMaps, conventions: ctx.StorageConventions).Analyze();
         var col = storage.Entities.Single().Columns.Single(c => c.Name == property);
         await Assert.That(col.ColumnType).IsEqualTo(sqlType);
     }
@@ -70,7 +71,7 @@ public class SqlitePackTests {
             }
             """);
         var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new StorageFacetLibrary()).Load(new SqliteLibrary()).Build();
-        var storage = new StorageAnalyzer(domain, typeMaps: ctx.TypeMaps, conventions: ctx.StorageConventions).Analyze();
+        var storage = new StorageAnalyzer(domain, typeMaps: ctx.StorageTypeMaps, conventions: ctx.StorageConventions).Analyze();
         var col = storage.Entities.Single().Columns.Single(c => c.Name == "Kind");
         await Assert.That(col.IsEnum).IsTrue();
         await Assert.That(col.ColumnType).IsEqualTo("INTEGER");
@@ -81,12 +82,12 @@ public class SqlitePackTests {
         var domain = ParseDomain(SampleDomain);
 
         var genericCtx = TestCatalogs.Core.Authoring;
-        var genericStorage = new StorageAnalyzer(domain, typeMaps: genericCtx.TypeMaps, conventions: genericCtx.StorageConventions).Analyze();
+        var genericStorage = new StorageAnalyzer(domain, typeMaps: genericCtx.StorageTypeMaps, conventions: genericCtx.StorageConventions).Analyze();
         var generic = genericStorage.Entities.Single().Columns
             .ToDictionary(c => c.Name, StringComparer.Ordinal);
 
         var sqliteCtx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary()).Load(new SqliteLibrary()).Build();
-        var sqliteStorage = new StorageAnalyzer(domain, typeMaps: sqliteCtx.TypeMaps, conventions: sqliteCtx.StorageConventions).Analyze();
+        var sqliteStorage = new StorageAnalyzer(domain, typeMaps: sqliteCtx.StorageTypeMaps, conventions: sqliteCtx.StorageConventions).Analyze();
         var sqlite = sqliteStorage.Entities.Single().Columns
             .ToDictionary(c => c.Name, StringComparer.Ordinal);
 
@@ -112,7 +113,7 @@ public class SqlitePackTests {
             }
             """);
         var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary()).Load(new SqliteLibrary()).Build();
-        var storage = new StorageAnalyzer(domain, typeMaps: ctx.TypeMaps, conventions: ctx.StorageConventions).Analyze();
+        var storage = new StorageAnalyzer(domain, typeMaps: ctx.StorageTypeMaps, conventions: ctx.StorageConventions).Analyze();
         var col = storage.Entities.Single().Columns.Single();
         await Assert.That(col.ColumnName).IsEqualTo("CODE");
         await Assert.That(col.ColumnType).IsEqualTo("VARCHAR2(20)");

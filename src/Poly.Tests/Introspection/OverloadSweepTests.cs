@@ -6,7 +6,7 @@ using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Packs.Sqlite;
+using Poly.Extensions.Storage.Sqlite;
 using Poly.Tests.Docs;
 using Poly.Tests.Interpretation;
 

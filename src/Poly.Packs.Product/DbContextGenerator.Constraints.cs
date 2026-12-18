@@ -1,3 +1,4 @@
+using Poly.Extensions.Storage;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
@@ -59,7 +60,7 @@ public sealed partial class DbContextGenerator {
         }
 
         // .IsRequired()
-        if (col.IsRequired && !DomainTypeMapping.IsNonNullableClrValueType(col.ClrTypeName)) {
+        if (col.IsRequired && !TypeMappingRegistry.IsNonNullableClrValueType(col.ClrTypeName)) {
             chain = new Invoke(new Member(chain, "IsRequired"));
         }
 

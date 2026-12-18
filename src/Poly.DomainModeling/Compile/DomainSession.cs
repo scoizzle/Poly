@@ -26,7 +26,7 @@ public sealed partial class DomainSession {
 
     public ExpressionFormRegistry ExpressionForms { get; }
 
-    public TypeMappingRegistry TypeMaps { get; }
+    public DomainTypeMap TypeMaps { get; }
 
     /// <summary>Neutral library-contributed session extensions, frozen at build.</summary>
     public SessionExtensionRegistry SessionExtensions { get; }
@@ -137,7 +137,7 @@ public sealed partial class DomainSession {
         SessionOptions options,
         AnnotationRegistry annotations,
         ExpressionFormRegistry expressionForms,
-        TypeMappingRegistry typeMaps,
+        DomainTypeMap typeMaps,
         SessionExtensionRegistry sessionExtensions,
         ExpressionMeaning meaning,
         IReadOnlyList<IArtifactContributor>? artifacts = null,

@@ -13,18 +13,18 @@ namespace Poly.DomainModeling.Meaning;
 /// Resolves a domain type name to an Introspection <see cref="ITypeDefinition"/>.
 /// Enums, entities and value types become synthetic definitions, memoised per name so
 /// reference identity is the identity relation. Primitives go through
-/// <see cref="TypeMappingRegistry.ToClrTypeName"/> so pack overrides apply.
-/// Bound to one (<see cref="Domain"/>, <see cref="TypeMappingRegistry"/>) pair: a new session needs a new provider.
+/// <see cref="DomainTypeMap.Resolve"/> so pack overrides apply.
+/// Bound to one (<see cref="Domain"/>, <see cref="DomainTypeMap"/>) pair: a new session needs a new provider.
 /// </summary>
 internal sealed class DomainTypeDefinitionProvider : IQualifiedNameSource, ITypeNameLookup {
     private readonly Dictionary<string, DomainType> _types = new(StringComparer.Ordinal);
-    private readonly TypeMappingRegistry _typeMaps;
+    private readonly DomainTypeMap _typeMaps;
     private readonly ConcurrentDictionary<string, ITypeDefinition> _synthetic = new(StringComparer.Ordinal);
 
     private readonly ITypeSystem _system;
 
     /// <param name="system">The system the domain's own declarations belong to: the model's (#998 T12c).</param>
-    public DomainTypeDefinitionProvider(Domain domain, TypeMappingRegistry typeMaps, ITypeSystem system) {
+    public DomainTypeDefinitionProvider(Domain domain, DomainTypeMap typeMaps, ITypeSystem system) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(typeMaps);
         ArgumentNullException.ThrowIfNull(system);
@@ -76,7 +76,7 @@ internal sealed class DomainTypeDefinitionProvider : IQualifiedNameSource, IType
     ITypeDefinition? ITypeNameLookup.Lookup(string name) => GetTypeDefinition(name);
 
     private ITypeDefinition? FromClrName(string name) =>
-        DomainTypeMapping.TryClrType(_typeMaps.ToClrTypeName(name), out var ground)
+        DomainTypeMap.TryPreludeType(_typeMaps.Resolve(name), out var ground)
             ? Clr(ground)
             : null;
 

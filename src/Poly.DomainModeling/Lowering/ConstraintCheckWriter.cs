@@ -466,7 +466,6 @@ internal static class ConstraintCheckWriter {
     private static bool IsNullableDomainType(string typeName, Domain domain) {
         if (domain.Types.OfType<EnumType>().Any(e => string.Equals(e.Name, typeName, StringComparison.Ordinal)))
             return false;
-        return !DomainTypeMapping.IsNonNullableClrValueType(
-            RuntimeAnalysisCache.ClrTypeName(domain, typeName));
+        return !RuntimeAnalysisCache.IsNonNullableValueType(domain, typeName);
     }
 }

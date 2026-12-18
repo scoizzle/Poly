@@ -66,7 +66,7 @@ public static class DomainSemanticLookupExtensions {
     /// Catalog type lookup. Domain-keyed reads the catalog; otherwise the
     /// default alias written by <see cref="DomainCatalogPass"/> (same instance).
     /// </summary>
-    internal static DomainTypeLookupMetadata? GetTypeLookup(
+    public static DomainTypeLookupMetadata? GetTypeLookup(
         this INodeMetadataProvider analysis,
         Domain? domain = null) {
         if (domain is not null)

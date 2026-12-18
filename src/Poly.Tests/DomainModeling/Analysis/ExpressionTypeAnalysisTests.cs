@@ -649,7 +649,7 @@ public class ExpressionTypeAnalysisTests {
     [Test]
     public async Task OptionalPropertyOfUnmodelledType_IsNeverCompatible() {
         var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore();
-        builder.TypeMaps.OverrideClrTypeName("Number", "short");
+        builder.TypeMaps.Override("Number", "short");
         var session = builder.Build();
         var changes = new PolyDslParser("""
             domain Test

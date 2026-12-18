@@ -1,0 +1,34 @@
+using Poly.DomainModeling.Compile;
+using Poly.Extensions.Storage;
+
+namespace Poly.Extensions.Storage.SqlServer;
+
+/// <summary>
+/// SQL Server persistence library: type-map overrides and identifier-length convention.
+/// When constructed with an <see cref="IArtifactContributor"/>, Register adds it
+/// (Load-time, not bag invent).
+/// </summary>
+public sealed class SqlServerLibrary : IDomainLibrary, ILibrarySelectionRuleProvider {
+    private readonly IArtifactContributor? _contributor;
+
+    public SqlServerLibrary(IArtifactContributor? contributor = null) {
+        _contributor = contributor;
+    }
+
+    public string Id => "sqlserver";
+
+    public void Register(SessionBuilder builder) {
+        ArgumentNullException.ThrowIfNull(builder);
+        var maps = builder.StorageTypeMaps;
+        SqlServerDefaults.ApplyTypeMaps(maps);
+        builder.AddStorageConvention(new SqlServerIdentifierConvention());
+        builder.AddAnalyzer(new StoragePass(maps, builder.StorageConventions));
+        builder.AddAnalyzer(new PersistenceSurfacePass());
+        builder.AddConstraintCompiler(new UniqueConstraintCompiler(Id));
+        if (_contributor is not null)
+            builder.AddArtifactContributor(_contributor);
+    }
+
+    /// <summary>Storage's vendor replacement and authoring-facet rule.</summary>
+    public IReadOnlyList<ILibrarySelectionRule> SelectionRules => [StorageLibrarySelectionRule.Instance];
+}

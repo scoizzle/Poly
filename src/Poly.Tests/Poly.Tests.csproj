@@ -20,6 +20,7 @@
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\Poly\Poly.csproj" />
+		<ProjectReference Include="..\Poly.Grammar\Poly.Grammar.csproj" />
 		<ProjectReference Include="..\Poly.Benchmarks\Poly.Benchmarks.csproj" />
 		<ProjectReference Include="..\Poly.Mcp\Poly.Mcp.csproj" />
 		<ProjectReference Include="..\Poly.Compile\Poly.Compile.csproj" />

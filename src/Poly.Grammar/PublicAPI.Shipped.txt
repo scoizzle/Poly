@@ -1,0 +1,421 @@
+#nullable enable
+Poly.Grammar.Any<TToken, TTokenKind>
+Poly.Grammar.Any<TToken, TTokenKind>.<Clone>$() -> Poly.Grammar.Any<TToken, TTokenKind>!
+Poly.Grammar.Any<TToken, TTokenKind>.Any() -> void
+Poly.Grammar.Any<TToken, TTokenKind>.Equals(Poly.Grammar.Any<TToken, TTokenKind>? other) -> bool
+Poly.Grammar.Balanced<TToken, TTokenKind>
+Poly.Grammar.Balanced<TToken, TTokenKind>.<Clone>$() -> Poly.Grammar.Balanced<TToken, TTokenKind>!
+Poly.Grammar.Balanced<TToken, TTokenKind>.Balanced(TTokenKind Open, TTokenKind Close) -> void
+Poly.Grammar.Balanced<TToken, TTokenKind>.Close.get -> TTokenKind
+Poly.Grammar.Balanced<TToken, TTokenKind>.Close.init -> void
+Poly.Grammar.Balanced<TToken, TTokenKind>.Deconstruct(out TTokenKind Open, out TTokenKind Close) -> void
+Poly.Grammar.Balanced<TToken, TTokenKind>.Equals(Poly.Grammar.Balanced<TToken, TTokenKind>? other) -> bool
+Poly.Grammar.Balanced<TToken, TTokenKind>.Open.get -> TTokenKind
+Poly.Grammar.Balanced<TToken, TTokenKind>.Open.init -> void
+Poly.Grammar.BufferedTokenReader<TToken, TTokenKind>
+Poly.Grammar.BufferedTokenReader<TToken, TTokenKind>.BufferedTokenReader() -> void
+Poly.Grammar.BufferedTokenReader<TToken, TTokenKind>.Consume(int count) -> void
+Poly.Grammar.BufferedTokenReader<TToken, TTokenKind>.Peek(int offset = 0) -> TToken
+Poly.Grammar.Cut<TToken, TTokenKind>
+Poly.Grammar.Cut<TToken, TTokenKind>.<Clone>$() -> Poly.Grammar.Cut<TToken, TTokenKind>!
+Poly.Grammar.Cut<TToken, TTokenKind>.Cut() -> void
+Poly.Grammar.Cut<TToken, TTokenKind>.Equals(Poly.Grammar.Cut<TToken, TTokenKind>? other) -> bool
+Poly.Grammar.Expectation<TTokenKind>
+Poly.Grammar.Expectation<TTokenKind>.<Clone>$() -> Poly.Grammar.Expectation<TTokenKind>!
+Poly.Grammar.Expectation<TTokenKind>.Deconstruct(out string! Rule, out string! Pattern, out int Element, out string? Label, out TTokenKind? Kind, out bool IsContent) -> void
+Poly.Grammar.Expectation<TTokenKind>.Element.get -> int
+Poly.Grammar.Expectation<TTokenKind>.Element.init -> void
+Poly.Grammar.Expectation<TTokenKind>.Equals(Poly.Grammar.Expectation<TTokenKind>? other) -> bool
+Poly.Grammar.Expectation<TTokenKind>.Expectation(string! Rule, string! Pattern, int Element, string? Label, TTokenKind? Kind, bool IsContent) -> void
+Poly.Grammar.Expectation<TTokenKind>.IsContent.get -> bool
+Poly.Grammar.Expectation<TTokenKind>.IsContent.init -> void
+Poly.Grammar.Expectation<TTokenKind>.Kind.get -> TTokenKind?
+Poly.Grammar.Expectation<TTokenKind>.Kind.init -> void
+Poly.Grammar.Expectation<TTokenKind>.Label.get -> string?
+Poly.Grammar.Expectation<TTokenKind>.Label.init -> void
+Poly.Grammar.Expectation<TTokenKind>.Pattern.get -> string!
+Poly.Grammar.Expectation<TTokenKind>.Pattern.init -> void
+Poly.Grammar.Expectation<TTokenKind>.Rule.get -> string!
+Poly.Grammar.Expectation<TTokenKind>.Rule.init -> void
+Poly.Grammar.Fills
+Poly.Grammar.Grammar<TToken, TTokenKind>
+Poly.Grammar.Grammar<TToken, TTokenKind>.Extend(System.Action<Poly.Grammar.GrammarBuilder<TToken, TTokenKind>!>! contribute) -> Poly.Grammar.Grammar<TToken, TTokenKind>!
+Poly.Grammar.Grammar<TToken, TTokenKind>.GetPattern(string! ruleName, string! patternName) -> Poly.Grammar.Pattern<TToken, TTokenKind>!
+Poly.Grammar.Grammar<TToken, TTokenKind>.GetPatterns(string! ruleName) -> System.Collections.Generic.IReadOnlyList<Poly.Grammar.Pattern<TToken, TTokenKind>!>!
+Poly.Grammar.Grammar<TToken, TTokenKind>.Grammar() -> void
+Poly.Grammar.Grammar<TToken, TTokenKind>.HasRule(string! ruleName) -> bool
+Poly.Grammar.Grammar<TToken, TTokenKind>.KnownRules.get -> System.Collections.Generic.IEnumerable<string!>!
+Poly.Grammar.Grammar<TToken, TTokenKind>.ToBuilder() -> Poly.Grammar.GrammarBuilder<TToken, TTokenKind>!
+Poly.Grammar.Grammar<TToken, TTokenKind>.TryGetPattern(string! ruleName, string! patternName, out Poly.Grammar.Pattern<TToken, TTokenKind>? pattern) -> bool
+Poly.Grammar.GrammarBuilder<TToken, TTokenKind>
+Poly.Grammar.GrammarBuilder<TToken, TTokenKind>.AttachPayload(string! ruleName, string! patternName, object! payload) -> Poly.Grammar.GrammarBuilder<TToken, TTokenKind>!
+Poly.Grammar.GrammarBuilder<TToken, TTokenKind>.Build() -> Poly.Grammar.Grammar<TToken, TTokenKind>!
+Poly.Grammar.GrammarBuilder<TToken, TTokenKind>.Define(string! ruleName) -> Poly.Grammar.RuleBuilder<TToken, TTokenKind>!
+Poly.Grammar.GrammarBuilder<TToken, TTokenKind>.GrammarBuilder() -> void
+Poly.Grammar.GrammarError
+Poly.Grammar.GrammarException
+Poly.Grammar.GrammarException.Column.get -> int
+Poly.Grammar.GrammarException.Detail.get -> string!
+Poly.Grammar.GrammarException.GrammarException(string! detail) -> void
+Poly.Grammar.GrammarException.GrammarException(string! detail, int line, int column, int offset = -1, int length = 0) -> void
+Poly.Grammar.GrammarException.Length.get -> int
+Poly.Grammar.GrammarException.Line.get -> int
+Poly.Grammar.GrammarException.Offset.get -> int
+Poly.Grammar.IExpectedElement
+Poly.Grammar.IExpectedElement.Expect.get -> string?
+Poly.Grammar.IExpectedElement.ExpectTemplate.get -> string?
+Poly.Grammar.IPatternElement<TToken, TTokenKind>
+Poly.Grammar.IToken<TTokenKind>
+Poly.Grammar.IToken<TTokenKind>.Kind.get -> TTokenKind
+Poly.Grammar.ITokenReader<TToken, TTokenKind>
+Poly.Grammar.ITokenReader<TToken, TTokenKind>.Consume(int count) -> void
+Poly.Grammar.ITokenReader<TToken, TTokenKind>.EndOfStream(TTokenKind kind) -> bool
+Poly.Grammar.ITokenReader<TToken, TTokenKind>.Peek(int offset = 0) -> TToken
+Poly.Grammar.ITokenWriter<TTokenKind>
+Poly.Grammar.ITokenWriter<TTokenKind>.ToText() -> string!
+Poly.Grammar.ITokenWriter<TTokenKind>.Write(TTokenKind kind) -> void
+Poly.Grammar.ITokenWriter<TTokenKind>.Write(TTokenKind kind, string! text) -> void
+Poly.Grammar.Language<TToken, TTokenKind>
+Poly.Grammar.Language<TToken, TTokenKind>.Canonical.get -> System.Func<TTokenKind, string!>!
+Poly.Grammar.Language<TToken, TTokenKind>.Extend(System.Action<Poly.Grammar.GrammarBuilder<TToken, TTokenKind>!>! contribute) -> Poly.Grammar.Language<TToken, TTokenKind>!
+Poly.Grammar.Language<TToken, TTokenKind>.Grammar.get -> Poly.Grammar.Grammar<TToken, TTokenKind>!
+Poly.Grammar.Language<TToken, TTokenKind>.Language(Poly.Grammar.Grammar<TToken, TTokenKind>! grammar, System.Func<TTokenKind, string!>! canonical, System.Func<Poly.Grammar.ITokenWriter<TTokenKind>!>? writerFactory = null) -> void
+Poly.Grammar.Language<TToken, TTokenKind>.Matcher(Poly.Grammar.ITokenReader<TToken, TTokenKind>! reader) -> Poly.Grammar.Matcher<TToken, TTokenKind>!
+Poly.Grammar.Language<TToken, TTokenKind>.Printer.get -> Poly.Grammar.Printer<TToken, TTokenKind>!
+Poly.Grammar.Language<TToken, TTokenKind>.WriterFactory.get -> System.Func<Poly.Grammar.ITokenWriter<TTokenKind>!>!
+Poly.Grammar.LeftAssoc<TToken, TTokenKind>
+Poly.Grammar.LeftAssoc<TToken, TTokenKind>.<Clone>$() -> Poly.Grammar.LeftAssoc<TToken, TTokenKind>!
+Poly.Grammar.LeftAssoc<TToken, TTokenKind>.Deconstruct(out string! OperandRule, out System.Collections.Generic.IReadOnlyList<TTokenKind>! OperatorKinds) -> void
+Poly.Grammar.LeftAssoc<TToken, TTokenKind>.Equals(Poly.Grammar.LeftAssoc<TToken, TTokenKind>? other) -> bool
+Poly.Grammar.LeftAssoc<TToken, TTokenKind>.LeftAssoc(string! OperandRule, System.Collections.Generic.IReadOnlyList<TTokenKind>! OperatorKinds) -> void
+Poly.Grammar.LeftAssoc<TToken, TTokenKind>.OperandRule.get -> string!
+Poly.Grammar.LeftAssoc<TToken, TTokenKind>.OperandRule.init -> void
+Poly.Grammar.LeftAssoc<TToken, TTokenKind>.OperatorKinds.get -> System.Collections.Generic.IReadOnlyList<TTokenKind>!
+Poly.Grammar.LeftAssoc<TToken, TTokenKind>.OperatorKinds.init -> void
+Poly.Grammar.ListTokenReader<TToken, TTokenKind>
+Poly.Grammar.ListTokenReader<TToken, TTokenKind>.Consume(int count) -> void
+Poly.Grammar.ListTokenReader<TToken, TTokenKind>.EndOfStream(TTokenKind kind) -> bool
+Poly.Grammar.ListTokenReader<TToken, TTokenKind>.ListTokenReader(System.Collections.Generic.IReadOnlyList<TToken>! tokens, System.Func<TTokenKind, bool>! endOfStream) -> void
+Poly.Grammar.ListTokenReader<TToken, TTokenKind>.Peek(int offset = 0) -> TToken
+Poly.Grammar.MatchFailure<TToken, TTokenKind>
+Poly.Grammar.MatchFailure<TToken, TTokenKind>.Captures.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<TToken>!>!
+Poly.Grammar.MatchFailure<TToken, TTokenKind>.Committed.get -> bool
+Poly.Grammar.MatchFailure<TToken, TTokenKind>.CommittedPattern.get -> string?
+Poly.Grammar.MatchFailure<TToken, TTokenKind>.Element.get -> int
+Poly.Grammar.MatchFailure<TToken, TTokenKind>.Expand(string! expected, System.Func<TToken, string!>! shown) -> string!
+Poly.Grammar.MatchFailure<TToken, TTokenKind>.Expected.get -> System.Collections.Generic.IReadOnlyList<Poly.Grammar.Expectation<TTokenKind>!>!
+Poly.Grammar.MatchFailure<TToken, TTokenKind>.Offset.get -> int
+Poly.Grammar.MatchFailure<TToken, TTokenKind>.Pattern.get -> string!
+Poly.Grammar.MatchFailure<TToken, TTokenKind>.Refused.get -> bool
+Poly.Grammar.MatchFailure<TToken, TTokenKind>.Rule.get -> string!
+Poly.Grammar.MatchFailure<TToken, TTokenKind>.Template.get -> string?
+Poly.Grammar.MatchFailure<TToken, TTokenKind>.Token.get -> TToken
+Poly.Grammar.MatchKind<TToken, TTokenKind>
+Poly.Grammar.MatchKind<TToken, TTokenKind>.<Clone>$() -> Poly.Grammar.MatchKind<TToken, TTokenKind>!
+Poly.Grammar.MatchKind<TToken, TTokenKind>.Deconstruct(out TTokenKind Kind) -> void
+Poly.Grammar.MatchKind<TToken, TTokenKind>.Equals(Poly.Grammar.MatchKind<TToken, TTokenKind>? other) -> bool
+Poly.Grammar.MatchKind<TToken, TTokenKind>.Expect.get -> string?
+Poly.Grammar.MatchKind<TToken, TTokenKind>.Expect.init -> void
+Poly.Grammar.MatchKind<TToken, TTokenKind>.ExpectTemplate.get -> string?
+Poly.Grammar.MatchKind<TToken, TTokenKind>.ExpectTemplate.init -> void
+Poly.Grammar.MatchKind<TToken, TTokenKind>.Kind.get -> TTokenKind
+Poly.Grammar.MatchKind<TToken, TTokenKind>.Kind.init -> void
+Poly.Grammar.MatchKind<TToken, TTokenKind>.MatchKind(TTokenKind Kind) -> void
+Poly.Grammar.MatchOutcome<TToken, TTokenKind>
+Poly.Grammar.MatchOutcome<TToken, TTokenKind>.Deconstruct(out Poly.Grammar.MatchResult<TToken, TTokenKind>? Result, out Poly.Grammar.MatchFailure<TToken, TTokenKind>? Failure) -> void
+Poly.Grammar.MatchOutcome<TToken, TTokenKind>.Equals(Poly.Grammar.MatchOutcome<TToken, TTokenKind> other) -> bool
+Poly.Grammar.MatchOutcome<TToken, TTokenKind>.Failure.get -> Poly.Grammar.MatchFailure<TToken, TTokenKind>?
+Poly.Grammar.MatchOutcome<TToken, TTokenKind>.Failure.init -> void
+Poly.Grammar.MatchOutcome<TToken, TTokenKind>.MatchOutcome() -> void
+Poly.Grammar.MatchOutcome<TToken, TTokenKind>.MatchOutcome(Poly.Grammar.MatchResult<TToken, TTokenKind>? Result, Poly.Grammar.MatchFailure<TToken, TTokenKind>? Failure) -> void
+Poly.Grammar.MatchOutcome<TToken, TTokenKind>.Result.get -> Poly.Grammar.MatchResult<TToken, TTokenKind>?
+Poly.Grammar.MatchOutcome<TToken, TTokenKind>.Result.init -> void
+Poly.Grammar.MatchPredicate<TToken, TTokenKind>
+Poly.Grammar.MatchPredicate<TToken, TTokenKind>.<Clone>$() -> Poly.Grammar.MatchPredicate<TToken, TTokenKind>!
+Poly.Grammar.MatchPredicate<TToken, TTokenKind>.Deconstruct(out System.Func<TToken, bool>! Predicate, out string! Label) -> void
+Poly.Grammar.MatchPredicate<TToken, TTokenKind>.Equals(Poly.Grammar.MatchPredicate<TToken, TTokenKind>? other) -> bool
+Poly.Grammar.MatchPredicate<TToken, TTokenKind>.Expect.get -> string?
+Poly.Grammar.MatchPredicate<TToken, TTokenKind>.Expect.init -> void
+Poly.Grammar.MatchPredicate<TToken, TTokenKind>.ExpectTemplate.get -> string?
+Poly.Grammar.MatchPredicate<TToken, TTokenKind>.ExpectTemplate.init -> void
+Poly.Grammar.MatchPredicate<TToken, TTokenKind>.Label.get -> string!
+Poly.Grammar.MatchPredicate<TToken, TTokenKind>.Label.init -> void
+Poly.Grammar.MatchPredicate<TToken, TTokenKind>.MatchPredicate(System.Func<TToken, bool>! Predicate, string! Label) -> void
+Poly.Grammar.MatchPredicate<TToken, TTokenKind>.Predicate.get -> System.Func<TToken, bool>!
+Poly.Grammar.MatchPredicate<TToken, TTokenKind>.Predicate.init -> void
+Poly.Grammar.MatchResult<TToken, TTokenKind>
+Poly.Grammar.MatchResult<TToken, TTokenKind>.Captures.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<TToken>!>!
+Poly.Grammar.MatchResult<TToken, TTokenKind>.Children.get -> System.Collections.Generic.IReadOnlyList<Poly.Grammar.MatchResult<TToken, TTokenKind>!>!
+Poly.Grammar.MatchResult<TToken, TTokenKind>.Consumed.get -> int
+Poly.Grammar.MatchResult<TToken, TTokenKind>.MatchResult(string! patternName, System.Collections.Generic.IReadOnlyList<TToken>! tokens, System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<TToken>!>? captures = null, string! ruleName = "", System.Collections.Generic.IReadOnlyList<Poly.Grammar.MatchResult<TToken, TTokenKind>!>? children = null, System.Collections.Generic.IReadOnlyList<TToken>? operators = null, Poly.Grammar.Pattern<TToken, TTokenKind>? pattern = null) -> void
+Poly.Grammar.MatchResult<TToken, TTokenKind>.Operators.get -> System.Collections.Generic.IReadOnlyList<TToken>!
+Poly.Grammar.MatchResult<TToken, TTokenKind>.Pattern.get -> Poly.Grammar.Pattern<TToken, TTokenKind>?
+Poly.Grammar.MatchResult<TToken, TTokenKind>.PatternName.get -> string!
+Poly.Grammar.MatchResult<TToken, TTokenKind>.RuleName.get -> string!
+Poly.Grammar.MatchResult<TToken, TTokenKind>.Tokens.get -> System.Collections.Generic.IReadOnlyList<TToken>!
+Poly.Grammar.Matcher<TToken, TTokenKind>
+Poly.Grammar.Matcher<TToken, TTokenKind>.ExpectedTokens(string! ruleName) -> System.Collections.Generic.IEnumerable<TTokenKind>!
+Poly.Grammar.Matcher<TToken, TTokenKind>.Grammar.get -> Poly.Grammar.Grammar<TToken, TTokenKind>!
+Poly.Grammar.Matcher<TToken, TTokenKind>.Match(string! ruleName) -> Poly.Grammar.MatchOutcome<TToken, TTokenKind>
+Poly.Grammar.Matcher<TToken, TTokenKind>.Matcher(Poly.Grammar.Grammar<TToken, TTokenKind>! grammar, Poly.Grammar.ITokenReader<TToken, TTokenKind>! reader) -> void
+Poly.Grammar.Matcher<TToken, TTokenKind>.TryMatch(string! ruleName) -> Poly.Grammar.MatchResult<TToken, TTokenKind>?
+Poly.Grammar.NameTable
+Poly.Grammar.NameTable.Count.get -> int
+Poly.Grammar.NameTable.Intern(System.ReadOnlySpan<char> name) -> string!
+Poly.Grammar.NameTable.NameTable() -> void
+Poly.Grammar.NotFollowedBy<TToken, TTokenKind>
+Poly.Grammar.NotFollowedBy<TToken, TTokenKind>.<Clone>$() -> Poly.Grammar.NotFollowedBy<TToken, TTokenKind>!
+Poly.Grammar.NotFollowedBy<TToken, TTokenKind>.Deconstruct(out TTokenKind Kind) -> void
+Poly.Grammar.NotFollowedBy<TToken, TTokenKind>.Equals(Poly.Grammar.NotFollowedBy<TToken, TTokenKind>? other) -> bool
+Poly.Grammar.NotFollowedBy<TToken, TTokenKind>.Kind.get -> TTokenKind
+Poly.Grammar.NotFollowedBy<TToken, TTokenKind>.Kind.init -> void
+Poly.Grammar.NotFollowedBy<TToken, TTokenKind>.NotFollowedBy(TTokenKind Kind) -> void
+Poly.Grammar.Optional<TToken, TTokenKind>
+Poly.Grammar.Optional<TToken, TTokenKind>.<Clone>$() -> Poly.Grammar.Optional<TToken, TTokenKind>!
+Poly.Grammar.Optional<TToken, TTokenKind>.Deconstruct(out Poly.Grammar.IPatternElement<TToken, TTokenKind>! Inner) -> void
+Poly.Grammar.Optional<TToken, TTokenKind>.Equals(Poly.Grammar.Optional<TToken, TTokenKind>? other) -> bool
+Poly.Grammar.Optional<TToken, TTokenKind>.Inner.get -> Poly.Grammar.IPatternElement<TToken, TTokenKind>!
+Poly.Grammar.Optional<TToken, TTokenKind>.Inner.init -> void
+Poly.Grammar.Optional<TToken, TTokenKind>.Optional(Poly.Grammar.IPatternElement<TToken, TTokenKind>! Inner) -> void
+Poly.Grammar.Pattern<TToken, TTokenKind>
+Poly.Grammar.Pattern<TToken, TTokenKind>.Elements.get -> System.Collections.Generic.IReadOnlyList<Poly.Grammar.IPatternElement<TToken, TTokenKind>!>!
+Poly.Grammar.Pattern<TToken, TTokenKind>.Name.get -> string!
+Poly.Grammar.Pattern<TToken, TTokenKind>.Pattern(string! name, System.Collections.Generic.IReadOnlyList<Poly.Grammar.IPatternElement<TToken, TTokenKind>!>! elements, int priority = 0, object? payload = null) -> void
+Poly.Grammar.Pattern<TToken, TTokenKind>.Payload.get -> object?
+Poly.Grammar.Pattern<TToken, TTokenKind>.Priority.get -> int
+Poly.Grammar.Pattern<TToken, TTokenKind>.WithPayload(object! payload) -> Poly.Grammar.Pattern<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Any() -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Balanced(TTokenKind open, TTokenKind close) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Commit() -> Poly.Grammar.RuleBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Cut() -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Expect(string! label, string? template = null) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Kind(TTokenKind kind) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.LeftAssoc(string! operandRule, params TTokenKind[]! operatorKinds) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.NotFollowedBy(TTokenKind kind) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Optional(Poly.Grammar.IPatternElement<TToken, TTokenKind>! inner) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Optional(TTokenKind kind) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Payload(object! payload) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Predicate(System.Func<TToken, bool>! predicate, string! label) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Ref(string! ruleName) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Refuse(string! message, string? at = null) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Repeat(string! ruleName, int min = 0, int max = 2147483647) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Run(System.Func<TToken, TToken, int, bool>! continues, string! name) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Slot(string! name) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Value(TTokenKind kind, string? name = null) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PatternBuilder<TToken, TTokenKind>.Word(TTokenKind kind, string! text, System.Func<TToken, bool>! matches) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.PrintContext<TToken, TTokenKind>
+Poly.Grammar.PrintContext<TToken, TTokenKind>.Emit(TTokenKind kind) -> void
+Poly.Grammar.PrintContext<TToken, TTokenKind>.Emit(string! text) -> void
+Poly.Grammar.PrintContext<TToken, TTokenKind>.EmitFill(string! name) -> void
+Poly.Grammar.PrintContext<TToken, TTokenKind>.HasFill(string! name) -> bool
+Poly.Grammar.PrintContext<TToken, TTokenKind>.PrintRule(string! ruleName, string! patternName) -> void
+Poly.Grammar.PrintContext<TToken, TTokenKind>.PrintRule(string! ruleName, string! patternName, System.Action<Poly.Grammar.PrintContext<TToken, TTokenKind>!>! onContent) -> void
+Poly.Grammar.Printer<TToken, TTokenKind>
+Poly.Grammar.Printer<TToken, TTokenKind>.Print(Poly.Grammar.Pattern<TToken, TTokenKind>! pattern, System.Action<Poly.Grammar.PrintContext<TToken, TTokenKind>!>? onContent = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? fills = null) -> string!
+Poly.Grammar.Printer<TToken, TTokenKind>.Print(string! ruleName, string! patternName, System.Action<Poly.Grammar.PrintContext<TToken, TTokenKind>!>? onContent = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? fills = null) -> string!
+Poly.Grammar.Printer<TToken, TTokenKind>.Printer(Poly.Grammar.Grammar<TToken, TTokenKind>! grammar, System.Func<TTokenKind, string!>! canonical) -> void
+Poly.Grammar.Printer<TToken, TTokenKind>.Printer(Poly.Grammar.Grammar<TToken, TTokenKind>! grammar, System.Func<TTokenKind, string!>! canonical, System.Func<Poly.Grammar.ITokenWriter<TTokenKind>!>! writerFactory) -> void
+Poly.Grammar.Printer<TToken, TTokenKind>.Render(string! rule, string! pattern, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! fills, params string?[]! content) -> string!
+Poly.Grammar.Printer<TToken, TTokenKind>.Render(string! rule, string! pattern, params string?[]! content) -> string!
+Poly.Grammar.Ref<TToken, TTokenKind>
+Poly.Grammar.Ref<TToken, TTokenKind>.<Clone>$() -> Poly.Grammar.Ref<TToken, TTokenKind>!
+Poly.Grammar.Ref<TToken, TTokenKind>.Deconstruct(out string! RuleName) -> void
+Poly.Grammar.Ref<TToken, TTokenKind>.Equals(Poly.Grammar.Ref<TToken, TTokenKind>? other) -> bool
+Poly.Grammar.Ref<TToken, TTokenKind>.Ref(string! RuleName) -> void
+Poly.Grammar.Ref<TToken, TTokenKind>.RuleName.get -> string!
+Poly.Grammar.Ref<TToken, TTokenKind>.RuleName.init -> void
+Poly.Grammar.Refuse<TToken, TTokenKind>
+Poly.Grammar.Refuse<TToken, TTokenKind>.<Clone>$() -> Poly.Grammar.Refuse<TToken, TTokenKind>!
+Poly.Grammar.Refuse<TToken, TTokenKind>.At.get -> string?
+Poly.Grammar.Refuse<TToken, TTokenKind>.At.init -> void
+Poly.Grammar.Refuse<TToken, TTokenKind>.Deconstruct(out string! Message, out string? At) -> void
+Poly.Grammar.Refuse<TToken, TTokenKind>.Equals(Poly.Grammar.Refuse<TToken, TTokenKind>? other) -> bool
+Poly.Grammar.Refuse<TToken, TTokenKind>.Message.get -> string!
+Poly.Grammar.Refuse<TToken, TTokenKind>.Message.init -> void
+Poly.Grammar.Refuse<TToken, TTokenKind>.Refuse(string! Message, string? At = null) -> void
+Poly.Grammar.Repeat<TToken, TTokenKind>
+Poly.Grammar.Repeat<TToken, TTokenKind>.<Clone>$() -> Poly.Grammar.Repeat<TToken, TTokenKind>!
+Poly.Grammar.Repeat<TToken, TTokenKind>.Deconstruct(out string! RuleName, out int Min, out int Max) -> void
+Poly.Grammar.Repeat<TToken, TTokenKind>.Equals(Poly.Grammar.Repeat<TToken, TTokenKind>? other) -> bool
+Poly.Grammar.Repeat<TToken, TTokenKind>.Max.get -> int
+Poly.Grammar.Repeat<TToken, TTokenKind>.Max.init -> void
+Poly.Grammar.Repeat<TToken, TTokenKind>.Min.get -> int
+Poly.Grammar.Repeat<TToken, TTokenKind>.Min.init -> void
+Poly.Grammar.Repeat<TToken, TTokenKind>.Repeat(string! RuleName, int Min = 0, int Max = 2147483647) -> void
+Poly.Grammar.Repeat<TToken, TTokenKind>.RuleName.get -> string!
+Poly.Grammar.Repeat<TToken, TTokenKind>.RuleName.init -> void
+Poly.Grammar.RuleBuilder<TToken, TTokenKind>
+Poly.Grammar.RuleBuilder<TToken, TTokenKind>.Build() -> Poly.Grammar.Grammar<TToken, TTokenKind>!
+Poly.Grammar.RuleBuilder<TToken, TTokenKind>.Define(string! ruleName) -> Poly.Grammar.RuleBuilder<TToken, TTokenKind>!
+Poly.Grammar.RuleBuilder<TToken, TTokenKind>.Pattern(string! name, int priority = 0) -> Poly.Grammar.PatternBuilder<TToken, TTokenKind>!
+Poly.Grammar.Run<TToken, TTokenKind>
+Poly.Grammar.Run<TToken, TTokenKind>.<Clone>$() -> Poly.Grammar.Run<TToken, TTokenKind>!
+Poly.Grammar.Run<TToken, TTokenKind>.Continues.get -> System.Func<TToken, TToken, int, bool>!
+Poly.Grammar.Run<TToken, TTokenKind>.Continues.init -> void
+Poly.Grammar.Run<TToken, TTokenKind>.Deconstruct(out System.Func<TToken, TToken, int, bool>! Continues, out string! Name) -> void
+Poly.Grammar.Run<TToken, TTokenKind>.Equals(Poly.Grammar.Run<TToken, TTokenKind>? other) -> bool
+Poly.Grammar.Run<TToken, TTokenKind>.Expect.get -> string?
+Poly.Grammar.Run<TToken, TTokenKind>.Expect.init -> void
+Poly.Grammar.Run<TToken, TTokenKind>.ExpectTemplate.get -> string?
+Poly.Grammar.Run<TToken, TTokenKind>.ExpectTemplate.init -> void
+Poly.Grammar.Run<TToken, TTokenKind>.Name.get -> string!
+Poly.Grammar.Run<TToken, TTokenKind>.Name.init -> void
+Poly.Grammar.Run<TToken, TTokenKind>.Run(System.Func<TToken, TToken, int, bool>! Continues, string! Name) -> void
+Poly.Grammar.Slot<TToken, TTokenKind>
+Poly.Grammar.Slot<TToken, TTokenKind>.<Clone>$() -> Poly.Grammar.Slot<TToken, TTokenKind>!
+Poly.Grammar.Slot<TToken, TTokenKind>.Deconstruct(out string! Name) -> void
+Poly.Grammar.Slot<TToken, TTokenKind>.Equals(Poly.Grammar.Slot<TToken, TTokenKind>? other) -> bool
+Poly.Grammar.Slot<TToken, TTokenKind>.Name.get -> string!
+Poly.Grammar.Slot<TToken, TTokenKind>.Name.init -> void
+Poly.Grammar.Slot<TToken, TTokenKind>.Slot(string! Name) -> void
+Poly.Grammar.SourceText
+Poly.Grammar.SourceText.GetLineColumn(int offset) -> (int Line, int Col)
+Poly.Grammar.SourceText.Length.get -> int
+Poly.Grammar.SourceText.Name<TKind>(Poly.Grammar.SpanToken<TKind> token) -> string!
+Poly.Grammar.SourceText.Names.get -> Poly.Grammar.NameTable!
+Poly.Grammar.SourceText.SourceText(string! text) -> void
+Poly.Grammar.SourceText.Span<TKind>(Poly.Grammar.SpanToken<TKind> token) -> System.ReadOnlySpan<char>
+Poly.Grammar.SourceText.Text.get -> System.ReadOnlyMemory<char>
+Poly.Grammar.SpanToken<TKind>
+Poly.Grammar.SpanToken<TKind>.Deconstruct(out TKind Kind, out int Start, out int Length) -> void
+Poly.Grammar.SpanToken<TKind>.Equals(Poly.Grammar.SpanToken<TKind> other) -> bool
+Poly.Grammar.SpanToken<TKind>.Kind.get -> TKind
+Poly.Grammar.SpanToken<TKind>.Kind.init -> void
+Poly.Grammar.SpanToken<TKind>.Length.get -> int
+Poly.Grammar.SpanToken<TKind>.Length.init -> void
+Poly.Grammar.SpanToken<TKind>.SpanToken() -> void
+Poly.Grammar.SpanToken<TKind>.SpanToken(TKind Kind, int Start, int Length) -> void
+Poly.Grammar.SpanToken<TKind>.Start.get -> int
+Poly.Grammar.SpanToken<TKind>.Start.init -> void
+Poly.Grammar.StringTokenWriter<TTokenKind>
+Poly.Grammar.StringTokenWriter<TTokenKind>.StringTokenWriter(System.Func<TTokenKind, string!>! canonical) -> void
+Poly.Grammar.StringTokenWriter<TTokenKind>.ToText() -> string!
+Poly.Grammar.StringTokenWriter<TTokenKind>.Write(TTokenKind kind) -> void
+Poly.Grammar.StringTokenWriter<TTokenKind>.Write(TTokenKind kind, string! text) -> void
+Poly.Grammar.Value<TToken, TTokenKind>
+Poly.Grammar.Value<TToken, TTokenKind>.<Clone>$() -> Poly.Grammar.Value<TToken, TTokenKind>!
+Poly.Grammar.Value<TToken, TTokenKind>.Deconstruct(out TTokenKind Kind, out string? Name) -> void
+Poly.Grammar.Value<TToken, TTokenKind>.Equals(Poly.Grammar.Value<TToken, TTokenKind>? other) -> bool
+Poly.Grammar.Value<TToken, TTokenKind>.Expect.get -> string?
+Poly.Grammar.Value<TToken, TTokenKind>.Expect.init -> void
+Poly.Grammar.Value<TToken, TTokenKind>.ExpectTemplate.get -> string?
+Poly.Grammar.Value<TToken, TTokenKind>.ExpectTemplate.init -> void
+Poly.Grammar.Value<TToken, TTokenKind>.Kind.get -> TTokenKind
+Poly.Grammar.Value<TToken, TTokenKind>.Kind.init -> void
+Poly.Grammar.Value<TToken, TTokenKind>.Name.get -> string?
+Poly.Grammar.Value<TToken, TTokenKind>.Name.init -> void
+Poly.Grammar.Value<TToken, TTokenKind>.Value(TTokenKind Kind, string? Name = null) -> void
+Poly.Grammar.Word<TToken, TTokenKind>
+Poly.Grammar.Word<TToken, TTokenKind>.<Clone>$() -> Poly.Grammar.Word<TToken, TTokenKind>!
+Poly.Grammar.Word<TToken, TTokenKind>.Deconstruct(out TTokenKind Kind, out string! Text, out System.Func<TToken, bool>! Matches) -> void
+Poly.Grammar.Word<TToken, TTokenKind>.Equals(Poly.Grammar.Word<TToken, TTokenKind>? other) -> bool
+Poly.Grammar.Word<TToken, TTokenKind>.Expect.get -> string?
+Poly.Grammar.Word<TToken, TTokenKind>.Expect.init -> void
+Poly.Grammar.Word<TToken, TTokenKind>.ExpectTemplate.get -> string?
+Poly.Grammar.Word<TToken, TTokenKind>.ExpectTemplate.init -> void
+Poly.Grammar.Word<TToken, TTokenKind>.Kind.get -> TTokenKind
+Poly.Grammar.Word<TToken, TTokenKind>.Kind.init -> void
+Poly.Grammar.Word<TToken, TTokenKind>.Matches.get -> System.Func<TToken, bool>!
+Poly.Grammar.Word<TToken, TTokenKind>.Matches.init -> void
+Poly.Grammar.Word<TToken, TTokenKind>.Text.get -> string!
+Poly.Grammar.Word<TToken, TTokenKind>.Text.init -> void
+Poly.Grammar.Word<TToken, TTokenKind>.Word(TTokenKind Kind, string! Text, System.Func<TToken, bool>! Matches) -> void
+abstract Poly.Grammar.BufferedTokenReader<TToken, TTokenKind>.EndOfStream(TTokenKind kind) -> bool
+abstract Poly.Grammar.BufferedTokenReader<TToken, TTokenKind>.ScanNextToken() -> TToken
+override Poly.Grammar.Any<TToken, TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.Any<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.Any<TToken, TTokenKind>.ToString() -> string!
+override Poly.Grammar.Balanced<TToken, TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.Balanced<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.Balanced<TToken, TTokenKind>.ToString() -> string!
+override Poly.Grammar.Cut<TToken, TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.Cut<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.Cut<TToken, TTokenKind>.ToString() -> string!
+override Poly.Grammar.Expectation<TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.Expectation<TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.Expectation<TTokenKind>.ToString() -> string!
+override Poly.Grammar.LeftAssoc<TToken, TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.LeftAssoc<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.LeftAssoc<TToken, TTokenKind>.ToString() -> string!
+override Poly.Grammar.MatchFailure<TToken, TTokenKind>.ToString() -> string!
+override Poly.Grammar.MatchKind<TToken, TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.MatchKind<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.MatchKind<TToken, TTokenKind>.ToString() -> string!
+override Poly.Grammar.MatchOutcome<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.MatchPredicate<TToken, TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.MatchPredicate<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.MatchPredicate<TToken, TTokenKind>.ToString() -> string!
+override Poly.Grammar.NotFollowedBy<TToken, TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.NotFollowedBy<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.NotFollowedBy<TToken, TTokenKind>.ToString() -> string!
+override Poly.Grammar.Optional<TToken, TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.Optional<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.Optional<TToken, TTokenKind>.ToString() -> string!
+override Poly.Grammar.Ref<TToken, TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.Ref<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.Ref<TToken, TTokenKind>.ToString() -> string!
+override Poly.Grammar.Refuse<TToken, TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.Refuse<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.Refuse<TToken, TTokenKind>.ToString() -> string!
+override Poly.Grammar.Repeat<TToken, TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.Repeat<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.Repeat<TToken, TTokenKind>.ToString() -> string!
+override Poly.Grammar.Run<TToken, TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.Run<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.Run<TToken, TTokenKind>.ToString() -> string!
+override Poly.Grammar.Slot<TToken, TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.Slot<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.Slot<TToken, TTokenKind>.ToString() -> string!
+override Poly.Grammar.SpanToken<TKind>.GetHashCode() -> int
+override Poly.Grammar.Value<TToken, TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.Value<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.Value<TToken, TTokenKind>.ToString() -> string!
+override Poly.Grammar.Word<TToken, TTokenKind>.Equals(object? obj) -> bool
+override Poly.Grammar.Word<TToken, TTokenKind>.GetHashCode() -> int
+override Poly.Grammar.Word<TToken, TTokenKind>.ToString() -> string!
+static Poly.Grammar.Any<TToken, TTokenKind>.operator !=(Poly.Grammar.Any<TToken, TTokenKind>? left, Poly.Grammar.Any<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Any<TToken, TTokenKind>.operator ==(Poly.Grammar.Any<TToken, TTokenKind>? left, Poly.Grammar.Any<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Balanced<TToken, TTokenKind>.operator !=(Poly.Grammar.Balanced<TToken, TTokenKind>? left, Poly.Grammar.Balanced<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Balanced<TToken, TTokenKind>.operator ==(Poly.Grammar.Balanced<TToken, TTokenKind>? left, Poly.Grammar.Balanced<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Cut<TToken, TTokenKind>.operator !=(Poly.Grammar.Cut<TToken, TTokenKind>? left, Poly.Grammar.Cut<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Cut<TToken, TTokenKind>.operator ==(Poly.Grammar.Cut<TToken, TTokenKind>? left, Poly.Grammar.Cut<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Expectation<TTokenKind>.operator !=(Poly.Grammar.Expectation<TTokenKind>? left, Poly.Grammar.Expectation<TTokenKind>? right) -> bool
+static Poly.Grammar.Expectation<TTokenKind>.operator ==(Poly.Grammar.Expectation<TTokenKind>? left, Poly.Grammar.Expectation<TTokenKind>? right) -> bool
+static Poly.Grammar.Fills.None.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+static Poly.Grammar.Fills.Of(params (string! Name, string! Value)[]! entries) -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+static Poly.Grammar.GrammarError.Error(string! message) -> System.FormatException!
+static Poly.Grammar.GrammarError.Error(string! message, int line, int column) -> System.FormatException!
+static Poly.Grammar.LeftAssoc<TToken, TTokenKind>.operator !=(Poly.Grammar.LeftAssoc<TToken, TTokenKind>? left, Poly.Grammar.LeftAssoc<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.LeftAssoc<TToken, TTokenKind>.operator ==(Poly.Grammar.LeftAssoc<TToken, TTokenKind>? left, Poly.Grammar.LeftAssoc<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.MatchKind<TToken, TTokenKind>.operator !=(Poly.Grammar.MatchKind<TToken, TTokenKind>? left, Poly.Grammar.MatchKind<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.MatchKind<TToken, TTokenKind>.operator ==(Poly.Grammar.MatchKind<TToken, TTokenKind>? left, Poly.Grammar.MatchKind<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.MatchOutcome<TToken, TTokenKind>.operator !=(Poly.Grammar.MatchOutcome<TToken, TTokenKind> left, Poly.Grammar.MatchOutcome<TToken, TTokenKind> right) -> bool
+static Poly.Grammar.MatchOutcome<TToken, TTokenKind>.operator ==(Poly.Grammar.MatchOutcome<TToken, TTokenKind> left, Poly.Grammar.MatchOutcome<TToken, TTokenKind> right) -> bool
+static Poly.Grammar.MatchPredicate<TToken, TTokenKind>.operator !=(Poly.Grammar.MatchPredicate<TToken, TTokenKind>? left, Poly.Grammar.MatchPredicate<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.MatchPredicate<TToken, TTokenKind>.operator ==(Poly.Grammar.MatchPredicate<TToken, TTokenKind>? left, Poly.Grammar.MatchPredicate<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.NotFollowedBy<TToken, TTokenKind>.operator !=(Poly.Grammar.NotFollowedBy<TToken, TTokenKind>? left, Poly.Grammar.NotFollowedBy<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.NotFollowedBy<TToken, TTokenKind>.operator ==(Poly.Grammar.NotFollowedBy<TToken, TTokenKind>? left, Poly.Grammar.NotFollowedBy<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Optional<TToken, TTokenKind>.operator !=(Poly.Grammar.Optional<TToken, TTokenKind>? left, Poly.Grammar.Optional<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Optional<TToken, TTokenKind>.operator ==(Poly.Grammar.Optional<TToken, TTokenKind>? left, Poly.Grammar.Optional<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Ref<TToken, TTokenKind>.operator !=(Poly.Grammar.Ref<TToken, TTokenKind>? left, Poly.Grammar.Ref<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Ref<TToken, TTokenKind>.operator ==(Poly.Grammar.Ref<TToken, TTokenKind>? left, Poly.Grammar.Ref<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Refuse<TToken, TTokenKind>.operator !=(Poly.Grammar.Refuse<TToken, TTokenKind>? left, Poly.Grammar.Refuse<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Refuse<TToken, TTokenKind>.operator ==(Poly.Grammar.Refuse<TToken, TTokenKind>? left, Poly.Grammar.Refuse<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Repeat<TToken, TTokenKind>.operator !=(Poly.Grammar.Repeat<TToken, TTokenKind>? left, Poly.Grammar.Repeat<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Repeat<TToken, TTokenKind>.operator ==(Poly.Grammar.Repeat<TToken, TTokenKind>? left, Poly.Grammar.Repeat<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.RuleBuilder<TToken, TTokenKind>.implicit operator Poly.Grammar.Grammar<TToken, TTokenKind>!(Poly.Grammar.RuleBuilder<TToken, TTokenKind>! builder) -> Poly.Grammar.Grammar<TToken, TTokenKind>!
+static Poly.Grammar.Run<TToken, TTokenKind>.operator !=(Poly.Grammar.Run<TToken, TTokenKind>? left, Poly.Grammar.Run<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Run<TToken, TTokenKind>.operator ==(Poly.Grammar.Run<TToken, TTokenKind>? left, Poly.Grammar.Run<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Slot<TToken, TTokenKind>.operator !=(Poly.Grammar.Slot<TToken, TTokenKind>? left, Poly.Grammar.Slot<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Slot<TToken, TTokenKind>.operator ==(Poly.Grammar.Slot<TToken, TTokenKind>? left, Poly.Grammar.Slot<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.SpanToken<TKind>.operator !=(Poly.Grammar.SpanToken<TKind> left, Poly.Grammar.SpanToken<TKind> right) -> bool
+static Poly.Grammar.SpanToken<TKind>.operator ==(Poly.Grammar.SpanToken<TKind> left, Poly.Grammar.SpanToken<TKind> right) -> bool
+static Poly.Grammar.Value<TToken, TTokenKind>.operator !=(Poly.Grammar.Value<TToken, TTokenKind>? left, Poly.Grammar.Value<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Value<TToken, TTokenKind>.operator ==(Poly.Grammar.Value<TToken, TTokenKind>? left, Poly.Grammar.Value<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Word<TToken, TTokenKind>.operator !=(Poly.Grammar.Word<TToken, TTokenKind>? left, Poly.Grammar.Word<TToken, TTokenKind>? right) -> bool
+static Poly.Grammar.Word<TToken, TTokenKind>.operator ==(Poly.Grammar.Word<TToken, TTokenKind>? left, Poly.Grammar.Word<TToken, TTokenKind>? right) -> bool
+~override Poly.Grammar.MatchOutcome<TToken, TTokenKind>.Equals(object obj) -> bool
+~override Poly.Grammar.MatchOutcome<TToken, TTokenKind>.ToString() -> string
+~override Poly.Grammar.SpanToken<TKind>.Equals(object obj) -> bool
+~override Poly.Grammar.SpanToken<TKind>.ToString() -> string

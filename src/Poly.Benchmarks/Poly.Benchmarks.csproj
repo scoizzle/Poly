@@ -12,5 +12,6 @@
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\Poly\Poly.csproj" />
+		<ProjectReference Include="..\Poly.Grammar\Poly.Grammar.csproj" />
 	</ItemGroup>
 </Project>

@@ -30,9 +30,16 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <!-- The old in-monolith Grammar copy stays on disk only for this clone-first commit; the
+             Grammar module is its own BCL-only project until the deletion commit removes it. -->
+        <Compile Remove="Grammar/**/*.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
         <!-- The storage port and constraint failure the emitted C# names, in their own
              BCL-only assembly. Transitive, so consumers need no edit. -->
         <ProjectReference Include="..\Poly.Runtime\Poly.Runtime.csproj" />
+        <ProjectReference Include="..\Poly.Grammar\Poly.Grammar.csproj" />
     </ItemGroup>
 
     <ItemGroup>

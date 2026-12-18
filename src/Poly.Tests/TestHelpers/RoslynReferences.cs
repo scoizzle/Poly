@@ -30,6 +30,8 @@ public static class RoslynReferences {
 
     private static readonly ConcurrentDictionary<Assembly, MetadataReference> _assemblies = new();
 
+    private static readonly ConcurrentDictionary<string, MetadataReference> _files = new(StringComparer.Ordinal);
+
     /// <summary>Every trusted platform assembly of the test process: the .NET shared framework and the test's own dependencies.</summary>
     public static IReadOnlyList<MetadataReference> Platform => _platform.Value;
 
@@ -48,6 +50,10 @@ public static class RoslynReferences {
     /// <summary>The reference for a loaded assembly, one instance per assembly.</summary>
     public static MetadataReference Of(Assembly assembly) =>
         _assemblies.GetOrAdd(assembly, static a => Reference(a.Location));
+
+    /// <summary>The metadata reference for one assembly file, shared by path across compilations.</summary>
+    public static MetadataReference ForPath(string path) =>
+        _files.GetOrAdd(path, static file => Reference(file));
 
     /// <summary>
     /// Unloads the collectible context <paramref name="assembly"/> was loaded into, once the caller holds nothing from it.

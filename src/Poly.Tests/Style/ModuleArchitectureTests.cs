@@ -1,6 +1,9 @@
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Poly.Tests.Style;
 
@@ -132,6 +135,10 @@ public class ModuleArchitectureTests {
                     offenders.Add($"{project.RelativePath} -> {target.RelativePath}: Grammar references only Grammar/BCL");
                     continue;
                 }
+                if (source == "Runtime") {
+                    offenders.Add($"{project.RelativePath} -> {target.RelativePath}: Runtime references only Runtime/BCL");
+                    continue;
+                }
                 // The monolith contains the core layers through DomainModeling (and the C#/DSL front ends for now),
                 // so every higher module may still reference it until slice 8 dissolves it.
                 if (target.Name == "Poly")
@@ -148,33 +155,7 @@ public class ModuleArchitectureTests {
 
     [Test]
     public async Task SourceReferences_PointOnlyToLowerModules_AndAllowListIsExact() {
-        var violations = new Dictionary<string, SortedSet<string>>(StringComparer.Ordinal);
-        foreach (var project in SolutionProjects()) {
-            if (project.Module == "Tests")
-                continue;
-            foreach (var file in SourceFiles(project.Directory)) {
-                var relative = LogicalPath(file);
-                var owner = ModuleOfFile(relative);
-                if (owner is null)
-                    continue;
-                var code = StripCommentsAndStrings(await File.ReadAllTextAsync(file));
-                code = Regex.Replace(code, @"(?m)^\s*namespace\s+[\w.]+\s*[;{]", string.Empty);
-                foreach (Match match in NamespaceReference().Matches(code)) {
-                    var target = TargetModule(match.Value);
-                    if (target is null)
-                        continue;
-                    var forbidden = owner == "Grammar"
-                        ? target != "Grammar"
-                        : ModuleRank(target) > ModuleRank(owner);
-                    if (!forbidden)
-                        continue;
-                    if (!violations.TryGetValue(relative, out var references))
-                        violations[relative] = references = new SortedSet<string>(StringComparer.Ordinal);
-                    references.Add(match.Value);
-                }
-            }
-        }
-
+        var violations = ScannedSourceViolations.Value;
         var unexpected = violations.Keys.Except(WrongWayAllowList.Keys).OrderBy(path => path, StringComparer.Ordinal).ToList();
         var stale = WrongWayAllowList.Keys.Except(violations.Keys).OrderBy(path => path, StringComparer.Ordinal).ToList();
         var messages = new List<string>();
@@ -185,6 +166,32 @@ public class ModuleArchitectureTests {
 
         await Assert.That(string.Join("\n", messages)).IsEmpty()
             .Because($"today's wrong-way files are allow-listed with their removing slice:\n{string.Join("\n", WrongWayAllowList.Select(entry => $"{entry.Key}: {entry.Value}"))}");
+    }
+
+    /// <summary>
+    /// The semantic scan must not be defeatable by a namespace imported for a whole file or
+    /// assembly. The probes are compiled in memory with the monolith's real global usings and
+    /// never written to the tree.
+    /// </summary>
+    [Test]
+    public async Task Guard_DetectsReferencesImportedThroughGlobalUsings_AndNamespaceScopes() {
+        var monolith = SolutionProjects().Single(project => project.Name == "Poly");
+        var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["Poly/Interpretation/GuardProbe.cs"] =
+                "namespace Poly.Interpretation;\ninternal sealed class GuardProbe { private DomainSession? _session; }\n",
+            ["Poly/Ast/GuardProbeAst.cs"] =
+                "namespace Poly.Ast;\ninternal sealed class GuardProbeAst { private AnalysisResult? _result; }\n",
+            ["Poly/Ast/GuardProbeUsing.cs"] =
+                "namespace Poly.Ast {\n    using Poly.Analysis;\n    internal sealed class GuardProbeUsing { }\n}\n",
+        };
+        var violations = ScanProject(monolith, probes);
+
+        await Assert.That(violations.ContainsKey("Poly/Interpretation/GuardProbe.cs")).IsTrue()
+            .Because("DomainSession is imported from Poly.DomainModeling.Compile by DomainModeling/GlobalUsings.cs");
+        await Assert.That(violations.ContainsKey("Poly/Ast/GuardProbeAst.cs")).IsTrue()
+            .Because("AnalysisResult is imported from Poly.Analysis by Poly/GlobalUsings.cs");
+        await Assert.That(violations.ContainsKey("Poly/Ast/GuardProbeUsing.cs")).IsTrue()
+            .Because("a namespace-scoped using of Poly.Analysis inside Poly.Ast is rightward");
     }
 
     [Test]
@@ -264,19 +271,15 @@ public class ModuleArchitectureTests {
         foreach (var project in projects) {
             foreach (var file in SourceFiles(project.Directory)) {
                 var relative = LogicalPath(file);
-                if (ModuleOfFile(relative) != "Grammar")
-                    continue;
-                found.Add(Path.GetFileName(file));
-                var code = StripCommentsAndStrings(await File.ReadAllTextAsync(file));
-                code = Regex.Replace(code, @"(?m)^\s*namespace\s+[\w.]+\s*[;{]", string.Empty);
-                foreach (Match match in NamespaceReference().Matches(code)) {
-                    var target = TargetModule(match.Value);
-                    if (target is null)
-                        continue;
-                    if (target != "Grammar")
-                        offenders.Add($"{relative}: {match.Value}");
-                }
+                if (ModuleOfFile(relative) == "Grammar")
+                    found.Add(Path.GetFileName(file));
             }
+        }
+        foreach (var (path, references) in ScannedSourceViolations.Value) {
+            if (ModuleOfFile(path) != "Grammar")
+                continue;
+            foreach (var reference in references)
+                offenders.Add($"{path}: {reference}");
         }
 
         await Assert.That(found).IsNotEmpty()
@@ -285,6 +288,181 @@ public class ModuleArchitectureTests {
         foreach (var name in missing)
             offenders.Add($"{name}: expected Grammar port/adapter file was not scanned");
         await Assert.That(string.Join("\n", offenders)).IsEmpty();
+    }
+
+    private static readonly Lazy<IReadOnlyDictionary<string, SortedSet<string>>> ScannedSourceViolations =
+        new(ScanAllSourceReferences);
+
+    private static readonly Lazy<IReadOnlyDictionary<string, MetadataReference>> ReferencePool = new(LoadReferencePool);
+
+    private static Dictionary<string, SortedSet<string>> ScanAllSourceReferences() {
+        var violations = new Dictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+        foreach (var project in SolutionProjects()) {
+            if (project.Module == "Tests")
+                continue;
+            foreach (var (path, references) in ScanProject(project, extraSources: null)) {
+                if (!violations.TryGetValue(path, out var set))
+                    violations[path] = set = new SortedSet<string>(StringComparer.Ordinal);
+                set.UnionWith(references);
+            }
+        }
+        return violations;
+    }
+
+    /// <summary>
+    /// Resolves real references with Roslyn so a namespace imported by a global using,
+    /// a file/namespace-scoped using, or a project &lt;Using&gt; cannot hide a rightward
+    /// type reference. Extra in-memory sources let tests probe the guard without touching disk.
+    /// </summary>
+    private static Dictionary<string, SortedSet<string>> ScanProject(
+        SolutionProject project,
+        IReadOnlyDictionary<string, string>? extraSources) {
+        var violations = new Dictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+        var parse = new CSharpParseOptions(LanguageVersion.Latest);
+        var trees = new List<SyntaxTree>();
+        var logicalPaths = new Dictionary<SyntaxTree, string>();
+
+        foreach (var file in SourceFiles(project.Directory)) {
+            var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file), parse, path: file);
+            trees.Add(tree);
+            logicalPaths[tree] = LogicalPath(file);
+        }
+        if (extraSources is not null) {
+            foreach (var (logicalPath, text) in extraSources) {
+                var tree = CSharpSyntaxTree.ParseText(text, parse, path: Path.Combine(Repo, logicalPath));
+                trees.Add(tree);
+                logicalPaths[tree] = logicalPath;
+            }
+        }
+
+        var document = XDocument.Load(project.FullPath);
+        var projectModules = SourceFiles(project.Directory)
+            .Select(file => ModuleOfFile(LogicalPath(file)))
+            .Where(module => module is not null)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var projectUsings = new List<string>();
+        var implicitUsings = document.Descendants("ImplicitUsings")
+            .Any(element => string.Equals(element.Value.Trim(), "enable", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(element.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase));
+        if (implicitUsings) {
+            projectUsings.AddRange([
+                "System", "System.Collections.Generic", "System.IO", "System.Linq",
+                "System.Net.Http", "System.Threading", "System.Threading.Tasks",
+            ]);
+        }
+        foreach (var usingElement in document.Descendants("Using")) {
+            var include = ((string?)usingElement.Attribute("Include"))?.Trim();
+            if (string.IsNullOrWhiteSpace(include))
+                continue;
+            foreach (var part in include.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                projectUsings.Add(part);
+            var target = TargetModule(include);
+            if (target is not null && projectModules.Any(module => IsForbidden(module!, target))) {
+                var csprojPath = LogicalPath(project.FullPath);
+                if (!violations.TryGetValue(csprojPath, out var set))
+                    violations[csprojPath] = set = new SortedSet<string>(StringComparer.Ordinal);
+                set.Add($"<Using Include=\"{include}\"> -> {target}");
+            }
+        }
+        if (projectUsings.Count > 0) {
+            var generated = string.Join("\n", projectUsings.Distinct(StringComparer.Ordinal)
+                .Select(name => $"global using {name};")) + "\n";
+            trees.Add(CSharpSyntaxTree.ParseText(generated, parse, path: project.FullPath + ".GlobalUsings.g.cs"));
+        }
+
+        var references = ReferencePool.Value
+            .Where(entry => !string.Equals(entry.Key, project.Name + ".dll", StringComparison.OrdinalIgnoreCase))
+            .Where(entry => !TestProjects.Any(test => string.Equals(entry.Key, test + ".dll", StringComparison.OrdinalIgnoreCase)))
+            .Select(entry => entry.Value)
+            .ToList();
+        var compilation = CSharpCompilation.Create(
+            project.Name,
+            trees,
+            references,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                allowUnsafe: true,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        foreach (var tree in trees) {
+            if (!logicalPaths.TryGetValue(tree, out var logicalPath)
+                || ModuleOfFile(logicalPath) is not { } owner)
+                continue;
+            var root = tree.GetRoot();
+            var model = compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+
+            foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>()) {
+                var symbol = model.GetSymbolInfo(directive.NamespaceOrType).Symbol;
+                var target = ModuleOfSymbol(symbol) ?? TargetModule(directive.NamespaceOrType.ToString());
+                Record(logicalPath, owner, target, $"using {directive.NamespaceOrType}");
+            }
+
+            foreach (var simple in root.DescendantNodes().OfType<SimpleNameSyntax>()) {
+                if (simple.Ancestors().Any(ancestor => ancestor is UsingDirectiveSyntax))
+                    continue;
+                if (simple.Ancestors().Any(ancestor => ancestor is BaseNamespaceDeclarationSyntax ns && ns.Name.Span.Contains(simple.Span)))
+                    continue;
+                var info = model.GetSymbolInfo(simple);
+                var symbol = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
+                var target = ModuleOfSymbol(symbol);
+                if (target is null)
+                    continue;
+                Record(logicalPath, owner, target, symbol!.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat));
+            }
+        }
+        return violations;
+
+        void Record(string logicalPath, string owner, string? target, string reference) {
+            if (target is null || !IsForbidden(owner, target))
+                return;
+            if (!violations.TryGetValue(logicalPath, out var set))
+                violations[logicalPath] = set = new SortedSet<string>(StringComparer.Ordinal);
+            set.Add($"{reference} -> {target}");
+        }
+    }
+
+    private static IReadOnlyDictionary<string, MetadataReference> LoadReferencePool() {
+        var pool = new Dictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
+        foreach (var reference in Poly.Tests.TestHelpers.RoslynReferences.Platform) {
+            var display = reference.Display;
+            if (!string.IsNullOrEmpty(display))
+                pool[Path.GetFileName(display)] = reference;
+        }
+        foreach (var path in Directory.EnumerateFiles(AppContext.BaseDirectory, "*.dll")) {
+            var name = Path.GetFileName(path);
+            if (!pool.ContainsKey(name))
+                pool[name] = Poly.Tests.TestHelpers.RoslynReferences.ForPath(path);
+        }
+        return pool;
+    }
+
+    private static string? ModuleOfSymbol(ISymbol? symbol) {
+        if (symbol is IAliasSymbol alias)
+            symbol = alias.Target;
+        if (symbol is null or ILocalSymbol or IParameterSymbol or ITypeParameterSymbol
+            or IRangeVariableSymbol or ILabelSymbol or IDiscardSymbol)
+            return null;
+        if (symbol is INamespaceSymbol namedNamespace)
+            return namedNamespace.IsGlobalNamespace ? null : TargetModule(namedNamespace.ToDisplayString());
+        // A type or member declared in this compilation belongs to the module of its source folder; this keeps
+        // the Poly.Runtime namespace outlier (Poly.DomainModeling.Runtime) on Runtime when it names itself.
+        foreach (var location in symbol.Locations) {
+            if (location.IsInSource && location.SourceTree is { } tree && ModuleOfFile(LogicalPath(tree.FilePath)) is { } declared)
+                return declared;
+        }
+        var ns = symbol.ContainingNamespace;
+        if (ns is null || ns.IsGlobalNamespace)
+            return null;
+        return TargetModule(ns.ToDisplayString());
+    }
+
+    private static bool IsForbidden(string owner, string target) {
+        if (owner == "Grammar")
+            return target != "Grammar";
+        if (owner == "Runtime")
+            return target != "Runtime";
+        return ModuleRank(target) > ModuleRank(owner);
     }
 
     private sealed record SolutionProject(string Name, string RelativePath, string FullPath, string Directory, string? Module);
@@ -390,8 +568,6 @@ public class ModuleArchitectureTests {
     private static bool NamespaceIs(string namespaceName, string root) =>
         namespaceName == root || namespaceName.StartsWith(root + ".", StringComparison.Ordinal);
 
-    private static Regex NamespaceReference() => new(@"\bPoly(?:\.[A-Za-z_][A-Za-z0-9_]*)+", RegexOptions.Compiled);
-
     private static Regex AssemblyGrant() =>
         new(@"\[assembly\s*:\s*InternalsVisibleTo\s*\(\s*""([^""]+)""", RegexOptions.Compiled);
 
@@ -402,59 +578,4 @@ public class ModuleArchitectureTests {
         return directory?.FullName ?? throw new InvalidOperationException("Poly.slnx not found above the test assembly.");
     }
 
-    /// <summary>Removes comments and string/char literals so only real code references remain.</summary>
-    private static string StripCommentsAndStrings(string text) {
-        var builder = new StringBuilder(text.Length);
-        for (var i = 0; i < text.Length; i++) {
-            var current = text[i];
-            if (current == '/' && i + 1 < text.Length && text[i + 1] == '/') {
-                while (i < text.Length && text[i] != '\n') i++;
-                builder.Append('\n');
-                continue;
-            }
-            if (current == '/' && i + 1 < text.Length && text[i + 1] == '*') {
-                i += 2;
-                while (i + 1 < text.Length && !(text[i] == '*' && text[i + 1] == '/')) i++;
-                i++;
-                builder.Append(' ');
-                continue;
-            }
-            if (current == '"') {
-                var quoteRun = 1;
-                while (i + quoteRun < text.Length && text[i + quoteRun] == '"') quoteRun++;
-                if (quoteRun >= 3) {
-                    var delimiter = new string('"', quoteRun);
-                    var close = text.IndexOf(delimiter, i + quoteRun, StringComparison.Ordinal);
-                    i = close < 0 ? text.Length - 1 : close + quoteRun - 1;
-                    builder.Append("\"\"");
-                    continue;
-                }
-                var verbatim = (i > 0 && text[i - 1] == '@')
-                    || (i > 1 && text[i - 1] == '$' && text[i - 2] == '@')
-                    || (i > 1 && text[i - 1] == '@' && text[i - 2] == '$');
-                i++;
-                while (i < text.Length) {
-                    if (!verbatim && text[i] == '\\') { i += 2; continue; }
-                    if (text[i] == '"') {
-                        if (verbatim && i + 1 < text.Length && text[i + 1] == '"') { i += 2; continue; }
-                        break;
-                    }
-                    i++;
-                }
-                builder.Append("\"\"");
-                continue;
-            }
-            if (current == '\'') {
-                i++;
-                while (i < text.Length && text[i] != '\'') {
-                    if (text[i] == '\\') i++;
-                    i++;
-                }
-                builder.Append("''");
-                continue;
-            }
-            builder.Append(current);
-        }
-        return builder.ToString();
-    }
 }

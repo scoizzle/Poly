@@ -1,5 +1,8 @@
-using Poly.Extensions.CSharp;
+using Poly.Analysis;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Ontology;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.TestHelpers;
 
@@ -10,4 +13,8 @@ public static class TestCatalogs {
 
     /// <summary>A blank catalog over C#'s explicit type system.</summary>
     public static LibraryCatalog Blank => new LibraryCatalog().WithTargetTypeSystem(CSharpTypeSystem.Shared);
+
+    /// <summary>Analyzes over the domain's bound session, else the core library set over C#.</summary>
+    public static AnalysisResult Analyze(Domain domain) =>
+        RuntimeAnalysisCache.Session(domain, Core).Analyze(domain);
 }

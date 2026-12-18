@@ -15,7 +15,7 @@ public class ValidationFactsSplitTests {
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException("Domain evolution failed: " +
                 string.Join("; ", result.Analysis.Diagnostics.Where(d =>
@@ -38,7 +38,7 @@ public class ValidationFactsSplitTests {
             }
             """);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var customer = domain.Types.OfType<Entity>().First(e => e.Name == "Customer");
         var required = analysis.GetMetadata<RequiredPropertiesMetadata>(customer);
 
@@ -66,7 +66,7 @@ public class ValidationFactsSplitTests {
             }
             """);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var order = domain.Types.OfType<Entity>().First(e => e.Name == "Order");
         var place = order.Actions.First(a => a.Name == "Place");
         var createIn = place.Effects.OfType<CreateEntityInRelationshipEffect>().First();

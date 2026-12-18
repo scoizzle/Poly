@@ -48,7 +48,7 @@ public static class MaintainedSamples {
             var poly = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, relativePath));
             var session = DomainSession.ForSource(poly, Seed, Catalog);
             var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), Seed);
-            var outcome = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
+            var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
             // Not Succeeded covers domain analysis Errors and a change that failed to apply.
             if (!outcome.Succeeded) {
                 return new Sample(relativePath, "domain has Errors", 0, 0, "", [$"domain has Errors: {string.Join("; ", outcome.Analysis.Diagnostics

@@ -28,7 +28,7 @@ public class McpNameRuleTests {
     /// <summary>Whether the DSL parser and evolution accept the document: the path MCP <c>define</c> takes, without a session per row.</summary>
     private static bool Accepts(string poly) {
         try {
-            return new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(poly).Parse()).Succeeded;
+            return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(poly).Parse()).Succeeded;
         }
         catch (FormatException) {
             return false;
@@ -38,7 +38,7 @@ public class McpNameRuleTests {
     private static bool Parses(string template, string name) => Accepts(template.Replace("NAME", name));
 
     private static readonly IReadOnlySet<string> Primitives =
-        new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(EntityTemplate.Replace("NAME", "E")).Parse())
+        new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(EntityTemplate.Replace("NAME", "E")).Parse())
             .Root!.Types.OfType<PrimitiveType>().Select(t => t.Name).ToHashSet();
 
     [Test]

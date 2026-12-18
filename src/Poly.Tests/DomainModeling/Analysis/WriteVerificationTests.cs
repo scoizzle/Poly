@@ -78,7 +78,7 @@ public class WriteVerificationTests {
         // nothing to report".
         var domain = DomainTestFactory.Create("Test", [], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var facts = analysis.GetMetadata<WriteVerificationFacts>(domain);
         await Assert.That(facts).IsNotNull();

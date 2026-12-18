@@ -83,13 +83,13 @@ public sealed class RemainderOperatorTests {
     [Test]
     public async Task ParseThenPrint_RoundTrips_Remainder() {
         var poly = Dsl("N % 7");
-        var first = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(poly).Parse());
+        var first = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(poly).Parse());
         await Assert.That(first.Succeeded).IsTrue();
 
         var printed = new Poly.DomainModeling.Language.DomainDslPrinter().Print(first.Root!);
         await Assert.That(printed).Contains("%");
 
-        var second = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(printed).Parse());
+        var second = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(printed).Parse());
         await Assert.That(second.Succeeded).IsTrue();
 
         // Write(Read(x)) is idempotent: printing what was re-read gives the same text.

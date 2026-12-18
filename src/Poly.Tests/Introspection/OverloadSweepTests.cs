@@ -853,7 +853,7 @@ public class OverloadSweepTests {
         try {
             var session = DomainSession.ForSource(source, Seed, Catalog);
             var changes = DomainCompilation.WithSeed(new PolyDslParser(source, session).Parse(), Seed);
-            var outcome = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
+            var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
             if (!outcome.Succeeded) {
                 var codes = outcome.Analysis.Diagnostics
                     .Where(static d => d.Severity == DiagnosticSeverity.Error)

@@ -24,7 +24,7 @@ public class ActionParameterEnvelopeParityTests {
     [MethodDataSource(nameof(FixtureNames))]
     public async Task Fact_EqualsEnvelopeThePackPreviouslyDerived(string name) {
         var domain = Fixture(name);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var lines = new List<string>();
         foreach (var entity in domain.Types.OfType<Entity>())
             foreach (var action in entity.Actions)
@@ -53,7 +53,7 @@ public class ActionParameterEnvelopeParityTests {
 
     [Test]
     public async Task Pass_RunsAfterStructureAndInvariantsBeforeEffectAnalyzer() {
-        var analysis = DomainModelAnalyzer.Analyze(Fixture("unconditional_assign"));
+        var analysis = TestCatalogs.Analyze(Fixture("unconditional_assign"));
         var order = analysis.Telemetry.Passes.Select(p => p.PassName).ToList();
         int Index(string id) => order.IndexOf(id) is var i and >= 0 ? i : throw new Exception($"Pass '{id}' missing.");
         await Assert.That(Index(ActionParameterEnvelopePass.Id)).IsGreaterThan(Index(EntityStructureAnalyzer.Id));
@@ -64,18 +64,18 @@ public class ActionParameterEnvelopeParityTests {
     [Test]
     public async Task Conditional_AndDerivedAndInvokeFlows_ContributeNothing() {
         var d = Fixture("conditional_assign");
-        var analysis = DomainModelAnalyzer.Analyze(d);
+        var analysis = TestCatalogs.Analyze(d);
         var book = d.Types.OfType<Entity>().Single();
         await Assert.That(analysis.GetActionParameterEnvelope(book.Actions.Single(a => a.Name == "Restock"), "amount")!.Count).IsEqualTo(0);
         await Assert.That(analysis.GetActionParameterEnvelope(book.Actions.Single(a => a.Name == "Either"), "amount")!.Count).IsEqualTo(0);
 
         var shifted = Fixture("shifted_offset");
-        var shiftedAnalysis = DomainModelAnalyzer.Analyze(shifted);
+        var shiftedAnalysis = TestCatalogs.Analyze(shifted);
         var shift = shifted.Types.OfType<Entity>().Single().Actions.Single();
         await Assert.That(shiftedAnalysis.GetActionParameterEnvelope(shift, "p")!.Count).IsEqualTo(0);
 
         var chain = Fixture("invoke_chain");
-        var chainAnalysis = DomainModelAnalyzer.Analyze(chain);
+        var chainAnalysis = TestCatalogs.Analyze(chain);
         var ship = chain.Types.OfType<Entity>().Single().Actions.Single(a => a.Name == "Ship");
         await Assert.That(chainAnalysis.GetActionParameterEnvelope(ship, "amt")!.Count).IsEqualTo(0);
     }

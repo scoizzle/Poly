@@ -40,7 +40,7 @@ public class ActionEntityReturnTests {
             []);
         var order = new Entity("Order", [], [place], [], [draft, done]);
         var domain = DomainTestFactory.Create("RetNoCreate", [order], []);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var errors = analysis.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .ToList();
@@ -63,7 +63,7 @@ public class ActionEntityReturnTests {
         domain = domain with {
             Types = domain.Types.Concat([order]).ToList()
         };
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var errors = analysis.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .ToList();

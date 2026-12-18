@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 
 using Poly.DomainModeling.Compile;
+using Poly.Extensions.CSharp;
 using Poly.DomainModeling.Language;
 using Poly.DomainModeling.Libraries.Storage;
 
@@ -60,8 +61,10 @@ public static class BenchmarkSupport {
             return LibrarySelection.Load(
                 DslSyntaxTree.Parse(text),
                 new SessionOptions(
-                    LibraryCatalog.Core, [LibraryCatalog.StorageFacetsId, PersistenceEmitLibrary.LibraryId]) {
+                    LibraryCatalog.Core.WithTargetTypeSystem(CSharpTypeSystem.Shared),
+                    [LibraryCatalog.StorageFacetsId, PersistenceEmitLibrary.LibraryId]) {
                     Authoring = true,
+                    TargetTypeSystem = CSharpTypeSystem.Shared,
                 });
         }
         catch (Exception exception) {

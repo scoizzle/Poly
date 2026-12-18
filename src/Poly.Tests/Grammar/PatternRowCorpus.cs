@@ -167,7 +167,7 @@ internal static class PatternRowCorpus {
     /// <summary>Parses, analyses and prints one document, as the round-trip corpus does.</summary>
     private static void PrintDsl(string name, string poly) {
         var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, new SessionOptions(TestCatalogs.Core, ProductCatalog.ImplicitIds));
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException($"Drive document '{name}' does not analyse: {result.FailureSummary}");
@@ -188,7 +188,7 @@ internal static class PatternRowCorpus {
             }
             """;
         var session = DomainSession.Create([], new SessionOptions(TestCatalogs.Core, ProductCatalog.ImplicitIds));
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException($"Pinned-uses document does not analyse: {result.FailureSummary}");

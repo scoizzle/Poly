@@ -5,7 +5,7 @@ namespace Poly.Tests.DomainModeling.Compile;
 public sealed class CoreLibraryTests {
     [Test]
     public async Task Core_ContributesItsPassesAtLoad() {
-        var session = DomainSession.ForExtensions([]);
+        var session = DomainSession.ForExtensions([], TestCatalogs.Core);
 
         await Assert.That(session.Contributions.First())
             .IsEqualTo(new StageContribution(PipelineStage.Load, CoreLibrary.CoreId));
@@ -26,7 +26,7 @@ public sealed class CoreLibraryTests {
 
         var bare = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new MarkerLibrary()).Build();
         var domain = DomainFactory.Create("D");
-        var analysis = DomainSession.ForExtensions([]).Analyze(domain);
+        var analysis = DomainSession.ForExtensions([], TestCatalogs.Core).Analyze(domain);
 
         await Assert.That(() => bare.Compile(domain, analysis.RequireClean()))
             .Throws<InvalidOperationException>()
@@ -75,7 +75,7 @@ public sealed class CoreLibraryTests {
 
     [Test]
     public async Task Core_IsNotAUsesId() {
-        await Assert.That(() => DomainSession.ForExtensions([CoreLibrary.CoreId]))
+        await Assert.That(() => DomainSession.ForExtensions([CoreLibrary.CoreId], TestCatalogs.Core))
             .Throws<InvalidOperationException>()
             .WithMessageContaining(CoreLibrary.CoreId);
     }

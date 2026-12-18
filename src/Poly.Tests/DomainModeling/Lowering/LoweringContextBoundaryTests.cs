@@ -178,7 +178,7 @@ public class LoweringContextBoundaryTests {
                     "ChargeOrder", "Stripe", "Charge", "Pay", "request", []),
             ],
         };
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var hidden = new BagOmittedProvider(analysis, typeof(ContractBindingMetadata));
 
         var thrown = await Assert.That(() => DomainProgramProjection.ToSyntax(

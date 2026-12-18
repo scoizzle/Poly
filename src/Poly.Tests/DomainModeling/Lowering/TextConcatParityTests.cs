@@ -54,7 +54,7 @@ public class TextConcatParityTests {
         entity = entity with { Actions = [action with { Effects = [edited] }] };
         domain = domain with { Types = [.. domain.Types.Select(t => t is Entity ? entity : t)] };
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.HasErrors).IsTrue();
         var first = analysis.Diagnostics.First(d => d.Severity == DiagnosticSeverity.Error).Message;
 

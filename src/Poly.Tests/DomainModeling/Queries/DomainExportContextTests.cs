@@ -45,7 +45,7 @@ public class DomainExportContextTests {
     public async Task Export_TemporalPolicy_PrintsTheLibrarySpelling(string format, bool viaContext) {
         var domain = EvolvedDomain.FromDsl(Chores).Domain;
 
-        var output = Export(format, viaContext, domain, DomainSession.ForExtensions(["temporal"]));
+        var output = Export(format, viaContext, domain, DomainSession.ForExtensions(["temporal"], TestCatalogs.Core));
 
         await Assert.That(output).Contains(format == "html"
             ? "<tr><td>Overdue</td><td>entity</td><td><code>DueDate &lt; Today - 3 Days</code></td></tr>"
@@ -113,7 +113,7 @@ public class DomainExportContextTests {
         var domain = EvolvedDomain.FromDsl(Chores).Domain;
         var first = new DomainExportContext(domain);
         var second = new DomainExportContext(domain);
-        var session = DomainSession.ForExtensions(["temporal"]);
+        var session = DomainSession.ForExtensions(["temporal"], TestCatalogs.Core);
 
         DomainReportExporter.Export(first);
 

@@ -13,13 +13,13 @@ namespace Poly.Tests.DomainModeling.Analysis;
 public class ConstraintDefaultValidationTests {
     private static EvolutionResult Parse(string dsl) {
         var changes = new PolyDslParser(dsl).Parse();
-        return new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
     }
 
     private static EvolutionResult ParseTemporal(string dsl) {
         var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Load(new TemporalLibrary()).Build();
         var changes = new PolyDslParser(dsl, session).Parse();
-        return new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);
     }
 
@@ -71,7 +71,7 @@ public class ConstraintDefaultValidationTests {
                 [new DefaultValueConstraint(DomainExpression.Literal(defaultValue)),
                  new RangeConstraint(10L, 20L)])],
             [], [], []);
-        var analysis = DomainModelAnalyzer.Analyze(DomainTestFactory.Create("Test", [entity], []));
+        var analysis = TestCatalogs.Analyze(DomainTestFactory.Create("Test", [entity], []));
         return analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
             .Select(d => d.Message).ToList();
     }

@@ -10,7 +10,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// caller; a relationship that does not resolve to exactly one target entity yields Unknown.</summary>
 public class RelationshipLeafResolutionTests {
     private static EvolutionResult Parse(string dsl) =>
-        new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
+        new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
 
     private static ValueRange? TotalRange(EvolutionResult r) {
         var run = r.Root.Types.OfType<Entity>().SingleOrDefault(e => e.Name == "Order")?.Actions.SingleOrDefault(a => a.Name == "Run");
@@ -165,7 +165,7 @@ public class RelationshipLeafResolutionTests {
                 new Relationship("cust", new DomainTypeReference("Order"), new DomainTypeReference("Customer"), RelationshipCardinality.OneToOne, []),
                 new Relationship("lines", new DomainTypeReference("Order"), new DomainTypeReference("Line"), RelationshipCardinality.OneToMany, [])]
         };
-        var analysis = DomainModelAnalyzer.Analyze(new Domain("D", [customer, line, order]));
+        var analysis = TestCatalogs.Analyze(new Domain("D", [customer, line, order]));
         var range = analysis.GetActionInvariants(run)?.StageContexts().SelectMany(c => c.Postconditions)
             .Where(p => p.TargetProperty == "Mirror").Select(p => p.ValueRange).FirstOrDefault(v => v is not null);
         await Assert.That(range).IsNotNull();

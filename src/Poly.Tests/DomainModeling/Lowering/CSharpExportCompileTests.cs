@@ -52,7 +52,7 @@ public sealed class CSharpExportCompileTests {
     private static Exported Export(string poly) {
         var session = DomainSession.ForSource(poly, Seed, Catalog);
         var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), Seed);
-        var outcome = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
+        var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         if (!outcome.Succeeded) {
             throw new InvalidOperationException(string.Join("; ", outcome.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)

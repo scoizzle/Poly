@@ -221,7 +221,7 @@ internal static class OperatorOracle {
             """;
         try {
             var changes = new PolyDslParser(dsl).Parse();
-            var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+            var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
             // A value type is not a storable property (DMSTR006): the oracle's Money cell has no DSL path, so it is n/a.
             return result.Succeeded ? "accepts"
                 : result.Analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)

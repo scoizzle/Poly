@@ -25,7 +25,7 @@ public class SqlitePackTests {
     private static Domain ParseDomain(string poly) {
         var ctx = TestCatalogs.Core.Authoring;
         var changes = new PolyDslParser(poly, ctx).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException("Domain evolution failed");
         return result.Root!;

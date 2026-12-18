@@ -54,7 +54,7 @@ public class CrossEntityMutationAnalysisTests {
 
     private static Domain Parse(string poly) {
         var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         if (!result.Succeeded) {
             var errors = string.Join("; ", result.Analysis.Diagnostics
                 .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -88,12 +88,12 @@ public class CrossEntityMutationAnalysisTests {
     }
 
     private static IEnumerable<Diagnostic> CrossEntityErrors(Domain domain) =>
-        DomainModelAnalyzer.Analyze(domain).Diagnostics.Where(d =>
+        TestCatalogs.Analyze(domain).Diagnostics.Where(d =>
             d.Code == DomainModelDiagnosticCodes.EffectCrossEntityMutation &&
             d.Severity == DiagnosticSeverity.Error);
 
     private static IEnumerable<Diagnostic> NotAPropertyErrors(Domain domain) =>
-        DomainModelAnalyzer.Analyze(domain).Diagnostics.Where(d =>
+        TestCatalogs.Analyze(domain).Diagnostics.Where(d =>
             d.Code == DomainModelDiagnosticCodes.EffectBinding &&
             d.Severity == DiagnosticSeverity.Error &&
             d.Message.Contains("is not a property of entity 'Invoice'"));
@@ -102,7 +102,7 @@ public class CrossEntityMutationAnalysisTests {
 
     [Test]
     public async Task OwnStateInActionEntryExitWhen_CreateIn_AndCrossEntityInvoke_HaveNoErrors() {
-        var analysis = DomainModelAnalyzer.Analyze(Parse(Dsl));
+        var analysis = TestCatalogs.Analyze(Parse(Dsl));
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectCrossEntityMutation)).IsFalse();
@@ -230,7 +230,7 @@ public class CrossEntityMutationAnalysisTests {
             Subscriptions = s.Subscriptions
                 .Select(sub => sub with { Effects = [new AssignEffect(target, DomainExpression.Literal("x"))] }).ToList()
         });
-        return DomainModelAnalyzer.Analyze(domain).Diagnostics
+        return TestCatalogs.Analyze(domain).Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
     }
 

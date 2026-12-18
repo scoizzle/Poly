@@ -11,7 +11,7 @@ public class StructuralAnalysisTests {
         var second = new Entity("Ticket", [], [], [], []);
         var domain = DomainTestFactory.Create("Test", [first, second], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.StructuralDuplicate)).IsTrue();
@@ -29,7 +29,7 @@ public class StructuralAnalysisTests {
             RelationshipCardinality.OneToMany, []);
         var domain = DomainTestFactory.Create("Test", [text, foo, order], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.StructuralDuplicate)).IsTrue();
@@ -47,7 +47,7 @@ public class StructuralAnalysisTests {
             RelationshipCardinality.ManyToMany, []) { SourceOwnsTarget = true };
         var domain = DomainTestFactory.Create("Test", [text, source, target], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.StructuralOwnership)).IsTrue();
@@ -63,7 +63,7 @@ public class StructuralAnalysisTests {
             RelationshipCardinality.ManyToOne, []) { SourceOwnsTarget = true };
         var domain = DomainTestFactory.Create("Test", [text, source, target], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.StructuralOwnership)).IsTrue();
@@ -79,7 +79,7 @@ public class StructuralAnalysisTests {
             RelationshipCardinality.OneToOne, []) { SourceOwnsTarget = true };
         var domain = DomainTestFactory.Create("Test", [text, source, target], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.StructuralOwnership)).IsFalse();
@@ -117,7 +117,7 @@ public class SemanticAnalysisTests {
         var text = new Poly.DomainModeling.Ontology.PrimitiveType("Text", PrimitiveSemantics.Text, []);
         var domain = DomainTestFactory.Create("Test", [text, parent, child], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         // Inheritance was removed — parent-child constraint mismatch no longer applies.
         await Assert.That(analysis.Diagnostics.Any(d =>
@@ -129,7 +129,7 @@ public class SemanticAnalysisTests {
         var entity = new Entity("Ticket", [new Property("Title", new DomainTypeReference("UndefinedType"), [])], [], [], []);
         var domain = DomainTestFactory.Create("Test", [entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SemanticReferenceResolution)).IsTrue();
@@ -149,7 +149,7 @@ public class EffectBindingTests {
         var entity = new Entity("Maker", [], [action], [], []);
         var domain = DomainTestFactory.Create("Test", [entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectBinding)).IsTrue();
@@ -170,7 +170,7 @@ public class EffectBindingTests {
         ], [], []);
         var domain = DomainTestFactory.Create("Test", [source, target], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.GetCatalog(domain)).IsNotNull();
         await Assert.That(analysis.Diagnostics.Any(d =>
@@ -187,7 +187,7 @@ public class EffectBindingTests {
         var entity = new Entity("Worker", [], [action], [], []);
         var domain = DomainTestFactory.Create("Test", [entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectBinding)).IsTrue();
@@ -202,7 +202,7 @@ public class EffectBindingTests {
         var entity = new Entity("Ticket", [], [action], [], []);
         var domain = DomainTestFactory.Create("Test", [text, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectBinding)).IsTrue();
@@ -216,7 +216,7 @@ public class EffectBindingTests {
         var entity = new Entity("Ticket", [], [action], [], []);
         var domain = DomainTestFactory.Create("Test", [entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectBinding)).IsTrue();
@@ -231,7 +231,7 @@ public class EffectBindingTests {
         var entity = new Entity("Maker", [], [action], [], []);
         var domain = DomainTestFactory.Create("Test", [entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectBinding)).IsTrue();
@@ -252,7 +252,7 @@ public class EffectBindingTests {
             RelationshipCardinality.OneToMany, []);
         var domain = DomainTestFactory.Create("Test", [maker, order, customer], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectBinding)).IsTrue();
@@ -271,7 +271,7 @@ public class EffectBindingTests {
             RelationshipCardinality.OneToMany, []);
         var domain = DomainTestFactory.Create("Test", [customer, order], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         // Should have NO effect binding errors
         await Assert.That(analysis.Diagnostics.Any(d =>
@@ -294,7 +294,7 @@ public class EffectBindingTests {
             RelationshipCardinality.OneToMany, []);
         var domain = DomainTestFactory.Create("Test", [customer, order], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectBinding)).IsTrue();
@@ -313,7 +313,7 @@ public class EffectBindingTests {
             RelationshipCardinality.OneToOne, []) { SourceOwnsTarget = true };
         var domain = DomainTestFactory.Create("Test", [source, target], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectBinding)).IsTrue();
@@ -337,7 +337,7 @@ public class EffectBindingTests {
         var something = new Entity("Something", [], [], [], []);
         var domain = DomainTestFactory.Create("Test", [source, target, something], [rel, otherRel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectBinding)).IsFalse();
@@ -358,7 +358,7 @@ public class EffectBindingTests {
             RelationshipCardinality.OneToMany, []);
         var domain = DomainTestFactory.Create("Test", [maker, customer, order], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectBinding)).IsTrue();
@@ -378,7 +378,7 @@ public class EffectBindingTests {
             RelationshipCardinality.OneToMany, []);
         var domain = DomainTestFactory.Create("Test", [customer, order, invoice], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectBinding)).IsTrue();
@@ -397,7 +397,7 @@ public class EffectBindingTests {
             RelationshipCardinality.OneToMany, []);
         var domain = DomainTestFactory.Create("Test", [customer, order], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectBinding)).IsFalse();
@@ -422,7 +422,7 @@ public class EffectBindingTests {
             RelationshipCardinality.OneToMany, []);
         var domain = DomainTestFactory.Create("Test", [source, target], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         // Bare invoke on OneToMany is rejected — fan-out must use `for Rel as name …`.
         await Assert.That(analysis.Diagnostics.Any(d =>
@@ -444,7 +444,7 @@ public class EffectBindingTests {
             RelationshipCardinality.OneToOne, []);
         var domain = DomainTestFactory.Create("Test", [source, target], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code is DomainModelDiagnosticCodes.EffectInvokeShape
@@ -467,7 +467,7 @@ public class EffectBindingTests {
             RelationshipCardinality.OneToOne, []);
         var domain = DomainTestFactory.Create("Test", [source, target], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectInvokeShape)).IsTrue();
@@ -488,7 +488,7 @@ public class EffectBindingTests {
             RelationshipCardinality.ManyToMany, []);
         var domain = DomainTestFactory.Create("Test", [source, target], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectInvokeShape)).IsTrue();
@@ -506,7 +506,7 @@ public class EffectBindingTests {
             RelationshipCardinality.OneToOne, []);
         var domain = DomainTestFactory.Create("Test", [node], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectInvokeShape)).IsTrue();
@@ -529,7 +529,7 @@ public class EffectBindingTests {
             RelationshipCardinality.OneToOne, []);
         var domain = DomainTestFactory.Create("Test", [source, target], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectBinding)).IsTrue();
@@ -553,7 +553,7 @@ public class UnsatisfiedRequirementTests {
         var entity = new Entity("Ticket", [title], [action], [], [stage]);
         var domain = DomainTestFactory.Create("Test", [text, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectUnsatisfiedRequirement)).IsFalse();
@@ -574,7 +574,7 @@ public class UnsatisfiedRequirementTests {
         var entity = new Entity("Ticket", [title], [action], [], [stage]);
         var domain = DomainTestFactory.Create("Test", [text, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectUnsatisfiedRequirement)).IsTrue();
@@ -596,7 +596,7 @@ public class UnsatisfiedRequirementTests {
         var entity = new Entity("Compilation", [entryPath], [action], [], [stage]);
         var domain = DomainTestFactory.Create("Test", [text, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectUnsatisfiedRequirement)).IsFalse();
@@ -620,7 +620,7 @@ public class UnsatisfiedRequirementTests {
         var entity = new Entity("Compilation", [source], [action], [policy], [stage]);
         var domain = DomainTestFactory.Create("Test", [text, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectUnsatisfiedRequirement)).IsFalse();
@@ -637,7 +637,7 @@ public class UnsatisfiedRequirementTests {
         var entity = new Entity("Factory", [], [action], [], []);
         var domain = DomainTestFactory.Create("Test", [text, target, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectUnsatisfiedRequirement)).IsTrue();
@@ -654,7 +654,7 @@ public class UnsatisfiedRequirementTests {
         var entity = new Entity("Factory", [], [action], [], []);
         var domain = DomainTestFactory.Create("Test", [text, target, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectUnsatisfiedRequirement)).IsFalse();
@@ -671,7 +671,7 @@ public class UnsatisfiedRequirementTests {
         var entity = new Entity("Factory", [], [action], [], []);
         var domain = DomainTestFactory.Create("Test", [text, target, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectUnsatisfiedRequirement)).IsTrue();

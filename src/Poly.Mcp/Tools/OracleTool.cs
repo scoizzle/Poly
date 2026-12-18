@@ -9,10 +9,12 @@ using ModelContextProtocol.Server;
 
 using Poly.Analysis;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology.Bootstrap;
 using Poly.DomainModeling.Queries;
 using Poly.Extensions.CSharp;
+using Poly.Packs.Product;
 using Poly.Mcp.Sessions;
 
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
@@ -269,9 +271,9 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         // The model's own functions and enums are in scope for the fragment; the primitives
         // a parsed domain starts with resolve its property types.
         var domain = ProbeDomain(model, entity);
-        // Create refuses a domain with analysis errors; report them as diagnostics instead.
-        // Create reads this same cached analysis.
-        var analysis = RuntimeAnalysisCache.Analysis(domain);
+        // The probe is a host-authored model: analyze it on the product catalog's explicit C# target and bind
+        // that session so the executor below runs the same compilation.
+        var analysis = DomainSession.Open(domain, ProductCatalog.Model).Analyze(domain);
         if (analysis.HasErrors) {
             // The summary carries the first errors: a bare "has analysis errors" leaves the
             // caller to go reading findings to learn what to write.

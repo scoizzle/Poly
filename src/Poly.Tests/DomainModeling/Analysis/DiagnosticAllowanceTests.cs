@@ -46,7 +46,7 @@ public class DiagnosticAllowanceTests {
             .WithDiagnosticAllowances(allowances)
             .Build();
         var changes = new PolyDslParser(poly, session).Parse();
-        var domain = new DomainEvolution(new Domain("_", [])).Apply(changes, session: session).Root;
+        var domain = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).Apply(changes, session: session).Root;
         return (session, domain, session.Analyze(domain));
     }
 

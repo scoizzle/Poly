@@ -52,7 +52,7 @@ public sealed class EmitTwiceVmAnalysisTests {
 
     [Test]
     public async Task Emit_DifferentDomain_AnalyzesAgain() {
-        var session = DomainSession.ForSource(Spotless, LibraryCatalog.ProductAuthoring);
+        var session = DomainSession.ForSource(Spotless, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
         var alpha = Apply(session, Spotless);
         var other = Apply(session, Beta);
 
@@ -73,7 +73,7 @@ public sealed class EmitTwiceVmAnalysisTests {
     }
 
     private static EvolutionResult Apply(DomainSession session, string poly) {
-        var result = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(
+        var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(
             new PolyDslParser(poly, session).Parse(), session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary ?? "evolution rejected the domain");

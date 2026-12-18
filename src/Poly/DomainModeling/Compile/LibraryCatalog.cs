@@ -91,17 +91,10 @@ public sealed class LibraryCatalog {
     /// host supplied none (the session then fails closed rather than defaulting to a language).</summary>
     public Poly.Introspection.ITypeSystem? TargetTypeSystem { get; }
 
-    public static LibraryCatalog Core { get; private set; } = new LibraryCatalog()
+    public static LibraryCatalog Core { get; } = new LibraryCatalog()
         .With(new TemporalLibrary())
         .With(new StorageFacetLibrary())
         .With(new PersistenceEmitLibrary());
-
-    /// <summary>A host (the test host included) supplies the core catalog's target type system explicitly; the monolith
-    /// states no language default.</summary>
-    internal static void SetCoreTargetTypeSystem(Poly.Introspection.ITypeSystem targetTypeSystem) {
-        ArgumentNullException.ThrowIfNull(targetTypeSystem);
-        Core = Core.WithTargetTypeSystem(targetTypeSystem);
-    }
 
     public LibraryCatalog() {
         _libraries = new Dictionary<string, IDomainLibrary>(StringComparer.Ordinal);

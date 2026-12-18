@@ -31,7 +31,7 @@ public class DomainExtensionSeedingTests {
     public async Task Apply_SessionLibraryOutsideCore_SeedsItsPrimitive() {
         var session = WidgetsSession();
 
-        var result = new DomainEvolution(new Domain("_", []))
+        var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
             .Apply([new AddDomainLibraryChange("widgets")], session: session);
 
         await Assert.That(result.Succeeded).IsTrue();
@@ -42,7 +42,7 @@ public class DomainExtensionSeedingTests {
     public async Task ApplyAndAnalyze_SessionLibraryOutsideCore_SeedsItsPrimitive() {
         var session = WidgetsSession();
 
-        var result = new DomainEvolution(new Domain("_", []))
+        var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
             .ApplyAndAnalyze([new AddDomainLibraryChange("widgets")], session: session);
 
         await Assert.That(result.Root!.Types.OfType<PrimitiveType>().Any(p => p.Name == "Gizmo")).IsTrue();
@@ -50,7 +50,7 @@ public class DomainExtensionSeedingTests {
 
     [Test]
     public async Task Apply_NoSession_StillSeedsCoreExtensionPrimitives() {
-        var result = new DomainEvolution(new Domain("_", []))
+        var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
             .Apply([new AddDomainLibraryChange("temporal")]);
 
         await Assert.That(result.Root!.Types.OfType<PrimitiveType>().Any(p => p.Name == "Date")).IsTrue();

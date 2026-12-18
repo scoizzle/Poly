@@ -413,7 +413,7 @@ public class RangeBoundExactnessTests {
         $"domain Rb\nB: entity {{\n  X: {declaration}\n}}\n";
 
     private static EvolutionResult Apply(string poly) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(poly).Parse());
         return result;
     }
@@ -428,9 +428,9 @@ public class RangeBoundExactnessTests {
     }
 
     private static EvolutionResult ApplySession(string poly, out DomainSession session) {
-        session = DomainSession.ForSource(poly, [.. LibraryCatalog.ProductAuthoring, "persistence"]);
+        session = DomainSession.ForSource(poly, [.. LibraryCatalog.ProductAuthoring, "persistence"], TestCatalogs.Core);
         var changes = new PolyDslParser(poly, session).Parse();
-        return new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);
     }
 

@@ -112,7 +112,7 @@ public class EffectAnalyzerFailClosedTests {
     // ── D1: create-in initializers are parameter uses ──────────
 
     private static AnalysisResult AnalyzeDsl(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         return result.Analysis;
     }

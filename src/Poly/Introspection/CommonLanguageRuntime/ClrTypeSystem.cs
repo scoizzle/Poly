@@ -1,5 +1,3 @@
-using System.Collections.Frozen;
-
 using Poly.Introspection.CommonLanguageRuntime;
 
 namespace Poly.Introspection;
@@ -11,51 +9,6 @@ namespace Poly.Introspection;
 /// sequence elements, declared conversions and operators, and the CLR host's own assignability.
 /// </summary>
 public sealed class ClrTypeSystem : ITypeSystem {
-    private static readonly FrozenDictionary<Type, string> Spellings = new Dictionary<Type, string> {
-        [typeof(bool)] = "bool",
-        [typeof(sbyte)] = "sbyte",
-        [typeof(short)] = "short",
-        [typeof(int)] = "int",
-        [typeof(long)] = "long",
-        [typeof(byte)] = "byte",
-        [typeof(ushort)] = "ushort",
-        [typeof(uint)] = "uint",
-        [typeof(ulong)] = "ulong",
-        [typeof(float)] = "float",
-        [typeof(double)] = "double",
-        [typeof(decimal)] = "decimal",
-        [typeof(string)] = "string",
-        [typeof(char)] = "char",
-        [typeof(object)] = "object",
-        [typeof(nint)] = "nint",
-        [typeof(nuint)] = "nuint",
-        [typeof(byte[])] = "byte[]",
-        [typeof(DateTime)] = "DateTime",
-        [typeof(DateOnly)] = "DateOnly",
-        [typeof(TimeOnly)] = "TimeOnly",
-        [typeof(TimeSpan)] = "TimeSpan",
-        [typeof(Guid)] = "Guid",
-        [typeof(DateTimeOffset)] = "DateTimeOffset",
-    }.ToFrozenDictionary();
-
-    private static readonly FrozenDictionary<string, Type> Types = new Dictionary<string, Type>(StringComparer.Ordinal) {
-        ["bool"] = typeof(bool),
-        ["sbyte"] = typeof(sbyte),
-        ["short"] = typeof(short),
-        ["int"] = typeof(int),
-        ["long"] = typeof(long),
-        ["byte"] = typeof(byte),
-        ["ushort"] = typeof(ushort),
-        ["uint"] = typeof(uint),
-        ["ulong"] = typeof(ulong),
-        ["float"] = typeof(float),
-        ["double"] = typeof(double),
-        ["decimal"] = typeof(decimal),
-        ["string"] = typeof(string),
-        ["char"] = typeof(char),
-        ["object"] = typeof(object),
-    }.ToFrozenDictionary(StringComparer.Ordinal);
-
     public static ClrTypeSystem Shared { get; } = new();
 
     internal ClrTypeDefinitionRegistry Registry { get; }
@@ -70,15 +23,11 @@ public sealed class ClrTypeSystem : ITypeSystem {
 
     public ITypeDefinition? Resolve(string qualifiedName) => Registry.GetTypeDefinition(qualifiedName);
 
-    public ITypeDefinition? Bind(string word) =>
-        Types.TryGetValue(word, out var type) ? Registry.GetTypeDefinition(type) : null;
+    /// <summary>The neutral CLR system binds no language word: a keyword is the language surface's name for a definition.</summary>
+    public ITypeDefinition? Bind(string word) => null;
 
-    public string? Spell(ITypeDefinition definition) =>
-        definition is ClrTypeDefinition clr ? Spell(clr.RuntimeType) : null;
-
-    internal static string? Spell(Type type) => Spellings.GetValueOrDefault(type);
-
-    internal static Type? TypeOf(string word) => Types.GetValueOrDefault(word);
+    /// <summary>The neutral CLR system spells no definition: a spelling is the language surface's word.</summary>
+    public string? Spell(ITypeDefinition definition) => null;
 
     public bool IsSame(ITypeDefinition a, ITypeDefinition b) {
         ArgumentNullException.ThrowIfNull(a);

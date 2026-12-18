@@ -374,7 +374,7 @@ public sealed class LibrarySelectionTests {
     /// <summary>C-03 R5: a bare session loads no implicit libraries (C-05's entry point).</summary>
     [Test]
     public async Task BareSession_LoadsNoImplicitLibraries() {
-        var session = DomainSession.ForExtensions([]);
+        var session = DomainSession.ForExtensions([], TestCatalogs.Core);
 
         await Assert.That(session.Extensions).IsEmpty();
         await Assert.That(session.Options.ImplicitIds).IsEmpty();

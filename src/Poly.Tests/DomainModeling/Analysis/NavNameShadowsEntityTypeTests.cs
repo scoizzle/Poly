@@ -12,7 +12,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// </summary>
 public sealed class NavNameShadowsEntityTypeTests {
     private static AnalysisResult Analyze(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
             new PolyDslParser(dsl).Parse());
         return result.Analysis;
     }

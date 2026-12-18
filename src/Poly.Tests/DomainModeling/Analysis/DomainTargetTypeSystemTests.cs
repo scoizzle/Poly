@@ -144,7 +144,9 @@ public class DomainTargetTypeSystemTests {
 
         foreach (var spelling in new[] { "Number", "Int64" }) {
             var entity = Host(spelling);
-            var result = GuardClosedProperties.Compute(entity, new Domain("T", [entity]));
+            var domain = new Domain("T", [entity]);
+            RuntimeAnalysisCache.Bind(domain, DomainSession.ForExtensions(domain.Extensions, TestCatalogs.Core));
+            var result = GuardClosedProperties.Compute(entity, domain);
             await Assert.That(result.Blockers.GetValueOrDefault("X") ?? "").DoesNotContain("has no constraint guard coverage")
                 .Because($"'{spelling}' is a domain number word");
             await Assert.That(result.Closed).Contains("X").Because($"'{spelling}': its range is guarded at create");

@@ -241,7 +241,7 @@ public sealed class PrintBaselineTests {
             }
 
             try {
-                var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+                var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
                     .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
                 if (result.Succeeded)
                     return new Entry(key, pipeline, sessionText, "printed", Normalise(new DomainDslPrinter(session).Print(result.Root)));
@@ -394,8 +394,8 @@ public sealed class PrintBaselineTests {
 
     private static IReadOnlyList<Effect> GoEffects(string key) {
         var text = Frozen().Single(e => e.Key == key).Text;
-        var session = DomainSession.ForExtensions([]);
-        var applied = new DomainEvolution(new Domain("_", [])).Apply(new PolyDslParser(text, session).Parse(), session: session);
+        var session = DomainSession.ForExtensions([], TestCatalogs.Core);
+        var applied = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).Apply(new PolyDslParser(text, session).Parse(), session: session);
         return applied.Root.Types.OfType<Entity>().Single(e => e.Name == "A").Actions.Single(a => a.Name == "Go").Effects;
     }
 

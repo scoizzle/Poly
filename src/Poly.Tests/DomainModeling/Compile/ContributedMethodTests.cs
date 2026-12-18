@@ -536,7 +536,7 @@ public class ContributedMethodTests {
         builder.Load(library);
         var session = builder.Build();
         var changes = new PolyDslParser(poly, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze([.. changes, .. afterParse], session: session);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze([.. changes, .. afterParse], session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join("; ",
                 result.Analysis.Diagnostics

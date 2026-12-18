@@ -299,7 +299,7 @@ public class DbContextNavigationRequirednessTests {
               students: many Student
             }
             """;
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(Dsl).Parse());
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(Dsl).Parse());
         var storage = new StorageAnalyzer(result.Root, result.Analysis).Analyze();
         var navigations = storage.Entities.SelectMany(e => e.CollectionNavigations.Concat(e.ReferenceNavigations)).ToList();
         await Assert.That(navigations.Count).IsEqualTo(2);

@@ -30,7 +30,7 @@ public partial class MinimalApiGeneratorTests {
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         if (!result.Succeeded) throw new InvalidOperationException("Domain evolution failed");
         return result.Root!;
     }
@@ -319,7 +319,7 @@ public partial class MinimalApiGeneratorTests {
     [Test]
     public async Task Create_MissingEntityStructureMetadata_Throws() {
         var d = ParseDomain("domain T\nItem: entity { Name: Text }");
-        var analysis = DomainModelAnalyzer.Analyze(d);
+        var analysis = TestCatalogs.Analyze(d);
         var storage = analysis.GetMetadata<StorageMappingMetadata>(d)!.Storage;
         var behavior = BehaviorMetadata.From(d, analysis);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(d)!.Aggregate;
@@ -470,8 +470,8 @@ public partial class MinimalApiGeneratorTests {
         var filled = new DomainSuite([BillingSource(), ParentWithBillingContract()])
             .FillInternalContracts(ParentWithBillingContract());
 
-        var analysis = DomainModelAnalyzer.Analyze(filled);
-        var session = DomainSession.Open(filled);
+        var analysis = TestCatalogs.Analyze(filled);
+        var session = DomainSession.Open(filled, TestCatalogs.Core);
         session.Lower(filled, analysis.RequireClean());
 
         var contributor = new MinimalApiHostArtifactContributor();
@@ -518,7 +518,7 @@ public partial class MinimalApiGeneratorTests {
             """);
         var filled = new DomainSuite([BillingSource(), baseParent])
             .FillInternalContracts(baseParent);
-        var result = new DomainEvolution(filled).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, filled).Evolve()
             .AddActionWithParameters("Order", "Pay",
                 new Property("request", new DomainTypeReference("ChargeRequest"), []))
             .AddContractBinding("ChargeOrder", "Billing", "Charge", "Pay", "request")

@@ -46,7 +46,7 @@ public sealed class PlatformTargetTests {
         string poly, LibraryCatalog catalog, string? target) {
         var tree = DslSyntaxTree.Parse(poly);
         var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(catalog)).WithTarget(target);
-        var applied = new DomainEvolution(new Domain("_", []))
+        var applied = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
             .ApplyAndAnalyze(new DomainResolver(tree, session).Resolve(), session: session);
         return (applied.Root ?? new Domain("_", []), applied.Analysis, session);
     }

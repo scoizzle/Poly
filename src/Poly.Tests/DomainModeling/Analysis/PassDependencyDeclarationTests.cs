@@ -14,7 +14,7 @@ public class PassDependencyDeclarationTests {
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException("Domain evolution failed: " +
                 string.Join("; ", result.Analysis.Diagnostics.Where(d =>
@@ -36,7 +36,7 @@ public class PassDependencyDeclarationTests {
             }
             """);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var order = analysis.Telemetry.Passes.Select(p => p.PassName).ToList();
 
         int Index(string id) {
@@ -71,7 +71,7 @@ public class PassDependencyDeclarationTests {
     [Test]
     public async Task DomainPipeline_HasNoTemporalPass() {
         var domain = DomainFactory.Create("T");
-        var analysis = DomainSession.Open(domain).Analyze(domain);
+        var analysis = DomainSession.Open(domain, TestCatalogs.Core).Analyze(domain);
         var order = analysis.Telemetry.Passes.Select(p => p.PassName).ToList();
         await Assert.That(order.Contains("Temporal")).IsFalse();
         await Assert.That(Index(analysis, DomainCatalogPass.Id))
@@ -81,7 +81,7 @@ public class PassDependencyDeclarationTests {
     [Test]
     public async Task DomainPipeline_HasNoStoragePass_WithoutPersistenceLibrary() {
         var domain = DomainFactory.Create("T");
-        var analysis = DomainSession.Open(domain).Analyze(domain);
+        var analysis = DomainSession.Open(domain, TestCatalogs.Core).Analyze(domain);
         var order = analysis.Telemetry.Passes.Select(p => p.PassName).ToList();
         await Assert.That(order.Contains(StoragePass.Id)).IsFalse();
     }

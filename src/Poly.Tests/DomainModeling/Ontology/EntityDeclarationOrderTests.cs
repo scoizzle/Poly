@@ -25,7 +25,7 @@ public sealed class EntityDeclarationOrderTests {
         """;
 
     private static Domain Parse(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .Apply(new PolyDslParser(dsl).Parse());
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary);
@@ -33,7 +33,7 @@ public sealed class EntityDeclarationOrderTests {
     }
 
     private static Domain Evolve(Domain domain, params DomainChange[] changes) {
-        var result = new DomainEvolution(domain).Apply(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, domain).Apply(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary);
         return result.Root;

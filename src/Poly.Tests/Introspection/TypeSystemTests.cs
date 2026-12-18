@@ -32,6 +32,14 @@ public class TypeSystemTests {
     }
 
     [Test]
+    public async Task NeutralClrSystem_BindsAndSpellsNoKeyword() {
+        await Assert.That(ClrTypeSystem.Shared.Bind("int")).IsNull();
+        await Assert.That(ClrTypeSystem.Shared.Spell(Clr(typeof(int)))).IsNull();
+        await Assert.That(CSharpTypeNames.SpellingOf(typeof(int))).IsEqualTo("int");
+        await Assert.That(CSharpTypeNames.TypeOf("int")).IsEqualTo(typeof(int));
+    }
+
+    [Test]
     public async Task CSharp_Relations_AreTheDefinitionsAnswers() {
         var csharp = CSharpTypeSystem.Shared;
         await Assert.That(csharp.IsSame(Clr(typeof(int)), Clr(typeof(int)))).IsTrue();

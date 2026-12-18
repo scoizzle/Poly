@@ -20,7 +20,7 @@ public class ExitBlockEffectTests {
         """;
 
     private static IReadOnlyList<Diagnostic> ExitEffectErrors(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         return result.Analysis.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error && d.Code == DomainModelDiagnosticCodes.ExitBlockEffectNotSupported)
@@ -176,7 +176,7 @@ public class ExitBlockEffectTests {
             }
             """).Parse();
         var composite = new CompositeEffect([new InvokeActionEffect("Touch", [])]);
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze([.. changes, new AddOnExitEffectToStageChange("Z", "A", composite)]);
         var errors = result.Analysis.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error && d.Code == DomainModelDiagnosticCodes.ExitBlockEffectNotSupported)

@@ -355,7 +355,7 @@ public class AnalysisGateParityTests {
     }
 
     private static IReadOnlyList<string> Errors(string members) =>
-        [.. new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        [.. new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(DateDocument(members)).Parse()).Analysis.Diagnostics
             .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
             .Select(d => $"{d.Code}: {d.Message}")];

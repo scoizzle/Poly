@@ -17,9 +17,17 @@ namespace Poly.DomainModeling.Evolution;
 /// </summary>
 public sealed class DomainEvolution {
     private readonly Domain _current;
+    private readonly LibraryCatalog? _catalog;
 
     public DomainEvolution(Domain current) {
         _current = current ?? throw new ArgumentNullException(nameof(current));
+    }
+
+    /// <summary>An evolution whose unbound-session analyses resolve libraries over <paramref name="catalog"/>.</summary>
+    public DomainEvolution(LibraryCatalog catalog, Domain current) {
+        ArgumentNullException.ThrowIfNull(catalog);
+        _current = current ?? throw new ArgumentNullException(nameof(current));
+        _catalog = catalog;
     }
 
     public Domain Current => _current;
@@ -42,6 +50,12 @@ public sealed class DomainEvolution {
 
         var rejected = mutationErrors.Count > 0;
         var trace = BuildMutationTrace(changes, rejected, DateTime.UtcNow - start, mutationErrors.Count);
+        if (!rejected) {
+            if (session is not null)
+                RuntimeAnalysisCache.Bind(proposed, session);
+            else if (_catalog is not null)
+                RuntimeAnalysisCache.Bind(proposed, RuntimeAnalysisCache.Session(proposed, _catalog));
+        }
         return rejected
             ? MutationResult.Rejected(_current, trace, mutationErrors)
             : MutationResult.Applied(proposed, trace);
@@ -127,8 +141,8 @@ public sealed class DomainEvolution {
     /// `ForExtensions` here would be a different session object over a domain that may already have
     /// a module, which `RuntimeAnalysisCache.Bind` refuses (#398).
     /// </summary>
-    private static DomainSession ResolveSession(Domain domain, DomainSession? session) =>
-        session ?? RuntimeAnalysisCache.Session(domain);
+    private DomainSession ResolveSession(Domain domain, DomainSession? session) =>
+        session ?? RuntimeAnalysisCache.Session(domain, _catalog);
 
     // The passed session is the link of this compile. A uses id it did not
     // load is an unresolved import, not a successful analysis.

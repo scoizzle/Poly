@@ -57,7 +57,7 @@ public sealed class ContractToleranceTests {
             .WithDiagnosticAllowances(allowances)
             .Build()
             .WithTarget(target);
-        var applied = new DomainEvolution(new Domain("_", []))
+        var applied = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
             .Apply(new DomainResolver(tree, session).Resolve(), session: session);
         return (applied.Root, session, session.Analyze(applied.Root));
     }
@@ -129,7 +129,7 @@ public sealed class ContractToleranceTests {
             .Load(Billing())
             .WithDiagnosticAllowances([Allow("DMCON013", "Shop/ChargeOrder")])
             .Build();
-        var result = new DomainEvolution(new Domain("_", []))
+        var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
             .ApplyAndAnalyze(new DomainResolver(tree, session).Resolve(), session: session);
 
         await Assert.That(result.Succeeded).IsTrue();

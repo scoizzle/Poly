@@ -141,10 +141,13 @@ public class ModuleArchitectureTests {
         var monolith = SolutionProjects().Single(project => project.Name == "Poly");
         var sourceProbes = new Dictionary<string, string>(StringComparer.Ordinal) {
             ["Poly/GlobalProbe.cs"] = "global using Poly.Analysis;\n",
+            ["Poly/Analysis/TestGenerationProbe.cs"] = "using Poly.Extensions.TestGeneration;\n",
         };
         var sourceViolations = ScanProject(monolith, sourceProbes);
         await Assert.That(sourceViolations.ContainsKey("Poly/GlobalProbe.cs")).IsTrue()
             .Because("a global using of Poly.Analysis in the monolith is above its lowest compiled module (Introspection)");
+        await Assert.That(sourceViolations.ContainsKey("Poly/Analysis/TestGenerationProbe.cs")).IsTrue()
+            .Because("Poly.Extensions.TestGeneration is a rightward extension module and is mapped to its rank");
 
         var projectViolations = ScanProject(monolith, extraProjectUsings: ["Poly.Analysis"]);
         await Assert.That(projectViolations.ContainsKey("Poly/Poly.csproj")).IsTrue()
@@ -747,6 +750,7 @@ public class ModuleArchitectureTests {
 
     private static string? TargetModule(string namespaceName) {
         if (NamespaceIs(namespaceName, "Poly.Extensions.CSharp")) return "CSharp";
+        if (NamespaceIs(namespaceName, "Poly.Extensions.TestGeneration")) return "TestGeneration";
         if (NamespaceIs(namespaceName, "Poly.Grammar")) return "Grammar";
         if (NamespaceIs(namespaceName, "Poly.Introspection")) return "Introspection";
         if (NamespaceIs(namespaceName, "Poly.Ast")) return "Ast";

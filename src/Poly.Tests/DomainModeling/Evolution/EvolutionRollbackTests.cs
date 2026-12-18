@@ -12,7 +12,7 @@ public class EvolutionRollbackTests {
     [Test]
     public async Task SuccessfulApply_ReturnsNewRoot_OriginalUnchanged() {
         var original = DomainFactory.Create("Test");
-        var result = new DomainEvolution(original).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, original).Evolve()
             .AddEntity("Order")
             .Apply();
 
@@ -31,7 +31,7 @@ public class EvolutionRollbackTests {
             builder.AddEntity("Order"));
 
         // Try to add a duplicate entity name
-        var result = new DomainEvolution(original).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, original).Evolve()
             .AddEntity("Order")
             .Apply();
 
@@ -50,7 +50,7 @@ public class EvolutionRollbackTests {
         var originalId = original.Id;
         var originalTypeCount = original.Types.Count;
 
-        var result = new DomainEvolution(original).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, original).Evolve()
             .AddEntity("Order") // duplicate
             .Apply();
 
@@ -67,7 +67,7 @@ public class EvolutionRollbackTests {
         var original = DomainFactory.Create("Test", builder =>
             builder.AddEntity("Order"));
 
-        var result = new DomainEvolution(original).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, original).ApplyAndAnalyze([
             new AddEntityChange("Customer", []),               // valid
             new AddEntityChange("Order", []),                  // duplicate → error
             new AddPropertyToEntityChange("Customer",
@@ -87,7 +87,7 @@ public class EvolutionRollbackTests {
     public async Task SuccessTrace_ContainsStepDescriptions() {
         var original = DomainFactory.Create("Test");
 
-        var result = new DomainEvolution(original).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, original).Evolve()
             .AddEntity("Order")
             .AddEntity("Customer")
             .Apply();
@@ -105,7 +105,7 @@ public class EvolutionRollbackTests {
         var original = DomainFactory.Create("Test", builder =>
             builder.AddEntity("Order"));
 
-        var result = new DomainEvolution(original).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, original).Evolve()
             .AddEntity("Order") // duplicate
             .AddStage("Order", "Draft")
             .Apply();
@@ -122,20 +122,20 @@ public class EvolutionRollbackTests {
         var domain = DomainFactory.Create("Test");
 
         // Step 1
-        var r1 = new DomainEvolution(domain).Evolve()
+        var r1 = new DomainEvolution(TestCatalogs.Core, domain).Evolve()
             .AddEntity("Order")
             .Apply();
         await Assert.That(r1.Succeeded).IsTrue();
 
         // Step 2 — evolve from step 1's root
-        var r2 = new DomainEvolution(r1.Root).Evolve()
+        var r2 = new DomainEvolution(TestCatalogs.Core, r1.Root).Evolve()
             .AddPropertyToEntity("Order", new Property("Status", new DomainTypeReference("Text"), []))
             .AddStage("Order", "Draft")
             .Apply();
         await Assert.That(r2.Succeeded).IsTrue();
 
         // Step 3 — add action
-        var r3 = new DomainEvolution(r2.Root).Evolve()
+        var r3 = new DomainEvolution(TestCatalogs.Core, r2.Root).Evolve()
             .AddAction("Order", "Submit")
             .Apply();
         await Assert.That(r3.Succeeded).IsTrue();
@@ -153,13 +153,13 @@ public class EvolutionRollbackTests {
             builder.AddEntity("Order"));
 
         // First attempt: fails
-        var r1 = new DomainEvolution(domain).Evolve()
+        var r1 = new DomainEvolution(TestCatalogs.Core, domain).Evolve()
             .AddEntity("Order") // duplicate
             .Apply();
         await Assert.That(r1.WasRolledBack).IsTrue();
 
         // Second attempt: succeeds
-        var r2 = new DomainEvolution(r1.Root).Evolve()
+        var r2 = new DomainEvolution(TestCatalogs.Core, r1.Root).Evolve()
             .AddStage("Order", "Draft")
             .Apply();
         await Assert.That(r2.Succeeded).IsTrue();
@@ -171,7 +171,7 @@ public class EvolutionRollbackTests {
     [Test]
     public async Task Apply_EmptyChangeList_ReturnsIdentityResult() {
         var domain = DomainFactory.Create("Test");
-        var result = new DomainEvolution(domain).ApplyAndAnalyze([]);
+        var result = new DomainEvolution(TestCatalogs.Core, domain).ApplyAndAnalyze([]);
 
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Root).IsSameReferenceAs(domain);
@@ -183,7 +183,7 @@ public class EvolutionRollbackTests {
         var domain = DomainFactory.Create("Test", builder =>
             builder.AddEntity("Order"));
 
-        var result = new DomainEvolution(domain).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, domain).Evolve()
             .AddPropertyToEntity("Order", new Property("Status", new DomainTypeReference("Text"), []))
             .AddStage("Order", "Draft")
             .AddOnEntryEffect("Order", "Draft",
@@ -200,7 +200,7 @@ public class EvolutionRollbackTests {
     [Test]
     public async Task Apply_RecordsATraceStep_ForEachChange() {
         var domain = DomainFactory.Create("Test");
-        var result = new DomainEvolution(domain).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, domain).Evolve()
             .AddEntity("Order")
             .AddEntity("Customer")
             .Apply();
@@ -214,7 +214,7 @@ public class EvolutionRollbackTests {
             builder.AddEntity("Order").AddStage("Order", "Active"));
 
         // Adding action to an existing stage should still succeed
-        var result = new DomainEvolution(original).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, original).Evolve()
             .AddActionToStage("Order", "Active", "Submit")
             .Apply();
 
@@ -234,7 +234,7 @@ public class EvolutionRollbackTests {
                 .AddAction("Order", "Submit"));
 
         // Entity has an action "Submit" at entity level; also place one on stage
-        var result = new DomainEvolution(original).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, original).Evolve()
             .AddActionToStage("Order", "Active", "Submit")
             .Apply();
 
@@ -259,7 +259,7 @@ public class EvolutionRollbackTests {
             builder.AddEntity("Order")
                 .AddPropertyToEntity("Order", new Property("Name", new DomainTypeReference("Text"), [])));
 
-        var result = new DomainEvolution(original)
+        var result = new DomainEvolution(TestCatalogs.Core, original)
             .ApplyAndAnalyze([new ChangePropertyTypeChange("Order", "Name",
                 new DomainTypeReference("Text"))]);
 
@@ -276,7 +276,7 @@ public class EvolutionRollbackTests {
                 .AddActionToStage("Order", "Active", "Submit")
                 .AddPolicyToAction("Order", "Submit", guard));
 
-        var result = new DomainEvolution(original)
+        var result = new DomainEvolution(TestCatalogs.Core, original)
             .ApplyAndAnalyze([new RemovePolicyFromActionChange("Order", "Submit", "Guard")]);
 
         await Assert.That(result.Succeeded).IsFalse();
@@ -292,7 +292,7 @@ public class EvolutionRollbackTests {
                 .AddAction("Order", "Submit")
                 .AddActionToStage("Order", "Active", "Submit"));
 
-        var result = new DomainEvolution(original)
+        var result = new DomainEvolution(TestCatalogs.Core, original)
             .ApplyAndAnalyze([new AddPolicyToActionChange("Order", "Submit", guard)]);
 
         await Assert.That(result.Succeeded).IsFalse();

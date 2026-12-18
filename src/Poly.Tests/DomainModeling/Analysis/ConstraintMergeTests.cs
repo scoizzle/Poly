@@ -14,7 +14,7 @@ public class ConstraintMergeTests {
     private static EvolutionResult Parse(string dsl) {
         var changes = new PolyDslParser(dsl).Parse();
         var empty = DomainTestFactory.Create("_", [], []);
-        return new DomainEvolution(empty).ApplyAndAnalyze(changes);
+        return new DomainEvolution(TestCatalogs.Core, empty).ApplyAndAnalyze(changes);
     }
 
     private static EvolutionResult ParseAndLower(string dsl) {
@@ -23,7 +23,7 @@ public class ConstraintMergeTests {
         builder.Load(new PersistenceEmitLibrary());
         var session = builder.Build();
         var changes = new PolyDslParser(dsl, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);
         if (result.Succeeded)
             session.Lower(result.Root!, result.Analysis.RequireClean());
@@ -33,7 +33,7 @@ public class ConstraintMergeTests {
     private static EvolutionResult ParseTemporal(string dsl) {
         var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Load(new TemporalLibrary()).Build();
         var changes = new PolyDslParser(dsl, session).Parse();
-        return new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);
     }
 

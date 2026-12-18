@@ -959,7 +959,7 @@ public class ParityTests {
                 : p)]
         };
         domain = domain with { Types = [.. domain.Types.Select(t => t is Entity ? entity : t)] };
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.HasErrors).IsTrue();
         var first = analysis.Diagnostics.First(d => d.Severity == DiagnosticSeverity.Error).Message;
         await Assert.That(first).Contains("Code");
@@ -975,7 +975,7 @@ public class ParityTests {
     // The DSL cannot author a stage policy. Same fixture as
     // DomainSessionTests.Lower_StagePolicy_IsMethodAndActionGuard.
     static Domain StagePolicyDomain(bool ready) {
-        var result = new DomainEvolution(DomainFactory.Create("D")).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, DomainFactory.Create("D")).Evolve()
             .AddEntity("Item")
             .AddStage("Item", "Open")
             .AddPolicyToStage("Item", "Open", "Ready", DomainExpression.Literal(ready))
@@ -988,7 +988,7 @@ public class ParityTests {
 
     // Action-local policy via AddPolicyToAction, not on entity.Policies.
     static Domain ActionLocalPolicyDomain() {
-        var result = new DomainEvolution(DomainFactory.Create("D")).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, DomainFactory.Create("D")).Evolve()
             .AddEntity("Item")
             .AddStage("Item", "Open")
             .AddActionToStage("Item", "Open", "Go")
@@ -1000,7 +1000,7 @@ public class ParityTests {
     }
 
     static string PrintedCSharp(Domain domain) {
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         return new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
     }
 
@@ -1388,7 +1388,7 @@ public class ParityTests {
     static (Domain Domain, AnalysisResult Analysis) LoadProbe(string poly) {
         var session = DomainSession.ForSource(poly, ProbeSeed, ProbeCatalog);
         var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), ProbeSeed);
-        var outcome = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
+        var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         if (!outcome.Succeeded)
             throw new InvalidOperationException(string.Join("; ",
                 outcome.Analysis.Diagnostics

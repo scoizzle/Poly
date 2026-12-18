@@ -31,7 +31,7 @@ public class NumericMessageTests {
             new DmPrimitive("Number", PrimitiveSemantics.Number, []),
             new DmPrimitive("Decimal", PrimitiveSemantics.Decimal, []),
             host]);
-        return [.. DomainModelAnalyzer.Analyze(domain).Diagnostics
+        return [.. TestCatalogs.Analyze(domain).Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error && d.Code == DomainModelDiagnosticCodes.SemanticTypeCompatibility)
             .Select(d => d.Message)];
     }
@@ -101,7 +101,7 @@ public class NumericMessageTests {
             [new Property("P", new DomainTypeReference("Number"), [new DefaultValueConstraint(DomainExpression.Literal(9223372036854775808m))])],
             [], [], []);
         var domain = new Domain("T", [new DmPrimitive("Number", PrimitiveSemantics.Number, []), host]);
-        var errors = DomainModelAnalyzer.Analyze(domain).Diagnostics
+        var errors = TestCatalogs.Analyze(domain).Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Message).ToList();
 
         await Assert.That(errors.Any(m => m.Contains("Integer literal 9223372036854775808 is out of range for Number (64-bit)"))).IsTrue();

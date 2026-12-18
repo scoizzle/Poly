@@ -36,7 +36,7 @@ public class DomainFactoryTests {
     [Test]
     public async Task DomainFactory_Create_AnalysisPasses() {
         var domain = DomainFactory.Create("Test");
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.HasErrors).IsFalse();
     }

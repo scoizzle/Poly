@@ -184,7 +184,7 @@ public class FailureTypingTests {
             }
             """, session).Parse();
 
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
 
         await Assert.That(evolved.Analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.ReservedMemberName
@@ -250,7 +250,7 @@ public class FailureTypingTests {
             }
             """, session).Parse();
 
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
 
         await Assert.That(evolved.Analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.ReservedMemberName
@@ -278,7 +278,7 @@ public class FailureTypingTests {
 
     private static IReadOnlyList<Poly.Analysis.Diagnostic> Errors(string dsl) {
         var changes = new PolyDslParser(dsl, ParitySessions.Create()).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: ParitySessions.Create());
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: ParitySessions.Create());
         return [.. evolved.Analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)];
     }
 
@@ -876,7 +876,7 @@ public class FailureTypingTests {
             }
             """, session).Parse();
 
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
 
         await Assert.That(evolved.Analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.ReservedMemberName

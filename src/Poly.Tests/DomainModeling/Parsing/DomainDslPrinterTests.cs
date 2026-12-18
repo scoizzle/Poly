@@ -97,7 +97,7 @@ public sealed class DomainDslPrinterTests {
             [new DefaultValueConstraint(new Today())]);
         var entity = new Entity("Account", [created, opened], [], [], []);
         var domain = new Domain("T", [entity]);
-        var session = DomainSession.ForExtensions([LibraryCatalog.TemporalId]);
+        var session = DomainSession.ForExtensions([LibraryCatalog.TemporalId], TestCatalogs.Core);
         var printed = new DomainDslPrinter(session).Print(domain);
 
         await Assert.That(printed).Contains("default(Now)");
@@ -143,7 +143,7 @@ public sealed class DomainDslPrinterTests {
 
     private static (EvolutionResult Result, string Text) Generate(string poly) {
         var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, SessionOptions.Bare(TestCatalogs.Core));
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary);
@@ -317,7 +317,7 @@ public sealed class DomainDslPrinterTests {
         var bare = source with { MemberOrder = [] };
         var text = new DomainDslPrinter().Print(new Domain("T", [bare]));
 
-        var reparsed = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var reparsed = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .Apply(new PolyDslParser(text).Parse());
 
         await Assert.That(reparsed.Succeeded).IsTrue().Because(reparsed.FailureSummary ?? "");
@@ -328,7 +328,7 @@ public sealed class DomainDslPrinterTests {
 
     internal static string PrintWithImplicitSet(string poly) {
         var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, new SessionOptions(ProductCatalog.Model, ProductCatalog.ImplicitIds));
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(
                 DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), ProductCatalog.ImplicitIds, session),
                 session: session);
@@ -421,7 +421,7 @@ public sealed class DomainDslPrinterTests {
             var text = printer.Print(Dom(Ent("A", [Prop("N", "Decimal", new RangeConstraint(0L, bound))])));
             await Assert.That(Regex.IsMatch(text, "[0-9][Ee][+-]?[0-9]")).IsFalse().Because($"{bound.GetType().Name} {bound} printed:\n{text}");
             await Assert.That(text).Contains($"range(0, {printed})");
-            var reparsed = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+            var reparsed = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
                 .ApplyAndAnalyze(new PolyDslParser(text).Parse());
             await Assert.That(reparsed.Succeeded).IsTrue().Because(text);
             var range = reparsed.Root!.Types.OfType<Entity>().Single().Properties.Single().Constraints.OfType<RangeConstraint>().Single();

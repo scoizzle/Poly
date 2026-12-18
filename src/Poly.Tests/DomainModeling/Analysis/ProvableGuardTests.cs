@@ -33,7 +33,7 @@ public class ProvableGuardTests {
             .WithDiagnosticAllowances(allowances)
             .Build();
         var changes = new PolyDslParser(poly, session).Parse();
-        var domain = new DomainEvolution(new Domain("_", [])).Apply(changes, session: session).Root;
+        var domain = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).Apply(changes, session: session).Root;
         return (session, domain, session.Analyze(domain));
     }
 
@@ -343,7 +343,7 @@ public class ProvableGuardTests {
 
     [Test]
     public async Task Printer_ApiStagePolicy_NotAnEntityRequire_Throws() {
-        var result = new DomainEvolution(DomainFactory.Create("D")).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, DomainFactory.Create("D")).Evolve()
             .AddEntity("Item")
             .AddStage("Item", "Open")
             .AddPolicyToStage("Item", "Open", "Ready", DomainExpression.Literal(true))

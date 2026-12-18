@@ -51,7 +51,7 @@ public sealed class ContractBindingFactsTests {
         var changes = new DomainResolver(tree, session).Resolve();
         // Apply without the analysis gate: a test that expects an error still needs the
         // proposed root (and its facts), not the rolled-back seed.
-        var applied = new DomainEvolution(new Domain("_", [])).Apply(changes, session: session);
+        var applied = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).Apply(changes, session: session);
         var analysis = session.Analyze(applied.Root);
         return (applied.Root, session, analysis);
     }

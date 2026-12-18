@@ -12,7 +12,7 @@ public class CompileRefusesErrorsTests {
             [new Property("Name", new DomainTypeReference("Nope"), [])],
             [], [], []);
         var domain = ValidDomain.Create("Broken", [entity]);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         if (!analysis.HasErrors)
             throw new InvalidOperationException("Expected unknown-type domain to have analysis Errors.");
         var first = analysis.Diagnostics.First(d => d.Severity == DiagnosticSeverity.Error).Message;

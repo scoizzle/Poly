@@ -214,7 +214,7 @@ public class ExactIntervalTests {
 
     private static EvolutionResult Parse(string dsl) {
         var changes = new PolyDslParser(dsl).Parse();
-        return new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
     }
 
     private static List<Poly.Analysis.Diagnostic> EffectErrors(EvolutionResult result) =>
@@ -331,7 +331,7 @@ public class ExactIntervalTests {
         var qty = new Property("Qty", new DomainTypeReference("Decimal"), [declared]);
         var act = new Poly.DomainModeling.Ontology.Action("Touch", InvocationResult.Void, [], [], [new Policy("Guard", condition)]);
         var entity = new Entity("Item", [qty], [act], [], []);
-        var analysis = DomainModelAnalyzer.Analyze(DomainTestFactory.Create("Test", [entity], []));
+        var analysis = TestCatalogs.Analyze(DomainTestFactory.Create("Test", [entity], []));
         var context = analysis.GetActionInvariants(act)!.StageContexts().Single();
         return await Task.FromResult(context.NarrowedRanges["Qty"]);
     }
@@ -504,7 +504,7 @@ public class ExactIntervalTests {
         var entity = new Entity("Item", [qty, d], [set, go], [], [a, b]);
         var domain = DomainTestFactory.Create("Test", [entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.GetActionInvariants(go)!.StageContexts().Count).IsEqualTo(2);
         var chain = analysis.Diagnostics
@@ -573,7 +573,7 @@ public class ExactIntervalTests {
     }
 
     private static async Task AssertViolatedWins(Domain domain) {
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var errors = analysis.Diagnostics.Where(x =>
             x.Code == DomainModelDiagnosticCodes.EffectConstraintViolation

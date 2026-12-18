@@ -15,7 +15,7 @@ public class DomainEvolutionApplyFacadeTests {
         var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().AddAnalyzer(recorder).Build();
         var start = new Domain("D", []);
 
-        var result = new DomainEvolution(start).Apply(
+        var result = new DomainEvolution(TestCatalogs.Core, start).Apply(
             [
                 new AddEntityChange("Order", []),
                 new AddEntityChange("Order", [])
@@ -37,7 +37,7 @@ public class DomainEvolutionApplyFacadeTests {
         var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().AddAnalyzer(recorder).Build();
         var start = new Domain("D", []);
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze(
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze(
             [
                 new AddEntityChange("Order", []),
                 new AddEntityChange("Order", [])

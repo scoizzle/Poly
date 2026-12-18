@@ -7,7 +7,7 @@ namespace Poly.Tests.DomainModeling.Evolution;
 public class StageScopedActionEvolutionTests {
     [Test]
     public async Task AddEffectToAction_WithStageName_OnlyThatStageActionGetsTheEffect() {
-        var evolution = new DomainEvolution(new Domain("_", []));
+        var evolution = new DomainEvolution(TestCatalogs.Core, new Domain("_", []));
         var result = evolution.Evolve()
             .AddEntity("Order")
             .AddStage("Order", "Draft")

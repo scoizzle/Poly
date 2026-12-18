@@ -25,7 +25,7 @@ public sealed class ContractBindScopeTests {
     /// </summary>
     private static (Domain Domain, AnalysisResult Analysis) Analyze(string dsl) {
         var session = TestCatalogs.Core.Authoring;
-        var applied = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var applied = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .Apply(new PolyDslParser(dsl, session).Parse(), session: session);
         if (!applied.Succeeded)
             throw new InvalidOperationException(applied.FailureSummary ?? "mutation failed");

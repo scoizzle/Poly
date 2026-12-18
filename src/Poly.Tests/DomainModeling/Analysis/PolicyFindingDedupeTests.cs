@@ -20,7 +20,7 @@ public class PolicyFindingDedupeTests {
 
     private static EvolutionResult Parse(string dsl) {
         var changes = new PolyDslParser(dsl).Parse();
-        return new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
     }
 
     /// <summary>Findings of one code whose message carries <paramref name="message"/>.</summary>
@@ -177,8 +177,8 @@ public class PolicyFindingDedupeTests {
             """);
         await Assert.That(root.Succeeded).IsTrue();
 
-        var first = DomainModelAnalyzer.Analyze(root.Root);
-        var second = DomainModelAnalyzer.Analyze(root.Root);
+        var first = TestCatalogs.Analyze(root.Root);
+        var second = TestCatalogs.Analyze(root.Root);
 
         await Assert.That(Findings(first, DomainModelDiagnosticCodes.UnwrittenRelationship, "'Cart.bookings'").Count)
             .IsEqualTo(1);
@@ -199,7 +199,7 @@ public class PolicyFindingDedupeTests {
         var session = builder.Build();
 
         var changes = new PolyDslParser(SelfReferential("Fire: action require NoReports { }"), session).Parse();
-        var evolution = new DomainEvolution(DomainTestFactory.Create("_", [], []));
+        var evolution = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []));
 
         var first = evolution.ApplyAndAnalyze(changes, session: session);
         var second = evolution.ApplyAndAnalyze(changes, session: session);
@@ -391,7 +391,7 @@ public class PolicyFindingDedupeTests {
               Fire: action require P { }
             }
             """, session).Parse();
-        var evolution = new DomainEvolution(DomainTestFactory.Create("_", [], []));
+        var evolution = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []));
 
         var first = evolution.ApplyAndAnalyze(changes, session: session);
         var second = evolution.ApplyAndAnalyze(changes, session: session);

@@ -28,7 +28,7 @@ public class DbContextGeneratorTests {
         var session = DomainSession.Create(
             tree.Uses, new SessionOptions(ProductCatalog.Model, ProductCatalog.ImplicitIds) with { Authoring = true });
         var changes = new PolyDslParser(poly, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException("Domain evolution failed");
         return result.Root!;
@@ -40,7 +40,7 @@ public class DbContextGeneratorTests {
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException("Domain evolution failed");
         return result.Root!;
@@ -312,7 +312,7 @@ public class DbContextGeneratorTests {
             domain Test
             Patron: entity { Email: Text unique }
             """);
-        var storage = DomainModelAnalyzer.Analyze(domain)
+        var storage = TestCatalogs.Analyze(domain)
             .GetMetadata<StorageMappingMetadata>(domain)!.Storage;
         var unit = new DbContextGenerator(domain, storage, implementsStoragePort: true)
             .GenerateCompilationUnit();

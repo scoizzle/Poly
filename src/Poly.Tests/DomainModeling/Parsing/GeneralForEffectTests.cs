@@ -59,7 +59,7 @@ public class GeneralForEffectTests {
 
     private static Domain Apply(string poly) {
         var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).Apply(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).Apply(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary);
         return result.Root;
@@ -114,7 +114,7 @@ public class GeneralForEffectTests {
 
     [Test]
     public async Task GeneralFor_Analyze_NoLongerReportsNotLowerable() {
-        var analysis = DomainModelAnalyzer.Analyze(Apply(Dsl));
+        var analysis = TestCatalogs.Analyze(Apply(Dsl));
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectForNotLowerable)).IsFalse();

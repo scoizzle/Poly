@@ -13,7 +13,7 @@ public sealed class DomainSessionTests {
     public async Task ForSource_ParserAndPrinter_ShareGrammar() {
         var session = DomainSession.ForSource(
             "domain D\nuses temporal\n",
-            LibraryCatalog.ProductLanguage);
+            LibraryCatalog.ProductLanguage, TestCatalogs.Core);
         var parser = new PolyDslParser("domain D\nE: entity { }\n", session);
         var printer = new DomainDslPrinter(session);
         await Assert.That(session.Language.Grammar.TryGetPattern("expr-primary", "ident", out _)).IsTrue();
@@ -32,7 +32,7 @@ public sealed class DomainSessionTests {
 
     [Test]
     public async Task UsesStorage_TemporalStillLoaded() {
-        var session = DomainSession.ForExtensions(["storage"]);
+        var session = DomainSession.ForExtensions(["storage"], TestCatalogs.Core);
         await Assert.That(session.Extensions).IsEquivalentTo(new[] { "storage" });
         await Assert.That(session.PrimitiveSeeds.Any(seed => seed.Name == "Date")).IsTrue();
         await Assert.That(session.Contributions.Any(c =>
@@ -43,7 +43,7 @@ public sealed class DomainSessionTests {
 
     [Test]
     public async Task ForExtensions_WithoutUses_LoadsTemporalImplicitly() {
-        var session = DomainSession.ForExtensions([]);
+        var session = DomainSession.ForExtensions([], TestCatalogs.Core);
         await Assert.That(session.Extensions).IsEmpty();
         await Assert.That(session.PrimitiveSeeds.Any(seed => seed.Name == "Date")).IsTrue();
         var expr = Resolved("Now", session);
@@ -52,8 +52,8 @@ public sealed class DomainSessionTests {
 
     [Test]
     public async Task ForExtensions_WithAndWithoutTemporal_SameGrammar() {
-        var withTemporal = DomainSession.ForExtensions(["temporal"]);
-        var without = DomainSession.ForExtensions([]);
+        var withTemporal = DomainSession.ForExtensions(["temporal"], TestCatalogs.Core);
+        var without = DomainSession.ForExtensions([], TestCatalogs.Core);
         await Assert.That(ReferenceEquals(withTemporal.Language.Grammar, DslGrammar.Core)).IsTrue();
         await Assert.That(ReferenceEquals(without.Language.Grammar, DslGrammar.Core)).IsTrue();
     }
@@ -82,7 +82,7 @@ public sealed class DomainSessionTests {
     public async Task ForSource_UnknownExtension_FailClosed_Throws() {
         await Assert.That(() => DomainSession.ForSource(
                 "domain D\nuses nope\n",
-                LibraryCatalog.ProductLanguage))
+                LibraryCatalog.ProductLanguage, TestCatalogs.Core))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("nope");
     }
@@ -90,7 +90,7 @@ public sealed class DomainSessionTests {
     [Test]
     public async Task Open_UnknownExtension_Throws() {
         var domain = DomainFactory.Create("D") with { Extensions = ["nope"] };
-        await Assert.That(() => DomainSession.Open(domain))
+        await Assert.That(() => DomainSession.Open(domain, TestCatalogs.Core))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("nope");
     }
@@ -98,11 +98,11 @@ public sealed class DomainSessionTests {
     [Test]
     public async Task Bind_NewSessionWithoutAnalysis_DropsTheOldAnalysis() {
         var domain = new Domain("D", [new Entity("Item", [], [], [], [])]);
-        var first = DomainSession.ForExtensions([]);
+        var first = DomainSession.ForExtensions([], TestCatalogs.Core);
         var old = first.Analyze(domain);
         await Assert.That(RuntimeAnalysisCache.GetOrAnalyze(domain)).IsSameReferenceAs(old);
 
-        var second = DomainSession.ForExtensions([]);
+        var second = DomainSession.ForExtensions([], TestCatalogs.Core);
         RuntimeAnalysisCache.Bind(domain, second);
 
         await Assert.That(RuntimeAnalysisCache.GetOrAnalyze(domain)).IsNotSameReferenceAs(old);
@@ -110,7 +110,7 @@ public sealed class DomainSessionTests {
 
     [Test]
     public async Task Lower_WhenAnalysisHasErrors_Throws() {
-        var session = DomainSession.ForExtensions(LibraryCatalog.ProductLanguage);
+        var session = DomainSession.ForExtensions(LibraryCatalog.ProductLanguage, TestCatalogs.Core);
         var domain = new Domain("D", [
             new Entity("Item", [], [], [], []),
             new Entity("Item", [], [], [], []),
@@ -124,8 +124,8 @@ public sealed class DomainSessionTests {
 
     [Test]
     public async Task Lower_StagePolicy_IsMethodAndActionGuard() {
-        var session = DomainSession.ForExtensions(LibraryCatalog.ProductAuthoring);
-        var result = new DomainEvolution(DomainFactory.Create("D")).Evolve()
+        var session = DomainSession.ForExtensions(LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainFactory.Create("D")).Evolve()
             .AddEntity("Item")
             .AddStage("Item", "Open")
             .AddPolicyToStage("Item", "Open", "Ready", DomainExpression.Literal(true))
@@ -141,14 +141,14 @@ public sealed class DomainSessionTests {
     [Test]
     public async Task Open_ProductLanguage_ParsesNow() {
         var domain = DomainFactory.Create("D") with { Extensions = [.. LibraryCatalog.ProductLanguage] };
-        var session = DomainSession.Open(domain);
+        var session = DomainSession.Open(domain, TestCatalogs.Core);
         var expr = Resolved("Now", session);
         await Assert.That(expr).IsTypeOf<Poly.DomainModeling.Libraries.Temporal.Now>();
     }
 
     [Test]
     public async Task Analyze_TemporalLibrary_RegistersMeaningNotAPass() {
-        var withTemporal = DomainSession.Open(DomainFactory.Create("D"));
+        var withTemporal = DomainSession.Open(DomainFactory.Create("D"), TestCatalogs.Core);
         await Assert.That(withTemporal.Meaning.Inference.Handlers.Count).IsGreaterThan(0);
         var analysis = withTemporal.Analyze(withTemporal.Domain!);
         await Assert.That(analysis.Telemetry.Passes.Any(p => p.PassName == "Temporal")).IsFalse();
@@ -157,7 +157,7 @@ public sealed class DomainSessionTests {
         await Assert.That(withTemporal.Domain!.Extensions.Contains(LibraryCatalog.TemporalId)).IsFalse();
 
         var authored = DomainFactory.Create("Authored") with { Extensions = [LibraryCatalog.TemporalId] };
-        var withId = DomainSession.Open(authored);
+        var withId = DomainSession.Open(authored, TestCatalogs.Core);
         await Assert.That(withId.Extensions).Contains(LibraryCatalog.TemporalId);
         await Assert.That(withId.Meaning.Inference.Handlers.Count).IsGreaterThan(0);
         var authoredAnalysis = withId.Analyze(authored);
@@ -167,13 +167,13 @@ public sealed class DomainSessionTests {
 
     [Test]
     public async Task Emit_EntitiesOnly_DoesNotIncludeDbContext() {
-        var evolved = new DomainEvolution(DomainFactory.Create("Library")).Evolve()
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainFactory.Create("Library")).Evolve()
             .AddEntity("Book")
             .AddPropertyToEntity("Book", new Property("Title", new DomainTypeReference("Text"), []))
             .Apply();
         await Assert.That(evolved.Succeeded).IsTrue();
         var domain = evolved.Root;
-        var session = DomainSession.Open(domain);
+        var session = DomainSession.Open(domain, TestCatalogs.Core);
         var analysis = session.Analyze(domain);
         var files = session.Emit(domain, analysis.RequireClean());
         await Assert.That(files.Any(f => f.FileName == "Book.cs")).IsTrue();

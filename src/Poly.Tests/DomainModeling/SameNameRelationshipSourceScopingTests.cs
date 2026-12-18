@@ -41,7 +41,7 @@ public class SameNameRelationshipSourceScopingTests {
     [Test]
     public async Task Parse_SameNavNameOnDifferentSources_ProducesTwoRelationships() {
         var domain = ParseAndBuild();
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var rels = analysis.GetAllRelationships(domain);
         await Assert.That(rels.Count).IsEqualTo(2);
@@ -58,7 +58,7 @@ public class SameNameRelationshipSourceScopingTests {
     [Test]
     public async Task Analyze_SourceScopedLookup_ResolvesEachSourceOwnRelationship() {
         var domain = ParseAndBuild();
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.HasErrors).IsFalse();
 
@@ -80,7 +80,7 @@ public class SameNameRelationshipSourceScopingTests {
     public async Task Runtime_LinkAndQuantifierPolicy_AreSourceScoped() {
         var domain = ParseAndBuild();
         var exec = ModuleExec.For(domain);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var machineEntity = domain.Types.OfType<Entity>().Single(e => e.Name == "Machine");
         var bookEntity = domain.Types.OfType<Entity>().Single(e => e.Name == "Book");
         var orderEntity = domain.Types.OfType<Entity>().Single(e => e.Name == "Order");
@@ -135,7 +135,7 @@ public class SameNameRelationshipSourceScopingTests {
             """;
 
         var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Relationships().Count).IsEqualTo(4);
         await Assert.That(result.Relationships().Count(r => r.Name == "order")).IsEqualTo(2);
@@ -143,7 +143,7 @@ public class SameNameRelationshipSourceScopingTests {
 
         // Round-trips: the printer emits the same-name navs per source entity.
         var printed = new DomainDslPrinter().Print(result.Root);
-        var reparsed = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(printed).Parse());
+        var reparsed = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(printed).Parse());
         await Assert.That(reparsed.Succeeded).IsTrue();
         await Assert.That(reparsed.Relationships().Count(r => r.Name == "order")).IsEqualTo(2);
     }
@@ -157,7 +157,7 @@ public class SameNameRelationshipSourceScopingTests {
             new DomainTypeReference("Customer"), new DomainTypeReference("Order"),
             RelationshipCardinality.OneToMany, []);
         var domain = DomainTestFactory.Create("Test", [customer with { Navigations = [rel] }, order]);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.GetAllRelationships(domain).Count).IsEqualTo(1);
         await Assert.That(ReferenceEquals(analysis.GetAllRelationships(domain)[0], rel)).IsTrue();
@@ -175,7 +175,7 @@ public class SameNameRelationshipSourceScopingTests {
             new DomainTypeReference("Customer"), new DomainTypeReference("Order"),
             RelationshipCardinality.OneToMany, []);
         var domain = DomainTestFactory.Create("Test", [customer, order], [rel]);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.GetAllRelationships(domain).Count).IsEqualTo(1);
         await Assert.That(ReferenceEquals(analysis.GetAllRelationships(domain)[0], rel)).IsTrue();
@@ -203,7 +203,7 @@ public class SameNameRelationshipSourceScopingTests {
         var source = domain.Types.OfType<Entity>().Single(e => e.Name == "Machine");
         var before = source.Navigations.Count;
 
-        var added = new DomainEvolution(domain).ApplyAndAnalyze([new AddRelationshipChange(
+        var added = new DomainEvolution(TestCatalogs.Core, domain).ApplyAndAnalyze([new AddRelationshipChange(
             "extra", new DomainTypeReference("Machine"), new DomainTypeReference("Order"),
             RelationshipCardinality.OneToOne, [])]);
         await Assert.That(added.Succeeded).IsTrue();
@@ -211,7 +211,7 @@ public class SameNameRelationshipSourceScopingTests {
         await Assert.That(addedEntity.Navigations.Count).IsEqualTo(before + 1);
         await Assert.That(added.Relationships().Any(r => r.Name == "extra")).IsTrue();
 
-        var removed = new DomainEvolution(added.Root).ApplyAndAnalyze([new RemoveRelationshipChange("Machine", "extra")]);
+        var removed = new DomainEvolution(TestCatalogs.Core, added.Root).ApplyAndAnalyze([new RemoveRelationshipChange("Machine", "extra")]);
         await Assert.That(removed.Succeeded).IsTrue();
         var removedEntity = removed.Root!.Types.OfType<Entity>().Single(e => e.Name == "Machine");
         await Assert.That(removedEntity.Navigations.Count).IsEqualTo(before);
@@ -221,7 +221,7 @@ public class SameNameRelationshipSourceScopingTests {
     [Test]
     public async Task Export_EachSourceEmitsOwnCreateNavMethod() {
         var domain = ParseAndBuild();
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var types = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
 
         var machine = types.Single(t => t.Name == "Machine");

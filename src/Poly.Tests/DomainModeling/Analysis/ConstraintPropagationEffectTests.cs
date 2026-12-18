@@ -10,7 +10,7 @@ public class ConstraintPropagationEffectTests {
         var parser = new PolyDslParser(dsl);
         var changes = parser.Parse();
         var empty = DomainTestFactory.Create("_", [], []);
-        return new DomainEvolution(empty).ApplyAndAnalyze(changes);
+        return new DomainEvolution(TestCatalogs.Core, empty).ApplyAndAnalyze(changes);
     }
 
     private static IEnumerable<string> Messages(EvolutionResult result, bool errors = true) =>
@@ -195,7 +195,7 @@ public class ConstraintPropagationEffectTests {
             ], OnEntryEffects: [], OnExitEffects: []);
         var entity = new Entity("Item", [qty], [inc], [], [a, b]);
         var domain = DomainTestFactory.Create("Test", [entity], []);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var invariants = analysis.GetActionInvariants(inc);
         await Assert.That(invariants).IsNotNull();
@@ -219,7 +219,7 @@ public class ConstraintPropagationEffectTests {
                 [new EqualityConstraint("a"), new EqualityConstraint("b")])],
             [], [], []);
         var domain = DomainTestFactory.Create("Test", [entity], []);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Error
             && d.Code == DomainModelDiagnosticCodes.ConstraintSatisfiability
@@ -234,7 +234,7 @@ public class ConstraintPropagationEffectTests {
                 [new EqualityConstraint("a"), new EqualityConstraint("a")])],
             [], [], []);
         var domain = DomainTestFactory.Create("Test", [entity], []);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.ConstraintSatisfiability)).IsFalse();
     }
@@ -247,7 +247,7 @@ public class ConstraintPropagationEffectTests {
                 [new EqualityConstraint(5L), new RangeConstraint(10d, 20d)])],
             [], [], []);
         var domain = DomainTestFactory.Create("Test", [entity], []);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Error
             && d.Code == DomainModelDiagnosticCodes.ConstraintSatisfiability
@@ -274,7 +274,7 @@ public class ConstraintPropagationEffectTests {
             Actions: [], Policies: [], OnEntryEffects: [], OnExitEffects: []);
         var entity = new Entity("Item", [qty], [inc], [], [a, b]);
         var domain = DomainTestFactory.Create("Test", [entity], []);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Warning
@@ -289,7 +289,7 @@ public class ConstraintPropagationEffectTests {
             [new Property("N", new DomainTypeReference("Number"),
                 [new RangeConstraint(0d, 5d), new RangeConstraint(10d, 20d)])],
             [], [], []);
-        var analysis = DomainModelAnalyzer.Analyze(DomainTestFactory.Create("Test", [entity], []));
+        var analysis = TestCatalogs.Analyze(DomainTestFactory.Create("Test", [entity], []));
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Error
             && d.Code == DomainModelDiagnosticCodes.ConstraintSatisfiability
@@ -302,7 +302,7 @@ public class ConstraintPropagationEffectTests {
             [new Property("Code", new DomainTypeReference("Text"),
                 [new EqualityConstraint("abc"), new LengthConstraint(2, 2)])],
             [], [], []);
-        var analysis = DomainModelAnalyzer.Analyze(DomainTestFactory.Create("Test", [entity], []));
+        var analysis = TestCatalogs.Analyze(DomainTestFactory.Create("Test", [entity], []));
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Error
             && d.Code == DomainModelDiagnosticCodes.ConstraintSatisfiability
@@ -316,7 +316,7 @@ public class ConstraintPropagationEffectTests {
                 [new DefaultValueConstraint(DomainExpression.Literal("abc")),
                  new PatternConstraint("^[0-9]+$")])],
             [], [], []);
-        var analysis = DomainModelAnalyzer.Analyze(DomainTestFactory.Create("Test", [entity], []));
+        var analysis = TestCatalogs.Analyze(DomainTestFactory.Create("Test", [entity], []));
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Error
             && d.Code == DomainModelDiagnosticCodes.ConstraintSatisfiability
@@ -450,7 +450,7 @@ public class ConstraintPropagationEffectTests {
             []);
         var orderWithAction = new Entity("Order", [], [addToAll], [], []);
         var domain = DomainTestFactory.Create("Test", [orderWithAction, line], [rel]);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Warning
@@ -565,7 +565,7 @@ public class ConstraintPropagationEffectTests {
             []);
         var entity = new Entity("Item", [qty, total], [a, b], [], []);
         var domain = DomainTestFactory.Create("Test", [entity], []);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var aInvariants = analysis.GetActionInvariants(a);
         await Assert.That(aInvariants).IsNotNull();
@@ -595,7 +595,7 @@ public class ConstraintPropagationEffectTests {
             ])],
             []);
         var entity = new Entity("Item", [total], [a, b], [], []);
-        var analysis = DomainModelAnalyzer.Analyze(DomainTestFactory.Create("Test", [entity], []));
+        var analysis = TestCatalogs.Analyze(DomainTestFactory.Create("Test", [entity], []));
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Warning
@@ -639,7 +639,7 @@ public class ConstraintPropagationEffectTests {
             []);
         var entity = new Entity("Item", [total], [setTotal], [], []);
         var domain = DomainTestFactory.Create("Test", [entity], []);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var invariants = analysis.GetActionInvariants(setTotal);
         await Assert.That(invariants).IsNotNull();

@@ -144,7 +144,7 @@ public sealed class GeneratedCSharpQualityTests {
             : [.. LibraryCatalog.ProductAuthoring];
         var session = DomainSession.ForSource(poly, seed, catalog);
         var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), seed);
-        var outcome = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
+        var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         if (!outcome.Succeeded)
             throw new InvalidOperationException(string.Join("; ", outcome.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)

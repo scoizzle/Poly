@@ -18,7 +18,7 @@ public class PolicyConstraintAnalysisTests {
                    .AddPropertyToEntity("Person", new Property("Name",
                        new DomainTypeReference("Text"), [])));
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([
             new AddPolicyToEntityChange("Person",
                 new Policy("HasName",
                     DomainExpression.GreaterThanOrEqual(
@@ -37,7 +37,7 @@ public class PolicyConstraintAnalysisTests {
                    .AddPropertyToEntity("Person", new Property("Name",
                        new DomainTypeReference("Text"), [])));
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([
             new AddPolicyToEntityChange("Person",
                 new Policy("HasName",
                     DomainExpression.Equal(
@@ -81,7 +81,7 @@ public class PolicyConstraintAnalysisTests {
     }
 
     private static EvolutionResult Parse(string dsl) =>
-        new DomainEvolution(Poly.DomainModeling.DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
+        new DomainEvolution(TestCatalogs.Core, Poly.DomainModeling.DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
 
     [Test]
     public async Task EntityPolicy_OwnedAccess_NestedProperty_NotValidatedAgainstEntity() {
@@ -92,7 +92,7 @@ public class PolicyConstraintAnalysisTests {
                    .AddPropertyToEntity("Person", new Property("BirthCertificate",
                        new DomainTypeReference("Boolean"), [])));
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([
             new AddPolicyToEntityChange("Person",
                 new Policy("HasBirthCert",
                     DomainExpression.Exists(
@@ -112,12 +112,12 @@ public class PolicyConstraintAnalysisTests {
                    .AddEntity("Target"));
 
         // Add a relationship and a policy using RelationshipNavigation
-        var domain = new DomainEvolution(start).Evolve()
+        var domain = new DomainEvolution(TestCatalogs.Core, start).Evolve()
             .AddRelationship("rel", "Source", "Target", RelationshipCardinality.OneToOne, false)
             .Apply().Root;
 
         // TargetField doesn't exist on Target entity (Target has no properties)
-        var result = new DomainEvolution(domain).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, domain).ApplyAndAnalyze([
             new AddPolicyToEntityChange("Source",
                 new Policy("CheckTarget",
                     DomainExpression.Exists(
@@ -138,7 +138,7 @@ public class PolicyConstraintAnalysisTests {
                        new DomainTypeReference("Text"), []))
                    .AddStage("Person", "Active"));
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([
             new AddPolicyToStageChange("Person", "Active",
                 new Policy("CheckName",
                     DomainExpression.GreaterThanOrEqual(
@@ -157,7 +157,7 @@ public class PolicyConstraintAnalysisTests {
                        new DomainTypeReference("Number"), []))
                    .AddStage("Person", "Active"));
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([
             new AddPolicyToStageChange("Person", "Active",
                 new Policy("IsAdult",
                     DomainExpression.GreaterThanOrEqual(
@@ -175,7 +175,7 @@ public class PolicyConstraintAnalysisTests {
                        new DomainTypeReference("Text"), []))
                    .AddAction("Person", "DoSomething"));
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([
             new AddPolicyToActionChange("Person", "DoSomething",
                 new Policy("CheckName",
                     DomainExpression.GreaterThanOrEqual(
@@ -194,7 +194,7 @@ public class PolicyConstraintAnalysisTests {
                        new DomainTypeReference("Number"), []))
                    .AddAction("Person", "DoSomething"));
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([
             new AddPolicyToActionChange("Person", "DoSomething",
                 new Policy("IsAdult",
                     DomainExpression.GreaterThanOrEqual(
@@ -214,11 +214,11 @@ public class PolicyConstraintAnalysisTests {
                    .AddStage("Person", "Active"));
 
         // Add action to stage then add policy to it
-        var withAction = new DomainEvolution(start).Evolve()
+        var withAction = new DomainEvolution(TestCatalogs.Core, start).Evolve()
             .AddActionToStage("Person", "Active", "DoIt")
             .Apply().Root;
 
-        var result = new DomainEvolution(withAction).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, withAction).ApplyAndAnalyze([
             new AddPolicyToActionChange("Person", "DoIt",
                 new Policy("CheckName",
                     DomainExpression.GreaterThanOrEqual(
@@ -237,7 +237,7 @@ public class PolicyConstraintAnalysisTests {
                    .AddPropertyToEntity("Person", new Property("Name",
                        new DomainTypeReference("Text"), [])));
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([
             new AddPolicyToEntityChange("Person",
                 new Policy("CheckParam",
                     DomainExpression.Equal(
@@ -261,7 +261,7 @@ public class PolicyConstraintAnalysisTests {
                    .AddPropertyToEntity("Person", new Property("Name",
                        new DomainTypeReference("Text"), [])));
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([
             new AddPolicyToEntityChange("Person",
                 new Policy("BadRef",
                     DomainExpression.Exists(
@@ -282,11 +282,11 @@ public class PolicyConstraintAnalysisTests {
                        new DomainTypeReference("Boolean"), []))
                    .AddEntity("Source"));
 
-        var domain = new DomainEvolution(start).Evolve()
+        var domain = new DomainEvolution(TestCatalogs.Core, start).Evolve()
             .AddRelationship("items", "Source", "Target", RelationshipCardinality.OneToMany, false)
             .Apply().Root;
 
-        var result = new DomainEvolution(domain).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, domain).ApplyAndAnalyze([
             new AddPolicyToEntityChange("Source",
                 new Policy("HasFlagged",
                     DomainExpression.Any("items",
@@ -303,11 +303,11 @@ public class PolicyConstraintAnalysisTests {
             builder.AddEntity("Target")
                    .AddEntity("Source"));
 
-        var domain = new DomainEvolution(start).Evolve()
+        var domain = new DomainEvolution(TestCatalogs.Core, start).Evolve()
             .AddRelationship("items", "Source", "Target", RelationshipCardinality.OneToMany, false)
             .Apply().Root;
 
-        var result = new DomainEvolution(domain).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, domain).ApplyAndAnalyze([
             new AddPolicyToEntityChange("Source",
                 new Policy("BadRef",
                     DomainExpression.Any("items",
@@ -360,11 +360,11 @@ public class PolicyConstraintAnalysisTests {
                        new DomainTypeReference("Boolean"), []))
                    .AddEntity("Source"));
 
-        var domain = new DomainEvolution(start).Evolve()
+        var domain = new DomainEvolution(TestCatalogs.Core, start).Evolve()
             .AddRelationship("link", "Source", "Target", RelationshipCardinality.OneToOne, false)
             .Apply().Root;
 
-        var result = new DomainEvolution(domain).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, domain).ApplyAndAnalyze([
             new AddPolicyToEntityChange("Source",
                 new Policy("BadQuant",
                     DomainExpression.Any("link",
@@ -379,7 +379,7 @@ public class PolicyConstraintAnalysisTests {
         var start = DomainFactory.Create("Test", builder =>
             builder.AddEntity("Source"));
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([
             new AddPolicyToEntityChange("Source",
                 new Policy("BadQuant",
                     DomainExpression.Any("nonExistentRel",
@@ -395,11 +395,11 @@ public class PolicyConstraintAnalysisTests {
             builder.AddEntity("Target")
                    .AddEntity("Source"));
 
-        var domain = new DomainEvolution(start).Evolve()
+        var domain = new DomainEvolution(TestCatalogs.Core, start).Evolve()
             .AddRelationship("items", "Source", "Target", RelationshipCardinality.OneToMany, false)
             .Apply().Root;
 
-        var result = new DomainEvolution(domain).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, domain).ApplyAndAnalyze([
             new AddPolicyToEntityChange("Source",
                 new Policy("CountCheck",
                     DomainExpression.GreaterThan(

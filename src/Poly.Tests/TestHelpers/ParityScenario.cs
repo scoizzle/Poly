@@ -150,7 +150,7 @@ public sealed class ParityScenario {
 
     /// <summary>For domains built or edited through the API, which the DSL cannot always express. No storage library: such a domain holds no unique key.</summary>
     public static ParityScenario FromDomain(Domain domain, string assemblyName) {
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         return new(domain, domain, PrintedModule.CompileForTest(cs), new HashSet<string>(StringComparer.Ordinal), false);
     }
@@ -439,7 +439,7 @@ static class PrintedModule {
     static Module Build(string dsl, IReadOnlyList<string> ids) {
         var session = ParitySessions.Create(ids);
         var changes = new PolyDslParser(dsl, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics

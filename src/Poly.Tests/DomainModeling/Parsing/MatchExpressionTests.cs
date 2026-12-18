@@ -44,13 +44,13 @@ public class MatchExpressionTests {
 
     private static Domain Apply(string poly) {
         var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).Apply(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).Apply(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary);
         return result.Root;
     }
 
-    private static AnalysisResult Analyze(string poly) => DomainModelAnalyzer.Analyze(Apply(poly));
+    private static AnalysisResult Analyze(string poly) => TestCatalogs.Analyze(Apply(poly));
 
     private static string ParseError(string poly) => ParseException(poly).Detail;
 
@@ -168,7 +168,7 @@ public class MatchExpressionTests {
     [Test]
     public async Task Match_SimulationAndGeneratedCSharp_Agree() {
         var domain = Apply(Dsl);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var exec = ModuleExec.For(domain);
         var asm = ExportedCSharp.CompileAndLoad(
             new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
@@ -216,7 +216,7 @@ public class MatchExpressionTests {
         var first = printer.Print(Apply(nested));
 
         await Assert.That(printer.Print(Apply(first))).IsEqualTo(first);
-        await Assert.That(DomainModelAnalyzer.Analyze(Apply(nested)).HasErrors).IsFalse();
+        await Assert.That(TestCatalogs.Analyze(Apply(nested)).HasErrors).IsFalse();
 
         var exec = ModuleExec.For(Apply(nested));
         var order = exec.Create("Order", new Dictionary<string, object?> { ["Qty"] = 50L, ["Flag"] = true }).Instance!;
@@ -239,7 +239,7 @@ public class MatchExpressionTests {
 
         await Assert.That(first).Contains("match {");
         await Assert.That(printer.Print(Apply(first))).IsEqualTo(first);
-        await Assert.That(DomainModelAnalyzer.Analyze(Apply(poly)).HasErrors).IsFalse();
+        await Assert.That(TestCatalogs.Analyze(Apply(poly)).HasErrors).IsFalse();
     }
 
     [Test]
@@ -252,6 +252,6 @@ public class MatchExpressionTests {
             }
             """;
 
-        await Assert.That(DomainModelAnalyzer.Analyze(Apply(poly)).HasErrors).IsFalse();
+        await Assert.That(TestCatalogs.Analyze(Apply(poly)).HasErrors).IsFalse();
     }
 }

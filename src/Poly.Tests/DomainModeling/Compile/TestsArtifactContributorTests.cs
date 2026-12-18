@@ -290,7 +290,7 @@ public sealed class TestsArtifactContributorTests {
 
     private static (Domain Domain, AnalysisResult Analysis, DomainSession Session) Evolve(string poly) {
         var session = DomainSession.ForSource(poly, LibraryCatalog.ProductAuthoring, TestCatalogs.Core.With(new TestsLibrary()));
-        var result = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(
+        var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(
             new PolyDslParser(poly, session).Parse(), session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary ?? "evolution rejected the domain");

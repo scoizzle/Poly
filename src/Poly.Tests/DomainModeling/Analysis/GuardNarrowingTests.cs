@@ -29,10 +29,10 @@ public class GuardNarrowingTests {
     /// domain the analysis rejects is still the tree its facts are recorded on.</summary>
     private static (Domain Domain, AnalysisResult Analysis) Analyze(string dsl) {
         var changes = new PolyDslParser(dsl).Parse();
-        var applied = new DomainEvolution(DomainTestFactory.Create("_", [], [])).Apply(changes);
+        var applied = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).Apply(changes);
         if (!applied.Succeeded)
             throw new InvalidOperationException("mutation failed: " + applied.FailureSummary);
-        return (applied.Root, DomainModelAnalyzer.Analyze(applied.Root));
+        return (applied.Root, TestCatalogs.Analyze(applied.Root));
     }
 
     private const string NegativeProps = """
@@ -315,7 +315,7 @@ public class GuardNarrowingTests {
              new Property("D", new DomainTypeReference("Decimal"), [])],
             [], [], []);
         var domain = new Domain("G", [item]);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(Kinds(domain, analysis, "Item")).IsEqualTo("A:Integer64,B:Integer64,C:Integer64,D:Decimal");
     }
 
@@ -789,7 +789,7 @@ public class GuardNarrowingTests {
                 [new Poly.DomainModeling.Ontology.Effects.AssignEffect(DomainExpression.Property("Y"), DomainExpression.Literal(0L))], [policy])],
             [policy], []);
         var domain = new Domain("G", [item]);
-        return Narrowed(Context(domain, DomainModelAnalyzer.Analyze(domain), "Item"), "X");
+        return Narrowed(Context(domain, TestCatalogs.Analyze(domain), "Item"), "X");
     }
 
     /// <summary>PROBE 3: a literal below zero rounds toward the admitted side: <c>X &gt; -0.5</c> admits the integers
@@ -851,7 +851,7 @@ public class GuardNarrowingTests {
                 [new Poly.DomainModeling.Ontology.Effects.AssignEffect(DomainExpression.Property("Y"), DomainExpression.Literal(0L))], [guard])],
             [guard], []);
         var domain = new Domain("G", [item]);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(Kinds(domain, analysis, "Item")).IsEqualTo("L:None,N:Integer64,Y:Integer64");
         await Assert.That(Narrowed(Context(domain, analysis, "Item"), "L")).IsEqualTo("[0,10]");
     }

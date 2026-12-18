@@ -14,14 +14,14 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// </summary>
 public class OwnershipAggregateAnalysisTests {
     private static (Domain Domain, AnalysisResult Analysis) Analyze(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
                 .Where(d => d.Severity == DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
         var domain = result.Root!;
-        return (domain, DomainModelAnalyzer.Analyze(domain));
+        return (domain, TestCatalogs.Analyze(domain));
     }
 
     private static AggregateModel Aggregate(AnalysisResult analysis, Domain domain) =>
@@ -246,10 +246,10 @@ public class OwnershipAggregateAnalysisTests {
     }
 
     private static (Domain? Root, AnalysisResult Analysis) Run(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         return result.Root is { } root && result.Succeeded
-            ? (root, DomainModelAnalyzer.Analyze(root))
+            ? (root, TestCatalogs.Analyze(root))
             : (result.Root, result.Analysis);
     }
 
@@ -521,7 +521,7 @@ public class OwnershipAggregateAnalysisTests {
         // ResolvesTo guard stops the two-node loop), holds both entities and keeps the
         // parent invariant. A failed evolve keeps no aggregate, so build it from the applied
         // (unanalysed) domain, as other tests do; BuildAggregate is untouched by V-14.
-        var applied = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var applied = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .Apply(new PolyDslParser(MutuallyOwnedRepro).Parse());
         await Assert.That(applied.Succeeded).IsTrue();
         var aggregate = OwnershipAggregatePass.BuildAggregate(applied.Root, null);
@@ -576,12 +576,12 @@ public class OwnershipAggregateAnalysisTests {
         // ownership entirely for the pair"). Analysis now fails closed, so Lower is never
         // reached; the same shape with the cycle broken still lowers and prints.
         var session = ParitySessions.Create(LibraryCatalog.ProductAuthoring);
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(MutuallyOwnedRepro, session).Parse(), session: session);
         await Assert.That(evolved.Succeeded).IsFalse();
 
         var brokenSession = ParitySessions.Create(LibraryCatalog.ProductAuthoring);
-        var broken = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var broken = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(MutuallyOwnedRepro.Replace("a: owned A", "a: A", StringComparison.Ordinal), brokenSession).Parse(),
                 session: brokenSession);
         await Assert.That(broken.Succeeded).IsTrue();

@@ -30,7 +30,6 @@
 		<Compile Include="..\Poly.Tests\DomainModelingUsings.cs" Link="Shared\DomainModelingUsings.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\PackOracleDomains.cs" Link="Shared\PackOracleDomains.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\TestCatalogs.cs" Link="Shared\TestCatalogs.cs" />
-		<Compile Include="..\Poly.Tests\TestHelpers\TestHost.cs" Link="Shared\TestHost.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\GoldenDomains.cs" Link="Shared\GoldenDomains.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\PolySurfaceHarness.cs" Link="Shared\PolySurfaceHarness.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\RoslynReferences.cs" Link="Shared\RoslynReferences.cs" />

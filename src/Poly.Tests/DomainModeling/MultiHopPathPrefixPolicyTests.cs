@@ -101,7 +101,7 @@ public class MultiHopPathPrefixPolicyTests {
               Title: Text
             }
             """).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         // Evolution may reject; also re-analyze if we can build via factory.
         var analysis = result.Analysis;
 

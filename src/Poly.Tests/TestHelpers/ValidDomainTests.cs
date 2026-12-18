@@ -9,7 +9,7 @@ public class ValidDomainTests {
         new("Item", [.. typeNames.Select((t, i) => new Property($"P{i}", new DomainTypeReference(t), []))], [], [], []);
 
     static IEnumerable<string> Errors(Domain domain) =>
-        DomainModelAnalyzer.Analyze(domain).Diagnostics
+        TestCatalogs.Analyze(domain).Diagnostics
             .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
             .Select(d => d.Message);
 

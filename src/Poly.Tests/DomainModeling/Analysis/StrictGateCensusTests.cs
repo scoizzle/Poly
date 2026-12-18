@@ -88,7 +88,7 @@ public class StrictGateCensusTests {
     [Arguments("Time", PrimitiveSemantics.Time)]
     [Arguments("Duration", PrimitiveSemantics.Duration)]
     public async Task DeclaredTemporalPrimitive_WithoutTheTemporalMap_IsTypedByItsMeaning(string name, PrimitiveSemantics semantics) {
-        var analysis = DomainModelAnalyzer.Analyze(Hand(name, [
+        var analysis = TestCatalogs.Analyze(Hand(name, [
             new DmPrimitive("Number", PrimitiveSemantics.Number, []), new DmPrimitive(name, semantics, [])]));
         var errors = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         // Copy (same type) is clean; Wrong (into Number) is the typed mismatch, never DMSEM006 and never silent.

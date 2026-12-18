@@ -55,7 +55,7 @@ public class OptionalUniqueCreateParityTests {
     public async Task Export_WhenOptionalUniqueTextIsOmitted_CompilesCleanAndGuardsThePort() {
         var session = ParitySessions.Create();
         var changes = new PolyDslParser(Dsl, session).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         await Assert.That(evolved.Succeeded).IsTrue();
 
         var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));

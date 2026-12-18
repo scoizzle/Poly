@@ -37,7 +37,7 @@ public class TypedExpressionMetadataTests {
             new DmPrimitive("Decimal", PrimitiveSemantics.Decimal, []),
             new DmPrimitive("Text", PrimitiveSemantics.Text, []),
             host]);
-        return (DomainModelAnalyzer.Analyze(domain), expression, policyExpression);
+        return (TestCatalogs.Analyze(domain), expression, policyExpression);
     }
 
     private static DomainExpression P(string name) => DomainExpression.Property(name);
@@ -125,7 +125,7 @@ public class TypedExpressionMetadataTests {
             new DmPrimitive("Decimal", PrimitiveSemantics.Decimal, []),
             new DmPrimitive("Text", PrimitiveSemantics.Text, []),
             host]);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var stamp = analysis.GetMetadata<TypedExpressionMetadata>(add);
         await Assert.That(stamp?.Binary).IsNotNull();
@@ -142,7 +142,7 @@ public class TypedExpressionMetadataTests {
             "comparison between incompatible types 'Decimal' and 'Text' | comparison between incompatible types 'Number' and 'Text'");
     }
     private static string[] Dmnum001Warnings(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         return [.. result.Analysis.Diagnostics
             .Where(d => d.Code == DomainModelDiagnosticCodes.NumericIntegerDivisionIntoDecimal)
             .Select(d => $"{d.Severity}: {d.Message}")];

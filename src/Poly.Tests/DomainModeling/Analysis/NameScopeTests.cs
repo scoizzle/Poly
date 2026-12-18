@@ -16,7 +16,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 public sealed class NameScopeTests {
     // A2: diagnostics come from the analysis result, and Root is null when analysis failed.
     private static AnalysisResult Analyze(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
             new PolyDslParser(dsl).Parse());
         return result.Analysis;
     }
@@ -128,7 +128,7 @@ public sealed class NameScopeTests {
     public async Task EmitterParity_ActionScopeSurface_IsClosedOverSnapshotRestoreAndActionBodies() {
         // Every emitted member beginning `__` is one of the two IActionScoped members; a new
         // `__` name must be added here deliberately, with the prefix rule already covering it.
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
             new PolyDslParser("""
                 domain Parity
                 Item: entity { Code: Text }
@@ -143,7 +143,7 @@ public sealed class NameScopeTests {
                 """).Parse());
         await Assert.That(evolved.Succeeded).IsTrue();
         var domain = evolved.Root!;
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var entityTypes = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())
             .Where(t => t.Form != Poly.Ast.Nodes.TypeDeclarationForm.Enum)
@@ -372,7 +372,7 @@ public sealed class NameScopeTests {
         // {Entity}Stage is generated per entity, so it is not a fixed row. It is a
         // member-scope row: the constructor body prints `AStage.One`, which a member of that
         // name shadows (probe a).
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
             new PolyDslParser("""
                 domain Shop
                 Order: entity {
@@ -393,7 +393,7 @@ public sealed class NameScopeTests {
         // transition, a unique property, a collection nav with create-in, a singular nav
         // with create-in, and a watched stage. Every emitted member must be an authored
         // name, a ReservedNames row, or an exact subscription-gap name — a new gap fails.
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
             new PolyDslParser("""
                 domain Parity
                 uses persistence
@@ -425,7 +425,7 @@ public sealed class NameScopeTests {
                 """).Parse());
         await Assert.That(evolved.Succeeded).IsTrue();
         var domain = evolved.Root!;
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(AllErrors(analysis).Count).IsEqualTo(0);
 
         var group = domain.Types.OfType<Entity>().First(e => e.Name == "Group");
@@ -496,7 +496,7 @@ public sealed class NameScopeTests {
     // ── Fix round 1: probe-proven false positives and negatives ──────────────
 
     private static Domain ParseDomain(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
             new PolyDslParser(dsl).Parse());
         return result.Root!;
     }
@@ -697,7 +697,7 @@ public sealed class NameScopeTests {
         // The converse of EmitterParity_EntityMembers_AreReservedOrGap: a member-scope row
         // that applies to this fixture must name a member the emitter actually writes, so a
         // stale or over-broad row fails here.
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
             new PolyDslParser("""
                 domain Parity
                 uses persistence
@@ -723,7 +723,7 @@ public sealed class NameScopeTests {
                 """).Parse());
         await Assert.That(evolved.Succeeded).IsTrue();
         var domain = evolved.Root!;
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(AllErrors(analysis).Count).IsEqualTo(0);
 
         var group = domain.Types.OfType<Entity>().First(e => e.Name == "Group");
@@ -875,8 +875,8 @@ public sealed class NameScopeTests {
     /// </summary>
     private static IReadOnlyList<Microsoft.CodeAnalysis.Diagnostic> EmitAndCompile(
         string dsl, out AnalysisResult analysis) {
-        var session = DomainSession.ForSource(dsl, LibraryCatalog.ProductAuthoring);
-        var outcome = new DomainEvolution(new Domain("_", []))
+        var session = DomainSession.ForSource(dsl, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
+        var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
             .ApplyAndAnalyze(new PolyDslParser(dsl, session).Parse(), session: session);
         if (!outcome.Succeeded)
             throw new InvalidOperationException(
@@ -898,8 +898,8 @@ public sealed class NameScopeTests {
     /// </summary>
     private static IReadOnlyList<Microsoft.CodeAnalysis.Diagnostic> ProjectAndCompile(
         string dsl, out AnalysisResult analysis) {
-        var session = DomainSession.ForSource(dsl, LibraryCatalog.ProductAuthoring);
-        var mutation = new DomainEvolution(new Domain("_", []))
+        var session = DomainSession.ForSource(dsl, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
+        var mutation = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
             .Apply(new PolyDslParser(dsl, session).Parse(), session: session);
         if (!mutation.Succeeded)
             throw new InvalidOperationException($"Probe DSL did not apply: {mutation.FailureSummary}");
@@ -1023,7 +1023,7 @@ public sealed class NameScopeTests {
 
     [Test]
     public async Task DuplicateEnumMember_ThroughEvolution_IsPositionedError() {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze([new AddEnumTypeChange("E", ["A", "B", "A"])]);
 
         var errors = result.Analysis.Diagnostics

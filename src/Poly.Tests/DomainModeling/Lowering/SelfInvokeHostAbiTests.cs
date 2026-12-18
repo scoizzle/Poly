@@ -116,7 +116,7 @@ public class SelfInvokeHostAbiTests {
             Stages: [draft]);
         var domain = ValidDomain.Create("Loops", [entity]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.HasErrors).IsTrue();
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.InvokeCycle)).IsTrue();

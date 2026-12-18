@@ -52,7 +52,7 @@ public class ContractBindingExportTests {
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         if (!result.Succeeded) throw new InvalidOperationException("Domain evolution failed");
         return result.Root!;
     }
@@ -64,7 +64,7 @@ public class ContractBindingExportTests {
         var baseParent = BaseParent();
         var filled = new DomainSuite([BillingSource(), baseParent])
             .FillInternalContracts(baseParent);
-        var result = new DomainEvolution(filled).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, filled).Evolve()
             .AddActionWithParameters("Order", "Pay",
                 new Property("request", new DomainTypeReference("ChargeRequest"), []))
             .AddContractBinding("ChargeOrder", "Billing", "Charge", "Pay", "request")
@@ -103,7 +103,7 @@ public class ContractBindingExportTests {
         // contribution both erase, and no shared adapter member is emitted for either.
         var baseParent = BaseParent();
         var filled = new DomainSuite([BillingSource(), baseParent]).FillInternalContracts(baseParent);
-        var result = new DomainEvolution(filled).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, filled).Evolve()
             .AddActionWithParameters("Order", "Pay",
                 new Property("request", new DomainTypeReference("ChargeRequest"), []))
             .AddActionWithParameters("Order", "Refund",

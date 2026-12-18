@@ -45,7 +45,7 @@ public class GeneralForEffectLegalityTests {
 
     private static Domain Apply(string poly) {
         var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).Apply(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).Apply(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary);
         return result.Root;
@@ -77,7 +77,7 @@ public class GeneralForEffectLegalityTests {
         DomainExpression.Literal(0L));
 
     private static IReadOnlyList<Diagnostic> Errors(Domain domain) =>
-        DomainModelAnalyzer.Analyze(domain).Diagnostics
+        TestCatalogs.Analyze(domain).Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
 
     private static IEnumerable<Diagnostic> CrossEntityErrors(Domain domain) =>
@@ -145,7 +145,7 @@ public class GeneralForEffectLegalityTests {
 
     [Test]
     public async Task ParameterUsedOnlyInForBody_IsNotReportedUnused() {
-        var analysis = DomainModelAnalyzer.Analyze(Apply(Dsl));
+        var analysis = TestCatalogs.Analyze(Apply(Dsl));
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectUnusedParameter
@@ -154,7 +154,7 @@ public class GeneralForEffectLegalityTests {
 
     [Test]
     public async Task ForLoopOverUnwrittenRelationship_IsReported() {
-        var analysis = DomainModelAnalyzer.Analyze(Apply(Dsl));
+        var analysis = TestCatalogs.Analyze(Apply(Dsl));
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.UnwrittenRelationship

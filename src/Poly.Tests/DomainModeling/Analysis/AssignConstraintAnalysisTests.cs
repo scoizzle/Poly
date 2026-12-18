@@ -36,7 +36,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation &&
@@ -55,7 +55,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsFalse();
@@ -73,7 +73,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsTrue();
@@ -92,7 +92,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsTrue();
@@ -111,7 +111,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsFalse();
@@ -130,7 +130,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsTrue();
@@ -149,7 +149,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsFalse();
@@ -167,7 +167,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsTrue();
@@ -186,7 +186,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsFalse();
@@ -204,7 +204,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsFalse();
@@ -230,7 +230,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, source, target], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsTrue();
@@ -252,7 +252,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, source, target], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsFalse();
@@ -275,7 +275,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsFalse();
@@ -294,7 +294,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsTrue();
@@ -313,7 +313,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsTrue();
@@ -340,7 +340,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsTrue();
@@ -362,7 +362,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsFalse();
@@ -383,7 +383,7 @@ public class AssignConstraintAnalysisTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Text, Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)).IsTrue();

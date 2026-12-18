@@ -45,7 +45,7 @@ public class DomainChangeFailClosedTests {
         Domain start, IReadOnlyList<(string Name, DomainChange Change)> rows) {
         var failures = new List<string>();
         foreach (var (name, change) in rows) {
-            var result = new DomainEvolution(start).Apply([change]);
+            var result = new DomainEvolution(TestCatalogs.Core, start).Apply([change]);
             if (result.Succeeded
                 || !result.WasRolledBack
                 || !ReferenceEquals(result.Root, start)

@@ -10,7 +10,7 @@ public class DomainModelingSurfaceCompletionTests {
 
     [Test]
     public async Task Parse_DecimalLiteral_IsNumber() {
-        var rejected = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var rejected = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser("""
                 domain T
                 Item: entity {
@@ -31,7 +31,7 @@ public class DomainModelingSurfaceCompletionTests {
               Discounted: policy { Total * 0.9 > 0 }
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Error)).IsFalse();
         var expr = domain.Types.OfType<Entity>().Single().Policies.Single().Expression;
@@ -53,7 +53,7 @@ public class DomainModelingSurfaceCompletionTests {
               }
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var warnings = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning).ToList();
         await Assert.That(warnings.Count).IsEqualTo(2)
             .Because(string.Join(" | ", warnings.Select(w => w.Message)));
@@ -66,7 +66,7 @@ public class DomainModelingSurfaceCompletionTests {
 
     [Test]
     public async Task If_NonBoolean_AnalysisRejects() {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser("""
                 domain T
                 Item: entity {
@@ -85,7 +85,7 @@ public class DomainModelingSurfaceCompletionTests {
 
     [Test]
     public async Task Assign_NowToNumber_AnalysisRejects() {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser("""
                 domain T
                 uses temporal
@@ -179,7 +179,7 @@ public class DomainModelingSurfaceCompletionTests {
 
     [Test]
     public async Task Contract_StoredPropertyOfContractValueType_AnalysisError() {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser("""
                 domain T
                 Stripe: contract external stripe v1 {
@@ -196,7 +196,7 @@ public class DomainModelingSurfaceCompletionTests {
 
     [Test]
     public async Task ContractBinding_UnknownAction_AnalysisError() {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser("""
                 domain T
                 Item: entity { Name: Text }

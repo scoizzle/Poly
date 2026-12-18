@@ -46,7 +46,7 @@ public class InvokeChainDepthTests {
     private static ModuleInstanceExecutor Executor(string dsl) {
         var changes = new PolyDslParser(dsl).Parse();
         // Apply, not ApplyAndAnalyze: the runtime refusal must be proved even when no analysis gate ran.
-        var domain = new DomainEvolution(DomainTestFactory.Create("_", [], [])).Apply(changes).Root;
+        var domain = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).Apply(changes).Root;
         return ModuleExec.For(domain);
     }
 

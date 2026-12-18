@@ -23,7 +23,7 @@ public class InfrastructureAnalyzerTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         if (!result.Succeeded) {
             var errors = string.Join("; ", result.Analysis.Diagnostics
                 .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -47,7 +47,7 @@ public class InfrastructureAnalyzerTests {
     private static TestInfra AnalyzeWithAnalysis(string poly) {
         var (domain, _) = ParseDomainWithAnalysis(poly);
         // Issue 16: Use real DomainModelAnalyzer so EntityStructure + capability metadata are present
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var topology = Poly.DomainModeling.Analysis.EffectTopologyPass.Scan(domain);
         var aggregate = Poly.DomainModeling.Analysis.OwnershipAggregatePass.BuildAggregate(domain, null, topology);
         var storage = new StorageAnalyzer(domain, analysis).Analyze(aggregate, topology);
@@ -371,7 +371,7 @@ public class InfrastructureAnalyzerTests {
             [], [entityPolicy], [activeStage, doneStage]);
         var domain = DomainTestFactory.Create("Test", [new Poly.DomainModeling.Ontology.PrimitiveType("Text", Poly.DomainModeling.Ontology.PrimitiveSemantics.Text, []), patron]);
 
-        var analyzed = DomainModelAnalyzer.Analyze(domain);
+        var analyzed = TestCatalogs.Analyze(domain);
         var behavior = BehaviorMetadata.From(domain, analyzed);
         await Assert.That(behavior.Entities).IsNotEmpty();
 
@@ -487,7 +487,7 @@ public class InfrastructureAnalyzerTests {
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         if (!result.Succeeded) {
             var errors = string.Join("; ", result.Analysis.Diagnostics
                 .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -787,7 +787,7 @@ public class InfrastructurePipelineTests {
     private static Domain ParseDomain(string poly) {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         if (!result.Succeeded) throw new InvalidOperationException("Domain evolution failed");
         return result.Root!;
     }
@@ -800,7 +800,7 @@ public class InfrastructurePipelineTests {
             domain Test
             Item: entity { Name: Text }
             """);
-        var domainResult = DomainModelAnalyzer.Analyze(domain);
+        var domainResult = TestCatalogs.Analyze(domain);
 
         var topology = domainResult.GetMetadata<EffectTopologyMetadata>(domain);
         var behavior = BehaviorMetadata.From(domain, domainResult);

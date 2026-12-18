@@ -70,7 +70,7 @@ public class GeneratedHandlerNameCollisionTests {
         string cs;
         try {
             var changes = new PolyDslParser(dsl, session).Parse();
-            var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+            var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
                 .ApplyAndAnalyze(changes, session: session);
             if (!evolved.Succeeded)
                 return evolved.Analysis.Diagnostics.Any(d => d.Code == DomainModelDiagnosticCodes.ReservedMemberName
@@ -125,7 +125,7 @@ public class GeneratedHandlerNameCollisionTests {
     private static (IReadOnlyList<Poly.Analysis.Diagnostic> Errors, string Compile) Verdict(string dsl, string name) {
         var session = ParitySessions.Create(LibraryCatalog.ProductAuthoring);
         var changes = new PolyDslParser(dsl, session).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         var errors = evolved.Analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).ToList();
         if (errors.Count > 0)
             return (errors, "");

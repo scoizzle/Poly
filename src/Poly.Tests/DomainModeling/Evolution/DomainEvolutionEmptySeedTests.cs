@@ -14,7 +14,7 @@ public class DomainEvolutionEmptySeedTests {
         var recorder = new RecordingAnalyzer();
         var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().AddAnalyzer(recorder).Build();
 
-        var evolution = new DomainEvolution(new Domain("D", []));
+        var evolution = new DomainEvolution(TestCatalogs.Core, new Domain("D", []));
         var result = evolution.ApplyAndAnalyze([new AddEntityChange("Order", [])], session: session);
 
         await Assert.That(result.Succeeded).IsTrue();
@@ -28,7 +28,7 @@ public class DomainEvolutionEmptySeedTests {
         var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().AddAnalyzer(recorder).Build();
 
         var seed = DomainFactory.Create("D");
-        var evolution = new DomainEvolution(seed);
+        var evolution = new DomainEvolution(TestCatalogs.Core, seed);
         var result = evolution.ApplyAndAnalyze([new AddEntityChange("Order", [])], session: session);
 
         await Assert.That(result.Succeeded).IsTrue();
@@ -41,7 +41,7 @@ public class DomainEvolutionEmptySeedTests {
     public async Task Apply_EmptySeed_InBatchTarget_ResolvesOnLiveOverlay() {
         var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build();
 
-        var result = new DomainEvolution(new Domain("D", [])).ApplyAndAnalyze(
+        var result = new DomainEvolution(TestCatalogs.Core, new Domain("D", [])).ApplyAndAnalyze(
             [
                 new AddEntityChange("Order", []),
                 new AddStageChange("Order", "Draft"),

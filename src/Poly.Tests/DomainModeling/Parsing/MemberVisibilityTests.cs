@@ -11,7 +11,7 @@ public class MemberVisibilityTests {
     private static Domain Apply(string poly, DomainSession? session = null) {
         if (session is null)
             return EvolvedDomain.FromDsl(poly).Domain;
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse());
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary ?? "evolution failed");

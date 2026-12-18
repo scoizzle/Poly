@@ -11,7 +11,7 @@ public static class EvolvedDomain {
     /// <summary>Parses and analyzes <paramref name="poly"/>, throwing on any error diagnostic.</summary>
     public static (Domain Domain, AnalysisResult Analysis) FromDsl(string poly) {
         var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         ThrowIfFailed(result);
         return (result.Root!, result.Analysis);
     }
@@ -25,7 +25,7 @@ public static class EvolvedDomain {
         var uses = DslSyntaxTree.Parse(poly).Uses;
         var session = ParitySessions.Create(uses);
         var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         ThrowIfFailed(result);
         var domain = result.Root!;
         if (!domain.Extensions.SequenceEqual(uses, StringComparer.Ordinal))
@@ -41,7 +41,7 @@ public static class EvolvedDomain {
     /// </summary>
     public static IReadOnlyList<Poly.Analysis.Diagnostic> ErrorsOf(string poly) {
         var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         if (result.Succeeded)
             throw new InvalidOperationException("Expected evolution to fail, but it succeeded.");
         return [.. result.Analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)];

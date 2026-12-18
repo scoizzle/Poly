@@ -44,7 +44,7 @@ public class RuntimeContractMetadataTests {
         var domain = BuildDomain();
         var tracker = domain.Types.OfType<Entity>().First(e => e.Name == "Tracker");
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var catalog = analysis.GetMetadata<DomainCatalogMetadata>(domain);
 
         await Assert.That(catalog).IsNotNull();
@@ -60,7 +60,7 @@ public class RuntimeContractMetadataTests {
     public async Task Analyze_ProducesRelationshipContractMetadata_ForDomain() {
         var domain = BuildDomain();
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var metadata = analysis.GetMetadata<RelationshipContractMetadata>(default);
 
         await Assert.That(metadata).IsNotNull();
@@ -79,7 +79,7 @@ public class RuntimeContractMetadataTests {
         var tracker = domain.Types.OfType<Entity>().First(e => e.Name == "Tracker");
         var pending = tracker.Stages.First(s => s.Name == "Pending");
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var metadata = analysis.GetMetadata<SubscriptionDispatchPlanMetadata>(pending);
 
         await Assert.That(metadata).IsNotNull();
@@ -127,7 +127,7 @@ public class RuntimeContractMetadataTests {
             []);
 
         var domain = DomainTestFactory.Create("EntityLevelDispatch", [order, tracker], [relationship]);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var entityPlan = analysis.GetMetadata<SubscriptionDispatchPlanMetadata>(tracker);
         await Assert.That(entityPlan).IsNotNull();
@@ -177,7 +177,7 @@ public class RuntimeContractMetadataTests {
                 [])
         ]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SemanticReferenceResolution
             && d.Message.Contains("could not be uniquely resolved", StringComparison.Ordinal)
@@ -192,7 +192,7 @@ public class RuntimeContractMetadataTests {
     public async Task Analyze_ProducesCatalogMutationIndex_ForDomain() {
         var domain = BuildDomain();
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var catalog = analysis.GetMetadata<DomainCatalogMetadata>(domain);
         var index = catalog?.Index;
 

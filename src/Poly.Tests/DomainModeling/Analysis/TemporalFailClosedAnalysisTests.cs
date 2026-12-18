@@ -26,7 +26,7 @@ public class TemporalFailClosedAnalysisTests {
     private static EvolutionResult Evolve(string poly, DomainSession? parserInputs = null) {
         var parser = parserInputs is null ? new PolyDslParser(poly) : new PolyDslParser(poly, parserInputs);
         var changes = parser.Parse();
-        return new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
     }
 
     private static List<string> Errors(EvolutionResult result) =>
@@ -49,7 +49,7 @@ public class TemporalFailClosedAnalysisTests {
                 [])],
             [],
             []);
-        return DomainModelAnalyzer.Analyze(
+        return TestCatalogs.Analyze(
             DomainTestFactory.Create("T", [.. TemporalPrimitives(), item], []) with {
                 Extensions = [LibraryCatalog.TemporalId]
             });
@@ -322,7 +322,7 @@ public class TemporalFailClosedAnalysisTests {
                     DateOperationKind.AddDays),
                 DomainExpression.Property("Expiry")))],
             []);
-        var analysis = DomainModelAnalyzer.Analyze(
+        var analysis = TestCatalogs.Analyze(
             DomainTestFactory.Create("T", [item], []) with { Extensions = [LibraryCatalog.TemporalId] });
 
         await Assert.That(analysis.Diagnostics.Any(d =>
@@ -345,7 +345,7 @@ public class TemporalFailClosedAnalysisTests {
                     DateOperationKind.AddDays),
                 DomainExpression.Property("Expiry")))],
             []);
-        var analysis = DomainModelAnalyzer.Analyze(
+        var analysis = TestCatalogs.Analyze(
             DomainTestFactory.Create("T", [item], []) with { Extensions = [LibraryCatalog.TemporalId] });
 
         await Assert.That(analysis.Diagnostics.Any(d =>
@@ -461,7 +461,7 @@ public class TemporalFailClosedAnalysisTests {
                     DateOperationKind.AddHours),
                 DomainExpression.Property("Opens")))],
             []);
-        var analysis = DomainModelAnalyzer.Analyze(
+        var analysis = TestCatalogs.Analyze(
             DomainTestFactory.Create("T", [
                 new PrimitiveType("Time", PrimitiveSemantics.Time, []),
                 item,

@@ -10,7 +10,7 @@ public class ExpressionTypeAnalysisTests {
         var parser = new PolyDslParser(dsl);
         var changes = parser.Parse();
         var empty = DomainTestFactory.Create("_", [], []);
-        return new DomainEvolution(empty).ApplyAndAnalyze(changes);
+        return new DomainEvolution(TestCatalogs.Core, empty).ApplyAndAnalyze(changes);
     }
 
     private static bool HasError(EvolutionResult result, string messageContains) =>
@@ -349,9 +349,9 @@ public class ExpressionTypeAnalysisTests {
     /// Clock folds (<c>Now</c>/<c>Today</c>) are parse-time and need the temporal library.
     /// </summary>
     private static EvolutionResult ParseClock(string dsl) {
-        var session = DomainSession.ForExtensions([LibraryCatalog.TemporalId]);
+        var session = DomainSession.ForExtensions([LibraryCatalog.TemporalId], TestCatalogs.Core);
         var changes = new PolyDslParser(dsl, session).Parse();
-        return new DomainEvolution(Poly.DomainModeling.DomainTestFactory.Create("_", [], []))
+        return new DomainEvolution(TestCatalogs.Core, Poly.DomainModeling.DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);
     }
 
@@ -660,7 +660,7 @@ public class ExpressionTypeAnalysisTests {
               Go: action { assign Note to W }
             }
             """, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         var untyped = result.Analysis.Diagnostics
             .Where(d => d.Message.StartsWith("cannot determine the type of 'W'", StringComparison.Ordinal))
             .Select(d => d.Code ?? "");

@@ -93,7 +93,7 @@ public class AnalyzerBehaviourPinTests {
             Extensions = temporal ? [LibraryCatalog.TemporalId] : [],
         };
 
-    private static string Run(Domain domain) => Verdict(DomainModelAnalyzer.Analyze(domain));
+    private static string Run(Domain domain) => Verdict(TestCatalogs.Analyze(domain));
 
     private static string AssignVerdict(
         bool declared, string targetType, string? sourceType, object? literal, bool useLiteral) {
@@ -279,7 +279,7 @@ public class AnalyzerBehaviourPinTests {
               {{body}}
             }
             """;
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         return Verdict(result.Analysis);
     }
 
@@ -456,7 +456,7 @@ public class AnalyzerBehaviourPinTests {
         var keyword = dsl.IndexOf("match", StringComparison.Ordinal);
         var line = dsl[..keyword].Count(c => c == '\n') + 1;
         var column = keyword - dsl[..keyword].LastIndexOf('\n');
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         var found = result.Analysis.Diagnostics.Where(d => d.Code == code && d.Node is MatchExpr).Select(d => (MatchExpr)d.Node).ToList();
         await Assert.That(found.Select(m => (m.Line, m.Col)).Distinct()).IsEquivalentTo([(line, column)]);
     }
@@ -472,7 +472,7 @@ public class AnalyzerBehaviourPinTests {
         var keyword = dsl.IndexOf("match", StringComparison.Ordinal);
         var line = dsl[..keyword].Count(c => c == '\n') + 1;
         var column = keyword - dsl[..keyword].LastIndexOf('\n');
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         var found = result.Analysis.Diagnostics
             .Where(d => d.Code == DomainModelDiagnosticCodes.SemanticTypeCompatibility && d.Node is MatchExpr)
             .ToList();

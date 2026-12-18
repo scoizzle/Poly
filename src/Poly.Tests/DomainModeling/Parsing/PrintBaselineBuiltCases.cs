@@ -23,7 +23,7 @@ namespace Poly.Tests.DomainModeling.Parsing;
 internal static class PrintBaselineBuiltCases {
     private const string PipelineBuilt = "built: print(code-built Domain)";
 
-    private static DomainSession Bare => DomainSession.ForExtensions([]);
+    private static DomainSession Bare => DomainSession.ForExtensions([], TestCatalogs.Core);
 
     /// <summary>The branch each built case covers (file and what), by key suffix.</summary>
     internal static readonly (string Case, string Branch)[] Branches = [

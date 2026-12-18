@@ -20,10 +20,10 @@ public class PolicyGuardFactsTests {
     /// domain the analysis rejects is still the tree its facts are recorded on.</summary>
     private static (Domain Domain, AnalysisResult Analysis) Analyze(string dsl, params DomainChange[] extra) {
         var changes = new PolyDslParser(dsl).Parse().Concat(extra).ToList();
-        var applied = new DomainEvolution(DomainTestFactory.Create("_", [], [])).Apply(changes);
+        var applied = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).Apply(changes);
         if (!applied.Succeeded)
             throw new InvalidOperationException("mutation failed: " + applied.FailureSummary);
-        return (applied.Root, DomainModelAnalyzer.Analyze(applied.Root));
+        return (applied.Root, TestCatalogs.Analyze(applied.Root));
     }
 
     private static Entity EntityNamed(Domain domain, string name) =>
@@ -426,7 +426,7 @@ public class PolicyGuardFactsTests {
               }
             }
             """;
-        var applied = new DomainEvolution(DomainTestFactory.Create("_", [], [])).Apply(new PolyDslParser(dsl).Parse());
+        var applied = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).Apply(new PolyDslParser(dsl).Parse());
         var contract = new Poly.DomainModeling.ContractFill.InternalDomainProducer().Produce(applied.Root);
         var names = contract.Endpoints.Single().Preconditions.Select(p => p.Name).ToList();
         await Assert.That(string.Join(",", names)).IsEqualTo("not_Positive");

@@ -17,7 +17,7 @@ internal static class GenerationAssertions {
     /// Produces the IR CompilationUnitNode for a DbContext from the given domain.
     /// </summary>
     public static CompilationUnitNode DbContextIr(Domain domain) {
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)?.Storage
             ?? throw new InvalidOperationException("Domain analysis did not produce StorageMappingMetadata.");
         var gen = new DbContextGenerator(domain, storage);
@@ -28,7 +28,7 @@ internal static class GenerationAssertions {
     /// Produces the IR CompilationUnitNode for a MinimalApi program from the given domain.
     /// </summary>
     public static CompilationUnitNode MinimalApiIr(Domain domain) {
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)?.Storage
             ?? throw new InvalidOperationException("Domain analysis did not produce StorageMappingMetadata.");
         var behavior = BehaviorMetadata.From(domain, analysis);

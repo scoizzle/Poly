@@ -45,6 +45,12 @@ internal static class RuntimeAnalysisCache {
         return GetHolder(domain).Session;
     }
 
+    /// <summary>The domain's bound session, or a fresh session over <paramref name="catalog"/> for its extensions.</summary>
+    internal static DomainSession Session(Domain domain, LibraryCatalog? catalog) {
+        ArgumentNullException.ThrowIfNull(domain);
+        return GetHolder(domain, catalog).Session;
+    }
+
     internal static ExpressionMeaning MeaningFor(Domain? domain) =>
         domain is null ? ExpressionMeaning.Empty : Session(domain).Meaning;
 
@@ -403,7 +409,15 @@ internal static class RuntimeAnalysisCache {
         }
     }
 
-    private static Holder GetHolder(Domain domain) =>
-        Cache.GetValue(domain, static d =>
-            new Holder { Session = DomainSession.ForExtensions(d.Extensions) });
+    private static Holder GetHolder(Domain domain, LibraryCatalog? catalog = null) {
+        if (Cache.TryGetValue(domain, out var holder))
+            return holder;
+        lock (Cache) {
+            if (Cache.TryGetValue(domain, out holder))
+                return holder;
+            holder = new Holder { Session = DomainSession.ForExtensions(domain.Extensions, catalog ?? LibraryCatalog.Core) };
+            Cache.Add(domain, holder);
+            return holder;
+        }
+    }
 }

@@ -8,7 +8,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 public class ReviewPr455Tests {
     private static IReadOnlyList<string> Errors(string poly) {
         var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         return [.. result.Analysis.Diagnostics
             .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
             .Select(d => $"{d.Code}: {d.Message}")];

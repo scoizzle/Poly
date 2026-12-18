@@ -16,7 +16,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 public class OptionalPropertyLoweringTests {
     private static (Domain Domain, AnalysisResult Analysis) ParseAndAnalyze(string poly) {
         var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join("; ",
                 result.Analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
@@ -173,8 +173,8 @@ public class OptionalPropertyLoweringTests {
               Note: Text optional
             }
             """;
-        var session = DomainSession.ForSource(poly, LibraryCatalog.ProductAuthoring);
-        var outcome = new DomainEvolution(new Domain("_", []))
+        var session = DomainSession.ForSource(poly, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
+        var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
         await Assert.That(outcome.Succeeded).IsTrue();
 

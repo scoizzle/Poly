@@ -27,10 +27,10 @@ public sealed class EntityKeyDesignationTests {
         new Entity(name, properties, [], [], []) { KeyProperties = key };
 
     private static AnalysisResult Analyze(params DomainType[] types) =>
-        DomainModelAnalyzer.Analyze(ValidDomain.Create("Test", types));
+        TestCatalogs.Analyze(ValidDomain.Create("Test", types));
 
     private static AnalysisResult Analyze(IReadOnlyList<DomainType> types, IReadOnlyList<Relationship> navs) =>
-        DomainModelAnalyzer.Analyze(ValidDomain.Create("Test", types, navs));
+        TestCatalogs.Analyze(ValidDomain.Create("Test", types, navs));
 
     private static IReadOnlyList<Poly.Analysis.Diagnostic> Errors(AnalysisResult analysis, string code) =>
         analysis.Diagnostics
@@ -43,7 +43,7 @@ public sealed class EntityKeyDesignationTests {
     [Test]
     public async Task KeyDesignation_IsPublishedOnMetadata_AndIdIsAnAliasOfIt() {
         var domain = ValidDomain.Create("Test", [Keyed("Order", ["Number", "Region"], Text("Number"), Text("Region"))]);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var structure = Structure(analysis, domain, "Order");
         await Assert.That(structure.KeyProperties).IsEquivalentTo(new[] { "Number", "Region" });
@@ -55,7 +55,7 @@ public sealed class EntityKeyDesignationTests {
     [Test]
     public async Task UnkeyedEntity_HasNoIdentity() {
         var domain = ValidDomain.Create("Test", [new Entity("Note", [Text("Body")], [], [], [])]);
-        var structure = Structure(DomainModelAnalyzer.Analyze(domain), domain, "Note");
+        var structure = Structure(TestCatalogs.Analyze(domain), domain, "Note");
 
         await Assert.That(structure.HasKey).IsFalse();
         await Assert.That(structure.Id.Count).IsEqualTo(0);
@@ -72,8 +72,8 @@ public sealed class EntityKeyDesignationTests {
             .IsEqualTo(new DomainDslPrinter().Print(unkeyed).Replace("Order: entity {", "Order: entity key(Number) {"));
         await Assert.That(JsonLdExporter.Export(keyed)).IsEqualTo(JsonLdExporter.Export(unkeyed));
 
-        var keyedAnalysis = DomainModelAnalyzer.Analyze(keyed);
-        var unkeyedAnalysis = DomainModelAnalyzer.Analyze(unkeyed);
+        var keyedAnalysis = TestCatalogs.Analyze(keyed);
+        var unkeyedAnalysis = TestCatalogs.Analyze(unkeyed);
         await Assert.That(keyedAnalysis.Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error)).IsFalse();
         var keyedCs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(keyed, keyedAnalysis.RequireClean()));
         var unkeyedCs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(unkeyed, unkeyedAnalysis.RequireClean()));
@@ -86,7 +86,7 @@ public sealed class EntityKeyDesignationTests {
             Keyed("Order", ["Code"], Text("Code")),
             Keyed("Invoice", ["Code"], Text("Code")),
         ]);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(Errors(analysis, DomainModelDiagnosticCodes.StructuralDuplicate)).IsEmpty();
         await Assert.That(analysis.Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error)).IsFalse();
@@ -158,7 +158,7 @@ public sealed class EntityKeyDesignationTests {
         var domain = ValidDomain.Create("Test",
             [Keyed("Customer", ["Code"], Text("Code")), Keyed("Order", ["Customer", "Number"], Text("Number"))],
             [Nav("Customer", "Order", "Customer")]);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var errors = Errors(analysis, DomainModelDiagnosticCodes.InvalidKeyDesignation);
         await Assert.That(errors.Count).IsEqualTo(1);

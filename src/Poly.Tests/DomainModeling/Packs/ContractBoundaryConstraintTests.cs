@@ -52,7 +52,7 @@ public sealed class ContractBoundaryConstraintTests {
         var changes = new DomainResolver(tree, session).Resolve();
         // Apply without the analysis gate: a test that expects an error still needs the
         // proposed root (and its facts), not the rolled-back seed.
-        var applied = new DomainEvolution(new Domain("_", [])).Apply(changes, session: session);
+        var applied = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).Apply(changes, session: session);
         var analysis = session.Analyze(applied.Root);
         return (applied.Root, session, analysis);
     }
@@ -278,7 +278,7 @@ public sealed class ContractBoundaryConstraintTests {
     /// </summary>
     private static (Domain Domain, DomainSession Session, AnalysisResult Analysis) AnalyzeProducedBind(
         string sourceDsl) {
-        var parsed = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var parsed = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(sourceDsl).Parse());
         if (!parsed.Succeeded)
             throw new InvalidOperationException(parsed.FailureSummary ?? "source analysis failed");
@@ -1000,7 +1000,7 @@ public sealed class ContractBoundaryConstraintTests {
         var changes = new List<DomainChange>(new DomainResolver(tree, session).Resolve());
         changes.Add(new AddParameterToActionChange(
             "Order", "Pay", new Property("request", new DomainTypeReference("Number"), callerConstraints)));
-        var applied = new DomainEvolution(new Domain("_", [])).Apply(changes, session: session);
+        var applied = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).Apply(changes, session: session);
         return (applied.Root, session, session.Analyze(applied.Root));
     }
 

@@ -167,7 +167,7 @@ public class NumericBuiltinParityTests {
     }
 
     private static IReadOnlyList<Diagnostic> Diagnostics(string dsl) =>
-        new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse()).Analysis.Diagnostics;
 
     private static string Print(string dsl) => PrintedModule.Source(dsl);

@@ -17,7 +17,7 @@ public class PipelineMergeMetadataTests {
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException("Domain evolution failed: " +
                 string.Join("; ", result.Analysis.Diagnostics.Where(d =>
@@ -39,7 +39,7 @@ public class PipelineMergeMetadataTests {
               borrower: Patron
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var topology = analysis.GetMetadata<EffectTopologyMetadata>(domain);
         await Assert.That(topology).IsNotNull();
     }
@@ -58,7 +58,7 @@ public class PipelineMergeMetadataTests {
               borrower: Patron
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain);
         await Assert.That(aggregate).IsNotNull();
 
@@ -79,7 +79,7 @@ public class PipelineMergeMetadataTests {
               Activate: action { }
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var behavior = BehaviorMetadata.From(domain, analysis);
         await Assert.That(behavior.Entities).IsNotEmpty();
 
@@ -103,7 +103,7 @@ public class PipelineMergeMetadataTests {
               Submit: action { }
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.GetMetadata<EffectTopologyMetadata>(domain)).IsNotNull();
         await Assert.That(analysis.GetMetadata<OwnershipAggregateMetadata>(domain)).IsNotNull();
@@ -127,7 +127,7 @@ public class PipelineMergeMetadataTests {
               notes: many Note
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
         var loan = aggregate.Entities.First(e => e.Name == "Loan");
         await Assert.That(loan.IsRoot).IsTrue();
@@ -146,7 +146,7 @@ public class PipelineMergeMetadataTests {
               borrower: Patron
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
         await Assert.That(aggregate.Entities.First(e => e.Name == "Loan").IsRoot).IsTrue();
     }
@@ -164,7 +164,7 @@ public class PipelineMergeMetadataTests {
               borrower: Patron
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
         await Assert.That(aggregate.Entities.First(e => e.Name == "Patron").IsRoot).IsTrue();
         var loan = aggregate.Entities.First(e => e.Name == "Loan");
@@ -195,7 +195,7 @@ public class PipelineMergeMetadataTests {
               Bump12: action { assign Score to Score + 1 }
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var summary = DomainQueries.GetAnalysisSummary(analysis, domain);
 
@@ -225,7 +225,7 @@ public class PipelineMergeMetadataTests {
               a: A optional
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.DependencyCycle)).IsTrue();
     }
@@ -244,7 +244,7 @@ public class PipelineMergeMetadataTests {
               borrower: Patron
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.DependencyCycle)).IsFalse();
     }
@@ -259,7 +259,7 @@ public class PipelineMergeMetadataTests {
               borrower: Patron
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.DependencyCycle)).IsFalse();
     }
@@ -276,7 +276,7 @@ public class PipelineMergeMetadataTests {
               Submit: action { }
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.UnconditionalAction)).IsTrue();
     }
@@ -293,7 +293,7 @@ public class PipelineMergeMetadataTests {
               Submit: action require ActivePolicy { }
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.UnconditionalAction)).IsFalse();
     }
@@ -308,7 +308,7 @@ public class PipelineMergeMetadataTests {
               Submit: action { }
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.UnconditionalAction)).IsFalse();
     }
@@ -326,7 +326,7 @@ public class PipelineMergeMetadataTests {
               }
             }
             """);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.UnconditionalAction)).IsTrue();
     }
@@ -338,7 +338,7 @@ public class PipelineMergeMetadataTests {
         // G3: When a structural failure exists (e.g. duplicate entity name),
         // StoragePass must NOT emit its "requires EffectTopology and OwnershipAggregate"
         // error — it should short-circuit via the HasErrors guard.
-        var analysis = DomainModelAnalyzer.Analyze(DomainTestFactory.Create("Test", [
+        var analysis = TestCatalogs.Analyze(DomainTestFactory.Create("Test", [
             new Entity("Item", [], [], [], []),
             new Entity("Item", [], [], [], []),
         ], []));
@@ -380,7 +380,7 @@ public class PipelineMergeMetadataTests {
             }
             """);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         // Telemetry — all passes must have run (count matches UseDomainModelAnalysisPipeline)
         // 20 passes registered (includes RequiredPropertiesPass + EffectFactsPass)

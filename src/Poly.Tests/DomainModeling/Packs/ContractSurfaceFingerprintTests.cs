@@ -259,7 +259,7 @@ public sealed class ContractSurfaceFingerprintTests {
     }
 
     private static ImportedContract Produce(string dsl) {
-        var applied = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var applied = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .Apply(new PolyDslParser(dsl).Parse());
         if (!applied.Succeeded)
             throw new InvalidOperationException(applied.FailureSummary ?? "mutation failed");

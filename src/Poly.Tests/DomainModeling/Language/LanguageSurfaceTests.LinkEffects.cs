@@ -66,7 +66,7 @@ public sealed partial class LanguageSurfaceTests {
         """;
 
     private static Domain ApplyUnanalyzed(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).Apply(new PolyDslParser(dsl).Parse());
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).Apply(new PolyDslParser(dsl).Parse());
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary);
         return result.Root;
@@ -116,7 +116,7 @@ public sealed partial class LanguageSurfaceTests {
         new(relationship, DomainExpression.Property(binder));
 
     private static IReadOnlyList<Diagnostic> LinkDiagnostics(Domain domain) =>
-        [.. DomainModelAnalyzer.Analyze(domain).Diagnostics
+        [.. TestCatalogs.Analyze(domain).Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)];
 
     private static IReadOnlyList<Diagnostic> BindingErrors(Domain domain) =>

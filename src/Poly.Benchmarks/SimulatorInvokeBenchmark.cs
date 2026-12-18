@@ -7,6 +7,7 @@ using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Language;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Benchmarks;
 
@@ -83,7 +84,7 @@ public sealed class UniqueAssignCase {
 
     /// <summary>Loads the inline document, lowers it and registers one permit.</summary>
     public static UniqueAssignCase Create() {
-        var session = DomainSession.ForExtensions(["persistence"]);
+        var session = DomainSession.ForExtensions(["persistence"], LibraryCatalog.Core.WithTargetTypeSystem(CSharpTypeSystem.Shared));
         var changes = new PolyDslParser("""
             domain Parking
             Permit: entity {

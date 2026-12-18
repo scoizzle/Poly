@@ -126,11 +126,11 @@ public sealed class NavigationPrintCardinalityTests {
             }
             """;
 
-        var parsed = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var parsed = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         await Assert.That(parsed.Succeeded).IsTrue().Because($"{parsed.FailureSummary}");
 
-        var added = new DomainEvolution(parsed.Root).ApplyAndAnalyze([
+        var added = new DomainEvolution(TestCatalogs.Core, parsed.Root).ApplyAndAnalyze([
             new AddRelationshipChange(
                 "customer",
                 new DomainTypeReference("Order"),
@@ -211,7 +211,7 @@ public sealed class NavigationPrintCardinalityTests {
     /// <summary>Parses, analyses and prints one generation of the document.</summary>
     private static (EvolutionResult Result, string Text) Generate(string poly) {
         var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, SessionOptions.Bare(TestCatalogs.Core));
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
         return (result, new DomainDslPrinter(session).Print(result.Root));
     }

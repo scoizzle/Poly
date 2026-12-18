@@ -72,7 +72,7 @@ public sealed class DeclarationOrderTests {
         """;
 
     private static Domain Parse(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .Apply(new PolyDslParser(dsl).Parse());
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary);
@@ -117,7 +117,7 @@ public sealed class DeclarationOrderTests {
 
     [Test]
     public async Task SetMemberOrder_MissingEntity_IsAMutationError() {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .Apply([new SetEntityMemberOrderChange("Missing", [
                 new EntityMemberRef(EntityMemberKind.Property, "Q"),
             ])]);
@@ -150,7 +150,7 @@ public sealed class DeclarationOrderTests {
     /// <summary>An order is a fact of authored text; a C# literal entity carries none.</summary>
     [Test]
     public async Task MemberOrder_IsEmpty_ForProgrammaticConstruction() {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .Apply([new AddEntityChange("X", [new Property("P", new DomainTypeReference("Text"), [])])]);
 
         await Assert.That(Entity(result.Root, "X").MemberOrder).IsEmpty();
@@ -177,7 +177,7 @@ public sealed class DeclarationOrderTests {
     /// </summary>
     [Test]
     public async Task MemberOrder_OnAnalyzedRoot_IsNonEmpty_AndTypesOrderUnchanged() {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser("""
                 domain Shop
                 Customer: entity {

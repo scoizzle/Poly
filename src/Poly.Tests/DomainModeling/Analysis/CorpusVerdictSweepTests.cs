@@ -95,7 +95,6 @@ public class CorpusVerdictSweepTests {
     private static class Expected {
         public const string Sweep = """
 document = verdict
-src/Poly.RestApi/library.poly = ok
 demo/live/checkout.poly = ok
 demo/live/domain.poly = ok
 docs/missions/evolve-2026-10-13/ambig-backref.poly = DMEFF011x2+DMREL005
@@ -137,6 +136,7 @@ docs/probes/scratch-2026-10-14/payroll.poly = ok
 docs/probes/scratch-2026-10-14/restaurant.poly = DMEFF011x2+DMSTR006
 docs/probes/scratch-2026-10-14/roastery.poly = ok
 docs/probes/smoke/smoke.poly = ok
+src/Poly.RestApi/library.poly = ok
 guide fence // ✅ Correct — Loan references Book through a navigation property = skip (illustration)
 guide fence // ✅ Correct — Loan carries the lifecycle = skip (illustration)
 guide fence Patron: entity { = ok

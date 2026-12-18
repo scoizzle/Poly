@@ -12,7 +12,7 @@ file adds a new storage shape.
 
 A domain `value` type is a named record **without identity or lifecycle**. Today it is legal exactly in the
 payload positions - a contract payload, an action parameter
-([`Poly.Mcp/Docs/poly-dsl-guide.md`](../../Poly.Mcp/Docs/poly-dsl-guide.md) §2, *Value types*) - and illegal
+([`Poly.Mcp/Docs/poly-dsl-guide.md`](../../src/Poly.Mcp/Docs/poly-dsl-guide.md) §2, *Value types*) - and illegal
 as a stored entity property. Three fail-closed gates enforce the illegal shape:
 
 | Shape | Gate | Code | Evidence |

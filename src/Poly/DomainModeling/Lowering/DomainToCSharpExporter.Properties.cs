@@ -2,12 +2,12 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
-using Syntactic = Poly.Ast.Nodes;
+using Syntactic = Poly.AbstractSyntax.Nodes;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
-using Poly.Analysis;
-using Poly.Ast;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Ontology.Constraints;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
 

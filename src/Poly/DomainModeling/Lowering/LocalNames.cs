@@ -1,4 +1,4 @@
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
 

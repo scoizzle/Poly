@@ -146,7 +146,7 @@ public sealed class NameScopeTests {
         var analysis = TestCatalogs.Analyze(domain);
 
         var entityTypes = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())
-            .Where(t => t.Form != Poly.Ast.Nodes.TypeDeclarationForm.Enum)
+            .Where(t => t.Form != Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Enum)
             .ToList();
         await Assert.That(string.Join(",", entityTypes.Select(t => t.Name).Order(StringComparer.Ordinal)))
             .IsEqualTo("Group,Item");

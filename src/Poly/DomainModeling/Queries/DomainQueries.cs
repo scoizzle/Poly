@@ -3,7 +3,7 @@ using Poly.DomainModeling.Ontology;
 
 using PrimitiveType = Poly.DomainModeling.Ontology.PrimitiveType;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
-using Poly.Analysis;
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Compile;
 
 namespace Poly.DomainModeling.Queries;

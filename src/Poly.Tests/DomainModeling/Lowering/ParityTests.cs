@@ -1392,7 +1392,7 @@ public class ParityTests {
         if (!outcome.Succeeded)
             throw new InvalidOperationException(string.Join("; ",
                 outcome.Analysis.Diagnostics
-                    .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
+                    .Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)
                     .Select(d => d.Message)));
         return (outcome.Root!, outcome.Analysis);
     }

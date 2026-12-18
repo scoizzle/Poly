@@ -1,5 +1,5 @@
 using Poly.DomainModeling.Ontology;
-using Poly.Ast;
+using Poly.AbstractSyntax;
 
 namespace Poly.DomainModeling.Lowering;
 

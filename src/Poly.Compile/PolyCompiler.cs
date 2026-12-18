@@ -1,8 +1,8 @@
 
 using System.Diagnostics;
 
-using Poly.Analysis;
-using Poly.Ast;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;

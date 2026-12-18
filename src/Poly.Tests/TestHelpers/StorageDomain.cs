@@ -18,7 +18,7 @@ static class StorageDomain {
             .ApplyAndAnalyze(changes, session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
+                .Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
         return (result.Root!, result.Analysis, session);
     }

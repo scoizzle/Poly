@@ -56,8 +56,8 @@ public class MixedPairAuthorityTests {
     [Test]
     public async Task Operator_ModeledLeftOperand_ForeignRight_TheTargetFindsTheRightsDeclaration() {
         var third = new ThirdPlatformDefinition("Third");
-        ITypeDefinition modeled = new Poly.Interpretation.Analysis.Semantics.AstTypeDefinition(
-            new Poly.Ast.Nodes.TypeDefinitionNode("Modeled"), new Poly.Interpretation.Analysis.Semantics.AstTypeRegistry(), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
+        ITypeDefinition modeled = new Poly.AbstractSyntax.Analysis.AstTypeDefinition(
+            new Poly.AbstractSyntax.Nodes.TypeDefinitionNode("Modeled"), new Poly.AbstractSyntax.Analysis.AstTypeRegistry(), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
 
         await Assert.That(Target.Operator(OperatorKind.Add, modeled, third)).IsNull()
             .Because("+(long, Third) needs a long on the left; a modeled class does not convert to long");

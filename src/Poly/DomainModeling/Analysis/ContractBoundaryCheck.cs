@@ -3,9 +3,9 @@ using Poly.DomainModeling.Ontology.Contract;
 
 using And = Poly.DomainModeling.Ontology.And;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
-using Poly.Analysis;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Language;
 using Poly.DomainModeling.Ontology.Constraints;
 

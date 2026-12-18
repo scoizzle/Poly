@@ -192,7 +192,7 @@ public sealed class EmitSessionContractTests {
         var types = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
 
         var interp = DomainSession.AnalyzeModule(types, CSharpTypeSystem.Shared);
-        await Assert.That(interp.Diagnostics.Count(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)).IsEqualTo(0);
+        await Assert.That(interp.Diagnostics.Count(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)).IsEqualTo(0);
 
         var files = session.Emit(domain, analysis.RequireClean());
         await Assert.That(files.Any(f => f.FileName == "Room.cs")).IsTrue();

@@ -47,10 +47,10 @@ public sealed class CSharpTypeSystem : ITypeSystem,
     /// <summary>
     /// C#'s identity (#998 T9, moved from the definitions): a CLR definition and a declared type are the same only as
     /// the same object; a synthetic collection and a generic parameter answer through the body an analysis layer shares
-    /// (#998 T12c, <see cref="Poly.Interpretation.Analysis.Semantics.AstTypeIdentity"/>).
+    /// (#998 T12c, <see cref="Poly.AbstractSyntax.Analysis.AstTypeIdentity"/>).
     /// </summary>
     public bool IsSame(ITypeDefinition a, ITypeDefinition b) =>
-        Poly.Interpretation.Analysis.Semantics.AstTypeIdentity.IsSame(a, b);
+        Poly.AbstractSyntax.Analysis.AstTypeIdentity.IsSame(a, b);
 
     /// <summary>The CLR's nullable form wraps its underlying type; C#'s declarations and foreign definitions wrap nothing
     /// (#998 T9).</summary>
@@ -91,13 +91,13 @@ public sealed class CSharpTypeSystem : ITypeSystem,
     // included, is no C# sequence.
     private static bool IsCollectionShape(ITypeDefinition definition) => definition switch {
         ClrTypeDefinition clr => clr.IsCollectionShape,
-        Poly.Interpretation.Analysis.Semantics.AstCollectionTypeDefinition => true,
+        Poly.AbstractSyntax.Analysis.AstCollectionTypeDefinition => true,
         _ => false,
     };
 
     private static ITypeDefinition? SequenceElementType(ITypeDefinition definition) => definition switch {
         ClrTypeDefinition clr => clr.SequenceElementType,
-        Poly.Interpretation.Analysis.Semantics.AstCollectionTypeDefinition collection => collection.ElementType,
+        Poly.AbstractSyntax.Analysis.AstCollectionTypeDefinition collection => collection.ElementType,
         _ => null,
     };
 
@@ -167,7 +167,7 @@ public sealed class CSharpTypeSystem : ITypeSystem,
     /// <summary>A CLR enum, or a declaration written as an enum.</summary>
     public bool IsEnumType(ITypeDefinition definition) => definition switch {
         ClrTypeDefinition clr => clr.RuntimeType.IsEnum,
-        Poly.Interpretation.Analysis.Semantics.AstTypeDefinition declared => declared.Form == Poly.Ast.Nodes.TypeDeclarationForm.Enum,
+        Poly.AbstractSyntax.Analysis.AstTypeDefinition declared => declared.Form == Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Enum,
         _ => false,
     };
 
@@ -175,7 +175,7 @@ public sealed class CSharpTypeSystem : ITypeSystem,
     /// before).</summary>
     public bool HasValueSemantics(ITypeDefinition definition) => definition switch {
         ClrTypeDefinition clr => clr.RuntimeType.IsValueType,
-        Poly.Interpretation.Analysis.Semantics.AstTypeDefinition declared => declared.Form == Poly.Ast.Nodes.TypeDeclarationForm.Struct,
+        Poly.AbstractSyntax.Analysis.AstTypeDefinition declared => declared.Form == Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Struct,
         _ => false,
     };
 

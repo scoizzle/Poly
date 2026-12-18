@@ -3,7 +3,7 @@ using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 
 using Action = Poly.DomainModeling.Ontology.Action;
-using Poly.Ast;
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Compile;
 
 namespace Poly.DomainModeling.Evolution;

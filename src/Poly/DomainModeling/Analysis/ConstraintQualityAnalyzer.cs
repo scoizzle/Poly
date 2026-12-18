@@ -1,8 +1,8 @@
 using Poly.DomainModeling.Ontology;
 
 using PrimitiveType = Poly.DomainModeling.Ontology.PrimitiveType;
-using Poly.Analysis;
-using Poly.Ast;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Analysis;

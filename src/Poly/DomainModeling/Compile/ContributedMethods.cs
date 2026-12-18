@@ -1,5 +1,5 @@
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Compile;
 
@@ -551,25 +551,25 @@ internal static class ContributedMethods {
             Assignment assignment => RewriteAssignment(assignment, Map),
             Invoke invoke => RewriteInvoke(invoke, enclosing, enclosingMethod, signature, module, methods, threaded, threadedMethods, Map),
             Member member => ReferenceEquals(Map(member.Value), member.Value) ? member : new Member(Map(member.Value), member.MemberName),
-            Poly.Ast.Nodes.Not n => ReferenceEquals(Map(n.Value), n.Value) ? n : new Poly.Ast.Nodes.Not(Map(n.Value)),
+            Poly.AbstractSyntax.Nodes.Not n => ReferenceEquals(Map(n.Value), n.Value) ? n : new Poly.AbstractSyntax.Nodes.Not(Map(n.Value)),
             Equal e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new Equal(l, r)),
             NotEqual e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new NotEqual(l, r)),
             LessThan e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new LessThan(l, r)),
             LessThanOrEqual e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new LessThanOrEqual(l, r)),
             GreaterThan e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new GreaterThan(l, r)),
             GreaterThanOrEqual e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new GreaterThanOrEqual(l, r)),
-            Poly.Ast.Nodes.Add e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new Poly.Ast.Nodes.Add(l, r)),
+            Poly.AbstractSyntax.Nodes.Add e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new Poly.AbstractSyntax.Nodes.Add(l, r)),
             Subtract e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new Subtract(l, r)),
             Multiply e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new Multiply(l, r)),
             Divide e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new Divide(l, r)),
             Modulo e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new Modulo(l, r)),
-            Poly.Ast.Nodes.And e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new Poly.Ast.Nodes.And(l, r)),
-            Poly.Ast.Nodes.Or e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new Poly.Ast.Nodes.Or(l, r)),
+            Poly.AbstractSyntax.Nodes.And e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new Poly.AbstractSyntax.Nodes.And(l, r)),
+            Poly.AbstractSyntax.Nodes.Or e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new Poly.AbstractSyntax.Nodes.Or(l, r)),
             Coalesce e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new Coalesce(l, r)),
             TypeCast cast => RewriteCast(cast, Map),
             New n => RewriteNew(n, Map),
             ThrowStatement ts => ReferenceEquals(Map(ts.Exception), ts.Exception) ? ts : new ThrowStatement(Map(ts.Exception)),
-            ThrowExpression te => ReferenceEquals(Map(te.Value), te.Value) ? te : new ThrowExpression((Poly.Ast.Nodes.Expression)Map(te.Value)),
+            ThrowExpression te => ReferenceEquals(Map(te.Value), te.Value) ? te : new ThrowExpression((Poly.AbstractSyntax.Nodes.Expression)Map(te.Value)),
             TryCatchFinally t => RewriteTry(t, Map),
             ForEachLoop loop => RewriteForEach(loop, Map),
             WhileLoop loop => ReferenceEquals(Map(loop.Condition), loop.Condition) && ReferenceEquals(Map(loop.Body), loop.Body)

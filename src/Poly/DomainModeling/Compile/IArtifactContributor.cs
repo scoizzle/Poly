@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Ontology;
-using Poly.Analysis;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Compile;
 

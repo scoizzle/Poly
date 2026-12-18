@@ -224,7 +224,7 @@ internal static class OperatorOracle {
             var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
             // A value type is not a storable property (DMSTR006): the oracle's Money cell has no DSL path, so it is n/a.
             return result.Succeeded ? "accepts"
-                : result.Analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
+                : result.Analysis.Diagnostics.Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)
                     .All(d => d.Code == DomainModelDiagnosticCodes.StoredValueTypeProperty) ? null
                 : "rejects";
         }

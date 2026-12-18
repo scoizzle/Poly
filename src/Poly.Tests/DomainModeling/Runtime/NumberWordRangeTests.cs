@@ -70,7 +70,7 @@ public class NumberWordRangeTests {
         var analysis = session.Analyze(domain);
         if (analysis.HasErrors)
             throw new InvalidOperationException(string.Join("; ", analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
+                .Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
         _ = RuntimeAnalysisCache.GetOrLower(domain, session, analysis.RequireClean());
         return domain;

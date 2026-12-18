@@ -3,9 +3,9 @@ using Poly.DomainModeling.Ontology;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
-using Poly.Analysis;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Compile;
 
 namespace Poly.DomainModeling.Lowering;

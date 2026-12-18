@@ -2,8 +2,8 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Libraries.Temporal;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
-using Poly.Analysis;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Language;
 

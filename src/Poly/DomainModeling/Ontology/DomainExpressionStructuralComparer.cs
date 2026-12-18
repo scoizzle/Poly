@@ -1,5 +1,5 @@
 using System.Reflection;
-using Poly.Ast;
+using Poly.AbstractSyntax;
 
 namespace Poly.DomainModeling.Ontology;
 

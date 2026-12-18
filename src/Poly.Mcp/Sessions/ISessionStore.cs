@@ -1,4 +1,4 @@
-using Poly.Analysis;
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Evolution;
 
 namespace Poly.Mcp.Sessions;

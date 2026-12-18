@@ -29,7 +29,7 @@ public class ArithmeticResultTypingTests {
 
     private static Parameter Param(string name, Type type) => new(name, TypeReference.To(type));
 
-    private static Type? Stamp(OperatorKind kind, Node left, Node? right, out Poly.Analysis.AnalysisResult analysis) {
+    private static Type? Stamp(OperatorKind kind, Node left, Node? right, out Poly.AbstractSyntax.Analysis.AnalysisResult analysis) {
         var node = NativeIntegerGrid.Build(kind, left, right);
         analysis = CSharpInterpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
         return analysis.GetResolvedType(node)?.GetRuntimeType();
@@ -83,7 +83,7 @@ public class ArithmeticResultTypingTests {
     public async Task Add_UInt64WithASignedOperand_HasNoStamp_AndIsRejected(Type left, Type right) {
         var stamp = Stamp(OperatorKind.Add, Param("a", left), Param("b", right), out var analysis);
         await Assert.That(stamp).IsNull();
-        await Assert.That(analysis.Diagnostics.Any(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)).IsTrue();
+        await Assert.That(analysis.Diagnostics.Any(static d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)).IsTrue();
     }
 
     /// <summary>Characterisation (green before and after): char arithmetic is int.</summary>
@@ -218,7 +218,7 @@ public class ArithmeticResultTypingTests {
     public async Task DateTimeMinusDateTime_IsStampedTimeSpan_AndTheVerdictIsUnchanged() {
         var stamp = Stamp(OperatorKind.Subtract, Param("a", typeof(DateTime)), Param("b", typeof(DateTime)), out var analysis);
         await Assert.That(stamp).IsEqualTo(typeof(TimeSpan));
-        await Assert.That(analysis.Diagnostics.Any(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)).IsTrue();
+        await Assert.That(analysis.Diagnostics.Any(static d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)).IsTrue();
     }
 
     /// <summary>
@@ -273,14 +273,14 @@ public class ArithmeticResultTypingTests {
         Node Call(string method) => new Invoke(new Member(TypeReference.To(typeof(TypedCalls)), method), Sum());
         foreach (var node in new[] { Sum(), Call(nameof(TypedCalls.TakesInt)), Call(nameof(TypedCalls.TakesObject)), new Block([new Return(Sum())]) }) {
             var analysis = CSharpInterpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
-            await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message).ToArray())
+            await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message).ToArray())
                 .IsEquivalentTo([$"arithmetic operand is not numeric (got '{name}' and 'Int32'): no Add operator for these types"]);
         }
     }
 
     private static string Run(Node node, params object?[] args) {
         var analysis = CSharpInterpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
-        if (analysis.Diagnostics.FirstOrDefault(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error) is { } error)
+        if (analysis.Diagnostics.FirstOrDefault(static d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error) is { } error)
             return "rejected: " + error.Message;
         var program = CSharpInterpreter.Compile(node, analysis);
         using var exec = CSharpInterpreter.Execute(program, args);

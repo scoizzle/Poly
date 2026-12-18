@@ -2,9 +2,9 @@ using Poly.DomainModeling.Analysis;
 using Poly.Interpretation;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
-using Syntactic = Poly.Ast.Nodes;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Syntactic = Poly.AbstractSyntax.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
 

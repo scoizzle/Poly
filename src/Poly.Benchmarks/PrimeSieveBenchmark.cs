@@ -1,7 +1,7 @@
 using BenchmarkDotNet.Attributes;
 
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.Interpretation;
 using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;

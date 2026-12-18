@@ -1,4 +1,4 @@
-using Poly.Analysis;
+using Poly.AbstractSyntax.Analysis;
 
 namespace Poly.DomainModeling.Analysis;
 

@@ -1,5 +1,5 @@
 using Poly.DomainModeling.Ontology;
-// Disambiguate from Poly.Ast.Nodes records imported via global usings.
+// Disambiguate from Poly.AbstractSyntax.Nodes records imported via global usings.
 using Add = Poly.DomainModeling.Ontology.Add;
 using And = Poly.DomainModeling.Ontology.And;
 using Divide = Poly.DomainModeling.Ontology.Divide;

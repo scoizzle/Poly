@@ -4,7 +4,7 @@ using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
 
-using SN = Poly.Ast.Nodes;
+using SN = Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 

@@ -135,7 +135,7 @@ public class TargetTypeSystemTests {
         // The analysis is clean under C#; emit then asks the result's system, so a result whose system is a layer over the
         // ledger (holding the CLR's definitions, as the ledger has none) makes the bridge itself refuse the body's operator
         // (its own message, not the analysis' diagnostic).
-        var ledgerLayer = new Poly.Analysis.AnalysisTypeSystem(new LedgerHost());
+        var ledgerLayer = new Poly.AbstractSyntax.Analysis.AnalysisTypeSystem(new LedgerHost());
         ledgerLayer.AddSource(Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared);
         var underLedger = analysis with { TypeSystem = ledgerLayer };
         await Assert.That(underLedger.HasErrors).IsFalse();

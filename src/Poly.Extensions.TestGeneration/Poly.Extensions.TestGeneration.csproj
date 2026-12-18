@@ -13,7 +13,8 @@
   <ItemGroup>
     <ProjectReference Include="../Poly/Poly.csproj" />
     <ProjectReference Include="../Poly.Extensions.CSharp/Poly.Extensions.CSharp.csproj" />
-  </ItemGroup>
+    <ProjectReference Include="../Poly.AbstractSyntax/Poly.AbstractSyntax.csproj" />
+</ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />

@@ -1,8 +1,8 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Runtime;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Ontology.Effects;
 
 namespace Poly.DomainModeling.Lowering;
@@ -34,7 +34,7 @@ public sealed partial class EffectLoweringPass {
             return LoweredExpression.Before(loweredArgs, new Block([
                 new Assignment(binderResult, new Invoke(new Member(binderVar!, i.ActionName), [.. args])),
                 new IfStatement(
-                    new Poly.Ast.Nodes.Not(new Member(binderResult, "IsSuccess")),
+                    new Poly.AbstractSyntax.Nodes.Not(new Member(binderResult, "IsSuccess")),
                     new Block([ReturnCallerFailureFrom(binderResult)]))
             ], [binderResult]));
         }
@@ -53,7 +53,7 @@ public sealed partial class EffectLoweringPass {
                 guard,
                 new Assignment(resultVar, invokeCall),
                 new IfStatement(
-                    new Poly.Ast.Nodes.Not(new Member(resultVar, "IsSuccess")),
+                    new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
                     new Block([ReturnCallerFailureFrom(resultVar)]))
             ], [resultVar]));
         }
@@ -71,7 +71,7 @@ public sealed partial class EffectLoweringPass {
         return new Block([
             new Assignment(resultVar, invokeCall),
             new IfStatement(
-                new Poly.Ast.Nodes.Not(new Member(resultVar, "IsSuccess")),
+                new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
                 new Block([ReturnCallerFailureFrom(resultVar)]))
         ], [resultVar]);
     }
@@ -98,7 +98,7 @@ public sealed partial class EffectLoweringPass {
         Node? predicateGuard = null;
         if (e.Predicate is not null) {
             Node predicateExpr = e.Predicate switch {
-                ForEachNamedPolicy p => new Poly.Ast.Nodes.Not(
+                ForEachNamedPolicy p => new Poly.AbstractSyntax.Nodes.Not(
                     new Invoke(new Member(loopVar, p.PolicyName))),
                 ForEachStageMembership s => new NotEqual(
                     new Member(loopVar, "CurrentStage"),
@@ -135,7 +135,7 @@ public sealed partial class EffectLoweringPass {
         if (predicateGuard is not null) loopBody.Add(predicateGuard);
         loopBody.AddRange(loweredArgs.SelectMany(a => a.Statements));
         loopBody.Add(new Assignment(resultVar, invokeCall));
-        loopBody.Add(new IfStatement(new Poly.Ast.Nodes.Not(new Member(resultVar, "IsSuccess")),
+        loopBody.Add(new IfStatement(new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
             new Block([ReturnCallerFailureFrom(resultVar)])));
         var loopLocals = new List<Node> { resultVar };
         loopLocals.AddRange(loweredArgs.SelectMany(a => a.Variables));

@@ -1,5 +1,5 @@
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 
 namespace Poly.Packs.Product;
@@ -73,7 +73,7 @@ public sealed partial class MinimalApiGenerator {
                     var parColl = new Invoke(new Member(parEntry, "Collection"), new Lambda([new Parameter("e")], new Member(new Variable("e"), pascalRel)));
                     preActionNodes.Add(new Await(new Invoke(new Member(parColl, "LoadAsync"))));
                     preActionNodes.Add(new IfStatement(
-                        new Ast.Nodes.Not(
+                        new Poly.AbstractSyntax.Nodes.Not(
                             new Invoke(
                                 new Member(new Member(new Variable("parentEntity"), pascalRel), "Any"),
                                 new Lambda([new Parameter("e")], new Equal(new Variable("e"), new Variable("entity"))))),

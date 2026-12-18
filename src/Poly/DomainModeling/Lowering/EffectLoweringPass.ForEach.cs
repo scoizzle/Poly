@@ -1,6 +1,6 @@
-using Poly.Ast;
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Ontology.Effects;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
 
@@ -55,7 +55,7 @@ public sealed partial class EffectLoweringPass {
             loopBody.AddRange(where.Statements);
             loopLocals.AddRange(where.Variables);
             loopBody.Add(new IfStatement(
-                new Poly.Ast.Nodes.Not(where.Value),
+                new Poly.AbstractSyntax.Nodes.Not(where.Value),
                 new Block([new ContinueStatement()])));
         }
         foreach (var sub in e.Body) {

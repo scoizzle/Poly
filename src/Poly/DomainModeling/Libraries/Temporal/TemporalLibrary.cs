@@ -1,5 +1,5 @@
 using Poly.DomainModeling.Ontology;
-using Poly.Analysis;
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Language;
 

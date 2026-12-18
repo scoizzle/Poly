@@ -6,9 +6,9 @@ using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using static System.Linq.Expressions.Expression;
-using Poly.Analysis;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Vm.Abi;
 
@@ -300,7 +300,7 @@ public static partial class AbiEmitter {
             case Variable variable:
                 into.Add(ctx.DeclaredVariable(variable) ?? variable);
                 return;
-            case Poly.Ast.Nodes.Parameter:
+            case Poly.AbstractSyntax.Nodes.Parameter:
                 return;
             default:
                 foreach (var child in node.Children)

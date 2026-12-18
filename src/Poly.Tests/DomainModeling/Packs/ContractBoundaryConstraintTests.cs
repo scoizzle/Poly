@@ -46,7 +46,7 @@ public sealed class ContractBoundaryConstraintTests {
     private static (Domain Domain, DomainSession Session, AnalysisResult Analysis) Analyze(
         string poly,
         ImportedContract surface,
-        IReadOnlyDictionary<string, Func<Poly.Ast.Nodes.Block>>? bodies = null) {
+        IReadOnlyDictionary<string, Func<Poly.AbstractSyntax.Nodes.Block>>? bodies = null) {
         var tree = DslSyntaxTree.Parse(poly);
         var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(Catalog(new ContractLibrary("billing", surface, bodies))));
         var changes = new DomainResolver(tree, session).Resolve();
@@ -323,7 +323,7 @@ public sealed class ContractBoundaryConstraintTests {
     /// </summary>
     [Test]
     public async Task ContributedBody_IsUnknownOnThePostconditionHalfAndLowers() {
-        var bodies = new Dictionary<string, Func<Poly.Ast.Nodes.Block>>(StringComparer.Ordinal) {
+        var bodies = new Dictionary<string, Func<Poly.AbstractSyntax.Nodes.Block>>(StringComparer.Ordinal) {
             ["Charge"] = TraceBody("Billing.Charge"),
         };
         var (domain, session, analysis) = Analyze(

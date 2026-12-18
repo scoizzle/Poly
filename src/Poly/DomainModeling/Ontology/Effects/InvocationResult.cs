@@ -1,5 +1,5 @@
 
-using Poly.Ast;
+using Poly.AbstractSyntax;
 
 namespace Poly.DomainModeling.Ontology.Effects;
 

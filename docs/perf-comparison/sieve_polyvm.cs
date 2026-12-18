@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.Interpretation;
 using Poly.Interpretation.Vm;
 

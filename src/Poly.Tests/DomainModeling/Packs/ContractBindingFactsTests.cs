@@ -60,7 +60,7 @@ public sealed class ContractBindingFactsTests {
         string poly,
         ImportedContract surface,
         string libraryId = "billing",
-        IReadOnlyDictionary<string, Func<Poly.Ast.Nodes.Block>>? bodies = null) =>
+        IReadOnlyDictionary<string, Func<Poly.AbstractSyntax.Nodes.Block>>? bodies = null) =>
         Analyze(poly, new ContractLibrary(libraryId, surface, bodies));
 
     private static IReadOnlyList<Diagnostic> WithCode(AnalysisResult analysis, string code) =>
@@ -293,7 +293,7 @@ public sealed class ContractBindingFactsTests {
             ("Charge__Amount", "Charge", "Amount"),
             ("Charge__Small", "Charge", "Small"),
         ]);
-        var bodies = new Dictionary<string, Func<Poly.Ast.Nodes.Block>>(StringComparer.Ordinal) {
+        var bodies = new Dictionary<string, Func<Poly.AbstractSyntax.Nodes.Block>>(StringComparer.Ordinal) {
             ["Charge__Amount"] = TraceBody("Billing.Charge__Amount"),
             ["Charge__Small"] = TraceBody("Billing.Charge__Small"),
         };
@@ -381,7 +381,7 @@ public sealed class ContractBindingFactsTests {
 
             ChargeOrder: bind Billing Charge to Pay request
             """;
-        var bodies = new Dictionary<string, Func<Poly.Ast.Nodes.Block>>(StringComparer.Ordinal) {
+        var bodies = new Dictionary<string, Func<Poly.AbstractSyntax.Nodes.Block>>(StringComparer.Ordinal) {
             ["Charge"] = TraceBody("Billing.Charge"),
         };
         var (domain, session, analysis) = Analyze(

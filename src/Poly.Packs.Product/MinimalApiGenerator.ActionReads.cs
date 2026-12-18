@@ -1,5 +1,5 @@
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.Extensions.CSharp;
@@ -111,8 +111,8 @@ internal sealed class ActionReadsWalker {
 
     private static readonly (NodeKindClass Class, Type[] Kinds)[] KindTable = [
         (NodeKindClass.ScalarOnly, [
-            typeof(Ast.Nodes.Add), typeof(Ast.Nodes.Subtract), typeof(Ast.Nodes.Multiply), typeof(Ast.Nodes.Divide),
-            typeof(Ast.Nodes.Modulo), typeof(UnaryMinus), typeof(Ast.Nodes.And), typeof(Ast.Nodes.Or), typeof(Ast.Nodes.Not),
+            typeof(Poly.AbstractSyntax.Nodes.Add), typeof(Poly.AbstractSyntax.Nodes.Subtract), typeof(Poly.AbstractSyntax.Nodes.Multiply), typeof(Poly.AbstractSyntax.Nodes.Divide),
+            typeof(Poly.AbstractSyntax.Nodes.Modulo), typeof(UnaryMinus), typeof(Poly.AbstractSyntax.Nodes.And), typeof(Poly.AbstractSyntax.Nodes.Or), typeof(Poly.AbstractSyntax.Nodes.Not),
             typeof(Equal), typeof(NotEqual), typeof(GreaterThan), typeof(GreaterThanOrEqual), typeof(LessThan),
             typeof(LessThanOrEqual), typeof(BitwiseAnd), typeof(BitwiseOr), typeof(BitwiseXor), typeof(BitwiseNot),
             typeof(ShiftLeft), typeof(ShiftRight), typeof(PopCount), typeof(InterpolatedString), typeof(TypeIs),

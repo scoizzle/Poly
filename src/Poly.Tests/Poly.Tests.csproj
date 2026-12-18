@@ -32,7 +32,8 @@
 		<ProjectReference Include="..\Poly.Packs.Sqlite\Poly.Packs.Sqlite.csproj" />
 		<ProjectReference Include="..\Poly.Packs.SqlServer\Poly.Packs.SqlServer.csproj" />
 		<ProjectReference Include="..\Poly.Packs.MySql\Poly.Packs.MySql.csproj" />
-	</ItemGroup>
+			<ProjectReference Include="..\Poly.AbstractSyntax\Poly.AbstractSyntax.csproj" />
+</ItemGroup>
 	<ItemGroup>
 	  <Folder Include="Introspection/" />
 	</ItemGroup>

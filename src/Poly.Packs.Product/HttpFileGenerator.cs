@@ -1,6 +1,6 @@
 using System.Text;
 
-using Poly.Analysis;
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 
 namespace Poly.Packs.Product;

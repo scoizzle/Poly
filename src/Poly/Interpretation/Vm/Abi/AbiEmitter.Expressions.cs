@@ -5,9 +5,9 @@ using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using static System.Linq.Expressions.Expression;
-using Poly.Ast;
-using Poly.Ast.Nodes;
-using Poly.Analysis;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
+using Poly.AbstractSyntax.Analysis;
 
 namespace Poly.Interpretation.Vm.Abi;
 
@@ -604,7 +604,7 @@ public static partial class AbiEmitter {
                         throw new VmCompileRejectedException(
                             $"cannot resolve the static type of '{t.Operand}' in '{t}'.");
                     }
-                    var answer = Ast.Nodes.TypeIs.StaticTypeIsMatch(operandStatic, targetType) ? 1L : 0L;
+                    var answer = Poly.AbstractSyntax.Nodes.TypeIs.StaticTypeIsMatch(operandStatic, targetType) ? 1L : 0L;
                     return ring.Then(Assign(resultSlot.Read, Constant(answer)));
                 }
             case ValueRepresentationKind.HeapRef: {

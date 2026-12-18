@@ -25,7 +25,7 @@ public class PrimitiveVocabularyTests {
             .SelectMany(static method => method.GetParameters())
             .Select(static parameter => parameter.ParameterType)).IsEquivalentTo(new[] { typeof(string) })
             .Because("a system resolves a name; no id from a shared list (#998 T12b)");
-        await Assert.That(typeof(Poly.Ast.Node).Assembly.GetType("Poly.Ast.Nodes.PrimitiveTypeReference")).IsNull();
+        await Assert.That(typeof(Poly.AbstractSyntax.Node).Assembly.GetType("Poly.AbstractSyntax.Nodes.PrimitiveTypeReference")).IsNull();
     }
 
     [Test]

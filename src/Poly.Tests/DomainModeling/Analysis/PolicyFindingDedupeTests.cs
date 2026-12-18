@@ -24,13 +24,13 @@ public class PolicyFindingDedupeTests {
     }
 
     /// <summary>Findings of one code whose message carries <paramref name="message"/>.</summary>
-    private static List<Poly.Analysis.Diagnostic> Findings(EvolutionResult r, string code, string message) =>
+    private static List<Poly.AbstractSyntax.Analysis.Diagnostic> Findings(EvolutionResult r, string code, string message) =>
         r.Analysis.Diagnostics
             .Where(d => d.Code == code && d.Message.Contains(message, StringComparison.Ordinal))
             .ToList();
 
-    private static List<Poly.Analysis.Diagnostic> Findings(
-        Poly.Analysis.AnalysisResult analysis, string code, string message) =>
+    private static List<Poly.AbstractSyntax.Analysis.Diagnostic> Findings(
+        Poly.AbstractSyntax.Analysis.AnalysisResult analysis, string code, string message) =>
         analysis.Diagnostics
             .Where(d => d.Code == code && d.Message.Contains(message, StringComparison.Ordinal))
             .ToList();
@@ -61,11 +61,11 @@ public class PolicyFindingDedupeTests {
         var errors = Findings(r, DomainModelDiagnosticCodes.SemanticReferenceResolution, UnknownQuantifier);
         await Assert.That(r.Succeeded).IsFalse();
         await Assert.That(errors.Count).IsEqualTo(1);
-        await Assert.That(errors[0].Severity).IsEqualTo(Poly.Analysis.DiagnosticSeverity.Error);
+        await Assert.That(errors[0].Severity).IsEqualTo(Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error);
 
         var warnings = Findings(r, DomainModelDiagnosticCodes.UnwrittenRelationship, "'Employee.reports'");
         await Assert.That(warnings.Count).IsEqualTo(1);
-        await Assert.That(warnings[0].Severity).IsEqualTo(Poly.Analysis.DiagnosticSeverity.Warning);
+        await Assert.That(warnings[0].Severity).IsEqualTo(Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Warning);
     }
 
     // ── R3 / R4 / R5: the shapes that wrap or branch the shared object ──

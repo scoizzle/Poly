@@ -10,7 +10,7 @@ public class ValidDomainTests {
 
     static IEnumerable<string> Errors(Domain domain) =>
         TestCatalogs.Analyze(domain).Diagnostics
-            .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
+            .Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)
             .Select(d => d.Message);
 
     [Test]

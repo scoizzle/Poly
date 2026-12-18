@@ -32,7 +32,7 @@ public sealed class EntityKeyDesignationTests {
     private static AnalysisResult Analyze(IReadOnlyList<DomainType> types, IReadOnlyList<Relationship> navs) =>
         TestCatalogs.Analyze(ValidDomain.Create("Test", types, navs));
 
-    private static IReadOnlyList<Poly.Analysis.Diagnostic> Errors(AnalysisResult analysis, string code) =>
+    private static IReadOnlyList<Poly.AbstractSyntax.Analysis.Diagnostic> Errors(AnalysisResult analysis, string code) =>
         analysis.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error && d.Code == code)
             .ToList();

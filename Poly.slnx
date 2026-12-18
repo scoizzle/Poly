@@ -6,6 +6,7 @@
   </Configurations>
   <Folder Name="/src/">
     <Project Path="src/Poly/Poly.csproj" />
+    <Project Path="src/Poly.AbstractSyntax/Poly.AbstractSyntax.csproj" />
     <Project Path="src/Poly.Benchmarks/Poly.Benchmarks.csproj" />
     <Project Path="src/Poly.Compile/Poly.Compile.csproj" />
     <Project Path="src/Poly.Demo/Poly.Demo.Shared/Poly.Demo.Shared.csproj" />

@@ -72,9 +72,9 @@ public partial class MinimalApiGeneratorTests {
     [Test]
     public async Task CreateRoute_ARefusedCreate_FailsHostGenerationNamingTheCreate() {
         var compile = CompileForHost(SectionPoly);
-        var body = ReturnsSuccessAfter(new Poly.Ast.Nodes.Invoke(
-            new Poly.Ast.Nodes.Member(new Poly.Ast.Nodes.ThisReference(), "LinkRelated"),
-            new Poly.Ast.Nodes.Constant("course"), new Poly.Ast.Nodes.Constant(null!)));
+        var body = ReturnsSuccessAfter(new Poly.AbstractSyntax.Nodes.Invoke(
+            new Poly.AbstractSyntax.Nodes.Member(new Poly.AbstractSyntax.Nodes.ThisReference(), "LinkRelated"),
+            new Poly.AbstractSyntax.Nodes.Constant("course"), new Poly.AbstractSyntax.Nodes.Constant(null!)));
 
         var refusal = Assert.Throws<Poly.Packs.Product.ActionReadsRefusedException>(
             () => WithBody(compile, "Section", "__BodyOfCreate", body).Generate("Ctx"));

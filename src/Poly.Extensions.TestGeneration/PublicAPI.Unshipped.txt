@@ -1,1 +1,5 @@
 #nullable enable
+*REMOVED*Poly.Extensions.TestGeneration.TestsArtifactContributor.Contribute(Poly.DomainModeling.Ontology.Domain! domain, Poly.Analysis.AnalysisResult! analysis, Poly.DomainModeling.Compile.ArtifactCatalog! catalog) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.Artifact!>!
+Poly.Extensions.TestGeneration.TestsArtifactContributor.Contribute(Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, Poly.DomainModeling.Compile.ArtifactCatalog! catalog) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.Artifact!>!
+*REMOVED*static Poly.Extensions.TestGeneration.TestTree.Create(Poly.DomainModeling.Ontology.Domain! domain, string! entityName, Poly.Ast.Nodes.CompilationUnitNode! unit, string! producer) -> Poly.DomainModeling.Compile.Artifact!
+static Poly.Extensions.TestGeneration.TestTree.Create(Poly.DomainModeling.Ontology.Domain! domain, string! entityName, Poly.AbstractSyntax.Nodes.CompilationUnitNode! unit, string! producer) -> Poly.DomainModeling.Compile.Artifact!

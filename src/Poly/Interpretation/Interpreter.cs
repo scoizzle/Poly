@@ -6,14 +6,14 @@ using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
 using PrimValueKind = Poly.Interpretation.Vm.Abi.ValueRepresentationKind;
-using Poly.Analysis;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation;
 
 /// <summary>
-/// Language VM: analyze, compile, and execute <c>Poly.Ast</c> programs.
+/// Language VM: analyze, compile, and execute <c>Poly.AbstractSyntax</c> programs.
 /// DomainModeling is a client that lowers into this language — not a VM concern.
 ///
 /// Direct AST-to-VM-ABI lowering is the sole compilation path.

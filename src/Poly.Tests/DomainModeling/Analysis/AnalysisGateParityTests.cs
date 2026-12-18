@@ -7,8 +7,8 @@ using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Introspection.CommonLanguageRuntime;
 
-using Assignment = Poly.Ast.Nodes.Assignment;
-using Constant = Poly.Ast.Nodes.Constant;
+using Assignment = Poly.AbstractSyntax.Nodes.Assignment;
+using Constant = Poly.AbstractSyntax.Nodes.Constant;
 using DmPrimitive = Poly.DomainModeling.Ontology.PrimitiveType;
 
 namespace Poly.Tests.DomainModeling.Analysis;
@@ -357,7 +357,7 @@ public class AnalysisGateParityTests {
     private static IReadOnlyList<string> Errors(string members) =>
         [.. new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(DateDocument(members)).Parse()).Analysis.Diagnostics
-            .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
+            .Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)
             .Select(d => $"{d.Code}: {d.Message}")];
 
     /// <summary>
@@ -1063,8 +1063,8 @@ public class AnalysisGateParityTests {
     /// <summary>The seed lowering gives the sum's accumulator, read from the lowered policy body.</summary>
     private static object? LoweredSeed(Domain domain, AnalysisResult analysis, SumExpr sum) {
         var lowered = new DomainExpressionLoweringPass(new LoweringContext(
-                new Poly.Ast.Nodes.Parameter("this"), analysis, domain, SourceEntityName: "Host"))
-            .LowerExpression(sum, new Poly.Ast.Nodes.Parameter("this"));
+                new Poly.AbstractSyntax.Nodes.Parameter("this"), analysis, domain, SourceEntityName: "Host"))
+            .LowerExpression(sum, new Poly.AbstractSyntax.Nodes.Parameter("this"));
         var seed = lowered.Statements.OfType<Assignment>().FirstOrDefault()
             ?? throw new InvalidOperationException("The lowered sum has no accumulator assignment.");
         return seed.Value is Constant constant

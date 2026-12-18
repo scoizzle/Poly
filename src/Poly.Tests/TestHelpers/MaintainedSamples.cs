@@ -52,7 +52,7 @@ public static class MaintainedSamples {
             // Not Succeeded covers domain analysis Errors and a change that failed to apply.
             if (!outcome.Succeeded) {
                 return new Sample(relativePath, "domain has Errors", 0, 0, "", [$"domain has Errors: {string.Join("; ", outcome.Analysis.Diagnostics
-                    .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
+                    .Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)
                     .Select(d => d.Message))}"]);
             }
 

@@ -1,7 +1,7 @@
 // C# emit path: module printing and contributed artifacts (moved out of DomainModeling).
 
-using Poly.Analysis;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;

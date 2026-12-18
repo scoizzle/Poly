@@ -10,7 +10,7 @@ Docs under `docs/decisions/`, `docs/CORE.md`, `docs/ARCHITECTURE.md`, and plan n
 
 **A few terms, used the same way throughout.**
 
-- A **syntax tree** (also called an AST, abstract syntax tree) is a small, typed tree of nodes such as constants, arithmetic, `if`, loops, method calls, and type definitions. Nodes live under `Poly/Ast/`. They are data. They do not execute themselves.
+- A **syntax tree** (also called an AST, abstract syntax tree) is a small, typed tree of nodes such as constants, arithmetic, `if`, loops, method calls, and type definitions. Nodes live under `src/Poly.AbstractSyntax/`. They are data. They do not execute themselves.
 - The **interpreter** is the in-process simulator for those trees. It analyzes a tree, compiles it to a runnable program, and executes it. That is `Poly/Interpretation/Interpreter.cs`.
 - A **domain** is the author’s model of a business: named types, properties, stages, actions, policies, and relationships. It is facts. It is not yet a running program.
 - **Lowering** is the conversion of those facts into syntax trees the interpreter can run and the C# printer can print.
@@ -43,10 +43,10 @@ The rest of this document marks, as an observation rather than a ranking, whethe
 
 **Where it lives in code.**
 
-- Base node, stable identity, child walk, and a compact trace string: `Poly/Ast/Node.cs`, `Poly/Ast/NodeId.cs`. Fluent construction: `Poly/Ast/NodeExtensions.cs`.
-- Expression and statement node types (the vocabulary of a snippet): `Poly/Ast/Nodes/` — among them `Constant.cs`, `Block.cs`, `Assignment.cs`, `IfStatement.cs`, `Invoke.cs`, `Member.cs`, `Lambda.cs`, `ThisReference.cs`, `SuspendNode.cs`, plus arithmetic, comparison, and loop nodes.
-- Type-shaped nodes the lowered domain becomes: `Poly/Ast/Nodes/TypeDefinitions/TypeDefinitionNode.cs`, `MethodDefinitionNode.cs`, `PrimitiveTypeReference.cs`, and `Poly/Ast/Nodes/CompilationUnitNode.cs`.
-- Primitive types the interpreter and printers understand (bool, integers, floats, text, dates, guid, bytes, and so on): `Poly.Introspection/PrimitiveType.cs`. A syntax-tree reference to one of those: `Poly/Ast/Nodes/TypeDefinitions/PrimitiveTypeReference.cs`.
+- Base node, stable identity, child walk, and a compact trace string: `src/Poly.AbstractSyntax/Node.cs`, `src/Poly.AbstractSyntax/NodeId.cs`. Fluent construction: `src/Poly.AbstractSyntax/NodeExtensions.cs`.
+- Expression and statement node types (the vocabulary of a snippet): `src/Poly.AbstractSyntax/Nodes/` — among them `Constant.cs`, `Block.cs`, `Assignment.cs`, `IfStatement.cs`, `Invoke.cs`, `Member.cs`, `Lambda.cs`, `ThisReference.cs`, `SuspendNode.cs`, plus arithmetic, comparison, and loop nodes.
+- Type-shaped nodes the lowered domain becomes: `src/Poly.AbstractSyntax/Nodes/TypeDefinitions/TypeDefinitionNode.cs`, `MethodDefinitionNode.cs`, `PrimitiveTypeReference.cs`, and `src/Poly.AbstractSyntax/Nodes/CompilationUnitNode.cs`.
+- Primitive types the interpreter and printers understand (bool, integers, floats, text, dates, guid, bytes, and so on): `Poly.Introspection/PrimitiveType.cs`. A syntax-tree reference to one of those: `src/Poly.AbstractSyntax/Nodes/TypeDefinitions/PrimitiveTypeReference.cs`.
 - The interpreter façade — analyze, compile (errors stop compilation), execute: `Poly/Interpretation/Interpreter.cs`. Compile walks the analyzed tree and emits a delegate; there is no separate primitive-instruction flattening step: `Poly/Interpretation/Vm/Abi/AbiEmitter.cs` (with `AbiEmitter.Statements.cs`, `AbiEmitter.Invoke.cs`). Runtime state (stack, heap, registers, current node): `Poly/Interpretation/Vm/VmState.cs`, `Poly/Interpretation/Vm/VmProgram.cs`, `Poly/Interpretation/Vm/Heap.cs`. Result plus inspectable state: `Poly/Interpretation/ExecutionResult.cs`.
 - Types and members the analyzer can resolve, with the CLR as the first host: `Poly.Introspection/ITypeDefinition.cs`, `Poly.Introspection/CommonLanguageRuntime/ClrTypeDefinitionRegistry.cs`.
 
@@ -75,7 +75,7 @@ the lowering-gap marker the pipeline forbids.
 
 - Compile mode: `Poly/Interpretation/Vm/CompilationMode.cs`. `Normal` (the default) includes debug-hook checks, AST-node tracking, and a loop-iteration sandbox. `NoDebug` omits that instrumentation.
 - Before each statement in `Normal` mode, the emitter can invoke a hook with the current syntax-tree node, a span of local slots, and the heap: `AbiEmitter.CompileStatement` in `Poly/Interpretation/Vm/Abi/AbiEmitter.cs`. The compiled program also stores `StepNodes` and `DebugInfo` on `Poly/Interpretation/Vm/VmProgram.cs` so a debugger can map a step back to a node and name locals.
-- Current node on the running state: `VmState.CurrentAstNode` in `Poly/Interpretation/Vm/VmState.cs`. Pause via `SuspendNode` (`Poly/Ast/Nodes/SuspendNode.cs`) and `InterpreterStatus.Suspended` / `ExecutionResult.IsSuspended`.
+- Current node on the running state: `VmState.CurrentAstNode` in `Poly/Interpretation/Vm/VmState.cs`. Pause via `SuspendNode` (`src/Poly.AbstractSyntax/Nodes/SuspendNode.cs`) and `InterpreterStatus.Suspended` / `ExecutionResult.IsSuspended`.
 - Interactive stepper: `Poly/Interpretation/Vm/VmDebugger.cs`. Start pauses at the first statement; `StepOver` advances one statement boundary and reports the node plus named locals; `Continue` runs until completion or suspend. When nobody is stepping, the hook checks a flag and returns immediately.
 - Tests of the hook and stepper: `Poly.Tests/Interpretation/VmDebuggerTests.cs`.
 
@@ -99,7 +99,7 @@ Secondary context only (naming, not a source of principles): `docs/decisions/202
 
 **Where it lives in code.**
 
-- The hand-written core is ordinary C# with no source generators (the only generated-code attribute in the repo is a test-only regex in `Poly.Tests/Style/AssertionStyleTests.cs`): syntax-tree nodes in `Poly/Ast/`, the interpreter in `Poly/Interpretation/Interpreter.cs` and `Poly/Interpretation/Vm/`, primitives in `Poly.Introspection/`.
+- The hand-written core is ordinary C# with no source generators (the only generated-code attribute in the repo is a test-only regex in `Poly.Tests/Style/AssertionStyleTests.cs`): syntax-tree nodes in `src/Poly.AbstractSyntax/`, the interpreter in `Poly/Interpretation/Interpreter.cs` and `Poly/Interpretation/Vm/`, primitives in `Poly.Introspection/`.
 - The authoring language is plain text (`.poly`) parsed by hand-written tables: `Poly/DomainModeling/Language/DslGrammar.cs`, `Poly/DomainModeling/Language/PolyDslParser.cs`.
 - Project wiring is plain `.csproj` files listed in `Poly.slnx`; there are no checked-in generated `.g.cs` or designer files.
 
@@ -170,7 +170,7 @@ There is a second analyze, on the *syntax* tree, immediately before the interpre
 
 **Where it lives in code.**
 
-- Framework (any `Node`, including domain nodes): `Poly/Analysis/Analyzer.cs`, `Poly/Analysis/AnalyzerBuilder.cs`, `Poly/Analysis/AnalysisContext.cs`, `Poly/Analysis/AnalysisResult.cs`, `Poly/Analysis/INodeAnalyzer.cs`, `Poly/Analysis/IAnalysisMetadata.cs`. Passes do not mutate the tree; they can register a replacement node: `Poly/Analysis/NodeReplacementMetadata.cs`. Constant folding is an example on the interpreter pipeline: `Poly/Interpretation/Analysis/ConstantFolding/ConstantFoldingPass.cs`.
+- Framework (any `Node`, including domain nodes): `src/Poly.AbstractSyntax/Analysis/Analyzer.cs`, `src/Poly.AbstractSyntax/Analysis/AnalyzerBuilder.cs`, `src/Poly.AbstractSyntax/Analysis/AnalysisContext.cs`, `src/Poly.AbstractSyntax/Analysis/AnalysisResult.cs`, `src/Poly.AbstractSyntax/Analysis/INodeAnalyzer.cs`, `src/Poly.AbstractSyntax/Analysis/IAnalysisMetadata.cs`. Passes do not mutate the tree; they can register a replacement node: `src/Poly.AbstractSyntax/Analysis/NodeReplacementMetadata.cs`. Constant folding is an example on the interpreter pipeline: `Poly/Interpretation/Analysis/ConstantFolding/ConstantFoldingPass.cs`.
 - Domain pipeline construction and pass order: `Poly/DomainModeling/Analysis/DomainModelAnalyzer.cs` (`UseDomainModelAnalysisPipeline`). Product door: `DomainSession.Analyze` in `Poly/DomainModeling/Compile/DomainSession.cs`, which binds the session onto the domain via `Poly/DomainModeling/Analysis/RuntimeAnalysisCache.cs`.
 - Structural checks, then the name catalog: `Poly/DomainModeling/Analysis/StructuralDomainAnalyzer.cs`, `Poly/DomainModeling/Analysis/DomainCatalogPass.cs`. Effective actions/policies: `Poly/DomainModeling/Analysis/CapabilityAnalyzer.cs`. Subscription dispatch plans the runtime and the printer both read: `Poly/DomainModeling/Analysis/RuntimeContractAnalyzer.cs`.
 - Persistence overlay (not in the core list; a library appends it): `Poly/DomainModeling/Analysis/StoragePass.cs`, `Poly/DomainModeling/Analysis/PersistenceSurfaceMetadata.cs`. HTTP flag: `Poly/DomainModeling/Analysis/HttpSurfaceMetadata.cs`.

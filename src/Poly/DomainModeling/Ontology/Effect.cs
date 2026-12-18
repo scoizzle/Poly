@@ -1,4 +1,4 @@
-using Poly.Ast;
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Ontology.Effects;
 
 namespace Poly.DomainModeling.Ontology;

@@ -147,7 +147,7 @@ public sealed class GeneratedCSharpQualityTests {
         var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         if (!outcome.Succeeded)
             throw new InvalidOperationException(string.Join("; ", outcome.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
+                .Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
         return session.Emit(outcome.Root, outcome.Analysis.RequireClean());
     }

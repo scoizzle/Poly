@@ -1,1 +1,65 @@
 #nullable enable
+*REMOVED*Poly.Extensions.CSharp.CSharpAnalyzerFacade.Analyze(Poly.Ast.Node! root, System.Action<Poly.Analysis.AnalysisContext!>? setup = null, Poly.Analysis.AnalysisSettings? settings = null) -> Poly.Analysis.AnalysisResult!
+*REMOVED*Poly.Extensions.CSharp.CSharpGenerator.CSharpGenerator(Poly.Analysis.AnalysisResult! analysisResult) -> void
+*REMOVED*Poly.Extensions.CSharp.CSharpGenerator.Generate(Poly.Ast.Node! node) -> string!
+*REMOVED*Poly.Extensions.CSharp.CSharpGenerator.Generate(Poly.Ast.Nodes.CompilationUnitNode! unit) -> string!
+*REMOVED*Poly.Extensions.CSharp.CSharpGenerator.Generate(System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>! typeDefs) -> string!
+*REMOVED*Poly.Extensions.CSharp.CSharpGenerator.Generate(System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>! typeDefs, System.Collections.Generic.IReadOnlyList<Poly.Ast.Node!>? testStatements) -> string!
+*REMOVED*Poly.Extensions.CSharp.CSharpReadResult.CSharpReadResult(Poly.Ast.Nodes.CompilationUnitNode! value) -> void
+*REMOVED*Poly.Extensions.CSharp.CSharpWriter.CSharpWriter(Poly.Analysis.AnalysisResult! analysisResult) -> void
+*REMOVED*Poly.Extensions.CSharp.CSharpWriter.Write(Poly.Ast.Node! node) -> string!
+*REMOVED*Poly.Extensions.CSharp.CSharpWriter.Write(Poly.Ast.Nodes.CompilationUnitNode! unit) -> string!
+*REMOVED*Poly.Extensions.CSharp.CSharpWriter.Write(System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>! typeDefs) -> string!
+*REMOVED*Poly.Extensions.CSharp.CSharpWriter.Write(System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>! typeDefs, System.Collections.Generic.IReadOnlyList<Poly.Ast.Node!>? testStatements) -> string!
+*REMOVED*static Poly.Extensions.CSharp.CSharpInterpreter.Analyze(Poly.Ast.Node! node) -> Poly.Analysis.AnalysisResult!
+*REMOVED*static Poly.Extensions.CSharp.CSharpInterpreter.Analyze(Poly.Ast.Node! node, Poly.Introspection.ITypeSource! source, System.Action<Poly.Analysis.AnalysisContext!>? setup = null) -> Poly.Analysis.AnalysisResult!
+*REMOVED*static Poly.Extensions.CSharp.CSharpInterpreter.Analyze(Poly.Ast.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, System.Action<Poly.Analysis.AnalysisContext!>? setup = null) -> Poly.Analysis.AnalysisResult!
+*REMOVED*static Poly.Extensions.CSharp.CSharpInterpreter.Compile(Poly.Ast.Node! node, Poly.Analysis.AnalysisResult! analysis, Poly.Interpretation.Vm.CompilationMode mode = Poly.Interpretation.Vm.CompilationMode.Normal) -> Poly.Interpretation.Vm.VmProgram!
+*REMOVED*static Poly.Extensions.CSharp.CSharpInterpreter.Compile(Poly.Ast.Node! node, Poly.Analysis.AnalysisResult! analysis, System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.Parameter!>! rootParameters, Poly.Interpretation.Vm.CompilationMode mode = Poly.Interpretation.Vm.CompilationMode.Normal) -> Poly.Interpretation.Vm.VmProgram!
+*REMOVED*static Poly.Extensions.CSharp.CSharpInterpreter.Compile(Poly.Ast.Node! node, Poly.Interpretation.Vm.CompilationMode mode = Poly.Interpretation.Vm.CompilationMode.Normal) -> Poly.Interpretation.Vm.VmProgram!
+*REMOVED*static Poly.Extensions.CSharp.CSharpInterpreter.Compile(Poly.Ast.Node! node, Poly.Introspection.ITypeSource! source, Poly.Interpretation.Vm.CompilationMode mode = Poly.Interpretation.Vm.CompilationMode.Normal) -> Poly.Interpretation.Vm.VmProgram!
+*REMOVED*static Poly.Extensions.CSharp.CSharpInterpreter.Compile(Poly.Ast.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, Poly.Interpretation.Vm.CompilationMode mode = Poly.Interpretation.Vm.CompilationMode.Normal) -> Poly.Interpretation.Vm.VmProgram!
+*REMOVED*static Poly.Extensions.CSharp.CSharpInterpreter.CompileChecked(Poly.Ast.Node! node, Poly.Introspection.ITypeSource! source, Poly.Interpretation.Vm.CompilationMode mode = Poly.Interpretation.Vm.CompilationMode.Normal) -> Poly.Interpretation.Vm.VmProgram!
+*REMOVED*static Poly.Extensions.CSharp.CSharpInterpreter.Execute(Poly.Ast.Node! node) -> long
+*REMOVED*static Poly.Extensions.CSharp.CSharpLanguage.Read(string! text) -> Poly.Ast.Nodes.CompilationUnitNode!
+*REMOVED*static Poly.Extensions.CSharp.CSharpLanguage.Write(Poly.Ast.Node! node) -> string!
+*REMOVED*static Poly.Extensions.CSharp.CSharpLanguage.Write(Poly.Ast.Nodes.CompilationUnitNode! unit) -> string!
+*REMOVED*static Poly.Extensions.CSharp.CSharpLanguage.Write(System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>! typeDefs, System.Collections.Generic.IReadOnlyList<Poly.Ast.Node!>? testStatements = null) -> string!
+*REMOVED*static Poly.Extensions.CSharp.CSharpReader.Read(string! text) -> Poly.Ast.Nodes.CompilationUnitNode!
+*REMOVED*static Poly.Extensions.CSharp.CSharpScript.ReadProgram(string! snippet) -> Poly.Ast.Node!
+Poly.Extensions.CSharp.CSharpAnalyzerFacade.Analyze(Poly.AbstractSyntax.Node! root, System.Action<Poly.AbstractSyntax.Analysis.AnalysisContext!>? setup = null, Poly.AbstractSyntax.Analysis.AnalysisSettings? settings = null) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+Poly.Extensions.CSharp.CSharpGenerator.CSharpGenerator(Poly.AbstractSyntax.Analysis.AnalysisResult! analysisResult) -> void
+Poly.Extensions.CSharp.CSharpGenerator.Generate(Poly.AbstractSyntax.Node! node) -> string!
+Poly.Extensions.CSharp.CSharpGenerator.Generate(Poly.AbstractSyntax.Nodes.CompilationUnitNode! unit) -> string!
+Poly.Extensions.CSharp.CSharpGenerator.Generate(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! typeDefs) -> string!
+Poly.Extensions.CSharp.CSharpGenerator.Generate(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! typeDefs, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>? testStatements) -> string!
+Poly.Extensions.CSharp.CSharpReadResult.CSharpReadResult(Poly.AbstractSyntax.Nodes.CompilationUnitNode! value) -> void
+Poly.Extensions.CSharp.CSharpWriter.CSharpWriter(Poly.AbstractSyntax.Analysis.AnalysisResult! analysisResult) -> void
+Poly.Extensions.CSharp.CSharpWriter.Write(Poly.AbstractSyntax.Node! node) -> string!
+Poly.Extensions.CSharp.CSharpWriter.Write(Poly.AbstractSyntax.Nodes.CompilationUnitNode! unit) -> string!
+Poly.Extensions.CSharp.CSharpWriter.Write(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! typeDefs) -> string!
+Poly.Extensions.CSharp.CSharpWriter.Write(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! typeDefs, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>? testStatements) -> string!
+static Poly.Extensions.CSharp.CSharpInterpreter.Analyze(Poly.AbstractSyntax.Node! node) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+static Poly.Extensions.CSharp.CSharpInterpreter.Analyze(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+static Poly.Extensions.CSharp.CSharpInterpreter.Analyze(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source, System.Action<Poly.AbstractSyntax.Analysis.AnalysisContext!>? setup) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+static Poly.Extensions.CSharp.CSharpInterpreter.Analyze(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+static Poly.Extensions.CSharp.CSharpInterpreter.Analyze(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, System.Action<Poly.AbstractSyntax.Analysis.AnalysisContext!>? setup) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+static Poly.Extensions.CSharp.CSharpInterpreter.Compile(Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Extensions.CSharp.CSharpInterpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Extensions.CSharp.CSharpInterpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Extensions.CSharp.CSharpInterpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>! rootParameters) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Extensions.CSharp.CSharpInterpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>! rootParameters, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Extensions.CSharp.CSharpInterpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Extensions.CSharp.CSharpInterpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Extensions.CSharp.CSharpInterpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Extensions.CSharp.CSharpInterpreter.Compile(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Extensions.CSharp.CSharpInterpreter.Compile(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Extensions.CSharp.CSharpInterpreter.CompileChecked(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Extensions.CSharp.CSharpInterpreter.CompileChecked(Poly.AbstractSyntax.Node! node, Poly.Introspection.ITypeSource! source, Poly.Interpretation.Vm.CompilationMode mode) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Extensions.CSharp.CSharpInterpreter.Execute(Poly.AbstractSyntax.Node! node) -> long
+static Poly.Extensions.CSharp.CSharpLanguage.Read(string! text) -> Poly.AbstractSyntax.Nodes.CompilationUnitNode!
+static Poly.Extensions.CSharp.CSharpLanguage.Write(Poly.AbstractSyntax.Node! node) -> string!
+static Poly.Extensions.CSharp.CSharpLanguage.Write(Poly.AbstractSyntax.Nodes.CompilationUnitNode! unit) -> string!
+static Poly.Extensions.CSharp.CSharpLanguage.Write(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! typeDefs, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>? testStatements = null) -> string!
+static Poly.Extensions.CSharp.CSharpReader.Read(string! text) -> Poly.AbstractSyntax.Nodes.CompilationUnitNode!
+static Poly.Extensions.CSharp.CSharpScript.ReadProgram(string! snippet) -> Poly.AbstractSyntax.Node!

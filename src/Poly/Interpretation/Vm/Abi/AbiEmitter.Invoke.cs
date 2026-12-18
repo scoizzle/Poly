@@ -6,9 +6,9 @@ using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using static System.Linq.Expressions.Expression;
-using Poly.Analysis;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Vm.Abi;
 
@@ -320,7 +320,7 @@ public static partial class AbiEmitter {
             return Block(preBody.Concat(postBody));
         }
 
-        if (invoke.Delegate is Poly.Ast.Nodes.Variable or Poly.Ast.Nodes.Parameter)
+        if (invoke.Delegate is Poly.AbstractSyntax.Nodes.Variable or Poly.AbstractSyntax.Nodes.Parameter)
             return EmitInvokeIndirect(invoke, ctx);
 
         if (invoke.Delegate is TypeReference { TypeName: "nameof" })
@@ -774,7 +774,7 @@ public static partial class AbiEmitter {
     /// whose compiles are in progress on this thread. An action has two compile levels (its wrapper and its
     /// <c>__BodyOf</c> body), so <see cref="MaxInlineInvokeFrames"/> allows this many actions. A wide fan-out
     /// shares one depth, so only a genuinely deep chain is refused. How much stack a link spends depends on how
-    /// deeply its invoke is nested, so <see cref="Poly.Analysis.ExecutionStack.EnsureCompileFrame"/> bounds the
+    /// deeply its invoke is nested, so <see cref="Poly.AbstractSyntax.Analysis.ExecutionStack.EnsureCompileFrame"/> bounds the
     /// actual stack use and can refuse a nested chain at fewer links.
     /// </summary>
     internal const int MaxInvokeChainActions = 256;

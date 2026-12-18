@@ -1,9 +1,9 @@
-using Poly.Analysis;
-using Poly.Ast;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
 
 namespace Poly.Interpretation.Analysis.Semantics;
 
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Nodes;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 

@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Runtime;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Compile;
 

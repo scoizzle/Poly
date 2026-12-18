@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 using ModelContextProtocol.Server;
 
-using Poly.Analysis;
+using Poly.AbstractSyntax.Analysis;
 using Poly.Compile;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Queries;

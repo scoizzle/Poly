@@ -39,19 +39,19 @@ public static class EvolvedDomain {
     /// Parses and analyzes <paramref name="poly"/> expecting analysis errors; throws when it succeeds and returns
     /// the error diagnostics otherwise.
     /// </summary>
-    public static IReadOnlyList<Poly.Analysis.Diagnostic> ErrorsOf(string poly) {
+    public static IReadOnlyList<Poly.AbstractSyntax.Analysis.Diagnostic> ErrorsOf(string poly) {
         var changes = new PolyDslParser(poly).Parse();
         var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         if (result.Succeeded)
             throw new InvalidOperationException("Expected evolution to fail, but it succeeded.");
-        return [.. result.Analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)];
+        return [.. result.Analysis.Diagnostics.Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)];
     }
 
     static void ThrowIfFailed(EvolutionResult result) {
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join("; ",
                 result.Analysis.Diagnostics
-                    .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
+                    .Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)
                     .Select(d => d.Message)));
     }
 }

@@ -1,5 +1,5 @@
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
@@ -174,7 +174,7 @@ public sealed partial class DbContextGenerator {
             new Member(
                 new Invoke(new Member(new Variable("entry"), "Property"), new Constant(_versionProperty)),
                 "CurrentValue"),
-            new Ast.Nodes.Add(
+            new Poly.AbstractSyntax.Nodes.Add(
                 new TypeCast(
                     new NullForgiving(new Member(
                         new Invoke(new Member(new Variable("entry"), "Property"), new Constant(_versionProperty)),
@@ -185,10 +185,10 @@ public sealed partial class DbContextGenerator {
         var noToken = new Equal(
             new Invoke(new Member(new Member(entryParam, "Metadata"), "FindProperty"), new Constant(_versionProperty)),
             new Constant(null!));
-        var routeEntityUnchanged = new Ast.Nodes.And(
+        var routeEntityUnchanged = new Poly.AbstractSyntax.Nodes.And(
             new Equal(new Member(entryParam, "Entity"), new Variable("entity")),
             new Equal(new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Unchanged")));
-        var bumpThisRow = new Ast.Nodes.Or(
+        var bumpThisRow = new Poly.AbstractSyntax.Nodes.Or(
             new Equal(new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Modified")),
             routeEntityUnchanged);
 

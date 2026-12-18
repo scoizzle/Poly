@@ -2,9 +2,9 @@ using System.Collections.Frozen;
 using System.Globalization;
 
 using Poly.Introspection.CommonLanguageRuntime;
-using Poly.Analysis;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Analysis.Semantics;
 

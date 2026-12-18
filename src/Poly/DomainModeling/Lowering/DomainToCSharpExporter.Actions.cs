@@ -5,9 +5,9 @@ using Poly.Runtime;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using Action = Poly.DomainModeling.Ontology.Action;
-using Poly.Analysis;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.Lowering;
@@ -126,14 +126,14 @@ public sealed partial class DomainToCSharpExporter {
                     .. isStatic ? Array.Empty<Node>() : [TouchThis()],
                     new Assignment(result, call),
                     new IfStatement(
-                        new Poly.Ast.Nodes.Not(new Member(result, "IsSuccess")),
+                        new Poly.AbstractSyntax.Nodes.Not(new Member(result, "IsSuccess")),
                         new Block([new Return(result)])),
                     ActionScopeCall("Commit", scope),
                     new Assignment(done, new Constant(true)),
                     new Return(result)
                 ], [result]),
                 FinallyBlock: new Block([
-                    new IfStatement(new Poly.Ast.Nodes.Not(done), ActionScopeCall("Rollback", scope))
+                    new IfStatement(new Poly.AbstractSyntax.Nodes.Not(done), ActionScopeCall("Rollback", scope))
                 ]))
         ], [scope, done]);
         methods.Add(new MethodDefinitionNode(

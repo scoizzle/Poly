@@ -103,7 +103,7 @@ operator C# defines for its built-in types, and `CommonLanguageRuntime/ClrOperat
 (12.4.4, 12.4.5). Modeled definitions declare an operator or a conversion with a static method marked
 `MethodDefinitionNode.Operator` or `.Conversion`; the method's name plays no part. The section that stood here before
 #998 described these as internal definition members (`ResolveConversionFrom`, `ResolveOperator`); it is kept in
-[`docs/reference/2026-11-20-type-machinery-history.md`](../../../docs/reference/2026-11-20-type-machinery-history.md).
+[`docs/reference/2026-11-20-type-machinery-history.md`](../../docs/reference/2026-11-20-type-machinery-history.md).
 
 ## CLR Provider
 

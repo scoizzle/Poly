@@ -482,7 +482,7 @@ public class TypeRulesTests {
             typeof(ITypeSystem).GetMethod(nameof(ITypeSystem.Conversion)),
             typeof(ITypeSystem).GetMethod(nameof(ITypeSystem.Operator)),
             typeof(ITypeDefinition).GetProperty(nameof(ITypeDefinition.Operators))?.GetMethod,
-            typeof(ITypeDefinition).GetProperty(nameof(ITypeDefinition.Conversions), BindingFlags.Instance | BindingFlags.NonPublic)?.GetMethod,
+            typeof(ITypeDefinition).GetProperty(nameof(ITypeDefinition.Conversions), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetMethod,
         };
         members.AddRange(typeof(TypeDefinitionOperatorExtensions)
             .GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)

@@ -14,11 +14,10 @@ public sealed class StorageLibrarySelectionRule : ILibrarySelectionRule {
     /// <summary>The vendor-less rule shared by the storage libraries' selection-rule providers.</summary>
     public static StorageLibrarySelectionRule Instance { get; } = new();
 
-    /// <summary>The storage library the host chose (a vendor id or the generic persistence id), or null when the host chose none.</summary>
-    public string? HostVendor { get; }
+    private readonly string? _hostVendor;
 
     public StorageLibrarySelectionRule(string? hostVendor = null) {
-        HostVendor = hostVendor;
+        _hostVendor = hostVendor;
     }
 
     public IReadOnlyList<string> SelectDocumentIds(IReadOnlyList<string> ids, LibraryCatalog catalog) =>
@@ -29,7 +28,7 @@ public sealed class StorageLibrarySelectionRule : ILibrarySelectionRule {
         ArgumentNullException.ThrowIfNull(ids);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(catalog);
-        if (HostVendor is not { } vendor)
+        if (_hostVendor is not { } vendor)
             return ids;
         var updated = new List<string>(ids);
         ApplyStorageVendor(updated, vendor, fromDocument, catalog);

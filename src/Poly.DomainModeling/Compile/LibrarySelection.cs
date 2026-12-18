@@ -6,7 +6,7 @@ public union SelectionResult(SelectedIds, SelectionFailure);
 /// <summary>The chosen extension ids, in load order.</summary>
 public sealed record SelectedIds(IReadOnlyList<string> Ids);
 
-/// <summary>A blank, repeated, unknown or non-storage-vendor id.</summary>
+/// <summary>A blank, repeated or unknown id.</summary>
 public sealed record SelectionFailure(Exception Error);
 
 /// <summary>A loaded session, or why loading refused the ids.</summary>
@@ -42,7 +42,7 @@ public static class LibrarySelection {
     /// <summary>
     /// The failure-returning form of <see cref="Resolve"/>: the same
     /// <see cref="ArgumentException"/> / <see cref="InvalidOperationException"/> for a blank, repeated,
-    /// unknown or non-storage-vendor id instead of throwing it past this entry.
+    /// unknown id instead of throwing it past this entry.
     /// </summary>
     public static SelectionResult TryResolve(
         IReadOnlyList<string> documentUses,

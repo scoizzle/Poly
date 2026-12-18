@@ -23,7 +23,7 @@ public static class ProductCatalog {
     public static LibraryCatalog Catalog { get; } = Build(wired: true, hostVendor: null);
 
     /// <summary>The composition root's <c>authoring</c> seed: the storage facet pack's id.</summary>
-    public static IReadOnlyList<string> AuthoringSeed { get; } = Catalog.Seed("authoring");
+    internal static IReadOnlyList<string> AuthoringSeed { get; } = Catalog.Seed("authoring");
 
     /// <summary>
     /// Why <c>uses mysql</c> is refused: <c>Poly.Extensions.Storage.MySql</c> ships a model library, but the
@@ -71,7 +71,6 @@ public static class ProductCatalog {
             .With(new PosixLibrary())
             .WithUnavailable("mysql", MySqlRefusal)
             .WithSeed("authoring", [facets.Id])
-            .WithSelectionRule(new StorageLibrarySelectionRule(hostVendor))
             .WithTargetTypeSystem(Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
     }
 }

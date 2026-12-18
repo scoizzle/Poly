@@ -72,9 +72,9 @@ public sealed class LibraryCatalog {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(ids);
         var key = name.Trim().ToLowerInvariant();
-        if (!SeedNames.Contains(key, StringComparer.Ordinal))
+        if (key != "authoring")
             throw new ArgumentException(
-                $"Unknown seed '{name}'. Valid values: {string.Join(", ", SeedNames)}.", nameof(name));
+                $"Seed '{name}' cannot be registered. Only 'authoring' is catalog-registered.", nameof(name));
         var seed = new List<string>(ids.Count);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var id in ids) {

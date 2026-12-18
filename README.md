@@ -40,7 +40,7 @@ src/Poly.Runtime/              BCL-only contract the emitted C# names (storage p
 
 src/                       Extension packs
   Poly.DslCompiler/        DSL compiler
-  Poly.Packs.Product/      Product door set (packs + HTTP), the MCP catalog
+  Poly.Extensions.Product/  Product door set (packs + HTTP), the MCP catalog
   Poly.Extensions.Storage.Sqlite/       SQLite persistence pack
   Poly.Extensions.Storage.SqlServer/    SQL Server persistence pack
   Poly.Extensions.Storage.MySql/        MySQL persistence pack (model only; no host provider arm, so not in the product catalog)

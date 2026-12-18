@@ -134,10 +134,8 @@ public sealed class DslCompiler {
         var vendor = VendorOf(dbms);
         var catalog = _catalogFactory(vendor);
         ArgumentNullException.ThrowIfNull(catalog);
-        // Entities mode applies no host vendor: the catalog still carries the vendor for host-file
-        // contributors, but its selection rule is the vendor-less default, as before.
-        if (entities)
-            catalog = catalog.WithSelectionRule(StorageLibrarySelectionRule.Instance);
+        // Selection binds the host vendor here, not in the catalog: Entities mode applies none.
+        catalog = catalog.WithSelectionRule(new StorageLibrarySelectionRule(entities ? null : vendor));
         foreach (var library in extraLibraries) {
             if (!catalog.Contains(library.Id))
                 catalog = catalog.With(library);

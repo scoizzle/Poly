@@ -1,6 +1,7 @@
 
 using Poly.Compile;
 using Poly.Extensions.Product;
+using Poly.Extensions.Storage;
 
 using CompileMode = Poly.DslCompiler.CompileMode;
 using Compiler = Poly.DslCompiler.DslCompiler;
@@ -25,6 +26,14 @@ public sealed class DslCompilerSelectionTests {
         DbmsPack.SqlServer => "sqlserver",
         _ => "persistence",
     };
+
+    private static LibraryCatalog WithVendor(LibraryCatalog catalog, DbmsPack pack) =>
+        catalog.WithSelectionRule(new StorageLibrarySelectionRule(VendorId(pack)));
+
+    private static SessionOptions DbOptions(LibraryCatalog catalog, DbmsPack pack) {
+        var bound = WithVendor(catalog, pack);
+        return new(bound, ProductCatalog.ImplicitIds);
+    }
 
     private static SessionOptions DbOptions(LibraryCatalog catalog) =>
         new(catalog, ProductCatalog.ImplicitIds);
@@ -77,16 +86,16 @@ public sealed class DslCompilerSelectionTests {
     [Arguments(DbmsPack.Generic, new[] { "http" })]
     public async Task DbMode_SelectsSameLibrariesAsPolyc(DbmsPack pack, string[] uses) {
         var vendor = VendorId(pack);
-        var catalog = ProductCatalog.Create(pack == DbmsPack.Generic ? "persistence" : vendor);
+        var catalog = ProductCatalog.Create(pack == DbmsPack.Generic ? "generic" : vendor);
         var viaFacade = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(Doc(uses), CompileMode.Db, pack);
 
         var expectedIds = LibrarySelection.Resolve(
-            DslSyntaxTree.Parse(Doc(uses)).Uses, DbOptions(catalog));
+            DslSyntaxTree.Parse(Doc(uses)).Uses, DbOptions(catalog, pack));
         var oracle = new PolyCompiler(catalog, SessionOptions.Bare(catalog))
             .Compile(Doc(expectedIds.ToArray()), "oracle.poly");
 
         await Assert.That(viaFacade.Success).IsTrue().Because(string.Join("; ", viaFacade.Errors ?? []));
-        await Assert.That(oracle.Succeeded).IsTrue();
+        await Assert.That(oracle.Succeeded).IsTrue().Because(string.Join("; ", oracle.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
         await Assert.That(Sorted(viaFacade.Files!)).IsEquivalentTo(Sorted(oracle.Files));
     }
 
@@ -111,7 +120,7 @@ public sealed class DslCompilerSelectionTests {
     [Arguments(DbmsPack.Sqlite, new[] { "http" }, new[] { "http", "sqlite" })]
     [Arguments(DbmsPack.Generic, new string[0], new[] { "storage", "persistence" })]
     public async Task DomainExtensions_CarryTheResolvedIds(DbmsPack pack, string[] uses, string[] expected) {
-        var catalog = ProductCatalog.Create(VendorId(pack));
+        var catalog = WithVendor(ProductCatalog.Create(VendorId(pack)), pack);
         var compiled = new PolyCompiler(catalog, DbOptions(catalog)).Compile(Doc(uses));
 
         await Assert.That(compiled.Succeeded).IsTrue();
@@ -124,7 +133,7 @@ public sealed class DslCompilerSelectionTests {
     /// <summary>A4: host ids land on the domain as well as the session.</summary>
     [Test]
     public async Task DomainExtensions_CarryHostIds_WhenDocumentOmitsUses() {
-        var catalog = ProductCatalog.Create("persistence");
+        var catalog = ProductCatalog.Create("generic");
         var options = new SessionOptions(catalog, ProductCatalog.ImplicitIds) {
             HostIds = ["http"],
         };
@@ -168,6 +177,52 @@ public sealed class DslCompilerSelectionTests {
         var compiled = compiler.Compile("domain D\nA: entity { N: Number }");
         await Assert.That(compiled.Succeeded).IsTrue()
             .Because(string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
+    }
+
+    /// <summary>
+    /// B1 probe 1: an arbitrary catalog factory returning the shared <see cref="ProductCatalog.Catalog"/>
+    /// must still get the DbmsPack host vendor applied by the facade (master: Cd-04 options carried it).
+    /// </summary>
+    [Test]
+    public async Task DbMode_SharedCatalogFactory_StillAppliesHostVendor() {
+        var shared = new Compiler(_ => ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile(Doc(), CompileMode.Db, DbmsPack.Sqlite);
+        var created = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .Compile(Doc(), CompileMode.Db, DbmsPack.Sqlite);
+
+        await Assert.That(shared.Success).IsTrue().Because(string.Join("; ", shared.Errors ?? []));
+        await Assert.That(created.Success).IsTrue().Because(string.Join("; ", created.Errors ?? []));
+        await Assert.That(DbContextOf(shared)).IsEqualTo(DbContextOf(created));
+    }
+
+    /// <summary>
+    /// B1 probe 2: a catalog created with a host-file provider name that is not a library id must not
+    /// turn that name into a selection id; implicits still resolve and compile.
+    /// </summary>
+    [Test]
+    public async Task ProductCatalog_Create_UnknownHostVendor_DoesNotEnterSelection() {
+        var catalog = ProductCatalog.Create("memory");
+        var compiled = new PolyCompiler(catalog, new SessionOptions(catalog, ProductCatalog.ImplicitIds)).Compile(Doc());
+
+        await Assert.That(compiled.Succeeded).IsTrue().Because(string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        await Assert.That(compiled.Domain!.Extensions.SequenceEqual(["storage", "persistence"])).IsTrue()
+            .Because(string.Join(",", compiled.Domain.Extensions));
+    }
+
+    /// <summary>
+    /// B1 probe 3: a catalog created with a host-file provider name selects only the options' ids;
+    /// no host vendor is applied unless the facade binds one, and <c>SessionOptions.Bare</c> stays bare.
+    /// </summary>
+    [Test]
+    public async Task ProductCatalog_Create_WithNoVendorInOptions_SelectsImplicitSet_AndBareIsBare() {
+        var catalog = ProductCatalog.Create("sqlite");
+
+        var ids = LibrarySelection.Resolve([], new SessionOptions(catalog, ProductCatalog.ImplicitIds));
+        await Assert.That(ids.SequenceEqual(["storage", "persistence"])).IsTrue()
+            .Because(string.Join(",", ids));
+
+        var bare = LibrarySelection.Resolve([], SessionOptions.Bare(catalog));
+        await Assert.That(bare).IsEmpty();
     }
 
     private static List<string> Sorted(IEnumerable<(string FileName, string Source)> files) =>

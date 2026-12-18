@@ -3,8 +3,8 @@ namespace Poly.DomainModeling.Compile;
 /// <summary>
 /// The inputs a session's library selection came from: the catalog the ids
 /// resolve against, the implicit id set a document without <c>uses</c> falls
-/// back to, the host target, and the host's storage vendor and host-loaded
-/// libraries. A reload reuses them, so it never falls back to
+/// back to, the host target, and the host-loaded libraries. A reload reuses
+/// them, so it never falls back to
 /// <see cref="LibraryCatalog.Core"/>.
 /// </summary>
 public sealed record SessionOptions(

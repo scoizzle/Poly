@@ -140,7 +140,12 @@ public class PolycCompileTests {
     [Test]
     public async Task Seed_UnknownName_FailsClosed() {
         Assert.Throws<ArgumentException>(() => ProductCatalog.Catalog.Seed("nope"));
-        await Assert.That(ProductCatalog.Catalog.Seed("authoring")).IsEqualTo(ProductCatalog.AuthoringSeed);
+        await Assert.That(ProductCatalog.Catalog.Seed("Authoring")).IsEquivalentTo(new[] { "storage" });
+    }
+
+    [Test]
+    public async Task WithSeed_Language_IsRefused() {
+        Assert.Throws<ArgumentException>(() => LibraryCatalog.Core.WithSeed("language", []));
     }
 
     [Test]

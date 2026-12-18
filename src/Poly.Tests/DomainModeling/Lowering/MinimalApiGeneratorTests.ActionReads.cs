@@ -22,7 +22,7 @@ public partial class MinimalApiGeneratorTests {
     /// the analysis and the lowered catalog that the host generator reads. <paramref name="generateHost"/> false loads no host,
     /// so the compile does not run the generator (a refused action fails a host compile; these tests ask the walk itself).</summary>
     private static HostCompile CompileForHost(string poly, bool generateHost = true) {
-        var catalog = ProductCatalog.Create("sqlite");
+        var catalog = ProductCatalog.Create("sqlite").WithSelectionRule(new StorageLibrarySelectionRule("sqlite"));
         var options = new SessionOptions(catalog, ProductCatalog.ImplicitIds) { HostIds = generateHost ? ["http"] : [] };
         var compiled = new PolyCompiler(catalog, options).Compile(poly);
         if (!compiled.Succeeded)

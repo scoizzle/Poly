@@ -2,7 +2,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.Sqlite;
+using Poly.Extensions.Storage.Sqlite;
 
 namespace Poly.Tests.DomainModeling.Analysis;
 

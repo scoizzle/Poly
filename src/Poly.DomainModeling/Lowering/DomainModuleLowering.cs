@@ -286,8 +286,7 @@ public sealed partial class DomainModuleLowering {
 
         // Enum types and entity references both emit NamedTypeReference(typeName):
         // the catalog is the single source of truth and no tree scan is performed (amu-w3-1).
-        var clr = RuntimeAnalysisCache.ClrTypeName(domain, typeName);
-        if (DomainTypeMapping.TryClrType(clr, out var ground))
+        if (RuntimeAnalysisCache.ResolveClrType(domain, typeName) is { } ground)
             return TypeReference.To(ground);
         return new NamedTypeReference(typeName);
     }
@@ -342,7 +341,7 @@ public sealed partial class DomainModuleLowering {
 
     // ── String helpers ──────────────────────────────────────────
 
-    internal static string ToCamelCase(string name) => DomainTypeMapping.ToCamelCase(name);
+    public static string ToCamelCase(string name) => DomainTypeMapping.ToCamelCase(name);
 
     internal static string ToPascalCase(string name) => DomainTypeMapping.ToPascalCase(name);
 }

@@ -1,3 +1,4 @@
+using Poly.Extensions.Storage;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
@@ -239,7 +240,7 @@ public class DeclarationOwnershipTests {
         // The domain's words are its own (Text, Number, …); object is not one, so its target, C#, answers it: a domain
         // session's declarations keep System.Object's members and an untyped parameter is object (#998 T12c).
         var domain = new Poly.DomainModeling.Meaning.DomainTypeSystem(
-            new Poly.DomainModeling.Meaning.TypeMappingRegistry(), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
+            new Poly.DomainModeling.Meaning.DomainTypeMap(), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         var declared = new TypeDefinitionNode(
             "Order",
             Methods: [

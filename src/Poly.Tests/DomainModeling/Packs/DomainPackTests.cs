@@ -1,3 +1,5 @@
+using Poly.DomainModeling.Ontology;
+using Poly.Extensions.Storage;
 namespace Poly.Tests.DomainModeling.Packs;
 
 /// <summary>
@@ -6,6 +8,15 @@ namespace Poly.Tests.DomainModeling.Packs;
 /// <see cref="SessionBuilder.Build"/> carries the surfaces forward.
 /// </summary>
 public sealed class DomainPackTests {
+    private sealed class TestAnnotationSyntax : IAnnotationSyntax {
+        public string Keyword => "column";
+
+        public bool TryPrint(Facet facet, out string text) {
+            text = null!;
+            return false;
+        }
+    }
+
     private sealed class TestLibrary : IDomainLibrary {
         private readonly Action<SessionBuilder> _register;
 
@@ -35,13 +46,13 @@ public sealed class DomainPackTests {
         var host = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary());
 
         host.Load(new TestLibrary("maps", builder => {
-            builder.Annotations.Register(new ColumnAnnotationSyntax());
-            builder.TypeMaps.OverrideSqlColumnType("Text", "TEXT");
+            builder.Annotations.Register(new TestAnnotationSyntax());
+            builder.StorageTypeMaps.OverrideSqlColumnType("Text", "TEXT");
         }));
 
         var built = host.Build();
 
         await Assert.That(built.Annotations.CanAccept("column")).IsTrue();
-        await Assert.That(built.TypeMaps.ToSqlColumnType("Text")).IsEqualTo("TEXT");
+        await Assert.That(built.StorageTypeMaps.ToSqlColumnType("Text")).IsEqualTo("TEXT");
     }
 }

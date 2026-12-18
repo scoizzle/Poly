@@ -19,6 +19,7 @@
 		<AdditionalFiles Include="BannedSymbols.txt" />
 	</ItemGroup>
 	<ItemGroup>
+		<ProjectReference Include="..\Poly.Extensions.Storage\Poly.Extensions.Storage.csproj" />
 		<ProjectReference Include="..\Poly.DomainModeling\Poly.DomainModeling.csproj" />
 		<ProjectReference Include="..\Poly.Runtime\Poly.Runtime.csproj" />
 		<ProjectReference Include="..\Poly.Interpretation\Poly.Interpretation.csproj" />
@@ -33,9 +34,9 @@
 		<ProjectReference Include="..\polyc\polyc.csproj" />
 		<ProjectReference Include="..\Poly.DslCompiler\Poly.DslCompiler.csproj" />
 		<ProjectReference Include="..\Poly.Packs.Product\Poly.Packs.Product.csproj" />
-		<ProjectReference Include="..\Poly.Packs.Sqlite\Poly.Packs.Sqlite.csproj" />
-		<ProjectReference Include="..\Poly.Packs.SqlServer\Poly.Packs.SqlServer.csproj" />
-		<ProjectReference Include="..\Poly.Packs.MySql\Poly.Packs.MySql.csproj" />
+		<ProjectReference Include="..\Poly.Extensions.Storage.Sqlite\Poly.Extensions.Storage.Sqlite.csproj" />
+		<ProjectReference Include="..\Poly.Extensions.Storage.SqlServer\Poly.Extensions.Storage.SqlServer.csproj" />
+		<ProjectReference Include="..\Poly.Extensions.Storage.MySql\Poly.Extensions.Storage.MySql.csproj" />
 			<ProjectReference Include="..\Poly.AbstractSyntax\Poly.AbstractSyntax.csproj" />
 </ItemGroup>
 	<ItemGroup>

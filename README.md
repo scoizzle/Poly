@@ -32,6 +32,7 @@ src/Poly.DomainModeling/       Domain AST, ontology, analysis and lowering
   Extensions/              Shared helpers
 
 src/Poly.Extensions.Dsl/       The built-in .poly text front end (tokens, grammar, parser, printer, outline/edit)
+src/Poly.Extensions.Storage/   Generic storage facet/analyzer/model/libraries and SQL type maps
 src/Poly.Tests/                Test suite (TUnit)
 src/Poly.Mcp/                  MCP tool surface (class library; the host is `polyc mcp`)
 src/Poly.Benchmarks/           BenchmarkDotNet benchmarks
@@ -40,9 +41,9 @@ src/Poly.Runtime/              BCL-only contract the emitted C# names (storage p
 src/                       Extension packs
   Poly.DslCompiler/        DSL compiler
   Poly.Packs.Product/      Product door set (packs + HTTP), the MCP catalog
-  Poly.Packs.Sqlite/       SQLite persistence pack
-  Poly.Packs.SqlServer/    SQL Server persistence pack
-  Poly.Packs.MySql/        MySQL persistence pack (model only; no host provider arm, so not in the product catalog)
+  Poly.Extensions.Storage.Sqlite/       SQLite persistence pack
+  Poly.Extensions.Storage.SqlServer/    SQL Server persistence pack
+  Poly.Extensions.Storage.MySql/        MySQL persistence pack (model only; no host provider arm, so not in the product catalog)
 
 demo/                      Demo applications
   Poly.RestApi/            REST API demo

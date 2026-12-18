@@ -330,7 +330,7 @@ public sealed partial class DomainModuleLowering {
     /// <c>Create</c>: the effective-value local for a Required or Defaulted property, the
     /// nullable parameter itself for an Optional one.
     /// </summary>
-    internal static Node CreateValueOf(Property property, Parameter parameter) =>
+    public static Node CreateValueOf(Property property, Parameter parameter) =>
         EntityStructureAnalyzer.SlotKindFor(property) is CreateSlotKind.Optional
             ? parameter
             : new Variable(EffectiveLocalName(property.Name));
@@ -342,7 +342,7 @@ public sealed partial class DomainModuleLowering {
     private static bool HoldsClrValueType(CreateSlot slot, Domain domain) =>
         slot.Shape == CreateSlotShape.Scalar
         && (domain.Types.OfType<EnumType>().Any(e => string.Equals(e.Name, slot.Type.TypeName, StringComparison.Ordinal))
-            || DomainTypeMapping.IsNonNullableClrValueType(RuntimeAnalysisCache.ClrTypeName(domain, slot.Type.TypeName)));
+            || RuntimeAnalysisCache.IsNonNullableValueType(domain, slot.Type.TypeName));
 
     /// <summary>
     /// The slot's value once it is known non-null: <c>(T)x</c> for a value type, <c>x</c>

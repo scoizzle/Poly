@@ -1,3 +1,4 @@
+using Poly.Extensions.Storage;
 using System.Globalization;
 
 using Poly.DomainModeling;
@@ -24,7 +25,7 @@ internal static class OperatorOperands {
     ], []);
 
     public static DomainTypeModel Model() {
-        var maps = new TypeMappingRegistry();
+        var maps = new DomainTypeMap();
         TemporalTypeMaps.Apply(maps);
         return new DomainTypeModel(BuildDomain(), maps, Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
     }

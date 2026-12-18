@@ -1,0 +1,13 @@
+#nullable enable
+*REMOVED*Poly.Extensions.Storage.TypeMappingRegistry.TypeMappingRegistry() -> void
+Poly.Extensions.Storage.TypeMappingRegistry.TypeMappingRegistry(Poly.DomainModeling.Meaning.DomainTypeMap? words = null) -> void
+Poly.Extensions.Storage.TypeMappingRegistry.Words.get -> Poly.DomainModeling.Meaning.DomainTypeMap!
+static Poly.Extensions.Storage.TypeMappingRegistry.IsNonNullableClrValueType(string! clrTypeName) -> bool
+static Poly.Extensions.Storage.TypeMappingRegistry.TryDefaultMember(string! clrTypeName, out string! typeName, out string! memberName) -> bool
+Poly.Extensions.Storage.StorageTypeMappingSessionExtensions
+Poly.Extensions.Storage.StorageTypeMappingSessionExtensions.extension(Poly.DomainModeling.Compile.SessionBuilder!)
+Poly.Extensions.Storage.StorageTypeMappingSessionExtensions.extension(Poly.DomainModeling.Compile.SessionBuilder!).StorageTypeMaps.get -> Poly.Extensions.Storage.TypeMappingRegistry!
+static Poly.Extensions.Storage.StorageTypeMappingSessionExtensions.get_StorageTypeMaps(Poly.DomainModeling.Compile.SessionBuilder! builder) -> Poly.Extensions.Storage.TypeMappingRegistry!
+Poly.Extensions.Storage.StorageTypeMappingSessionExtensions.extension(Poly.DomainModeling.Compile.DomainSession!)
+Poly.Extensions.Storage.StorageTypeMappingSessionExtensions.extension(Poly.DomainModeling.Compile.DomainSession!).StorageTypeMaps.get -> Poly.Extensions.Storage.TypeMappingRegistry!
+static Poly.Extensions.Storage.StorageTypeMappingSessionExtensions.get_StorageTypeMaps(Poly.DomainModeling.Compile.DomainSession! session) -> Poly.Extensions.Storage.TypeMappingRegistry!

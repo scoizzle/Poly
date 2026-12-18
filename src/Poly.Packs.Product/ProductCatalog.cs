@@ -1,11 +1,11 @@
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Libraries.Platform;
-using Poly.DomainModeling.Libraries.Storage;
+using Poly.Extensions.Storage;
 using Poly.DomainModeling.Libraries.Temporal;
 using Poly.Extensions.TestGeneration;
-using Poly.Packs.Sqlite;
-using Poly.Packs.SqlServer;
+using Poly.Extensions.Storage.Sqlite;
+using Poly.Extensions.Storage.SqlServer;
 
 namespace Poly.Packs.Product;
 
@@ -23,12 +23,12 @@ public static class ProductCatalog {
     public static LibraryCatalog Catalog { get; } = Build(wired: true, hostVendor: null);
 
     /// <summary>
-    /// Why <c>uses mysql</c> is refused: <c>Poly.Packs.MySql</c> ships a model library, but the
+    /// Why <c>uses mysql</c> is refused: <c>Poly.Extensions.Storage.MySql</c> ships a model library, but the
     /// Minimal API host has no MySQL provider arm, so this catalog cannot load it for a host.
     /// Registering the pack is #552's product decision; until then the refusal says so.
     /// </summary>
     private const string MySqlRefusal =
-        "the pack ships as Poly.Packs.MySql, but it has no host provider arm, so this catalog cannot load it. Use 'sqlite' or 'sqlserver'.";
+        "the pack ships as Poly.Extensions.Storage.MySql, but it has no host provider arm, so this catalog cannot load it. Use 'sqlite' or 'sqlserver'.";
 
     /// <summary>
     /// The one implicit library set a document that lists no <c>uses</c> loads:

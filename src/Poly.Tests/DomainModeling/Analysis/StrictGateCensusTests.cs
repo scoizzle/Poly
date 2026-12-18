@@ -100,7 +100,7 @@ public class StrictGateCensusTests {
     [Test]
     public async Task PackOverrideToShort_IsDMSEM006_NamingTheMapping() {
         var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore();
-        builder.TypeMaps.OverrideClrTypeName("Number", "short");
+        builder.TypeMaps.Override("Number", "short");
         var analysis = builder.Build().Analyze(Hand("Number", [new DmPrimitive("Number", PrimitiveSemantics.Number, [])]));
         var errors = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         await Assert.That(errors.Count).IsGreaterThan(0);

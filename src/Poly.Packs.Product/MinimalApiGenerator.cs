@@ -2,7 +2,7 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
-using Poly.DomainModeling.Libraries.Storage;
+using Poly.Extensions.Storage;
 using Poly.Extensions.CSharp;
 using Poly.Runtime;
 

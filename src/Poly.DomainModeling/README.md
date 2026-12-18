@@ -88,13 +88,13 @@ Layout matches [`docs/plans/archive/completed-2026-08-late/domainmodeling-target
 | `Dispatch/` | Closed-world walkers (`DomainExpressionDispatch`, `EffectDispatch`) |
 | `Compile/` | `DomainSession`, `SessionBuilder`, catalog, library + artifact contracts |
 | `Language/` | Moved to `src/Poly.Extensions.Dsl/` (the `.poly` front end; implements `IFrontEnd`) |
-| `Meaning/` | Folds, forms, print maps, `ExpressionMeaning`, annotations, type maps |
+| `Meaning/` | Folds, forms, print maps, `ExpressionMeaning`, annotations, neutral `DomainTypeMap` |
 | `Analysis/` | Domain analyzers on the shared Analysis substrate |
 | `Lowering/` | DomainExpression → AST, C# export |
 | `Runtime/` | `ModuleInstanceExecutor` — interpreter host over the module dictionary |
 | `Evolution/` | `DomainEvolution`, `DomainChange` |
 | `Queries/` | MCP/query projections |
-| `Libraries/` | In-assembly seeds (`Temporal/`, `Storage/`) |
+| `Libraries/` | In-assembly language seeds (`Temporal/`); generic storage lives in `src/Poly.Extensions.Storage/` |
 | `ContractFill/` | Another Domain → `ImportedContract` (not session load) |
 | `Constraints/` | Constraint types |
 | `Effects/` | Effect types |

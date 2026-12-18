@@ -7,7 +7,7 @@ namespace Poly.DomainModeling.Meaning;
 
 /// <summary>
 /// The one type model over Introspection: resolve a domain name, relate two types, name a numeric family.
-/// Bound to one (<see cref="Domain"/>, <see cref="TypeMappingRegistry"/>) pair; a new session needs a new model.
+/// Bound to one (<see cref="Domain"/>, <see cref="DomainTypeMap"/>) pair; a new session needs a new model.
 /// <c>ExpressionTypeAnalyzer</c> is its production caller since T-04.
 /// </summary>
 internal sealed class DomainTypeModel {
@@ -15,7 +15,7 @@ internal sealed class DomainTypeModel {
     private readonly ITypeSystem _system;
 
     /// <param name="system">The type system that decides assignment (#998 T4d): the analysis' target.</param>
-    public DomainTypeModel(Domain domain, TypeMappingRegistry typeMaps, ITypeSystem system) {
+    public DomainTypeModel(Domain domain, DomainTypeMap typeMaps, ITypeSystem system) {
         ArgumentNullException.ThrowIfNull(system);
         _provider = new DomainTypeDefinitionProvider(domain, typeMaps, system);
         _system = system;

@@ -31,7 +31,7 @@ public sealed class SessionBuilder {
 
     public AnnotationRegistry Annotations { get; } = new();
     public ExpressionFormRegistry ExpressionForms { get; } = new();
-    public TypeMappingRegistry TypeMaps { get; } = new();
+    public DomainTypeMap TypeMaps { get; } = new();
     /// <summary>Neutral library-contributed session extensions (see <see cref="SessionExtensionRegistry"/>).</summary>
     public SessionExtensionRegistry SessionExtensions { get; } = new();
     public IReadOnlyList<StageContribution> Contributions => _contributions;

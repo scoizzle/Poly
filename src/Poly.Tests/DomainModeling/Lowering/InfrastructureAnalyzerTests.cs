@@ -1,3 +1,4 @@
+using Poly.Extensions.Storage;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
@@ -497,7 +498,7 @@ public class InfrastructureAnalyzerTests {
         var domain = result.Root!;
         var topology = Poly.DomainModeling.Analysis.EffectTopologyPass.Scan(domain);
         var aggregate = Poly.DomainModeling.Analysis.OwnershipAggregatePass.BuildAggregate(domain, null, topology);
-        var storage = new StorageAnalyzer(domain, typeMaps: ctx.TypeMaps, conventions: ctx.StorageConventions).Analyze(aggregate, topology);
+        var storage = new StorageAnalyzer(domain, typeMaps: ctx.StorageTypeMaps, conventions: ctx.StorageConventions).Analyze(aggregate, topology);
         var behavior = Poly.DomainModeling.Analysis.BehaviorMetadata.BuildBehavior(domain);
         return new TestInfra(storage, topology, behavior, aggregate);
     }
@@ -601,14 +602,15 @@ public class InfrastructureAnalyzerTests {
         await Assert.That(registry.ToClrTypeName("Date")).IsEqualTo("Date");
 
         // Single source of truth: DomainTypeMapping and registry agree on core defaults.
-        await Assert.That(DomainTypeMapping.ToSqlColumnType("Text")).IsEqualTo(registry.ToSqlColumnType("Text"));
-        await Assert.That(DomainTypeMapping.ToClrTypeName("Number")).IsEqualTo(registry.ToClrTypeName("Number"));
+        await Assert.That(new TypeMappingRegistry().ToSqlColumnType("Text")).IsEqualTo(registry.ToSqlColumnType("Text"));
+        await Assert.That(new DomainTypeMap().Resolve("Number")).IsEqualTo(registry.ToClrTypeName("Number"));
     }
 
     [Test]
     public async Task TypeMappingRegistry_TemporalMaps_DateAndDateTime() {
-        var registry = new TypeMappingRegistry();
-        TemporalTypeMaps.Apply(registry);
+        var words = new DomainTypeMap();
+        TemporalTypeMaps.Apply(words);
+        var registry = new TypeMappingRegistry(words);
         await Assert.That(registry.ToSqlColumnType("DateTime")).IsEqualTo("timestamp");
         await Assert.That(registry.ToSqlColumnType("Date")).IsEqualTo("date");
         await Assert.That(registry.ToClrTypeName("DateTime")).IsEqualTo("DateTime");
@@ -668,9 +670,9 @@ public class InfrastructureAnalyzerTests {
         var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared)
             .AddStorageConvention(new TestPrefixConvention("p_"))
             .Build();
-        ctx.TypeMaps.OverrideSqlColumnType("Text", "text");
+        ctx.StorageTypeMaps.OverrideSqlColumnType("Text", "text");
 
-        var storage = new StorageAnalyzer(domain, typeMaps: ctx.TypeMaps, conventions: ctx.StorageConventions).Analyze();
+        var storage = new StorageAnalyzer(domain, typeMaps: ctx.StorageTypeMaps, conventions: ctx.StorageConventions).Analyze();
         var col = storage.Entities.Single().Columns.Single();
         await Assert.That(col.ColumnName).IsEqualTo("p_name");
         await Assert.That(col.ColumnType).IsEqualTo("text");

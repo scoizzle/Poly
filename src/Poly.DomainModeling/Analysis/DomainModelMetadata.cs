@@ -6,7 +6,7 @@ using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Analysis;
 
-internal sealed record DomainTypeLookupMetadata(
+public sealed record DomainTypeLookupMetadata(
     Domain Domain,
     IReadOnlyDictionary<string, DomainType> Types,
     IReadOnlySet<Entity> Entities) : IAnalysisMetadata;

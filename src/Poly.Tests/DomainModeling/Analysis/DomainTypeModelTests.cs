@@ -1,3 +1,4 @@
+using Poly.Extensions.Storage;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Ontology;
 using Poly.Introspection;
@@ -31,8 +32,8 @@ public class DomainTypeModelTests {
         new OntologyPrimitive("Moment", PrimitiveSemantics.DateTime, [])
     ], []);
 
-    private static DomainTypeModel Model(Action<TypeMappingRegistry>? configure = null) {
-        var maps = new TypeMappingRegistry();
+    private static DomainTypeModel Model(Action<DomainTypeMap>? configure = null) {
+        var maps = new DomainTypeMap();
         TemporalTypeMaps.Apply(maps);
         configure?.Invoke(maps);
         return new DomainTypeModel(BuildDomain(), maps, Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
@@ -44,7 +45,7 @@ public class DomainTypeModelTests {
     public async Task DomainSynthetic_BelongsToTheSystemItsModelWasBuiltWith() {
         // #998 T12c (owner rulings 10, 13): a domain's own declarations are not the shared C# system's; inside an
         // analysis the model is built with that analysis' layer, so its entities are the layer's.
-        var maps = new TypeMappingRegistry();
+        var maps = new DomainTypeMap();
         TemporalTypeMaps.Apply(maps);
         var layer = new Poly.AbstractSyntax.Analysis.AnalysisTypeSystem(Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         var model = new DomainTypeModel(BuildDomain(), maps, layer);
@@ -57,7 +58,7 @@ public class DomainTypeModelTests {
     public async Task DomainSynthetic_UnderTheDomainsOwnSystem_KeepsObjectsMembers() {
         // A domain session's analysis decides by a layer over DomainTypeSystem, whose words are the domain's; the
         // entity's implicit top type is its chain's object, as before #998 T12c.
-        var maps = new TypeMappingRegistry();
+        var maps = new DomainTypeMap();
         TemporalTypeMaps.Apply(maps);
         var layer = new Poly.AbstractSyntax.Analysis.AnalysisTypeSystem(
             new Poly.DomainModeling.Meaning.DomainTypeSystem(maps, Poly.Extensions.CSharp.CSharpTypeSystem.Shared));
@@ -153,7 +154,7 @@ public class DomainTypeModelTests {
 
     [Test]
     public async Task Resolve_PackOverrideOfDate_IsHonoured() {
-        var model = Model(maps => maps.OverrideClrTypeName("Date", "DateTime"));
+        var model = Model(maps => maps.Override("Date", "DateTime"));
         await Assert.That(model.Resolve("Date").Definition!.GetRuntimeType())
             .IsEqualTo(typeof(DateTime));
     }
@@ -217,7 +218,7 @@ public class DomainTypeModelTests {
     [Test]
     public async Task Resolve_UnknownDomainTypeSubclass_Throws() {
         var domain = DomainTestFactory.Create("Odd", [new UnknownDomainType()], []);
-        var model = new DomainTypeModel(domain, new TypeMappingRegistry(), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
+        var model = new DomainTypeModel(domain, new DomainTypeMap(), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         await Assert.That(() => model.Resolve("Odd")).ThrowsExactly<InvalidOperationException>();
         // The sibling: the four known shapes still resolve.
         await Assert.That(Model().Resolve("Order").IsResolved).IsTrue();

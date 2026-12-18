@@ -10,6 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../Poly.Extensions.Storage/Poly.Extensions.Storage.csproj" />
     <ProjectReference Include="../Poly.DomainModeling/Poly.DomainModeling.csproj" />
     <ProjectReference Include="../Poly.Compile/Poly.Compile.csproj" />
     <ProjectReference Include="../Poly.AbstractSyntax/Poly.AbstractSyntax.csproj" />

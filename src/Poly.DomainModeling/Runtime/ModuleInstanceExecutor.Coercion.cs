@@ -220,7 +220,6 @@ public sealed partial class ModuleInstanceExecutor {
         };
 
     private static Type? DomainPrimitive(string typeName) =>
-        DomainTypeMapping.TryClrType(
-            DomainTypeMapping.ToClrTypeName(typeName), out var ground)
+        DomainTypeMap.TryPreludeType(new DomainTypeMap().Resolve(typeName), out var ground)
             ? ground : null;
 }

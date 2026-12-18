@@ -1,7 +1,7 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
-using Poly.DomainModeling.Libraries.Storage;
+using Poly.Extensions.Storage;
 
 namespace Poly.Packs.Product;
 

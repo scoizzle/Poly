@@ -219,9 +219,13 @@ public sealed class RoundTripMatrixTests {
     /// <summary>The annotation keywords: the term keywords and every keyword an <see cref="IAnnotationSyntax"/> with a parameterless constructor declares.</summary>
     internal static IReadOnlyList<string> AnnotationKeywords() {
         var keywords = new SortedSet<string>(TermFacets.Keywords, StringComparer.Ordinal);
-        foreach (var type in typeof(IAnnotationSyntax).Assembly.GetTypes()
-                     .Where(t => !t.IsAbstract && typeof(IAnnotationSyntax).IsAssignableFrom(t) && t.GetConstructor(Type.EmptyTypes) is not null))
-            keywords.Add(((IAnnotationSyntax)Activator.CreateInstance(type)!).Keyword);
+        foreach (var assembly in new[] {
+                     typeof(IAnnotationSyntax).Assembly,
+                     typeof(Poly.Extensions.Storage.StorageFacetLibrary).Assembly,
+                 })
+            foreach (var type in assembly.GetTypes()
+                         .Where(t => !t.IsAbstract && typeof(IAnnotationSyntax).IsAssignableFrom(t) && t.GetConstructor(Type.EmptyTypes) is not null))
+                keywords.Add(((IAnnotationSyntax)Activator.CreateInstance(type)!).Keyword);
         return [.. keywords];
     }
 

@@ -1,102 +1,11 @@
-using System.Collections.Frozen;
-
-using Poly.Introspection.CommonLanguageRuntime;
-
 namespace Poly.DomainModeling.Meaning;
 
 /// <summary>
-/// Shared domain→host mappings used by lowering convention views and C# backends.
-/// Domain facts stay protocol-agnostic. Core maps Text/Number/Boolean/Uuid/Binary;
-/// temporal Date/Time/Duration maps register from the temporal library.
+/// Neutral naming helpers shared by domain lowering, storage projections and codegen.
+/// A domain word's target type mapping lives in <see cref="DomainTypeMap"/>; SQL and CLR
+/// overrides live with the storage extension that owns them.
 /// </summary>
 public static class DomainTypeMapping {
-    /// <summary>Maps a domain primitive (or known alias) to a C# type name for codegen.</summary>
-    public static string ToClrTypeName(string domainType) => domainType switch {
-        "Text" or "String" => "string",
-        "Number" or "Int" or "Int64" => "long",
-        "Int32" => "int",
-        "Boolean" or "Bool" => "bool",
-        "Decimal" => "decimal",
-        "Float" or "Double" => "double",
-        "Guid" or "Uuid" => "Guid",
-        "Binary" => "byte[]",
-        _ => domainType,
-    };
-
-    /// <summary>
-    /// Maps a domain primitive to a <b>generic SQL</b> column type (D3).
-    /// Vendor packs override via <see cref="TypeMappingRegistry"/> — core must
-    /// not bake SQL Server / Oracle / Postgres-specific strings as permanent defaults.
-    /// </summary>
-    public static string ToSqlColumnType(string domainType) => domainType switch {
-        "Text" or "String" => "varchar",
-        "Number" or "Int" or "Int64" => "bigint",
-        "Int32" => "integer",
-        "Boolean" or "Bool" => "boolean",
-        "Decimal" => "decimal",
-        "Float" or "Double" => "double precision",
-        "Guid" or "Uuid" => "uuid",
-        "Binary" => "binary",
-        _ => "varchar",
-    };
-
-    /// <summary>True when the CLR type is a non-nullable value type in C#.</summary>
-    public static bool IsNonNullableClrValueType(string clrTypeName) => clrTypeName is
-        "int" or "long" or "double" or "decimal" or "float" or "bool"
-        or "DateTime" or "DateOnly" or "TimeOnly" or "TimeSpan" or "Guid";
-
-    /// <summary>Maps a type spelling (after <see cref="ToClrTypeName"/>) to the CLR type it names, when that type is one
-    /// the domain prelude holds. The prelude's own ground vocabulary, not a language's keywords: a name C# could resolve
-    /// but the prelude does not hold (<c>short</c>, <c>Uri</c>) maps to nothing.</summary>
-    public static bool TryClrType(string clrTypeName, out Type type) =>
-        ClrTypes.TryGetValue(clrTypeName, out type!);
-
-    private static readonly FrozenDictionary<string, Type> ClrTypes = new Dictionary<string, Type>(StringComparer.Ordinal) {
-        ["string"] = typeof(string),
-        ["long"] = typeof(long),
-        ["int"] = typeof(int),
-        ["bool"] = typeof(bool),
-        ["decimal"] = typeof(decimal),
-        ["float"] = typeof(float),
-        ["double"] = typeof(double),
-        ["Guid"] = typeof(Guid),
-        ["byte[]"] = typeof(byte[]),
-        ["DateOnly"] = typeof(DateOnly),
-        ["DateTime"] = typeof(DateTime),
-        ["TimeOnly"] = typeof(TimeOnly),
-        ["TimeSpan"] = typeof(TimeSpan),
-    }.ToFrozenDictionary(StringComparer.Ordinal);
-
-    /// <summary>Static default member on a CLR value type (MinValue / Empty / Zero).</summary>
-    public static bool TryDefaultMember(string clrTypeName, out string typeName, out string memberName) {
-        switch (clrTypeName) {
-            case "DateTime":
-                typeName = "DateTime";
-                memberName = "MinValue";
-                return true;
-            case "DateOnly":
-                typeName = "DateOnly";
-                memberName = "MinValue";
-                return true;
-            case "TimeOnly":
-                typeName = "TimeOnly";
-                memberName = "MinValue";
-                return true;
-            case "TimeSpan":
-                typeName = "TimeSpan";
-                memberName = "Zero";
-                return true;
-            case "Guid":
-                typeName = "Guid";
-                memberName = "Empty";
-                return true;
-            default:
-                typeName = "";
-                memberName = "";
-                return false;
-        }
-    }
-
     public static string ToCamelCase(string name) {
         if (string.IsNullOrEmpty(name) || char.IsLower(name[0]))
             return name;

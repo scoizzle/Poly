@@ -57,7 +57,7 @@ internal static class TargetTypeAdapter {
     /// </summary>
     internal static OptionalTypeReference? OptionalSlot(DomainTypeReference target, LoweringContext ctx) {
         var typed = DomainModuleLowering.TryResolveEnumType(ctx.Domain, ctx.Analysis, target.TypeName, out _)
-            || DomainTypeMapping.TryClrType(RuntimeAnalysisCache.ClrTypeName(ctx.Domain, target.TypeName), out _);
+            || RuntimeAnalysisCache.ResolveClrType(ctx.Domain, target.TypeName) is not null;
         return typed
             ? new OptionalTypeReference(DomainModuleLowering.MapDomainTypeRef(target, ctx.Domain, ctx.Analysis))
             : null;
@@ -65,7 +65,7 @@ internal static class TargetTypeAdapter {
 
     /// <summary>The mapped CLR type name of a DSL type is <c>decimal</c>.</summary>
     internal static bool IsDecimal(Domain domain, string typeName) =>
-        RuntimeAnalysisCache.ClrTypeName(domain, typeName) is "decimal";
+        RuntimeAnalysisCache.ResolveClrType(domain, typeName) == typeof(decimal);
 
     private static bool IsEntityType(Domain domain, string typeName) =>
         domain.Types.OfType<Entity>().Any(e =>

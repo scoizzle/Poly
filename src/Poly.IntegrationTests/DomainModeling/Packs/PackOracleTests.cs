@@ -1,3 +1,4 @@
+using Poly.Extensions.Storage;
 using System.Diagnostics;
 using System.Net;
 using System.Text;
@@ -1999,7 +2000,7 @@ public class PackOracleTests {
             });
         var topology = Poly.DomainModeling.Analysis.EffectTopologyPass.Scan(domain);
         var aggregate = Poly.DomainModeling.Analysis.OwnershipAggregatePass.BuildAggregate(domain, null, topology);
-        var stageName = new Poly.DomainModeling.Analysis.StorageAnalyzer(domain).Analyze(aggregate, topology)
+        var stageName = new Poly.Extensions.Storage.StorageAnalyzer(domain).Analyze(aggregate, topology)
             .Entities.Single(e => e.Name == "Profile").StagePropertyName;
         expected[JsonNamingPolicy.CamelCase.ConvertName(stageName!)] = JsonValueKind.String;
 

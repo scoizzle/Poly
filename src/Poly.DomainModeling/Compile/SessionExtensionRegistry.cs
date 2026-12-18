@@ -15,7 +15,8 @@ public sealed class SessionExtensionRegistry {
 
     private SessionExtensionRegistry(SessionExtensionRegistry source) {
         ArgumentNullException.ThrowIfNull(source);
-        _extensions.AddRange(source._extensions);
+        foreach (var extension in source._extensions)
+            _extensions.Add(extension is ICloneable cloneable ? cloneable.Clone() : extension);
     }
 
     /// <summary>Adds one extension instance. A null value throws; the same type may be added more than once.</summary>

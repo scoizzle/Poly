@@ -1,10 +1,11 @@
+using Poly.Extensions.Storage;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
-using Poly.Packs.Sqlite;
+using Poly.Extensions.Storage.Sqlite;
 
 namespace Poly.Tests.DomainModeling.Compile;
 
@@ -191,7 +192,7 @@ public class PipelineTransformationTests {
         var analysis = session.Analyze(domain);
         var cached = RuntimeAnalysisCache.GetOrAnalyze(domain);
         await Assert.That(ReferenceEquals(analysis, cached)).IsTrue();
-        await Assert.That(RuntimeAnalysisCache.Session(domain).TypeMaps.ToSqlColumnType("Text"))
+        await Assert.That(RuntimeAnalysisCache.Session(domain).StorageTypeMaps.ToSqlColumnType("Text"))
             .IsEqualTo("TEXT");
         await Assert.That(analysis.GetMetadata<StorageMappingMetadata>(domain)).IsNotNull();
     }

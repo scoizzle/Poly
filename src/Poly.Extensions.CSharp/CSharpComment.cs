@@ -2,7 +2,7 @@ namespace Poly.Extensions.CSharp;
 
 /// <summary>
 /// One source comment the scanner kept, with where its opening delimiter started. The reader turns
-/// these into <see cref="Poly.Ast.Nodes.Comment"/> statements at the next statement boundary; the
+/// these into <see cref="Poly.AbstractSyntax.Nodes.Comment"/> statements at the next statement boundary; the
 /// writer prints them back, so a body round-trips with its notes.
 /// </summary>
 /// <param name="Text">Body without the delimiters.</param>

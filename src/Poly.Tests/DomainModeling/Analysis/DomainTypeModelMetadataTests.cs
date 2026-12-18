@@ -44,7 +44,7 @@ public class DomainTypeModelMetadataTests {
         // T-05b: the analyzer's own name table is gone (one resolver: the model). With no domain there is no model,
         // so no name types and the walk fails closed with DMSEM006 instead of checking names through a second table.
         var item = Item();
-        var analysis = new Poly.Analysis.AnalyzerBuilder()
+        var analysis = new Poly.AbstractSyntax.Analysis.AnalyzerBuilder()
             .AddAnalyzer(new DomainCatalogPass())
             .AddAnalyzer(new ExpressionTypeAnalyzer())
             .Build()

@@ -3,8 +3,8 @@ using Poly.DomainModeling.Ontology;
 using Action = Poly.DomainModeling.Ontology.Action;
 using Add = Poly.DomainModeling.Ontology.Add;
 using Subtract = Poly.DomainModeling.Ontology.Subtract;
-using Poly.Analysis;
-using Poly.Ast;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Effects;
 

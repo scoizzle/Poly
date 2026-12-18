@@ -2,8 +2,8 @@ using System.Globalization;
 
 using Poly.Grammar;
 using Poly.Introspection.CommonLanguageRuntime;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 using Poly.Interpretation;
 namespace Poly.Extensions.CSharp;
@@ -141,7 +141,7 @@ public static class CSharpReader {
         private AttributeNode FoldAttribute(MatchResult<CSharpToken, CSharpTokenKind> match) {
             var name = FoldName(Child(match, "name"));
             var arguments = MaybeChild(match, "args") is { } args
-                ? FoldArgList(args).Cast<Poly.Ast.Nodes.Expression>().ToArray()
+                ? FoldArgList(args).Cast<Poly.AbstractSyntax.Nodes.Expression>().ToArray()
                 : [];
             return new AttributeNode(name, arguments);
         }
@@ -429,7 +429,7 @@ public static class CSharpReader {
             if (MaybeChild(match, "ctor-base") is { } baseMatch) {
                 ctor = ctor with {
                     BaseConstructorInvocation = new BaseConstructorInvocationNode(
-                        [.. FoldArgList(baseMatch.Children[0]).Cast<Poly.Ast.Nodes.Expression>()]),
+                        [.. FoldArgList(baseMatch.Children[0]).Cast<Poly.AbstractSyntax.Nodes.Expression>()]),
                 };
             }
             return ctor;
@@ -804,7 +804,7 @@ public static class CSharpReader {
                         // A `throw` in expression position; the operand is a full
                         // expression (C# `throw_expression : 'throw' expression`).
                         if (match.PatternName == "throw")
-                            return new ThrowExpression((Poly.Ast.Nodes.Expression)FoldExpr(match.Children[0]));
+                            return new ThrowExpression((Poly.AbstractSyntax.Nodes.Expression)FoldExpr(match.Children[0]));
                         var condition = FoldExpr(match.Children[0]);
                         var tail = MaybeChild(match, "cond-tail");
                         return tail is null
@@ -1100,7 +1100,7 @@ public static class CSharpReader {
         private Node FoldInterpolatedString(CSharpToken token) {
             var raw = token.Text;
             var literals = new List<string>();
-            var holes = new List<Poly.Ast.Nodes.Expression>();
+            var holes = new List<Poly.AbstractSyntax.Nodes.Expression>();
             var literal = new StringBuilder();
             var i = 0;
             while (i < raw.Length) {
@@ -1162,7 +1162,7 @@ public static class CSharpReader {
             return -1;
         }
 
-        private Poly.Ast.Nodes.Expression ReadInterpolationHole(string holeText, CSharpToken token, int offsetInRaw) {
+        private Poly.AbstractSyntax.Nodes.Expression ReadInterpolationHole(string holeText, CSharpToken token, int offsetInRaw) {
             var absoluteCol = token.Col + 2 + offsetInRaw;
             if (holeText.Trim().Length == 0)
                 throw GrammarError.Error("Empty interpolation hole '{}'.", token.Line, absoluteCol);
@@ -1172,7 +1172,7 @@ public static class CSharpReader {
                 throw GrammarError.Error(
                     $"Unsupported interpolation hole '{{{holeText}}}'; format specifiers and alignment are not part of the exported subset.",
                     token.Line, absoluteCol + sub.Current.Col - 1);
-            return folded as Poly.Ast.Nodes.Expression
+            return folded as Poly.AbstractSyntax.Nodes.Expression
                 ?? throw GrammarError.Error(
                     $"Interpolation hole '{{{holeText}}}' is not a value expression.", token.Line, absoluteCol);
         }

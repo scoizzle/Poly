@@ -23,11 +23,11 @@ public class PatternDefinitionTests {
         return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
     }
 
-    private static List<Poly.Analysis.Diagnostic> Errors(EvolutionResult r) => r.Analysis.Diagnostics
+    private static List<Poly.AbstractSyntax.Analysis.Diagnostic> Errors(EvolutionResult r) => r.Analysis.Diagnostics
         .Where(d => d.Severity == DiagnosticSeverity.Error)
         .ToList();
 
-    private static List<Poly.Analysis.Diagnostic> RegexErrors(EvolutionResult r) => Errors(r)
+    private static List<Poly.AbstractSyntax.Analysis.Diagnostic> RegexErrors(EvolutionResult r) => Errors(r)
         .Where(d => d.Code == DomainModelDiagnosticCodes.SemanticConstraintMismatch)
         .ToList();
 

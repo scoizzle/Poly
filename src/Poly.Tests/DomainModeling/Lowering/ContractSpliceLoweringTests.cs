@@ -101,13 +101,13 @@ public sealed class ContractSpliceLoweringTests {
     }
     [Test]
     public async Task ContributedBody_FailureExpression_AgreesOnSimulateAndPrintedCsharp() {
-        var bodies = new Dictionary<string, Func<Poly.Ast.Nodes.Block>>(StringComparer.Ordinal) {
-            ["Charge"] = () => new Poly.Ast.Nodes.Block([
-                new Poly.Ast.Nodes.Return(
-                    new Poly.Ast.Nodes.Invoke(
-                        new Poly.Ast.Nodes.Member(
-                            new Poly.Ast.Nodes.NamedTypeReference("DomainResult"), "Failure"),
-                        new Poly.Ast.Nodes.Constant("declined"))),
+        var bodies = new Dictionary<string, Func<Poly.AbstractSyntax.Nodes.Block>>(StringComparer.Ordinal) {
+            ["Charge"] = () => new Poly.AbstractSyntax.Nodes.Block([
+                new Poly.AbstractSyntax.Nodes.Return(
+                    new Poly.AbstractSyntax.Nodes.Invoke(
+                        new Poly.AbstractSyntax.Nodes.Member(
+                            new Poly.AbstractSyntax.Nodes.NamedTypeReference("DomainResult"), "Failure"),
+                        new Poly.AbstractSyntax.Nodes.Constant("declined"))),
             ]),
         };
         var library = new ContractLibrary(

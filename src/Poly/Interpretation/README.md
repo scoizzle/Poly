@@ -1,6 +1,6 @@
 # Poly.Interpretation
 
-Generic **language VM** for programs expressed as `Poly.Ast` Syntax trees. DomainModeling is a client that lowers into this language.
+Generic **language VM** for programs expressed as `Poly.AbstractSyntax` Syntax trees. DomainModeling is a client that lowers into this language.
 
 **Platform map:** [`docs/CORE.md`](../../../docs/CORE.md) — boundaries, node replacement, direct AST→VM (read before inventing parallel paths).
 
@@ -333,7 +333,7 @@ to emit the LINQ Expression. Add emit tests in `src/Poly.Tests/Interpretation/`.
 |----------|-----|
 | `src/Poly.Tests/Interpretation/` | VM correctness, direct lowering, integration tests |
 | `LanguageVmTests` | One `Interpreter.Compile` + execute or compile-reject per executable `CompileNodeInner` kind |
-| `LanguageSurfaceTests` | Inventory: Executable / CompileReject / AnalysisOnly for every `Poly.Ast` `Node` |
+| `LanguageSurfaceTests` | Inventory: Executable / CompileReject / AnalysisOnly for every `Poly.AbstractSyntax` `Node` |
 | [`docs/plans/archive/interpretation/`](https://github.com/scoizzle/Poly/blob/067bde75f69646fdf134f7c53ffdf62b463f24fd/docs/plans/archive/interpretation/README.md) | **Archived** pre-direct-ABI plans (do not execute) |
 | [`docs/plans/archive/v2-to-v3/master-roadmap.md`](https://github.com/scoizzle/Poly/blob/067bde75f69646fdf134f7c53ffdf62b463f24fd/docs/plans/archive/v2-to-v3/master-roadmap.md) | Milestone history (archived) |
 | [`docs/plans/archive/interpretation/interpretation-system-architecture-review.md`](https://github.com/scoizzle/Poly/blob/067bde75f69646fdf134f7c53ffdf62b463f24fd/docs/plans/archive/interpretation/interpretation-system-architecture-review.md) | Holistic architecture review (historical) |
@@ -360,7 +360,7 @@ Syntax types Interpretation most often compiles:
 - **Shrink (compile-reject):** `Await`, `ParameterReference`, type names as values (`NamedTypeReference` / `TypeReference` / `ClrTypeReference` / `PrimitiveTypeReference` / `TypeDefinitionReference`)
 - **Comment:** statement no-op; not a VM value
 
-Full taxonomy: `src/Poly/Ast/Nodes/`. Inventory: `LanguageSurfaceTests`.
+Full taxonomy: `src/Poly.AbstractSyntax/Nodes/`. Inventory: `LanguageSurfaceTests`.
 
 ---
 

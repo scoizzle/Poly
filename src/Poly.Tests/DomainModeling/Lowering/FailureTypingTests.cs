@@ -276,10 +276,10 @@ public class FailureTypingTests {
         }
         """;
 
-    private static IReadOnlyList<Poly.Analysis.Diagnostic> Errors(string dsl) {
+    private static IReadOnlyList<Poly.AbstractSyntax.Analysis.Diagnostic> Errors(string dsl) {
         var changes = new PolyDslParser(dsl, ParitySessions.Create()).Parse();
         var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: ParitySessions.Create());
-        return [.. evolved.Analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)];
+        return [.. evolved.Analysis.Diagnostics.Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)];
     }
 
     // L-03c (orchestrator ruling): a subscription peer binder prints as the handler's parameter, and the handler body

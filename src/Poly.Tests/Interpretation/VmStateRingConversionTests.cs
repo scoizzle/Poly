@@ -126,7 +126,7 @@ public class VmStateRingConversionTests {
     [Test]
     public async Task UntypedParameter_IsObject_InTheAnalysisAsAtTheDoor() {
         var refused = CSharpInterpreter.Analyze(new Equal(new Parameter("x"), new Constant(42)))
-            .Diagnostics.Where(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message).ToArray();
+            .Diagnostics.Where(static d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message).ToArray();
         await Assert.That(refused.Length).IsEqualTo(1);
         await Assert.That(refused[0]).Contains($"'{nameof(Object)}'").And.Contains($"'{nameof(Int32)}'");
         foreach (var value in new object?[] { 42, "s", null }) {

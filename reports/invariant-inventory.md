@@ -45,7 +45,7 @@ The suite is overwhelmingly behavior tests: 27 of 8,173 (0.3%) are invariant-onl
 
 ## Invariant-only, kept as tests
 
-These hold for types or source files, not for runtime state. A production guard would have to scan the assembly with reflection at startup in the shipped compiler. That costs startup time, works against trimming, and `System.Reflection` is banned in `Poly/Ast`, `Poly.Introspection` and `Poly/Interpretation/Analysis` (`Style/ArchitectureBoundaryTests`). A build-time check is the right home: these tests, or a Roslyn analyzer later.
+These hold for types or source files, not for runtime state. A production guard would have to scan the assembly with reflection at startup in the shipped compiler. That costs startup time, works against trimming, and `System.Reflection` is banned in `Poly.AbstractSyntax`, `Poly.Introspection` and `Poly/Interpretation/Analysis` (`Style/ArchitectureBoundaryTests`). A build-time check is the right home: these tests, or a Roslyn analyzer later.
 
 | test | invariant | where a guard would belong |
 |---|---|---|
@@ -55,7 +55,7 @@ These hold for types or source files, not for runtime state. A production guard 
 | `DomainModeling/Parsing/TokenShapeTests.cs:31` `NoProductionTokenCarriesAString` | no token struct holds a string | type layout (assembly scan) |
 | `DomainModeling/Parsing/TokenShapeTests.cs:38` `..._AllowListHasNoStaleEntry` | the test's allow-list is current | test data |
 | `Interpretation/NodeFactsTotalityTests.cs:25` `EveryConcreteNodeType_HasAFact` | every concrete `Node` has a `NodeFacts` row | `NodeFacts.All` (assembly scan) |
-| `Interpretation/SemanticDispatchTotalityTests.cs:64` `EverySemanticDispatchSite_DecidesEveryKind` | every dispatch site decides every Ast kind | source scan; no runtime home |
+| `Interpretation/SemanticDispatchTotalityTests.cs:64` `EverySemanticDispatchSite_DecidesEveryKind` | every dispatch site decides every AbstractSyntax kind | source scan; no runtime home |
 | `Interpretation/PrintedSubsetVmTests.cs:50` `EveryCompileRejectKind_HasPrintForm` | the test's print-form table covers the reject set | test data |
 | `Interpretation/LoweredTreeOperandCoverageTests.cs:451` `EveryNodeFactsKind_IsClassified` | the test's classification covers every kind | test data |
 | `Interpretation/LoweredTreeOperandCoverageTests.cs:587` `GapLedger_RowsAreSortedAndUnique` | the gap ledger is sorted and unique | `Poly.Tests/TestHelpers/OperandGapLedger.cs`, at construction (test helper) |

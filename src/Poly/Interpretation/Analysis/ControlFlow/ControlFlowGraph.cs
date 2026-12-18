@@ -1,4 +1,4 @@
-using Poly.Ast;
+using Poly.AbstractSyntax;
 
 namespace Poly.Interpretation.Analysis.ControlFlow;
 

@@ -217,7 +217,7 @@ public class ExactIntervalTests {
         return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
     }
 
-    private static List<Poly.Analysis.Diagnostic> EffectErrors(EvolutionResult result) =>
+    private static List<Poly.AbstractSyntax.Analysis.Diagnostic> EffectErrors(EvolutionResult result) =>
         result.Analysis.Diagnostics
             .Where(d => d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation
                 && d.Severity == DiagnosticSeverity.Error)

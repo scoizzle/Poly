@@ -1,10 +1,11 @@
 using System.Collections.Concurrent;
+using Poly.AbstractSyntax.Analysis;
 
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Interpretation;
 using Poly.Introspection.CommonLanguageRuntime;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Meaning;
 

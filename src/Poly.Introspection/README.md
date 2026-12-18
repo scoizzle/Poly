@@ -63,7 +63,7 @@ nothing in the Root-adjacent contract says how a platform spells one.
 
 A type system (`ITypeSystem`, #998) holds what a set of definitions is: its `Sources` (`ITypeSource`: the definitions a
 source declares in a namespace, `TypesIn`/`TypeIn`), `Resolve(qualifiedName)`, its words (`Bind`/`Spell`) and its rules;
-a layered system names its `Target`. An analysis decides by its own layer (`Poly.Analysis.AnalysisTypeSystem`): its own
+a layered system names its `Target`. An analysis decides by its own layer (`Poly.AbstractSyntax.Analysis.AnalysisTypeSystem`): its own
 sources answer a name first, then its target. `ITypeDefinitionProvider` and the fallback stack
 `TypeDefinitionProviderCollection` are gone (T12b). The runtime-`Type` handle is not on any contract: the CLR registry
 answers it internally, and a consumer reaches it through `ClrDefinitionOf`, which walks the system and its

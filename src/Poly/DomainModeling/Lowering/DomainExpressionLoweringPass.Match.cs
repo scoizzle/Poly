@@ -2,10 +2,10 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 
-using SN = Poly.Ast.Nodes;
-using Poly.Ast;
+using SN = Poly.AbstractSyntax.Nodes;
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Meaning;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
 

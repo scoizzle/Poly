@@ -1,7 +1,7 @@
 using Poly.DomainModeling.Ontology;
 
 using Subtract = Poly.DomainModeling.Ontology.Subtract;
-using Poly.Analysis;
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Analysis;

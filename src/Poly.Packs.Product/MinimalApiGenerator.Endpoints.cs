@@ -1,5 +1,5 @@
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Libraries.Storage;
 
@@ -153,7 +153,7 @@ public sealed partial class MinimalApiGenerator {
             && GetRequiredScalarSlots(entity).Any(slot => string.Equals(slot.Name, keyMember, StringComparison.Ordinal))) {
             var member = new Member(new Variable("dto"), keyMember);
             bodyNodes.Add(new IfStatement(
-                new Ast.Nodes.And(
+                new Poly.AbstractSyntax.Nodes.And(
                     new NotEqual(member, new Constant(null!)),
                     new Invoke(new Member(member, "Contains"), new Constant("/"))),
                 new Block(new Return(ProblemResponse(400, "Bad Request",
@@ -173,7 +173,7 @@ public sealed partial class MinimalApiGenerator {
                 new Constant(null!),
                 LoadByRouteKey(Pluralize(target), _storageLookup[target], Given()))));
             bodyNodes.Add(new IfStatement(
-                new Ast.Nodes.And(
+                new Poly.AbstractSyntax.Nodes.And(
                     new NotEqual(Given(), new Constant(null!)),
                     new Equal(new Variable(local), new Constant(null!))),
                 new Block(new Return(ProblemResponse(404, "Not Found", $"{target} not found")))));
@@ -206,7 +206,7 @@ public sealed partial class MinimalApiGenerator {
 
         // The failure's typed kind picks the status (DomainFailureStatus.Http).
         bodyNodes.Add(new IfStatement(
-            new Ast.Nodes.Not(new Member(new Variable(resultVarName), "IsSuccess")),
+            new Poly.AbstractSyntax.Nodes.Not(new Member(new Variable(resultVarName), "IsSuccess")),
             new Block(DomainFailureReturn(new Variable(resultVarName)))));
 
         // db.Set.Add(result.Value)
@@ -399,8 +399,8 @@ public sealed partial class MinimalApiGenerator {
                                     new Member(new TypeReference("db"), Pluralize(entity.Name)),
                                     "Where"),
                                 new Lambda([eParam2],
-                                    new Ast.Nodes.And(
-                                        new Ast.Nodes.Not(new Equal(
+                                    new Poly.AbstractSyntax.Nodes.And(
+                                        new Poly.AbstractSyntax.Nodes.Not(new Equal(
                                             new Member(eParam2, backRefName),
                                             new Constant(null!))),
                                         new Equal(
@@ -444,9 +444,9 @@ public sealed partial class MinimalApiGenerator {
                     LoadByRouteKey(Pluralize(entity.Name), childStore, new Variable(childKeyParam))));
                 var match = new Parameter("e");
                 detailBody.Add(new IfStatement(
-                    new Ast.Nodes.Or(
+                    new Poly.AbstractSyntax.Nodes.Or(
                         new Equal(new Variable("child"), new Constant(null!)),
-                        new Ast.Nodes.Not(
+                        new Poly.AbstractSyntax.Nodes.Not(
                             new Invoke(
                                 new Member(new Member(new Variable("parent"), pascalRel), "Any"),
                                 new Lambda([match],

@@ -443,7 +443,7 @@ static class PrintedModule {
             .ApplyAndAnalyze(changes, session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
+                .Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
         var cs = new CSharpGenerator().Generate(session.Lower(result.Root!, result.Analysis.RequireClean()));
         var compiled = Text(cs);

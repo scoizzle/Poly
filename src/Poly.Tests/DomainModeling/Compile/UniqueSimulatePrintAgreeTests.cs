@@ -149,7 +149,7 @@ public class UniqueSimulatePrintAgreeTests {
         await Assert.That(CodeOf(printedSecond)).IsEqualTo("A");
     }
 
-    private static (Domain Domain, Poly.Analysis.AnalysisResult Analysis, DomainSession Session) Evolve(string poly) =>
+    private static (Domain Domain, Poly.AbstractSyntax.Analysis.AnalysisResult Analysis, DomainSession Session) Evolve(string poly) =>
         StorageDomain.FromDsl(poly);
 
     private static object Invoke(object instance, string name, params (string Name, object? Value)[] arguments) {

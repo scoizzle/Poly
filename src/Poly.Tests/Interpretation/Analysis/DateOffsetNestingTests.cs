@@ -36,7 +36,7 @@ public class DateOffsetNestingTests {
 
     private static string Run(Node node, object?[] args) {
         var analysis = CSharpInterpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
-        var errors = string.Join(" / ", analysis.Diagnostics.Where(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message));
+        var errors = string.Join(" / ", analysis.Diagnostics.Where(static d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message));
         if (errors.Length > 0)
             return "ERROR: " + errors;
         try {

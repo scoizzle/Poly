@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology.Contract;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Compile;
 

@@ -1,8 +1,8 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Analysis;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Ontology.Effects;
 
 namespace Poly.DomainModeling.Lowering;
@@ -133,7 +133,7 @@ public sealed partial class DomainToCSharpExporter {
                                 new Block([DomainResultSuccess()]))
                         ]));
                     var emptyCheck = new IfStatement(
-                        new Poly.Ast.Nodes.Not(matchedVar),
+                        new Poly.AbstractSyntax.Nodes.Not(matchedVar),
                         new Block([DomainResultSuccess()]));
                     var alreadyWatched = new IfStatement(
                         InWatchedStages(
@@ -172,7 +172,7 @@ public sealed partial class DomainToCSharpExporter {
                                 ]))
                         ]));
                     var noneMatched = new IfStatement(
-                        new Poly.Ast.Nodes.Not(matchedVar),
+                        new Poly.AbstractSyntax.Nodes.Not(matchedVar),
                         new Block([DomainResultSuccess()]));
                     handlerBody = Prefixed(
                         [new Assignment(matchedVar, new Constant(false)), gateLoop, noneMatched],

@@ -46,7 +46,7 @@ public class DomainTypeModelTests {
         // analysis the model is built with that analysis' layer, so its entities are the layer's.
         var maps = new TypeMappingRegistry();
         TemporalTypeMaps.Apply(maps);
-        var layer = new Poly.Analysis.AnalysisTypeSystem(Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
+        var layer = new Poly.AbstractSyntax.Analysis.AnalysisTypeSystem(Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         var model = new DomainTypeModel(BuildDomain(), maps, layer);
 
         await Assert.That(model.Resolve("Order").Definition!.System).IsSameReferenceAs(layer);
@@ -59,7 +59,7 @@ public class DomainTypeModelTests {
         // entity's implicit top type is its chain's object, as before #998 T12c.
         var maps = new TypeMappingRegistry();
         TemporalTypeMaps.Apply(maps);
-        var layer = new Poly.Analysis.AnalysisTypeSystem(
+        var layer = new Poly.AbstractSyntax.Analysis.AnalysisTypeSystem(
             new Poly.DomainModeling.Meaning.DomainTypeSystem(maps, Poly.Extensions.CSharp.CSharpTypeSystem.Shared));
         var model = new DomainTypeModel(BuildDomain(), maps, layer);
 

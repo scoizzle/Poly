@@ -4,8 +4,8 @@ using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Runtime;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology.Constraints;
 
@@ -298,7 +298,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
             var value = arguments[1];
             if (index + 2 < nodes.Count
                 && nodes[index + 1] is IfStatement guard
-                && guard.Condition is Poly.Ast.Nodes.Not {
+                && guard.Condition is Poly.AbstractSyntax.Nodes.Not {
                     Value: Member { Value: Variable cond, MemberName: "IsSuccess" }
                 }
                 && string.Equals(cond.Name, check.Name, StringComparison.Ordinal)
@@ -330,7 +330,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
                     new NotEqual(value, new Constant(null)),
                     new Block([
                         new IfStatement(
-                            new Poly.Ast.Nodes.Not(ObjectEquals(self, value)),
+                            new Poly.AbstractSyntax.Nodes.Not(ObjectEquals(self, value)),
                             new Block([
                                 new IfStatement(
                                     PortCall("Exists", value),
@@ -340,9 +340,9 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
                 new Assignment(previous, self),
                 new Assignment(match.Destination, value),
                 new IfStatement(
-                    new Poly.Ast.Nodes.And(
+                    new Poly.AbstractSyntax.Nodes.And(
                         new NotEqual(previous, new Constant(null)),
-                        new Poly.Ast.Nodes.Not(ObjectEquals(previous, value))),
+                        new Poly.AbstractSyntax.Nodes.Not(ObjectEquals(previous, value))),
                     new Block([PortCall("Release", previous)])),
                 new IfStatement(
                     new NotEqual(value, new Constant(null)),

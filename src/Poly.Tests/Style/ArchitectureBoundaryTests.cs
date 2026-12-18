@@ -24,7 +24,7 @@ namespace Poly.Tests.Style;
 /// </summary>
 public class ArchitectureBoundaryTests {
     private static readonly string[] ScannedRoots = [
-        "src/Poly/Ast",
+        "src/Poly.AbstractSyntax",
         "src/Poly.Introspection",
         "src/Poly/Interpretation/Analysis"
     ];
@@ -63,12 +63,14 @@ public class ArchitectureBoundaryTests {
         ["src/Poly/Interpretation/Analysis/Semantics/AvailableExpressionPass.cs"] = ("reads an array's runtime type; removing row: #999", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1 }),
         ["src/Poly/Interpretation/Analysis/Semantics/AwaitPattern.cs"] = ("awaiter reflection and CLR members; removing row: I9 (#972)", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1, ["typeof("] = 7 }),
         ["src/Poly/Interpretation/Analysis/Semantics/ClrTypeResolution.cs"] = ("resolves a CLR type reference; removing row: #999", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1 }),
+        ["src/Poly.AbstractSyntax/Analysis/AnalysisSettings.cs"] = ("generic metadata keying; removing row: #999", new(StringComparer.Ordinal) { ["typeof("] = 3 }),
+        ["src/Poly.AbstractSyntax/Analysis/NodeMetadataStore.cs"] = ("generic metadata keying; removing row: #999", new(StringComparer.Ordinal) { ["typeof("] = 5 }),
         ["src/Poly/Interpretation/Analysis/Semantics/ConstantOperandRule.cs"] = ("the ulong and nuint operand rule, a numeric category stated twice; removing row: #954", new(StringComparer.Ordinal) { ["typeof("] = 4 }),
         ["src/Poly/Interpretation/Analysis/Semantics/IteratorLegalityAnalyzer.cs"] = ("CLR type facts; removing row: #999", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1, ["typeof("] = 2 }),
         ["src/Poly/Interpretation/Analysis/Semantics/LambdaReturnTypeAnalyzer.cs"] = ("CLR type facts; removing row: #999", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1, ["typeof("] = 1 }),
         ["src/Poly/Interpretation/Analysis/Semantics/SyntaxTypeCompatibilityAnalyzer.cs"] = ("the CLR category table and its type references (T-28); removing row: #954", new(StringComparer.Ordinal) { ["CLR type predicate"] = 5, ["GetRuntimeType"] = 22, ["Nullable.GetUnderlyingType"] = 8, ["RuntimeType"] = 3, ["typeof("] = 56 }), // 56: owner ruling 2026-11-23 (#805): the dispatch key [typeof(SwitchStatement)] names an AST node kind, not a CLR fact (#1000)
         ["src/Poly/Interpretation/Analysis/Semantics/TypeAndMemberResolutionPass.cs"] = ("CLR type statements the pass still makes; removing row: #999", new(StringComparer.Ordinal) { ["CLR type predicate"] = 1, ["GetRuntimeType"] = 17, ["Nullable.GetUnderlyingType"] = 5, ["RuntimeType"] = 1, ["typeof("] = 31 }),
-        ["src/Poly/Interpretation/Analysis/Semantics/TypeDefinitionNodeAnalyzer.cs"] = ("CLR type facts; removing row: #999", new(StringComparer.Ordinal) { ["CLR type predicate"] = 1, ["GetRuntimeType"] = 1, ["Nullable.GetUnderlyingType"] = 1, ["RuntimeType"] = 5, ["typeof("] = 10 }),
+        ["src/Poly.AbstractSyntax/Analysis/TypeDefinitionNodeAnalyzer.cs"] = ("CLR type facts; removing row: #999", new(StringComparer.Ordinal) { ["CLR type predicate"] = 1, ["GetRuntimeType"] = 1, ["Nullable.GetUnderlyingType"] = 1, ["RuntimeType"] = 5, ["typeof("] = 10 }),
     };
 
     [Test]
@@ -146,17 +148,17 @@ public class ArchitectureBoundaryTests {
             var relative = Path.GetRelativePath(repo, file).Replace('\\', '/');
             if (relative.Contains("/obj/") || relative.EndsWith(".g.cs", StringComparison.Ordinal))
                 continue;
-            if (Regex.IsMatch(StripCommentsAndStrings(await File.ReadAllTextAsync(file)), @"\bPoly\.Ast\b"))
+            if (Regex.IsMatch(StripCommentsAndStrings(await File.ReadAllTextAsync(file)), @"\bPoly\.AbstractSyntax\b"))
                 offenders.Add(relative);
         }
 
         await Assert.That(string.Join(", ", offenders)).IsEmpty()
-            .Because("Poly.Introspection names no Poly.Ast type");
+            .Because("Poly.Introspection names no Poly.AbstractSyntax type");
     }
 
     [Test]
     public async Task Introspection_UsesNoAstType_InItsCompiledCode() {
-        // The text scan cannot see an AST type the global usings import (Poly.Ast's Node, NodeId, NodeExtensions) or one
+        // The text scan cannot see an AST type the global usings import (Poly.AbstractSyntax's Node, NodeId, NodeExtensions) or one
         // reached through var or a member's return type, so this reads what Introspection compiled to: every signature,
         // local and IL operand of every type declared in a Poly.Introspection namespace (#998 T13).
         var assembly = typeof(Poly.Introspection.ITypeSystem).Assembly;
@@ -252,7 +254,7 @@ public class ArchitectureBoundaryTests {
         }
 
         await Assert.That(string.Join("; ", offenders)).IsEmpty()
-            .Because("Poly.Introspection's compiled code uses no Poly.Ast type");
+            .Because("Poly.Introspection's compiled code uses no Poly.AbstractSyntax type");
 
         static bool IsIntrospection(Type type) {
             var outer = type;
@@ -266,7 +268,7 @@ public class ArchitectureBoundaryTests {
                 return false;
             if (type.HasElementType)
                 return NamesAst(type.GetElementType());
-            if (type.Namespace is "Poly.Ast" || type.Namespace?.StartsWith("Poly.Ast.", StringComparison.Ordinal) == true)
+            if (type.Namespace is "Poly.AbstractSyntax" || type.Namespace?.StartsWith("Poly.AbstractSyntax.", StringComparison.Ordinal) == true)
                 return true;
             return type.IsGenericType && !type.IsGenericTypeDefinition && type.GetGenericArguments().Any(NamesAst);
         }

@@ -604,7 +604,7 @@ public class AtomicityParityTests {
         var changes = new PolyDslParser(dsl).Parse();
         var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         return [.. result.Analysis.Diagnostics
-            .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
+            .Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)
             .Select(d => d.Code ?? "")];
     }
 

@@ -1,14 +1,14 @@
 using System.Linq.Expressions;
 using System.Reflection;
 
-using Poly.Analysis;
+using Poly.AbstractSyntax.Analysis;
 using Poly.Interpretation.Analysis;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using static System.Linq.Expressions.Expression;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Vm.Abi;
 
@@ -394,7 +394,9 @@ public static partial class AbiEmitter {
                 or PropertyInitializerDefinitionNode or PropertySetterDefinitionNode
                 or ResolvedTypeReference or TypeDefinitionNode or UnionTypeReference
                 or Poly.DomainModeling.Ontology.DomainObject =>
-                throw new NotSupportedException($"AbiEmitter: unsupported node type {node.GetType().Name}")
+                throw new NotSupportedException($"AbiEmitter: unsupported node type {node.GetType().Name}"),
+            // Node is open across the module boundary so domain nodes may derive from it; an unknown kind is unsupported.
+            _ => throw new NotSupportedException($"AbiEmitter: unsupported node type {node.GetType().Name}")
         };
     }
 

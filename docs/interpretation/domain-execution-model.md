@@ -60,7 +60,7 @@ When a domain concept cannot be expressed in the current Syntax AST (e.g. a coll
 │                        │                                         │
 │                        ▼                                         │
 │  ┌──────────────────────────────────────────────────────────┐    │
-│  │              Syntax AST (Poly.Ast.Nodes)                 │    │
+│  │              Syntax AST (Poly.AbstractSyntax.Nodes)                 │    │
 │  │  65+ node types — Member, Constant, Assignment, Block,  │    │
 │  │  IfStatement, Equal, Add, Invoke, Parameter, etc.       │    │
 │  └──────────────────────────┬───────────────────────────────┘    │

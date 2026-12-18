@@ -142,7 +142,7 @@ Checked against master `9db8868f`, except difference 1, which was updated for ma
 **Already matches the design**
 - Load: `DomainSession` (`Compile/DomainSession.cs`) with `SessionBuilder` and `IDomainLibrary`; unknown/duplicate library ids throw.
 - Analyze: ordered passes (`Analyzer`, `StructuralDomainAnalyzer`, `DomainCatalogPass`, ... `AuthoringSuggestionAnalyzer`); library passes append after core (`HttpSurfacePass`, `StoragePass`).
-- Hints already exist: `DiagnosticSeverity.Hint` (`Poly/Analysis/Diagnostic.cs`), emitted by `AuthoringSuggestionAnalyzer` and `RuleCoverageAnalyzer`, message only.
+- Hints already exist: `DiagnosticSeverity.Hint` (`src/Poly.AbstractSyntax/Analysis/Diagnostic.cs`), emitted by `AuthoringSuggestionAnalyzer` and `RuleCoverageAnalyzer`, message only.
 - Stop on errors is enforced for evolution (`Evolution/DomainEvolution.cs`, rollback when `HasErrors`), `DslCompiler`, and MCP `apply_dsl`.
 
 **Differences (biggest first)**

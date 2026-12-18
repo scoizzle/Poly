@@ -23,7 +23,8 @@
 		<ProjectReference Include="..\Poly.DslCompiler\Poly.DslCompiler.csproj" />
 		<ProjectReference Include="..\Poly.Packs.Product\Poly.Packs.Product.csproj" />
 		<ProjectReference Include="..\Poly.Packs.Sqlite\Poly.Packs.Sqlite.csproj" />
-	</ItemGroup>
+			<ProjectReference Include="..\Poly.AbstractSyntax\Poly.AbstractSyntax.csproj" />
+</ItemGroup>
 	<ItemGroup>
 		<!-- Data fixtures and helpers the in-process suite owns, compiled into this assembly rather than
 		     referencing Poly.Tests: a ProjectReference would register and run the whole unit suite here. -->

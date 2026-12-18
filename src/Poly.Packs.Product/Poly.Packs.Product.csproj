@@ -22,7 +22,8 @@
     <ProjectReference Include="../Poly.Extensions.CSharp/Poly.Extensions.CSharp.csproj" />
     <ProjectReference Include="../Poly.Packs.Sqlite/Poly.Packs.Sqlite.csproj" />
     <ProjectReference Include="../Poly.Packs.SqlServer/Poly.Packs.SqlServer.csproj" />
-  </ItemGroup>
+    <ProjectReference Include="../Poly.AbstractSyntax/Poly.AbstractSyntax.csproj" />
+</ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />

@@ -4,7 +4,7 @@ namespace Poly.DomainModeling.Evolution;
 
 /// <summary>
 /// The result of <see cref="DomainEvolution.Apply"/>. Mutation only: no analysis ran,
-/// and this value does not carry an <see cref="Poly.Analysis.AnalysisResult"/>.
+/// and this value does not carry an <see cref="Poly.AbstractSyntax.Analysis.AnalysisResult"/>.
 /// On a mutation error the original root is returned and the proposal is discarded.
 /// </summary>
 public sealed record MutationResult(

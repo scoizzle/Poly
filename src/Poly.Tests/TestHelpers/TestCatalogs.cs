@@ -1,4 +1,4 @@
-using Poly.Analysis;
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;

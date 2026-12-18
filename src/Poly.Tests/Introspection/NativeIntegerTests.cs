@@ -170,7 +170,7 @@ internal static class NativeIntegerGrid {
         catch (Exception ex) {
             return new(kind, left, right, oracle.Defined ? "defined: analysis throws" : "undefined: analysis throws", ex.GetType().Name);
         }
-        var error = analysis.Diagnostics.FirstOrDefault(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error);
+        var error = analysis.Diagnostics.FirstOrDefault(static d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error);
         if (error is not null)
             return new(kind, left, right, oracle.Defined ? "defined: rejected" : "undefined: rejected", Short(error.Message));
         VmProgram program;
@@ -383,7 +383,7 @@ public class NativeIntegerTests {
                 object right = shift ? 2 : native == typeof(nint) ? (nint)4 : (nuint)4;
                 var node = NativeIntegerGrid.Build(kind, new Constant(left), new Constant(right));
                 var analysis = CSharpInterpreter.Analyze(node);
-                await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message).ToArray()).IsEmpty().Because(kind.ToString());
+                await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message).ToArray()).IsEmpty().Because(kind.ToString());
                 await Assert.That(analysis.GetNodeReplacement(node)).IsNull().Because($"{native.Name} {kind} is not folded");
                 var program = CSharpInterpreter.Compile(node, analysis);
                 using var exec = CSharpInterpreter.Execute(program);
@@ -439,7 +439,7 @@ public class NativeIntegerTests {
         var seed = Activator.CreateInstance(to)!;
         var node = new Invoke(new Lambda([Param("p", to)], body), new Constant(seed));
         var analysis = CSharpInterpreter.Analyze(node);
-        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message).ToArray()).IsEmpty();
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message).ToArray()).IsEmpty();
         var program = CSharpInterpreter.Compile(node, analysis);
         foreach (var value in new[] { NativeIntegerGrid.Values[from].Stress, NativeIntegerGrid.Values[from].Plain }) {
             using var exec = CSharpInterpreter.Execute(program, value);
@@ -489,8 +489,8 @@ public class NativeIntegerTests {
                 new PropertyDefinitionNode("Signed", TypeReference.To(typeof(nint)), Getter: new PropertyGetterDefinitionNode()),
                 new PropertyDefinitionNode("Unsigned", TypeReference.To(typeof(nuint)), Getter: new PropertyGetterDefinitionNode())
             ]);
-        var context = Poly.Analysis.AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
-        new Poly.Interpretation.Analysis.Semantics.TypeDefinitionNodeAnalyzer().Analyze(context, holder);
+        var context = Poly.AbstractSyntax.Analysis.AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
+        new Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzer().Analyze(context, holder);
         var properties = context.TypeSystem.Resolve("NativeHolder")!.Properties.ToDictionary(static p => p.Name, static p => p.MemberTypeDefinition.GetRuntimeType());
         await Assert.That(properties["Signed"]).IsEqualTo(typeof(nint));
         await Assert.That(properties["Unsigned"]).IsEqualTo(typeof(nuint));
@@ -558,7 +558,7 @@ internal static class NativeConversionGrid {
     private static Parameter Param(string name, Type type) => new(name, TypeReference.To(type));
 
     private static string Errors(AnalysisResult analysis) =>
-        string.Join("; ", analysis.Diagnostics.Where(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message));
+        string.Join("; ", analysis.Diagnostics.Where(static d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message));
 
     /// <summary>Runs <paramref name="node"/> on each argument set and compares with C#'s answer for it.</summary>
     private static (string Class, string Detail) Run(Node node, IEnumerable<(object?[] Args, string Expected)> runs, Type? statedType) {

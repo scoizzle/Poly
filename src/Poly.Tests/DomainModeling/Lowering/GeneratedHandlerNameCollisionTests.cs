@@ -122,11 +122,11 @@ public class GeneratedHandlerNameCollisionTests {
         """;
 
     /// <summary>The verdict of one document: the analysis errors, or the compile diagnostics of the printed C#. Empty is accepted and compiles.</summary>
-    private static (IReadOnlyList<Poly.Analysis.Diagnostic> Errors, string Compile) Verdict(string dsl, string name) {
+    private static (IReadOnlyList<Poly.AbstractSyntax.Analysis.Diagnostic> Errors, string Compile) Verdict(string dsl, string name) {
         var session = ParitySessions.Create(LibraryCatalog.ProductAuthoring);
         var changes = new PolyDslParser(dsl, session).Parse();
         var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
-        var errors = evolved.Analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).ToList();
+        var errors = evolved.Analysis.Diagnostics.Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error).ToList();
         if (errors.Count > 0)
             return (errors, "");
         var cs = new Poly.Extensions.CSharp.CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));

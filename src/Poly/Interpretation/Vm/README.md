@@ -8,7 +8,7 @@ no intermediate primitive IR.
 
 ```mermaid
 flowchart LR
-    AST["Poly.Ast + AnalysisResult"] --> Build["AbiEmitter.Build"]
+    AST["Poly.AbstractSyntax + AnalysisResult"] --> Build["AbiEmitter.Build"]
     Build --> Expr["Expression&lt;Action&lt;VmState&gt;&gt;"]
     Expr --> Compile[".Compile()"]
     Compile --> Del["Action&lt;VmState&gt;"]

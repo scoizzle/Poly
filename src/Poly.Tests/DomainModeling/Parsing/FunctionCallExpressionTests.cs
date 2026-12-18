@@ -36,7 +36,7 @@ public sealed class FunctionCallExpressionTests {
     private static string Diagnostic(string poly, string code) {
         var result = Apply(poly);
         var found = result.Analysis.Diagnostics.FirstOrDefault(d =>
-            d.Code == code && d.Severity == Poly.Analysis.DiagnosticSeverity.Error);
+            d.Code == code && d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error);
         return found?.Message ?? "";
     }
 

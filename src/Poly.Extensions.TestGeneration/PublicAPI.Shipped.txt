@@ -3,7 +3,6 @@ Poly.Extensions.TestGeneration.TestFile
 Poly.Extensions.TestGeneration.TestTree
 Poly.Extensions.TestGeneration.TestUnsupported
 Poly.Extensions.TestGeneration.TestsArtifactContributor
-Poly.Extensions.TestGeneration.TestsArtifactContributor.Contribute(Poly.DomainModeling.Ontology.Domain! domain, Poly.Analysis.AnalysisResult! analysis, Poly.DomainModeling.Compile.ArtifactCatalog! catalog) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.Artifact!>!
 Poly.Extensions.TestGeneration.TestsArtifactContributor.TestsArtifactContributor() -> void
 Poly.Extensions.TestGeneration.TestsLibrary
 Poly.Extensions.TestGeneration.TestsLibrary.Id.get -> string!
@@ -16,7 +15,6 @@ const Poly.Extensions.TestGeneration.TestsLibrary.LibraryId = "tests" -> string!
 static Poly.Extensions.TestGeneration.TestFile.Create(Poly.DomainModeling.Ontology.Domain! domain, string! entityName, string! text, string! producer, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.ArtifactId!>! references) -> Poly.DomainModeling.Compile.Artifact!
 static Poly.Extensions.TestGeneration.TestFile.IdFor(Poly.DomainModeling.Ontology.Domain! domain, string! entityName) -> Poly.DomainModeling.Compile.ArtifactId!
 static Poly.Extensions.TestGeneration.TestFile.Text(Poly.DomainModeling.Compile.Artifact! artifact) -> string!
-static Poly.Extensions.TestGeneration.TestTree.Create(Poly.DomainModeling.Ontology.Domain! domain, string! entityName, Poly.Ast.Nodes.CompilationUnitNode! unit, string! producer) -> Poly.DomainModeling.Compile.Artifact!
 static Poly.Extensions.TestGeneration.TestTree.IdFor(Poly.DomainModeling.Ontology.Domain! domain, string! entityName) -> Poly.DomainModeling.Compile.ArtifactId!
 static Poly.Extensions.TestGeneration.TestUnsupported.Create(Poly.DomainModeling.Ontology.Domain! domain, string! entityName, string! reason, string! producer, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.ArtifactId!>! references) -> Poly.DomainModeling.Compile.Artifact!
 static Poly.Extensions.TestGeneration.TestUnsupported.IdFor(Poly.DomainModeling.Ontology.Domain! domain, string! entityName) -> Poly.DomainModeling.Compile.ArtifactId!

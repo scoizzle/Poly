@@ -500,14 +500,14 @@ public class ExpressionTypeAnalysisTests {
             }
             """;
         var parsed = Parse(dsl);
-        var analysis = new Poly.Analysis.AnalyzerBuilder()
+        var analysis = new Poly.AbstractSyntax.Analysis.AnalyzerBuilder()
             .AddAnalyzer(new DomainCatalogPass())
             .AddAnalyzer(new ExpressionTypeAnalyzer())
             .Build()
             .Analyze(parsed.Root!, settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Severity == Poly.Analysis.DiagnosticSeverity.Error)).IsFalse();
+            d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)).IsFalse();
     }
 
     // ── T-06: optional values and the null rule ─────────────────

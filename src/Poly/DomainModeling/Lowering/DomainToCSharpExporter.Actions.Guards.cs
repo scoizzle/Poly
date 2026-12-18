@@ -3,10 +3,10 @@ using Poly.DomainModeling.Ontology;
 using Poly.Runtime;
 
 using Action = Poly.DomainModeling.Ontology.Action;
-using Syntactic = Poly.Ast.Nodes;
-using Poly.Analysis;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Syntactic = Poly.AbstractSyntax.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
 

@@ -3,8 +3,8 @@ using Poly.DomainModeling.Ontology;
 using And = Poly.DomainModeling.Ontology.And;
 using Not = Poly.DomainModeling.Ontology.Not;
 using Or = Poly.DomainModeling.Ontology.Or;
-using Poly.Analysis;
-using Poly.Ast;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Analysis;

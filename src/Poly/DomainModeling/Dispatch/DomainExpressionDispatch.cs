@@ -9,7 +9,7 @@ using Negate = Poly.DomainModeling.Ontology.Negate;
 using Not = Poly.DomainModeling.Ontology.Not;
 using Or = Poly.DomainModeling.Ontology.Or;
 using Subtract = Poly.DomainModeling.Ontology.Subtract;
-using Poly.Analysis;
+using Poly.AbstractSyntax.Analysis;
 
 namespace Poly.DomainModeling.Dispatch;
 

@@ -1,9 +1,10 @@
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.AbstractSyntax.Analysis;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using static System.Linq.Expressions.Expression;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Vm.Abi;
 
@@ -92,7 +93,7 @@ public static partial class AbiEmitter {
         if (member is not AstFieldDefinition field) return null;
         var definition = field.Definition;
         if ((definition.IsStatic || definition.IsConst)
-            && definition.DefaultValue is Poly.Ast.Nodes.Constant constant)
+            && definition.DefaultValue is Poly.AbstractSyntax.Nodes.Constant constant)
             return Constant(constant.Value, typeof(object));
         if (instance is null) return null;
         return BagKeyRead(
@@ -160,7 +161,7 @@ public static partial class AbiEmitter {
         Expression instance, string key, ITypeDefinition target, Node? defaultValue, bool optional = false) {
         var typed = Convert(instance, typeof(IDictionary<string, object?>));
         var rawValue = Call(typed, DictionaryBackedValue.DictGetItem, Constant(key));
-        var fallback = defaultValue is Poly.Ast.Nodes.Constant constant
+        var fallback = defaultValue is Poly.AbstractSyntax.Nodes.Constant constant
             ? Convert(Constant(constant.Value), typeof(object))
             // An unset T? is null. Missing is not null, so `== null` would skip init.
             : optional

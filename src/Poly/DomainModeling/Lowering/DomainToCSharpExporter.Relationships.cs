@@ -3,10 +3,10 @@ using Poly.DomainModeling.Ontology;
 using Poly.Runtime;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
-using Syntactic = Poly.Ast.Nodes;
-using Poly.Analysis;
-using Poly.Ast.Nodes;
-using Poly.Ast;
+using Syntactic = Poly.AbstractSyntax.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
+using Poly.AbstractSyntax;
 
 namespace Poly.DomainModeling.Lowering;
 

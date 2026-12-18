@@ -1,5 +1,5 @@
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Runtime;
 
@@ -61,20 +61,20 @@ internal static class ModuleMethodBinding {
                     TypeArguments = inv.TypeArguments
                 },
                 Member m => new Member(Recurse(m.Value), m.MemberName),
-                Poly.Ast.Nodes.Not n => new Poly.Ast.Nodes.Not(Recurse(n.Value)),
+                Poly.AbstractSyntax.Nodes.Not n => new Poly.AbstractSyntax.Nodes.Not(Recurse(n.Value)),
                 Equal e => new Equal(Recurse(e.LeftHandValue), Recurse(e.RightHandValue)),
                 NotEqual ne => new NotEqual(Recurse(ne.LeftHandValue), Recurse(ne.RightHandValue)),
                 LessThan lt => new LessThan(Recurse(lt.LeftHandValue), Recurse(lt.RightHandValue)),
                 LessThanOrEqual le => new LessThanOrEqual(Recurse(le.LeftHandValue), Recurse(le.RightHandValue)),
                 GreaterThan gt => new GreaterThan(Recurse(gt.LeftHandValue), Recurse(gt.RightHandValue)),
                 GreaterThanOrEqual ge => new GreaterThanOrEqual(Recurse(ge.LeftHandValue), Recurse(ge.RightHandValue)),
-                Poly.Ast.Nodes.Add add => new Poly.Ast.Nodes.Add(Recurse(add.LeftHandValue), Recurse(add.RightHandValue)),
-                Poly.Ast.Nodes.Subtract sub => new Poly.Ast.Nodes.Subtract(Recurse(sub.LeftHandValue), Recurse(sub.RightHandValue)),
-                Poly.Ast.Nodes.Multiply mul => new Poly.Ast.Nodes.Multiply(Recurse(mul.LeftHandValue), Recurse(mul.RightHandValue)),
-                Poly.Ast.Nodes.Divide div => new Poly.Ast.Nodes.Divide(Recurse(div.LeftHandValue), Recurse(div.RightHandValue)),
-                Poly.Ast.Nodes.Modulo mod => new Poly.Ast.Nodes.Modulo(Recurse(mod.LeftHandValue), Recurse(mod.RightHandValue)),
-                Poly.Ast.Nodes.And and => new Poly.Ast.Nodes.And(Recurse(and.LeftHandValue), Recurse(and.RightHandValue)),
-                Poly.Ast.Nodes.Or or => new Poly.Ast.Nodes.Or(Recurse(or.LeftHandValue), Recurse(or.RightHandValue)),
+                Poly.AbstractSyntax.Nodes.Add add => new Poly.AbstractSyntax.Nodes.Add(Recurse(add.LeftHandValue), Recurse(add.RightHandValue)),
+                Poly.AbstractSyntax.Nodes.Subtract sub => new Poly.AbstractSyntax.Nodes.Subtract(Recurse(sub.LeftHandValue), Recurse(sub.RightHandValue)),
+                Poly.AbstractSyntax.Nodes.Multiply mul => new Poly.AbstractSyntax.Nodes.Multiply(Recurse(mul.LeftHandValue), Recurse(mul.RightHandValue)),
+                Poly.AbstractSyntax.Nodes.Divide div => new Poly.AbstractSyntax.Nodes.Divide(Recurse(div.LeftHandValue), Recurse(div.RightHandValue)),
+                Poly.AbstractSyntax.Nodes.Modulo mod => new Poly.AbstractSyntax.Nodes.Modulo(Recurse(mod.LeftHandValue), Recurse(mod.RightHandValue)),
+                Poly.AbstractSyntax.Nodes.And and => new Poly.AbstractSyntax.Nodes.And(Recurse(and.LeftHandValue), Recurse(and.RightHandValue)),
+                Poly.AbstractSyntax.Nodes.Or or => new Poly.AbstractSyntax.Nodes.Or(Recurse(or.LeftHandValue), Recurse(or.RightHandValue)),
                 Coalesce c => new Coalesce(Recurse(c.LeftHandValue), Recurse(c.RightHandValue)),
                 TypeCast tc => new TypeCast(
                     Recurse(tc.Operand), Recurse(tc.TargetTypeReference), tc.IsChecked),

@@ -4,9 +4,9 @@ using System.Reflection;
 
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection.CommonLanguageRuntime;
-using Poly.Analysis;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Analysis.ConstantFolding;
 
@@ -144,7 +144,9 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             TypeDefinitionReference or TypeIs or TypeOf or TypeReference => FoldResult.NotFoldable,
             UnionTypeReference or UsingStatement or Variable or YieldStatement => FoldResult.NotFoldable,
             WhileLoop => FoldResult.NotFoldable,
-            Poly.DomainModeling.Ontology.DomainObject => FoldResult.NotFoldable
+            Poly.DomainModeling.Ontology.DomainObject => FoldResult.NotFoldable,
+            // Node is open across the module boundary so domain nodes may derive from it; an unknown kind is not foldable.
+            _ => FoldResult.NotFoldable
         };
     }
 

@@ -1,5 +1,5 @@
 using Poly.DomainModeling.Ontology;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Compile;
 
 namespace Poly.Extensions.TestGeneration;

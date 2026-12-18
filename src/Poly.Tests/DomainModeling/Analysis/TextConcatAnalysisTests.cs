@@ -20,7 +20,7 @@ public class TextConcatAnalysisTests {
     static IReadOnlyList<string> Errors(string dsl) {
         var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         return [.. result.Analysis.Diagnostics
-            .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
+            .Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)
             .Select(d => d.Message)];
     }
 

@@ -2,8 +2,8 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 using Poly.Introspection.CommonLanguageRuntime;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Compile;
 
@@ -111,7 +111,7 @@ public sealed class ConstraintCompileRequest {
         ArgumentNullException.ThrowIfNull(type);
         return Types?.ClrDefinitionOf(type) is { } definition
             ? new TypeDefinitionReference(definition)
-            : Ast.Nodes.TypeReference.To(type);
+            : Poly.AbstractSyntax.Nodes.TypeReference.To(type);
     }
 
     public Entity Entity { get; }

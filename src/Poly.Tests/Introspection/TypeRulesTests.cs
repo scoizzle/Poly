@@ -429,8 +429,8 @@ public class TypeRulesTests {
     public async Task Operators_ModeledNonStaticOrWrongArity_IsIgnored() {
         var set = new ModeledTypeSet();
         var vec = set.Add("Vec",
-            new Poly.Ast.Nodes.MethodDefinitionNode("Add", new Poly.Ast.Nodes.NamedTypeReference("Vec"),
-                [new Poly.Ast.Nodes.Parameter("a", new Poly.Ast.Nodes.NamedTypeReference("Vec"))], IsStatic: false) { Operator = OperatorKind.Add },
+            new Poly.AbstractSyntax.Nodes.MethodDefinitionNode("Add", new Poly.AbstractSyntax.Nodes.NamedTypeReference("Vec"),
+                [new Poly.AbstractSyntax.Nodes.Parameter("a", new Poly.AbstractSyntax.Nodes.NamedTypeReference("Vec"))], IsStatic: false) { Operator = OperatorKind.Add },
             ModeledTypeSet.Operator(OperatorKind.Subtract, "Vec", "Vec"));
         await Assert.That(OperatorsOf(vec, OperatorKind.Add)).IsEmpty();
         await Assert.That(OperatorsOf(vec, OperatorKind.Subtract)).IsEmpty();

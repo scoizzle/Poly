@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Analysis;
+using Poly.AbstractSyntax.Analysis;
 
 
 namespace Poly.DomainModeling.Meaning;

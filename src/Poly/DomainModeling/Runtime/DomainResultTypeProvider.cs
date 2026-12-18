@@ -1,4 +1,5 @@
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.AbstractSyntax.Analysis;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Runtime;
 

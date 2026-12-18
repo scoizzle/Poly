@@ -2,8 +2,8 @@ using System.Globalization;
 
 using Poly.Interpretation.Vm.Abi;
 using Poly.Introspection.CommonLanguageRuntime;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Runtime;

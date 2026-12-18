@@ -156,19 +156,19 @@ public class CatalogArtifactOracleTests {
         if (!outcome.Succeeded)
             throw new InvalidOperationException(string.Join("; ",
                 outcome.Analysis.Diagnostics
-                    .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
+                    .Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)
                     .Select(d => d.Message)));
         _ = session.Lower(outcome.Root!, outcome.Analysis.RequireClean());
         return (outcome.Root!, session.ArtifactCatalog);
     }
 
     // The analysis verdict a skipped probe is held to, without lowering it.
-    static (bool Succeeded, List<Poly.Analysis.Diagnostic> Errors) Analyze(string poly) {
+    static (bool Succeeded, List<Poly.AbstractSyntax.Analysis.Diagnostic> Errors) Analyze(string poly) {
         var session = DomainSession.ForSource(poly, ProbeSeed, ProbeCatalog);
         var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), ProbeSeed);
         var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         var errors = outcome.Analysis.Diagnostics
-            .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
+            .Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)
             .ToList();
         return (outcome.Succeeded, errors);
     }

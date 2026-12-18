@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using Poly.Analysis;
+using Poly.AbstractSyntax.Analysis;
 
 namespace Poly.DomainModeling.Compile;
 

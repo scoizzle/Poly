@@ -15,7 +15,7 @@ public class ForEachInvokeHostAbiTests {
             new ForEachLoop(
                 item,
                 new Constant(new object[] { "a", "b", "c" }),
-                new Assignment(sum, new Poly.Ast.Nodes.Add(sum, new Constant(1L)))),
+                new Assignment(sum, new Poly.AbstractSyntax.Nodes.Add(sum, new Constant(1L)))),
             sum
         ], [sum]);
         var program = CSharpInterpreter.Compile(node);

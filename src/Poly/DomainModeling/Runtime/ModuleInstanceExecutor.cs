@@ -10,9 +10,9 @@ using Poly.Introspection;
 using Poly.Runtime;
 
 using Action = Poly.DomainModeling.Ontology.Action;
-using Poly.Analysis;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Runtime;

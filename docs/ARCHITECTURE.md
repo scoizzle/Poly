@@ -56,7 +56,7 @@ DomainModeling ──[DomainExpression lowering]──┐
 
 ## 1. Syntax — AST Layer
 
-**Location:** `Poly/Ast/`
+**Location:** `src/Poly.AbstractSyntax/`
 
 The AST is a forest of immutable C# record types. Nodes carry no semantic information — they are pure data. All semantic resolution is the job of analysis passes.
 
@@ -76,7 +76,7 @@ The AST is a forest of immutable C# record types. Nodes carry no semantic inform
 
 ### Expression Node Types
 
-All in `Poly/Ast/Nodes/`:
+All in `src/Poly.AbstractSyntax/Nodes/`:
 
 **Arithmetic:** `Add`, `Subtract`, `Multiply`, `Divide`, `Modulo`, `UnaryMinus`
 
@@ -106,7 +106,7 @@ All in `Poly/Ast/Nodes/`:
 
 ### Type Reference Nodes
 
-All in `Poly/Ast/Nodes/` (some in `TypeDefinitions/` subdirectory):
+All in `src/Poly.AbstractSyntax/Nodes/` (some in `TypeDefinitions/` subdirectory):
 
 | Node | Purpose |
 |---|---|
@@ -122,7 +122,7 @@ All in `Poly/Ast/Nodes/` (some in `TypeDefinitions/` subdirectory):
 
 ### Type Definition Nodes
 
-All in `Poly/Ast/Nodes/TypeDefinitions/`:
+All in `src/Poly.AbstractSyntax/Nodes/TypeDefinitions/`:
 
 | Node | Purpose |
 |---|---|
@@ -137,9 +137,9 @@ All in `Poly/Ast/Nodes/TypeDefinitions/`:
 
 ## 2. Analysis — Semantic Pipeline
 
-**Location:** `Poly/Interpretation/Analysis/`, `Poly/Analysis/`
+**Location:** `src/Poly/Interpretation/Analysis/`, `src/Poly.AbstractSyntax/Analysis/`
 
-### Framework (`Poly/Analysis/`)
+### Framework (`src/Poly.AbstractSyntax/Analysis/`)
 
 | File | Purpose |
 |---|---|
@@ -256,7 +256,7 @@ Do not patch the ABI for one scenario — fix upstream (lower / analyze / replac
 
 **Location:** `Poly/DomainModeling/Lowering/DomainExpressionLoweringPass.cs` and its `DomainExpressionLoweringPass.*.cs` partials
 
-Before the emitter runs, domain-level expressions (policies, rules, conditions) must be lowered to AST nodes. This pass expands `DomainExpression` trees — `PropertyAccess`, `RelationshipNavigation`, `And`, `Or`, `Exists`, `Literal`, arithmetic, date ops — into `Poly.Ast` node records. The AST is then analyzed and compiled via the standard path above.
+Before the emitter runs, domain-level expressions (policies, rules, conditions) must be lowered to AST nodes. This pass expands `DomainExpression` trees — `PropertyAccess`, `RelationshipNavigation`, `And`, `Or`, `Exists`, `Literal`, arithmetic, date ops — into `Poly.AbstractSyntax` node records. The AST is then analyzed and compiled via the standard path above.
 
 ```
 DomainExpression ──→ Ast nodes ──→ Analysis ──→ AbiEmitter ──→ VM
@@ -479,11 +479,11 @@ the libraries its `uses` ids load.
 4. **Metadata flows unidirectionally** — Analysis produces metadata, lowering consumes it. Lowering does not run its own analysis. The `ScopeValidator` produces `VariableAnalysisMetadata` (assignment counts, escape info) that replaced lowering's previous hand-rolled `CollectEscapeInfo` pre-scan.
 
 5. **Module boundaries are enforced**:
-   - `Interpretation` → `Ast`, `Analysis`, `Introspection`
-   - `DomainModeling` → `Ast` (pure lowering) + `Interpretation` (policy evaluation bridge)
-   - `Analysis` → `Ast` (framework references nodes only)
+   - `Interpretation` → `AbstractSyntax`, `Introspection`
+   - `DomainModeling` → `AbstractSyntax` (pure lowering) + `Interpretation` (policy evaluation bridge)
+   - `AbstractSyntax` → `Introspection` only; AST namespaces never reference `Poly.AbstractSyntax.Analysis`
    - `Introspection` ↛ `Interpretation`
-   - `MCP` → `DomainModeling`, `Ast`, `Analysis` (thin adapter, no domain logic)
+   - `MCP` → `DomainModeling`, `AbstractSyntax` (thin adapter, no domain logic)
 
 6. **Domain concepts lower to generic Syntax nodes** — no domain-specific VM opcodes. StageTransition is Assignment + `Invoke Notify`; invoke is `InvokeNamed`; foreach is an `IList` walk.
 
@@ -494,12 +494,12 @@ the libraries its `uses` ids load.
 ## File Index
 
 ### Ast (Symbolic IR)
-- Base: `Poly/Ast/Node.cs`, `NodeId.cs`, `NodeExtensions.cs`
-- Nodes: `Poly/Ast/Nodes/` (all expression and statement types)
-- Type defs: `Poly/Ast/Nodes/TypeDefinitions/`
+- Base: `src/Poly.AbstractSyntax/Node.cs`, `NodeId.cs`, `NodeExtensions.cs`
+- Nodes: `src/Poly.AbstractSyntax/Nodes/` (all expression and statement types)
+- Type defs: `src/Poly.AbstractSyntax/Nodes/TypeDefinitions/`
 
 ### Analysis Framework
-- `Poly/Analysis/` — Analyzer, AnalysisContext, metadata store, node replacement, diagnostics
+- `src/Poly.AbstractSyntax/Analysis/` — Analyzer, AnalysisContext, metadata store, node replacement, diagnostics
 
 ### Interpretation
 - Analysis passes: `Poly/Interpretation/Analysis/` (semantics, CFG, constant folding)

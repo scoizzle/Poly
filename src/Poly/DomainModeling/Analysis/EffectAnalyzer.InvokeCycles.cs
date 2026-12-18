@@ -1,5 +1,5 @@
 // EffectAnalyzer partial: recursive invoke cycle detection (#535, #1101).
-using Poly.Analysis;
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Effects;
 

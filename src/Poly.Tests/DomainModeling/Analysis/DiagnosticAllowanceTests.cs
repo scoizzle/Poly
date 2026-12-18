@@ -50,7 +50,7 @@ public class DiagnosticAllowanceTests {
         return (session, domain, session.Analyze(domain));
     }
 
-    private static IEnumerable<Poly.Analysis.Diagnostic> Of(AnalysisResult analysis, string code) =>
+    private static IEnumerable<Poly.AbstractSyntax.Analysis.Diagnostic> Of(AnalysisResult analysis, string code) =>
         analysis.Diagnostics.Where(d => d.Code == code);
 
     [Test]

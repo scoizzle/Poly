@@ -346,7 +346,7 @@ public static class AstParity {
             Block => (voidType, node, null),
             Lambda lambda => LambdaEntry(lambda),
             Invoke { Delegate: Lambda lambda, Arguments.Length: 0 } => LambdaEntry(lambda),
-            Poly.Ast.Nodes.Expression => (objectType, new Return(node), null),
+            Poly.AbstractSyntax.Nodes.Expression => (objectType, new Return(node), null),
             _ => (voidType, node, null),
         };
     }
@@ -365,7 +365,7 @@ public static class AstParity {
     /// returns it.</summary>
     static bool Yields(Block block) => block.Nodes.Count > 0 && block.Nodes[^1] switch {
         Block inner => Yields(inner),
-        Poly.Ast.Nodes.Expression => true,
+        Poly.AbstractSyntax.Nodes.Expression => true,
         _ => false,
     };
 

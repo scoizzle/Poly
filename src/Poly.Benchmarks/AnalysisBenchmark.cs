@@ -1,6 +1,6 @@
 using BenchmarkDotNet.Attributes;
 
-using Poly.Analysis;
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;

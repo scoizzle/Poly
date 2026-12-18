@@ -21,12 +21,12 @@ public class OpenRangeBoundTests {
         return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
     }
 
-    private static List<Poly.Analysis.Diagnostic> EffectViolations(EvolutionResult result) =>
+    private static List<Poly.AbstractSyntax.Analysis.Diagnostic> EffectViolations(EvolutionResult result) =>
         result.Analysis.Diagnostics
             .Where(d => d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation)
             .ToList();
 
-    private static List<Poly.Analysis.Diagnostic> Undecided(EvolutionResult result) =>
+    private static List<Poly.AbstractSyntax.Analysis.Diagnostic> Undecided(EvolutionResult result) =>
         result.Analysis.Diagnostics
             .Where(d => d.Code == DomainModelDiagnosticCodes.ConstraintUndecided)
             .ToList();

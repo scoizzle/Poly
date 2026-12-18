@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation;
 
@@ -86,7 +86,7 @@ public static class NodeFacts {
         foreach (var type in typeof(Node).Assembly.GetTypes()) {
             if (type.IsAbstract || !typeof(Node).IsAssignableFrom(type)
                 || type.Namespace is null
-                || (type.Namespace != "Poly.Ast" && !type.Namespace.StartsWith("Poly.Ast.", StringComparison.Ordinal)))
+                || (type.Namespace != "Poly.AbstractSyntax" && !type.Namespace.StartsWith("Poly.AbstractSyntax.", StringComparison.Ordinal)))
                 continue;
             all[type] = FactFor((Node)RuntimeHelpers.GetUninitializedObject(type));
         }
@@ -186,6 +186,8 @@ public static class NodeFacts {
             YieldStatement => Fact<YieldStatement>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Write),
             WhileLoop => Fact<WhileLoop>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
             Poly.DomainModeling.Ontology.DomainObject => DomainObjectFact,
+            // Node is open across the module boundary so domain nodes may derive from it; an unknown kind fails closed.
+            _ => DomainObjectFact,
         };
     }
 

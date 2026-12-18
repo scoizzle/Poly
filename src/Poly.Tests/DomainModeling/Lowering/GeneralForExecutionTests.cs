@@ -190,7 +190,7 @@ public class GeneralForExecutionTests {
             : t).ToList();
 
         var errors = TestCatalogs.Analyze(domain with { Types = types }).Diagnostics
-            .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).ToList();
+            .Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error).ToList();
 
         await Assert.That(errors.Any(d => d.Code == DomainModelDiagnosticCodes.EffectCrossEntityMutation)).IsTrue();
         await Assert.That(errors.Any(d => d.Code == DomainModelDiagnosticCodes.EffectForNotLowerable)).IsFalse();

@@ -39,8 +39,7 @@ public class ModuleArchitectureTests {
         ["Runtime"] = 0,
         ["Grammar"] = 1,
         ["Introspection"] = 2,
-        ["Ast"] = 3,
-        ["Analysis"] = 4,
+        ["AbstractSyntax"] = 3,
         ["Interpretation"] = 5,
         ["DomainModeling"] = 6,
         ["CSharp"] = 7,
@@ -61,8 +60,6 @@ public class ModuleArchitectureTests {
 
     /// <summary>Today's wrong-way source files; each names the slice that removes it.</summary>
     private static readonly Dictionary<string, string> WrongWayAllowList = new(StringComparer.Ordinal) {
-        // Edge 1: Analysis -> Interpretation (AstTypeIdentity and AST-backed definitions move down in slice 6).
-        ["Poly/Analysis/AnalysisTypeSystem.cs"] = "slice 6",
         // ConstantFoldingPass still references DomainObject (slice 7 extracts Interpretation without DomainModeling);
         // its C# edge is gone in slice 4.
         ["Poly/Interpretation/Analysis/ConstantFolding/ConstantFoldingPass.cs"] = "slice 7",
@@ -140,18 +137,21 @@ public class ModuleArchitectureTests {
     public async Task Guard_RejectsUpwardGlobalAndProjectUsings() {
         var monolith = SolutionProjects().Single(project => project.Name == "Poly");
         var sourceProbes = new Dictionary<string, string>(StringComparer.Ordinal) {
-            ["Poly/GlobalProbe.cs"] = "global using Poly.Analysis;\n",
-            ["Poly/Analysis/TestGenerationProbe.cs"] = "using Poly.Extensions.TestGeneration;\n",
+            ["Poly/LowerGlobalProbe.cs"] = "global using Poly.AbstractSyntax;\n",
+            ["Poly/GlobalProbe.cs"] = "global using Poly.Extensions.TestGeneration;\n",
+            ["Poly.AbstractSyntax/Analysis/TestGenerationProbe.cs"] = "using Poly.Extensions.TestGeneration;\n",
         };
         var sourceViolations = ScanProject(monolith, sourceProbes);
+        await Assert.That(sourceViolations.ContainsKey("Poly/LowerGlobalProbe.cs")).IsFalse()
+            .Because("Poly.AbstractSyntax is to the left of the monolith's lowest compiled module");
         await Assert.That(sourceViolations.ContainsKey("Poly/GlobalProbe.cs")).IsTrue()
-            .Because("a global using of Poly.Analysis in the monolith is above its lowest compiled module (Introspection)");
-        await Assert.That(sourceViolations.ContainsKey("Poly/Analysis/TestGenerationProbe.cs")).IsTrue()
+            .Because("a global using of Poly.Extensions.TestGeneration in the monolith is above its lowest compiled module (Interpretation)");
+        await Assert.That(sourceViolations.ContainsKey("Poly.AbstractSyntax/Analysis/TestGenerationProbe.cs")).IsTrue()
             .Because("Poly.Extensions.TestGeneration is a rightward extension module and is mapped to its rank");
 
-        var projectViolations = ScanProject(monolith, extraProjectUsings: ["Poly.Analysis"]);
+        var projectViolations = ScanProject(monolith, extraProjectUsings: ["Poly.Extensions.TestGeneration"]);
         await Assert.That(projectViolations.ContainsKey("Poly/Poly.csproj")).IsTrue()
-            .Because("a .csproj <Using Include=\"Poly.Analysis\"> in the monolith is upward");
+            .Because("a .csproj <Using Include=\"Poly.Extensions.TestGeneration\"> in the monolith is upward");
     }
 
     [Test]
@@ -164,12 +164,12 @@ public class ModuleArchitectureTests {
             // (ii) Interpretation -> unqualified DomainSession (enabled by the explicit import).
             ["Poly/Interpretation/GuardProbe.cs"] =
                 "using Poly.DomainModeling.Compile;\nnamespace Poly.Interpretation;\ninternal sealed class GuardProbe { private DomainSession? _session; }\n",
-            // (iii) Ast -> unqualified AnalysisResult.
-            ["Poly/Ast/GuardProbeAst.cs"] =
-                "using Poly.Analysis;\nnamespace Poly.Ast;\ninternal sealed class GuardProbeAst { private AnalysisResult? _result; }\n",
-            // (iv) Introspection -> Node via global using Poly.Ast.
-            ["Poly/Introspection/GuardProbeNode.cs"] =
-                "global using Poly.Ast;\nnamespace Poly.Introspection;\ninternal static class GuardProbeNode { private static Node? n; }\n",
+            // (iii) Ast -> unqualified AnalysisResult through the analysis namespace.
+            ["Poly.AbstractSyntax/GuardProbeAst.cs"] =
+                "using Poly.AbstractSyntax.Analysis;\nnamespace Poly.AbstractSyntax;\ninternal sealed class GuardProbeAst { private AnalysisResult? _result; }\n",
+            // (iv) Introspection -> Node via global using Poly.AbstractSyntax.
+            ["Poly.Introspection/GuardProbeNode.cs"] =
+                "global using Poly.AbstractSyntax;\nnamespace Poly.Introspection;\ninternal static class GuardProbeNode { private static Node? n; }\n",
             // (v) Interpretation -> a union type in a higher module.
             ["Poly/Interpretation/GuardProbeUnion.cs"] =
                 "using Poly.DomainModeling.Compile;\nnamespace Poly.Interpretation;\ninternal sealed class GuardProbeUnion { private ProbeOutcome? _outcome; }\n",
@@ -182,15 +182,15 @@ public class ModuleArchitectureTests {
             // Partial qualification through the enclosing Poly namespace (reviewer probes A, B, C).
             ["Poly/Interpretation/ProbeA.cs"] =
                 "namespace Poly.Interpretation;\ninternal sealed class ProbeA { private DomainModeling.Compile.DomainSession? _session; }\n",
-            ["Poly/Ast/ProbeB.cs"] =
-                "namespace Poly.Ast;\ninternal sealed class ProbeB { private Analysis.AnalysisResult? _result; }\n",
-            ["Poly/Analysis/ProbeC.cs"] =
-                "namespace Poly.Analysis;\ninternal sealed class ProbeC { private string Value => $\"{Interpretation.CSharp.CSharpTypeSystem.Shared}\"; }\n",
+            ["Poly.AbstractSyntax/ProbeB.cs"] =
+                "namespace Poly.AbstractSyntax;\ninternal sealed class ProbeB { private Analysis.AnalysisResult? _result; }\n",
+            ["Poly.AbstractSyntax/Analysis/ProbeC.cs"] =
+                "namespace Poly.AbstractSyntax.Analysis;\ninternal sealed class ProbeC { private string Value => $\"{Interpretation.CSharp.CSharpTypeSystem.Shared}\"; }\n",
             // A same-named property, local or anonymous-type field must not disable the chain check (probes D, E, F).
-            ["Poly/Ast/ProbeD.cs"] =
-                "namespace Poly.Ast;\ninternal sealed class ProbeD { internal Analysis.AnalysisResult? Analysis { get; init; } }\n",
-            ["Poly/Introspection/ProbeE.cs"] =
-                "namespace Poly.Introspection;\ninternal sealed class ProbeE { internal Ast.Node? Ast { get; init; } }\n",
+            ["Poly.AbstractSyntax/ProbeD.cs"] =
+                "namespace Poly.AbstractSyntax;\ninternal sealed class ProbeD { internal Analysis.AnalysisResult? Analysis { get; init; } }\n",
+            ["Poly.Introspection/ProbeE.cs"] =
+                "namespace Poly.Introspection;\ninternal sealed class ProbeE { internal AbstractSyntax.Node? AbstractSyntax { get; init; } }\n",
             ["Poly/Interpretation/ProbeF.cs"] =
                 "namespace Poly.Interpretation;\ninternal sealed class ProbeF { private DomainModeling.Compile.DomainSession? S { get; init; } private object Anonymous => new { DomainModeling = S }; }\n",
             ["Poly/Interpretation/ProbeG.cs"] =
@@ -200,16 +200,16 @@ public class ModuleArchitectureTests {
 
         foreach (var probe in new[] {
             "Poly/Interpretation/GuardProbe.cs",
-            "Poly/Ast/GuardProbeAst.cs",
-            "Poly/Introspection/GuardProbeNode.cs",
+            "Poly.AbstractSyntax/GuardProbeAst.cs",
+            "Poly.Introspection/GuardProbeNode.cs",
             "Poly/Interpretation/GuardProbeUnion.cs",
             "Poly/Interpretation/GuardProbeClosed.cs",
             "Poly/Interpretation/GuardProbeNamespace.cs",
             "Poly/Interpretation/ProbeA.cs",
-            "Poly/Ast/ProbeB.cs",
-            "Poly/Analysis/ProbeC.cs",
-            "Poly/Ast/ProbeD.cs",
-            "Poly/Introspection/ProbeE.cs",
+            "Poly.AbstractSyntax/ProbeB.cs",
+            "Poly.AbstractSyntax/Analysis/ProbeC.cs",
+            "Poly.AbstractSyntax/ProbeD.cs",
+            "Poly.Introspection/ProbeE.cs",
             "Poly/Interpretation/ProbeF.cs",
             "Poly/Interpretation/ProbeG.cs",
         }) {
@@ -221,43 +221,94 @@ public class ModuleArchitectureTests {
     }
 
     [Test]
+    public async Task Guard_RejectsAstNamespacesReferencingAnalysis() {
+        var syntax = SolutionProjects().Single(project => project.Name == "Poly.AbstractSyntax");
+        var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["Poly.AbstractSyntax/UsingProbe.cs"] =
+                "using Poly.AbstractSyntax.Analysis;\nnamespace Poly.AbstractSyntax;\ninternal sealed class UsingProbe { private AnalysisResult? _result; }\n",
+            ["Poly.AbstractSyntax/Nodes/QualifiedProbe.cs"] =
+                "namespace Poly.AbstractSyntax.Nodes;\ninternal sealed class QualifiedProbe { private Poly.AbstractSyntax.Analysis.AnalysisResult? _result; }\n",
+            ["Poly.AbstractSyntax/Nodes/PartialProbe.cs"] =
+                "namespace Poly.AbstractSyntax.Nodes;\ninternal sealed class PartialProbe { private Analysis.AnalysisResult? _result; }\n",
+            ["Poly.AbstractSyntax/GlobalProbe.cs"] =
+                "global using Poly.AbstractSyntax.Analysis;\n",
+            ["Poly.AbstractSyntax/Analysis/AllowedProbe.cs"] =
+                "using Poly.AbstractSyntax;\nusing Poly.AbstractSyntax.Nodes;\nnamespace Poly.AbstractSyntax.Analysis;\ninternal sealed class AllowedProbe { private Node? _node; }\n",
+        };
+        var violations = ScanProject(syntax, probes);
+
+        foreach (var probe in new[] {
+            "Poly.AbstractSyntax/UsingProbe.cs",
+            "Poly.AbstractSyntax/Nodes/QualifiedProbe.cs",
+            "Poly.AbstractSyntax/Nodes/PartialProbe.cs",
+            "Poly.AbstractSyntax/GlobalProbe.cs",
+        }) {
+            await Assert.That(violations.ContainsKey(probe)).IsTrue()
+                .Because($"{probe}: AST namespaces never reference Poly.AbstractSyntax.Analysis");
+        }
+        await Assert.That(violations.ContainsKey("Poly.AbstractSyntax/Analysis/AllowedProbe.cs")).IsFalse()
+            .Because("analysis depends on AST; the reverse is forbidden");
+
+        var projectViolations = ScanProject(syntax, extraProjectUsings: ["Poly.AbstractSyntax.Analysis"]);
+        await Assert.That(projectViolations.ContainsKey("Poly.AbstractSyntax/Poly.AbstractSyntax.csproj")).IsTrue()
+            .Because("a project-wide <Using Include=\"Poly.AbstractSyntax.Analysis\"> would reach AST namespaces");
+    }
+
+    [Test]
+    public async Task Guard_RejectsAbstractSyntaxReferencingHigherModules() {
+        var syntax = SolutionProjects().Single(project => project.Name == "Poly.AbstractSyntax");
+        var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["Poly.AbstractSyntax/HigherProbe.cs"] =
+                "using Poly.Extensions.CSharp;\nnamespace Poly.AbstractSyntax;\ninternal sealed class HigherProbe { private CSharpWriter? _writer; }\n",
+            ["Poly.AbstractSyntax/Analysis/HigherAnalysisProbe.cs"] =
+                "using Poly.Interpretation;\nnamespace Poly.AbstractSyntax.Analysis;\ninternal sealed class HigherAnalysisProbe { private Interpreter? _interpreter; }\n",
+        };
+        var violations = ScanProject(syntax, probes);
+
+        await Assert.That(violations.ContainsKey("Poly.AbstractSyntax/HigherProbe.cs")).IsTrue()
+            .Because("Poly.AbstractSyntax references Introspection only; C# is a higher extension module");
+        await Assert.That(violations.ContainsKey("Poly.AbstractSyntax/Analysis/HigherAnalysisProbe.cs")).IsTrue()
+            .Because("Poly.AbstractSyntax references Introspection only; Interpretation is higher");
+    }
+
+    [Test]
     public async Task Guard_ScansInterpolationHoles_AndIgnoresEscapedBraces() {
         var monolith = SolutionProjects().Single(project => project.Name == "Poly");
         const string reference = "Poly.Extensions.CSharp.CSharpTypeSystem.Shared";
         var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
-            ["Poly/Analysis/GuardProbeFormat.cs"] =
-                "namespace Poly.Analysis;\ninternal sealed class GuardProbeFormat { private string Value => $\"{" + reference + ":N2}\"; }\n",
-            ["Poly/Analysis/GuardProbeVerbatim.cs"] =
-                "namespace Poly.Analysis;\ninternal sealed class GuardProbeVerbatim { private string Value => $@\"{" + reference + "}\"; }\n",
-            ["Poly/Analysis/GuardProbeAtDollar.cs"] =
-                "namespace Poly.Analysis;\ninternal sealed class GuardProbeAtDollar { private string Value => @$\"{" + reference + "}\"; }\n",
-            ["Poly/Analysis/GuardProbeRaw.cs"] =
-                "namespace Poly.Analysis;\ninternal sealed class GuardProbeRaw { private string Value => $\"\"\"{" + reference + "}\"\"\"; }\n",
-            ["Poly/Analysis/GuardProbeRaw2.cs"] =
-                "namespace Poly.Analysis;\ninternal sealed class GuardProbeRaw2 { private string Value => $$\"\"\"{{" + reference + "}}\"\"\"; }\n",
-            ["Poly/Analysis/GuardProbeNested.cs"] =
-                "namespace Poly.Analysis;\ninternal sealed class GuardProbeNested { private string Value => $\"{$\"x{" + reference + "}\"}\"; }\n",
-            ["Poly/Analysis/GuardProbeEscaped.cs"] =
-                "namespace Poly.Analysis;\ninternal sealed class GuardProbeEscaped { private string Value => $\"{{" + reference + "}}\"; }\n",
-            ["Poly/Analysis/GuardProbeStringified.cs"] =
-                "namespace Poly.Analysis;\ninternal sealed class GuardProbeStringified { private const string Value = \"" + reference + "\"; }\n",
+            ["Poly.AbstractSyntax/Analysis/GuardProbeFormat.cs"] =
+                "namespace Poly.AbstractSyntax.Analysis;\ninternal sealed class GuardProbeFormat { private string Value => $\"{" + reference + ":N2}\"; }\n",
+            ["Poly.AbstractSyntax/Analysis/GuardProbeVerbatim.cs"] =
+                "namespace Poly.AbstractSyntax.Analysis;\ninternal sealed class GuardProbeVerbatim { private string Value => $@\"{" + reference + "}\"; }\n",
+            ["Poly.AbstractSyntax/Analysis/GuardProbeAtDollar.cs"] =
+                "namespace Poly.AbstractSyntax.Analysis;\ninternal sealed class GuardProbeAtDollar { private string Value => @$\"{" + reference + "}\"; }\n",
+            ["Poly.AbstractSyntax/Analysis/GuardProbeRaw.cs"] =
+                "namespace Poly.AbstractSyntax.Analysis;\ninternal sealed class GuardProbeRaw { private string Value => $\"\"\"{" + reference + "}\"\"\"; }\n",
+            ["Poly.AbstractSyntax/Analysis/GuardProbeRaw2.cs"] =
+                "namespace Poly.AbstractSyntax.Analysis;\ninternal sealed class GuardProbeRaw2 { private string Value => $$\"\"\"{{" + reference + "}}\"\"\"; }\n",
+            ["Poly.AbstractSyntax/Analysis/GuardProbeNested.cs"] =
+                "namespace Poly.AbstractSyntax.Analysis;\ninternal sealed class GuardProbeNested { private string Value => $\"{$\"x{" + reference + "}\"}\"; }\n",
+            ["Poly.AbstractSyntax/Analysis/GuardProbeEscaped.cs"] =
+                "namespace Poly.AbstractSyntax.Analysis;\ninternal sealed class GuardProbeEscaped { private string Value => $\"{{" + reference + "}}\"; }\n",
+            ["Poly.AbstractSyntax/Analysis/GuardProbeStringified.cs"] =
+                "namespace Poly.AbstractSyntax.Analysis;\ninternal sealed class GuardProbeStringified { private const string Value = \"" + reference + "\"; }\n",
         };
         var violations = ScanProject(monolith, probes);
 
         foreach (var probe in new[] {
-            "Poly/Analysis/GuardProbeFormat.cs",
-            "Poly/Analysis/GuardProbeVerbatim.cs",
-            "Poly/Analysis/GuardProbeAtDollar.cs",
-            "Poly/Analysis/GuardProbeRaw.cs",
-            "Poly/Analysis/GuardProbeRaw2.cs",
-            "Poly/Analysis/GuardProbeNested.cs",
+            "Poly.AbstractSyntax/Analysis/GuardProbeFormat.cs",
+            "Poly.AbstractSyntax/Analysis/GuardProbeVerbatim.cs",
+            "Poly.AbstractSyntax/Analysis/GuardProbeAtDollar.cs",
+            "Poly.AbstractSyntax/Analysis/GuardProbeRaw.cs",
+            "Poly.AbstractSyntax/Analysis/GuardProbeRaw2.cs",
+            "Poly.AbstractSyntax/Analysis/GuardProbeNested.cs",
         }) {
             await Assert.That(violations.ContainsKey(probe)).IsTrue()
                 .Because($"{probe} contains a rightward reference inside an interpolation hole");
         }
-        await Assert.That(violations.ContainsKey("Poly/Analysis/GuardProbeEscaped.cs")).IsFalse()
+        await Assert.That(violations.ContainsKey("Poly.AbstractSyntax/Analysis/GuardProbeEscaped.cs")).IsFalse()
             .Because("escaped {{...}} braces are literal text, not an interpolation hole");
-        await Assert.That(violations.ContainsKey("Poly/Analysis/GuardProbeStringified.cs")).IsFalse()
+        await Assert.That(violations.ContainsKey("Poly.AbstractSyntax/Analysis/GuardProbeStringified.cs")).IsFalse()
             .Because("an ordinary string literal is stripped");
     }
 
@@ -275,15 +326,15 @@ public class ModuleArchitectureTests {
             ["Poly/Interpretation/GuardProbeAlias.cs"] =
                 "using Hint = Poly.DomainModeling.Compile.DomainSession;\nnamespace Poly.Interpretation;\ninternal sealed class GuardProbeAlias { }\n",
             // A comment and a string literal name higher namespaces but are not references.
-            ["Poly/Ast/GuardProbeText.cs"] =
-                "namespace Poly.Ast;\ninternal sealed class GuardProbeText {\n    // using Poly.DomainModeling.Compile;\n    private const string Note = \"Poly.Extensions.CSharp\";\n}\n",
+            ["Poly.AbstractSyntax/GuardProbeText.cs"] =
+                "namespace Poly.AbstractSyntax;\ninternal sealed class GuardProbeText {\n    // using Poly.DomainModeling.Compile;\n    private const string Note = \"Poly.Extensions.CSharp\";\n}\n",
         };
         var violations = ScanProject(monolith, probes);
 
         await Assert.That(violations.ContainsKey("Poly/Interpretation/GuardProbeScoped.cs")).IsTrue();
         await Assert.That(violations.ContainsKey("Poly/Interpretation/GuardProbeStatic.cs")).IsTrue();
         await Assert.That(violations.ContainsKey("Poly/Interpretation/GuardProbeAlias.cs")).IsTrue();
-        await Assert.That(violations.ContainsKey("Poly/Ast/GuardProbeText.cs")).IsFalse()
+        await Assert.That(violations.ContainsKey("Poly.AbstractSyntax/GuardProbeText.cs")).IsFalse()
             .Because("comments and string literals are stripped before the scan");
     }
 
@@ -395,7 +446,7 @@ public class ModuleArchitectureTests {
     private static readonly Regex NamespaceReferencePattern = new(@"\bPoly(?:\.[A-Za-z_][A-Za-z0-9_]*)+", RegexOptions.Compiled);
 
     private static readonly Regex PartialModuleRootPattern = new(
-        @"(?<![\w.:@])(?<root>Ast|Analysis|Introspection|Interpretation|CSharp|DomainModeling|Runtime|Grammar|Mcp|Compile|DslCompiler|Packs|Extensions)(?<rest>(?:\.[A-Za-z_]\w*)+)",
+        @"(?<![\w.:@])(?<root>AbstractSyntax|Analysis|Introspection|Interpretation|CSharp|DomainModeling|Runtime|Grammar|Mcp|Compile|DslCompiler|Packs|Extensions)(?<rest>(?:\.[A-Za-z_]\w*)+)",
         RegexOptions.Compiled);
 
     private static readonly Regex TypeDeclarationPattern = new(
@@ -447,12 +498,17 @@ public class ModuleArchitectureTests {
             var owner = ModuleOfFile(logicalPath);
             var code = StripCommentsAndStrings(text);
             var namespaceMatches = DeclaredNamespace.Matches(code);
+            var astSource = namespaceMatches.Cast<Match>().Any(match => IsAstNamespace(match.Groups[1].Value));
 
             foreach (Match match in GlobalUsingDirective.Matches(code)) {
                 var imported = match.Groups[1].Value;
                 var target = TargetModule(imported);
                 if (target is null)
                     continue;
+                if (IsAnalysisNamespace(imported) && (astSource || project.Module == "AbstractSyntax")) {
+                    Record(logicalPath, $"global using {imported} -> AbstractSyntax.Analysis (AST namespaces never reference .Analysis)");
+                    continue;
+                }
                 if (projectModules.Any(module => IsForbidden(module!, target)))
                     Record(logicalPath, $"global using {imported} -> {target}");
             }
@@ -477,12 +533,18 @@ public class ModuleArchitectureTests {
             foreach (Match match in NamespaceReferencePattern.Matches(withoutNamespaceLines)) {
                 var reference = match.Value;
                 var target = TargetModule(reference);
-                if (target is null || !IsForbidden(owner, target))
+                if (target is null)
+                    continue;
+                if (owner == "AbstractSyntax" && astSource && IsAnalysisNamespace(reference)) {
+                    Record(logicalPath, $"{reference} -> AbstractSyntax.Analysis (AST namespaces never reference .Analysis)");
+                    continue;
+                }
+                if (!IsForbidden(owner, target))
                     continue;
                 Record(logicalPath, $"{reference} -> {target}");
             }
 
-            ScanPartialQualifications(owner, logicalPath, code, namespaceMatches, declarations, Record);
+            ScanPartialQualifications(owner, logicalPath, astSource, code, namespaceMatches, declarations, Record);
 
             void Record(string path, string reference) {
                 if (!violations.TryGetValue(path, out var set))
@@ -505,9 +567,17 @@ public class ModuleArchitectureTests {
         void CheckProjectUsing(string include) {
             foreach (var part in include.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
                 var target = TargetModule(part);
-                if (target is null || !projectModules.Any(module => IsForbidden(module!, target)))
+                if (target is null)
                     continue;
                 var csprojPath = LogicalPath(project.FullPath);
+                if (project.Module == "AbstractSyntax" && IsAnalysisNamespace(part)) {
+                    if (!violations.TryGetValue(csprojPath, out var syntaxSet))
+                        violations[csprojPath] = syntaxSet = new SortedSet<string>(StringComparer.Ordinal);
+                    syntaxSet.Add($"<Using Include=\"{part}\"> -> AbstractSyntax.Analysis (AST namespaces never reference .Analysis)");
+                    continue;
+                }
+                if (!projectModules.Any(module => IsForbidden(module!, target)))
+                    continue;
                 if (!violations.TryGetValue(csprojPath, out var set))
                     violations[csprojPath] = set = new SortedSet<string>(StringComparer.Ordinal);
                 set.Add($"<Using Include=\"{part}\"> -> {target}");
@@ -590,6 +660,7 @@ public class ModuleArchitectureTests {
     private static void ScanPartialQualifications(
         string owner,
         string logicalPath,
+        bool astSource,
         string code,
         MatchCollection namespaceMatches,
         Declarations declarations,
@@ -613,7 +684,13 @@ public class ModuleArchitectureTests {
                 continue;
             var chain = resolved + match.Groups["rest"].Value;
             var target = TargetModule(chain) ?? TargetModule(resolved);
-            if (target is null || !IsForbidden(owner, target))
+            if (target is null)
+                continue;
+            if (owner == "AbstractSyntax" && astSource && (IsAnalysisNamespace(chain) || IsAnalysisNamespace(resolved))) {
+                record(logicalPath, $"{root}{match.Groups["rest"].Value} -> AbstractSyntax.Analysis (AST namespaces never reference .Analysis)");
+                continue;
+            }
+            if (!IsForbidden(owner, target))
                 continue;
             record(logicalPath, $"{root}{match.Groups["rest"].Value} -> {target}");
         }
@@ -656,6 +733,12 @@ public class ModuleArchitectureTests {
         }
     }
 
+    private static bool IsAstNamespace(string namespaceName) =>
+        NamespaceIs(namespaceName, "Poly.AbstractSyntax") && !IsAnalysisNamespace(namespaceName);
+
+    private static bool IsAnalysisNamespace(string namespaceName) =>
+        NamespaceIs(namespaceName, "Poly.AbstractSyntax.Analysis");
+
     private static bool IsForbidden(string owner, string target) {
         if (owner == "Grammar")
             return target != "Grammar";
@@ -690,6 +773,7 @@ public class ModuleArchitectureTests {
         "Poly.Runtime" => "Runtime",
         "Poly.Grammar" => "Grammar",
         "Poly.Introspection" => "Introspection",
+        "Poly.AbstractSyntax" => "AbstractSyntax",
         "Poly.Extensions.CSharp" => "CSharp",
         "Poly.Extensions.TestGeneration" => "TestGeneration",
         "Poly.Mcp" => "Mcp",
@@ -729,13 +813,11 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly.Extensions.CSharp/", StringComparison.Ordinal)) return "CSharp";
         if (logicalPath.StartsWith("Poly.Extensions.TestGeneration/", StringComparison.Ordinal)) return "TestGeneration";
         if (logicalPath.StartsWith("Poly/Grammar/", StringComparison.Ordinal)) return "Grammar";
-        if (logicalPath.StartsWith("Poly/Introspection/", StringComparison.Ordinal)) return "Introspection";
-        if (logicalPath.StartsWith("Poly/Ast/", StringComparison.Ordinal)) return "Ast";
-        if (logicalPath.StartsWith("Poly/Analysis/", StringComparison.Ordinal)) return "Analysis";
         if (logicalPath.StartsWith("Poly/Interpretation/", StringComparison.Ordinal)) return "Interpretation";
         if (logicalPath.StartsWith("Poly/DomainModeling/", StringComparison.Ordinal)) return "DomainModeling";
         if (logicalPath.StartsWith("Poly.Grammar/", StringComparison.Ordinal)) return "Grammar";
         if (logicalPath.StartsWith("Poly.Introspection/", StringComparison.Ordinal)) return "Introspection";
+        if (logicalPath.StartsWith("Poly.AbstractSyntax/", StringComparison.Ordinal)) return "AbstractSyntax";
         if (logicalPath.StartsWith("Poly.Runtime/", StringComparison.Ordinal)) return "Runtime";
         if (logicalPath.StartsWith("Poly.Mcp/", StringComparison.Ordinal)) return "Mcp";
         if (logicalPath.StartsWith("Poly.Compile/", StringComparison.Ordinal)) return "Compile";
@@ -755,8 +837,7 @@ public class ModuleArchitectureTests {
         if (NamespaceIs(namespaceName, "Poly.Extensions.TestGeneration")) return "TestGeneration";
         if (NamespaceIs(namespaceName, "Poly.Grammar")) return "Grammar";
         if (NamespaceIs(namespaceName, "Poly.Introspection")) return "Introspection";
-        if (NamespaceIs(namespaceName, "Poly.Ast")) return "Ast";
-        if (NamespaceIs(namespaceName, "Poly.Analysis")) return "Analysis";
+        if (NamespaceIs(namespaceName, "Poly.AbstractSyntax")) return "AbstractSyntax";
         if (NamespaceIs(namespaceName, "Poly.Interpretation")) return "Interpretation";
         if (NamespaceIs(namespaceName, "Poly.DomainModeling")) return "DomainModeling";
         if (NamespaceIs(namespaceName, "Poly.Runtime")) return "Runtime";

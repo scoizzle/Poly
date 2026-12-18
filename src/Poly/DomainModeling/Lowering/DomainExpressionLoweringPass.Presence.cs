@@ -1,8 +1,8 @@
 using Poly.DomainModeling.Ontology;
 
-using SN = Poly.Ast.Nodes;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using SN = Poly.AbstractSyntax.Nodes;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
 

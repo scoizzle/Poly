@@ -3,7 +3,7 @@ using Divide = Poly.DomainModeling.Ontology.Divide;
 using Modulo = Poly.DomainModeling.Ontology.Modulo;
 using Multiply = Poly.DomainModeling.Ontology.Multiply;
 using Negate = Poly.DomainModeling.Ontology.Negate;
-using SN = Poly.Ast.Nodes;
+using SN = Poly.AbstractSyntax.Nodes;
 using Subtract = Poly.DomainModeling.Ontology.Subtract;
 
 namespace Poly.DomainModeling.Lowering;

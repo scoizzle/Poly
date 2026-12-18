@@ -2,8 +2,8 @@ using Poly.DomainModeling.Dispatch;
 using Poly.DomainModeling.Ontology;
 
 using Action = Poly.DomainModeling.Ontology.Action;
-using Poly.Analysis;
-using Poly.Ast;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.DomainModeling.Ontology.Constraints;
 

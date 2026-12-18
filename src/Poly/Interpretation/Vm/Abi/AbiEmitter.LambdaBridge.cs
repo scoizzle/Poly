@@ -6,9 +6,9 @@ using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using static System.Linq.Expressions.Expression;
-using Poly.Analysis;
-using Poly.Ast;
-using Poly.Ast.Nodes;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Vm.Abi;
 
@@ -172,7 +172,7 @@ public static partial class AbiEmitter {
 
         // A closure produced by a call is not a binding: its value is a fresh handle,
         // so the normal compile path must evaluate the call.
-        if (binding is not (Poly.Ast.Nodes.Variable or Poly.Ast.Nodes.Parameter))
+        if (binding is not (Poly.AbstractSyntax.Nodes.Variable or Poly.AbstractSyntax.Nodes.Parameter))
             return false;
 
         if (analysis is not null
@@ -388,7 +388,7 @@ public static partial class AbiEmitter {
             var bodyType = ctx.Analysis?.GetResolvedType(shape.Body)?.GetRuntimeType();
             if (returnType == typeof(void)) {
                 // A block body is statement-form; its trailing value is discarded.
-                if (shape.Body is not Poly.Ast.Nodes.Block && bodyType is not null && bodyType != typeof(void))
+                if (shape.Body is not Poly.AbstractSyntax.Nodes.Block && bodyType is not null && bodyType != typeof(void))
                     throw new VmCompileRejectedException(
                         $"a value-form lambda body cannot convert to the void delegate '{delegateType.Name}'.");
             }

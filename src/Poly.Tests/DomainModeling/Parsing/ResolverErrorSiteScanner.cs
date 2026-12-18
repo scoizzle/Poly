@@ -67,7 +67,7 @@ internal sealed record ErrorOrigin(string? SiteId, string Class, int Line) {
 /// <see cref="DslCursor"/>'s helpers is the call site. The walk fails closed (see <see cref="AssertProbeIsSound"/>).
 /// </summary>
 internal static class ResolverErrorSiteScanner {
-    private const string Directory = "src/Poly/DomainModeling/Language";
+    private const string Directory = "src/Poly.DomainModeling/Language";
 
     private static List<ErrorSite>? _sites;
 

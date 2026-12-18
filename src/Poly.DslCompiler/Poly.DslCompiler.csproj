@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../Poly/Poly.csproj" />
+    <ProjectReference Include="../Poly.DomainModeling/Poly.DomainModeling.csproj" />
     <ProjectReference Include="../Poly.Compile/Poly.Compile.csproj" />
     <ProjectReference Include="../Poly.Packs.Product/Poly.Packs.Product.csproj" />
     <ProjectReference Include="../Poly.AbstractSyntax/Poly.AbstractSyntax.csproj" />
@@ -18,6 +18,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
-    <AdditionalFiles Include="../Poly/BannedSymbols.Lowering.txt" />
+    <AdditionalFiles Include="../Poly.DomainModeling/BannedSymbols.Lowering.txt" />
   </ItemGroup>
 </Project>

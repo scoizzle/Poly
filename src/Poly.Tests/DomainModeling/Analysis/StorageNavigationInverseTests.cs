@@ -187,6 +187,6 @@ public sealed class StorageNavigationInverseTests {
         var order = result.Root.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Single(e => e.Name == "Order");
         var lines = order.Navigations.Single(n => n.Name == "lines");
         await Assert.That(Poly.DomainModeling.Analysis.CreateInWiring.FilledNavigation(order, lines, line)?.Name).IsEqualTo("order");
-        await Assert.That(Poly.DomainModeling.Lowering.DomainToCSharpExporter.FindInverseCollectionInfo(order, "Line").Unique?.Name).IsEqualTo("lines");
+        await Assert.That(Poly.DomainModeling.Lowering.DomainModuleLowering.FindInverseCollectionInfo(order, "Line").Unique?.Name).IsEqualTo("lines");
     }
 }

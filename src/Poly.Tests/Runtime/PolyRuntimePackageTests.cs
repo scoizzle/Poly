@@ -42,7 +42,7 @@ public class PolyRuntimePackageTests {
         var poly = typeof(ModuleStoragePort).Assembly;
         var runtime = typeof(IStoragePort).Assembly;
 
-        await Assert.That(poly.GetName().Name).IsEqualTo("Poly");
+        await Assert.That(poly.GetName().Name).IsEqualTo("Poly.DomainModeling");
         await Assert.That(poly).IsNotSameReferenceAs(runtime);
 
         var referencesRuntime = poly.GetReferencedAssemblies()
@@ -68,7 +68,7 @@ public class PolyRuntimePackageTests {
     [Test]
     public async Task PolyRuntime_IsPackable_WhilePolyDependsOnIt() {
         var root = GoldenDomains.RepoRoot;
-        var poly = XDocument.Load(Path.Combine(root, "src", "Poly", "Poly.csproj"));
+        var poly = XDocument.Load(Path.Combine(root, "src", "Poly.DomainModeling", "Poly.DomainModeling.csproj"));
         var runtime = XDocument.Load(Path.Combine(root, "src", "Poly.Runtime", "Poly.Runtime.csproj"));
 
         var reference = poly.Descendants("ProjectReference")

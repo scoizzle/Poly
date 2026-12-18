@@ -37,7 +37,7 @@ Compose these instead of a parallel copy. Replacing them is allowed as a **plann
 | Current consumer | Role today |
 |---|---|
 | `Interpreter` / VM | First executor of Syntax |
-| `CSharpGenerator` / `DomainToCSharpExporter` | First print of the module |
+| `CSharpGenerator` / `DomainModuleLowering` | First print of the module |
 | `DomainEntityInstance` / `DomainInstanceStore` | Scratch simulate / session instances |
 | Store jobs on `This` (`Create`, `EnsureUnique`, …) | How dictionary `This` calls the directory |
 | C# `Stay.Create` / `CreateNav` | Host bind of those jobs inside generated factories |

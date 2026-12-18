@@ -144,7 +144,7 @@ The AST can already define an async method. What is missing is the meaning of ex
 | The printer emits `async` from `IsAsync`, then the declared return type. | `CSharpWriter.cs:699-721`; `MethodDefinitionNode.ToString()` |
 | The reader folds `async` into `IsAsync`. | `CSharpReader.cs:342-357` |
 | The VM compiles and runs AST method bodies. | `CompileFunctionBody` `DirectVmAbiEmitter.Invoke.cs:498-573`; `InvokeAstFunction` `:595-624` |
-| Domain operations are AST methods with bodies. | `DomainProgramProjection.ToSyntax` → `DomainToCSharpExporter.BuildTypeDefsForEntity` |
+| Domain operations are AST methods with bodies. | `DomainProgramProjection.ToSyntax` → `DomainModuleLowering.BuildTypeDefsForEntity` |
 | Nothing reads `IsAsync` except the printer/reader. Only `MinimalApiGenerator.SeedAsync` sets it. | grep `IsAsync`; `MinimalApiGenerator.cs:1088` |
 | An `Await` in any body is `RejectCompile`. | `DirectVmAbiEmitter.cs:239`, `:608` |
 

@@ -458,6 +458,6 @@ public class PipelineMergeMetadataTests {
         await Assert.That(analysis.GetMetadata<ActionResolutionMetadata>(customer)).IsNull();
 
         // Entity/program Syntax projection is export-time only (DomainProgramProjection /
-        // DomainToCSharpExporter) — analyze alone must not require mid-pipeline IR bags.
+        // DomainModuleLowering) — analyze alone must not require mid-pipeline IR bags.
     }
 }

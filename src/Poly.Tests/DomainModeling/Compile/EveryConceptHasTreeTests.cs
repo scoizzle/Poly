@@ -315,7 +315,7 @@ public sealed class EveryConceptHasTreeTests {
         // Entry-assigned defaults skip the ctor param; the first stage's entry runs in __EnterInitialStage (L-04a;
         // it was inlined in the ctor).
         var bodies = (type.Constructors ?? []).Select(c => c.Body)
-            .Concat((type.Methods ?? []).Where(m => m.Name == Poly.DomainModeling.Lowering.DomainToCSharpExporter.EnterInitialStageMethodName).Select(m => m.Body));
+            .Concat((type.Methods ?? []).Where(m => m.Name == Poly.DomainModeling.Lowering.DomainModuleLowering.EnterInitialStageMethodName).Select(m => m.Body));
         foreach (var body in bodies) {
             if (body is null)
                 continue;

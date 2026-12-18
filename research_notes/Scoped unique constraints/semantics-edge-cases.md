@@ -4,7 +4,7 @@
 
 **Method.** Read the domain-modeling pipeline (`Poly/DomainModeling/{Ontology,Analysis,Runtime,Libraries,Language}`), the MCP DSL guide, the storage/pack emitters, and the tests that pin `unique`. Compared the semantics with SQL unique indexes (PostgreSQL, SQL Server, SQLite), EF Core keys, OWL 2 `hasKey`, and the weak-entity/identifying-relationship model. No repo files were modified.
 
-**Current state in one paragraph.** `unique` is a bare property-constraint marker ([UniqueConstraint.cs](../../src/Poly/DomainModeling/Ontology/Constraints/UniqueConstraint.cs)). It is enforced by a storage-port check keyed only by `(entity, property, value)` ([IStoragePort.cs](../../src/Poly.Runtime/IStoragePort.cs), [ModuleStoragePort.cs](../../src/Poly/DomainModeling/Runtime/ModuleStoragePort.cs)), compared with ordinal string equality, with null skipped only on the lowered assign path ([ModuleInstanceExecutor.cs](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs)). The first globally unique property is also used as the entity's natural key for storage and HTTP routes ([StorageAnalyzer.cs](../../src/Poly/DomainModeling/Analysis/StorageAnalyzer.cs), [MinimalApiGenerator.cs](../../src/Poly.Packs.Product/MinimalApiGenerator.cs)), while the physical primary key is a synthetic integer ([DbContextGenerator.cs](../../src/Poly.Packs.Product/DbContextGenerator.cs)). A scoped constraint must therefore be a *new semantic kind*, not a flag on the existing one, or every `is UniqueConstraint` site silently treats it as global.
+**Current state in one paragraph.** `unique` is a bare property-constraint marker ([UniqueConstraint.cs](../../src/Poly.DomainModeling/Ontology/Constraints/UniqueConstraint.cs)). It is enforced by a storage-port check keyed only by `(entity, property, value)` ([IStoragePort.cs](../../src/Poly.Runtime/IStoragePort.cs), [ModuleStoragePort.cs](../../src/Poly.DomainModeling/Runtime/ModuleStoragePort.cs)), compared with ordinal string equality, with null skipped only on the lowered assign path ([ModuleInstanceExecutor.cs](../../src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.cs)). The first globally unique property is also used as the entity's natural key for storage and HTTP routes ([StorageAnalyzer.cs](../../src/Poly.DomainModeling/Analysis/StorageAnalyzer.cs), [MinimalApiGenerator.cs](../../src/Poly.Packs.Product/MinimalApiGenerator.cs)), while the physical primary key is a synthetic integer ([DbContextGenerator.cs](../../src/Poly.Packs.Product/DbContextGenerator.cs)). A scoped constraint must therefore be a *new semantic kind*, not a flag on the existing one, or every `is UniqueConstraint` site silently treats it as global.
 
 ---
 
@@ -14,10 +14,10 @@
 It is a conditional **at-most-one** invariant over the instances of one entity type: no two *distinct* instances that have the same **non-absent scope instance** and the same **non-absent key value** may exist. It never asserts existence, never merges instances, and never says anything about how many rows a relationship may hold.
 
 ### Cited Findings
-- `unique` is today a marker record with no payload; the type is the whole declaration — [UniqueConstraint.cs](../../src/Poly/DomainModeling/Ontology/Constraints/UniqueConstraint.cs).
-- The domain analyzer explicitly refuses to validate `unique` statically: `UniqueConstraint => true, // cannot validate statically; requires instance set` — [ConstraintValidation.cs](../../src/Poly/DomainModeling/Analysis/ConstraintValidation.cs).
-- The runtime key is `(entity, property, value)`, with no scope component: `Exists(entity, property, value)`, `Record(...)`, `Release(...)` — [IStoragePort.cs](../../src/Poly.Runtime/IStoragePort.cs); the in-memory key concatenates exactly those three parts with an ASCII unit separator — [ModuleStoragePort.cs](../../src/Poly/DomainModeling/Runtime/ModuleStoragePort.cs).
-- The assignment path checks the port before writing and records the new key after — [ModuleInstanceExecutor.cs](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs).
+- `unique` is today a marker record with no payload; the type is the whole declaration — [UniqueConstraint.cs](../../src/Poly.DomainModeling/Ontology/Constraints/UniqueConstraint.cs).
+- The domain analyzer explicitly refuses to validate `unique` statically: `UniqueConstraint => true, // cannot validate statically; requires instance set` — [ConstraintValidation.cs](../../src/Poly.DomainModeling/Analysis/ConstraintValidation.cs).
+- The runtime key is `(entity, property, value)`, with no scope component: `Exists(entity, property, value)`, `Record(...)`, `Release(...)` — [IStoragePort.cs](../../src/Poly.Runtime/IStoragePort.cs); the in-memory key concatenates exactly those three parts with an ASCII unit separator — [ModuleStoragePort.cs](../../src/Poly.DomainModeling/Runtime/ModuleStoragePort.cs).
+- The assignment path checks the port before writing and records the new key after — [ModuleInstanceExecutor.cs](../../src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.cs).
 - The guide states the guard is the compiled module's, not an export-only stub — [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md).
 
 ### Inferences
@@ -56,10 +56,10 @@ The constraint is *not*: an existence claim (it does not say any row has the key
 Yes, but the full key is `(entity type, constrained property/constraint, scope instance identity, value tuple)`. The scope is the **identity** of one instance, not the value of its natural key, and not "the set of instances reachable by a collection".
 
 ### Cited Findings
-- The storage FK from a child to its aggregate parent is built from the parent's unique property if one exists, otherwise `Id` — [StorageAnalyzer.cs](../../src/Poly/DomainModeling/Analysis/StorageAnalyzer.cs). This shows the physical layer already has two ways to name a parent: natural key or surrogate identity.
-- The aggregate model states that every child has exactly one aggregate root (parent), and that the model is shared by storage (cascade deletes, constraint ordering) and transport (URL nesting) — [AggregateModel.cs](../../src/Poly/DomainModeling/Analysis/AggregateModel.cs).
+- The storage FK from a child to its aggregate parent is built from the parent's unique property if one exists, otherwise `Id` — [StorageAnalyzer.cs](../../src/Poly.DomainModeling/Analysis/StorageAnalyzer.cs). This shows the physical layer already has two ways to name a parent: natural key or surrogate identity.
+- The aggregate model states that every child has exactly one aggregate root (parent), and that the model is shared by storage (cascade deletes, constraint ordering) and transport (URL nesting) — [AggregateModel.cs](../../src/Poly.DomainModeling/Analysis/AggregateModel.cs).
 - Relationship cardinality is `one`/`many`; a singular nav is a reference, a collection nav means the declaring entity owns the target — [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md).
-- A singular navigation (including a back-reference) is **optional at create**: "Navs are optional references (set at link/create time, may be null)" — [DomainToCSharpExporter.cs](../../src/Poly/DomainModeling/Lowering/DomainToCSharpExporter.cs).
+- A singular navigation (including a back-reference) is **optional at create**: "Navs are optional references (set at link/create time, may be null)" — [DomainModuleLowering.cs](../../src/Poly.DomainModeling/Lowering/DomainModuleLowering.cs).
 - OWL `hasKey` keys a class by a *set of property expressions*, not by an instance identity, and only over named individuals — [OWL 2 Direct Semantics, Table 9](https://www.w3.org/TR/owl2-direct-semantics/#Keys).
 
 ### Inferences
@@ -71,7 +71,7 @@ Yes, but the full key is `(entity type, constrained property/constraint, scope i
 
 **Decision: scope target must be an entity.** Value types have no identity and cannot be a foreign-key target; a value-type "scope" would make two equal values the same scope, which collapses the distinction between identity and equality. Reject.
 
-**Decision: self-scope is legal.** `parent: Node` on `Node` with `unique_within(parent)` means "unique among siblings". The scope identity is well defined; ownership cycles are already a separate structural error ([DomainModelDiagnosticCodes.cs](../../src/Poly/DomainModeling/Analysis/DomainModelDiagnosticCodes.cs), `DMSTR003`; `DMSTR002` is now the key-navigation cycle), and a non-owning self-reference cycle is harmless for this constraint.
+**Decision: self-scope is legal.** `parent: Node` on `Node` with `unique_within(parent)` means "unique among siblings". The scope identity is well defined; ownership cycles are already a separate structural error ([DomainModelDiagnosticCodes.cs](../../src/Poly.DomainModeling/Analysis/DomainModelDiagnosticCodes.cs), `DMSTR003`; `DMSTR002` is now the key-navigation cycle), and a non-owning self-reference cycle is harmless for this constraint.
 
 **Decision: declare on the child.** The canonical form points from the constrained entity to its one parent. The parent-side form ("all my children have distinct X") is the same constraint written on the child with the back-reference, so it does not need a second surface.
 
@@ -87,10 +87,10 @@ Yes, but the full key is `(entity type, constrained property/constraint, scope i
 An absent scope means **no constraint** (vacuously true), not a shared "null bucket". Reparenting is a state transition and must be re-checked in the new scope. A collection is not a scope.
 
 ### Cited Findings
-- Singular navs are unlinked at create and may be null — [DomainToCSharpExporter.cs](../../src/Poly/DomainModeling/Lowering/DomainToCSharpExporter.cs).
-- A to-one source refuses a second link: "Cannot add a second link on '<rel>': the source already has a target." — [Relationship.cs](../../src/Poly/DomainModeling/Ontology/Relationship.cs), enforced in [ModuleInstanceExecutor.Links.cs](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.Links.cs).
-- Unlinking the last owner of an `owned` target is refused: "Cannot unlink '<rel>': the owned target must keep its owner." — [Relationship.cs](../../src/Poly/DomainModeling/Ontology/Relationship.cs), enforced in [ModuleInstanceExecutor.Links.cs](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.Links.cs).
-- Link and unlink are each their own transaction (`Transact` with capture/restore) — [ModuleInstanceExecutor.Links.cs](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.Links.cs), [ModuleInstanceExecutor.cs](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs).
+- Singular navs are unlinked at create and may be null — [DomainModuleLowering.cs](../../src/Poly.DomainModeling/Lowering/DomainModuleLowering.cs).
+- A to-one source refuses a second link: "Cannot add a second link on '<rel>': the source already has a target." — [Relationship.cs](../../src/Poly.DomainModeling/Ontology/Relationship.cs), enforced in [ModuleInstanceExecutor.Links.cs](../../src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.Links.cs).
+- Unlinking the last owner of an `owned` target is refused: "Cannot unlink '<rel>': the owned target must keep its owner." — [Relationship.cs](../../src/Poly.DomainModeling/Ontology/Relationship.cs), enforced in [ModuleInstanceExecutor.Links.cs](../../src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.Links.cs).
+- Link and unlink are each their own transaction (`Transact` with capture/restore) — [ModuleInstanceExecutor.Links.cs](../../src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.Links.cs), [ModuleInstanceExecutor.cs](../../src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.cs).
 - A collection nav (`many`) is the one-to-many form; cardinality is `one` (default) or `many` — [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md).
 
 ### Inferences
@@ -116,10 +116,10 @@ An absent scope means **no constraint** (vacuously true), not a shared "null buc
 At-most-one, never exactly-one. `required` and `unique_within` are orthogonal: `required` says the value is present; `unique_within` says a present value is not duplicated in its scope. Multiple nulls are allowed because null is absence, not a value. The empty string is an ordinary value and collides with another empty string.
 
 ### Cited Findings
-- `OptionalConstraint` is the opt-out of requiredness, and the validator treats any value including null as legal: `OptionalConstraint => true, // optional is the opt-out of requiredness; any value (incl. null) is legal` — [ConstraintValidation.cs](../../src/Poly/DomainModeling/Analysis/ConstraintValidation.cs).
-- `required` is the default; `optional` is its opt-out; carrying both is a contradiction — [ConstraintQualityAnalyzer.cs](../../src/Poly/DomainModeling/Analysis/ConstraintQualityAnalyzer.cs), [ConstraintValidation.cs](../../src/Poly/DomainModeling/Analysis/ConstraintValidation.cs).
-- The assign path skips both `Exists` and `Record` when the new value is null — [UniqueConstraintCompiler.cs](../../src/Poly/DomainModeling/Libraries/Storage/UniqueConstraintCompiler.cs); the host `SetProperty` does **not**: when it checks or records, it converts null to `""` and uses that empty key — [ModuleInstanceExecutor.cs](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs).
-- The create contribution has **no** null guard: it emits `if (ExistsWith(db, value)) return Failure(...)` and `Record(db, value)` unconditionally — [UniqueConstraintCompiler.cs](../../src/Poly/DomainModeling/Libraries/Storage/UniqueConstraintCompiler.cs). Optional properties are `T? = null` constructor parameters — [DomainToCSharpExporter.cs](../../src/Poly/DomainModeling/Lowering/DomainToCSharpExporter.cs).
+- `OptionalConstraint` is the opt-out of requiredness, and the validator treats any value including null as legal: `OptionalConstraint => true, // optional is the opt-out of requiredness; any value (incl. null) is legal` — [ConstraintValidation.cs](../../src/Poly.DomainModeling/Analysis/ConstraintValidation.cs).
+- `required` is the default; `optional` is its opt-out; carrying both is a contradiction — [ConstraintQualityAnalyzer.cs](../../src/Poly.DomainModeling/Analysis/ConstraintQualityAnalyzer.cs), [ConstraintValidation.cs](../../src/Poly.DomainModeling/Analysis/ConstraintValidation.cs).
+- The assign path skips both `Exists` and `Record` when the new value is null — [UniqueConstraintCompiler.cs](../../src/Poly.DomainModeling/Libraries/Storage/UniqueConstraintCompiler.cs); the host `SetProperty` does **not**: when it checks or records, it converts null to `""` and uses that empty key — [ModuleInstanceExecutor.cs](../../src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.cs).
+- The create contribution has **no** null guard: it emits `if (ExistsWith(db, value)) return Failure(...)` and `Record(db, value)` unconditionally — [UniqueConstraintCompiler.cs](../../src/Poly.DomainModeling/Libraries/Storage/UniqueConstraintCompiler.cs). Optional properties are `T? = null` constructor parameters — [DomainModuleLowering.cs](../../src/Poly.DomainModeling/Lowering/DomainModuleLowering.cs).
 - SQL engines disagree on nulls in unique indexes: PostgreSQL treats nulls as distinct by default, allowing multiple nulls, and offers `NULLS NOT DISTINCT` to change that — [PostgreSQL unique indexes](https://www.postgresql.org/docs/current/indexes-unique.html); SQLite says "NULLs are still distinct in a UNIQUE column" — [SQLite NULL handling](https://www.sqlite.org/nulls.html); SQL Server cannot create a unique index on a column containing NULL in more than one row — [SQL Server unique indexes](https://learn.microsoft.com/en-us/sql/relational-databases/indexes/create-unique-indexes).
 - The guide says duplicate values fail loud at the session port and at the database — [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md).
 
@@ -139,7 +139,7 @@ Multiple nulls are allowed. A `required` key plus `unique_within` means: every r
 
 **Decision: a constant `default` plus a scoped key is a modeling smell.** At most one row per scope can take the constant default. Analysis should hint: "default(...) is constant; only one instance per scope can use it." A default that depends on the scope is not expressible today.
 
-**Observed tension to settle in the spec.** The create arm has no null guard, while the assign arm skips null. Worse, the create arm's `IsString` check only recognizes `ClrTypeReference`, `PrimitiveTypeReference`, and a `NamedTypeReference` named `Text` — an optional property's parameter is an `OptionalTypeReference`, which falls through to `new Invoke(new Member(value, "ToString"))` — [UniqueConstraintCompiler.cs](../../src/Poly/DomainModeling/Libraries/Storage/UniqueConstraintCompiler.cs). So an optional Text unique can emit `value.ToString()` on a null create parameter (a null-reference throw), and even where a null reaches the port, null stringifies into the same empty segment as `""`. Two null creates can therefore throw or collide, and two null **lowered** assigns do neither; the host `SetProperty` path treats null as `""` and can collide. This is a code-level inconsistency, not a validated bug (no red test was written for this note), but the semantic rule must be one rule: **null never participates**, on create, lowered assign, and host write alike. Any implementation must add an explicit null guard to the create arm, unwrap `OptionalTypeReference` in `IsString`, and must not let `ToString()` conflate null with `""`.
+**Observed tension to settle in the spec.** The create arm has no null guard, while the assign arm skips null. Worse, the create arm's `IsString` check only recognizes `ClrTypeReference`, `PrimitiveTypeReference`, and a `NamedTypeReference` named `Text` — an optional property's parameter is an `OptionalTypeReference`, which falls through to `new Invoke(new Member(value, "ToString"))` — [UniqueConstraintCompiler.cs](../../src/Poly.DomainModeling/Libraries/Storage/UniqueConstraintCompiler.cs). So an optional Text unique can emit `value.ToString()` on a null create parameter (a null-reference throw), and even where a null reaches the port, null stringifies into the same empty segment as `""`. Two null creates can therefore throw or collide, and two null **lowered** assigns do neither; the host `SetProperty` path treats null as `""` and can collide. This is a code-level inconsistency, not a validated bug (no red test was written for this note), but the semantic rule must be one rule: **null never participates**, on create, lowered assign, and host write alike. Any implementation must add an explicit null guard to the create arm, unwrap `OptionalTypeReference` in `IsString`, and must not let `ToString()` conflate null with `""`.
 
 ### Gaps
 - No test pins the null behavior of `optional unique`; the existing optional-unique fixture only checks parameter threading — [ContributedMethodTests.cs](../../src/Poly.Tests/DomainModeling/Compile/ContributedMethodTests.cs).
@@ -153,12 +153,12 @@ Multiple nulls are allowed. A `required` key plus `unique_within` means: every r
 The domain declares the constraint; the language fixes **one canonical comparison**; the storage pack may only implement that comparison exactly, never a looser one; the generated schema must carry the same comparison (binary collation / matching operator class). Recommended default: ordinal, typed-value equality, with no implicit case folding or Unicode normalization.
 
 ### Cited Findings
-- The in-memory port compares with `StringComparer.Ordinal` — [ModuleStoragePort.cs](../../src/Poly/DomainModeling/Runtime/ModuleStoragePort.cs).
-- The host `SetProperty` compares the old and new value with `StringComparison.Ordinal` and renders values with the invariant culture — [ModuleInstanceExecutor.cs](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs).
-- The assign lowering compares the previous value with `object.Equals` and passes `ToString()` to the port — [UniqueConstraintCompiler.cs](../../src/Poly/DomainModeling/Libraries/Storage/UniqueConstraintCompiler.cs).
+- The in-memory port compares with `StringComparer.Ordinal` — [ModuleStoragePort.cs](../../src/Poly.DomainModeling/Runtime/ModuleStoragePort.cs).
+- The host `SetProperty` compares the old and new value with `StringComparison.Ordinal` and renders values with the invariant culture — [ModuleInstanceExecutor.cs](../../src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.cs).
+- The assign lowering compares the previous value with `object.Equals` and passes `ToString()` to the port — [UniqueConstraintCompiler.cs](../../src/Poly.DomainModeling/Libraries/Storage/UniqueConstraintCompiler.cs).
 - PostgreSQL equality in a unique index is by the indexed values; the column's collation determines comparison, and a nondeterministic collation can treat case- or accent-different strings as equal — [PostgreSQL unique indexes](https://www.postgresql.org/docs/current/indexes-unique.html), [PostgreSQL collation](https://www.postgresql.org/docs/current/collation.html).
 - SQL Server's unique index is a B-tree key equality; the docs describe duplicate-key rejection without any culture-aware folding — [SQL Server unique indexes](https://learn.microsoft.com/en-us/sql/relational-databases/indexes/create-unique-indexes).
-- Poly has `pattern(regex)` and `length(min,max)` as write-time checks; a pattern is not projected to SQL and a length minimum is enforced only at write time — [ConstraintQualityAnalyzer.cs](../../src/Poly/DomainModeling/Analysis/ConstraintQualityAnalyzer.cs), [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md).
+- Poly has `pattern(regex)` and `length(min,max)` as write-time checks; a pattern is not projected to SQL and a length minimum is enforced only at write time — [ConstraintQualityAnalyzer.cs](../../src/Poly.DomainModeling/Analysis/ConstraintQualityAnalyzer.cs), [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md).
 
 ### Inferences
 **Decision: ordinal by default.** `"Sam"` and `"sam"` are different keys. This matches the simulator today, is deterministic across hosts, and avoids the trap where a case-insensitive database rejects a pair the simulator accepted. Case-insensitive uniqueness must be an **explicit** declaration (for example a future `unique_within(tenant) ci` or a `fold(casefold)` facet), never an inherited database default. The same rule applies to accent-insensitivity and to trailing-space semantics.
@@ -193,10 +193,10 @@ A pack that cannot express the canonical comparison must fail closed at compile 
 `unique_within(a, b)` should mean **one tuple scope** ("same `a` and same `b`"), not two independent constraints. Tuple equality is permutation-invariant, so order is semantically irrelevant; duplicates should be rejected. A scope that is itself globally unique changes nothing semantically. Composite *keys* (multiple key properties) are a separate, entity-level extension and should not be smuggled into the property-level form.
 
 ### Cited Findings
-- Constraints are attached to a single `Property` as a list — [Property.cs](../../src/Poly/DomainModeling/Ontology/Property.cs); the parser builds each constraint from a keyword in that position — [DomainResolver.cs](../../src/Poly/DomainModeling/Language/DomainResolver.cs).
-- `unique` takes no arguments today; `range`/`length`/`pattern`/`default` take parenthesized arguments — [DslGrammar.cs](../../src/Poly/DomainModeling/Language/DslGrammar.cs), [DomainResolver.cs](../../src/Poly/DomainModeling/Language/DomainResolver.cs).
-- `ConstraintMerge` merges range, length, required, optional, equality, and pattern, but **not** unique: the fallback returns null for a different type, and unique has no arm — [ConstraintMerge.cs](../../src/Poly/DomainModeling/Ontology/Constraints/ConstraintMerge.cs).
-- The storage column records uniqueness as a single boolean, `IsUnique` — [StorageModel.cs](../../src/Poly/DomainModeling/Analysis/StorageModel.cs); the index is emitted per column — [DbContextGenerator.cs](../../src/Poly.Packs.Product/DbContextGenerator.cs).
+- Constraints are attached to a single `Property` as a list — [Property.cs](../../src/Poly.DomainModeling/Ontology/Property.cs); the parser builds each constraint from a keyword in that position — [DomainResolver.cs](../../src/Poly.DomainModeling/Language/DomainResolver.cs).
+- `unique` takes no arguments today; `range`/`length`/`pattern`/`default` take parenthesized arguments — [DslGrammar.cs](../../src/Poly.DomainModeling/Language/DslGrammar.cs), [DomainResolver.cs](../../src/Poly.DomainModeling/Language/DomainResolver.cs).
+- `ConstraintMerge` merges range, length, required, optional, equality, and pattern, but **not** unique: the fallback returns null for a different type, and unique has no arm — [ConstraintMerge.cs](../../src/Poly.DomainModeling/Ontology/Constraints/ConstraintMerge.cs).
+- The storage column records uniqueness as a single boolean, `IsUnique` — [StorageModel.cs](../../src/Poly.DomainModeling/Analysis/StorageModel.cs); the index is emitted per column — [DbContextGenerator.cs](../../src/Poly.Packs.Product/DbContextGenerator.cs).
 - EF Core distinguishes a composite key/alternate key from a plain unique index; an alternate key is a unique constraint that can be the target of a foreign key — [EF Core keys](https://learn.microsoft.com/en-us/ef/core/modeling/keys?tabs=data-annotations).
 
 ### Inferences
@@ -216,7 +216,7 @@ A pack that cannot express the canonical comparison must fail closed at compile 
 
 ### Gaps
 - `StorageColumn.IsUnique` is a single-column boolean; a scoped or composite index needs a new storage-model shape (a constraint/index record with a column list and an optional scope). This is implementation, but the semantic model should not pretend `IsUnique` can carry it.
-- The parser/printer have no `unique_within` token or case; the printer currently maps `UniqueConstraint => "unique"` — [DomainDslPrinter.cs](../../src/Poly/DomainModeling/Language/DomainDslPrinter.cs).
+- The parser/printer have no `unique_within` token or case; the printer currently maps `UniqueConstraint => "unique"` — [DomainDslPrinter.cs](../../src/Poly.DomainModeling/Language/DomainDslPrinter.cs).
 - No repo test covers multiple `unique` constraints on one entity beyond the "second unique is stored, not dropped" case — [DbContextGenerator.cs](../../src/Poly.Packs.Product/DbContextGenerator.cs).
 
 ---
@@ -227,10 +227,10 @@ A pack that cannot express the canonical comparison must fail closed at compile 
 Uniqueness is a **post-state invariant**. Every transition that can add a `(scope, key)` pair must check it; every transition that removes one must release it; the only cross-process guarantee is a real unique index, not an application-level `Exists`-then-`Insert`.
 
 ### Cited Findings
-- `SetProperty` checks `Exists`, releases the previous key, records the new key, and rolls the bag back on failure — [ModuleInstanceExecutor.cs](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs).
-- `Transact` captures bag state and the port mark, and restores both on failure — [ModuleInstanceExecutor.cs](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs); `ModuleStoragePort` journals every add/remove and can roll back to a mark — [ModuleStoragePort.cs](../../src/Poly/DomainModeling/Runtime/ModuleStoragePort.cs).
+- `SetProperty` checks `Exists`, releases the previous key, records the new key, and rolls the bag back on failure — [ModuleInstanceExecutor.cs](../../src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.cs).
+- `Transact` captures bag state and the port mark, and restores both on failure — [ModuleInstanceExecutor.cs](../../src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.cs); `ModuleStoragePort` journals every add/remove and can roll back to a mark — [ModuleStoragePort.cs](../../src/Poly.DomainModeling/Runtime/ModuleStoragePort.cs).
 - The generated context's `Exists` checks both the database and `_pendingKeys` within the current invocation — [DbContextGenerator.cs](../../src/Poly.Packs.Product/DbContextGenerator.cs).
-- `Link` is idempotent; a second link on a to-one source fails; `Unlink` is a no-op if not linked and refuses to drop the last owner of an owned target — [ModuleInstanceExecutor.Links.cs](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.Links.cs).
+- `Link` is idempotent; a second link on a to-one source fails; `Unlink` is a no-op if not linked and refuses to drop the last owner of an owned target — [ModuleInstanceExecutor.Links.cs](../../src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.Links.cs).
 - `create in Relationship { ... }` creates the child and links it to the source at runtime — [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md).
 - A unique collision maps to HTTP 409 in the generated API — [MinimalApiGenerator.cs](../../src/Poly.Packs.Product/MinimalApiGenerator.cs).
 - No instance-delete operation exists in the runtime or MCP tools (repo search on 2026-11-06).
@@ -245,7 +245,7 @@ Uniqueness is a **post-state invariant**. Every transition that can add a `(scop
 **Decision: reparent is a two-edge move.** The new scope must be checked in the same transaction as the edge change. If the host performs `unlink` then `link` as two transactions, a concurrent create can take the key in the gap; the link then fails, which is correct but not atomic. A future reparent primitive should do both edges in one transaction and check once against the final state.
 
 **Decision: parent delete has three legal shapes, and the language must name one.**
-- **Cascade** (owned/aggregate parent): deleting the parent deletes the scoped children; no violation is possible; the port must release every child key. This matches the aggregate model's stated use for "cascade deletes, constraint ordering" — [AggregateModel.cs](../../src/Poly/DomainModeling/Analysis/AggregateModel.cs).
+- **Cascade** (owned/aggregate parent): deleting the parent deletes the scoped children; no violation is possible; the port must release every child key. This matches the aggregate model's stated use for "cascade deletes, constraint ordering" — [AggregateModel.cs](../../src/Poly.DomainModeling/Analysis/AggregateModel.cs).
 - **Restrict** (non-owned reference): the parent cannot be deleted while a child references it. This preserves the scope and never silently changes the constraint's meaning.
 - **Set null** (non-owned reference, scope optional): children survive with no scope and become unconstrained; this is the null-scope rule (§3), not a global bucket.
 
@@ -270,12 +270,12 @@ Leaving a dangling reference, or promoting orphaned rows to a global bucket, is 
 A scope may be **any singular navigation**, not only the aggregate owner. Ownership is about lifetime (composition, cascade, minimum one owner), not about uniqueness. Requiring the owner would conflate two independent facts and would exclude legitimate business scopes such as `tenant`, `account`, or `warehouse`.
 
 ### Cited Findings
-- A weak entity is identified by a foreign key to its owner plus its own attributes; the identifying relationship is many-to-one and each weak entity has exactly one owner — [Weak entity](https://en.wikipedia.org/wiki/Weak_entity). Poly's aggregate model encodes the same "exactly one parent" rule — [AggregateModel.cs](../../src/Poly/DomainModeling/Analysis/AggregateModel.cs).
-- `Entity.Navigations` are relationships owned by the source entity; ownership is `SourceOwnsTarget` — [Entity.cs](../../src/Poly/DomainModeling/Ontology/Entity.cs), [Relationship.cs](../../src/Poly/DomainModeling/Ontology/Relationship.cs).
+- A weak entity is identified by a foreign key to its owner plus its own attributes; the identifying relationship is many-to-one and each weak entity has exactly one owner — [Weak entity](https://en.wikipedia.org/wiki/Weak_entity). Poly's aggregate model encodes the same "exactly one parent" rule — [AggregateModel.cs](../../src/Poly.DomainModeling/Analysis/AggregateModel.cs).
+- `Entity.Navigations` are relationships owned by the source entity; ownership is `SourceOwnsTarget` — [Entity.cs](../../src/Poly.DomainModeling/Ontology/Entity.cs), [Relationship.cs](../../src/Poly.DomainModeling/Ontology/Relationship.cs).
 - `owned` marks composition; a collection nav also means the declaring entity owns the target; a plain singular nav is a reference ("a truck that names its warehouse") — [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md).
-- Owned targets keep their owner: `unlink` refuses the last owner; non-owned links stay minimum zero; removing the owner instance entirely is exempt because it is not an unlink — [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md), [Relationship.cs](../../src/Poly/DomainModeling/Ontology/Relationship.cs).
-- The aggregate model is "inherently cross-entity" and depends on relationship topology plus create-in analysis; it is shared by storage (cascade deletes) and transport (URL nesting) — [AggregateModel.cs](../../src/Poly/DomainModeling/Analysis/AggregateModel.cs).
-- Storage builds a foreign key from the child to the aggregate parent, using the parent's unique property or `Id` — [StorageAnalyzer.cs](../../src/Poly/DomainModeling/Analysis/StorageAnalyzer.cs).
+- Owned targets keep their owner: `unlink` refuses the last owner; non-owned links stay minimum zero; removing the owner instance entirely is exempt because it is not an unlink — [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md), [Relationship.cs](../../src/Poly.DomainModeling/Ontology/Relationship.cs).
+- The aggregate model is "inherently cross-entity" and depends on relationship topology plus create-in analysis; it is shared by storage (cascade deletes) and transport (URL nesting) — [AggregateModel.cs](../../src/Poly.DomainModeling/Analysis/AggregateModel.cs).
+- Storage builds a foreign key from the child to the aggregate parent, using the parent's unique property or `Id` — [StorageAnalyzer.cs](../../src/Poly.DomainModeling/Analysis/StorageAnalyzer.cs).
 
 ### Inferences
 **Decision: ownership is not a precondition for scoping.** `unique_within(tenant)` is valid even when `Tenant` does not own `User` and `User` is a root entity. The constraint only needs a singular, identity-bearing navigation.
@@ -298,12 +298,12 @@ A scope may be **any singular navigation**, not only the aggregate owner. Owners
 Analysis proves **well-formedness** and refuses **instance-level uniqueness**. Runtime reports a violation naming the constrained property, the scope *kind*, and the key value, without leaking the identity of the other holder. The solver must never turn a scoped declaration into a global uniqueness claim, an existence claim, or a reparent-safety claim.
 
 ### Cited Findings
-- The existing analyzer already refuses static unique validation — [ConstraintValidation.cs](../../src/Poly/DomainModeling/Analysis/ConstraintValidation.cs).
-- Constraint-quality analysis reports hints for constraints that are enforced at write time but not projected to SQL (`pattern`, length minimum) — [ConstraintQualityAnalyzer.cs](../../src/Poly/DomainModeling/Analysis/ConstraintQualityAnalyzer.cs).
-- The diagnostic codes include `DMCS001 ConstraintSatisfiability` and `DMCS002 ConstraintFixedPoint` — [DomainModelDiagnosticCodes.cs](../../src/Poly/DomainModeling/Analysis/DomainModelDiagnosticCodes.cs).
-- The runtime message today is "Unique constraint violated: '<property>' value is already used on another '<entity>'." — [ModuleInstanceExecutor.cs](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs), [UniqueConstraintCompiler.cs](../../src/Poly/DomainModeling/Libraries/Storage/UniqueConstraintCompiler.cs).
+- The existing analyzer already refuses static unique validation — [ConstraintValidation.cs](../../src/Poly.DomainModeling/Analysis/ConstraintValidation.cs).
+- Constraint-quality analysis reports hints for constraints that are enforced at write time but not projected to SQL (`pattern`, length minimum) — [ConstraintQualityAnalyzer.cs](../../src/Poly.DomainModeling/Analysis/ConstraintQualityAnalyzer.cs).
+- The diagnostic codes include `DMCS001 ConstraintSatisfiability` and `DMCS002 ConstraintFixedPoint` — [DomainModelDiagnosticCodes.cs](../../src/Poly.DomainModeling/Analysis/DomainModelDiagnosticCodes.cs).
+- The runtime message today is "Unique constraint violated: '<property>' value is already used on another '<entity>'." — [ModuleInstanceExecutor.cs](../../src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.cs), [UniqueConstraintCompiler.cs](../../src/Poly.DomainModeling/Libraries/Storage/UniqueConstraintCompiler.cs).
 - The generated API maps unique and link conflicts to 409 — [MinimalApiGenerator.cs](../../src/Poly.Packs.Product/MinimalApiGenerator.cs).
-- SHACL export marks `x-poly-unique`; JSON Schema cannot express uniqueness and says so — [ShaclExporter.cs](../../src/Poly/DomainModeling/Queries/ShaclExporter.cs), [JsonSchemaExporter.cs](../../src/Poly/DomainModeling/Queries/JsonSchemaExporter.cs).
+- SHACL export marks `x-poly-unique`; JSON Schema cannot express uniqueness and says so — [ShaclExporter.cs](../../src/Poly.DomainModeling/Queries/ShaclExporter.cs), [JsonSchemaExporter.cs](../../src/Poly.DomainModeling/Queries/JsonSchemaExporter.cs).
 
 ### Inferences
 **What analysis must prove.**
@@ -353,12 +353,12 @@ Analysis proves **well-formedness** and refuses **instance-level uniqueness**. R
 Global `unique` is the degenerate case `unique_within(⊤)` (one implicit scope). A scoped key must **not** become the entity's natural/route key. Cardinality (`one`/`many`) and ownership (`owned`) are orthogonal to uniqueness and must not be conflated with it.
 
 ### Cited Findings
-- `StorageAnalyzer` picks the first property with a `UniqueConstraint` as the entity's `KeyProperty`, and derives the key name/CLR type from it; when there is none, it uses `Id`/`int` — [StorageAnalyzer.cs](../../src/Poly/DomainModeling/Analysis/StorageAnalyzer.cs).
+- `StorageAnalyzer` picks the first property with a `UniqueConstraint` as the entity's `KeyProperty`, and derives the key name/CLR type from it; when there is none, it uses `Id`/`int` — [StorageAnalyzer.cs](../../src/Poly.DomainModeling/Analysis/StorageAnalyzer.cs).
 - The generated API routes `/api/{key}` through that natural key; `FindAsync` is the shadow key — [MinimalApiGenerator.cs](../../src/Poly.Packs.Product/MinimalApiGenerator.cs).
 - The EF model uses a synthetic integer `Id` primary key, and every `unique` property is `HasIndex(...).IsUnique()`; the unique property is not the primary key — [DbContextGenerator.cs](../../src/Poly.Packs.Product/DbContextGenerator.cs), [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md).
 - The guide says "Every `unique` property, including a second one on the same entity, is `HasIndex(...).IsUnique()`" — [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md).
 - EF Core's alternate key is a unique constraint usable as an FK target; a plain unique index is not — [EF Core keys](https://learn.microsoft.com/en-us/ef/core/modeling/keys?tabs=data-annotations).
-- Relationship cardinality is `one`/`many`; `owned` is composition; the two are separate flags — [Relationship.cs](../../src/Poly/DomainModeling/Ontology/Relationship.cs), [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md).
+- Relationship cardinality is `one`/`many`; `owned` is composition; the two are separate flags — [Relationship.cs](../../src/Poly.DomainModeling/Ontology/Relationship.cs), [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md).
 - OWL `hasKey` is an identity-inference rule over named individuals, not a write-time rejection — [OWL 2 Direct Semantics, Table 9](https://www.w3.org/TR/owl2-direct-semantics/#Keys); its syntax is `HasKey(C (P1…Pm) (R1…Rn))` — [OWL 2 Quick Reference](https://www.w3.org/TR/owl2-quick-reference/). The table's condition requires `x` and `y` to be in `NAMED`, and object-property key values `zi` to be named individuals; anonymous individuals are outside the rule.
 
 ### Inferences
@@ -392,7 +392,7 @@ Global `unique` is the degenerate case `unique_within(⊤)` (one implicit scope)
 **"Same parent, same value, at most one row. No parent or no value, no rule."** Everything else in this note is a consequence of that sentence.
 
 ### Cited Findings
-- The DSL constraint table lists `unique` as a bare property keyword — [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md); the token is `Unique` — [DslGrammar.cs](../../src/Poly/DomainModeling/Language/DslGrammar.cs); the parser constructs `new UniqueConstraint()` — [DomainResolver.cs](../../src/Poly/DomainModeling/Language/DomainResolver.cs); the printer emits `"unique"` — [DomainDslPrinter.cs](../../src/Poly/DomainModeling/Language/DomainDslPrinter.cs).
+- The DSL constraint table lists `unique` as a bare property keyword — [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md); the token is `Unique` — [DslGrammar.cs](../../src/Poly.DomainModeling/Language/DslGrammar.cs); the parser constructs `new UniqueConstraint()` — [DomainResolver.cs](../../src/Poly.DomainModeling/Language/DomainResolver.cs); the printer emits `"unique"` — [DomainDslPrinter.cs](../../src/Poly.DomainModeling/Language/DomainDslPrinter.cs).
 - The guide's shipped-surface section describes the port check, the synthetic `Id`, the per-property unique index, and that duplicate values fail loud at the session port and the database — [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md). The 409 mapping for unique and link conflicts is in the API generator, not the guide — [MinimalApiGenerator.cs](../../src/Poly.Packs.Product/MinimalApiGenerator.cs).
 - The repo's tenets favor the thinnest slice through the right seam, no framework for an imaginary second use, and guardrails only with real consumers — [AGENTS.md](../../AGENTS.md).
 

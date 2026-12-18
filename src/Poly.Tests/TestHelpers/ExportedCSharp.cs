@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace Poly.Tests.TestHelpers;
 
-/// <summary>Shared helpers for reading and loading C# emitted by DomainToCSharpExporter.</summary>
+/// <summary>Shared helpers for reading and loading C# emitted by DomainModuleLowering.</summary>
 public static class ExportedCSharp {
     /// <summary>Extracts a method's text by signature, walking braces to the matching close.</summary>
     public static string ExtractMethod(string cs, string signature) {
@@ -32,7 +32,7 @@ public static class ExportedCSharp {
     /// private <c>__BodyOf{Name}</c> partner (<c>this.</c> or <c>Entity.</c>); the wrapper text is returned with the partner's text, so body-content assertions
     /// keep seeing the lowered body.</summary>
     private static string WithBodyPartner(string cs, string method) {
-        var call = System.Text.RegularExpressions.Regex.Match(method, "(this|\\b[A-Z]\\w*)\\.(" + System.Text.RegularExpressions.Regex.Escape(Poly.DomainModeling.Lowering.DomainToCSharpExporter.ActionBodyPrefix) + "\\w+)\\(");
+        var call = System.Text.RegularExpressions.Regex.Match(method, "(this|\\b[A-Z]\\w*)\\.(" + System.Text.RegularExpressions.Regex.Escape(Poly.DomainModeling.Lowering.DomainModuleLowering.ActionBodyPrefix) + "\\w+)\\(");
         if (!call.Success)
             return method;
         // A static factory's partner is the one returning that entity's result: every entity declares a `__BodyOfCreate`.

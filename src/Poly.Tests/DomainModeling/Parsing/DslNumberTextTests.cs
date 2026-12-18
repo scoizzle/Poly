@@ -367,13 +367,13 @@ public sealed class DslNumberTextTests {
     [Test]
     public async Task PrinterSites_UseNoNumericFormattingOfTheirOwn() {
         var root = GuideBlocks.RepoRoot();
-        var files = Directory.GetFiles(Path.Combine(root, "src/Poly/DomainModeling/Language"), "DomainDslPrinter*.cs")
+        var files = Directory.GetFiles(Path.Combine(root, "src/Poly.DomainModeling/Language"), "DomainDslPrinter*.cs")
             .Select(f => Path.GetRelativePath(root, f))
             .Concat([
-                "src/Poly/DomainModeling/Language/DslTokenWriter.cs",
-                "src/Poly/DomainModeling/Ontology/Constraints/ConstraintKinds.cs",
-                "src/Poly/DomainModeling/Libraries/Temporal/TemporalExpressionPrintBinders.cs",
-                "src/Poly/DomainModeling/Meaning/CoreExpressionPrintBinders.cs",
+                "src/Poly.DomainModeling/Language/DslTokenWriter.cs",
+                "src/Poly.DomainModeling/Ontology/Constraints/ConstraintKinds.cs",
+                "src/Poly.DomainModeling/Libraries/Temporal/TemporalExpressionPrintBinders.cs",
+                "src/Poly.DomainModeling/Meaning/CoreExpressionPrintBinders.cs",
             ])
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -402,6 +402,6 @@ public sealed class DslNumberTextTests {
             "DomainDslPrinter.cs: _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? \"null\",",
             "DomainDslPrinter.cs: return Convert.ToString(literal.Value, CultureInfo.InvariantCulture) ?? \"null\";"));
         // Presence control: the scan reads real files that still hold the number sites.
-        await Assert.That(File.ReadAllText(Path.Combine(root, "src/Poly/DomainModeling/Language/DomainDslPrinter.Constraints.cs"))).Contains("DslNumberText.Format");
+        await Assert.That(File.ReadAllText(Path.Combine(root, "src/Poly.DomainModeling/Language/DomainDslPrinter.Constraints.cs"))).Contains("DslNumberText.Format");
     }
 }

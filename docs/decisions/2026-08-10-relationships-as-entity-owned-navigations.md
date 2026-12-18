@@ -5,7 +5,7 @@
 **Deciders:** Architecture team
 **References:** [`relationship-name-source-scoping-2026-08-10.md`](https://github.com/scoizzle/Poly/blob/067bde75f69646fdf134f7c53ffdf62b463f24fd/docs/plans/archive/completed-2026-08-late/relationship-name-source-scoping-2026-08-10.md), [`csharp-export-createin-bugs-2026-08-10.md`](https://github.com/scoizzle/Poly/blob/067bde75f69646fdf134f7c53ffdf62b463f24fd/docs/plans/archive/completed-2026-08-late/csharp-export-createin-bugs-2026-08-10.md), [`relationship-domain-model-synthesis-2026-08-10.md`](https://github.com/scoizzle/Poly/blob/067bde75f69646fdf134f7c53ffdf62b463f24fd/docs/plans/archive/completed-2026-08-late/relationship-domain-model-synthesis-2026-08-10.md), [`domainmodeling-metadata-simplification-2026-08-10.md`](https://github.com/scoizzle/Poly/blob/067bde75f69646fdf134f7c53ffdf62b463f24fd/docs/plans/archive/completed-2026-08-late/domainmodeling-metadata-simplification-2026-08-10.md)
 
-> **Follow-up implemented 2026-08-10:** the derived back-reference now backs the `create in Rel` auto-wire (`DomainToCSharpExporter.FindAutoWireBackReference`, used by both the CreateNav factory and the call-site arg list) — the exported C# wires an unambiguous singular back-ref with `this`. See the metadata-simplification plan, Part 3 D1.
+> **Follow-up implemented 2026-08-10:** the derived back-reference now backs the `create in Rel` auto-wire (`DomainModuleLowering.FindAutoWireBackReference`, used by both the CreateNav factory and the call-site arg list) — the exported C# wires an unambiguous singular back-ref with `this`. See the metadata-simplification plan, Part 3 D1.
 
 ---
 

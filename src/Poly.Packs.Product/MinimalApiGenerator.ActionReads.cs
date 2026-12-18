@@ -557,7 +557,7 @@ internal sealed class ActionReadsWalker {
     };
 
     /// <summary>The registry fields lowering can declare on <paramref name="target"/>, by name, with their subscriber entity:
-    /// <see cref="DomainToCSharpExporter.SubscriberRegistryFieldName"/> over every navigation into it and every stage of it.</summary>
+    /// <see cref="DomainModuleLowering.SubscriberRegistryFieldName"/> over every navigation into it and every stage of it.</summary>
     private Dictionary<string, string> RegistryFields(string target) {
         var fields = new Dictionary<string, string>(StringComparer.Ordinal);
         if (!_entities.TryGetValue(target, out var targetEntity))
@@ -565,7 +565,7 @@ internal sealed class ActionReadsWalker {
         foreach (var source in _entities.Values) {
             foreach (var navigation in source.Navigations.Where(n => n.Target.TypeName == target)) {
                 foreach (var stage in targetEntity.Stages)
-                    fields[DomainToCSharpExporter.SubscriberRegistryFieldName(source.Name, navigation.Name, stage.Name)] = source.Name;
+                    fields[DomainModuleLowering.SubscriberRegistryFieldName(source.Name, navigation.Name, stage.Name)] = source.Name;
             }
         }
         return fields;

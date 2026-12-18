@@ -117,7 +117,7 @@ public sealed partial class DbContextGenerator {
 
     /// <summary>
     /// The C# node a column's <see cref="DefaultValueConstraint"/> states, or null when the database cannot hold it.
-    /// Mirrors <c>DomainToCSharpExporter.LowerDefaultConstantNode</c> so the column's default and Create's agree: a
+    /// Mirrors <c>DomainModuleLowering.LowerDefaultConstantNode</c> so the column's default and Create's agree: a
     /// literal (bool, string, integral — decimal when the column maps to <c>decimal</c>) or an enum member; a runtime
     /// default (<c>now</c>, <c>today</c>, <c>guid</c>) is computed by the host and gets no column default.
     /// </summary>

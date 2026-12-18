@@ -5,7 +5,7 @@
     <Platform Name="x86" />
   </Configurations>
   <Folder Name="/src/">
-    <Project Path="src/Poly/Poly.csproj" />
+    <Project Path="src/Poly.DomainModeling/Poly.DomainModeling.csproj" />
     <Project Path="src/Poly.AbstractSyntax/Poly.AbstractSyntax.csproj" />
     <Project Path="src/Poly.Benchmarks/Poly.Benchmarks.csproj" />
     <Project Path="src/Poly.Compile/Poly.Compile.csproj" />

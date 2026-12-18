@@ -7,14 +7,14 @@ from the live `DomainInstanceStore`. No product or test file is changed by this 
 This closes the S21/S23/S25 thread in `docs/probes/findings/scratch-2026-10-14.md`.
 
 The whole quantifier decision is one lowered body shared by simulate and print
-(`DomainProgramProjection.ToSyntax` → `DomainToCSharpExporter.BuildTypeDefsForEntity`);
+(`DomainProgramProjection.ToSyntax` → `DomainModuleLowering.BuildTypeDefsForEntity`);
 there is no store-side gate to compare against.
 
-- `any`: `Poly/DomainModeling/Lowering/DomainToCSharpExporter.cs:679-706` (`linkedMatched` loop).
-- `all`: `Poly/DomainModeling/Lowering/DomainToCSharpExporter.cs:643-677` (`linkedMatched` loop +
+- `any`: `Poly/DomainModeling/Lowering/DomainModuleLowering.cs:679-706` (`linkedMatched` loop).
+- `all`: `Poly/DomainModeling/Lowering/DomainModuleLowering.cs:643-677` (`linkedMatched` loop +
   `previousStage` once-edge; the `previousStage` slot is chosen at `:136-143`).
 - `each`: no gate.
-- Peer binder: `DomainToCSharpExporter.cs:576-594` (handler parameter) and `:603-607` (the binder
+- Peer binder: `DomainModuleLowering.cs:576-594` (handler parameter) and `:603-607` (the binder
   is a **single** peer node, never the set).
 
 ## 1. Observed behaviour
@@ -118,7 +118,7 @@ Reproduces S22 exactly (`0 → 120 → 200`). The mechanism:
 - Under `all` the handler runs **only** on the transition that completes the set. A sheet approved
   earlier never produced a firing, so its hours were never added.
 - On that completion firing the binder is **only** the transitioned peer
-  (`DomainToCSharpExporter.cs:603-607`), so even the completing transition contributes just its own
+  (`DomainModuleLowering.cs:603-607`), so even the completing transition contributes just its own
   hours.
 - B: the set was `{8h, 6h}` when 6h was approved → `+6×20 = 120`; 4h was logged afterwards and
   completed the new set → `+4×20 = 80`; total 200. The 8h sheet contributed nothing.
@@ -150,8 +150,8 @@ and `QFleet`'s `WorkOrder/jobs:[All,Any,Each]` dispatch plan are surfaced, but o
 |---|---|---|
 | `poly-dsl-guide.md:628` | ``any`` — "Fires **once** when **at least one** linked related entity is in a matching stage" | Fires on **every** notify, i.e. per transition. Measured 3 (A), 4 (D). |
 | `poly-dsl-guide.md:629` | ``all`` — "Fires **once** when **every** linked related entity is in a matching stage" | Fires once **per set-entry**; can fire again after a re-entry. Measured 2 (D). |
-| `poly-dsl-guide.md:631-633` | "`any`/`all` (and `Each`) all evaluate the **set state after the transition** … `all` only fires once the whole linked set is in a matching stage; until then transitions into the stage are ignored." | True for `all`. For `any` the set-state evaluation is **undecidable-to-false**: a notify is emitted only when a target enters a watched stage (`DomainToCSharpExporter.cs:525-573`), so the transitioned peer is itself matching and `linkedMatched` is always `true` — the `if (!linkedMatched) return;` at `:700-702` is unreachable. `any` is therefore exactly `Each` with a no-op loop. |
-| `poly-dsl-guide.md:643-644` | "Peer binder (`as name`) remains valid with `any`/`all`; the peer is the **transitioned** instance for that firing (same as `Each` today)." | Literally true (`DomainToCSharpExporter.cs:603-607`). The divergence is what the guide omits: under `all` the firing only happens on the completion edge, so combined with a single peer binder the pattern `Gross += peer` silently drops every earlier peer (1.3). |
+| `poly-dsl-guide.md:631-633` | "`any`/`all` (and `Each`) all evaluate the **set state after the transition** … `all` only fires once the whole linked set is in a matching stage; until then transitions into the stage are ignored." | True for `all`. For `any` the set-state evaluation is **undecidable-to-false**: a notify is emitted only when a target enters a watched stage (`DomainModuleLowering.cs:525-573`), so the transitioned peer is itself matching and `linkedMatched` is always `true` — the `if (!linkedMatched) return;` at `:700-702` is unreachable. `any` is therefore exactly `Each` with a no-op loop. |
+| `poly-dsl-guide.md:643-644` | "Peer binder (`as name`) remains valid with `any`/`all`; the peer is the **transitioned** instance for that firing (same as `Each` today)." | Literally true (`DomainModuleLowering.cs:603-607`). The divergence is what the guide omits: under `all` the firing only happens on the completion edge, so combined with a single peer binder the pattern `Gross += peer` silently drops every earlier peer (1.3). |
 | `poly-dsl-guide.md:670-701` ("Two shapes") | Peer fields available through the binder; no caution about accumulation. | Same omission; the table reads as "you can accumulate with `all`". |
 | `Poly/DomainModeling/Ontology/StageSubscription.cs:13-16` | XML: `Any` "Fires effects once when at least one related entity is in a matching stage." | Same false "once"; this enum doc is the second place the claim lives. |
 | `Poly.Mcp/Tools/DomainTools.cs:371-381` (analysis) | Surfaces `WorkOrder/jobs:[All,Any,Each]` as three distinct dispatch entries. | Names only; a reader infers three behaviours where two are identical. |
@@ -191,16 +191,16 @@ internal void WhenAllWaitOfferCancelled(WaitOfferStage? previousStage)  // Secti
 
 **(a) Document that `any` is per-transition like `Each`.**
 Seam: `Poly.Mcp/Docs/poly-dsl-guide.md:628` and `:631-633`; `Poly/DomainModeling/Ontology/StageSubscription.cs:13-16`;
-the stale comment at `DomainToCSharpExporter.cs:680-681`.
+the stale comment at `DomainModuleLowering.cs:680-681`.
 Blast radius: guide text only. No test pins the §7 table (the `get_dsl_guide` tests pin §10's
 "actor", §12's shapes, the golden-workflow marker, and the §11 example —
 `Poly.Tests/Mcp/McpSmokeTests.cs:1309-1433`). Cheapest, zero-risk, stops the doc promising an
 event model the engine does not implement.
 
 **(b) Make `any` fire once per set-entry** ("has fired since the set last left the stage").
-Seam: `DomainToCSharpExporter.cs:679-706` plus new per-`(subscriber, relationship)` state in the
+Seam: `DomainModuleLowering.cs:679-706` plus new per-`(subscriber, relationship)` state in the
 generated module (a private flag reset when the matching count returns to zero); the registry
-fan-out it would key off is `DomainToCSharpExporter.cs:525-573`.
+fan-out it would key off is `DomainModuleLowering.cs:525-573`.
 Blast radius: changes the meaning of the one shipped `any` in a golden domain —
 `docs/probes/dogfood/university.poly:107` `when any waitlist Offered { OfferedSeats + 1 }` is
 used as a **per-offer counter**, i.e. as `Each`. Tests that would change:
@@ -230,7 +230,7 @@ before adding state. (b) would silently change a shipped domain's money counter
 already correct: `when timesheets Approved as sheet { assign Gross to Gross + sheet Hours * Rate }`
 (Each) for the accumulation + `when all timesheets Approved { … }` (no binder) for the completion
 signal. Seam: `poly-dsl-guide.md:643-644` and `:670-701`; the binder comment at
-`DomainToCSharpExporter.cs:596-599`.
+`DomainModuleLowering.cs:596-599`.
 Blast radius: guide text only.
 
 **(b) A diagnostic when an `all` binder feeds an accumulation.** A warning, not an error, when an
@@ -247,7 +247,7 @@ warnings. Narrow enough to avoid flagging the legitimate copy-a-peer-field use
 
 **(c) Lower the binder to see the whole set** (e.g. under `all`, run the body once per member when
 the set completes, or bind the collection instead of one peer).
-Seam: `DomainToCSharpExporter.cs:576-594`, `:603-607`, `:643-677`; analysis peer path-prefix
+Seam: `DomainModuleLowering.cs:576-594`, `:603-607`, `:643-677`; analysis peer path-prefix
 (`SubscriptionAnalyzer.cs:292+`); the whole-set iteration has no node today.
 Blast radius: handler signature/param shape (`WhenAllSimulatePrintAgreeTests.cs:88-139`,
 `Poly.Tests/DomainModeling/Compile/C1aRootProgramParamsTests.cs:88`), the `university`

@@ -12,7 +12,7 @@
 - [`docs/decisions/2026-06-08-domain-lowering-boundary.md`](2026-06-08-domain-lowering-boundary.md) — no domain-specific VM opcodes; domain lowers to generic Syntax/ops
 - [`docs/decisions/2026-07-11-platform-trust-bar-and-dogfood.md`](2026-07-11-platform-trust-bar-and-dogfood.md) — honesty bar; dogfood real product paths
 - [`docs/decisions/2026-core-engineering-principles.md`](2026-core-engineering-principles.md) — principles
-- Shipped scaffolding: `DomainAuthoringContext`, `IAnnotationSyntax`, `Facet`/`Annotation`, `StorageAnalyzer`, `TypeMappingRegistry`, `IStorageConvention`, `Poly.Packs.Sqlite`, `Poly.Packs.SqlServer`, `DomainToCSharpExporter`, `CSharpGenerator`, host `DbContextGenerator` (string path — transitional)
+- Shipped scaffolding: `DomainAuthoringContext`, `IAnnotationSyntax`, `Facet`/`Annotation`, `StorageAnalyzer`, `TypeMappingRegistry`, `IStorageConvention`, `Poly.Packs.Sqlite`, `Poly.Packs.SqlServer`, `DomainModuleLowering`, `CSharpGenerator`, host `DbContextGenerator` (string path — transitional)
 
 ---
 
@@ -23,7 +23,7 @@ Poly can already:
 - Author domains in `.poly` DSL (MCP `apply_dsl`, evolution, analysis).
 - Attach **facets** (including pack-registered annotation keywords such as `column` / `table`) on entities and properties.
 - Project storage shape via `StorageAnalyzer` → `StorageModel`, influenced by pack **type maps** and **conventions**.
-- Export **entity program IR** through the structured path: `DomainToCSharpExporter` → `Poly.Syntax` nodes → `CSharpGenerator` (names are historical; the exporter’s valuable output is Syntax, not “being C#”).
+- Export **entity program IR** through the structured path: `DomainModuleLowering` → `Poly.Syntax` nodes → `CSharpGenerator` (names are historical; the exporter’s valuable output is Syntax, not “being C#”).
 - Emit **EF DbContext** (and Minimal API / `.http`) through **host string generators** in `Poly.DslCompiler`, selected by a single `--dbms` / `DbmsPack` flag.
 - Dogfood a Sqlite RestApi against generated types + `EnsureCreated`.
 
@@ -97,7 +97,7 @@ Implications:
 
 1. **Core owns** domain model, **analysis as hub**, medium-facet seams, storage projection IR, and (preferably) **domain → `Poly.Syntax` lowering** as shared program IR—not “emit C#.”
 2. **`CSharpGenerator` and C#-shaped host printers are downstream artifact consumers (target concerns).** Their current home under `Poly.Interpretation.CSharp` / `Poly.DslCompiler` is **scaffolding placement**, not a vow that C# text emission is substrate forever.
-3. **`DomainToCSharpExporter` is misnamed for the end state.** Its durable job is “analyzed domain → program Syntax (type defs, members, lowered effects).” Rename/split when it moves; do not bake “CSharp” into new public seams.
+3. **`DomainModuleLowering` is misnamed for the end state.** Its durable job is “analyzed domain → program Syntax (type defs, members, lowered effects).” Rename/split when it moves; do not bake “CSharp” into new public seams.
 4. **Persistence packs must not require the C# pack.** A Sqlite unit can exist for storage projection, schema artifacts, or a future non-C# target. Conversely, a C# pack can render shared domain Syntax with **zero** persistence units (entities-only export).
 5. **Composition is explicit:** e.g. analyzed domain + Sqlite unit + C# target → entity `.cs` + `LibrarySqliteDbContext.cs` + optional API artifacts. Missing target when the user asked for language sources → fail closed.
 6. **Do not move early “for purity.”** Extract a C# pack when a second target, packaging boundary, or host composition pain forces it (§5/§6). Until then, keep APIs **analysis-out / artifacts-out** in shape (consumers plug in downstream of analysis).
@@ -363,7 +363,7 @@ Emitting Syntax for **artifact production** is not the same as injecting nodes i
 Today:
 
 - `Poly.Interpretation.CSharp.CSharpGenerator` — in-tree Syntax → C# text
-- `DomainToCSharpExporter` — domain → Syntax (C#-oriented naming)
+- `DomainModuleLowering` — domain → Syntax (C#-oriented naming)
 - `Poly.DslCompiler` string generators — DbContext / API / `.http`
 
 These are **valid scaffolding**. The locked direction is:
@@ -439,7 +439,7 @@ Migrations: **one migrations assembly / design-time factory per context** when E
 | Pack type maps + `IStorageConvention` | **Keep as defaults tier** under facets |
 | `StorageAnalyzer` pure `(Domain, Analysis, maps, conventions) → StorageModel` | **Keep — call per unit** |
 | Domain analysis + evolution gate | **Hub** — keep fail-closed; artifact paths consume it |
-| Domain → Syntax export (`DomainToCSharpExporter`) | **Keep job** as analysis consumer → program IR; rename when seams harden; stay provider-agnostic |
+| Domain → Syntax export (`DomainModuleLowering`) | **Keep job** as analysis consumer → program IR; rename when seams harden; stay provider-agnostic |
 | `StorageAnalyzer` / infra projection | **Analysis-adjacent projection** per unit; inputs to artifact consumers |
 | `CSharpGenerator` | **Downstream target consumer** — may move to a C# pack; do not add new core APIs that assume it is eternal substrate |
 | `CompileResult.Files` | **Evolve toward typed resulting artifacts** (kind + identity); list-of-outputs shape stays |
@@ -585,7 +585,7 @@ Current code touchpoints (will move as the ladder advances):
 - Annotations: `IAnnotationSyntax`, `AnnotationRegistry`, `SqlAnnotationSyntax`, parser property-tail interleaving
 - Storage: `StorageAnalyzer.ResolveColumnAnnotation` / table resolution, `TypeMappingRegistry`, `IStorageConvention`
 - Authoring: `DomainAuthoringContext.CreateWithSqlPack`, pack `AddSqliteDefaults` / `AddSqlServerDefaults`
-- Shared domain → Syntax path: `DomainToCSharpExporter` (name transitional)
+- Shared domain → Syntax path: `DomainModuleLowering` (name transitional)
 - De facto C# target (pack-movable): `Poly.Interpretation.CSharp.CSharpGenerator`
 - Host transitional artifact producers: `src/Poly.DslCompiler/DbContextGenerator.cs`, `MinimalApiGenerator`, `HttpFileGenerator`, `DslCompiler.DbmsPack`, `CompileResult.Files`
 - Persistence packs: `src/Poly.Packs.Sqlite`, `src/Poly.Packs.SqlServer`

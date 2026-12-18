@@ -22,9 +22,9 @@ Six. The right cut is **one tool per decision an agent makes, not per endpoint**
 - Six are one exporter each, differing only in output format — [`Poly.Mcp/Tools/OracleTool.cs`](../../src/Poly.Mcp/Tools/OracleTool.cs), lines 122–265.
 - Seven are runtime primitives (`create_instance`, `get_instance`, `list_instances`, `link_instances`, `unlink_instances`, `invoke_action`, `evaluate_policy`) that an agent must sequence by hand — [`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), lines 66–75.
 - Two authoring paths are advertised as co-equal: bulk `apply_dsl` and incremental `add`/`remove`, with a "Choosing Between Them" table — [`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), lines 109–159.
-- The analyzer already publishes queryable solver facts that **no MCP tool reads**: `ActionStageInvariant` (preconditions, narrowed ranges, merged constraints, postconditions) and `EffectInvariantMetadata` — [`Poly/DomainModeling/Analysis/EffectInvariantAnalyzer.cs`](../../src/Poly/DomainModeling/Analysis/EffectInvariantAnalyzer.cs), lines 29–39 and 487–540. Its only consumers are `StorageAnalyzer` and `EffectAnalyzer`, plus tests.
-- The assign-legality check already distinguishes *certain* violation from *possible* violation: an error when the produced range is disjoint from the constraint, a warning when it merely overlaps — [`Poly/DomainModeling/Analysis/EffectAnalyzer.cs`](../../src/Poly/DomainModeling/Analysis/EffectAnalyzer.cs), lines 1378–1395.
-- The abstract interpreter returns `AbstractValue.Unknown` for anything it cannot model (division, non-numeric operators, unbound symbols), and that unknown propagates silently into the published metadata — [`EffectInvariantAnalyzer.cs`](../../src/Poly/DomainModeling/Analysis/EffectInvariantAnalyzer.cs), lines 216–266.
+- The analyzer already publishes queryable solver facts that **no MCP tool reads**: `ActionStageInvariant` (preconditions, narrowed ranges, merged constraints, postconditions) and `EffectInvariantMetadata` — [`Poly/DomainModeling/Analysis/EffectInvariantAnalyzer.cs`](../../src/Poly.DomainModeling/Analysis/EffectInvariantAnalyzer.cs), lines 29–39 and 487–540. Its only consumers are `StorageAnalyzer` and `EffectAnalyzer`, plus tests.
+- The assign-legality check already distinguishes *certain* violation from *possible* violation: an error when the produced range is disjoint from the constraint, a warning when it merely overlaps — [`Poly/DomainModeling/Analysis/EffectAnalyzer.cs`](../../src/Poly.DomainModeling/Analysis/EffectAnalyzer.cs), lines 1378–1395.
+- The abstract interpreter returns `AbstractValue.Unknown` for anything it cannot model (division, non-numeric operators, unbound symbols), and that unknown propagates silently into the published metadata — [`EffectInvariantAnalyzer.cs`](../../src/Poly.DomainModeling/Analysis/EffectInvariantAnalyzer.cs), lines 216–266.
 - Composition of several models is a *language* concern: a `uses` line names extensions, and "another Poly domain is a `contract`, not a `uses` line" — [`Poly.Mcp/Docs/poly-dsl-guide.md`](../../src/Poly.Mcp/Docs/poly-dsl-guide.md), lines 192–201 and 253–283.
 
 ### Inferences
@@ -194,9 +194,9 @@ What it answers, and the exact engine fact behind each answer:
 | Question | Engine source | Fidelity |
 |---|---|---|
 | Whole-model validity | `AnalysisResult.Diagnostics` (DMSTR/DMSEM/DMEFF/DMCS/DMSS/DMDEP/DMBEH/DMREL/DMAS codes) | exact |
-| Is a property's constraint set jointly satisfiable | `ConstraintQualityAnalyzer` — duplicate range/length/pattern merge, equality-vs-other, default-vs-other ([`ConstraintQualityAnalyzer.cs`](../../src/Poly/DomainModeling/Analysis/ConstraintQualityAnalyzer.cs), lines 91–135) | exact for literals |
-| Can this action, in this stage, assign out of range | `EffectAnalyzer` disjoint-vs-overlap test ([`EffectAnalyzer.cs`](../../src/Poly/DomainModeling/Analysis/EffectAnalyzer.cs), lines 1378–1395) | error = disjoint, warning = overlap |
-| What values are admissible for a property in this action+stage | `ActionStageInvariant.NarrowedRanges` / `MergedConstraints` (declared ∩ guard-narrowed) ([`EffectInvariantAnalyzer.cs`](../../src/Poly/DomainModeling/Analysis/EffectInvariantAnalyzer.cs), lines 29–34) | interval only |
+| Is a property's constraint set jointly satisfiable | `ConstraintQualityAnalyzer` — duplicate range/length/pattern merge, equality-vs-other, default-vs-other ([`ConstraintQualityAnalyzer.cs`](../../src/Poly.DomainModeling/Analysis/ConstraintQualityAnalyzer.cs), lines 91–135) | exact for literals |
+| Can this action, in this stage, assign out of range | `EffectAnalyzer` disjoint-vs-overlap test ([`EffectAnalyzer.cs`](../../src/Poly.DomainModeling/Analysis/EffectAnalyzer.cs), lines 1378–1395) | error = disjoint, warning = overlap |
+| What values are admissible for a property in this action+stage | `ActionStageInvariant.NarrowedRanges` / `MergedConstraints` (declared ∩ guard-narrowed) ([`EffectInvariantAnalyzer.cs`](../../src/Poly.DomainModeling/Analysis/EffectInvariantAnalyzer.cs), lines 29–34) | interval only |
 | Do these argument values violate a constraint | parameter constraints merged into the target property's constraints on assign (`BuildPostconditionConstraints`, lines 428–448), plus `ConstraintValidation.IsSatisfiedBy` | exact for the merged set |
 | Are the preconditions themselves unsatisfiable | `ReportUnsatisfiablePreconditions` → `DMCS001` (lines 452–464) | exact (empty set) |
 | Does this expression hold for this binding | `oracle_expression`'s existing evaluator, or `EvaluatePolicy` on a live instance | exact where bound |
@@ -205,9 +205,9 @@ What it answers, and the exact engine fact behind each answer:
 
 **A "witness" is an interval witness, not a model.** For a numeric conflict, the witness is the boundary value the analyzer's own ranges imply (the smallest value in the guard's admissible set that the property rejects, or vice versa). For string, pattern, enum or equality conflicts there is no constructive witness; return the conflicting constraint pair and `witness: null`. Do not simulate a counterexample search — the engine has no such solver.
 
-**What it must not claim:** cross-entity or relational reasoning beyond the documented call-chain and for-invoke propagation; arithmetic inversion beyond min/max endpoint composition; uniqueness (explicitly "cannot validate statically; requires instance set" — [`ConstraintValidation.cs`](../../src/Poly/DomainModeling/Analysis/ConstraintValidation.cs), line 19). `proven` means "no violation is derivable from this abstract model", and the description says exactly that.
+**What it must not claim:** cross-entity or relational reasoning beyond the documented call-chain and for-invoke propagation; arithmetic inversion beyond min/max endpoint composition; uniqueness (explicitly "cannot validate statically; requires instance set" — [`ConstraintValidation.cs`](../../src/Poly.DomainModeling/Analysis/ConstraintValidation.cs), line 19). `proven` means "no violation is derivable from this abstract model", and the description says exactly that.
 
-`severity` defaults to errors + warnings; hints are opt-in because `DMAS001`/`DMAS002` are advisory authoring suggestions ([`DomainModelDiagnosticCodes.cs`](../../src/Poly/DomainModeling/Analysis/DomainModelDiagnosticCodes.cs), lines 53–55) and would otherwise drown the two findings that matter.
+`severity` defaults to errors + warnings; hints are opt-in because `DMAS001`/`DMAS002` are advisory authoring suggestions ([`DomainModelDiagnosticCodes.cs`](../../src/Poly.DomainModeling/Analysis/DomainModelDiagnosticCodes.cs), lines 53–55) and would otherwise drown the two findings that matter.
 
 ### 2.7 `poly_inspect` — read the model
 
@@ -261,7 +261,7 @@ Step vocabulary — **only what the executor can do**, nothing invented:
 | `evaluate` | `on`, `policy` | `executor.EvaluatePolicy(instance, policyName)` |
 | `get` | `on` (handle or `"*"`) | snapshot renderer |
 
-`ModuleInstanceExecutor` exposes `Create`, `Invoke`, `EvaluatePolicy`, `Link`, `Unlink` and `SetProperty` ([`Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs`](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs), lines 102–280). **`SetProperty` is deliberately not exposed as a step.** Initial state belongs in `create.props`; a mid-run write is a host backdoor that lets a scenario repair data the model forbids, which inverts the tool's purpose. If a test needs it, that is a test concern, not an agent concern.
+`ModuleInstanceExecutor` exposes `Create`, `Invoke`, `EvaluatePolicy`, `Link`, `Unlink` and `SetProperty` ([`Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs`](../../src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.cs), lines 102–280). **`SetProperty` is deliberately not exposed as a step.** Initial state belongs in `create.props`; a mid-run write is a host backdoor that lets a scenario repair data the model forbids, which inverts the tool's purpose. If a test needs it, that is a test concern, not an agent concern.
 
 Output `data`:
 
@@ -396,7 +396,7 @@ Three things lose their home on purpose (incremental authoring, session lifecycl
 - The incremental payload table lives in guide §12 and lists nine kinds plus contract shapes — [`Poly.Mcp/Docs/poly-dsl-guide.md`](../../src/Poly.Mcp/Docs/poly-dsl-guide.md), §12 (3,551 chars).
 - `.poly` is N1-only for navigations, so incremental `add relationship` accepts cardinalities the document cannot express — [`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), line 24 and the guide's §4 title.
 - `oracle_expression` is a session-free fragment probe that "fail-closed for those reads" on relationships — [`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), lines 59 and 207.
-- `SetProperty` exists on the executor and is used by the host/tests, not by any MCP tool — [`ModuleInstanceExecutor.cs`](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs), line 276.
+- `SetProperty` exists on the executor and is used by the host/tests, not by any MCP tool — [`ModuleInstanceExecutor.cs`](../../src/Poly.DomainModeling/Runtime/ModuleInstanceExecutor.cs), line 276.
 - Instances are session-scoped and enumerated by `list_instances` with an optional entity filter — [`RuntimeTool.cs`](../../src/Poly.Mcp/Tools/RuntimeTool.cs), lines 564–570.
 
 ### Inferences

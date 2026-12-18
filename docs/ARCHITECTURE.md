@@ -254,7 +254,7 @@ Do not patch the ABI for one scenario — fix upstream (lower / analyze / replac
 
 ### Domain Expression Lowering
 
-**Location:** `Poly/DomainModeling/Lowering/DomainExpressionLoweringPass.cs` and its `DomainExpressionLoweringPass.*.cs` partials
+**Location:** `src/Poly.DomainModeling/Lowering/DomainExpressionLoweringPass.cs` and its `DomainExpressionLoweringPass.*.cs` partials
 
 Before the emitter runs, domain-level expressions (policies, rules, conditions) must be lowered to AST nodes. This pass expands `DomainExpression` trees — `PropertyAccess`, `RelationshipNavigation`, `And`, `Or`, `Exists`, `Literal`, arithmetic, date ops — into `Poly.AbstractSyntax` node records. The AST is then analyzed and compiled via the standard path above.
 
@@ -420,7 +420,7 @@ A provider-based type abstraction decoupled from CLR reflection. Consumers work 
 
 ## 10. Domain Modeling
 
-**Location:** `Poly/DomainModeling/`
+**Location:** `src/Poly.DomainModeling/`
 
 The domain model is an **immutable record graph** — the primary model for analysis, evolution, and lowering to the AST. All mutation happens through the analysis-gated evolution pipeline (`DomainEvolution` + `Apply`), which returns a new `Domain` root on success or rolls back with diagnostics on failure.
 
@@ -513,5 +513,5 @@ the libraries its `uses` ids load.
 - CLR backing: `Poly.Introspection/CommonLanguageRuntime/`
 
 ### Domain Modeling
-- Core: `Poly/DomainModeling/` (Domain, Entity, Action, Effect, Policy, Relationship, etc.)
+- Core: `src/Poly.DomainModeling/` (Domain, Entity, Action, Effect, Policy, Relationship, etc.)
 - Sub-modules: `Ontology/`, `Dispatch/`, `Compile/`, `Language/`, `Meaning/`, `Analysis/`, `Lowering/`, `Runtime/`, `Evolution/`, `Queries/`, `Libraries/`, `ContractFill/` (see the table in §10)

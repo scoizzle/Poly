@@ -26,8 +26,8 @@ Root-cause research prepared before the fix pass; **fix status** reflects work o
 
 - **Two execution worlds share one lowered tree.** Action *effects* lower via `EffectLoweringPass`
   (`Poly/DomainModeling/Lowering/EffectLoweringPass.cs`); *policy expressions* lower via
-  `DomainToCSharpExporter.LowerExpressionToMethodBody`
-  (`Poly/DomainModeling/Lowering/DomainToCSharpExporter.cs:418-448`) and are cached by
+  `DomainModuleLowering.LowerExpressionToMethodBody`
+  (`Poly/DomainModeling/Lowering/DomainModuleLowering.cs:418-448`) and are cached by
   `RuntimeAnalysisCache.CompletePolicyBodies`
   (`Poly/DomainModeling/Analysis/RuntimeAnalysisCache.cs:386-412`). The C# print and the VM
   simulate consume these same trees. Whenever VM and print disagree, the bug is in the **VM

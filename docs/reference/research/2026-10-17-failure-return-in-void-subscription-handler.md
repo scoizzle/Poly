@@ -48,7 +48,7 @@ variant B by `scripts/run-probe.sh` on a scratch probe, 2026-10-17.)
   via `ExecuteEffect`.
 - In a **subscription body** the export builds a `LoweringContext` with no `ActionResultType` and
   emits the handler as `void When{Quantifier}{Target}{Stage}()` (the notify path in
-  `DomainToCSharpExporter`), so the same helper produces `return DomainResult.Failure(...)` inside a
+  `DomainModuleLowering`), so the same helper produces `return DomainResult.Failure(...)` inside a
   `void` method — invalid C#.
 
 So `ActionResultType is null` means two different things (runtime: fail-fast untyped return; void

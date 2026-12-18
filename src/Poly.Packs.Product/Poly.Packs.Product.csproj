@@ -16,7 +16,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../Poly/Poly.csproj" />
+    <ProjectReference Include="../Poly.DomainModeling/Poly.DomainModeling.csproj" />
+    <ProjectReference Include="../Poly.Runtime/Poly.Runtime.csproj" />
     <ProjectReference Include="../Poly.Interpretation/Poly.Interpretation.csproj" />
     <ProjectReference Include="../Poly.Introspection/Poly.Introspection.csproj" />
     <ProjectReference Include="../Poly.Extensions.TestGeneration/Poly.Extensions.TestGeneration.csproj" />
@@ -28,6 +29,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
-    <AdditionalFiles Include="../Poly/BannedSymbols.Lowering.txt" />
+    <AdditionalFiles Include="../Poly.DomainModeling/BannedSymbols.Lowering.txt" />
   </ItemGroup>
 </Project>

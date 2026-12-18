@@ -78,7 +78,7 @@ public class StageEntryFactsParityTests {
         }
 
         // L-04a: the initial entry runs in __EnterInitialStage, which Create calls; it is not in the constructor.
-        foreach (var entry in methods[Poly.DomainModeling.Lowering.DomainToCSharpExporter.EnterInitialStageMethodName]) {
+        foreach (var entry in methods[Poly.DomainModeling.Lowering.DomainModuleLowering.EnterInitialStageMethodName]) {
             visited.Add(entry.Name);
             Collect(entry.Body);
         }

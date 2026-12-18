@@ -107,7 +107,7 @@ Secondary context only (naming, not a source of principles): `docs/decisions/202
 
 **Observation:** The C# that Poly prints for a customer (entity classes, `{Domain}DbContext.cs`, `Program.cs`, `demo.http`) is generated output, not source kept in the repo. Changing it by hand changes only that copy; the next compile regenerates it from the domain.
 
-**Observation:** Some core files are large enough that editing them cold takes study, for example the emitter split across `src/Poly.Interpretation/Vm/Abi/AbiEmitter.cs` and its partial files, and the lowering exporter split across `Poly/DomainModeling/Lowering/DomainToCSharpExporter.cs` and its partial files.
+**Observation:** Some core files are large enough that editing them cold takes study, for example the emitter split across `src/Poly.Interpretation/Vm/Abi/AbiEmitter.cs` and its partial files, and the lowering exporter split across `Poly/DomainModeling/Lowering/DomainModuleLowering.cs` and its partial files.
 
 ---
 
@@ -199,7 +199,7 @@ There is a second analyze, on the *syntax* tree, immediately before the interpre
 **Where it lives in code.**
 
 - Product door: `DomainSession.Lower` → `RuntimeAnalysisCache.GetOrLower` → `DomainProgramProjection.ToSyntax` (`Poly/DomainModeling/Compile/DomainSession.cs`, `Poly/DomainModeling/Analysis/RuntimeAnalysisCache.cs`, `Poly/DomainModeling/Lowering/DomainProgramProjection.cs`).
-- Projection builds entity types, stage enums, value types, contract-body splices, and operation methods. The heavy lifting of members and bodies is `Poly/DomainModeling/Lowering/DomainToCSharpExporter.cs` (including `DomainToCSharpExporter.Actions.cs` and `DomainToCSharpExporter.StoreBind.cs`). Despite the exporter name, the output of this step is still syntax-tree `TypeDefinitionNode`s, not C# text.
+- Projection builds entity types, stage enums, value types, contract-body splices, and operation methods. The heavy lifting of members and bodies is `Poly/DomainModeling/Lowering/DomainModuleLowering.cs` (including `DomainModuleLowering.Actions.cs` and `DomainModuleLowering.StoreBind.cs`). Despite the exporter name, the output of this step is still syntax-tree `TypeDefinitionNode`s, not C# text.
 - Expression lowering (authoring `DomainExpression` → syntax `Node`): `Poly/DomainModeling/Lowering/DomainExpressionLoweringPass.cs` and its `DomainExpressionLoweringPass.*.cs` partials. Effect lowering (authoring `Effect` → syntax `Node`): `Poly/DomainModeling/Lowering/EffectLoweringPass.cs`. The instance root the body is lowered against (the `this` argument, or a peer-bound parameter): `Poly/DomainModeling/Lowering/LoweringContext.cs`.
 - Library-owned expression lowering (clocks, date arithmetic) registered at load, not hard-coded in the core switch: `Poly/DomainModeling/Libraries/Temporal/TemporalLowering.cs`, tables on `Poly/DomainModeling/Meaning/ExpressionMeaning.cs`.
 - Cache at `GetOrLower` also stores subscription effect bodies, entry/exit bodies and segments, and policy bodies so named execute can bind a tree instead of lowering again at invoke time (`RuntimeAnalysisCache.cs`).
@@ -328,7 +328,7 @@ There is a second analyze, on the *syntax* tree, immediately before the interpre
 
 **Observation:** The HTTP and DbContext generators are opaque relative to Principle 0.1. You can step `Program.cs` only after print, as C#. You cannot `VmDebugger.StepOver` a generated route. The operations those routes *call* are steppable in the interpreter when you simulate the named action on a bound instance.
 
-**Observation:** On simulate, a stage transition runs the module's `Notify{Stage}Subscribers` body, which walks the subscriber registry the executor maintains on link and unlink (`RuntimeContractAnalyzer` metadata). Generated C# emits the same subscriber lists and `When…` handlers from the same dispatch plan (`DomainToCSharpExporter`). The plan is shared; the bind (in-memory bags vs EF navigations) is not the same object.
+**Observation:** On simulate, a stage transition runs the module's `Notify{Stage}Subscribers` body, which walks the subscriber registry the executor maintains on link and unlink (`RuntimeContractAnalyzer` metadata). Generated C# emits the same subscriber lists and `When…` handlers from the same dispatch plan (`DomainModuleLowering`). The plan is shared; the bind (in-memory bags vs EF navigations) is not the same object.
 
 ---
 

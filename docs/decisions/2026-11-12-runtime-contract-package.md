@@ -32,7 +32,7 @@ until **P-14** deletes it.
 | `Unique` | 409 | Q2: the persisted unique index is the final authority for a duplicate key. Today's text parser already returns 409 for `"Unique constraint"`. |
 | `Link` | 409 | Today's text parser returns 409 for `"already has a target"`. **An occupied to-one link only** - see below. |
 | `Conflict` | 409 | Q2: a conflicting save returns 409. Reached through P-09's `DbUpdateConcurrencyException` → `Conflict`. **No producer exists today.** |
-| `Cascade` | 500 | Today's behaviour: a subscription-cascade depth overflow is an `InvalidOperationException` (`DomainToCSharpExporter.Notify.Dispatch.cs:87-97`), so it surfaces as 500 - through the action's `catch (Exception)`, or unhandled on create. Orchestrator ruling O-4; the owner may veto. |
+| `Cascade` | 500 | Today's behaviour: a subscription-cascade depth overflow is an `InvalidOperationException` (`DomainModuleLowering.Notify.Dispatch.cs:87-97`), so it surfaces as 500 - through the action's `catch (Exception)`, or unhandled on create. Orchestrator ruling O-4; the owner may veto. |
 | `Required` | 400 | Q7: an omitted required value is a bad request. |
 | `Stage` | 409 | **Ruled (owner, #677):** a stage failure conflicts with the resource's current state. |
 | `Policy` | 422 | **Ruled (owner, #677):** a `require` guard refused a well-formed request; not authorisation, so not 403. |

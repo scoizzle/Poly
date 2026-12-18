@@ -30,6 +30,8 @@ public sealed class StorageLibrarySelectionRule : ILibrarySelectionRule {
         return updated;
     }
 
+    public bool HandlesHostVendor => true;
+
     public void Complete(SessionBuilder builder, SessionOptions options) {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(options);

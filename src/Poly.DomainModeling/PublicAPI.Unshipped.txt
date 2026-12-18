@@ -4589,3 +4589,5 @@ Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.extensi
 static Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.AddStorageConvention(this Poly.DomainModeling.Compile.SessionBuilder! builder, Poly.DomainModeling.Libraries.Storage.IStorageConvention! convention) -> Poly.DomainModeling.Compile.SessionBuilder!
 static Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.get_StorageConventions(Poly.DomainModeling.Compile.DomainSession! session) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Libraries.Storage.IStorageConvention!>!
 static Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.get_StorageConventions(Poly.DomainModeling.Compile.SessionBuilder! builder) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Libraries.Storage.IStorageConvention!>!
+Poly.DomainModeling.Compile.ILibrarySelectionRule.HandlesHostVendor.get -> bool
+Poly.DomainModeling.Libraries.Storage.StorageLibrarySelectionRule.HandlesHostVendor.get -> bool

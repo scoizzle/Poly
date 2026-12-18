@@ -15,6 +15,9 @@ public interface ILibrarySelectionRule {
 
     /// <summary>Completes a session the selected ids built (for example registers an authoring facet pack).</summary>
     void Complete(SessionBuilder builder, SessionOptions options) { }
+
+    /// <summary>True when this rule owns rewriting the host's <see cref="SessionOptions.StorageVendor"/>.</summary>
+    bool HandlesHostVendor => false;
 }
 
 /// <summary>A library that contributes selection rules to any catalog holding it.</summary>

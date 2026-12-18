@@ -233,6 +233,19 @@ public sealed class StorageAgnosticSeamTests {
     }
 
     [Test]
+    public async Task Open_OnBoundDefaultDomain_UsesTheBoundCatalog() {
+        var compiled = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds))
+            .Analyze(UnboundDomain, "unbound.poly");
+        await Assert.That(compiled.Succeeded).IsTrue();
+        var domain = compiled.Domain!;
+
+        var opened = DomainSession.Open(domain);
+
+        await Assert.That(opened.Extensions).IsEquivalentTo(new[] { "storage", "persistence" });
+        await Assert.That(opened.Options.Catalog.Contains("storage")).IsTrue();
+    }
+
+    [Test]
     public async Task NeutralCoreSession_HasNoStorageMetadataOrAnalyzer() {
         var catalog = LibraryCatalog.Core.WithTargetTypeSystem(ClrTypeSystem.Shared);
         var session = DomainSession.ForExtensions([], catalog);

@@ -23,16 +23,17 @@ public sealed record DomainExportContext(
     internal PrinterOutcome TryCreatePrinter() {
         if (Session is { } session)
             return new ReadyPrinter(AllowsTemporal(session));
-        // The lazy session load reports an unloadable extension by throwing; ask the failure-returning load
-        // first, so the export can name the policy instead of catching. A loadable set resolves the same
-        // cached session as before.
-        switch (LibrarySelection.TryLoad(Domain.Extensions, SessionOptions.Bare(LibraryCatalog.Core))) {
-            case SessionLoadFailure failure:
-                return new PrinterLoadFailure(failure.Error);
-            case DomainSession:
-                return new ReadyPrinter(AllowsTemporal(RuntimeAnalysisCache.Session(Domain)));
+        // Resolve the session the domain is already bound to (or its cached compilation session). An
+        // export of a compiled domain must read the same libraries the analysis read; falling back to
+        // LibraryCatalog.Core would drop storage/persistence from a default product domain.
+        try {
+            return new ReadyPrinter(AllowsTemporal(RuntimeAnalysisCache.Session(Domain)));
         }
-        throw new InvalidOperationException("Unreachable session load outcome.");
+        // LOCAL: an unloadable extension on a never-bound domain becomes this export's refusal, reported
+        // against the policy being printed rather than as an unhandled exception.
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) {
+            return new PrinterLoadFailure(ex);
+        }
     }
 
     private static bool AllowsTemporal(DomainSession session) =>

@@ -513,6 +513,16 @@ public sealed class LibrarySelectionTests {
         await Assert.That(ids.SequenceEqual(expected)).IsTrue().Because(string.Join(",", ids));
     }
 
+    /// <summary>A host storage vendor with no catalog selection rule fails closed instead of being silently ignored.</summary>
+    [Test]
+    public async Task StorageVendor_WithoutAStorageSelectionRule_FailsClosed() {
+        var options = new SessionOptions(TestCatalogs.Blank, []) { StorageVendor = "sqlite" };
+
+        await Assert.That(() => LibrarySelection.Resolve([], options))
+            .Throws<InvalidOperationException>()
+            .WithMessageContaining("selection rule");
+    }
+
     /// <summary>C-04 A1: no vendor means the selection is unchanged.</summary>
     [Test]
     public async Task NoStorageVendor_LeavesTheSelectionUnchanged() {

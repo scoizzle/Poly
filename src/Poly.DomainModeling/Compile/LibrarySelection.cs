@@ -70,10 +70,16 @@ public static class LibrarySelection {
         var fromDocument = documentUses.Count > 0;
         if (fromDocument)
             ValidateDocumentUses(documentUses);
+        var rules = catalog.SelectionRules;
+        if (options.StorageVendor is { } vendor
+            && !rules.Any(rule => rule.HandlesHostVendor))
+            throw new InvalidOperationException(
+                $"Storage vendor '{vendor}' cannot be selected: no library in this catalog supplies a "
+                + "selection rule for host storage vendors.");
         var chosen = fromDocument ? documentUses : options.ImplicitIds;
         foreach (var id in chosen)
             catalog.Resolve(id);
-        foreach (var rule in catalog.SelectionRules)
+        foreach (var rule in rules)
             chosen = rule.SelectDocumentIds(chosen, catalog);
         foreach (var id in options.HostIds)
             catalog.Resolve(id);
@@ -83,7 +89,7 @@ public static class LibrarySelection {
             if (!ids.Contains(id, StringComparer.Ordinal))
                 ids.Add(id);
         }
-        foreach (var rule in catalog.SelectionRules)
+        foreach (var rule in rules)
             ids = [.. rule.SelectAllIds(ids, fromDocument, options, catalog)];
         return ids;
     }

@@ -61,11 +61,13 @@ internal sealed class DomainMutationContext {
     public List<string> Errors { get; } = new();
 
     private readonly DomainSession? _session;
+    private readonly LibraryCatalog _fallbackCatalog;
 
     /// <summary>
     /// The primitives an extension seeds. With a session, only what that session's library
     /// registered (none when it did not load the id; the session check reports that). Without
-    /// one, the legacy <see cref="LibraryCatalog.Core"/> catalog.
+    /// one, the catalog of the session the domain is already bound to, else
+    /// <see cref="LibraryCatalog.Core"/>.
     /// </summary>
     public IReadOnlyList<(string Name, PrimitiveSemantics Semantics)> ExtensionPrimitiveSeeds(string extensionId) {
         if (_session is not null) {
@@ -76,14 +78,15 @@ internal sealed class DomainMutationContext {
                 .Select(seed => (seed.Name, seed.Semantics))
                 .ToList();
         }
-        return LibraryCatalog.Core.Contains(extensionId)
-            ? LibraryCatalog.Core.Resolve(extensionId).PrimitiveSeeds
+        return _fallbackCatalog.Contains(extensionId)
+            ? _fallbackCatalog.Resolve(extensionId).PrimitiveSeeds
             : [];
     }
 
     public DomainMutationContext(
         Domain source, MutationTargetIndexMetadata? mutationIndex = null, DomainSession? session = null) {
         _session = session;
+        _fallbackCatalog = RuntimeAnalysisCache.BoundSession(source)?.Options.Catalog ?? LibraryCatalog.Core;
         DomainName = source.Name;
         Types = new List<DomainType>(source.Types);
         ImportedContracts = new List<ImportedContract>(source.ImportedContracts);

@@ -206,12 +206,17 @@ public sealed partial class DomainSession {
         ContractContributions.FirstOrDefault(contribution =>
             string.Equals(contribution.LibraryId, libraryId, StringComparison.Ordinal));
 
-    /// <summary>Loads libraries for an existing domain's extension ids. Unknown id throws.</summary>
+    /// <summary>
+    /// Loads libraries for an existing domain's extension ids. Unknown id throws. With no explicit
+    /// <paramref name="catalog"/> a domain already bound to a session resolves against that session's
+    /// catalog; a never-bound domain falls back to <see cref="LibraryCatalog.Core"/>.
+    /// </summary>
     public static DomainSession Open(
         Domain domain,
         LibraryCatalog? catalog = null) {
         ArgumentNullException.ThrowIfNull(domain);
-        return ForExtensions(domain.Extensions, catalog ?? LibraryCatalog.Core).WithDomain(domain);
+        var resolved = catalog ?? RuntimeAnalysisCache.BoundSession(domain)?.Options.Catalog;
+        return ForExtensions(domain.Extensions, resolved ?? LibraryCatalog.Core).WithDomain(domain);
     }
 
     /// <summary>Loads libraries for explicit extension ids (parse/print/analyze before a domain exists). Unknown id throws.</summary>

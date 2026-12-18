@@ -269,8 +269,9 @@ public sealed partial class DomainSession {
     public Poly.Introspection.ITypeSystem HostTargetTypeSystem =>
         TargetTypeSystem is DomainTypeSystem { Target: { } target } ? target : TargetTypeSystem;
 
-    /// <summary>The spelling the session's target gives the prelude definition a domain word binds, else the word's
-    /// neutral spelling. A target that spells no definition yields the neutral word.</summary>
+    /// <summary>The spelling the session's target gives the prelude definition a domain word binds; when the target
+    /// spells no definition, the session's registered <see cref="IDomainTypeSpelling"/> extension (Storage's registry in
+    /// production) supplies it, and only then the word's neutral spelling.</summary>
     internal string TargetSpelling(string domainType) {
         ArgumentException.ThrowIfNullOrWhiteSpace(domainType);
         if (TypeMaps.TargetSpelling(domainType, HostTargetTypeSystem) is { } spelled)

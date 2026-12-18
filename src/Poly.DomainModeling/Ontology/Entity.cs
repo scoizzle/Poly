@@ -50,7 +50,7 @@ public sealed record Entity(
     /// designation. Internal: nothing enforces a key at runtime yet, so embedders must not set one. It is
     /// independent of <c>HasNaturalKey</c>/<c>KeyPropertyName</c>; reconciling them belongs to the consuming slice.
     /// </summary>
-    internal IReadOnlyList<string> KeyProperties { get; init; } = [];
+    public IReadOnlyList<string> KeyProperties { get; internal init; } = [];
 
     /// <summary>
     /// The explicit initial-stage designation (#675): the name of the stage a new instance starts in.
@@ -61,7 +61,7 @@ public sealed record Entity(
     /// when no stage carries the name; analysis reports that as an error. Internal until a consuming
     /// slice widens it (S-14, D-04, Q-12).
     /// </summary>
-    internal string? InitialStageName { get; init; }
+    public string? InitialStageName { get; internal init; }
 
     /// <summary>
     /// The one answer to "which stage does a new instance start in": the stage <see cref="InitialStageName"/>

@@ -129,7 +129,7 @@ public class AnnotationRoundTripTests {
         var compiled = new Poly.DslCompiler.DslCompiler().Compile(poly, Poly.DslCompiler.CompileMode.Entities);
         await Assert.That(compiled.Success).IsTrue();
 
-        var session = LibrarySelection.Load(
+        var session = DslLibrarySelection.Load(
             DslSyntaxTree.Parse(poly),
             new SessionOptions(TestCatalogs.Core, LibraryCatalog.ProductLanguage) { Authoring = true });
         var changes = new PolyDslParser(poly, session).Parse();

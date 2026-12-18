@@ -1,7 +1,7 @@
 using Poly.DomainModeling;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
-using Poly.DomainModeling.Language;
+using Poly.Extensions.Dsl;
 using Poly.DomainModeling.Ontology;
 using Poly.Packs.Product;
 
@@ -29,7 +29,7 @@ public class DomainEvolutionProductionCompositionTests {
 
     [Test]
     public async Task HostSuppliedSession_DomainEvolution_AssignArithmeticIsClean() {
-        var session = DomainSession.ForSource(Arithmetic, ProductCatalog.ImplicitIds, ProductCatalog.Model);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, Arithmetic, ProductCatalog.ImplicitIds, ProductCatalog.Model);
         var changes = new PolyDslParser(Arithmetic, session).Parse();
 
         var result = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);

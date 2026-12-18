@@ -2,7 +2,6 @@ using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
-using Poly.DomainModeling.Language;
 using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Analysis;
@@ -109,12 +108,12 @@ internal static class ContractPayloadRelation {
     /// across a fresh merge.
     /// </summary>
     private static bool Implies(Constraint inner, Constraint outer) {
-        var innerText = Printer.PrintConstraintText(inner);
-        if (string.Equals(innerText, Printer.PrintConstraintText(outer), StringComparison.Ordinal))
+        var innerText = StructuralExpressionPrinter.PrintConstraint(inner);
+        if (string.Equals(innerText, StructuralExpressionPrinter.PrintConstraint(outer), StringComparison.Ordinal))
             return true;
         var merged = inner.Merge(outer);
         return merged is not null
-            && string.Equals(Printer.PrintConstraintText(merged), innerText, StringComparison.Ordinal);
+            && string.Equals(StructuralExpressionPrinter.PrintConstraint(merged), innerText, StringComparison.Ordinal);
     }
 
     private static bool SameSet(IReadOnlyList<Constraint> left, IReadOnlyList<Constraint> right) =>
@@ -122,7 +121,6 @@ internal static class ContractPayloadRelation {
         && Canonical(left).SequenceEqual(Canonical(right), StringComparer.Ordinal);
 
     private static IEnumerable<string> Canonical(IReadOnlyList<Constraint> constraints) =>
-        constraints.Select(Printer.PrintConstraintText).OrderBy(text => text, StringComparer.Ordinal);
+        constraints.Select(StructuralExpressionPrinter.PrintConstraint).OrderBy(text => text, StringComparer.Ordinal);
 
-    private static readonly DomainDslPrinter Printer = new();
 }

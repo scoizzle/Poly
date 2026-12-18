@@ -11,12 +11,12 @@ public sealed class DomainSessionTests {
 
     [Test]
     public async Task ForSource_ParserAndPrinter_ShareGrammar() {
-        var session = DomainSession.ForSource(
+        var session = DomainSession.ForSource(DslFrontEnd.Instance,
             "domain D\nuses temporal\n",
             LibraryCatalog.ProductLanguage, TestCatalogs.Core);
         var parser = new PolyDslParser("domain D\nE: entity { }\n", session);
         var printer = new DomainDslPrinter(session);
-        await Assert.That(session.Language.Grammar.TryGetPattern("expr-primary", "ident", out _)).IsTrue();
+        await Assert.That(DslGrammar.LanguageFor(session.Annotations, session.ExpressionForms).Grammar.TryGetPattern("expr-primary", "ident", out _)).IsTrue();
         _ = parser.Parse();
         _ = printer;
     }
@@ -54,8 +54,8 @@ public sealed class DomainSessionTests {
     public async Task ForExtensions_WithAndWithoutTemporal_SameGrammar() {
         var withTemporal = DomainSession.ForExtensions(["temporal"], TestCatalogs.Core);
         var without = DomainSession.ForExtensions([], TestCatalogs.Core);
-        await Assert.That(ReferenceEquals(withTemporal.Language.Grammar, DslGrammar.Core)).IsTrue();
-        await Assert.That(ReferenceEquals(without.Language.Grammar, DslGrammar.Core)).IsTrue();
+        await Assert.That(ReferenceEquals(DslGrammar.LanguageFor(withTemporal.Annotations, withTemporal.ExpressionForms).Grammar, DslGrammar.Core)).IsTrue();
+        await Assert.That(ReferenceEquals(DslGrammar.LanguageFor(without.Annotations, without.ExpressionForms).Grammar, DslGrammar.Core)).IsTrue();
     }
 
     [Test]
@@ -80,7 +80,7 @@ public sealed class DomainSessionTests {
 
     [Test]
     public async Task ForSource_UnknownExtension_FailClosed_Throws() {
-        await Assert.That(() => DomainSession.ForSource(
+        await Assert.That(() => DomainSession.ForSource(DslFrontEnd.Instance,
                 "domain D\nuses nope\n",
                 LibraryCatalog.ProductLanguage, TestCatalogs.Core))
             .Throws<InvalidOperationException>()

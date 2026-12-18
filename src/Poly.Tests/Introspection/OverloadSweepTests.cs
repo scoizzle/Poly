@@ -851,7 +851,7 @@ public class OverloadSweepTests {
     private static string SweepPoly(string source) {
         var text = new StringBuilder();
         try {
-            var session = DomainSession.ForSource(source, Seed, Catalog);
+            var session = DomainSession.ForSource(DslFrontEnd.Instance, source, Seed, Catalog);
             var changes = DomainCompilation.WithSeed(new PolyDslParser(source, session).Parse(), Seed);
             var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
             if (!outcome.Succeeded) {

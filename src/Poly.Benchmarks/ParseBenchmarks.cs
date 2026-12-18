@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 using BenchmarkDotNet.Attributes;
 
 using Poly.DomainModeling.Compile;
-using Poly.DomainModeling.Language;
+using Poly.Extensions.Dsl;
 using Poly.Extensions.CSharp;
 
 namespace Poly.Benchmarks;
@@ -28,7 +28,7 @@ namespace Poly.Benchmarks;
 /// </para>
 /// <para>
 /// The measured DSL op is the real parse, <c>new PolyDslParser(text, session).Parse()</c>, against
-/// a session from <c>DomainSession.ForSource(text, LibraryCatalog.ProductAuthoring, LibraryCatalog.Core.WithTargetTypeSystem(CSharpTypeSystem.Shared))</c> (seed
+/// a session from <c>DomainSession.ForSource(DslFrontEnd.Instance, text, LibraryCatalog.ProductAuthoring, LibraryCatalog.Core.WithTargetTypeSystem(CSharpTypeSystem.Shared))</c> (seed
 /// <c>["storage"]</c>, core libraries only). That differs from Q-01's session factory, which adds
 /// <c>SqliteLibrary</c>, <c>HttpLibrary</c> and the <c>sqlite</c> seed; the difference is
 /// parse-neutral because none of these documents selects a vendor library.
@@ -73,7 +73,7 @@ public class ParseBenchmarks {
     public static IEnumerable<ParseCorpusEntry> CSharpCorpus() => [LoadCSharp()];
 
     /// <summary>Tokenizes and resolves one document. The resolve runs on
-    /// <see cref="Poly.DomainModeling.Language.DslLimits.RunOnParseStack"/>'s shared stack, so
+    /// <see cref="Poly.Extensions.Dsl.DslLimits.RunOnParseStack"/>'s shared stack, so
     /// every case pays one thread start and hop: compare Allocated only against post-hop runs.</summary>
     [Benchmark]
     [ArgumentsSource(nameof(DslCorpus))]
@@ -101,7 +101,7 @@ public class ParseBenchmarks {
 
         DomainSession session;
         try {
-            session = DomainSession.ForSource(text, LibraryCatalog.ProductAuthoring, LibraryCatalog.Core.WithTargetTypeSystem(CSharpTypeSystem.Shared));
+            session = DomainSession.ForSource(DslFrontEnd.Instance, text, LibraryCatalog.ProductAuthoring, LibraryCatalog.Core.WithTargetTypeSystem(CSharpTypeSystem.Shared));
             _ = new PolyDslParser(text, session).Parse();
         }
         catch (Exception exception) {

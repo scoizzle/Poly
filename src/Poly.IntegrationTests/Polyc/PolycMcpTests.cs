@@ -177,21 +177,21 @@ public class PolycMcpTests {
     /// </summary>
     [Test]
     public async Task StatementNestingPastTheLimit_IsTheSameDsl0001AtEveryDoor() {
-        var text = StatementShapes.Document("nestif", Poly.DomainModeling.Language.DslLimits.MaxStatementDepth + 1);
-        var offset = StatementShapes.HeadOffset(text, Poly.DomainModeling.Language.DslLimits.MaxStatementDepth + 1);
+        var text = StatementShapes.Document("nestif", Poly.Extensions.Dsl.DslLimits.MaxStatementDepth + 1);
+        var offset = StatementShapes.HeadOffset(text, Poly.Extensions.Dsl.DslLimits.MaxStatementDepth + 1);
         var (line, column) = StatementShapes.Position(text, offset);
 
         var compiled = new PolyCompiler(ProductCatalog.Model, new SessionOptions(ProductCatalog.Model, ProductCatalog.ImplicitIds)).Compile(text, "<workspace>");
         var expected = compiled.Diagnostics.Single(d => d.IsError);
         await Assert.That(expected.Code).IsEqualTo("DSL0001");
-        await Assert.That(expected.Message).IsEqualTo(Poly.DomainModeling.Language.DslLimits.StatementDepthDetail);
+        await Assert.That(expected.Message).IsEqualTo(Poly.Extensions.Dsl.DslLimits.StatementDepthDetail);
         await Assert.That(expected.Line).IsEqualTo(line);
         await Assert.That(expected.Column).IsEqualTo(column);
 
         var check = await PolycProcess.CheckTextAsync(text);
         await Assert.That(check.IsAborted).IsFalse();
         await Assert.That(check.ExitCode).IsEqualTo(1);
-        await Assert.That(check.Stdout).Contains($":{line}:{column}: error DSL0001: {Poly.DomainModeling.Language.DslLimits.StatementDepthDetail}");
+        await Assert.That(check.Stdout).Contains($":{line}:{column}: error DSL0001: {Poly.Extensions.Dsl.DslLimits.StatementDepthDetail}");
 
         using var host = await PolycProcess.McpAsync();
         await host.InitializeAsync();

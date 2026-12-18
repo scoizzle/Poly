@@ -1,7 +1,6 @@
 using Poly.DomainModeling.Ontology;
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Compile;
-using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.Libraries.Temporal;
 
@@ -22,11 +21,17 @@ public sealed class TemporalLibrary : IDomainLibrary {
 
     public void Register(SessionBuilder builder) {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ExpressionForms.RegisterBinaryClaim(DslTokenKind.Plus, DateOperationFold.Plus);
-        builder.ExpressionForms.RegisterBinaryClaim(DslTokenKind.Minus, DateOperationFold.Minus);
-        TemporalExpressionPrintBinders.Register(builder.ExpressionForms);
-        TemporalExpressionPrintBinders.RegisterFolds(builder.ExpressionForms);
+        builder.ExpressionForms.MarkTemporalVocabularyLoaded();
+        builder.ExpressionForms.RegisterIdent("Now", static () => new Now());
+        builder.ExpressionForms.RegisterIdent("Today", static () => new Today());
+        builder.ExpressionForms.RegisterDurationClaim(ClaimDuration);
         TemporalMeaning.Register(builder.Meaning);
         TemporalTypeMaps.Apply(builder.TypeMaps);
+    }
+
+    private static DomainExpression ClaimDuration(long amount, string unit) {
+        if (!DurationUnits.TryGetUnit(unit, out var parsed))
+            throw new FormatException($"Unknown duration unit '{unit}'.");
+        return new Duration(amount, parsed);
     }
 }

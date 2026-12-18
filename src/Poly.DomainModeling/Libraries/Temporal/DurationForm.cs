@@ -8,7 +8,7 @@ public static class DurationForm {
     internal static bool TryGetUnit(string text, out DurationUnit unit) =>
         DurationUnits.TryGetUnit(text, out unit);
 
-    internal static DateOperationKind ToKind(DurationUnit unit) => unit switch {
+    public static DateOperationKind ToKind(DurationUnit unit) => unit switch {
         DurationUnit.Milliseconds => DateOperationKind.AddMilliseconds,
         DurationUnit.Seconds => DateOperationKind.AddSeconds,
         DurationUnit.Minutes => DateOperationKind.AddMinutes,
@@ -20,7 +20,7 @@ public static class DurationForm {
         _ => throw new NotSupportedException($"Duration unit '{unit}' cannot fold to a date operation."),
     };
 
-    internal static string Spell(DateOperationKind kind) => kind switch {
+    public static string Spell(DateOperationKind kind) => kind switch {
         DateOperationKind.AddMilliseconds => "Milliseconds",
         DateOperationKind.AddSeconds => "Seconds",
         DateOperationKind.AddMinutes => "Minutes",
@@ -48,7 +48,7 @@ public static class DurationForm {
 /// <see cref="DurationForm"/> folds with it and <c>DslGrammar</c> gates the duration pattern on
 /// it, so <c>3 Days</c> is a duration and <c>3 function</c> is not.
 /// </summary>
-internal static class DurationUnits {
+public static class DurationUnits {
     /// <summary>Accepted spellings, their unit, and the canonical (plural) spelling for each unit.</summary>
     private static readonly (string Spelling, DurationUnit Unit, string Canonical)[] Rows = [
         ("ms", DurationUnit.Milliseconds, "Milliseconds"),
@@ -78,13 +78,13 @@ internal static class DurationUnits {
         [.. Rows.Select(r => r.Canonical).Distinct(StringComparer.Ordinal)];
 
     /// <summary>The legal units, for a positioned parse error.</summary>
-    internal static string LegalUnits { get; } =
+    public static string LegalUnits { get; } =
         string.Join(", ", CanonicalSpellings)
         + " (milliseconds also as 'ms'; singular and plural accepted, exact PascalCase)";
 
-    internal static bool IsUnit(ReadOnlySpan<char> text) => TryGetUnit(text, out _);
+    public static bool IsUnit(ReadOnlySpan<char> text) => TryGetUnit(text, out _);
 
-    internal static bool TryGetUnit(ReadOnlySpan<char> text, out DurationUnit unit) {
+    public static bool TryGetUnit(ReadOnlySpan<char> text, out DurationUnit unit) {
         foreach (var row in Rows) {
             if (text.SequenceEqual(row.Spelling)) {
                 unit = row.Unit;

@@ -130,7 +130,7 @@ public sealed class EmitGoldenTests {
 
     private static (DomainSession Session, Domain Domain, AnalysisResult Analysis)
         AnalyzeSample(string poly) {
-        var session = DomainSession.ForSource(poly, Seed, Catalog);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, Seed, Catalog);
         var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), Seed);
         var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         if (!outcome.Succeeded) {

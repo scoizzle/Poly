@@ -2,7 +2,6 @@ using Poly.DomainModeling.Ontology;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using Entity = Poly.DomainModeling.Ontology.Entity;
-using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.Queries;
 
@@ -51,12 +50,16 @@ internal static class PolicyProjection {
             case PrinterLoadFailure failure:
                 throw Unprintable(entity, policy, scope, failure.Error);
             case ReadyPrinter ready:
-                return ready.Printer.TryPrintExpressionText(policy.Expression) switch {
-                    PrintedExpressionText text => new PolicyRow(scope, policy.Name, text.Text),
-                    ExpressionPrintFailure failure => throw Unprintable(entity, policy, scope, failure.Error),
-                };
+                try {
+                    return new PolicyRow(scope, policy.Name,
+                        StructuralExpressionPrinter.PrintExpression(policy.Expression, ready.AllowTemporal));
+                }
+                // BOUNDARY: an expression the session cannot print becomes this export's refusal naming the policy.
+                catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) {
+                    throw Unprintable(entity, policy, scope, ex);
+                }
         }
-        throw new UnreachableException("Unreachable printer outcome.");
+        throw new InvalidOperationException("Unreachable printer outcome.");
     }
 
     private static InvalidOperationException Unprintable(Entity entity, Policy policy, string scope, Exception cause) =>

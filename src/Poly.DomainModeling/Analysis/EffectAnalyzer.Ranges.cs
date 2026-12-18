@@ -9,16 +9,12 @@ using Negate = Poly.DomainModeling.Ontology.Negate;
 using Subtract = Poly.DomainModeling.Ontology.Subtract;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
-using Poly.DomainModeling.Language;
 using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Effects;
 
 namespace Poly.DomainModeling.Analysis;
 
 internal sealed partial class EffectAnalyzer {
-    /// <summary>The DSL text of an assigned expression, for the findings that name the write.</summary>
-    private static readonly DomainDslPrinter WritePrinter = new();
-
     /// <summary>One constraint decided against one stage context's value.</summary>
     private readonly record struct WriteFinding(
         WriteVerdict Verdict, Constraint Constraint, AbstractValue? Value, ValueRange? Length);
@@ -47,7 +43,7 @@ internal sealed partial class EffectAnalyzer {
         var values = AssignedValues(context, assign, entity, action);
         ValidateWrittenValue(
             context, domain, assign, assign.Value,
-            $"assign {targetProp.Name} to {WritePrinter.PrintExpressionText(assign.Value)}",
+            $"assign {targetProp.Name} to {StructuralExpressionPrinter.PrintExpression(assign.Value)}",
             targetProp, values, TextLengths.Of(assign.Value, entity, action, domain));
     }
 
@@ -72,7 +68,7 @@ internal sealed partial class EffectAnalyzer {
 
         ValidateWrittenValue(
             context, domain, initializer, initializer.Expression,
-            $"create {targetEntity.Name} {{ {targetProp.Name}: {WritePrinter.PrintExpressionText(initializer.Expression)} }}",
+            $"create {targetEntity.Name} {{ {targetProp.Name}: {StructuralExpressionPrinter.PrintExpression(initializer.Expression)} }}",
             targetProp, InitializerValues(context, initializer, creatorEntity, action),
             TextLengths.Of(initializer.Expression, creatorEntity, action, domain));
     }

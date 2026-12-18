@@ -142,7 +142,7 @@ public sealed class GeneratedCSharpQualityTests {
         string[] seed = persistence
             ? Seed
             : [.. LibraryCatalog.ProductAuthoring];
-        var session = DomainSession.ForSource(poly, seed, catalog);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, seed, catalog);
         var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), seed);
         var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         if (!outcome.Succeeded)

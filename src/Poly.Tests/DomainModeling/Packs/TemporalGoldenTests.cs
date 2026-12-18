@@ -146,8 +146,8 @@ public sealed class TemporalGoldenTests {
     private static DomainExpression DocumentPath(string text) {
         var session = TemporalInputs();
         var reader = new DslTokenReader(text);
-        var cursor = new DslCursor(reader, new Matcher<DslToken, DslTokenKind>(session.Language.Grammar, reader));
-        var parsed = new DslExpressionParser(cursor, session.ExpressionForms, session.Folds).ParseExpression();
+        var cursor = new DslCursor(reader, new Matcher<DslToken, DslTokenKind>(DslGrammar.LanguageFor(session.Annotations, session.ExpressionForms).Grammar, reader));
+        var parsed = new DslExpressionParser(cursor, session.ExpressionForms, DslExpressionForms.FoldsFor(session.ExpressionForms)).ParseExpression();
         return DslExpressionFragment.RejectUnresolvedDuration(parsed);
     }
 
@@ -242,7 +242,7 @@ public sealed class TemporalGoldenTests {
                 return "null";
             case Node:
                 var parts = node.GetType().GetProperties()
-                    .Where(p => p.Name is not ("Id" or "Children" or "Line" or "Col" or "EqualityContract") && p.GetIndexParameters().Length == 0)
+                    .Where(p => p.Name is not ("Id" or "Children" or "Line" or "Col" or "Position" or "EqualityContract") && p.GetIndexParameters().Length == 0)
                     .Select(p => $"{p.Name}={Dump(p.GetValue(node))}");
                 return $"{node.GetType().Name}({string.Join(", ", parts)})";
             case string text:

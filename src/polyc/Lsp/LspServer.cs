@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 
 using Poly.Compile;
-using Poly.DomainModeling.Language;
+using Poly.Extensions.Dsl;
 
 namespace Polyc.Lsp;
 

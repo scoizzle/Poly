@@ -13,6 +13,7 @@
     <Project Path="src/Poly.Demo/Poly.Demo.Web/Poly.Demo.Web.csproj" />
     <Project Path="src/Poly.DslCompiler/Poly.DslCompiler.csproj" />
     <Project Path="src/Poly.Extensions.CSharp/Poly.Extensions.CSharp.csproj" />
+    <Project Path="src/Poly.Extensions.Dsl/Poly.Extensions.Dsl.csproj" />
     <Project Path="src/Poly.Extensions.TestGeneration/Poly.Extensions.TestGeneration.csproj" />
     <Project Path="src/Poly.Grammar/Poly.Grammar.csproj" />
     <Project Path="src/Poly.Interpretation/Poly.Interpretation.csproj" />

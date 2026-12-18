@@ -42,6 +42,7 @@ public class ModuleArchitectureTests {
         ["Interpretation"] = 5,
         ["DomainModeling"] = 6,
         ["CSharp"] = 7,
+        ["Dsl"] = 7,
         ["Extension"] = 7,
         ["TestGeneration"] = 7,
         ["Compile"] = 8,
@@ -206,6 +207,28 @@ public class ModuleArchitectureTests {
         }
         await Assert.That(violations.ContainsKey("Poly.DomainModeling/Compile/GuardProbeDecl.cs")).IsFalse()
             .Because("union/closed declarations in their own module are not parsed and are not violations");
+    }
+
+    [Test]
+    public async Task Guard_RejectsDomainModelingReferencingDsl() {
+        var domainModeling = SolutionProjects().Single(project => project.Name == "Poly.DomainModeling");
+        var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
+            // (i) explicit using of the DSL front end in a DomainModeling file.
+            ["Poly.DomainModeling/GuardDslUsingProbe.cs"] =
+                "using Poly.Extensions.Dsl;\nnamespace Poly.DomainModeling;\ninternal sealed class GuardDslUsingProbe { private DslToken? _token; }\n",
+            // (ii) fully qualified reference to the DSL front end.
+            ["Poly.DomainModeling/GuardDslQualifiedProbe.cs"] =
+                "namespace Poly.DomainModeling;\ninternal sealed class GuardDslQualifiedProbe { private Poly.Extensions.Dsl.DslSyntaxTree? _tree; }\n",
+        };
+        var violations = ScanProject(domainModeling, probes);
+        await Assert.That(violations.ContainsKey("Poly.DomainModeling/GuardDslUsingProbe.cs")).IsTrue()
+            .Because("DomainModeling never references Poly.Extensions.Dsl; the DSL front end is an extension above it");
+        await Assert.That(violations.ContainsKey("Poly.DomainModeling/GuardDslQualifiedProbe.cs")).IsTrue()
+            .Because("a fully qualified Poly.Extensions.Dsl reference from DomainModeling is upward too");
+
+        var projectViolations = ScanProject(domainModeling, extraProjectUsings: ["Poly.Extensions.Dsl"]);
+        await Assert.That(projectViolations.ContainsKey("Poly.DomainModeling/Poly.DomainModeling.csproj")).IsTrue()
+            .Because("a project-wide <Using Include=\"Poly.Extensions.Dsl\"> is upward from DomainModeling");
     }
 
     [Test]
@@ -758,6 +781,7 @@ public class ModuleArchitectureTests {
         "Poly.AbstractSyntax" => "AbstractSyntax",
         "Poly.Interpretation" => "Interpretation",
         "Poly.Extensions.CSharp" => "CSharp",
+        "Poly.Extensions.Dsl" => "Dsl",
         "Poly.Extensions.TestGeneration" => "TestGeneration",
         "Poly.Mcp" => "Mcp",
         "Poly.Compile" => "Compile",
@@ -794,6 +818,7 @@ public class ModuleArchitectureTests {
 
     private static string? ModuleOfFile(string logicalPath) {
         if (logicalPath.StartsWith("Poly.Extensions.CSharp/", StringComparison.Ordinal)) return "CSharp";
+        if (logicalPath.StartsWith("Poly.Extensions.Dsl/", StringComparison.Ordinal)) return "Dsl";
         if (logicalPath.StartsWith("Poly.Extensions.TestGeneration/", StringComparison.Ordinal)) return "TestGeneration";
         if (logicalPath.StartsWith("Poly/Grammar/", StringComparison.Ordinal)) return "Grammar";
         if (logicalPath.StartsWith("Poly.Interpretation/", StringComparison.Ordinal)) return "Interpretation";
@@ -817,6 +842,7 @@ public class ModuleArchitectureTests {
 
     private static string? TargetModule(string namespaceName) {
         if (NamespaceIs(namespaceName, "Poly.Extensions.CSharp")) return "CSharp";
+        if (NamespaceIs(namespaceName, "Poly.Extensions.Dsl")) return "Dsl";
         if (NamespaceIs(namespaceName, "Poly.Extensions.TestGeneration")) return "TestGeneration";
         if (NamespaceIs(namespaceName, "Poly.Grammar")) return "Grammar";
         if (NamespaceIs(namespaceName, "Poly.Introspection")) return "Introspection";

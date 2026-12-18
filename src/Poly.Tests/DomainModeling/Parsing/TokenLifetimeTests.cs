@@ -127,7 +127,7 @@ public sealed class TokenLifetimeTests {
     }
 
     private static DomainSession SessionFor(string text) =>
-        DomainSession.ForSource(text, LibraryCatalog.ProductAuthoring, ProductCatalog.Catalog);
+        DomainSession.ForSource(DslFrontEnd.Instance, text, LibraryCatalog.ProductAuthoring, ProductCatalog.Catalog);
 
     [Test]
     public async Task Walk_FindsTheTokensASyntaxTreeHolds() {

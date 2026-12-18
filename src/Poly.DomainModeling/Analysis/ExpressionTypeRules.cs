@@ -156,8 +156,8 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             && (value > long.MaxValue || value < long.MinValue)
             ? $"Integer literal {value.ToString(System.Globalization.CultureInfo.InvariantCulture)} is out of range for Number (64-bit)"
             : $"Fractional literal is not legal on {typeName}. Use Decimal.";
-        if (literal.Line > 0)
-            message += $" (line {literal.Line}, col {literal.Col})";
+        if (literal.Position is { } position)
+            message += position.Suffix;
         return message;
     }
 

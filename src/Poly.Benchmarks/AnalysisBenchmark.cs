@@ -4,7 +4,7 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
-using Poly.DomainModeling.Language;
+using Poly.Extensions.Dsl;
 using Poly.DomainModeling.Ontology;
 
 namespace Poly.Benchmarks;

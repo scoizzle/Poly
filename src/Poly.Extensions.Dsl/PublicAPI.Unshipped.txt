@@ -1,0 +1,587 @@
+#nullable enable
+Poly.Extensions.Dsl.AnnotationRegistryDslExtensions
+Poly.Extensions.Dsl.AppliedEdit
+Poly.Extensions.Dsl.AppliedEdit.<Clone>$() -> Poly.Extensions.Dsl.AppliedEdit!
+Poly.Extensions.Dsl.AppliedEdit.AppliedEdit(int Index, string! Op, string! Path, int Line) -> void
+Poly.Extensions.Dsl.AppliedEdit.Deconstruct(out int Index, out string! Op, out string! Path, out int Line) -> void
+Poly.Extensions.Dsl.AppliedEdit.Equals(Poly.Extensions.Dsl.AppliedEdit? other) -> bool
+Poly.Extensions.Dsl.AppliedEdit.Index.get -> int
+Poly.Extensions.Dsl.AppliedEdit.Index.init -> void
+Poly.Extensions.Dsl.AppliedEdit.Line.get -> int
+Poly.Extensions.Dsl.AppliedEdit.Line.init -> void
+Poly.Extensions.Dsl.AppliedEdit.Op.get -> string!
+Poly.Extensions.Dsl.AppliedEdit.Op.init -> void
+Poly.Extensions.Dsl.AppliedEdit.Path.get -> string!
+Poly.Extensions.Dsl.AppliedEdit.Path.init -> void
+Poly.Extensions.Dsl.Assoc
+Poly.Extensions.Dsl.Assoc.Left = 0 -> Poly.Extensions.Dsl.Assoc
+Poly.Extensions.Dsl.Assoc.None = 1 -> Poly.Extensions.Dsl.Assoc
+Poly.Extensions.Dsl.BinaryRow
+Poly.Extensions.Dsl.BinaryRow.<Clone>$() -> Poly.Extensions.Dsl.BinaryRow!
+Poly.Extensions.Dsl.BinaryRow.Assoc.get -> Poly.Extensions.Dsl.Assoc
+Poly.Extensions.Dsl.BinaryRow.Assoc.init -> void
+Poly.Extensions.Dsl.BinaryRow.BinaryRow(Poly.Extensions.Dsl.DslTokenKind Op, int Precedence, Poly.Extensions.Dsl.Assoc Assoc, System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>! Fold, Poly.Extensions.Dsl.DslTokenKind? Follow = null) -> void
+Poly.Extensions.Dsl.BinaryRow.Deconstruct(out Poly.Extensions.Dsl.DslTokenKind Op, out int Precedence, out Poly.Extensions.Dsl.Assoc Assoc, out System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>! Fold, out Poly.Extensions.Dsl.DslTokenKind? Follow) -> void
+Poly.Extensions.Dsl.BinaryRow.Equals(Poly.Extensions.Dsl.BinaryRow? other) -> bool
+Poly.Extensions.Dsl.BinaryRow.Fold.get -> System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>!
+Poly.Extensions.Dsl.BinaryRow.Fold.init -> void
+Poly.Extensions.Dsl.BinaryRow.Follow.get -> Poly.Extensions.Dsl.DslTokenKind?
+Poly.Extensions.Dsl.BinaryRow.Follow.init -> void
+Poly.Extensions.Dsl.BinaryRow.Op.get -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.BinaryRow.Op.init -> void
+Poly.Extensions.Dsl.BinaryRow.Precedence.get -> int
+Poly.Extensions.Dsl.BinaryRow.Precedence.init -> void
+Poly.Extensions.Dsl.CanonicalText
+Poly.Extensions.Dsl.CanonicalText.<Clone>$() -> Poly.Extensions.Dsl.CanonicalText!
+Poly.Extensions.Dsl.CanonicalText.CanonicalText(string! Text) -> void
+Poly.Extensions.Dsl.CanonicalText.Deconstruct(out string! Text) -> void
+Poly.Extensions.Dsl.CanonicalText.Equals(Poly.Extensions.Dsl.CanonicalText? other) -> bool
+Poly.Extensions.Dsl.CanonicalText.Text.get -> string!
+Poly.Extensions.Dsl.CanonicalText.Text.init -> void
+Poly.Extensions.Dsl.CanonicalTextResult
+Poly.Extensions.Dsl.CanonicalTextResult.CanonicalTextResult() -> void
+Poly.Extensions.Dsl.CanonicalTextResult.CanonicalTextResult(Poly.Extensions.Dsl.CanonicalText! value) -> void
+Poly.Extensions.Dsl.CanonicalTextResult.CanonicalTextResult(Poly.Extensions.Dsl.NoCanonicalText! value) -> void
+Poly.Extensions.Dsl.CanonicalTextResult.Value.get -> object?
+Poly.Extensions.Dsl.CoreExpressionPrintBinders
+Poly.Extensions.Dsl.DomainChanges
+Poly.Extensions.Dsl.DomainChanges.<Clone>$() -> Poly.Extensions.Dsl.DomainChanges!
+Poly.Extensions.Dsl.DomainChanges.Deconstruct(out System.Collections.Generic.List<Poly.DomainModeling.Evolution.DomainChange!>! Items) -> void
+Poly.Extensions.Dsl.DomainChanges.DomainChanges(System.Collections.Generic.List<Poly.DomainModeling.Evolution.DomainChange!>! Items) -> void
+Poly.Extensions.Dsl.DomainChanges.Equals(Poly.Extensions.Dsl.DomainChanges? other) -> bool
+Poly.Extensions.Dsl.DomainChanges.Items.get -> System.Collections.Generic.List<Poly.DomainModeling.Evolution.DomainChange!>!
+Poly.Extensions.Dsl.DomainChanges.Items.init -> void
+Poly.Extensions.Dsl.DomainDslPrinter
+Poly.Extensions.Dsl.DomainDslPrinter.DomainDslPrinter() -> void
+Poly.Extensions.Dsl.DomainDslPrinter.DomainDslPrinter(Poly.DomainModeling.Compile.DomainSession! session) -> void
+Poly.Extensions.Dsl.DomainDslPrinter.DomainDslPrinter(Poly.DomainModeling.Compile.DomainSession! session, System.Collections.Generic.IReadOnlyList<string!>! implicitIds) -> void
+Poly.Extensions.Dsl.DomainDslPrinter.DomainDslPrinter(Poly.DomainModeling.Meaning.AnnotationRegistry! annotations) -> void
+Poly.Extensions.Dsl.DomainDslPrinter.Print(Poly.DomainModeling.Ontology.Domain! domain) -> string!
+Poly.Extensions.Dsl.DomainDslPrinter.PrintConstraintText(Poly.DomainModeling.Ontology.Constraint! constraint) -> string!
+Poly.Extensions.Dsl.DomainDslPrinter.PrintExpressionText(Poly.DomainModeling.Ontology.DomainExpression! expression) -> string!
+Poly.Extensions.Dsl.DomainDslPrinter.PrintTestExpression(Poly.DomainModeling.Ontology.DomainExpression! expr) -> string!
+Poly.Extensions.Dsl.DomainDslPrinter.TryPrintExpressionText(Poly.DomainModeling.Ontology.DomainExpression! expression) -> Poly.Extensions.Dsl.ExpressionPrintResult
+Poly.Extensions.Dsl.DomainResolver
+Poly.Extensions.Dsl.DomainResolver.DomainResolver(Poly.Extensions.Dsl.DslSyntaxTree! tree, Poly.DomainModeling.Compile.DomainSession! session) -> void
+Poly.Extensions.Dsl.DomainResolver.Resolve() -> System.Collections.Generic.List<Poly.DomainModeling.Evolution.DomainChange!>!
+Poly.Extensions.Dsl.DomainResolver.TryResolve() -> Poly.Extensions.Dsl.ResolveChangesResult
+Poly.Extensions.Dsl.DslCursor
+Poly.Extensions.Dsl.DslCursor.Advance() -> void
+Poly.Extensions.Dsl.DslCursor.Consume(Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! match) -> void
+Poly.Extensions.Dsl.DslCursor.Current.get -> Poly.Extensions.Dsl.DslToken
+Poly.Extensions.Dsl.DslCursor.DslCursor(Poly.Grammar.ITokenReader<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! reader, Poly.Grammar.Matcher<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! matcher) -> void
+Poly.Extensions.Dsl.DslCursor.DslCursor(Poly.Grammar.ITokenReader<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! reader, System.Func<Poly.Grammar.ITokenReader<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!, Poly.Grammar.Matcher<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!>! matcherFactory) -> void
+Poly.Extensions.Dsl.DslCursor.Error(string! message) -> System.Exception!
+Poly.Extensions.Dsl.DslCursor.Expect(Poly.Extensions.Dsl.DslTokenKind kind) -> Poly.Extensions.Dsl.DslToken
+Poly.Extensions.Dsl.DslCursor.ExpectIdentifier(Poly.Extensions.Dsl.DslTokenKind kind, string! context) -> string!
+Poly.Extensions.Dsl.DslCursor.Grammar.get -> Poly.Grammar.Grammar<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!
+Poly.Extensions.Dsl.DslCursor.InPropertyInitializerValue.get -> bool
+Poly.Extensions.Dsl.DslCursor.InPropertyInitializerValue.set -> void
+Poly.Extensions.Dsl.DslCursor.MatchOrThrow(string! ruleName) -> Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!
+Poly.Extensions.Dsl.DslCursor.MatchRule(string! ruleName) -> Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>?
+Poly.Extensions.Dsl.DslCursor.Peek(int n = 1) -> Poly.Extensions.Dsl.DslToken
+Poly.Extensions.Dsl.DslCursor.PeekIs(Poly.Extensions.Dsl.DslTokenKind kind) -> bool
+Poly.Extensions.Dsl.DslExpressionFragment
+Poly.Extensions.Dsl.DslExpressionParser
+Poly.Extensions.Dsl.DslExpressionParser.DslExpressionParser(Poly.Extensions.Dsl.IDslParseCursor! cursor, Poly.DomainModeling.Meaning.ExpressionFormRegistry? forms = null, Poly.Extensions.Dsl.ExpressionFoldTable? folds = null, Poly.Extensions.Dsl.DslOperatorTable? operators = null) -> void
+Poly.Extensions.Dsl.DslExpressionParser.ParseExpression() -> Poly.DomainModeling.Ontology.DomainExpression!
+Poly.Extensions.Dsl.DslFrontEnd
+Poly.Extensions.Dsl.DslFrontEnd.DslFrontEnd() -> void
+Poly.Extensions.Dsl.DslFrontEnd.Locate(Poly.DomainModeling.Compile.FrontEndDocument! document, string! text, string! elementPath) -> Poly.DomainModeling.Compile.FrontEndLocation?
+Poly.Extensions.Dsl.DslFrontEnd.ParseHeader(string! text) -> Poly.DomainModeling.Compile.FrontEndDocumentResult
+Poly.Extensions.Dsl.DslFrontEnd.Resolve(Poly.DomainModeling.Compile.FrontEndDocument! document, System.Collections.Generic.IReadOnlyList<string!>! uses, System.Collections.Generic.IReadOnlyList<string?>! versions, Poly.DomainModeling.Compile.DomainSession! session) -> Poly.DomainModeling.Compile.FrontEndResolveResult
+Poly.Extensions.Dsl.DslGrammar
+Poly.Extensions.Dsl.DslLibrarySelection
+Poly.Extensions.Dsl.DslLimits
+Poly.Extensions.Dsl.DslOperatorTable
+Poly.Extensions.Dsl.DslOperatorTable.BinaryRows.get -> System.Collections.Generic.IReadOnlyCollection<Poly.Extensions.Dsl.BinaryRow!>!
+Poly.Extensions.Dsl.DslOperatorTable.Claim(Poly.Extensions.Dsl.DslTokenKind op, Poly.DomainModeling.Ontology.DomainExpression! left, Poly.DomainModeling.Ontology.DomainExpression! right) -> Poly.DomainModeling.Ontology.DomainExpression?
+Poly.Extensions.Dsl.DslOperatorTable.Fold(Poly.Extensions.Dsl.DslTokenKind op, Poly.DomainModeling.Ontology.DomainExpression! left, Poly.DomainModeling.Ontology.DomainExpression! right) -> Poly.DomainModeling.Ontology.DomainExpression!
+Poly.Extensions.Dsl.DslOperatorTable.HeadLevel(Poly.Extensions.Dsl.PrefixRow! row) -> int
+Poly.Extensions.Dsl.DslOperatorTable.LevelAtOrAbove(int precedence) -> int
+Poly.Extensions.Dsl.DslOperatorTable.LevelOf(Poly.Extensions.Dsl.DslTokenKind op) -> int
+Poly.Extensions.Dsl.DslOperatorTable.Levels.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.OperatorLevel!>!
+Poly.Extensions.Dsl.DslOperatorTable.PrefixRows.get -> System.Collections.Generic.IReadOnlyCollection<Poly.Extensions.Dsl.PrefixRow!>!
+Poly.Extensions.Dsl.DslOperatorTable.TryBinary(int level, Poly.Extensions.Dsl.DslToken current, System.Func<Poly.Extensions.Dsl.DslToken>! next, out Poly.Extensions.Dsl.BinaryRow! row, out int tokens) -> bool
+Poly.Extensions.Dsl.DslOperatorTable.TryPrefix(Poly.Extensions.Dsl.DslTokenKind kind, out Poly.Extensions.Dsl.PrefixRow! row) -> bool
+Poly.Extensions.Dsl.DslOperatorTable.With(Poly.Extensions.Dsl.BinaryRow! row) -> Poly.Extensions.Dsl.DslOperatorTable!
+Poly.Extensions.Dsl.DslOperatorTable.With(Poly.Extensions.Dsl.PrefixRow! row) -> Poly.Extensions.Dsl.DslOperatorTable!
+Poly.Extensions.Dsl.DslOutline
+Poly.Extensions.Dsl.DslOutline.All() -> System.Collections.Generic.IEnumerable<Poly.Extensions.Dsl.OutlineNode!>!
+Poly.Extensions.Dsl.DslOutline.Declarations.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.OutlineNode!>!
+Poly.Extensions.Dsl.DslOutline.Find(string! path, out string? errorCode, out string? error) -> Poly.Extensions.Dsl.OutlineNode?
+Poly.Extensions.Dsl.DslOutline.FindContainer(string! path) -> Poly.Extensions.Dsl.OutlineNode?
+Poly.Extensions.Dsl.DslOutline.Locate(string! domainPath) -> Poly.Extensions.Dsl.OutlineNode?
+Poly.Extensions.Dsl.DslOutline.NearMisses(string! path) -> string!
+Poly.Extensions.Dsl.DslOutline.Roots.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.OutlineNode!>!
+Poly.Extensions.Dsl.DslSyntaxTree
+Poly.Extensions.Dsl.DslSyntaxTree.<Clone>$() -> Poly.Extensions.Dsl.DslSyntaxTree!
+Poly.Extensions.Dsl.DslSyntaxTree.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<string!>! Uses, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.DslToken>! Tokens) -> void
+Poly.Extensions.Dsl.DslSyntaxTree.DslSyntaxTree(string! Name, System.Collections.Generic.IReadOnlyList<string!>! Uses, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.DslToken>! Tokens) -> void
+Poly.Extensions.Dsl.DslSyntaxTree.Equals(Poly.Extensions.Dsl.DslSyntaxTree? other) -> bool
+Poly.Extensions.Dsl.DslSyntaxTree.HeaderEnd.get -> int
+Poly.Extensions.Dsl.DslSyntaxTree.HeaderEnd.init -> void
+Poly.Extensions.Dsl.DslSyntaxTree.Name.get -> string!
+Poly.Extensions.Dsl.DslSyntaxTree.Name.init -> void
+Poly.Extensions.Dsl.DslSyntaxTree.Tokens.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.DslToken>!
+Poly.Extensions.Dsl.DslSyntaxTree.Tokens.init -> void
+Poly.Extensions.Dsl.DslSyntaxTree.Uses.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Dsl.DslSyntaxTree.Uses.init -> void
+Poly.Extensions.Dsl.DslSyntaxTree.UsesVersions.get -> System.Collections.Generic.IReadOnlyList<string?>!
+Poly.Extensions.Dsl.DslSyntaxTree.UsesVersions.init -> void
+Poly.Extensions.Dsl.DslToken
+Poly.Extensions.Dsl.DslToken.Col.get -> int
+Poly.Extensions.Dsl.DslToken.Deconstruct(out Poly.Extensions.Dsl.DslTokenKind Kind, out int Start, out int Length, out Poly.Grammar.SourceText! Source) -> void
+Poly.Extensions.Dsl.DslToken.DslToken() -> void
+Poly.Extensions.Dsl.DslToken.DslToken(Poly.Extensions.Dsl.DslTokenKind Kind, int Start, int Length, Poly.Grammar.SourceText! Source) -> void
+Poly.Extensions.Dsl.DslToken.Equals(Poly.Extensions.Dsl.DslToken other) -> bool
+Poly.Extensions.Dsl.DslToken.Kind.get -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslToken.Kind.init -> void
+Poly.Extensions.Dsl.DslToken.Length.get -> int
+Poly.Extensions.Dsl.DslToken.Length.init -> void
+Poly.Extensions.Dsl.DslToken.Line.get -> int
+Poly.Extensions.Dsl.DslToken.Name() -> string!
+Poly.Extensions.Dsl.DslToken.Source.get -> Poly.Grammar.SourceText!
+Poly.Extensions.Dsl.DslToken.Source.init -> void
+Poly.Extensions.Dsl.DslToken.Span.get -> System.ReadOnlySpan<char>
+Poly.Extensions.Dsl.DslToken.Start.get -> int
+Poly.Extensions.Dsl.DslToken.Start.init -> void
+Poly.Extensions.Dsl.DslToken.TextEquals(System.ReadOnlySpan<char> text, System.StringComparison comparison = System.StringComparison.Ordinal) -> bool
+Poly.Extensions.Dsl.DslToken.Unescape() -> string!
+Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Action = 41 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.And = 28 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Arrow = 13 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.As = 70 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Assign = 30 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.BooleanType = 48 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Colon = 4 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Comma = 5 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Create = 64 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Domain = 37 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Dot = 6 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Else = 36 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.EndOfFile = 0 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Entity = 39 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Entry = 68 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Enum = 54 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Eq = 18 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Equality = 56 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Equals = 55 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Exit = 69 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.False = 44 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.For = 67 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.From = 58 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Gt = 14 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Gte = 15 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Identifier = 1 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.If = 35 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.In = 65 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Invoke = 66 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Is = 26 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.LBrace = 9 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.LBracket = 11 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.LParen = 7 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Length = 52 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Link = 59 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Lt = 16 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Lte = 17 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Many = 62 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Minus = 22 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Neq = 19 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Not = 27 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Null = 45 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Number = 2 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.NumberType = 47 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.One = 61 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Optional = 49 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Or = 29 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Owned = 63 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Pattern = 53 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Percent = 25 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Plus = 21 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Policy = 42 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Public = 71 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.RBrace = 10 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.RBracket = 12 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.RParen = 8 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Range = 51 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Relationship = 57 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Require = 34 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.SingleEq = 20 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Slash = 24 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Stage = 40 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Star = 23 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.StringLiteral = 3 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Text = 46 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.To = 31 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Transition = 32 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.True = 43 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Unique = 50 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Unlink = 60 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.Uses = 38 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenKind.When = 33 -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.DslTokenReader
+Poly.Extensions.Dsl.DslTokenReader.DslTokenReader(Poly.Grammar.SourceText! source) -> void
+Poly.Extensions.Dsl.DslTokenReader.DslTokenReader(string! text) -> void
+Poly.Extensions.Dsl.DslTokenReader.Source.get -> Poly.Grammar.SourceText!
+Poly.Extensions.Dsl.DslTokenText
+Poly.Extensions.Dsl.DslTokenWriter
+Poly.Extensions.Dsl.DslTokenWriter.DslTokenWriter() -> void
+Poly.Extensions.Dsl.DslTokenWriter.DslTokenWriter(System.Func<Poly.Extensions.Dsl.DslTokenKind, string!>! canonical) -> void
+Poly.Extensions.Dsl.DslTokenWriter.ToText() -> string!
+Poly.Extensions.Dsl.DslTokenWriter.Write(Poly.Extensions.Dsl.DslTokenKind kind) -> void
+Poly.Extensions.Dsl.DslTokenWriter.Write(Poly.Extensions.Dsl.DslTokenKind kind, string! text) -> void
+Poly.Extensions.Dsl.EditOutcome
+Poly.Extensions.Dsl.EditOutcome.<Clone>$() -> Poly.Extensions.Dsl.EditOutcome!
+Poly.Extensions.Dsl.EditOutcome.Applied.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.AppliedEdit!>!
+Poly.Extensions.Dsl.EditOutcome.Applied.init -> void
+Poly.Extensions.Dsl.EditOutcome.Deconstruct(out string? Text, out string? ErrorCode, out string? Error, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.AppliedEdit!>! Applied, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.EditRegion!>! Regions) -> void
+Poly.Extensions.Dsl.EditOutcome.EditOutcome(string? Text, string? ErrorCode, string? Error, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.AppliedEdit!>! Applied, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.EditRegion!>! Regions) -> void
+Poly.Extensions.Dsl.EditOutcome.Equals(Poly.Extensions.Dsl.EditOutcome? other) -> bool
+Poly.Extensions.Dsl.EditOutcome.Error.get -> string?
+Poly.Extensions.Dsl.EditOutcome.Error.init -> void
+Poly.Extensions.Dsl.EditOutcome.ErrorCode.get -> string?
+Poly.Extensions.Dsl.EditOutcome.ErrorCode.init -> void
+Poly.Extensions.Dsl.EditOutcome.Ok.get -> bool
+Poly.Extensions.Dsl.EditOutcome.Regions.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.EditRegion!>!
+Poly.Extensions.Dsl.EditOutcome.Regions.init -> void
+Poly.Extensions.Dsl.EditOutcome.Text.get -> string?
+Poly.Extensions.Dsl.EditOutcome.Text.init -> void
+Poly.Extensions.Dsl.EditRegion
+Poly.Extensions.Dsl.EditRegion.<Clone>$() -> Poly.Extensions.Dsl.EditRegion!
+Poly.Extensions.Dsl.EditRegion.Deconstruct(out int Index, out int StartLine, out int EndLine) -> void
+Poly.Extensions.Dsl.EditRegion.EditRegion(int Index, int StartLine, int EndLine) -> void
+Poly.Extensions.Dsl.EditRegion.EndLine.get -> int
+Poly.Extensions.Dsl.EditRegion.EndLine.init -> void
+Poly.Extensions.Dsl.EditRegion.Equals(Poly.Extensions.Dsl.EditRegion? other) -> bool
+Poly.Extensions.Dsl.EditRegion.Index.get -> int
+Poly.Extensions.Dsl.EditRegion.Index.init -> void
+Poly.Extensions.Dsl.EditRegion.StartLine.get -> int
+Poly.Extensions.Dsl.EditRegion.StartLine.init -> void
+Poly.Extensions.Dsl.ExpressionFoldTable
+Poly.Extensions.Dsl.ExpressionFoldTable.ExpressionFoldTable() -> void
+Poly.Extensions.Dsl.ExpressionFoldTable.Register(string! pattern, System.Func<Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!, Poly.DomainModeling.Ontology.DomainExpression!>! fold) -> void
+Poly.Extensions.Dsl.ExpressionFoldTable.Register(string! rule, string! pattern, System.Func<Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!, Poly.DomainModeling.Ontology.DomainExpression!>! fold) -> void
+Poly.Extensions.Dsl.ExpressionFoldTable.TryFold(string! rule, Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! match, out Poly.DomainModeling.Ontology.DomainExpression! expression) -> bool
+Poly.Extensions.Dsl.ExpressionFormRegistryDslExtensions
+Poly.Extensions.Dsl.ExpressionParseResult
+Poly.Extensions.Dsl.ExpressionParseResult.ExpressionParseResult() -> void
+Poly.Extensions.Dsl.ExpressionParseResult.ExpressionParseResult(Poly.DomainModeling.Ontology.DomainExpression! value) -> void
+Poly.Extensions.Dsl.ExpressionParseResult.ExpressionParseResult(Poly.Extensions.Dsl.ParseFailure! value) -> void
+Poly.Extensions.Dsl.ExpressionParseResult.Value.get -> object?
+Poly.Extensions.Dsl.ExpressionPrintFailure
+Poly.Extensions.Dsl.ExpressionPrintFailure.<Clone>$() -> Poly.Extensions.Dsl.ExpressionPrintFailure!
+Poly.Extensions.Dsl.ExpressionPrintFailure.Deconstruct(out System.Exception! Error) -> void
+Poly.Extensions.Dsl.ExpressionPrintFailure.Equals(Poly.Extensions.Dsl.ExpressionPrintFailure? other) -> bool
+Poly.Extensions.Dsl.ExpressionPrintFailure.Error.get -> System.Exception!
+Poly.Extensions.Dsl.ExpressionPrintFailure.Error.init -> void
+Poly.Extensions.Dsl.ExpressionPrintFailure.ExpressionPrintFailure(System.Exception! Error) -> void
+Poly.Extensions.Dsl.ExpressionPrintRegistry
+Poly.Extensions.Dsl.ExpressionPrintRegistry.ExpressionPrintRegistry() -> void
+Poly.Extensions.Dsl.ExpressionPrintRegistry.Register(Poly.Extensions.Dsl.IExpressionPrintMapping! mapping) -> void
+Poly.Extensions.Dsl.ExpressionPrintRegistry.TryMap(Poly.DomainModeling.Ontology.DomainExpression! expression, out Poly.Extensions.Dsl.PrintMapping mapping) -> bool
+Poly.Extensions.Dsl.ExpressionPrintResult
+Poly.Extensions.Dsl.ExpressionPrintResult.ExpressionPrintResult() -> void
+Poly.Extensions.Dsl.ExpressionPrintResult.ExpressionPrintResult(Poly.Extensions.Dsl.ExpressionPrintFailure! value) -> void
+Poly.Extensions.Dsl.ExpressionPrintResult.ExpressionPrintResult(Poly.Extensions.Dsl.PrintedExpressionText! value) -> void
+Poly.Extensions.Dsl.ExpressionPrintResult.Value.get -> object?
+Poly.Extensions.Dsl.ExpressionResolveResult
+Poly.Extensions.Dsl.ExpressionResolveResult.ExpressionResolveResult() -> void
+Poly.Extensions.Dsl.ExpressionResolveResult.ExpressionResolveResult(Poly.DomainModeling.Ontology.DomainExpression! value) -> void
+Poly.Extensions.Dsl.ExpressionResolveResult.ExpressionResolveResult(Poly.Extensions.Dsl.ParseFailure! value) -> void
+Poly.Extensions.Dsl.ExpressionResolveResult.Value.get -> object?
+Poly.Extensions.Dsl.IDslParseCursor
+Poly.Extensions.Dsl.IDslParseCursor.Advance() -> void
+Poly.Extensions.Dsl.IDslParseCursor.Consume(Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! match) -> void
+Poly.Extensions.Dsl.IDslParseCursor.Current.get -> Poly.Extensions.Dsl.DslToken
+Poly.Extensions.Dsl.IDslParseCursor.Error(string! message) -> System.Exception!
+Poly.Extensions.Dsl.IDslParseCursor.Expect(Poly.Extensions.Dsl.DslTokenKind kind) -> Poly.Extensions.Dsl.DslToken
+Poly.Extensions.Dsl.IDslParseCursor.ExpectIdentifier(Poly.Extensions.Dsl.DslTokenKind kind, string! context) -> string!
+Poly.Extensions.Dsl.IDslParseCursor.Grammar.get -> Poly.Grammar.Grammar<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!
+Poly.Extensions.Dsl.IDslParseCursor.InPropertyInitializerValue.get -> bool
+Poly.Extensions.Dsl.IDslParseCursor.InPropertyInitializerValue.set -> void
+Poly.Extensions.Dsl.IDslParseCursor.MatchRule(string! ruleName) -> Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>?
+Poly.Extensions.Dsl.IDslParseCursor.Peek(int n = 1) -> Poly.Extensions.Dsl.DslToken
+Poly.Extensions.Dsl.IDslParseCursor.PeekIs(Poly.Extensions.Dsl.DslTokenKind kind) -> bool
+Poly.Extensions.Dsl.IExpressionPrintMapping
+Poly.Extensions.Dsl.IExpressionPrintMapping.ExpressionType.get -> System.Type!
+Poly.Extensions.Dsl.IExpressionPrintMapping.TryMap(Poly.DomainModeling.Ontology.DomainExpression! expression, out Poly.Extensions.Dsl.PrintMapping mapping) -> bool
+Poly.Extensions.Dsl.NoCanonicalText
+Poly.Extensions.Dsl.NoCanonicalText.<Clone>$() -> Poly.Extensions.Dsl.NoCanonicalText!
+Poly.Extensions.Dsl.NoCanonicalText.Equals(Poly.Extensions.Dsl.NoCanonicalText? other) -> bool
+Poly.Extensions.Dsl.NoCanonicalText.NoCanonicalText() -> void
+Poly.Extensions.Dsl.OperatorLevel
+Poly.Extensions.Dsl.OperatorLevel.<Clone>$() -> Poly.Extensions.Dsl.OperatorLevel!
+Poly.Extensions.Dsl.OperatorLevel.Assoc.get -> Poly.Extensions.Dsl.Assoc
+Poly.Extensions.Dsl.OperatorLevel.Assoc.init -> void
+Poly.Extensions.Dsl.OperatorLevel.Deconstruct(out int Precedence, out Poly.Extensions.Dsl.Assoc Assoc) -> void
+Poly.Extensions.Dsl.OperatorLevel.Equals(Poly.Extensions.Dsl.OperatorLevel? other) -> bool
+Poly.Extensions.Dsl.OperatorLevel.OperatorLevel(int Precedence, Poly.Extensions.Dsl.Assoc Assoc) -> void
+Poly.Extensions.Dsl.OperatorLevel.Precedence.get -> int
+Poly.Extensions.Dsl.OperatorLevel.Precedence.init -> void
+Poly.Extensions.Dsl.OutlineNode
+Poly.Extensions.Dsl.OutlineNode.<Clone>$() -> Poly.Extensions.Dsl.OutlineNode!
+Poly.Extensions.Dsl.OutlineNode.Addressable.get -> bool
+Poly.Extensions.Dsl.OutlineNode.Addressable.init -> void
+Poly.Extensions.Dsl.OutlineNode.Children.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.OutlineNode!>!
+Poly.Extensions.Dsl.OutlineNode.Children.init -> void
+Poly.Extensions.Dsl.OutlineNode.CloseBrace.get -> int
+Poly.Extensions.Dsl.OutlineNode.CloseBrace.init -> void
+Poly.Extensions.Dsl.OutlineNode.Deconstruct(out string! Kind, out string! Name, out string! Path, out int StartOffset, out int EndOffset, out int StartLine, out int EndLine, out string! Indent, out bool Addressable, out int OpenBrace, out int CloseBrace, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.OutlineNode!>! Children) -> void
+Poly.Extensions.Dsl.OutlineNode.EndLine.get -> int
+Poly.Extensions.Dsl.OutlineNode.EndLine.init -> void
+Poly.Extensions.Dsl.OutlineNode.EndOffset.get -> int
+Poly.Extensions.Dsl.OutlineNode.EndOffset.init -> void
+Poly.Extensions.Dsl.OutlineNode.Equals(Poly.Extensions.Dsl.OutlineNode? other) -> bool
+Poly.Extensions.Dsl.OutlineNode.Indent.get -> string!
+Poly.Extensions.Dsl.OutlineNode.Indent.init -> void
+Poly.Extensions.Dsl.OutlineNode.Kind.get -> string!
+Poly.Extensions.Dsl.OutlineNode.Kind.init -> void
+Poly.Extensions.Dsl.OutlineNode.Name.get -> string!
+Poly.Extensions.Dsl.OutlineNode.Name.init -> void
+Poly.Extensions.Dsl.OutlineNode.OpenBrace.get -> int
+Poly.Extensions.Dsl.OutlineNode.OpenBrace.init -> void
+Poly.Extensions.Dsl.OutlineNode.OutlineNode(string! Kind, string! Name, string! Path, int StartOffset, int EndOffset, int StartLine, int EndLine, string! Indent, bool Addressable, int OpenBrace, int CloseBrace, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.OutlineNode!>! Children) -> void
+Poly.Extensions.Dsl.OutlineNode.Path.get -> string!
+Poly.Extensions.Dsl.OutlineNode.Path.init -> void
+Poly.Extensions.Dsl.OutlineNode.SharedLine.get -> int
+Poly.Extensions.Dsl.OutlineNode.SharedLine.init -> void
+Poly.Extensions.Dsl.OutlineNode.StartLine.get -> int
+Poly.Extensions.Dsl.OutlineNode.StartLine.init -> void
+Poly.Extensions.Dsl.OutlineNode.StartOffset.get -> int
+Poly.Extensions.Dsl.OutlineNode.StartOffset.init -> void
+Poly.Extensions.Dsl.OutlineResult
+Poly.Extensions.Dsl.OutlineResult.OutlineResult() -> void
+Poly.Extensions.Dsl.OutlineResult.OutlineResult(Poly.Extensions.Dsl.DslOutline! value) -> void
+Poly.Extensions.Dsl.OutlineResult.OutlineResult(Poly.Extensions.Dsl.ParseFailure! value) -> void
+Poly.Extensions.Dsl.OutlineResult.Value.get -> object?
+Poly.Extensions.Dsl.ParseFailure
+Poly.Extensions.Dsl.ParseFailure.<Clone>$() -> Poly.Extensions.Dsl.ParseFailure!
+Poly.Extensions.Dsl.ParseFailure.Deconstruct(out System.FormatException! Error) -> void
+Poly.Extensions.Dsl.ParseFailure.Equals(Poly.Extensions.Dsl.ParseFailure? other) -> bool
+Poly.Extensions.Dsl.ParseFailure.Error.get -> System.FormatException!
+Poly.Extensions.Dsl.ParseFailure.Error.init -> void
+Poly.Extensions.Dsl.ParseFailure.ParseFailure(System.FormatException! Error) -> void
+Poly.Extensions.Dsl.ParseResult
+Poly.Extensions.Dsl.ParseResult.ParseResult() -> void
+Poly.Extensions.Dsl.ParseResult.ParseResult(Poly.Extensions.Dsl.DslSyntaxTree! value) -> void
+Poly.Extensions.Dsl.ParseResult.ParseResult(Poly.Extensions.Dsl.ParseFailure! value) -> void
+Poly.Extensions.Dsl.ParseResult.Value.get -> object?
+Poly.Extensions.Dsl.PatternFoldExtensions
+Poly.Extensions.Dsl.PolyDslParser
+Poly.Extensions.Dsl.PolyDslParser.Parse() -> System.Collections.Generic.List<Poly.DomainModeling.Evolution.DomainChange!>!
+Poly.Extensions.Dsl.PolyDslParser.PolyDslParser(string! text) -> void
+Poly.Extensions.Dsl.PolyDslParser.PolyDslParser(string! text, Poly.DomainModeling.Compile.DomainSession! session) -> void
+Poly.Extensions.Dsl.PolyEdit
+Poly.Extensions.Dsl.PrefixRow
+Poly.Extensions.Dsl.PrefixRow.<Clone>$() -> Poly.Extensions.Dsl.PrefixRow!
+Poly.Extensions.Dsl.PrefixRow.Deconstruct(out Poly.Extensions.Dsl.DslTokenKind Op, out int OperandPrecedence, out System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>! Fold) -> void
+Poly.Extensions.Dsl.PrefixRow.Equals(Poly.Extensions.Dsl.PrefixRow? other) -> bool
+Poly.Extensions.Dsl.PrefixRow.Fold.get -> System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>!
+Poly.Extensions.Dsl.PrefixRow.Fold.init -> void
+Poly.Extensions.Dsl.PrefixRow.Op.get -> Poly.Extensions.Dsl.DslTokenKind
+Poly.Extensions.Dsl.PrefixRow.Op.init -> void
+Poly.Extensions.Dsl.PrefixRow.OperandPrecedence.get -> int
+Poly.Extensions.Dsl.PrefixRow.OperandPrecedence.init -> void
+Poly.Extensions.Dsl.PrefixRow.PrefixRow(Poly.Extensions.Dsl.DslTokenKind Op, int OperandPrecedence, System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>! Fold) -> void
+Poly.Extensions.Dsl.PrintMapping
+Poly.Extensions.Dsl.PrintMapping.Deconstruct(out string! Rule, out string! Pattern, out System.Action<Poly.Grammar.PrintContext<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!>? Fill, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? NamedFills) -> void
+Poly.Extensions.Dsl.PrintMapping.Equals(Poly.Extensions.Dsl.PrintMapping other) -> bool
+Poly.Extensions.Dsl.PrintMapping.Fill.get -> System.Action<Poly.Grammar.PrintContext<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!>?
+Poly.Extensions.Dsl.PrintMapping.Fill.init -> void
+Poly.Extensions.Dsl.PrintMapping.NamedFills.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+Poly.Extensions.Dsl.PrintMapping.NamedFills.init -> void
+Poly.Extensions.Dsl.PrintMapping.Pattern.get -> string!
+Poly.Extensions.Dsl.PrintMapping.Pattern.init -> void
+Poly.Extensions.Dsl.PrintMapping.PrintMapping() -> void
+Poly.Extensions.Dsl.PrintMapping.PrintMapping(string! Rule, string! Pattern, System.Action<Poly.Grammar.PrintContext<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!>? Fill = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? NamedFills = null) -> void
+Poly.Extensions.Dsl.PrintMapping.Rule.get -> string!
+Poly.Extensions.Dsl.PrintMapping.Rule.init -> void
+Poly.Extensions.Dsl.PrintedExpressionText
+Poly.Extensions.Dsl.PrintedExpressionText.<Clone>$() -> Poly.Extensions.Dsl.PrintedExpressionText!
+Poly.Extensions.Dsl.PrintedExpressionText.Deconstruct(out string! Text) -> void
+Poly.Extensions.Dsl.PrintedExpressionText.Equals(Poly.Extensions.Dsl.PrintedExpressionText? other) -> bool
+Poly.Extensions.Dsl.PrintedExpressionText.PrintedExpressionText(string! Text) -> void
+Poly.Extensions.Dsl.PrintedExpressionText.Text.get -> string!
+Poly.Extensions.Dsl.PrintedExpressionText.Text.init -> void
+Poly.Extensions.Dsl.ResolveChangesResult
+Poly.Extensions.Dsl.ResolveChangesResult.ResolveChangesResult() -> void
+Poly.Extensions.Dsl.ResolveChangesResult.ResolveChangesResult(Poly.Extensions.Dsl.DomainChanges! value) -> void
+Poly.Extensions.Dsl.ResolveChangesResult.ResolveChangesResult(Poly.Extensions.Dsl.ParseFailure! value) -> void
+Poly.Extensions.Dsl.ResolveChangesResult.Value.get -> object?
+Poly.Extensions.Dsl.TemporalExpressionPrintBinders
+Poly.Extensions.Dsl.TokenList
+Poly.Extensions.Dsl.TokenList.<Clone>$() -> Poly.Extensions.Dsl.TokenList!
+Poly.Extensions.Dsl.TokenList.Deconstruct(out System.Collections.Generic.List<Poly.Extensions.Dsl.DslToken>! Tokens) -> void
+Poly.Extensions.Dsl.TokenList.Equals(Poly.Extensions.Dsl.TokenList? other) -> bool
+Poly.Extensions.Dsl.TokenList.TokenList(System.Collections.Generic.List<Poly.Extensions.Dsl.DslToken>! Tokens) -> void
+Poly.Extensions.Dsl.TokenList.Tokens.get -> System.Collections.Generic.List<Poly.Extensions.Dsl.DslToken>!
+Poly.Extensions.Dsl.TokenList.Tokens.init -> void
+Poly.Extensions.Dsl.TokenReadFailure
+Poly.Extensions.Dsl.TokenReadFailure.<Clone>$() -> Poly.Extensions.Dsl.TokenReadFailure!
+Poly.Extensions.Dsl.TokenReadFailure.Deconstruct(out System.FormatException! Error) -> void
+Poly.Extensions.Dsl.TokenReadFailure.Equals(Poly.Extensions.Dsl.TokenReadFailure? other) -> bool
+Poly.Extensions.Dsl.TokenReadFailure.Error.get -> System.FormatException!
+Poly.Extensions.Dsl.TokenReadFailure.Error.init -> void
+Poly.Extensions.Dsl.TokenReadFailure.TokenReadFailure(System.FormatException! Error) -> void
+Poly.Extensions.Dsl.TokenReadResult
+Poly.Extensions.Dsl.TokenReadResult.TokenReadResult() -> void
+Poly.Extensions.Dsl.TokenReadResult.TokenReadResult(Poly.Extensions.Dsl.TokenList! value) -> void
+Poly.Extensions.Dsl.TokenReadResult.TokenReadResult(Poly.Extensions.Dsl.TokenReadFailure! value) -> void
+Poly.Extensions.Dsl.TokenReadResult.Value.get -> object?
+const Poly.Extensions.Dsl.DslLimits.DepthDetail = "expression nesting exceeds the limit of 256" -> string!
+const Poly.Extensions.Dsl.DslLimits.MaxExpressionDepth = 256 -> int
+const Poly.Extensions.Dsl.DslLimits.MaxStatementDepth = 64 -> int
+const Poly.Extensions.Dsl.DslLimits.StatementDepthDetail = "statement nesting exceeds the limit of 64" -> string!
+override Poly.Extensions.Dsl.AppliedEdit.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.AppliedEdit.GetHashCode() -> int
+override Poly.Extensions.Dsl.AppliedEdit.ToString() -> string!
+override Poly.Extensions.Dsl.BinaryRow.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.BinaryRow.GetHashCode() -> int
+override Poly.Extensions.Dsl.BinaryRow.ToString() -> string!
+override Poly.Extensions.Dsl.CanonicalText.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.CanonicalText.GetHashCode() -> int
+override Poly.Extensions.Dsl.CanonicalText.ToString() -> string!
+override Poly.Extensions.Dsl.DomainChanges.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.DomainChanges.GetHashCode() -> int
+override Poly.Extensions.Dsl.DomainChanges.ToString() -> string!
+override Poly.Extensions.Dsl.DslSyntaxTree.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.DslSyntaxTree.GetHashCode() -> int
+override Poly.Extensions.Dsl.DslSyntaxTree.ToString() -> string!
+override Poly.Extensions.Dsl.DslToken.GetHashCode() -> int
+override Poly.Extensions.Dsl.DslTokenReader.EndOfStream(Poly.Extensions.Dsl.DslTokenKind kind) -> bool
+override Poly.Extensions.Dsl.EditOutcome.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.EditOutcome.GetHashCode() -> int
+override Poly.Extensions.Dsl.EditOutcome.ToString() -> string!
+override Poly.Extensions.Dsl.EditRegion.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.EditRegion.GetHashCode() -> int
+override Poly.Extensions.Dsl.EditRegion.ToString() -> string!
+override Poly.Extensions.Dsl.ExpressionPrintFailure.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.ExpressionPrintFailure.GetHashCode() -> int
+override Poly.Extensions.Dsl.ExpressionPrintFailure.ToString() -> string!
+override Poly.Extensions.Dsl.NoCanonicalText.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.NoCanonicalText.GetHashCode() -> int
+override Poly.Extensions.Dsl.NoCanonicalText.ToString() -> string!
+override Poly.Extensions.Dsl.OperatorLevel.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.OperatorLevel.GetHashCode() -> int
+override Poly.Extensions.Dsl.OperatorLevel.ToString() -> string!
+override Poly.Extensions.Dsl.OutlineNode.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.OutlineNode.GetHashCode() -> int
+override Poly.Extensions.Dsl.OutlineNode.ToString() -> string!
+override Poly.Extensions.Dsl.ParseFailure.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.ParseFailure.GetHashCode() -> int
+override Poly.Extensions.Dsl.ParseFailure.ToString() -> string!
+override Poly.Extensions.Dsl.PrefixRow.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.PrefixRow.GetHashCode() -> int
+override Poly.Extensions.Dsl.PrefixRow.ToString() -> string!
+override Poly.Extensions.Dsl.PrintMapping.GetHashCode() -> int
+override Poly.Extensions.Dsl.PrintedExpressionText.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.PrintedExpressionText.GetHashCode() -> int
+override Poly.Extensions.Dsl.PrintedExpressionText.ToString() -> string!
+override Poly.Extensions.Dsl.TokenList.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.TokenList.GetHashCode() -> int
+override Poly.Extensions.Dsl.TokenList.ToString() -> string!
+override Poly.Extensions.Dsl.TokenReadFailure.Equals(object? obj) -> bool
+override Poly.Extensions.Dsl.TokenReadFailure.GetHashCode() -> int
+override Poly.Extensions.Dsl.TokenReadFailure.ToString() -> string!
+static Poly.Extensions.Dsl.AnnotationRegistryDslExtensions.ContributePatterns(this Poly.DomainModeling.Meaning.AnnotationRegistry! annotations, Poly.Grammar.GrammarBuilder<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! builder) -> void
+static Poly.Extensions.Dsl.AnnotationRegistryDslExtensions.RegisterGrammarContributor(this Poly.DomainModeling.Meaning.AnnotationRegistry! annotations, System.Action<Poly.Grammar.GrammarBuilder<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!>! contribute) -> void
+static Poly.Extensions.Dsl.AppliedEdit.operator !=(Poly.Extensions.Dsl.AppliedEdit? left, Poly.Extensions.Dsl.AppliedEdit? right) -> bool
+static Poly.Extensions.Dsl.AppliedEdit.operator ==(Poly.Extensions.Dsl.AppliedEdit? left, Poly.Extensions.Dsl.AppliedEdit? right) -> bool
+static Poly.Extensions.Dsl.BinaryRow.operator !=(Poly.Extensions.Dsl.BinaryRow? left, Poly.Extensions.Dsl.BinaryRow? right) -> bool
+static Poly.Extensions.Dsl.BinaryRow.operator ==(Poly.Extensions.Dsl.BinaryRow? left, Poly.Extensions.Dsl.BinaryRow? right) -> bool
+static Poly.Extensions.Dsl.CanonicalText.operator !=(Poly.Extensions.Dsl.CanonicalText? left, Poly.Extensions.Dsl.CanonicalText? right) -> bool
+static Poly.Extensions.Dsl.CanonicalText.operator ==(Poly.Extensions.Dsl.CanonicalText? left, Poly.Extensions.Dsl.CanonicalText? right) -> bool
+static Poly.Extensions.Dsl.CoreExpressionPrintBinders.Register(Poly.Extensions.Dsl.ExpressionPrintRegistry! registry) -> void
+static Poly.Extensions.Dsl.DomainChanges.operator !=(Poly.Extensions.Dsl.DomainChanges? left, Poly.Extensions.Dsl.DomainChanges? right) -> bool
+static Poly.Extensions.Dsl.DomainChanges.operator ==(Poly.Extensions.Dsl.DomainChanges? left, Poly.Extensions.Dsl.DomainChanges? right) -> bool
+static Poly.Extensions.Dsl.DomainDslPrinter.EscapeStringLiteral(string! value) -> string!
+static Poly.Extensions.Dsl.DslExpressionFragment.ParseExpressionFragment(string! expression) -> Poly.DomainModeling.Ontology.DomainExpression!
+static Poly.Extensions.Dsl.DslExpressionFragment.Resolve(Poly.DomainModeling.Ontology.DomainExpression! parsed, Poly.DomainModeling.Compile.DomainSession! session) -> Poly.DomainModeling.Ontology.DomainExpression!
+static Poly.Extensions.Dsl.DslExpressionFragment.TryParseExpressionFragment(string! expression) -> Poly.Extensions.Dsl.ExpressionParseResult
+static Poly.Extensions.Dsl.DslExpressionFragment.TryResolve(Poly.DomainModeling.Ontology.DomainExpression! parsed, Poly.DomainModeling.Compile.DomainSession! session) -> Poly.Extensions.Dsl.ExpressionResolveResult
+static Poly.Extensions.Dsl.DslFrontEnd.Instance.get -> Poly.Extensions.Dsl.DslFrontEnd!
+static Poly.Extensions.Dsl.DslGrammar.AdjacentSameLine(Poly.Extensions.Dsl.DslToken previous, Poly.Extensions.Dsl.DslToken candidate, int index) -> bool
+static Poly.Extensions.Dsl.DslGrammar.Build(System.Action<Poly.Grammar.GrammarBuilder<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!>? configure = null) -> Poly.Grammar.Grammar<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!
+static Poly.Extensions.Dsl.DslGrammar.CanonicalText(Poly.Extensions.Dsl.DslTokenKind kind) -> string!
+static Poly.Extensions.Dsl.DslGrammar.ContinuesUsePin(Poly.Extensions.Dsl.DslToken previous, Poly.Extensions.Dsl.DslToken candidate, int index) -> bool
+static Poly.Extensions.Dsl.DslGrammar.Core.get -> Poly.Grammar.Grammar<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!
+static Poly.Extensions.Dsl.DslGrammar.For(Poly.DomainModeling.Meaning.AnnotationRegistry! annotations, Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms) -> Poly.Grammar.Grammar<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!
+static Poly.Extensions.Dsl.DslGrammar.IsCompareOpKind(Poly.Extensions.Dsl.DslTokenKind kind) -> bool
+static Poly.Extensions.Dsl.DslGrammar.IsCompareToken(Poly.Extensions.Dsl.DslToken t) -> bool
+static Poly.Extensions.Dsl.DslGrammar.IsPrimitiveToken(Poly.Extensions.Dsl.DslToken t) -> bool
+static Poly.Extensions.Dsl.DslGrammar.IsPrimitiveType(Poly.Extensions.Dsl.DslTokenKind kind, string! text, System.Func<string!, bool>! isKnownPrimitiveName) -> bool
+static Poly.Extensions.Dsl.DslGrammar.IsPrimitiveTypeKind(Poly.Extensions.Dsl.DslTokenKind kind) -> bool
+static Poly.Extensions.Dsl.DslGrammar.IsValueWord(Poly.Extensions.Dsl.DslToken t) -> bool
+static Poly.Extensions.Dsl.DslGrammar.LanguageFor(Poly.DomainModeling.Meaning.AnnotationRegistry! annotations, Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms) -> Poly.Grammar.Language<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!
+static Poly.Extensions.Dsl.DslGrammar.TryGetCanonicalText(Poly.Extensions.Dsl.DslTokenKind kind) -> Poly.Extensions.Dsl.CanonicalTextResult
+static Poly.Extensions.Dsl.DslGrammar.Word(this Poly.Grammar.PatternBuilder<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! builder, string! word) -> Poly.Grammar.PatternBuilder<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!
+static Poly.Extensions.Dsl.DslLibrarySelection.Load(Poly.Extensions.Dsl.DslSyntaxTree! tree, Poly.DomainModeling.Compile.SessionOptions! options) -> Poly.DomainModeling.Compile.DomainSession!
+static Poly.Extensions.Dsl.DslLimits.RunOnParseStack<T>(System.Func<T>! body) -> T
+static Poly.Extensions.Dsl.DslOperatorTable.Core(Poly.DomainModeling.Meaning.ExpressionFormRegistry? forms = null) -> Poly.Extensions.Dsl.DslOperatorTable!
+static Poly.Extensions.Dsl.DslOutline.Build(string! text) -> Poly.Extensions.Dsl.DslOutline!
+static Poly.Extensions.Dsl.DslOutline.TryBuild(string! text) -> Poly.Extensions.Dsl.OutlineResult
+static Poly.Extensions.Dsl.DslSyntaxTree.Parse(string! text) -> Poly.Extensions.Dsl.DslSyntaxTree!
+static Poly.Extensions.Dsl.DslSyntaxTree.TryParse(string! text) -> Poly.Extensions.Dsl.ParseResult
+static Poly.Extensions.Dsl.DslSyntaxTree.TryReadUse(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Dsl.DslToken>! tokens, int usesIndex, out string! id, out string? version, out int nextIndex) -> bool
+static Poly.Extensions.Dsl.DslSyntaxTree.operator !=(Poly.Extensions.Dsl.DslSyntaxTree? left, Poly.Extensions.Dsl.DslSyntaxTree? right) -> bool
+static Poly.Extensions.Dsl.DslSyntaxTree.operator ==(Poly.Extensions.Dsl.DslSyntaxTree? left, Poly.Extensions.Dsl.DslSyntaxTree? right) -> bool
+static Poly.Extensions.Dsl.DslToken.operator !=(Poly.Extensions.Dsl.DslToken left, Poly.Extensions.Dsl.DslToken right) -> bool
+static Poly.Extensions.Dsl.DslToken.operator ==(Poly.Extensions.Dsl.DslToken left, Poly.Extensions.Dsl.DslToken right) -> bool
+static Poly.Extensions.Dsl.DslTokenReader.IsIdentifier(string? text) -> bool
+static Poly.Extensions.Dsl.DslTokenReader.IsPropertyName(string? name, string! typeName, System.Func<string!, bool>! isKnownPrimitiveName) -> bool
+static Poly.Extensions.Dsl.DslTokenReader.TryReadAll(string! text) -> Poly.Extensions.Dsl.TokenReadResult
+static Poly.Extensions.Dsl.DslTokenText.Word(Poly.Extensions.Dsl.DslToken token) -> string!
+static Poly.Extensions.Dsl.EditOutcome.Fail(string! code, string! message) -> Poly.Extensions.Dsl.EditOutcome!
+static Poly.Extensions.Dsl.EditOutcome.operator !=(Poly.Extensions.Dsl.EditOutcome? left, Poly.Extensions.Dsl.EditOutcome? right) -> bool
+static Poly.Extensions.Dsl.EditOutcome.operator ==(Poly.Extensions.Dsl.EditOutcome? left, Poly.Extensions.Dsl.EditOutcome? right) -> bool
+static Poly.Extensions.Dsl.EditRegion.operator !=(Poly.Extensions.Dsl.EditRegion? left, Poly.Extensions.Dsl.EditRegion? right) -> bool
+static Poly.Extensions.Dsl.EditRegion.operator ==(Poly.Extensions.Dsl.EditRegion? left, Poly.Extensions.Dsl.EditRegion? right) -> bool
+static Poly.Extensions.Dsl.ExpressionFoldTable.Core() -> Poly.Extensions.Dsl.ExpressionFoldTable!
+static Poly.Extensions.Dsl.ExpressionFoldTable.False(Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! match) -> Poly.DomainModeling.Ontology.DomainExpression!
+static Poly.Extensions.Dsl.ExpressionFoldTable.Ident(Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! match) -> Poly.DomainModeling.Ontology.DomainExpression!
+static Poly.Extensions.Dsl.ExpressionFoldTable.Null(Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! match) -> Poly.DomainModeling.Ontology.DomainExpression!
+static Poly.Extensions.Dsl.ExpressionFoldTable.Number(Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! match) -> Poly.DomainModeling.Ontology.DomainExpression!
+static Poly.Extensions.Dsl.ExpressionFoldTable.String(Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! match) -> Poly.DomainModeling.Ontology.DomainExpression!
+static Poly.Extensions.Dsl.ExpressionFoldTable.True(Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! match) -> Poly.DomainModeling.Ontology.DomainExpression!
+static Poly.Extensions.Dsl.ExpressionFormRegistryDslExtensions.ContributeFolds(this Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms, Poly.Extensions.Dsl.ExpressionFoldTable! table) -> void
+static Poly.Extensions.Dsl.ExpressionFormRegistryDslExtensions.ContributeGrammarPatterns(this Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms, Poly.Grammar.GrammarBuilder<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! builder) -> void
+static Poly.Extensions.Dsl.ExpressionFormRegistryDslExtensions.ContributePrintMappings(this Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms, Poly.Extensions.Dsl.ExpressionPrintRegistry! registry) -> void
+static Poly.Extensions.Dsl.ExpressionFormRegistryDslExtensions.RegisterBinaryClaim(this Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms, Poly.Extensions.Dsl.DslTokenKind op, System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression?>! claim) -> void
+static Poly.Extensions.Dsl.ExpressionFormRegistryDslExtensions.RegisterFold(this Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms, string! pattern, System.Func<Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!, Poly.DomainModeling.Ontology.DomainExpression!>! fold) -> void
+static Poly.Extensions.Dsl.ExpressionFormRegistryDslExtensions.RegisterFold(this Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms, string! rule, string! pattern, System.Func<Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!, Poly.DomainModeling.Ontology.DomainExpression!>! fold) -> void
+static Poly.Extensions.Dsl.ExpressionFormRegistryDslExtensions.RegisterGrammarContributor(this Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms, System.Action<Poly.Grammar.GrammarBuilder<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!>! contribute) -> void
+static Poly.Extensions.Dsl.ExpressionFormRegistryDslExtensions.RegisterPrintMapping(this Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms, Poly.Extensions.Dsl.IExpressionPrintMapping! mapping) -> void
+static Poly.Extensions.Dsl.ExpressionPrintFailure.operator !=(Poly.Extensions.Dsl.ExpressionPrintFailure? left, Poly.Extensions.Dsl.ExpressionPrintFailure? right) -> bool
+static Poly.Extensions.Dsl.ExpressionPrintFailure.operator ==(Poly.Extensions.Dsl.ExpressionPrintFailure? left, Poly.Extensions.Dsl.ExpressionPrintFailure? right) -> bool
+static Poly.Extensions.Dsl.NoCanonicalText.operator !=(Poly.Extensions.Dsl.NoCanonicalText? left, Poly.Extensions.Dsl.NoCanonicalText? right) -> bool
+static Poly.Extensions.Dsl.NoCanonicalText.operator ==(Poly.Extensions.Dsl.NoCanonicalText? left, Poly.Extensions.Dsl.NoCanonicalText? right) -> bool
+static Poly.Extensions.Dsl.OperatorLevel.operator !=(Poly.Extensions.Dsl.OperatorLevel? left, Poly.Extensions.Dsl.OperatorLevel? right) -> bool
+static Poly.Extensions.Dsl.OperatorLevel.operator ==(Poly.Extensions.Dsl.OperatorLevel? left, Poly.Extensions.Dsl.OperatorLevel? right) -> bool
+static Poly.Extensions.Dsl.OutlineNode.operator !=(Poly.Extensions.Dsl.OutlineNode? left, Poly.Extensions.Dsl.OutlineNode? right) -> bool
+static Poly.Extensions.Dsl.OutlineNode.operator ==(Poly.Extensions.Dsl.OutlineNode? left, Poly.Extensions.Dsl.OutlineNode? right) -> bool
+static Poly.Extensions.Dsl.ParseFailure.operator !=(Poly.Extensions.Dsl.ParseFailure? left, Poly.Extensions.Dsl.ParseFailure? right) -> bool
+static Poly.Extensions.Dsl.ParseFailure.operator ==(Poly.Extensions.Dsl.ParseFailure? left, Poly.Extensions.Dsl.ParseFailure? right) -> bool
+static Poly.Extensions.Dsl.PatternFoldExtensions.AttachFold(this Poly.Grammar.GrammarBuilder<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! builder, string! ruleName, string! patternName, System.Func<Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!, Poly.DomainModeling.Ontology.DomainExpression!>! fold) -> Poly.Grammar.GrammarBuilder<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!
+static Poly.Extensions.Dsl.PatternFoldExtensions.Fold(this Poly.Grammar.PatternBuilder<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! builder, System.Func<Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!, Poly.DomainModeling.Ontology.DomainExpression!>! fold) -> Poly.Grammar.PatternBuilder<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>!
+static Poly.Extensions.Dsl.PatternFoldExtensions.TryFoldExpression(this Poly.Grammar.MatchResult<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! match, out Poly.DomainModeling.Ontology.DomainExpression! expression) -> bool
+static Poly.Extensions.Dsl.PolyDslParser.TryParse(string! text, Poly.DomainModeling.Compile.DomainSession! session) -> Poly.Extensions.Dsl.ResolveChangesResult
+static Poly.Extensions.Dsl.PolyEdit.Apply(string! source, string! editJson) -> Poly.Extensions.Dsl.EditOutcome!
+static Poly.Extensions.Dsl.PrefixRow.operator !=(Poly.Extensions.Dsl.PrefixRow? left, Poly.Extensions.Dsl.PrefixRow? right) -> bool
+static Poly.Extensions.Dsl.PrefixRow.operator ==(Poly.Extensions.Dsl.PrefixRow? left, Poly.Extensions.Dsl.PrefixRow? right) -> bool
+static Poly.Extensions.Dsl.PrintMapping.operator !=(Poly.Extensions.Dsl.PrintMapping left, Poly.Extensions.Dsl.PrintMapping right) -> bool
+static Poly.Extensions.Dsl.PrintMapping.operator ==(Poly.Extensions.Dsl.PrintMapping left, Poly.Extensions.Dsl.PrintMapping right) -> bool
+static Poly.Extensions.Dsl.PrintedExpressionText.operator !=(Poly.Extensions.Dsl.PrintedExpressionText? left, Poly.Extensions.Dsl.PrintedExpressionText? right) -> bool
+static Poly.Extensions.Dsl.PrintedExpressionText.operator ==(Poly.Extensions.Dsl.PrintedExpressionText? left, Poly.Extensions.Dsl.PrintedExpressionText? right) -> bool
+static Poly.Extensions.Dsl.TemporalExpressionPrintBinders.ContributeGrammarPatterns(Poly.Grammar.GrammarBuilder<Poly.Extensions.Dsl.DslToken, Poly.Extensions.Dsl.DslTokenKind>! g) -> void
+static Poly.Extensions.Dsl.TemporalExpressionPrintBinders.Register(Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms) -> void
+static Poly.Extensions.Dsl.TemporalExpressionPrintBinders.RegisterFolds(Poly.DomainModeling.Meaning.ExpressionFormRegistry! forms) -> void
+static Poly.Extensions.Dsl.TokenList.operator !=(Poly.Extensions.Dsl.TokenList? left, Poly.Extensions.Dsl.TokenList? right) -> bool
+static Poly.Extensions.Dsl.TokenList.operator ==(Poly.Extensions.Dsl.TokenList? left, Poly.Extensions.Dsl.TokenList? right) -> bool
+static Poly.Extensions.Dsl.TokenReadFailure.operator !=(Poly.Extensions.Dsl.TokenReadFailure? left, Poly.Extensions.Dsl.TokenReadFailure? right) -> bool
+static Poly.Extensions.Dsl.TokenReadFailure.operator ==(Poly.Extensions.Dsl.TokenReadFailure? left, Poly.Extensions.Dsl.TokenReadFailure? right) -> bool
+~override Poly.Extensions.Dsl.DslToken.Equals(object obj) -> bool
+~override Poly.Extensions.Dsl.DslToken.ToString() -> string
+~override Poly.Extensions.Dsl.PrintMapping.Equals(object obj) -> bool
+~override Poly.Extensions.Dsl.PrintMapping.ToString() -> string

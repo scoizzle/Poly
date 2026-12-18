@@ -255,15 +255,16 @@ public sealed class DslOperatorTableTests {
     /// </summary>
     [Test]
     public async Task BinaryFoldBridge_IsRetired() {
-        var poly = typeof(DslOperatorTable).Assembly;
-        var registry = poly.GetType("Poly.DomainModeling.Meaning.ExpressionFormRegistry")!;
+        var dsl = typeof(DslOperatorTable).Assembly;
+        var domain = typeof(Poly.DomainModeling.Meaning.ExpressionFormRegistry).Assembly;
+        var registry = typeof(Poly.DomainModeling.Meaning.ExpressionFormRegistry);
 
-        await Assert.That(poly.GetType("Poly.DomainModeling.Meaning.IBinaryExpressionFold")).IsNull();
+        await Assert.That(domain.GetType("Poly.DomainModeling.Meaning.IBinaryExpressionFold")).IsNull();
         await Assert.That(registry.GetMethod("RegisterBinaryFold")).IsNull();
         await Assert.That(registry.GetMethod("TryFoldBinary")).IsNull();
 
-        await Assert.That(registry.GetMethod("RegisterBinaryClaim")).IsNotNull();
-        await Assert.That(poly.GetType("Poly.DomainModeling.Libraries.Temporal.DateOperationFold")).IsNotNull();
+        await Assert.That(dsl.GetType("Poly.Extensions.Dsl.ExpressionFormRegistryDslExtensions")!.GetMethod("RegisterBinaryClaim")).IsNotNull();
+        await Assert.That(domain.GetType("Poly.DomainModeling.Libraries.Temporal.DateOperationFold")).IsNotNull();
     }
 
     /// <summary>The same token with no row is not an operator: the default table does not know <c>in</c>.</summary>

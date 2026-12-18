@@ -8,7 +8,7 @@ namespace Poly.DomainModeling.Ontology;
 /// Members are ordered as declared: <see cref="Property"/>, <see cref="Navigation"/>,
 /// <see cref="Stage"/>, <see cref="Action"/>, <see cref="Policy"/>.
 /// </summary>
-internal enum EntityMemberKind {
+public enum EntityMemberKind {
     Property,
     Navigation,
     Stage,

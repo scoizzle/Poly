@@ -19,7 +19,7 @@ Domain models, discovered heuristics, and natural-language specifications all ex
 ## Repository Layout
 
 ```
-src/Poly.DomainModeling/       Domain language, ontology, analysis and lowering
+src/Poly.DomainModeling/       Domain AST, ontology, analysis and lowering
   Ast/                     Node records, NodeId, fluent construction API
   Analysis/                Analysis framework, metadata, node replacement
   Interpretation/          Semantic passes, VM runtime, C# code generation
@@ -31,6 +31,7 @@ src/Poly.DomainModeling/       Domain language, ontology, analysis and lowering
   Grammar/                 Pattern-table grammar engine (parse, match, print)
   Extensions/              Shared helpers
 
+src/Poly.Extensions.Dsl/       The built-in .poly text front end (tokens, grammar, parser, printer, outline/edit)
 src/Poly.Tests/                Test suite (TUnit)
 src/Poly.Mcp/                  MCP tool surface (class library; the host is `polyc mcp`)
 src/Poly.Benchmarks/           BenchmarkDotNet benchmarks

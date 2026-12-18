@@ -45,7 +45,7 @@ public class ConstraintKindRegistryTests {
             if (c is not RangeConstraint)
                 await Assert.That(kind.Decide(c, AbstractValue.Unknown)).IsEqualTo(ConstraintVerdict.Undecided);
             var text = printer.PrintConstraintText(c);
-            if (kind.PrintedInDsl)
+            if (kind.HasPrintForm)
                 await Assert.That(text.StartsWith('?')).IsFalse();
             else
                 await Assert.That(text).IsEqualTo($"?{c.GetType().Name}");
@@ -70,7 +70,7 @@ public class ConstraintKindRegistryTests {
     public async Task OnlyRequiredAndRelational_HaveNoDslWord() {
         // Required is the absence of `optional`; a relation is derived from a two-property policy
         // (#367 A-6) and deliberately has no authoring form.
-        var unprinted = ConstraintKinds.All.Where(k => !k.PrintedInDsl).Select(k => k.Type).ToHashSet();
+        var unprinted = ConstraintKinds.All.Where(k => !k.HasPrintForm).Select(k => k.Type).ToHashSet();
         await Assert.That(unprinted.SetEquals([typeof(RequiredConstraint), typeof(RelationalConstraint)])).IsTrue();
     }
 

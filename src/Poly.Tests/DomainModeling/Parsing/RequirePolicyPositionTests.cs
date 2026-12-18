@@ -1,4 +1,4 @@
-using Poly.DomainModeling.Language;
+using Poly.Extensions.Dsl;
 using Poly.Grammar;
 
 namespace Poly.Tests.DomainModeling.Parsing;

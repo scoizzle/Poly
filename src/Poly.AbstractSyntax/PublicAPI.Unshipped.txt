@@ -1844,3 +1844,5 @@ virtual Poly.AbstractSyntax.Nodes.MemberDefinitionNode.Equals(Poly.AbstractSynta
 virtual Poly.AbstractSyntax.Nodes.Statement.Equals(Poly.AbstractSyntax.Nodes.Statement? other) -> bool
 virtual Poly.AbstractSyntax.Nodes.TypeReference.Equals(Poly.AbstractSyntax.Nodes.TypeReference? other) -> bool
 ~override Poly.AbstractSyntax.NodeId.Equals(object obj) -> bool
+const Poly.AbstractSyntax.Analysis.ExecutionStack.ParseStackBytes = 16777216 -> int
+static Poly.AbstractSyntax.Analysis.ExecutionStack.RunOnParseStack<T>(System.Func<T>! body) -> T

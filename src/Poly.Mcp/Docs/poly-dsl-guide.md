@@ -1401,7 +1401,7 @@ Deeper input is a positioned parse error, not a crash, and the parser enforces t
 depending on the host's stack size. That is a guarantee about parsing only: the steps after the
 parse (analysis, compile, export) still walk the tree and need enough stack for it. The compiler
 runs those steps on a stack of its own, so a legal document compiles from any caller thread; a
-direct `session.Lower` or `DomainDslPrinter` walk on a thread too small for the tree fails with
+direct `session.Lower` or `Poly.Extensions.Dsl.DomainDslPrinter` walk on a thread too small for the tree fails with
 `DSL0004` naming the stack, never a process abort.
 Statements have their own limit of 64 levels (§6).
 

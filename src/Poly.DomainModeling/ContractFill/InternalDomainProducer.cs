@@ -4,7 +4,6 @@ using Poly.DomainModeling.Ontology.Contract;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
-using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.ContractFill;
 
@@ -103,7 +102,6 @@ public sealed class InternalDomainProducer {
 
     private static IReadOnlyList<ContractEndpoint> ProjectEndpoints(Domain source) {
         var endpoints = new List<ContractEndpoint>();
-        var printer = new DomainDslPrinter();
         foreach (var entity in source.Types.OfType<Entity>()) {
             if (entity.Visibility != Visibility.Public)
                 continue;
@@ -137,7 +135,7 @@ public sealed class InternalDomainProducer {
 
                 var preconditions = publicOccurrences
                     .SelectMany(o => ExportPreconditions(o.Action, entity, o.Stage))
-                    .GroupBy(p => (p.Name, Expression: printer.PrintExpressionText(p.Expression)))
+                    .GroupBy(p => (p.Name, Expression: StructuralExpressionPrinter.PrintExpression(p.Expression)))
                     .Select(g => g.First())
                     .OrderBy(p => p.Name, StringComparer.Ordinal)
                     .ToList();

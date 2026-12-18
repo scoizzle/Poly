@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.Ontology.Contract;
 
@@ -17,7 +16,6 @@ namespace Poly.DomainModeling.Ontology.Contract;
 internal static class ContractSurfaceFingerprint {
     public static string Compute(ImportedContract contract) {
         ArgumentNullException.ThrowIfNull(contract);
-        var printer = new DomainDslPrinter();
         var lines = new List<string> { "surface|1" };
 
         foreach (var entity in contract.Entities.OrderBy(e => e, StringComparer.Ordinal))
@@ -25,17 +23,17 @@ internal static class ContractSurfaceFingerprint {
 
         foreach (var valueType in contract.Types.OrderBy(t => t.Name, StringComparer.Ordinal)) {
             lines.Add($"value|{valueType.Name}");
-            foreach (var constraint in Constraints(valueType.Constraints, printer))
+            foreach (var constraint in Constraints(valueType.Constraints))
                 lines.Add($"valueconstraint|{valueType.Name}|{constraint}");
             foreach (var property in valueType.Properties.OrderBy(p => p.Name, StringComparer.Ordinal)) {
                 lines.Add(
                     $"prop|{valueType.Name}|{property.Name}|{property.Type.TypeName}" +
-                    $"|{string.Join(",", Constraints(property.Constraints, printer))}");
+                    $"|{string.Join(",", Constraints(property.Constraints))}");
             }
         }
 
         foreach (var enumType in contract.Enums.OrderBy(e => e.Name, StringComparer.Ordinal)) {
-            foreach (var constraint in Constraints(enumType.Constraints, printer))
+            foreach (var constraint in Constraints(enumType.Constraints))
                 lines.Add($"enumconstraint|{enumType.Name}|{constraint}");
             lines.Add(
                 $"enum|{enumType.Name}" +
@@ -50,7 +48,7 @@ internal static class ContractSurfaceFingerprint {
             lines.Add(
                 $"endpoint|{sourceName}|{endpoint.Direction}|{endpoint.Kind}|{endpoint.PayloadType.TypeName}");
             foreach (var precondition in endpoint.Preconditions
-                         .Select(p => $"{p.Name}|{printer.PrintExpressionText(p.Expression)}")
+                         .Select(p => $"{p.Name}|{StructuralExpressionPrinter.PrintExpression(p.Expression)}")
                          .OrderBy(p => p, StringComparer.Ordinal)) {
                 lines.Add($"precondition|{sourceName}|{precondition}");
             }
@@ -65,8 +63,8 @@ internal static class ContractSurfaceFingerprint {
     }
 
     private static IEnumerable<string> Constraints(
-        IEnumerable<Constraint> constraints, DomainDslPrinter printer) =>
+        IEnumerable<Constraint> constraints) =>
         constraints
-            .Select(printer.PrintConstraintText)
+            .Select(StructuralExpressionPrinter.PrintConstraint)
             .OrderBy(c => c, StringComparer.Ordinal);
 }

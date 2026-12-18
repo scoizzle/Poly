@@ -7,7 +7,7 @@ namespace Poly.DomainModeling.Ontology;
 /// <see cref="Property"/>, <see cref="Relationship"/>, <see cref="Stage"/>,
 /// <see cref="Action"/> or <see cref="Policy"/>.
 /// </summary>
-internal readonly record struct OrderedMember(EntityMemberKind Kind, Node Node);
+public readonly record struct OrderedMember(EntityMemberKind Kind, Node Node);
 
 /// <summary>
 /// The one declaration-order reader (Q12). Every property and navigation projection, the
@@ -26,7 +26,7 @@ internal readonly record struct OrderedMember(EntityMemberKind Kind, Node Node);
 /// builder evolution and programmatic models are legitimate inputs.
 /// </para>
 /// </summary>
-internal static class EntityDeclarationOrder {
+public static class EntityDeclarationOrder {
     /// <summary>All five member kinds in declaration order.</summary>
     public static IReadOnlyList<OrderedMember> Members(Entity entity) {
         ArgumentNullException.ThrowIfNull(entity);
@@ -57,11 +57,11 @@ internal static class EntityDeclarationOrder {
     }
 
     /// <summary>The entity's properties in declaration order.</summary>
-    public static IReadOnlyList<Property> Properties(Entity entity) =>
+    internal static IReadOnlyList<Property> Properties(Entity entity) =>
         [.. Members(entity).Where(m => m.Kind == EntityMemberKind.Property).Select(m => (Property)m.Node)];
 
     /// <summary>The entity's navigations in declaration order.</summary>
-    public static IReadOnlyList<Relationship> Navigations(Entity entity) =>
+    internal static IReadOnlyList<Relationship> Navigations(Entity entity) =>
         [.. Members(entity).Where(m => m.Kind == EntityMemberKind.Navigation).Select(m => (Relationship)m.Node)];
 
     private static IEnumerable<Node> Candidates(Entity entity, EntityMemberKind kind) => kind switch {

@@ -67,7 +67,7 @@ internal sealed record ErrorOrigin(string? SiteId, string Class, int Line) {
 /// <see cref="DslCursor"/>'s helpers is the call site. The walk fails closed (see <see cref="AssertProbeIsSound"/>).
 /// </summary>
 internal static class ResolverErrorSiteScanner {
-    private const string Directory = "src/Poly.DomainModeling/Language";
+    private const string Directory = "src/Poly.Extensions.Dsl";
 
     private static List<ErrorSite>? _sites;
 
@@ -256,7 +256,7 @@ internal static class ResolverErrorSiteScanner {
     public static Exception? Capture(string text) {
         using var trace = Poly.Grammar.MatchTrace.Begin();
         try {
-            var session = DomainSession.ForSource(text, LibraryCatalog.ProductAuthoring, ProductCatalog.Catalog);
+            var session = DomainSession.ForSource(DslFrontEnd.Instance, text, LibraryCatalog.ProductAuthoring, ProductCatalog.Catalog);
             new DomainResolver(DslSyntaxTree.Parse(text), session).Resolve();
             return null;
         }

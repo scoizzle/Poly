@@ -64,7 +64,7 @@ public class RelationalConstraintLatticeTests {
     [Test]
     public async Task Describe_AndPrint_HaveNoSilentFallthrough() {
         await Assert.That(ConstraintValidation.Describe(Rel(Lt | Eq))).IsEqualTo("<= End");
-        await Assert.That(ConstraintKinds.Of(Rel(Lt))!.PrintedInDsl).IsFalse();
+        await Assert.That(ConstraintKinds.Of(Rel(Lt))!.HasPrintForm).IsFalse();
         await Assert.That(new DomainDslPrinter().PrintConstraintText(Rel(Lt))).IsEqualTo("?RelationalConstraint");
     }
 

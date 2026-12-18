@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
-using Poly.DomainModeling.Language;
+using Poly.Extensions.Dsl;
 using Poly.DomainModeling.Runtime;
 using Poly.Packs.Product;
 

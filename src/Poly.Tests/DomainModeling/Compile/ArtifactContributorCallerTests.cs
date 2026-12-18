@@ -56,7 +56,7 @@ public sealed class ArtifactContributorCallerTests {
             """;
         var contributor = new HostFileContributor();
         var catalog = TestCatalogs.Core.With(new UsesHostLibrary(contributor));
-        var session = DomainSession.ForSource(uses, LibraryCatalog.ProductAuthoring, catalog);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, uses, LibraryCatalog.ProductAuthoring, catalog);
         var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(
             new PolyDslParser(uses, session).Parse(), session: session);
         await Assert.That(result.Succeeded).IsTrue();
@@ -149,7 +149,7 @@ public sealed class ArtifactContributorCallerTests {
         string poly, HostFileContributor contributor) {
         var catalog = TestCatalogs.Core.With(new HostLibrary(contributor));
         var seed = LibraryCatalog.ProductAuthoring.Append("host-file").ToArray();
-        var session = DomainSession.ForSource(poly, seed, catalog);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, seed, catalog);
         var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(
             new PolyDslParser(poly, session).Parse(), session: session);
         if (!result.Succeeded)

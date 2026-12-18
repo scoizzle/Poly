@@ -1,5 +1,4 @@
 using Poly.DomainModeling.Libraries.Storage;
-using Poly.DomainModeling.Language;
 using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Compile;
@@ -191,13 +190,6 @@ public static class LibrarySelection {
         if (options.Authoring)
             StorageFacetLibrary.EnsureRegistered(builder);
         return builder.Build(options);
-    }
-
-    /// <summary>Loads the libraries <see cref="Resolve"/> selects for the document's <c>uses</c>.</summary>
-    public static DomainSession Load(DslSyntaxTree tree, SessionOptions options) {
-        ArgumentNullException.ThrowIfNull(tree);
-        ArgumentNullException.ThrowIfNull(options);
-        return Load(Resolve(tree.Uses, options), options);
     }
 
     private static void ValidateDocumentUses(IReadOnlyList<string> documentUses) {

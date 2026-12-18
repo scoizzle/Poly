@@ -128,7 +128,7 @@ public sealed class CascadingErrorReportTests {
         if (broken is null)
             return new Measurement("n/a", null, 0);
         try {
-            var session = DomainSession.ForSource(broken.Value.Text, Seed, Catalog);
+            var session = DomainSession.ForSource(DslFrontEnd.Instance, broken.Value.Text, Seed, Catalog);
             var changes = DomainCompilation.WithSeed(new PolyDslParser(broken.Value.Text, session).Parse(), Seed);
             var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
             var errors = outcome.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();

@@ -37,7 +37,7 @@ public sealed class LibrarySelectionTests {
     public async Task DocumentFactories_ShareIdsAndContributions_DifferOnlyByAuthoring() {
         var tree = TreeWithoutUses();
         var document = DomainSession.Create(tree.Uses, SessionOptions.Bare(TestCatalogs.Core));
-        var authoring = LibrarySelection.Load(tree, SessionOptions.Bare(TestCatalogs.Core) with { Authoring = true });
+        var authoring = DslLibrarySelection.Load(tree, SessionOptions.Bare(TestCatalogs.Core) with { Authoring = true });
 
         await Assert.That(document.Extensions).IsEmpty();
         await Assert.That(authoring.Extensions).IsEmpty();
@@ -95,7 +95,7 @@ public sealed class LibrarySelectionTests {
     /// </summary>
     [Test]
     public async Task WithDomain_AfterUsesChange_KeepsTheAuthoringPack() {
-        var session = LibrarySelection.Load(
+        var session = DslLibrarySelection.Load(
             TreeWithoutUses(), SessionOptions.Bare(TestCatalogs.Core) with { Authoring = true });
         await Assert.That(session.Annotations.CanAccept("column")).IsTrue();
 
@@ -158,7 +158,7 @@ public sealed class LibrarySelectionTests {
         var tree = TreeWithoutUses();
 
         var sessions = new[] {
-            LibrarySelection.Load(tree, options),
+            DslLibrarySelection.Load(tree, options),
             LibrarySelection.Load(["x"], options),
             DomainSession.Create(tree.Uses, new SessionOptions(catalog, ["x"])),
             DomainSession.Create([], options),

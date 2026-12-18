@@ -193,8 +193,8 @@ A pack that cannot express the canonical comparison must fail closed at compile 
 `unique_within(a, b)` should mean **one tuple scope** ("same `a` and same `b`"), not two independent constraints. Tuple equality is permutation-invariant, so order is semantically irrelevant; duplicates should be rejected. A scope that is itself globally unique changes nothing semantically. Composite *keys* (multiple key properties) are a separate, entity-level extension and should not be smuggled into the property-level form.
 
 ### Cited Findings
-- Constraints are attached to a single `Property` as a list — [Property.cs](../../src/Poly.DomainModeling/Ontology/Property.cs); the parser builds each constraint from a keyword in that position — [DomainResolver.cs](../../src/Poly.DomainModeling/Language/DomainResolver.cs).
-- `unique` takes no arguments today; `range`/`length`/`pattern`/`default` take parenthesized arguments — [DslGrammar.cs](../../src/Poly.DomainModeling/Language/DslGrammar.cs), [DomainResolver.cs](../../src/Poly.DomainModeling/Language/DomainResolver.cs).
+- Constraints are attached to a single `Property` as a list — [Property.cs](../../src/Poly.DomainModeling/Ontology/Property.cs); the parser builds each constraint from a keyword in that position — [DomainResolver.cs](../../src/Poly.Extensions.Dsl/DomainResolver.cs).
+- `unique` takes no arguments today; `range`/`length`/`pattern`/`default` take parenthesized arguments — [DslGrammar.cs](../../src/Poly.Extensions.Dsl/DslGrammar.cs), [DomainResolver.cs](../../src/Poly.Extensions.Dsl/DomainResolver.cs).
 - `ConstraintMerge` merges range, length, required, optional, equality, and pattern, but **not** unique: the fallback returns null for a different type, and unique has no arm — [ConstraintMerge.cs](../../src/Poly.DomainModeling/Ontology/Constraints/ConstraintMerge.cs).
 - The storage column records uniqueness as a single boolean, `IsUnique` — [StorageModel.cs](../../src/Poly.DomainModeling/Analysis/StorageModel.cs); the index is emitted per column — [DbContextGenerator.cs](../../src/Poly.Packs.Product/DbContextGenerator.cs).
 - EF Core distinguishes a composite key/alternate key from a plain unique index; an alternate key is a unique constraint that can be the target of a foreign key — [EF Core keys](https://learn.microsoft.com/en-us/ef/core/modeling/keys?tabs=data-annotations).
@@ -216,7 +216,7 @@ A pack that cannot express the canonical comparison must fail closed at compile 
 
 ### Gaps
 - `StorageColumn.IsUnique` is a single-column boolean; a scoped or composite index needs a new storage-model shape (a constraint/index record with a column list and an optional scope). This is implementation, but the semantic model should not pretend `IsUnique` can carry it.
-- The parser/printer have no `unique_within` token or case; the printer currently maps `UniqueConstraint => "unique"` — [DomainDslPrinter.cs](../../src/Poly.DomainModeling/Language/DomainDslPrinter.cs).
+- The parser/printer have no `unique_within` token or case; the printer currently maps `UniqueConstraint => "unique"` — [DomainDslPrinter.cs](../../src/Poly.Extensions.Dsl/DomainDslPrinter.cs).
 - No repo test covers multiple `unique` constraints on one entity beyond the "second unique is stored, not dropped" case — [DbContextGenerator.cs](../../src/Poly.Packs.Product/DbContextGenerator.cs).
 
 ---
@@ -392,7 +392,7 @@ Global `unique` is the degenerate case `unique_within(⊤)` (one implicit scope)
 **"Same parent, same value, at most one row. No parent or no value, no rule."** Everything else in this note is a consequence of that sentence.
 
 ### Cited Findings
-- The DSL constraint table lists `unique` as a bare property keyword — [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md); the token is `Unique` — [DslGrammar.cs](../../src/Poly.DomainModeling/Language/DslGrammar.cs); the parser constructs `new UniqueConstraint()` — [DomainResolver.cs](../../src/Poly.DomainModeling/Language/DomainResolver.cs); the printer emits `"unique"` — [DomainDslPrinter.cs](../../src/Poly.DomainModeling/Language/DomainDslPrinter.cs).
+- The DSL constraint table lists `unique` as a bare property keyword — [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md); the token is `Unique` — [DslGrammar.cs](../../src/Poly.Extensions.Dsl/DslGrammar.cs); the parser constructs `new UniqueConstraint()` — [DomainResolver.cs](../../src/Poly.Extensions.Dsl/DomainResolver.cs); the printer emits `"unique"` — [DomainDslPrinter.cs](../../src/Poly.Extensions.Dsl/DomainDslPrinter.cs).
 - The guide's shipped-surface section describes the port check, the synthetic `Id`, the per-property unique index, and that duplicate values fail loud at the session port and the database — [poly-dsl-guide.md](../../src/Poly.Mcp/Docs/poly-dsl-guide.md). The 409 mapping for unique and link conflicts is in the API generator, not the guide — [MinimalApiGenerator.cs](../../src/Poly.Packs.Product/MinimalApiGenerator.cs).
 - The repo's tenets favor the thinnest slice through the right seam, no framework for an imaginary second use, and guardrails only with real consumers — [AGENTS.md](../../AGENTS.md).
 

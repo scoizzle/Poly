@@ -12,23 +12,23 @@ namespace Poly.DomainModeling.Analysis;
 /// A result is inexact when decimal would round it: more than 96 mantissa bits after removing
 /// trailing zeros, or a scale above 28. That is reported as <c>null</c>, the same as overflow.
 /// </remarks>
-internal readonly struct ExactNumber : IEquatable<ExactNumber> {
-    internal static readonly BigInteger MaxMantissa = (BigInteger.One << 96) - 1;
-    internal const int MaxScale = 28;
+public readonly struct ExactNumber : IEquatable<ExactNumber> {
+    public static readonly BigInteger MaxMantissa = (BigInteger.One << 96) - 1;
+    public const int MaxScale = 28;
     private const int DecimalMaxIntegerDigits = 29;
     private const double ExactDoubleLimit = 9007199254740992d; // 2^53
 
     private ExactNumber(decimal value) => Value = value;
 
     /// <summary>The exact decimal this number stands for.</summary>
-    public decimal Value { get; }
+    internal decimal Value { get; }
 
     /// <summary>Converts a CLR numeric value, or returns null when it is not exactly representable.</summary>
     /// <remarks>
     /// A <see cref="double"/> is accepted only when it is finite, integral, and within ±2^53 — the
     /// range in which every integer has a unique double. A larger or fractional double is unknown.
     /// </remarks>
-    public static ExactNumber? TryFrom(object? value) => value switch {
+    internal static ExactNumber? TryFrom(object? value) => value switch {
         null => null,
         ExactNumber exact => exact,
         long l => new ExactNumber(l),
@@ -91,13 +91,13 @@ internal readonly struct ExactNumber : IEquatable<ExactNumber> {
     }
 
     /// <summary>Orders two CLR values exactly, or null when either side is not exactly representable.</summary>
-    public static int? Compare(object? left, object? right) {
+    internal static int? Compare(object? left, object? right) {
         if (TryFrom(left) is not { } l || TryFrom(right) is not { } r)
             return null;
         return l.Value.CompareTo(r.Value);
     }
 
-    public ExactNumber? TryAdd(ExactNumber other) {
+    internal ExactNumber? TryAdd(ExactNumber other) {
         var (a, scaleA) = Parts(Value);
         var (b, scaleB) = Parts(other.Value);
         var scale = Math.Max(scaleA, scaleB);
@@ -105,7 +105,7 @@ internal readonly struct ExactNumber : IEquatable<ExactNumber> {
         return FromMantissaScale(sum, scale);
     }
 
-    public ExactNumber? TrySubtract(ExactNumber other) {
+    internal ExactNumber? TrySubtract(ExactNumber other) {
         var (a, scaleA) = Parts(Value);
         var (b, scaleB) = Parts(other.Value);
         var scale = Math.Max(scaleA, scaleB);
@@ -113,18 +113,18 @@ internal readonly struct ExactNumber : IEquatable<ExactNumber> {
         return FromMantissaScale(difference, scale);
     }
 
-    public ExactNumber? TryMultiply(ExactNumber other) {
+    internal ExactNumber? TryMultiply(ExactNumber other) {
         var (a, scaleA) = Parts(Value);
         var (b, scaleB) = Parts(other.Value);
         return FromMantissaScale(a * b, scaleA + scaleB);
     }
 
     /// <summary>Negation is always exact; the nullable result keeps the arithmetic shape uniform.</summary>
-    public ExactNumber? TryNegate() => new ExactNumber(-Value);
+    internal ExactNumber? TryNegate() => new ExactNumber(-Value);
 
     public decimal ToDecimal() => Value;
 
-    public bool TryToLong(out long value) {
+    internal bool TryToLong(out long value) {
         if (Value != decimal.Truncate(Value) || Value < long.MinValue || Value > long.MaxValue) {
             value = 0;
             return false;

@@ -17,7 +17,7 @@ using ModelContextProtocol.Server;
 
 using Poly.Compile;
 using Poly.DomainModeling.Analysis;
-using Poly.DomainModeling.Language;
+using Poly.Extensions.Dsl;
 using Poly.DomainModeling.Ontology;
 using Poly.Mcp.Sessions;
 using Poly.Mcp.Tools;

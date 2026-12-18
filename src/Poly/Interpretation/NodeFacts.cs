@@ -186,8 +186,7 @@ public static class NodeFacts {
             YieldStatement => Fact<YieldStatement>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Write),
             WhileLoop => Fact<WhileLoop>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
             Poly.DomainModeling.Ontology.DomainObject => DomainObjectFact,
-            // Node is open across the module boundary so domain nodes may derive from it; an unknown kind fails closed.
-            _ => DomainObjectFact,
+            Poly.AbstractSyntax.ExtensionNode => DomainObjectFact,
         };
     }
 

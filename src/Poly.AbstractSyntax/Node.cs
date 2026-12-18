@@ -6,7 +6,7 @@ namespace Poly.AbstractSyntax;
 /// Type information is resolved by semantic analysis passes.
 /// Each node has a stable identifier for metadata storage.
 /// </summary>
-public abstract record Node {
+public closed record Node {
     /// <summary>
     /// Stable identifier for this node.
     /// Preserved across parser runs for the same source location/structure.

@@ -6,7 +6,8 @@ namespace Poly.Tests.Interpretation;
 /// <summary>
 /// The producer table is a claim; these tests are what make it a check. The closed
 /// <see cref="Node"/> hierarchy and the exhaustive switch in <see cref="NodeFacts.FactFor"/>
-/// make a missing fact a compile error, so these tests keep the other half: every claim is
+/// make a missing AST fact a compile error (the one open family is <see cref="ExtensionNode"/>,
+/// handled by its own arm with no discard), so these tests keep the other half: every claim is
 /// backed by a corpus case the producer honours, and every deliberate rejection carries the
 /// message the emitter throws.
 /// </summary>

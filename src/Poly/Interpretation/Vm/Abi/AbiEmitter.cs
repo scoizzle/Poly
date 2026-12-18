@@ -395,8 +395,8 @@ public static partial class AbiEmitter {
                 or ResolvedTypeReference or TypeDefinitionNode or UnionTypeReference
                 or Poly.DomainModeling.Ontology.DomainObject =>
                 throw new NotSupportedException($"AbiEmitter: unsupported node type {node.GetType().Name}"),
-            // Node is open across the module boundary so domain nodes may derive from it; an unknown kind is unsupported.
-            _ => throw new NotSupportedException($"AbiEmitter: unsupported node type {node.GetType().Name}")
+            Poly.AbstractSyntax.ExtensionNode =>
+                throw new NotSupportedException($"AbiEmitter: unsupported node type {node.GetType().Name}")
         };
     }
 

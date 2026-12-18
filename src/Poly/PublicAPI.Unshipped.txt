@@ -1924,7 +1924,7 @@ override sealed Poly.DomainModeling.Ontology.Domain.Children.get -> System.Colle
 *REMOVED*override sealed Poly.DomainModeling.Ontology.DomainFunction.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.DomainFunction.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
 *REMOVED*override sealed Poly.DomainModeling.Ontology.DomainObject.Equals(Poly.Ast.Node? other) -> bool
-override sealed Poly.DomainModeling.Ontology.DomainObject.Equals(Poly.AbstractSyntax.Node? other) -> bool
+override sealed Poly.DomainModeling.Ontology.DomainObject.Equals(Poly.AbstractSyntax.ExtensionNode? other) -> bool
 *REMOVED*override sealed Poly.DomainModeling.Ontology.Effects.AssignEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!
 override sealed Poly.DomainModeling.Ontology.Effects.AssignEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
 *REMOVED*override sealed Poly.DomainModeling.Ontology.Effects.CompositeEffect.Children.get -> System.Collections.Generic.IEnumerable<Poly.Ast.Node!>!

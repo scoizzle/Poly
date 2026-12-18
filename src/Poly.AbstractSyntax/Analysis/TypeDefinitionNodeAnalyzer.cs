@@ -612,7 +612,7 @@ public sealed class AstFieldDefinition : ITypeField {
 /// Utility class to resolve AST type reference nodes to ITypeDefinition.
 /// </summary>
 public static class AstTypeReferenceResolver {
-    public static ITypeDefinition Resolve(
+    internal static ITypeDefinition Resolve(
         Node typeNode,
         ITypeNameLookup resolver,
         ITypeSystem system,

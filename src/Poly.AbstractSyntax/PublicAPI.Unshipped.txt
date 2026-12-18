@@ -263,6 +263,9 @@ Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzer.Analyze(Poly.AbstractSyn
 Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzer.PassName.get -> string!
 Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzer.TypeDefinitionNodeAnalyzer() -> void
 Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzerExtensions
+Poly.AbstractSyntax.ExtensionNode
+Poly.AbstractSyntax.ExtensionNode.ExtensionNode() -> void
+Poly.AbstractSyntax.ExtensionNode.ExtensionNode(Poly.AbstractSyntax.ExtensionNode! original) -> void
 Poly.AbstractSyntax.Node
 Poly.AbstractSyntax.Node.Id.get -> Poly.AbstractSyntax.NodeId
 Poly.AbstractSyntax.Node.Id.init -> void
@@ -999,6 +1002,7 @@ Poly.AbstractSyntax.Nodes.YieldStatement.Equals(Poly.AbstractSyntax.Nodes.YieldS
 Poly.AbstractSyntax.Nodes.YieldStatement.Value.get -> Poly.AbstractSyntax.Node?
 Poly.AbstractSyntax.Nodes.YieldStatement.Value.init -> void
 Poly.AbstractSyntax.Nodes.YieldStatement.YieldStatement(Poly.AbstractSyntax.Node? Value = null) -> void
+abstract Poly.AbstractSyntax.Node.<Clone>$() -> Poly.AbstractSyntax.Node!
 const Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzer.Id = "TypeDefinitionNode" -> string!
 override Poly.AbstractSyntax.Analysis.AnalysisDiagnosticConfiguration.Equals(object? obj) -> bool
 override Poly.AbstractSyntax.Analysis.AnalysisDiagnosticConfiguration.GetHashCode() -> int
@@ -1024,6 +1028,11 @@ override Poly.AbstractSyntax.Analysis.Diagnostic.ToString() -> string!
 override Poly.AbstractSyntax.Analysis.TypeDefinitionMetadata.Equals(object? obj) -> bool
 override Poly.AbstractSyntax.Analysis.TypeDefinitionMetadata.GetHashCode() -> int
 override Poly.AbstractSyntax.Analysis.TypeDefinitionMetadata.ToString() -> string!
+override Poly.AbstractSyntax.ExtensionNode.EqualityContract.get -> System.Type!
+override Poly.AbstractSyntax.ExtensionNode.Equals(object? obj) -> bool
+override Poly.AbstractSyntax.ExtensionNode.GetHashCode() -> int
+override Poly.AbstractSyntax.ExtensionNode.PrintMembers(System.Text.StringBuilder! builder) -> bool
+override Poly.AbstractSyntax.ExtensionNode.ToString() -> string!
 override Poly.AbstractSyntax.Node.Equals(object? obj) -> bool
 override Poly.AbstractSyntax.Node.GetHashCode() -> int
 override Poly.AbstractSyntax.Node.ToString() -> string!
@@ -1455,10 +1464,12 @@ override Poly.AbstractSyntax.Nodes.YieldStatement.Children.get -> System.Collect
 override Poly.AbstractSyntax.Nodes.YieldStatement.Equals(object? obj) -> bool
 override Poly.AbstractSyntax.Nodes.YieldStatement.GetHashCode() -> int
 override Poly.AbstractSyntax.Nodes.YieldStatement.ToString() -> string!
+override abstract Poly.AbstractSyntax.ExtensionNode.<Clone>$() -> Poly.AbstractSyntax.ExtensionNode!
 override abstract Poly.AbstractSyntax.Nodes.BinaryOperation.<Clone>$() -> Poly.AbstractSyntax.Nodes.BinaryOperation!
 override abstract Poly.AbstractSyntax.Nodes.Expression.<Clone>$() -> Poly.AbstractSyntax.Nodes.Expression!
 override abstract Poly.AbstractSyntax.Nodes.MemberDefinitionNode.<Clone>$() -> Poly.AbstractSyntax.Nodes.MemberDefinitionNode!
 override abstract Poly.AbstractSyntax.Nodes.Statement.<Clone>$() -> Poly.AbstractSyntax.Nodes.Statement!
+override sealed Poly.AbstractSyntax.ExtensionNode.Equals(Poly.AbstractSyntax.Node? other) -> bool
 override sealed Poly.AbstractSyntax.Nodes.Add.Equals(Poly.AbstractSyntax.Nodes.BinaryOperation? other) -> bool
 override sealed Poly.AbstractSyntax.Nodes.And.Equals(Poly.AbstractSyntax.Nodes.BinaryOperation? other) -> bool
 override sealed Poly.AbstractSyntax.Nodes.Assignment.Equals(Poly.AbstractSyntax.Nodes.Expression? other) -> bool
@@ -1566,7 +1577,6 @@ static Poly.AbstractSyntax.Analysis.AnalyzerPassTelemetry.operator !=(Poly.Abstr
 static Poly.AbstractSyntax.Analysis.AnalyzerPassTelemetry.operator ==(Poly.AbstractSyntax.Analysis.AnalyzerPassTelemetry? left, Poly.AbstractSyntax.Analysis.AnalyzerPassTelemetry? right) -> bool
 static Poly.AbstractSyntax.Analysis.AstTypeIdentity.IsSame(Poly.Introspection.ITypeDefinition! a, Poly.Introspection.ITypeDefinition! b) -> bool
 static Poly.AbstractSyntax.Analysis.AstTypeReferenceResolver.DeclaredWithAnotherArity(Poly.AbstractSyntax.Nodes.NamedTypeReference! named, Poly.Introspection.ITypeNameLookup! resolver, Poly.Introspection.ITypeSystem! system) -> Poly.AbstractSyntax.Analysis.AstTypeDefinition?
-static Poly.AbstractSyntax.Analysis.AstTypeReferenceResolver.Resolve(Poly.AbstractSyntax.Node! typeNode, Poly.Introspection.ITypeNameLookup! resolver, Poly.Introspection.ITypeSystem! system, Poly.Introspection.ITypeDefinition? enclosing = null) -> Poly.Introspection.ITypeDefinition!
 static Poly.AbstractSyntax.Analysis.AstTypeReferenceResolver.TryResolve(Poly.AbstractSyntax.Node! typeNode, Poly.Introspection.ITypeNameLookup! resolver, Poly.Introspection.ITypeSystem! system, Poly.Introspection.ITypeDefinition? enclosing = null) -> Poly.Introspection.ITypeDefinition?
 static Poly.AbstractSyntax.Analysis.AstTypeRegistry.Key(string! fullName, int arity) -> string!
 static Poly.AbstractSyntax.Analysis.Diagnostic.operator !=(Poly.AbstractSyntax.Analysis.Diagnostic? left, Poly.AbstractSyntax.Analysis.Diagnostic? right) -> bool
@@ -1587,6 +1597,8 @@ static Poly.AbstractSyntax.Analysis.NodeReplacementMetadataExtensions.SetNodeRep
 static Poly.AbstractSyntax.Analysis.TypeDefinitionMetadata.operator !=(Poly.AbstractSyntax.Analysis.TypeDefinitionMetadata? left, Poly.AbstractSyntax.Analysis.TypeDefinitionMetadata? right) -> bool
 static Poly.AbstractSyntax.Analysis.TypeDefinitionMetadata.operator ==(Poly.AbstractSyntax.Analysis.TypeDefinitionMetadata? left, Poly.AbstractSyntax.Analysis.TypeDefinitionMetadata? right) -> bool
 static Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzerExtensions.UseTypeDefinitionNodeAnalyzer(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.AbstractSyntax.ExtensionNode.operator !=(Poly.AbstractSyntax.ExtensionNode? left, Poly.AbstractSyntax.ExtensionNode? right) -> bool
+static Poly.AbstractSyntax.ExtensionNode.operator ==(Poly.AbstractSyntax.ExtensionNode? left, Poly.AbstractSyntax.ExtensionNode? right) -> bool
 static Poly.AbstractSyntax.Node.Present(params System.ReadOnlySpan<Poly.AbstractSyntax.Node?> children) -> Poly.AbstractSyntax.Node![]!
 static Poly.AbstractSyntax.Node.operator !=(Poly.AbstractSyntax.Node? left, Poly.AbstractSyntax.Node? right) -> bool
 static Poly.AbstractSyntax.Node.operator ==(Poly.AbstractSyntax.Node? left, Poly.AbstractSyntax.Node? right) -> bool
@@ -1820,7 +1832,7 @@ static readonly Poly.AbstractSyntax.NodeExtensions.False -> Poly.AbstractSyntax.
 static readonly Poly.AbstractSyntax.NodeExtensions.Null -> Poly.AbstractSyntax.Nodes.Constant!
 static readonly Poly.AbstractSyntax.NodeExtensions.True -> Poly.AbstractSyntax.Nodes.Constant!
 static readonly Poly.AbstractSyntax.NodeId.Empty -> Poly.AbstractSyntax.NodeId
-abstract Poly.AbstractSyntax.Node.<Clone>$() -> Poly.AbstractSyntax.Node!
+virtual Poly.AbstractSyntax.ExtensionNode.Equals(Poly.AbstractSyntax.ExtensionNode? other) -> bool
 virtual Poly.AbstractSyntax.Node.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
 virtual Poly.AbstractSyntax.Node.EqualityContract.get -> System.Type!
 virtual Poly.AbstractSyntax.Node.Equals(Poly.AbstractSyntax.Node? other) -> bool

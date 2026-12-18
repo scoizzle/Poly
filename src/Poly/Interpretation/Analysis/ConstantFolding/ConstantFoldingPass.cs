@@ -145,8 +145,7 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             UnionTypeReference or UsingStatement or Variable or YieldStatement => FoldResult.NotFoldable,
             WhileLoop => FoldResult.NotFoldable,
             Poly.DomainModeling.Ontology.DomainObject => FoldResult.NotFoldable,
-            // Node is open across the module boundary so domain nodes may derive from it; an unknown kind is not foldable.
-            _ => FoldResult.NotFoldable
+            Poly.AbstractSyntax.ExtensionNode => FoldResult.NotFoldable
         };
     }
 

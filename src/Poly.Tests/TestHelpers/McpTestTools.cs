@@ -15,6 +15,7 @@ internal static class McpTestTools {
     public static readonly McpSessionStore Store = new(
         TimeProvider.System,
         Options.Create(new McpSessionOptions()),
+        new McpSessionCatalog(ProductCatalog.Model, ProductCatalog.ImplicitIds),
         NullLogger<McpSessionStore>.Instance);
 
     /// <summary>The v2 surface over <see cref="Store"/>. The harness holds only the store and its stateless tools, so one shared instance is safe.</summary>

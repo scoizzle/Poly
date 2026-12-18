@@ -14,7 +14,6 @@ using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology.Bootstrap;
 using Poly.DomainModeling.Queries;
 using Poly.Extensions.CSharp;
-using Poly.Packs.Product;
 using Poly.Mcp.Sessions;
 
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
@@ -273,7 +272,7 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         var domain = ProbeDomain(model, entity);
         // The probe is a host-authored model: analyze it on the product catalog's explicit C# target and bind
         // that session so the executor below runs the same compilation.
-        var analysis = DomainSession.Open(domain, ProductCatalog.Model).Analyze(domain);
+        var analysis = DomainSession.Open(domain, store.ModelCatalog).Analyze(domain);
         if (analysis.HasErrors) {
             // The summary carries the first errors: a bare "has analysis errors" leaves the
             // caller to go reading findings to learn what to write.

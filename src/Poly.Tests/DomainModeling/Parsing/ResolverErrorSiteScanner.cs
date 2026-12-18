@@ -8,6 +8,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
+using Poly.DomainModeling.Ontology;
 using Poly.Packs.Product;
 using Poly.Tests.Docs;
 
@@ -256,7 +257,12 @@ internal static class ResolverErrorSiteScanner {
     public static Exception? Capture(string text) {
         using var trace = Poly.Grammar.MatchTrace.Begin();
         try {
-            var session = DomainSession.ForSource(DslFrontEnd.Instance, text, LibraryCatalog.ProductAuthoring, ProductCatalog.Catalog);
+            var catalog = ProductCatalog.Catalog.With(new ResolverFacetProbeLibrary());
+            var session = DomainSession.ForSource(
+                DslFrontEnd.Instance,
+                text,
+                [.. LibraryCatalog.ProductAuthoring, ResolverFacetProbeLibrary.LibraryId],
+                catalog);
             new DomainResolver(DslSyntaxTree.Parse(text), session).Resolve();
             return null;
         }
@@ -409,4 +415,30 @@ internal static class ResolverErrorSiteScanner {
     }
 
     private static int CurrentLine([CallerLineNumber] int line = 0) => line;
+}
+
+/// <summary>
+/// A test-only library for the resolver baseline: registers a facet keyword limited to
+/// properties so the target-scope refusal is reachable through <c>ResolverErrorSiteScanner.Capture</c>.
+/// </summary>
+internal sealed class ResolverFacetProbeLibrary : IDomainLibrary {
+    public const string LibraryId = "facet-probe";
+
+    public string Id => LibraryId;
+
+    public void Register(SessionBuilder builder) {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Annotations.Register(new PropertyOnlySyntax());
+    }
+
+    private sealed class PropertyOnlySyntax : IAnnotationSyntax {
+        public string Keyword => "propertyOnly";
+
+        public FacetTargets Targets => FacetTargets.Property;
+
+        public bool TryPrint(Facet facet, out string text) {
+            text = null!;
+            return false;
+        }
+    }
 }

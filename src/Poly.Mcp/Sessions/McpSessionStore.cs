@@ -8,7 +8,6 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.Extensions.Dsl;
 using Poly.DomainModeling.Runtime;
-using Poly.Packs.Product;
 
 namespace Poly.Mcp.Sessions;
 
@@ -28,6 +27,7 @@ internal sealed record McpSessionState(
     AnalysisResult? LatestAnalysis,
     long Revision,
     DomainSession Modeling,
+    McpSessionCatalog Catalog,
     string? SourceText = null
 ) {
     private readonly Lock _executorGate = new();
@@ -102,7 +102,7 @@ internal sealed record McpSessionState(
             var hasOverlay = ids.Any(id => id is "persistence" or "sqlite" or "sqlserver");
             var session = hasOverlay
                 ? Modeling
-                : DomainSession.ForExtensions([.. ids, "persistence"], ProductCatalog.Model);
+                : DomainSession.ForExtensions([.. ids, "persistence"], Catalog.Catalog);
             var analysis = session.Analyze(Domain);
             // Publish the pair before lowering: lowering refuses a domain whose execution analysis has
             // errors, and a caller that catches the throw still needs this analysis to report why.
@@ -148,7 +148,14 @@ internal sealed record McpSessionState(
 internal sealed class McpSessionStore(
     TimeProvider time,
     IOptions<McpSessionOptions> options,
+    McpSessionCatalog catalog,
     ILogger<McpSessionStore> logger) : ISessionStore {
+
+    /// <summary>The composition root's model catalog.</summary>
+    public LibraryCatalog ModelCatalog => catalog.Catalog;
+
+    /// <summary>The composition root's implicit library ids.</summary>
+    public IReadOnlyList<string> ImplicitIds => catalog.ImplicitIds;
 
     private sealed class Entry(McpSessionState state, long now) {
         /// <summary>Per-session lock; never replaced, so concurrent mutators serialize.</summary>
@@ -172,11 +179,11 @@ internal sealed class McpSessionStore(
             : preferredSessionId;
 
         var domain = DomainFactory.Create(domainName) with {
-            Extensions = [.. ProductCatalog.ImplicitIds]
+            Extensions = [.. catalog.ImplicitIds]
         };
-        var modeling = DomainSession.Open(domain, ProductCatalog.Model);
+        var modeling = DomainSession.Open(domain, catalog.Catalog);
         var analysis = modeling.Analyze(domain);
-        var state = new McpSessionState(domain, analysis, Revision: 0, modeling);
+        var state = new McpSessionState(domain, analysis, Revision: 0, modeling, Catalog: catalog);
         _sessions[sessionId] = new Entry(state, NowTicks);
         logger.LogInformation("MCP session {SessionId} created ({Domain})", sessionId, domainName);
         return (sessionId, state);
@@ -224,7 +231,8 @@ internal sealed class McpSessionStore(
                 outcome.Root,
                 outcome.Analysis,
                 current.Revision + 1,
-                modeling);
+                modeling,
+                current.Catalog);
             return outcome;
         }
     }
@@ -278,6 +286,7 @@ internal sealed class McpSessionStore(
                 analysis,
                 current.Revision + 1,
                 modeling.WithDomain(domain),
+                current.Catalog,
                 sourceText);
             return true;
         }

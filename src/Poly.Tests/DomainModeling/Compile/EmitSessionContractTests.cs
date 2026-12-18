@@ -227,7 +227,7 @@ public sealed class EmitSessionContractTests {
 
     [Test]
     public async Task Compile_SourceUsesSqlite_WithoutModeDb_EmitsDbContextFile() {
-        var result = new Compiler().Compile(CatalogSqlite);
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(CatalogSqlite);
         await Assert.That(result.Success).IsTrue();
         await Assert.That(result.Files!.Any(f => f.FileName == "Item.cs")).IsTrue();
         await Assert.That(result.Files!.Any(f => f.FileName == "CatalogDbContext.cs")).IsTrue();
@@ -236,7 +236,7 @@ public sealed class EmitSessionContractTests {
 
     [Test]
     public async Task Compile_SourceUsesHttp_WithoutModeAll_EmitsProgramFile() {
-        var result = new Compiler().Compile(CatalogHttpSqlite);
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(CatalogHttpSqlite);
         await Assert.That(result.Success).IsTrue();
         await Assert.That(result.Files!.Any(f => f.FileName == "Program.cs")).IsTrue();
         await Assert.That(result.Files!.Any(f => f.FileName == "demo.http")).IsTrue();
@@ -245,7 +245,7 @@ public sealed class EmitSessionContractTests {
 
     [Test]
     public async Task Compile_LanguageOnly_DefaultCompile_NoHostFiles() {
-        var result = new Compiler().Compile(CatalogLanguageOnly);
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(CatalogLanguageOnly);
         await Assert.That(result.Success).IsTrue();
         await Assert.That(result.Files!.Any(f => f.FileName == "Item.cs")).IsTrue();
         await Assert.That(result.Files!.Any(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal))).IsFalse();
@@ -254,7 +254,7 @@ public sealed class EmitSessionContractTests {
 
     [Test]
     public async Task Compile_ModeAll_WithoutUsesHttp_DoesNotEmitProgramFile() {
-        var result = new Compiler().Compile(CatalogSqlite, CompileMode.All);
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(CatalogSqlite, CompileMode.All);
         await Assert.That(result.Success).IsTrue();
         await Assert.That(result.Files!.Any(f => f.FileName == "Item.cs")).IsTrue();
         await Assert.That(result.Files!.Any(f => f.FileName == "CatalogDbContext.cs")).IsTrue();
@@ -264,7 +264,7 @@ public sealed class EmitSessionContractTests {
 
     [Test]
     public async Task Compile_ModeAll_LanguageOnly_SeedsPersistence_EmitsDbContextNotProgram() {
-        var result = new Compiler().Compile(CatalogLanguageOnly, CompileMode.All);
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(CatalogLanguageOnly, CompileMode.All);
         await Assert.That(result.Success).IsTrue();
         await Assert.That(result.Files!.Any(f => f.FileName == "CatalogDbContext.cs")).IsTrue();
         await Assert.That(result.Files!.Any(f => f.FileName == "Program.cs")).IsFalse();
@@ -272,7 +272,7 @@ public sealed class EmitSessionContractTests {
 
     [Test]
     public async Task Compile_LoadHttpLibrary_WithoutUsesHttp_EmitsProgramFile() {
-        var result = new Compiler()
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .Load(new HttpLibrary())
             .Compile(CatalogLanguageOnly, CompileMode.All);
         await Assert.That(result.Success).IsTrue();
@@ -322,7 +322,7 @@ public sealed class EmitSessionContractTests {
 
     [Test]
     public async Task Compile_StructuralFailure_EmitsNoFiles() {
-        var result = new Compiler().Compile("""
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile("""
             domain Catalog
             uses temporal
             Item: entity { Name: Text }

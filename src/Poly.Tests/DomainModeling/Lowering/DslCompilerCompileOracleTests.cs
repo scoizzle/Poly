@@ -44,7 +44,7 @@ public class DslCompilerCompileOracleTests {
         """;
 
     private static Compiler CompilerWithHttpHost() =>
-        new Compiler().Load(new HttpLibrary());
+        new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new HttpLibrary());
 
     private static async Task AssertSolutionCompiles(string? polyText = null) {
         var result = CompilerWithHttpHost().Compile(polyText ?? Dsl, CompileMode.All, DbmsPack.Sqlite);

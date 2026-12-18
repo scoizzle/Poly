@@ -1,5 +1,6 @@
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 using Poly.Grammar;
@@ -108,7 +109,7 @@ public sealed partial class DomainResolver {
 
         var typeFacets = new List<Facet>();
         var typeTermKeywords = new HashSet<string>(StringComparer.Ordinal);
-        while (TryParseRegisteredAnnotation(out var headerFacet)) {
+        while (TryParseRegisteredAnnotation(FacetTargets.DomainType, out var headerFacet)) {
             ValidateTermFacet(headerFacet, typeTermKeywords, $"enum '{name}'", allowTerm: false);
             typeFacets.Add(headerFacet);
         }
@@ -127,7 +128,7 @@ public sealed partial class DomainResolver {
             var memberTermKeywords = new HashSet<string>(StringComparer.Ordinal);
             while (Current.Kind == TokenKind.Identifier && PeekIs(TokenKind.LParen)) {
                 var keyword = Current.Name();
-                if (!TryParseRegisteredAnnotation(out var facet)) {
+                if (!TryParseRegisteredAnnotation(FacetTargets.EnumMember, out var facet)) {
                     throw Error(
                         $"Unknown or unregistered annotation '{keyword}' on enum member '{member}'. " +
                         "Enum members accept only iri, term, label, or description.");

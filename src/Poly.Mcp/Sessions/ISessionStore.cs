@@ -9,6 +9,12 @@ namespace Poly.Mcp.Sessions;
 /// transport header (this process is stdio).
 /// </summary>
 internal interface ISessionStore {
+    /// <summary>The model catalog the composition root supplied for this host.</summary>
+    Poly.DomainModeling.Compile.LibraryCatalog ModelCatalog { get; }
+
+    /// <summary>The implicit library ids the composition root supplied for this host.</summary>
+    IReadOnlyList<string> ImplicitIds { get; }
+
     /// <summary>Creates a session with a bootstrapped domain. Overwrites an existing id.</summary>
     (string SessionId, McpSessionState State) Create(string domainName, string? preferredSessionId = null);
 

@@ -1,7 +1,7 @@
 using Poly.AbstractSyntax.Nodes;
 using Poly.Compile;
 using Poly.DomainModeling.Compile;
-using Poly.Packs.Product;
+using Poly.DomainModeling.Libraries.Storage;
 
 namespace Poly.DslCompiler;
 
@@ -34,13 +34,28 @@ public enum DbmsPack {
 }
 
 /// <summary>
-/// Compiles .poly DSL text into C# files. A thin facade over <see cref="PolyCompiler"/> and the
-/// product catalog for hosts that still pick a <see cref="CompileMode"/> and a <see cref="DbmsPack"/>;
-/// polyc does not.
+/// Compiles .poly DSL text into C# files. A thin facade over <see cref="PolyCompiler"/> for
+/// hosts that still pick a <see cref="CompileMode"/> and a <see cref="DbmsPack"/>; polyc does not.
+/// The composition root supplies the catalog factory and implicit ids; this library composes no
+/// fixed catalog of its own.
 /// </summary>
 public sealed class DslCompiler {
+    private readonly Func<string?, LibraryCatalog> _catalogFactory;
+    private readonly IReadOnlyList<string> _implicitIds;
     private readonly List<IDomainLibrary> _extraLibraries = [];
     private readonly List<IArtifactContributor> _extraArtifacts = [];
+
+    /// <summary>
+    /// Creates the facade over <paramref name="catalogFactory"/>: the composition root's wired
+    /// catalog for a host vendor (<c>sqlite</c>, <c>sqlserver</c>, or the generic storage id), and
+    /// <paramref name="implicitIds"/> for a document that lists no <c>uses</c>.
+    /// </summary>
+    public DslCompiler(Func<string?, LibraryCatalog> catalogFactory, IReadOnlyList<string> implicitIds) {
+        ArgumentNullException.ThrowIfNull(catalogFactory);
+        ArgumentNullException.ThrowIfNull(implicitIds);
+        _catalogFactory = catalogFactory;
+        _implicitIds = [.. implicitIds];
+    }
 
     /// <summary>
     /// Result of a compilation attempt. On success, <see cref="Catalog"/> is the catalog
@@ -111,11 +126,13 @@ public sealed class DslCompiler {
         if (string.IsNullOrWhiteSpace(polyText))
             return Fail("DSL text is empty.");
 
-        // The compile is Poly.Compile over the product catalog. The DbmsPack always wins for the
-        // Minimal API provider, so its vendor is the host vendor the catalog is built with, and
-        // it is the storage vendor library selection puts in place of generic persistence.
+        // The compile is Poly.Compile over the composition root's wired catalog. The DbmsPack
+        // always wins for the Minimal API provider, so its vendor is the host vendor the catalog
+        // is built with, and it is the storage vendor library selection puts in place of generic
+        // persistence.
         var vendor = VendorOf(dbms);
-        var catalog = ProductCatalog.Create(vendor);
+        var catalog = _catalogFactory(vendor);
+        ArgumentNullException.ThrowIfNull(catalog);
         foreach (var library in extraLibraries) {
             if (!catalog.Contains(library.Id))
                 catalog = catalog.With(library);
@@ -123,7 +140,7 @@ public sealed class DslCompiler {
 
         var entities = mode is CompileMode.Entities;
         var options = new SessionOptions(
-            catalog, entities ? LibraryCatalog.ProductAuthoring : ProductCatalog.ImplicitIds) {
+            catalog, entities ? LibraryCatalog.ProductAuthoring : _implicitIds) {
             StorageVendor = entities ? null : vendor,
             HostIds = extraLibraries.Select(library => library.Id).Distinct(StringComparer.Ordinal).ToList(),
         };
@@ -164,13 +181,13 @@ public sealed class DslCompiler {
     private static readonly DbmsPack[] VendorPacks = [DbmsPack.Sqlite, DbmsPack.SqlServer];
 
     /// <summary>
-    /// The library id a <see cref="DbmsPack"/> names: the vendor library, or the catalog's generic
-    /// storage id. The one pack-to-vendor mapping; selection does the rest.
+    /// The library id a <see cref="DbmsPack"/> names: the vendor library, or generic persistence.
+    /// The one pack-to-vendor mapping; selection does the rest.
     /// </summary>
     private static string VendorOf(DbmsPack dbms) => dbms switch {
         DbmsPack.Sqlite => "sqlite",
         DbmsPack.SqlServer => "sqlserver",
-        _ => ProductCatalog.GenericStorageId,
+        _ => PersistenceEmitLibrary.LibraryId,
     };
 
     /// <summary>

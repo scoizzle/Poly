@@ -1267,9 +1267,9 @@ public class PackOracleTests {
     public async Task PostThing_TemporalHttpSampleBody_Returns201(CancellationToken cancellationToken) {
         _ = cancellationToken;
         var compiled = new Poly.Compile.PolyCompiler(
-                Poly.Packs.Product.ProductCatalog.Catalog,
+                global::Poly.Packs.Product.ProductCatalog.Catalog,
                 new Poly.DomainModeling.Compile.SessionOptions(
-                    Poly.Packs.Product.ProductCatalog.Catalog, Poly.DomainModeling.Compile.LibraryCatalog.ProductAuthoring))
+                    global::Poly.Packs.Product.ProductCatalog.Catalog, Poly.DomainModeling.Compile.LibraryCatalog.ProductAuthoring))
             .Compile(PackOracleDomains.Temporal923.Poly, "Temporal923.poly", CancellationToken.None);
         await Assert.That(compiled.Succeeded).IsTrue();
         var http = compiled.Files.Single(f => f.FileName == "demo.http").Source;

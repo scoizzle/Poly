@@ -11,7 +11,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// for instead of always binding <c>RangeAttribute(double, double)</c>.</summary>
 public class RangeAttributeArgumentsTests {
     private static Compiler CompilerWithHttpHost() =>
-        new Compiler().Load(new HttpLibrary());
+        new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new HttpLibrary());
 
     private static async Task<string> ProgramFor(string poly) {
         var result = CompilerWithHttpHost().Compile(poly, CompileMode.All, DbmsPack.Generic);

@@ -8,9 +8,11 @@ namespace Poly.DomainModeling.Meaning;
 /// printer through the neutral <see cref="IAnnotationSyntax"/> handler and attached front-end state.
 /// </summary>
 public sealed class AnnotationRegistry {
-    private readonly Dictionary<string, IAnnotationSyntax> _syntaxByKeyword = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Registration> _byKeyword = new(StringComparer.Ordinal);
     private readonly List<IRegistryExtension> _extensions = [];
     private bool _readOnly;
+
+    private readonly record struct Registration(IAnnotationSyntax Syntax, FacetTargets Targets);
 
     /// <summary>True once the session builder froze this registry; later writes fail loudly.</summary>
     internal bool IsReadOnly => _readOnly;
@@ -20,8 +22,8 @@ public sealed class AnnotationRegistry {
 
     public AnnotationRegistry(AnnotationRegistry source) {
         ArgumentNullException.ThrowIfNull(source);
-        foreach (var pair in source._syntaxByKeyword) {
-            _syntaxByKeyword[pair.Key] = pair.Value;
+        foreach (var pair in source._byKeyword) {
+            _byKeyword[pair.Key] = pair.Value;
         }
         foreach (var extension in source._extensions)
             _extensions.Add(extension.Clone());
@@ -33,15 +35,23 @@ public sealed class AnnotationRegistry {
         ArgumentNullException.ThrowIfNull(syntax);
         if (string.IsNullOrWhiteSpace(syntax.Keyword))
             throw new ArgumentException("Annotation keyword must be non-empty.", nameof(syntax));
+        if (syntax.Targets == FacetTargets.None || (syntax.Targets & ~FacetTargets.All) != 0)
+            throw new ArgumentException(
+                "Annotation syntax targets must name at least one domain type or member facet target.", nameof(syntax));
 
-        if (!_syntaxByKeyword.TryAdd(syntax.Keyword, syntax))
+        if (!_byKeyword.TryAdd(syntax.Keyword, new Registration(syntax, syntax.Targets)))
             throw new InvalidOperationException(
                 $"Annotation keyword '{syntax.Keyword}' is already registered.");
     }
 
     /// <summary>True when the given keyword has a registered handler.</summary>
     public bool CanAccept(string keyword) =>
-        _syntaxByKeyword.ContainsKey(keyword);
+        _byKeyword.ContainsKey(keyword);
+
+    /// <summary>True when the keyword is registered and accepts a facet on <paramref name="target"/>.</summary>
+    public bool CanAccept(string keyword, FacetTargets target) =>
+        _byKeyword.TryGetValue(keyword, out var registration)
+        && (registration.Targets & target) == target;
 
     /// <summary>
     /// Prints a facet if a handler is registered for it. Returns null otherwise.
@@ -52,15 +62,15 @@ public sealed class AnnotationRegistry {
         ArgumentNullException.ThrowIfNull(facet);
 
         if (facet is Annotation ann) {
-            if (_syntaxByKeyword.TryGetValue(ann.Name, out var handler)
-                && handler.TryPrint(ann, out var text)) {
+            if (_byKeyword.TryGetValue(ann.Name, out var registration)
+                && registration.Syntax.TryPrint(ann, out var text)) {
                 return text;
             }
             return null;
         }
 
-        foreach (var syntax in _syntaxByKeyword.Values) {
-            if (syntax.TryPrint(facet, out var text))
+        foreach (var registration in _byKeyword.Values) {
+            if (registration.Syntax.TryPrint(facet, out var text))
                 return text;
         }
         return null;

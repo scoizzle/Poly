@@ -23,7 +23,7 @@ public sealed class ResolverErrorSiteTests {
         ("Constraints", 11, 0, 6),
         ("Core", 2, 3, 5),
         ("Effects", 18, 12, 12),
-        ("Entities", 21, 12, 26),
+        ("Entities", 21, 12, 27),
         ("Relationships", 0, 1, 10),
         ("Stages", 13, 10, 6),
         ("TopLevel", 19, 15, 16),
@@ -44,7 +44,7 @@ public sealed class ResolverErrorSiteTests {
     // ── the scan ─────────────────────────────────────────────────────────────────────
 
     [Test]
-    public async Task Scanner_PinsTheTotalsPerPartial_90_55_86() {
+    public async Task Scanner_PinsTheTotalsPerPartial_90_55_87() {
         var sites = ResolverErrorSiteScanner.Sites;
         foreach (var (partial, expect, identifier, @throw) in PinnedTotals) {
             var mine = sites.Where(s => s.Partial == partial).ToList();
@@ -55,7 +55,7 @@ public sealed class ResolverErrorSiteTests {
 
         await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Expect)).IsEqualTo(90);
         await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.ExpectIdentifier)).IsEqualTo(55);
-        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Throw)).IsEqualTo(86);
+        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Throw)).IsEqualTo(87);
         await Assert.That(sites.Select(s => s.Id).Distinct().Count()).IsEqualTo(sites.Count);
         await Assert.That(sites.Where(s => s.ExemptReason is not null).Select(s => s.Id)).IsEquivalentTo(ExemptFromLiteralCheck);
     }
@@ -201,11 +201,11 @@ public sealed class ResolverErrorSiteTests {
         // VisibilityOf#1 and FoldMarkedTop#1 is new (both DefaultArm).
         // #492 and #503 added two throws: ParseActionBody#1 (`action when S`, reached by the sweep) and
         // ParseActionParameterList#4 (a constraint on a parameter, reached by its E row); later sites renumbered.
-        await Assert.That(all.Count).IsEqualTo(231);
+        await Assert.That(all.Count).IsEqualTo(232);
         await Assert.That(bySite.Count).IsEqualTo(72);
         await Assert.That(byN.Count).IsEqualTo(99);
         await Assert.That(existing.Count).IsEqualTo(125);
-        await Assert.That(byE.Count(s => !existing.Contains(s))).IsEqualTo(36);
+        await Assert.That(byE.Count(s => !existing.Contains(s))).IsEqualTo(37);
         await Assert.That(unreachable).IsEqualTo(70);
         await Assert.That(ResolverErrorSiteScanner.TableLabels.Count).IsEqualTo(4);
         await Assert.That(existing.Union(byE).Count() + unreachable).IsEqualTo(all.Count);

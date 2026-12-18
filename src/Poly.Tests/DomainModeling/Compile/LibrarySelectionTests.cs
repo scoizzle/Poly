@@ -320,6 +320,7 @@ public sealed class LibrarySelectionTests {
     private static McpSessionStore NewMcpStore() => new(
         TimeProvider.System,
         Microsoft.Extensions.Options.Options.Create(new McpSessionOptions()),
+        new McpSessionCatalog(ProductCatalog.Model, ProductCatalog.ImplicitIds),
         NullLogger<McpSessionStore>.Instance);
 
     /// <summary>
@@ -340,7 +341,7 @@ public sealed class LibrarySelectionTests {
         var (_, state) = store.Create("D");
         await Assert.That(state.Domain.Extensions).IsEquivalentTo(expected);
 
-        var dsl = new Poly.DslCompiler.DslCompiler().Compile(
+        var dsl = new Poly.DslCompiler.DslCompiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(
             "domain Holder\n\nItem: entity {\n  Email: Text unique\n}\n", CompileMode.All, DbmsPack.Generic);
         await Assert.That(dsl.Success).IsTrue();
         var source = string.Join("\n", dsl.Files!.Select(file => file.Source));

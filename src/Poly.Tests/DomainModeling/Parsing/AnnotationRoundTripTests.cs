@@ -126,7 +126,7 @@ public class AnnotationRoundTripTests {
             }
             """;
 
-        var compiled = new Poly.DslCompiler.DslCompiler().Compile(poly, Poly.DslCompiler.CompileMode.Entities);
+        var compiled = new Poly.DslCompiler.DslCompiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(poly, Poly.DslCompiler.CompileMode.Entities);
         await Assert.That(compiled.Success).IsTrue();
 
         var session = DslLibrarySelection.Load(

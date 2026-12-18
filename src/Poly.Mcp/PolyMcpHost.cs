@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 
 using ModelContextProtocol.Server;
 
+using Poly.DomainModeling.Compile;
 using Poly.Mcp.Sessions;
 using Poly.Mcp.Surface;
 
@@ -12,10 +13,17 @@ namespace Poly.Mcp;
 
 /// <summary>
 /// The one MCP host entry. <c>polyc mcp</c> calls it. Stdio transport, logs to stderr, the two
-/// call filters, and the seven outcome tools.
+/// call filters, and the seven outcome tools. The composition root supplies the model catalog and
+/// implicit library ids; this host library composes no fixed catalog of its own.
 /// </summary>
 public static class PolyMcpHost {
-    public static async Task RunAsync(string[] args, CancellationToken cancel = default) {
+    public static async Task RunAsync(
+        string[] args,
+        LibraryCatalog catalog,
+        IReadOnlyList<string> implicitIds,
+        CancellationToken cancel = default) {
+        ArgumentNullException.ThrowIfNull(args);
+        var composition = new McpSessionCatalog(catalog, implicitIds);
         var builder = Host.CreateApplicationBuilder(args);
 
         builder.Logging.AddConsole(consoleLogOptions => {
@@ -25,6 +33,7 @@ public static class PolyMcpHost {
 
         builder.Services.Configure<McpSessionOptions>(builder.Configuration.GetSection("Mcp:Sessions"));
         builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(composition);
         builder.Services.AddSingleton<ISessionStore, McpSessionStore>();
         builder.Services.AddHostedService<SessionEvictionService>();
 

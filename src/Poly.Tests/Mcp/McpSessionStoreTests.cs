@@ -13,6 +13,7 @@ namespace Poly.Tests.Mcp;
 public class McpSessionStoreTests {
     private static McpSessionStore NewStore(TimeProvider time, TimeSpan idleTimeout) =>
         new(time, Options.Create(new McpSessionOptions { IdleTimeout = idleTimeout, SweepInterval = TimeSpan.Zero }),
+            new McpSessionCatalog(ProductCatalog.Model, ProductCatalog.ImplicitIds),
             NullLogger<McpSessionStore>.Instance);
 
     private sealed class FakeTime(DateTimeOffset start) : TimeProvider {

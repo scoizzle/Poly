@@ -13,7 +13,6 @@ using Poly.Compile;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Queries;
 using Poly.Mcp.Sessions;
-using Poly.Packs.Product;
 
 namespace Poly.Mcp.Tools;
 
@@ -681,7 +680,7 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
         if (string.IsNullOrWhiteSpace(polyText))
             return DslFailure(sessionId, "DSL text is empty. Provide a .poly document with at least a domain header.");
 
-        var compile = CompileDsl(state, polyText);
+        var compile = CompileDsl(store, state, polyText);
         if (!compile.Succeeded)
             return Rejected(sessionId, compile, state.Revision);
 
@@ -727,7 +726,7 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
             return DslFailure(sessionId, "DSL text is empty. Provide a .poly document with at least a domain header.");
 
         // ── 1. Parse and analyze a fresh domain (no session mutation yet) ──
-        var compile = CompileDsl(parseState, polyText);
+        var compile = CompileDsl(store, parseState, polyText);
         if (!compile.Succeeded)
             return Rejected(sessionId, compile, parseState.Revision);
 
@@ -796,7 +795,7 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
                 Affordances: ["get_relationships", "get_domain_overview"]);
 
         // Not Options.ImplicitIds: apply_dsl replaces Modeling with a session seeded from the previous extensions.
-        var printer = new DomainDslPrinter(state.Modeling, ProductCatalog.ImplicitIds);
+        var printer = new DomainDslPrinter(state.Modeling, store.ImplicitIds);
         var polyText = printer.Print(state.Domain);
 
         return new DomainToolResponse(
@@ -969,13 +968,13 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
             Core.Diagnostics.Where(d => d.IsError).Select(d => d.Message).Take(3));
     }
 
-    private static DslCompileResult CompileDsl(McpSessionState state, string polyText) {
+    private static DslCompileResult CompileDsl(ISessionStore store, McpSessionState state, string polyText) {
         var seed = state.Domain.Extensions.Count > 0
             ? state.Domain.Extensions
-            : ProductCatalog.ImplicitIds;
+            : store.ImplicitIds;
         // The harness catalog loads the libraries without host-file contributors; the check
         // and produce rules are the ones polyc check and polyc build run.
-        var compiler = new PolyCompiler(ProductCatalog.Model, new SessionOptions(ProductCatalog.Model, seed)) {
+        var compiler = new PolyCompiler(store.ModelCatalog, new SessionOptions(store.ModelCatalog, seed)) {
             DefaultDomainName = "Imported",
         };
         var core = compiler.Analyze(polyText, "<workspace>");

@@ -157,6 +157,7 @@ public sealed class PolyCompiler {
 
         DomainSession session;
         List<DomainChange> resolved;
+        var notUnderstood = NotUnderstoodLedger.Empty;
         try {
             var selectionOutcome = LibrarySelection.TryResolve(document.Uses, _options);
             if (selectionOutcome is SelectionFailure selectionFailure) {
@@ -190,9 +191,10 @@ public sealed class PolyCompiler {
                     : build.Unplaced(Severities.Error, DiagnosticCodes.Parse, resolveFailure.Error.Message));
                 return Fail();
             }
-            resolved = resolveOutcome is FrontEndChanges domainChanges
-                ? [.. domainChanges.Items]
-                : throw new UnreachableException("Unreachable resolve outcome.");
+            if (resolveOutcome is not FrontEndChanges domainChanges)
+                throw new UnreachableException("Unreachable resolve outcome.");
+            resolved = [.. domainChanges.Items];
+            notUnderstood = domainChanges.NotUnderstood;
         }
         catch (OperationCanceledException) {
             throw;
@@ -211,7 +213,7 @@ public sealed class PolyCompiler {
         }
 
         domainName = changes.OfType<SetDomainNameChange>().FirstOrDefault()?.Name ?? DefaultDomainName ?? "PolyDomain";
-        var seedDomain = new Domain(domainName, []);
+        var seedDomain = new Domain(domainName, []) { NotUnderstood = notUnderstood };
         EvolutionResult outcome;
         try {
             outcome = new DomainEvolution(seedDomain).ApplyAndAnalyze(changes, session: session);

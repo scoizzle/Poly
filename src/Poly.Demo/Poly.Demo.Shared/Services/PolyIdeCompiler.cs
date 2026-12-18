@@ -6,6 +6,7 @@ using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 using Poly.Extensions.CSharp;
+using Poly.Packs.Product;
 
 using CompileMode = Poly.DslCompiler.CompileMode;
 using DbmsPack = Poly.DslCompiler.DbmsPack;
@@ -35,7 +36,8 @@ public sealed class PolyIdeCompiler {
         var watch = Stopwatch.StartNew();
         DslCompileResult result;
         try {
-            result = new Poly.DslCompiler.DslCompiler().Compile(polyText, mode, dbms);
+            result = new Poly.DslCompiler.DslCompiler(
+                ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(polyText, mode, dbms);
         }
         catch (Exception ex) {
             watch.Stop();

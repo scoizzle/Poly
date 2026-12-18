@@ -12,7 +12,6 @@
   <ItemGroup>
     <ProjectReference Include="../Poly.DomainModeling/Poly.DomainModeling.csproj" />
     <ProjectReference Include="../Poly.Compile/Poly.Compile.csproj" />
-    <ProjectReference Include="../Poly.Packs.Product/Poly.Packs.Product.csproj" />
     <ProjectReference Include="../Poly.AbstractSyntax/Poly.AbstractSyntax.csproj" />
 </ItemGroup>
 

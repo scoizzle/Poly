@@ -221,6 +221,7 @@ internal sealed class PolySurfaceHarness {
         new(new McpSessionStore(
             TimeProvider.System,
             Options.Create(new McpSessionOptions()),
+            new McpSessionCatalog(ProductCatalog.Model, ProductCatalog.ImplicitIds),
             NullLogger<McpSessionStore>.Instance));
 
     /// <summary>Creates a workspace and returns its handle.</summary>

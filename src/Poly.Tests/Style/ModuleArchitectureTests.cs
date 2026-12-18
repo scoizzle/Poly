@@ -45,12 +45,15 @@ public class ModuleArchitectureTests {
         ["Dsl"] = 7,
         ["Extension"] = 7,
         ["TestGeneration"] = 7,
-        ["Compile"] = 8,
-        ["DslCompiler"] = 9,
-        ["Mcp"] = 9,
-        ["Root"] = 10,
-        ["Benchmarks"] = 11,
-        ["Demo"] = 11,
+        // Reserved verification row (not built): independently checks proposed rules and returns
+        // typed verified/unverified evidence; promotion writes only through DomainModeling.Evolution.
+        ["Verification"] = 8,
+        ["Compile"] = 9,
+        ["DslCompiler"] = 10,
+        ["Mcp"] = 10,
+        ["Root"] = 11,
+        ["Benchmarks"] = 12,
+        ["Demo"] = 12,
     };
 
     private static readonly HashSet<string> TestProjects = new(StringComparer.Ordinal) {
@@ -89,6 +92,10 @@ public class ModuleArchitectureTests {
                     offenders.Add($"{project.RelativePath} -> {target.RelativePath}: production module references a test project");
                     continue;
                 }
+                if (ExecutableHostViolation(project, target, IsExecutableProject(target.FullPath)) is { } executableViolation) {
+                    offenders.Add(executableViolation);
+                    continue;
+                }
                 if (source == "Grammar") {
                     offenders.Add($"{project.RelativePath} -> {target.RelativePath}: Grammar references only Grammar/BCL");
                     continue;
@@ -106,6 +113,49 @@ public class ModuleArchitectureTests {
 
         await Assert.That(string.Join("\n", offenders)).IsEmpty();
     }
+
+    [Test]
+    public async Task Guard_RejectsNonTestReferencesToExecutableHosts() {
+        var demo = SolutionProjects().Single(project => project.Name == "Poly.Demo.Shared");
+        var root = SolutionProjects().Single(project => project.Name == "polyc");
+        var tests = SolutionProjects().Single(project => project.Name == "Poly.Tests");
+
+        await Assert.That(IsExecutableProject(root.FullPath)).IsTrue();
+        await Assert.That(IsExecutableProject(demo.FullPath)).IsFalse();
+        await Assert.That(ExecutableHostViolation(demo, root, targetIsExecutable: true)).IsNotNull()
+            .Because("a demo or library project may not reference the executable host");
+        await Assert.That(ExecutableHostViolation(demo, root, targetIsExecutable: false)).IsNull();
+        await Assert.That(ExecutableHostViolation(tests, root, targetIsExecutable: true)).IsNull()
+            .Because("test projects may reference the executable host they test");
+
+        var offenders = SolutionProjects()
+            .Where(project => project.Module != "Tests")
+            .SelectMany(project => {
+                var directory = Path.GetDirectoryName(project.FullPath)!;
+                return XDocument.Load(project.FullPath).Descendants("ProjectReference")
+                    .Select(reference => (string?)reference.Attribute("Include"))
+                    .Where(include => !string.IsNullOrWhiteSpace(include))
+                    .Select(include => Path.GetFullPath(Path.Combine(directory, include!.Replace('\\', Path.DirectorySeparatorChar))))
+                    .Select(targetPath => SolutionProjects().FirstOrDefault(candidate =>
+                        string.Equals(candidate.FullPath, targetPath, StringComparison.OrdinalIgnoreCase)))
+                    .Where(target => target is not null)
+                    .Select(target => ExecutableHostViolation(project, target!, IsExecutableProject(target!.FullPath)))
+                    .Where(message => message is not null)
+                    .Select(message => message!);
+            })
+            .ToList();
+        await Assert.That(string.Join("\n", offenders)).IsEmpty();
+    }
+
+    private static string? ExecutableHostViolation(
+        SolutionProject source, SolutionProject target, bool targetIsExecutable) =>
+        source.Module != "Tests" && targetIsExecutable
+            ? $"{source.RelativePath} -> {target.RelativePath}: a non-test project cannot reference executable host '{target.Name}'"
+            : null;
+
+    private static bool IsExecutableProject(string projectFullPath) =>
+        XDocument.Load(projectFullPath).Descendants("OutputType")
+            .Any(element => string.Equals(element.Value.Trim(), "Exe", StringComparison.OrdinalIgnoreCase));
 
     [Test]
     public async Task SourceReferences_PointOnlyToLowerModules_AndAllowListIsExact() {
@@ -229,6 +279,36 @@ public class ModuleArchitectureTests {
         var projectViolations = ScanProject(domainModeling, extraProjectUsings: ["Poly.Extensions.Dsl"]);
         await Assert.That(projectViolations.ContainsKey("Poly.DomainModeling/Poly.DomainModeling.csproj")).IsTrue()
             .Because("a project-wide <Using Include=\"Poly.Extensions.Dsl\"> is upward from DomainModeling");
+    }
+
+    [Test]
+    public async Task Guard_ReservesVerificationRowWithoutCreatingAProject() {
+        await Assert.That(SolutionProjects().Any(project => project.Name == "Poly.Verification")).IsFalse()
+            .Because("Poly.Verification is a reserved placement row, not a built project");
+        await Assert.That(Rank.ContainsKey("Verification")).IsTrue();
+        await Assert.That(Rank["Verification"]).IsGreaterThan(Rank["Interpretation"]);
+        await Assert.That(Rank["Verification"]).IsGreaterThan(Rank["DomainModeling"]);
+        await Assert.That(Rank["Verification"]).IsLessThan(Rank["Compile"]);
+        await Assert.That(Rank["Verification"]).IsLessThan(Rank["DslCompiler"]);
+        await Assert.That(Rank["Verification"]).IsLessThan(Rank["Mcp"]);
+
+        var lower = SolutionProjects().Single(project => project.Name == "Poly.DomainModeling");
+        var lowerProbes = new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["Poly.DomainModeling/GuardVerificationProbe.cs"] =
+                "using Poly.Verification;\nnamespace Poly.DomainModeling;\ninternal sealed class GuardVerificationProbe { private object? _check; }\n",
+        };
+        var lowerViolations = ScanProject(lower, lowerProbes);
+        await Assert.That(lowerViolations.ContainsKey("Poly.DomainModeling/GuardVerificationProbe.cs")).IsTrue()
+            .Because("DomainModeling cannot reference the reserved higher verification module");
+
+        var host = SolutionProjects().Single(project => project.Name == "Poly.Compile");
+        var hostProbes = new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["Poly.Compile/GuardVerificationProbe.cs"] =
+                "using Poly.Verification;\nnamespace Poly.Compile;\ninternal sealed class GuardVerificationProbe { private object? _check; }\n",
+        };
+        var hostViolations = ScanProject(host, hostProbes);
+        await Assert.That(hostViolations.ContainsKey("Poly.Compile/GuardVerificationProbe.cs")).IsFalse()
+            .Because("hosts sit above the reserved verification row and may reference it later");
     }
 
     [Test]
@@ -451,7 +531,7 @@ public class ModuleArchitectureTests {
     private static readonly Regex NamespaceReferencePattern = new(@"\bPoly(?:\.[A-Za-z_][A-Za-z0-9_]*)+", RegexOptions.Compiled);
 
     private static readonly Regex PartialModuleRootPattern = new(
-        @"(?<![\w.:@])(?<root>AbstractSyntax|Analysis|Introspection|Interpretation|CSharp|DomainModeling|Runtime|Grammar|Mcp|Compile|DslCompiler|Packs|Extensions)(?<rest>(?:\.[A-Za-z_]\w*)+)",
+        @"(?<![\w.:@])(?<root>AbstractSyntax|Analysis|Introspection|Interpretation|CSharp|DomainModeling|Verification|Runtime|Grammar|Mcp|Compile|DslCompiler|Packs|Extensions)(?<rest>(?:\.[A-Za-z_]\w*)+)",
         RegexOptions.Compiled);
 
     private static readonly Regex TypeDeclarationPattern = new(
@@ -783,6 +863,7 @@ public class ModuleArchitectureTests {
         "Poly.Extensions.CSharp" => "CSharp",
         "Poly.Extensions.Dsl" => "Dsl",
         "Poly.Extensions.TestGeneration" => "TestGeneration",
+        "Poly.Verification" => "Verification",
         "Poly.Mcp" => "Mcp",
         "Poly.Compile" => "Compile",
         "Poly.DslCompiler" => "DslCompiler",
@@ -820,6 +901,7 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly.Extensions.CSharp/", StringComparison.Ordinal)) return "CSharp";
         if (logicalPath.StartsWith("Poly.Extensions.Dsl/", StringComparison.Ordinal)) return "Dsl";
         if (logicalPath.StartsWith("Poly.Extensions.TestGeneration/", StringComparison.Ordinal)) return "TestGeneration";
+        if (logicalPath.StartsWith("Poly.Verification/", StringComparison.Ordinal)) return "Verification";
         if (logicalPath.StartsWith("Poly/Grammar/", StringComparison.Ordinal)) return "Grammar";
         if (logicalPath.StartsWith("Poly.Interpretation/", StringComparison.Ordinal)) return "Interpretation";
         if (logicalPath.StartsWith("Poly.DomainModeling/", StringComparison.Ordinal)) return "DomainModeling";
@@ -844,6 +926,7 @@ public class ModuleArchitectureTests {
         if (NamespaceIs(namespaceName, "Poly.Extensions.CSharp")) return "CSharp";
         if (NamespaceIs(namespaceName, "Poly.Extensions.Dsl")) return "Dsl";
         if (NamespaceIs(namespaceName, "Poly.Extensions.TestGeneration")) return "TestGeneration";
+        if (NamespaceIs(namespaceName, "Poly.Verification")) return "Verification";
         if (NamespaceIs(namespaceName, "Poly.Grammar")) return "Grammar";
         if (NamespaceIs(namespaceName, "Poly.Introspection")) return "Introspection";
         if (NamespaceIs(namespaceName, "Poly.AbstractSyntax")) return "AbstractSyntax";

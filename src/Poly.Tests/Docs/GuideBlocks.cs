@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.Extensions.Product;
 
 namespace Poly.Tests.Docs;

@@ -11,20 +11,20 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 echo "== Building polyc (the only MCP host: polyc mcp) =="
-dotnet build src/polyc/polyc.csproj -v q
+dotnet build src/Poly/Poly.csproj -v q
 
 echo "== Killing running MCP host processes =="
-# The opencode launcher, `dotnet run --project ... src/polyc/polyc.csproj -- mcp`.
+# The opencode launcher, `dotnet run --project ... src/Poly/Poly.csproj -- mcp`.
 # The literal `-- mcp` suffix keeps a `polyc check` dev run out of the match.
-pkill -9 -f 'dotnet run --project [^ ]*polyc[^ ]* -- mcp' 2>/dev/null || true
+pkill -9 -f 'dotnet run --project [^ ]*src/Poly/Poly.csproj -- mcp' 2>/dev/null || true
 # The compiled host — a tight pattern so it also catches orphaned instances left
-# over from earlier sessions (PPID 1, spinning). The `polyc/bin` anchor plus the
+# over from earlier sessions (PPID 1, spinning). The `Poly/bin` anchor plus the
 # `$` keeps an installed `polyc mcp` tool from a different client out of it.
-pkill -9 -f 'polyc/bin.* mcp$' 2>/dev/null || true
+pkill -9 -f 'Poly/bin.* mcp$' 2>/dev/null || true
 
 sleep 1
 
-if pgrep -f 'polyc/bin.* mcp$' >/dev/null 2>&1; then
+if pgrep -f 'Poly/bin.* mcp$' >/dev/null 2>&1; then
     echo "Warning: an MCP host is still running; kill it manually before the next restart." >&2
     exit 1
 fi

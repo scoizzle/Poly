@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.Grammar;
 using Poly.Extensions.Product;
 using Poly.Tests.Polyc;

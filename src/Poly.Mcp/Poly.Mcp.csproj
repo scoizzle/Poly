@@ -25,7 +25,7 @@
     <ProjectReference Include="../Poly.Runtime/Poly.Runtime.csproj" />
     <ProjectReference Include="../Poly.Interpretation/Poly.Interpretation.csproj" />
     <ProjectReference Include="../Poly.Extensions.CSharp/Poly.Extensions.CSharp.csproj" />
-    <ProjectReference Include="../Poly.Compile/Poly.Compile.csproj" />
+    <ProjectReference Include="../Poly.Compilation/Poly.Compilation.csproj" />
     <ProjectReference Include="../Poly.AbstractSyntax/Poly.AbstractSyntax.csproj" />
 </ItemGroup>
 

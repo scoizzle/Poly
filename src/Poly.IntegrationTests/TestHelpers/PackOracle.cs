@@ -11,7 +11,7 @@ using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.Extensions.Product;
 
 namespace Poly.IntegrationTests.TestHelpers;

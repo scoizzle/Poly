@@ -251,7 +251,7 @@ Host-neutral types/members in the BCL-only module project `src/Poly.Introspectio
 
 | Piece | Location |
 |-------|----------|
-| Host | `src/polyc/` — `polyc mcp` (stdio) is the only MCP host; `src/Poly.Mcp/` is a class library with no entry point |
+| Host | `src/Poly/` — `polyc mcp` (stdio) is the only MCP host; `src/Poly.Mcp/` is a class library with no entry point |
 | Tools / sessions | `src/Poly.Mcp/` — `PolySurfaceTools` is the only `[McpServerToolType]`; the v1 tool classes in `src/Poly.Mcp/Tools/` are internal adapters it delegates to, not registered as MCP tools |
 | Compile session | `DomainSession` in `src/Poly.DomainModeling/` (MCP holds it) |
 | Libraries | `IDomainLibrary` — `uses` loads analyzers/maps/contributors |

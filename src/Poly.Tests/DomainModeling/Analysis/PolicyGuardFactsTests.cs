@@ -716,7 +716,7 @@ public class PolicyGuardFactsTests {
         DomainModelDiagnosticCodes.ConstraintSatisfiability,
     ];
 
-    private static IEnumerable<(string Label, string Text, Poly.Compile.CompileResult Result)> CensusDocuments() {
+    private static IEnumerable<(string Label, string Text, Poly.Compilation.CompileResult Result)> CensusDocuments() {
         var root = Poly.Tests.Docs.GuideBlocks.RepoRoot();
         foreach (var file in CorpusVerdictSweepTests.PolyFiles()) {
             var text = File.ReadAllText(Path.Combine(root, file));

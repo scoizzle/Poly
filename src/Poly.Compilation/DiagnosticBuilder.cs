@@ -1,4 +1,4 @@
-namespace Poly.Compile;
+namespace Poly.Compilation;
 
 /// <summary>Builds <see cref="CompileDiagnostic"/> values for one file and text.</summary>
 internal sealed class DiagnosticBuilder {

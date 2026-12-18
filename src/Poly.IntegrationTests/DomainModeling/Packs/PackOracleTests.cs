@@ -1267,7 +1267,7 @@ public class PackOracleTests {
     [Timeout(300_000)]
     public async Task PostThing_TemporalHttpSampleBody_Returns201(CancellationToken cancellationToken) {
         _ = cancellationToken;
-        var compiled = new Poly.Compile.PolyCompiler(
+        var compiled = new Poly.Compilation.PolyCompiler(
                 global::Poly.Extensions.Product.ProductCatalog.Catalog,
                 new Poly.DomainModeling.Compile.SessionOptions(
                     global::Poly.Extensions.Product.ProductCatalog.Catalog, global::Poly.Extensions.Product.ProductCatalog.AuthoringSeed))

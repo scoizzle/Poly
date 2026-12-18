@@ -4,7 +4,7 @@
 
 Lock: [`docs/decisions/2026-08-15-domain-library-extensions-mcp-harness.md`](../../docs/decisions/2026-08-15-domain-library-extensions-mcp-harness.md). Frozen core: [`docs/CORE.md`](../../docs/CORE.md) §0. Mechanisms: [`docs/CORE.md`](../../docs/CORE.md) §3.6.
 
-Launch: `polyc mcp` (stdio). `Poly.Mcp` is a class library with no entry point; the host is `src/polyc`.
+Launch: `polyc mcp` (stdio). `Poly.Mcp` is a class library with no entry point; the host is `src/Poly`.
 
 ## Tool Surface
 

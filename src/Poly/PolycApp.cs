@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.DomainModeling.Compile;
 
 namespace Polyc;

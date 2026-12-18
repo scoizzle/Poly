@@ -1,7 +1,7 @@
 using Poly.Extensions.Storage;
 using System.Text.Json.Nodes;
 
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Lowering;

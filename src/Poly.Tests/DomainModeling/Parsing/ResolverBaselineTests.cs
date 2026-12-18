@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text;
 
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.Grammar;
 using Poly.Extensions.Product;
 using Poly.Tests.Docs;

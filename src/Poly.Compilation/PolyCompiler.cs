@@ -11,7 +11,7 @@ using Poly.Extensions.CSharp;
 using Poly.Extensions.Dsl;
 using Poly.Grammar;
 
-namespace Poly.Compile;
+namespace Poly.Compilation;
 
 /// <summary>The outcome of one compile: every diagnostic, and the emitted files on success.</summary>
 public sealed record CompileResult(

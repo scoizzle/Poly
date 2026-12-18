@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <AssemblyName>polyc</AssemblyName>
+    <AssemblyName>Poly</AssemblyName>
     <RootNamespace>Polyc</RootNamespace>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>polyc</ToolCommandName>
@@ -21,7 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="../Poly.DomainModeling/Poly.DomainModeling.csproj" />
     <ProjectReference Include="../Poly.Extensions.Dsl/Poly.Extensions.Dsl.csproj" />
-    <ProjectReference Include="../Poly.Compile/Poly.Compile.csproj" />
+    <ProjectReference Include="../Poly.Compilation/Poly.Compilation.csproj" />
     <ProjectReference Include="../Poly.Extensions.Product/Poly.Extensions.Product.csproj" />
     <ProjectReference Include="../Poly.Mcp/Poly.Mcp.csproj" />
   </ItemGroup>

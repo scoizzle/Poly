@@ -107,7 +107,7 @@ internal static class PolycProcess {
 
     /// <summary>The one MCP host: <c>polyc mcp</c>. It holds a gate slot and is killed as a tree on dispose.</summary>
     public static async Task<McpClient> McpAsync(TimeSpan? readTimeout = null, CancellationToken ct = default) {
-        var (dll, _) = HostFiles("polyc");
+        var (dll, _) = HostFiles("Poly");
         using var linked = Link(ct);
         var child = await ManagedChild.StartAsync(new ChildSpec(dll, ["mcp"]) { Env = Children.Env(null) }, linked.Token);
         try {
@@ -128,7 +128,7 @@ internal static class PolycProcess {
         var baseDirectory = new DirectoryInfo(AppContext.BaseDirectory);
         var configuration = baseDirectory.Parent!.Name;
         var framework = baseDirectory.Name;
-        var project = name == "polyc" ? "src/polyc" : name;
+        var project = name == "Poly" ? "src/Poly" : name;
         var output = Path.Combine(PolycTestSupport.RepoRoot(), project, "bin", configuration, framework);
         var fallback = (Dll: Path.Combine(output, name + ".dll"), Config: Path.Combine(output, name + ".runtimeconfig.json"));
         if (File.Exists(fallback.Dll) && File.Exists(fallback.Config))
@@ -146,7 +146,7 @@ internal static class PolycProcess {
             args.Add("--target");
             args.Add(target);
         }
-        return new ChildSpec(HostFiles("polyc").Dll, args) { Env = Children.Env(env) };
+        return new ChildSpec(HostFiles("Poly").Dll, args) { Env = Children.Env(env) };
     }
 
     /// <summary>The caller's token linked with the running test's token, so a failed or timed-out test cancels its children.</summary>

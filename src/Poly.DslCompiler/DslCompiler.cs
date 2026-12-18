@@ -1,5 +1,5 @@
 using Poly.AbstractSyntax.Nodes;
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.DomainModeling.Compile;
 using Poly.Extensions.Storage;
 
@@ -126,7 +126,7 @@ public sealed class DslCompiler {
         if (string.IsNullOrWhiteSpace(polyText))
             return Fail("DSL text is empty.");
 
-        // The compile is Poly.Compile over the composition root's wired catalog. The DbmsPack
+        // The compile is Poly.Compilation over the composition root's wired catalog. The DbmsPack
         // always wins for the Minimal API provider, so its vendor is the host vendor the catalog
         // is built with, and it is the storage vendor library selection puts in place of generic
         // persistence.
@@ -221,7 +221,7 @@ public sealed class DslCompiler {
     private static CompileResult Fail(string message) =>
         new(Success: false, Files: null, Errors: [message]);
 
-    private static CompileResult Fail(Poly.Compile.CompileResult compiled) {
+    private static CompileResult Fail(Poly.Compilation.CompileResult compiled) {
         var errors = compiled.Diagnostics
             .Where(d => d.IsError)
             .Select(d => d.Code == DiagnosticCodes.Parse ? $"Parse error: {d.Message}" : d.Message)

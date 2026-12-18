@@ -15,12 +15,12 @@ Trial run, 2026-11-30, base `754d8bedc` (master). Owner: Scot. One batch only.
 | `Poly/DomainModeling` | 338 / 52.7k | The domain library: `Language` (DSL parse/print/resolve), `Ontology` (model), `Meaning` (type/operator tables), `Analysis` (21.7k, 89 files), `Lowering` (domain → Syntax module + C# exporter), `Compile` (session), `Runtime` (module executor), `Queries`/exporters, `Libraries/*` (`uses` doors), `Evolution` |
 | `Poly.Runtime` | 17 / 1.1k | Runtime contract package (`DomainResult`, ports) |
 | `Poly.Mcp` | 19 / 5.6k | MCP host; 7 registered outcome tools in `Surface/` |
-| `src/*` | | `Poly.Compile`, `Poly.DslCompiler`, `polyc`, `Poly.Packs.{Product,Sqlite,SqlServer,MySql}` |
+| `src/*` | | `Poly.Compilation`, `Poly.DslCompiler`, `polyc`, `Poly.Packs.{Product,Sqlite,SqlServer,MySql}` |
 | `Poly.Tests` | 760 / 194k | TUnit suite (2.2x the production code) |
 
 ### Dependency graph summary (from `.csproj` ProjectReference)
 
-`Poly.Runtime` ← `Poly` ← `{Poly.Mcp, src/Poly.Compile ← src/Poly.Packs.* , src/Poly.DslCompiler, src/polyc, Poly.Benchmarks, demo}` ← `Poly.Tests` (references all). Project level: acyclic, one direction. Inside `Poly`: `Ast` → `Analysis` → `Interpretation` → `DomainModeling`. `ArchitectureBoundaryTests` bans reflection and CLR-type facts in `AbstractSyntax`, `Introspection` and `Interpretation/Analysis`; it does not enforce namespace direction (28 `Language`/`Lowering` files already import `Analysis`). Cycles are not the problem here. The problem is lockstep facts restated across namespaces inside `DomainModeling` (`Analysis` ↔ `Language` ↔ `Lowering` ↔ `Runtime`).
+`Poly.Runtime` ← `Poly` ← `{Poly.Mcp, src/Poly.Compilation ← src/Poly.Packs.* , src/Poly.DslCompiler, src/Poly, Poly.Benchmarks, demo}` ← `Poly.Tests` (references all). Project level: acyclic, one direction. Inside `Poly`: `Ast` → `Analysis` → `Interpretation` → `DomainModeling`. `ArchitectureBoundaryTests` bans reflection and CLR-type facts in `AbstractSyntax`, `Introspection` and `Interpretation/Analysis`; it does not enforce namespace direction (28 `Language`/`Lowering` files already import `Analysis`). Cycles are not the problem here. The problem is lockstep facts restated across namespaces inside `DomainModeling` (`Analysis` ↔ `Language` ↔ `Lowering` ↔ `Runtime`).
 
 ### Duplicate / parallel-implementation list
 

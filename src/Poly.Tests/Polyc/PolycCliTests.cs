@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-using Poly.Compile;
+using Poly.Compilation;
 
 using Polyc;
 

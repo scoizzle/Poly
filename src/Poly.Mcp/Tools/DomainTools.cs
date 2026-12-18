@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
 
 using Poly.AbstractSyntax.Analysis;
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Queries;
 using Poly.Mcp.Sessions;
@@ -961,7 +961,7 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
     /// reached analysis (parse, unknown or duplicate <c>uses</c>, evolution threw); otherwise
     /// <see cref="Core"/> carries the analysis gate's result and every diagnostic.
     /// </summary>
-    private sealed record DslCompileResult(Poly.Compile.CompileResult Core, string DomainName, string? Error) {
+    private sealed record DslCompileResult(Poly.Compilation.CompileResult Core, string DomainName, string? Error) {
         public bool Succeeded => Core.Succeeded;
 
         /// <summary>Up to three error messages, in report order.</summary>
@@ -984,7 +984,7 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
         return new DslCompileResult(core, core.DomainName ?? "Imported", null);
     }
 
-    private static string RejectedBeforeAnalysis(Poly.Compile.CompileResult core) {
+    private static string RejectedBeforeAnalysis(Poly.Compilation.CompileResult core) {
         var errors = core.Diagnostics.Where(d => d.IsError).ToList();
         if (errors.Count == 0)
             return "Analysis rejected the domain.";
@@ -1027,7 +1027,7 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
     /// </summary>
     private static DslValidationData BuildValidationData(DslCompileResult compile) {
         var core = compile.Core;
-        static DslFinding Finding(Poly.Compile.CompileDiagnostic d) => new(
+        static DslFinding Finding(Poly.Compilation.CompileDiagnostic d) => new(
             CapitalSeverity(d.Severity), d.Code, d.Path, d.Message,
             d.Placed ? d.Line : null, d.Placed ? d.Column : null);
 

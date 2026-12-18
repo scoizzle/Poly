@@ -131,7 +131,7 @@ public class ModuleArchitectureTests {
     [Test]
     public async Task Guard_RejectsNonTestReferencesToExecutableHosts() {
         var demo = SolutionProjects().Single(project => project.Name == "Poly.Demo.Shared");
-        var root = SolutionProjects().Single(project => project.Name == "polyc");
+        var root = SolutionProjects().Single(project => project.Name == "Poly");
         var tests = SolutionProjects().Single(project => project.Name == "Poly.Tests");
 
         await Assert.That(IsExecutableProject(root.FullPath)).IsTrue();
@@ -315,13 +315,13 @@ public class ModuleArchitectureTests {
         await Assert.That(lowerViolations.ContainsKey("Poly.DomainModeling/GuardVerificationProbe.cs")).IsTrue()
             .Because("DomainModeling cannot reference the reserved higher verification module");
 
-        var host = SolutionProjects().Single(project => project.Name == "Poly.Compile");
+        var host = SolutionProjects().Single(project => project.Name == "Poly.Compilation");
         var hostProbes = new Dictionary<string, string>(StringComparer.Ordinal) {
-            ["Poly.Compile/GuardVerificationProbe.cs"] =
-                "using Poly.Verification;\nnamespace Poly.Compile;\ninternal sealed class GuardVerificationProbe { private object? _check; }\n",
+            ["Poly.Compilation/GuardVerificationProbe.cs"] =
+                "using Poly.Verification;\nnamespace Poly.Compilation;\ninternal sealed class GuardVerificationProbe { private object? _check; }\n",
         };
         var hostViolations = ScanProject(host, hostProbes);
-        await Assert.That(hostViolations.ContainsKey("Poly.Compile/GuardVerificationProbe.cs")).IsFalse()
+        await Assert.That(hostViolations.ContainsKey("Poly.Compilation/GuardVerificationProbe.cs")).IsFalse()
             .Because("hosts sit above the reserved verification row and may reference it later");
     }
 
@@ -803,7 +803,7 @@ public class ModuleArchitectureTests {
     private static readonly Regex NamespaceReferencePattern = new(@"\bPoly(?:\.[A-Za-z_][A-Za-z0-9_]*)+", RegexOptions.Compiled);
 
     private static readonly Regex PartialModuleRootPattern = new(
-        @"(?<![\w.:@])(?<root>AbstractSyntax|Analysis|Introspection|Interpretation|CSharp|DomainModeling|Verification|Runtime|Grammar|Mcp|Compile|DslCompiler|Packs|Extensions)(?<rest>(?:\.[A-Za-z_]\w*)+)",
+        @"(?<![\w.:@])(?<root>AbstractSyntax|Analysis|Introspection|Interpretation|CSharp|DomainModeling|Verification|Runtime|Grammar|Mcp|Compilation|Compile|DslCompiler|Packs|Extensions)(?<rest>(?:\.[A-Za-z_]\w*)+)",
         RegexOptions.Compiled);
 
     private static readonly Regex TypeDeclarationPattern = new(
@@ -1145,9 +1145,9 @@ public class ModuleArchitectureTests {
         "Poly.Extensions.Posix" => "Posix",
         "Poly.Verification" => "Verification",
         "Poly.Mcp" => "Mcp",
-        "Poly.Compile" => "Compile",
+        "Poly.Compilation" => "Compile",
         "Poly.DslCompiler" => "DslCompiler",
-        "polyc" => "Root",
+        "Poly" => "Root",
         "Poly.Tests" or "Poly.IntegrationTests" => "Tests",
         "Poly.Benchmarks" => "Benchmarks",
         "Poly.Demo" or "Poly.Demo.Shared" or "Poly.Demo.Web" or "Poly.RestApi" => "Demo",
@@ -1196,10 +1196,10 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly.AbstractSyntax/", StringComparison.Ordinal)) return "AbstractSyntax";
         if (logicalPath.StartsWith("Poly.Runtime/", StringComparison.Ordinal)) return "Runtime";
         if (logicalPath.StartsWith("Poly.Mcp/", StringComparison.Ordinal)) return "Mcp";
-        if (logicalPath.StartsWith("Poly.Compile/", StringComparison.Ordinal)) return "Compile";
+        if (logicalPath.StartsWith("Poly.Compilation/", StringComparison.Ordinal)) return "Compile";
         if (logicalPath.StartsWith("Poly.DslCompiler/", StringComparison.Ordinal)) return "DslCompiler";
         if (logicalPath.StartsWith("Poly.Packs.", StringComparison.Ordinal)) return "Extension";
-        if (logicalPath.StartsWith("polyc/", StringComparison.Ordinal)) return "Root";
+        if (logicalPath.StartsWith("Poly/", StringComparison.Ordinal)) return "Root";
         if (logicalPath.StartsWith("Poly.Benchmarks/", StringComparison.Ordinal)) return "Benchmarks";
         if (logicalPath.StartsWith("Poly.Demo/", StringComparison.Ordinal)
             || logicalPath.StartsWith("Poly.RestApi/", StringComparison.Ordinal)) return "Demo";
@@ -1224,7 +1224,7 @@ public class ModuleArchitectureTests {
         if (NamespaceIs(namespaceName, "Poly.DomainModeling")) return "DomainModeling";
         if (NamespaceIs(namespaceName, "Poly.Runtime")) return "Runtime";
         if (NamespaceIs(namespaceName, "Poly.Mcp")) return "Mcp";
-        if (NamespaceIs(namespaceName, "Poly.Compile")) return "Compile";
+        if (NamespaceIs(namespaceName, "Poly.Compilation")) return "Compile";
         if (NamespaceIs(namespaceName, "Poly.DslCompiler")) return "DslCompiler";
         if (NamespaceIs(namespaceName, "Poly.Packs")) return "Extension";
         if (NamespaceIs(namespaceName, "Polyc")) return "Root";

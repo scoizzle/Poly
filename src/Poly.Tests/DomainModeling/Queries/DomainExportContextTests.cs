@@ -1,4 +1,4 @@
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Queries;

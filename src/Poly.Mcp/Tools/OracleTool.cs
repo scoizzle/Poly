@@ -78,7 +78,7 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         }
         // The shared produce gate (the one polyc build runs), on the compilation the executor
         // runs. A refusal is a diagnostic, not an exception.
-        var produced = Poly.Compile.PolyCompiler.Produce(
+        var produced = Poly.Compilation.PolyCompiler.Produce(
             execution.Session, state.Domain, execution.Analysis, "<workspace>");
         if (!produced.Succeeded) {
             var reasons = produced.Diagnostics.Where(d => d.IsError).Select(d => d.Message).ToList();

@@ -8,7 +8,7 @@
     <Project Path="src/Poly.DomainModeling/Poly.DomainModeling.csproj" />
     <Project Path="src/Poly.AbstractSyntax/Poly.AbstractSyntax.csproj" />
     <Project Path="src/Poly.Benchmarks/Poly.Benchmarks.csproj" />
-    <Project Path="src/Poly.Compile/Poly.Compile.csproj" />
+    <Project Path="src/Poly.Compilation/Poly.Compilation.csproj" />
     <Project Path="src/Poly.Demo/Poly.Demo.Shared/Poly.Demo.Shared.csproj" />
     <Project Path="src/Poly.Demo/Poly.Demo.Web/Poly.Demo.Web.csproj" />
     <Project Path="src/Poly.DslCompiler/Poly.DslCompiler.csproj" />
@@ -30,6 +30,6 @@
     <Project Path="src/Poly.RestApi/Poly.RestApi.csproj" />
     <Project Path="src/Poly.Runtime/Poly.Runtime.csproj" />
     <Project Path="src/Poly.Tests/Poly.Tests.csproj" />
-    <Project Path="src/polyc/polyc.csproj" />
+    <Project Path="src/Poly/Poly.csproj" />
   </Folder>
 </Solution>

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Poly.Compile;
+namespace Poly.Compilation;
 
 /// <summary>Text and JSON renderings of diagnostics. Both name the same codes.</summary>
 public static class DiagnosticFormat {

@@ -1,4 +1,4 @@
-using Poly.Compile;
+using Poly.Compilation;
 using Poly.Extensions.Dsl;
 using Poly.Grammar;
 using Poly.Extensions.Product;

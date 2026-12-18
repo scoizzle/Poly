@@ -9,7 +9,7 @@ namespace Poly.Extensions.Storage;
 /// words add their SQL defaults when the temporal language is loaded; vendor libraries register
 /// per-key SQL / CLR overrides (last wins). Raises no edge back into DomainModeling.
 /// </summary>
-public sealed class TypeMappingRegistry : ICloneable {
+public sealed class TypeMappingRegistry : ICloneable, IDomainTypeSpelling {
     private readonly Dictionary<string, string> _sqlOverrides = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _clrOverrides = new(StringComparer.OrdinalIgnoreCase);
     private readonly DomainTypeMap _words;
@@ -56,8 +56,11 @@ public sealed class TypeMappingRegistry : ICloneable {
         return LegacyClrDefault(domainType);
     }
 
-    // The default host spellings for a target that spells nothing (or no target was bound): the
-    // pre-stage-13b neutral map's default spellings, keyed on the neutral word the map resolves.
+    /// <summary>
+    /// The permanent no-target fallback: the host CLR spelling a session with no target type system
+    /// keeps for master parity (also used when a target spells no definition). It is a named rule,
+    /// not a second spelling table: a target that spells a definition answers before this is reached.
+    /// </summary>
     private string LegacyClrDefault(string domainType) {
         var word = _words.Resolve(domainType);
         if (_words.IncludesTemporalMappings) {
@@ -94,6 +97,9 @@ public sealed class TypeMappingRegistry : ICloneable {
         ArgumentException.ThrowIfNullOrWhiteSpace(clrTypeName);
         _clrOverrides[domainType] = clrTypeName;
     }
+
+    /// <summary>The host spelling of a domain word for a session whose target spells none (the no-target fallback).</summary>
+    string IDomainTypeSpelling.Spell(string domainType) => ToClrTypeName(domainType);
 
     public TypeMappingRegistry Clone() => new(this);
 

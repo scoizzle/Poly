@@ -3562,7 +3562,6 @@ Poly.DomainModeling.Compile.SessionOptions.Authoring.init -> void
 Poly.DomainModeling.Ontology.Entity.InitialStage.get -> Poly.DomainModeling.Ontology.Stage?
 const Poly.DomainModeling.Compile.DomainSession.EntityType = "entity" -> string!
 *REMOVED*static Poly.DomainModeling.Analysis.RuntimeAnalysisCache.ClrTypeName(Poly.DomainModeling.Ontology.Domain? domain, string! domainType) -> string!
-static Poly.DomainModeling.Analysis.RuntimeAnalysisCache.TargetSpelling(Poly.DomainModeling.Ontology.Domain? domain, string! domainType) -> string!
 static Poly.DomainModeling.Analysis.RuntimeAnalysisCache.GetOrLower(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Compile.DomainSession! session, Poly.DomainModeling.Analysis.CleanAnalysis! clean) -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>!
 static Poly.DomainModeling.Analysis.RuntimeAnalysisCache.Session(Poly.DomainModeling.Ontology.Domain! domain) -> Poly.DomainModeling.Compile.DomainSession!
 static Poly.DomainModeling.Analysis.StageEnumName.Default(string! entityName) -> string!
@@ -4895,7 +4894,6 @@ static Poly.DomainModeling.Lowering.FailureCalls.Return(Poly.AbstractSyntax.Node
 Poly.DomainModeling.Compile.LibraryCatalog.WithSeed(string! name, System.Collections.Generic.IReadOnlyList<string!>! ids) -> Poly.DomainModeling.Compile.LibraryCatalog!
 Poly.DomainModeling.Compile.LibraryCatalog.WithSelectionRule(Poly.DomainModeling.Compile.ILibrarySelectionRule! rule) -> Poly.DomainModeling.Compile.LibraryCatalog!
 Poly.DomainModeling.Compile.DomainSession.HostTargetTypeSystem.get -> Poly.Introspection.ITypeSystem!
-Poly.DomainModeling.Compile.DomainSession.TargetSpelling(string! domainType) -> string!
 Poly.DomainModeling.Compile.SessionBuilder.TargetTypeSystem.get -> Poly.Introspection.ITypeSystem?
 Poly.DomainModeling.Analysis.ReservedSurface
 Poly.DomainModeling.Analysis.ReservedSurface.Language = 0 -> Poly.DomainModeling.Analysis.ReservedSurface
@@ -4921,3 +4919,5 @@ static Poly.DomainModeling.Analysis.ReservedNameRule.operator !=(Poly.DomainMode
 static Poly.DomainModeling.Analysis.ReservedNameRule.operator ==(Poly.DomainModeling.Analysis.ReservedNameRule? left, Poly.DomainModeling.Analysis.ReservedNameRule? right) -> bool
 Poly.DomainModeling.Analysis.IReservedNameProvider
 Poly.DomainModeling.Analysis.IReservedNameProvider.Rows.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ReservedNameRule!>!
+Poly.DomainModeling.Meaning.IDomainTypeSpelling
+Poly.DomainModeling.Meaning.IDomainTypeSpelling.Spell(string! domainType) -> string!

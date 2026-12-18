@@ -1,5 +1,7 @@
 using Poly.Extensions.Storage;
+using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
 
@@ -105,6 +107,18 @@ public class DomainTargetTypeSystemTests {
             .Because(string.Join("; ", analysis.Diagnostics.Select(d => d.Message)));
         await Assert.That(session.StorageTypeMaps.ToClrTypeName("Number")).IsEqualTo("long")
             .Because("with no target set the default neutral CLR system keeps the storage host spelling");
+    }
+
+    [Test]
+    public async Task NeutralSession_NaturalNumberKey_KeyTypeAgreesWithStorageSpelling() {
+        var neutral = LibraryCatalog.Core.With(new StorageFacetLibrary()).With(new PersistenceEmitLibrary());
+        var result = new DomainEvolution(neutral, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
+            new PolyDslParser("domain S\nuses storage\nuses persistence\nA: entity {\n  K: Number unique\n  N: Text\n}\n").Parse());
+        var entity = result.Root.Types.OfType<Entity>().Single(e => e.Name == "A");
+        var structure = result.Analysis.GetMetadata<EntityStructureMetadata>(entity)!;
+        var storage = RuntimeAnalysisCache.Session(result.Root).StorageTypeMaps.ToClrTypeName("Number");
+        await Assert.That(storage).IsEqualTo("long");
+        await Assert.That(structure.KeyClrType).IsEqualTo(storage);
     }
 
     [Test]

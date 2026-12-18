@@ -271,9 +271,13 @@ public sealed partial class DomainSession {
 
     /// <summary>The spelling the session's target gives the prelude definition a domain word binds, else the word's
     /// neutral spelling. A target that spells no definition yields the neutral word.</summary>
-    public string TargetSpelling(string domainType) {
+    internal string TargetSpelling(string domainType) {
         ArgumentException.ThrowIfNullOrWhiteSpace(domainType);
-        return TypeMaps.TargetSpelling(domainType, HostTargetTypeSystem) ?? TypeMaps.Resolve(domainType);
+        if (TypeMaps.TargetSpelling(domainType, HostTargetTypeSystem) is { } spelled)
+            return spelled;
+        if (SessionExtensions.Of<IDomainTypeSpelling>().FirstOrDefault() is { } speller)
+            return speller.Spell(domainType);
+        return TypeMaps.Resolve(domainType);
     }
 
     /// <summary>The prelude definition a domain word binds on this session, or null.</summary>

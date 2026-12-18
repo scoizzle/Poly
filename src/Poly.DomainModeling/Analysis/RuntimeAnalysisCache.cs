@@ -69,7 +69,7 @@ public static class RuntimeAnalysisCache {
 
     /// <summary>The session target's spelling of the prelude definition a domain word binds, else the
     /// word's neutral spelling.</summary>
-    public static string TargetSpelling(Domain? domain, string domainType) =>
+    internal static string TargetSpelling(Domain? domain, string domainType) =>
         domain is null
             ? new DomainTypeMap().Resolve(domainType)
             : Session(domain).TargetSpelling(domainType);

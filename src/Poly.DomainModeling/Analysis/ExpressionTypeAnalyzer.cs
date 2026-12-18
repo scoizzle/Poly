@@ -611,7 +611,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     private static string PrintedText(AnalysisContext context, DomainExpression expr) {
         var allowTemporal = true;
         if (context.GetTypeLookup()?.Domain is { } domain)
-            allowTemporal = RuntimeAnalysisCache.Session(domain).ExpressionForms.TryRewriteIdent("Now", out _);
+            allowTemporal = RuntimeAnalysisCache.Session(domain).ExpressionForms.TemporalVocabularyLoaded;
         try {
             return StructuralExpressionPrinter.PrintExpression(expr, allowTemporal);
         }

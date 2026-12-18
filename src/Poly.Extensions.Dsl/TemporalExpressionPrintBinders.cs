@@ -31,19 +31,7 @@ public static class TemporalExpressionPrintBinders {
         return new Duration(amount, parsed);
     }
 
-    /// <summary>
-    /// Registers the DSL-only temporal contributions (folds, binary operator claims, print mappings)
-    /// when the neutral temporal vocabulary is loaded on <paramref name="forms"/>.
-    /// </summary>
-    internal static void RegisterDslContributions(ExpressionFormRegistry forms) {
-        ArgumentNullException.ThrowIfNull(forms);
-        forms.RegisterFold("duration", FoldDuration);
-        forms.RegisterBinaryClaim(DslTokenKind.Plus, DateOperationFold.Plus);
-        forms.RegisterBinaryClaim(DslTokenKind.Minus, DateOperationFold.Minus);
-        Register(forms);
-    }
-
-    private static DomainExpression FoldDuration(MatchResult<DslToken, DslTokenKind> match) {
+    internal static DomainExpression FoldDuration(MatchResult<DslToken, DslTokenKind> match) {
         if (!match.Captures.TryGetValue("amount", out var amounts) || amounts.Count == 0
             || !match.Captures.TryGetValue("unit", out var units) || units.Count == 0)
             throw new InvalidOperationException("Duration match is missing amount/unit captures.");
@@ -61,6 +49,15 @@ public static class TemporalExpressionPrintBinders {
         forms.RegisterPrintMapping(new TodayBinder());
         forms.RegisterPrintMapping(new DateOperationBinder());
         forms.RegisterPrintMapping(new DurationBinder());
+    }
+
+    /// <summary>Registers the temporal print binders on an expression print registry (read-only composition).</summary>
+    internal static void RegisterPrintMappings(ExpressionPrintRegistry registry) {
+        ArgumentNullException.ThrowIfNull(registry);
+        registry.Register(new NowBinder());
+        registry.Register(new TodayBinder());
+        registry.Register(new DateOperationBinder());
+        registry.Register(new DurationBinder());
     }
 
     /// <summary>Optional: bind duration fold onto the core duration pattern.</summary>

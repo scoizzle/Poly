@@ -132,7 +132,7 @@ public sealed class PolyCompiler {
         // and HeaderFailure hands any other refusal (a positioned tokenizer error included) to FromGrammar.
         var parseOutcome = _frontEnd.ParseHeader(text);
         if (parseOutcome is FrontEndFailure headerFailure) {
-            diags.Add(HeaderFailure(build, text, headerFailure.Error));
+            diags.Add(HeaderFailure(build, headerFailure.Error));
             return Fail();
         }
         var document = parseOutcome is FrontEndDocument parsed ? parsed : throw new UnreachableException("Unreachable parse outcome.");
@@ -141,6 +141,17 @@ public sealed class PolyCompiler {
             domainName = document.Name;
 
         var listed = document.Uses.Count > 0 ? document.Uses : _options.ImplicitIds;
+        // A duplicate authored uses line is refused before any id is resolved, as the header parse gate always did.
+        if (document.Uses.Count > 0 && document.Uses.Distinct(StringComparer.Ordinal).Count() != document.Uses.Count) {
+            var duplicates = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var id in document.Uses) {
+                if (duplicates.Add(id))
+                    continue;
+                diags.Add(ExtensionDiagnostic(build, document, id, occurrence: 2, Severities.Error,
+                    DiagnosticCodes.DuplicateExtension, $"Domain lists extension '{id}' more than once."));
+            }
+            return Fail();
+        }
         if (!CheckExtensions(build, document, listed, diags))
             return Fail();
 
@@ -163,7 +174,7 @@ public sealed class PolyCompiler {
             // primitives they seed and their contract surfaces agree with the session whether
             // the document or the host named them.
             var pins = PinsFor(document, requested);
-            var sessionOutcome = TrySessionFor(document, requested, target);
+            var sessionOutcome = TrySessionFor(requested, target);
             if (sessionOutcome is SessionLoadFailure sessionFailure) {
                 diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, sessionFailure.Error.Message));
                 return Fail();
@@ -287,9 +298,7 @@ public sealed class PolyCompiler {
         return refusal is null && !diags.Any(d => d.IsError) ? files : [];
     }
 
-    private SessionLoadResult TrySessionFor(
-        FrontEndDocument document, IReadOnlyList<string> ids, string? target) {
-        _ = document;
+    private SessionLoadResult TrySessionFor(IReadOnlyList<string> ids, string? target) {
         var key = string.Join('\n', ids) + "\ntarget:" + (target ?? "");
         if (_session is not null && _sessionKey == key)
             return _session;
@@ -333,16 +342,12 @@ public sealed class PolyCompiler {
         var ok = true;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var id in ids) {
-            if (seen.Add(id))
+            if (!seen.Add(id)) {
+                diags.Add(ExtensionDiagnostic(build, document, id, occurrence: 2, Severities.Error,
+                    DiagnosticCodes.DuplicateExtension, $"Domain lists extension '{id}' more than once."));
+                ok = false;
                 continue;
-            diags.Add(ExtensionDiagnostic(build, document, id, occurrence: 2, Severities.Error,
-                DiagnosticCodes.DuplicateExtension, $"Domain lists extension '{id}' more than once."));
-            ok = false;
-        }
-        // A duplicate header is refused before any id is resolved, as the parse gate always did.
-        if (!ok)
-            return false;
-        foreach (var id in ids) {
+            }
             if (_options.Catalog.ExtensionError(id) is { } refusal) {
                 diags.Add(ExtensionDiagnostic(build, document, id, occurrence: 1, Severities.Error,
                     DiagnosticCodes.UnknownExtension,
@@ -384,8 +389,7 @@ public sealed class PolyCompiler {
     /// duplicate <c>uses</c> id (DSL0003, at the second id) from any other header problem; a
     /// positioned refusal that is not the duplicate keeps its position through <see cref="FromGrammar"/>.
     /// </summary>
-    private static CompileDiagnostic HeaderFailure(DiagnosticBuilder build, string text, Exception ex) {
-        _ = text;
+    private static CompileDiagnostic HeaderFailure(DiagnosticBuilder build, Exception ex) {
         var detail = ex is GrammarException grammar ? grammar.Detail : ex.Message;
         return ex is GrammarException positioned
             ? FromGrammar(build, positioned)

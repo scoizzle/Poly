@@ -36,8 +36,7 @@ public sealed record DomainExportContext(
     }
 
     private static bool AllowsTemporal(DomainSession session) =>
-        session.ExpressionForms.TryRewriteIdent("Now", out _)
-        || session.ExpressionForms.TryRewriteIdent("Today", out _);
+        session.ExpressionForms.TemporalVocabularyLoaded;
 }
 
 /// <summary>

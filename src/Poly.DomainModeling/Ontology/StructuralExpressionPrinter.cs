@@ -70,7 +70,6 @@ internal static class StructuralExpressionPrinter {
         if (sourceStage is not null)
             foreach (var policy in sourceStage.Policies)
                 sb.Append(policy.Name).Append(',');
-        sb.AppendLine();
         sb.AppendLine("onExit:");
         if (sourceStage is not null)
             foreach (var effect in sourceStage.OnExitEffects)

@@ -38,9 +38,6 @@ public sealed record FrontEndLocation(int Offset, int Length, string Name);
 /// a source language; <c>Poly.Extensions.Dsl</c> is the first implementation.
 /// </summary>
 public interface IFrontEnd {
-    /// <summary>Stable front-end identity (for example <c>dsl</c>).</summary>
-    string Id { get; }
-
     /// <summary>Reads the document header (name and ordered library ids with pins).</summary>
     FrontEndDocumentResult ParseHeader(string text);
 

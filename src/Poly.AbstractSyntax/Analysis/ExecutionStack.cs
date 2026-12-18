@@ -30,7 +30,7 @@ public static class ExecutionStack {
 
     /// <summary>
     /// Records the calling thread's stack base and refuses the ABI compile past the budget measured from it.
-    /// Called once by <c>DslLimits.RunOnParseStack</c> as the parse thread starts.
+    /// Called once by <see cref="RunOnParseStack{T}(Func{T})"/> as the parse thread starts.
     /// </summary>
     public static void DeclareStack(int stackBytes) {
         _stackBase = CurrentStackAddress();
@@ -101,7 +101,7 @@ public static class ExecutionStack {
             }
         }, ParseStackBytes) {
             IsBackground = true,
-            Name = "poly-dsl-parse",
+            Name = "poly-parse-stack",
         };
         thread.Start();
         thread.Join();

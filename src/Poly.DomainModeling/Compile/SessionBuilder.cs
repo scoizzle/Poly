@@ -289,6 +289,8 @@ public sealed class SessionBuilder {
             options = options with { TargetTypeSystem = _hostTargetTypeSystem };
         var annotations = new AnnotationRegistry(Annotations);
         var expressionForms = new ExpressionFormRegistry(ExpressionForms);
+        annotations.Freeze();
+        expressionForms.Freeze();
         return new DomainSession(
             domain,
             _loadedIds.ToArray(),

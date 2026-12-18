@@ -4342,7 +4342,6 @@ Poly.DomainModeling.Compile.FrontEndUse.Start.init -> void
 Poly.DomainModeling.Compile.FrontEndUse.Version.get -> string?
 Poly.DomainModeling.Compile.FrontEndUse.Version.init -> void
 Poly.DomainModeling.Compile.IFrontEnd
-Poly.DomainModeling.Compile.IFrontEnd.Id.get -> string!
 Poly.DomainModeling.Compile.IFrontEnd.Locate(Poly.DomainModeling.Compile.FrontEndDocument! document, string! text, string! elementPath) -> Poly.DomainModeling.Compile.FrontEndLocation?
 Poly.DomainModeling.Compile.IFrontEnd.ParseHeader(string! text) -> Poly.DomainModeling.Compile.FrontEndDocumentResult
 Poly.DomainModeling.Compile.IFrontEnd.Resolve(Poly.DomainModeling.Compile.FrontEndDocument! document, System.Collections.Generic.IReadOnlyList<string!>! uses, System.Collections.Generic.IReadOnlyList<string?>! versions, Poly.DomainModeling.Compile.DomainSession! session) -> Poly.DomainModeling.Compile.FrontEndResolveResult
@@ -4362,7 +4361,6 @@ Poly.DomainModeling.Meaning.ExpressionFormRegistry.GetOrAddExtension<T>(System.F
 Poly.DomainModeling.Meaning.IRegistryExtension
 Poly.DomainModeling.Meaning.IRegistryExtension.Clone() -> Poly.DomainModeling.Meaning.IRegistryExtension!
 Poly.DomainModeling.Ontology.Constraints.ConstraintKind.Print.get -> System.Func<Poly.DomainModeling.Ontology.Constraint!, Poly.DomainModeling.Ontology.Constraints.IConstraintPrintHost!, string!>?
-Poly.DomainModeling.Ontology.Constraints.ConstraintKind.PrintedInDsl.get -> bool
 Poly.DomainModeling.Ontology.Constraints.IConstraintPrintHost
 Poly.DomainModeling.Ontology.Constraints.IConstraintPrintHost.Bound(object? bound) -> string!
 Poly.DomainModeling.Ontology.Constraints.IConstraintPrintHost.EscapeString(string! value) -> string!
@@ -4487,3 +4485,5 @@ static readonly Poly.DomainModeling.Analysis.ExactNumber.MaxMantissa -> System.N
 ~override Poly.DomainModeling.Ontology.OrderedMember.ToString() -> string
 ~override Poly.DomainModeling.Ontology.SourcePosition.Equals(object obj) -> bool
 ~override Poly.DomainModeling.Ontology.SourcePosition.ToString() -> string
+Poly.DomainModeling.Meaning.ExpressionFormRegistry.TemporalVocabularyLoaded.get -> bool
+Poly.DomainModeling.Ontology.Constraints.ConstraintKind.HasPrintForm.get -> bool

@@ -9,8 +9,6 @@ public sealed class DslFrontEnd : IFrontEnd {
     /// <summary>The shared stateless front-end instance.</summary>
     public static DslFrontEnd Instance { get; } = new();
 
-    public string Id => "dsl";
-
     private sealed record Payload(DslSyntaxTree Tree, Lazy<DslOutline> Outline);
 
     public FrontEndDocumentResult ParseHeader(string text) {

@@ -10,6 +10,10 @@ namespace Poly.DomainModeling.Meaning;
 public sealed class AnnotationRegistry {
     private readonly Dictionary<string, IAnnotationSyntax> _syntaxByKeyword = new(StringComparer.Ordinal);
     private readonly List<IRegistryExtension> _extensions = [];
+    private bool _readOnly;
+
+    /// <summary>True once the session builder froze this registry; later writes fail loudly.</summary>
+    internal bool IsReadOnly => _readOnly;
 
     public AnnotationRegistry() {
     }
@@ -25,6 +29,7 @@ public sealed class AnnotationRegistry {
 
     /// <summary>Registers a syntax handler. Throws on duplicate keyword.</summary>
     public void Register(IAnnotationSyntax syntax) {
+        ThrowIfReadOnly();
         ArgumentNullException.ThrowIfNull(syntax);
         if (string.IsNullOrWhiteSpace(syntax.Keyword))
             throw new ArgumentException("Annotation keyword must be non-empty.", nameof(syntax));
@@ -67,11 +72,21 @@ public sealed class AnnotationRegistry {
 
     /// <summary>Finds the front-end extension state of type <typeparamref name="T"/>, creating it once.</summary>
     public T GetOrAddExtension<T>(Func<T> create) where T : class, IRegistryExtension {
+        ThrowIfReadOnly();
         ArgumentNullException.ThrowIfNull(create);
         if (FindExtension<T>() is { } existing)
             return existing;
         var created = create();
         _extensions.Add(created);
         return created;
+    }
+
+    /// <summary>Freezes this registry when its session is built; later writes fail loudly.</summary>
+    internal void Freeze() => _readOnly = true;
+
+    private void ThrowIfReadOnly() {
+        if (_readOnly)
+            throw new InvalidOperationException(
+                "The annotation registry is read-only after the session is built; register syntax on SessionBuilder before Build().");
     }
 }

@@ -21,6 +21,7 @@ public sealed class TemporalLibrary : IDomainLibrary {
 
     public void Register(SessionBuilder builder) {
         ArgumentNullException.ThrowIfNull(builder);
+        builder.ExpressionForms.MarkTemporalVocabularyLoaded();
         builder.ExpressionForms.RegisterIdent("Now", static () => new Now());
         builder.ExpressionForms.RegisterIdent("Today", static () => new Today());
         builder.ExpressionForms.RegisterDurationClaim(ClaimDuration);

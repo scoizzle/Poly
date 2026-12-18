@@ -219,7 +219,6 @@ public class ModuleArchitectureTests {
             // (ii) fully qualified reference to the DSL front end.
             ["Poly.DomainModeling/GuardDslQualifiedProbe.cs"] =
                 "namespace Poly.DomainModeling;\ninternal sealed class GuardDslQualifiedProbe { private Poly.Extensions.Dsl.DslSyntaxTree? _tree; }\n",
-            // (iii) a project-wide using of Poly.Extensions.Dsl is upward from DomainModeling.
         };
         var violations = ScanProject(domainModeling, probes);
         await Assert.That(violations.ContainsKey("Poly.DomainModeling/GuardDslUsingProbe.cs")).IsTrue()

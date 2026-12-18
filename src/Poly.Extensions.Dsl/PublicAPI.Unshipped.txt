@@ -87,7 +87,6 @@ Poly.Extensions.Dsl.DslExpressionParser.DslExpressionParser(Poly.Extensions.Dsl.
 Poly.Extensions.Dsl.DslExpressionParser.ParseExpression() -> Poly.DomainModeling.Ontology.DomainExpression!
 Poly.Extensions.Dsl.DslFrontEnd
 Poly.Extensions.Dsl.DslFrontEnd.DslFrontEnd() -> void
-Poly.Extensions.Dsl.DslFrontEnd.Id.get -> string!
 Poly.Extensions.Dsl.DslFrontEnd.Locate(Poly.DomainModeling.Compile.FrontEndDocument! document, string! text, string! elementPath) -> Poly.DomainModeling.Compile.FrontEndLocation?
 Poly.Extensions.Dsl.DslFrontEnd.ParseHeader(string! text) -> Poly.DomainModeling.Compile.FrontEndDocumentResult
 Poly.Extensions.Dsl.DslFrontEnd.Resolve(Poly.DomainModeling.Compile.FrontEndDocument! document, System.Collections.Generic.IReadOnlyList<string!>! uses, System.Collections.Generic.IReadOnlyList<string?>! versions, Poly.DomainModeling.Compile.DomainSession! session) -> Poly.DomainModeling.Compile.FrontEndResolveResult

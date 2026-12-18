@@ -290,7 +290,7 @@ public sealed partial class DomainDslPrinter {
     /// </summary>
     private void AppendPrintedConstraints(IEnumerable<Constraint> constraints) {
         foreach (var c in constraints) {
-            if (!ConstraintKinds.Of(c).PrintedInDsl)
+            if (!ConstraintKinds.Of(c).HasPrintForm)
                 continue;
             _sb.Append(' ');
             _sb.Append(PrintConstraint(c));

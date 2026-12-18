@@ -86,7 +86,7 @@ public sealed class ConstraintKind {
     /// </summary>
     internal bool WriteRelevant { get; }
 
-    public bool PrintedInDsl => Print is not null;
+    public bool HasPrintForm => Print is not null;
 }
 
 /// <summary>

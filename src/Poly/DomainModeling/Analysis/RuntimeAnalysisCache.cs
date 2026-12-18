@@ -409,15 +409,9 @@ internal static class RuntimeAnalysisCache {
         }
     }
 
-    private static Holder GetHolder(Domain domain, LibraryCatalog? catalog = null) {
-        if (Cache.TryGetValue(domain, out var holder))
-            return holder;
-        lock (Cache) {
-            if (Cache.TryGetValue(domain, out holder))
-                return holder;
-            holder = new Holder { Session = DomainSession.ForExtensions(domain.Extensions, catalog ?? LibraryCatalog.Core) };
-            Cache.Add(domain, holder);
-            return holder;
-        }
-    }
+    // Atomic with Bind's GetValue, so concurrent first-touch Session and Bind on one domain agree on one holder.
+    // The first holder a domain gets wins; a later call with a different catalog does not replace it.
+    private static Holder GetHolder(Domain domain, LibraryCatalog? catalog = null) =>
+        Cache.GetValue(domain, d =>
+            new Holder { Session = DomainSession.ForExtensions(d.Extensions, catalog ?? LibraryCatalog.Core) });
 }

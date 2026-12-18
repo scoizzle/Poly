@@ -114,6 +114,29 @@ public class CacheSessionGuardTests {
         await Assert.That(outcome.Succeeded).IsTrue();
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ConcurrentFirstTouchSessionAndBind_DoesNotThrow(bool withCatalog) {
+        var session = DomainSession.ForExtensions([], ProductCatalog.Model);
+        const int rounds = 200;
+        for (var round = 0; round < rounds; round++) {
+            var domain = DomainTestFactory.Create("_", [], []);
+            using var barrier = new Barrier(2);
+            var read = Task.Run(() => {
+                barrier.SignalAndWait();
+                return withCatalog
+                    ? RuntimeAnalysisCache.Session(domain, ProductCatalog.Model)
+                    : RuntimeAnalysisCache.Session(domain);
+            });
+            var bind = Task.Run(() => {
+                barrier.SignalAndWait();
+                RuntimeAnalysisCache.Bind(domain, session);
+            });
+            await Task.WhenAll(read, bind);
+        }
+    }
+
     private static DomainSession Session(bool withPersistence) =>
         DomainSession.ForExtensions(
             withPersistence

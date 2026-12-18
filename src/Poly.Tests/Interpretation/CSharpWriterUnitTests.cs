@@ -318,7 +318,7 @@ public class CSharpWriterUnitTests {
 
         await Assert.That(text).Contains("using Poly.Runtime;\n");
         await Assert.That(Occurrences(text, "using Poly.Runtime;")).IsEqualTo(1);
-        await Assert.That(text).DoesNotContain("using Poly.DomainModeling;");
+        await Assert.That(text).DoesNotContain("using Poly.DomainModeling.Runtime;");
     }
 
     [Test]
@@ -328,6 +328,7 @@ public class CSharpWriterUnitTests {
 
         await Assert.That(text).Contains("using Poly.Runtime;\n");
         await Assert.That(Occurrences(text, "using Poly.Runtime;")).IsEqualTo(1);
+        await Assert.That(text).DoesNotContain("using Poly.DomainModeling.Runtime;");
     }
 
     [Test]

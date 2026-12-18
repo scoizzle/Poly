@@ -211,6 +211,13 @@ public class ModuleArchitectureTests {
             // The namespace-declaration loophole: a lower-module file declaring the higher namespace.
             ["Poly/Interpretation/GuardProbeNamespace.cs"] =
                 "namespace Poly.DomainModeling.Compile;\ninternal sealed class GuardProbeNamespace { private DomainSession? _session; }\n",
+            // Partial qualification through the enclosing Poly namespace (reviewer probes A, B, C).
+            ["Poly/Interpretation/ProbeA.cs"] =
+                "namespace Poly.Interpretation;\ninternal sealed class ProbeA { private DomainModeling.Compile.DomainSession? _session; }\n",
+            ["Poly/Ast/ProbeB.cs"] =
+                "namespace Poly.Ast;\ninternal sealed class ProbeB { private Analysis.AnalysisResult? _result; }\n",
+            ["Poly/Analysis/ProbeC.cs"] =
+                "namespace Poly.Analysis;\ninternal sealed class ProbeC { private string Value => $\"{Interpretation.CSharp.CSharpTypeSystem.Shared}\"; }\n",
         };
         var violations = ScanProject(monolith, probes);
 
@@ -221,12 +228,56 @@ public class ModuleArchitectureTests {
             "Poly/Interpretation/GuardProbeUnion.cs",
             "Poly/Interpretation/GuardProbeClosed.cs",
             "Poly/Interpretation/GuardProbeNamespace.cs",
+            "Poly/Interpretation/ProbeA.cs",
+            "Poly/Ast/ProbeB.cs",
+            "Poly/Analysis/ProbeC.cs",
         }) {
             await Assert.That(violations.ContainsKey(probe)).IsTrue()
                 .Because($"{probe} reaches a higher module without a Poly.-qualified reference");
         }
         await Assert.That(violations.ContainsKey("Poly/DomainModeling/Compile/GuardProbeDecl.cs")).IsFalse()
             .Because("union/closed declarations in their own module are not parsed and are not violations");
+    }
+
+    [Test]
+    public async Task Guard_ScansInterpolationHoles_AndIgnoresEscapedBraces() {
+        var monolith = SolutionProjects().Single(project => project.Name == "Poly");
+        const string reference = "Interpretation.CSharp.CSharpTypeSystem.Shared";
+        var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["Poly/Analysis/GuardProbeFormat.cs"] =
+                "namespace Poly.Analysis;\ninternal sealed class GuardProbeFormat { private string Value => $\"{" + reference + ":N2}\"; }\n",
+            ["Poly/Analysis/GuardProbeVerbatim.cs"] =
+                "namespace Poly.Analysis;\ninternal sealed class GuardProbeVerbatim { private string Value => $@\"{" + reference + "}\"; }\n",
+            ["Poly/Analysis/GuardProbeAtDollar.cs"] =
+                "namespace Poly.Analysis;\ninternal sealed class GuardProbeAtDollar { private string Value => @$\"{" + reference + "}\"; }\n",
+            ["Poly/Analysis/GuardProbeRaw.cs"] =
+                "namespace Poly.Analysis;\ninternal sealed class GuardProbeRaw { private string Value => $\"\"\"{" + reference + "}\"\"\"; }\n",
+            ["Poly/Analysis/GuardProbeRaw2.cs"] =
+                "namespace Poly.Analysis;\ninternal sealed class GuardProbeRaw2 { private string Value => $$\"\"\"{{" + reference + "}}\"\"\"; }\n",
+            ["Poly/Analysis/GuardProbeNested.cs"] =
+                "namespace Poly.Analysis;\ninternal sealed class GuardProbeNested { private string Value => $\"{$\"x{" + reference + "}\"}\"; }\n",
+            ["Poly/Analysis/GuardProbeEscaped.cs"] =
+                "namespace Poly.Analysis;\ninternal sealed class GuardProbeEscaped { private string Value => $\"{{" + reference + "}}\"; }\n",
+            ["Poly/Analysis/GuardProbeStringified.cs"] =
+                "namespace Poly.Analysis;\ninternal sealed class GuardProbeStringified { private const string Value = \"" + reference + "\"; }\n",
+        };
+        var violations = ScanProject(monolith, probes);
+
+        foreach (var probe in new[] {
+            "Poly/Analysis/GuardProbeFormat.cs",
+            "Poly/Analysis/GuardProbeVerbatim.cs",
+            "Poly/Analysis/GuardProbeAtDollar.cs",
+            "Poly/Analysis/GuardProbeRaw.cs",
+            "Poly/Analysis/GuardProbeRaw2.cs",
+            "Poly/Analysis/GuardProbeNested.cs",
+        }) {
+            await Assert.That(violations.ContainsKey(probe)).IsTrue()
+                .Because($"{probe} contains a rightward reference inside an interpolation hole");
+        }
+        await Assert.That(violations.ContainsKey("Poly/Analysis/GuardProbeEscaped.cs")).IsFalse()
+            .Because("escaped {{...}} braces are literal text, not an interpolation hole");
+        await Assert.That(violations.ContainsKey("Poly/Analysis/GuardProbeStringified.cs")).IsFalse()
+            .Because("an ordinary string literal is stripped");
     }
 
     [Test]
@@ -362,6 +413,20 @@ public class ModuleArchitectureTests {
 
     private static readonly Regex NamespaceReferencePattern = new(@"\bPoly(?:\.[A-Za-z_][A-Za-z0-9_]*)+", RegexOptions.Compiled);
 
+    private static readonly Regex PartialModuleRootPattern = new(
+        @"(?<![\w.:@])(?<root>Ast|Analysis|Introspection|Interpretation|CSharp|DomainModeling|Runtime|Grammar|Mcp|Compile|DslCompiler|Packs)(?<rest>(?:\.[A-Za-z_]\w*)+)",
+        RegexOptions.Compiled);
+
+    private static readonly Regex TypeDeclarationPattern = new(
+        @"\b(?:class|struct|interface|enum|union)\s+([A-Za-z_]\w*)|\brecord(?:\s+(?:class|struct))?\s+([A-Za-z_]\w*)",
+        RegexOptions.Compiled);
+
+    private static readonly Regex UsingAliasPattern = new(@"^\s*using\s+([A-Za-z_]\w*)\s*=", RegexOptions.Compiled | RegexOptions.Multiline);
+
+    private static readonly Regex UsingNamespacePattern = new(
+        @"^\s*(?:global\s+)?using\s+(?!static\b)(?!\w+\s*=)([A-Za-z_][\w.]*)\s*;",
+        RegexOptions.Compiled | RegexOptions.Multiline);
+
     private static Dictionary<string, SortedSet<string>> ScanAllSourceReferences() {
         var violations = new Dictionary<string, SortedSet<string>>(StringComparer.Ordinal);
         foreach (var project in SolutionProjects()) {
@@ -397,10 +462,12 @@ public class ModuleArchitectureTests {
             .Where(module => module is not null)
             .Distinct(StringComparer.Ordinal)
             .ToList();
+        var declarations = CollectDeclarations(project, sources);
 
         foreach (var (logicalPath, text) in sources) {
             var owner = ModuleOfFile(logicalPath);
             var code = StripCommentsAndStrings(text);
+            var namespaceMatches = DeclaredNamespace.Matches(code);
 
             foreach (Match match in GlobalUsingDirective.Matches(code)) {
                 var imported = match.Groups[1].Value;
@@ -411,7 +478,7 @@ public class ModuleArchitectureTests {
                     Record(logicalPath, $"global using {imported} -> {target}");
             }
 
-            foreach (Match match in DeclaredNamespace.Matches(code)) {
+            foreach (Match match in namespaceMatches) {
                 var declared = match.Groups[1].Value;
                 if (owner is null)
                     continue;
@@ -438,6 +505,8 @@ public class ModuleArchitectureTests {
                     continue;
                 Record(logicalPath, $"{reference} -> {target}");
             }
+
+            ScanPartialQualifications(owner, logicalPath, code, namespaceMatches, declarations, Record);
 
             void Record(string path, string reference) {
                 if (!violations.TryGetValue(path, out var set))
@@ -468,6 +537,181 @@ public class ModuleArchitectureTests {
                 set.Add($"<Using Include=\"{part}\"> -> {target}");
             }
         }
+    }
+
+    private sealed record Declarations(HashSet<string> Namespaces, Dictionary<string, HashSet<string>> Types);
+
+    private static Declarations CollectDeclarations(
+        SolutionProject project,
+        IReadOnlyDictionary<string, string> ownSources) {
+        var allProjects = SolutionProjects();
+        var closure = ProjectClosure(project, allProjects);
+        var files = new List<(string LogicalPath, string Text)>();
+        foreach (var member in closure) {
+            if (member.FullPath == project.FullPath) {
+                foreach (var (logicalPath, text) in ownSources)
+                    files.Add((logicalPath, text));
+            } else {
+                foreach (var file in SourceFiles(member.Directory))
+                    files.Add((LogicalPath(file), File.ReadAllText(file)));
+            }
+        }
+        var namespaces = new HashSet<string>(StringComparer.Ordinal);
+        var types = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var (_, text) in files) {
+            var code = StripCommentsAndStrings(text);
+            var events = new List<(int Position, bool IsNamespace, string Name)>();
+            foreach (Match match in DeclaredNamespace.Matches(code))
+                events.Add((match.Index, true, match.Groups[1].Value));
+            foreach (Match match in TypeDeclarationPattern.Matches(code)) {
+                var name = match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value;
+                events.Add((match.Index, false, name));
+            }
+            events.Sort((left, right) => left.Position.CompareTo(right.Position));
+            var currentNamespace = string.Empty;
+            foreach (var (_, isNamespace, name) in events) {
+                if (isNamespace) {
+                    currentNamespace = name;
+                    var prefix = string.Empty;
+                    foreach (var segment in name.Split('.')) {
+                        prefix = prefix.Length == 0 ? segment : prefix + "." + segment;
+                        namespaces.Add(prefix);
+                    }
+                } else if (currentNamespace.Length > 0) {
+                    if (!types.TryGetValue(currentNamespace, out var names))
+                        types[currentNamespace] = names = new HashSet<string>(StringComparer.Ordinal);
+                    names.Add(name);
+                }
+            }
+        }
+        return new Declarations(namespaces, types);
+    }
+
+    private static List<SolutionProject> ProjectClosure(SolutionProject project, IReadOnlyList<SolutionProject> all) {
+        var byPath = all.ToDictionary(candidate => candidate.FullPath, StringComparer.OrdinalIgnoreCase);
+        var result = new List<SolutionProject>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pending = new Queue<SolutionProject>();
+        pending.Enqueue(project);
+        while (pending.Count > 0) {
+            var current = pending.Dequeue();
+            if (!seen.Add(current.FullPath))
+                continue;
+            result.Add(current);
+            var directory = Path.GetDirectoryName(current.FullPath)!;
+            foreach (var reference in XDocument.Load(current.FullPath).Descendants("ProjectReference")) {
+                var include = (string?)reference.Attribute("Include");
+                if (string.IsNullOrWhiteSpace(include))
+                    continue;
+                var targetPath = Path.GetFullPath(Path.Combine(directory, include.Replace('\\', Path.DirectorySeparatorChar)));
+                if (byPath.TryGetValue(targetPath, out var target))
+                    pending.Enqueue(target);
+            }
+        }
+        return result;
+    }
+
+    private static void ScanPartialQualifications(
+        string owner,
+        string logicalPath,
+        string code,
+        MatchCollection namespaceMatches,
+        Declarations declarations,
+        Action<string, string> record) {
+        var namespaceSpans = namespaceMatches
+            .Cast<Match>()
+            .Select(match => (Start: match.Groups[1].Index, End: match.Groups[1].Index + match.Groups[1].Length))
+            .ToList();
+        var nameofSpans = FindNameofSpans(code);
+        var aliases = UsingAliasPattern.Matches(code).Cast<Match>()
+            .Select(match => match.Groups[1].Value)
+            .ToHashSet(StringComparer.Ordinal);
+        var usingNamespaces = UsingNamespacePattern.Matches(code).Cast<Match>()
+            .Select(match => match.Groups[1].Value)
+            .ToList();
+
+        foreach (Match match in PartialModuleRootPattern.Matches(code)) {
+            var start = match.Index;
+            if (namespaceSpans.Any(span => start >= span.Start && start < span.End))
+                continue;
+            if (nameofSpans.Any(span => start >= span.Start && start < span.End))
+                continue;
+            var root = match.Groups["root"].Value;
+            if (aliases.Contains(root) || DeclaresName(code, root))
+                continue;
+            var currentNamespace = CurrentNamespaceAt(code, namespaceMatches, start);
+            var resolved = ResolveNamespaceRoot(root, currentNamespace, usingNamespaces, declarations);
+            if (resolved is null)
+                continue;
+            var chain = resolved + match.Groups["rest"].Value;
+            var target = TargetModule(chain) ?? TargetModule(resolved);
+            if (target is null || !IsForbidden(owner, target))
+                continue;
+            record(logicalPath, $"{root}{match.Groups["rest"].Value} -> {target}");
+        }
+    }
+
+    private static string CurrentNamespaceAt(string code, MatchCollection namespaceMatches, int position) {
+        var current = string.Empty;
+        var currentStart = -1;
+        foreach (Match match in namespaceMatches) {
+            if (match.Index <= position && match.Index > currentStart) {
+                currentStart = match.Index;
+                current = match.Groups[1].Value;
+            }
+        }
+        return current;
+    }
+
+    private static string? ResolveNamespaceRoot(
+        string root,
+        string currentNamespace,
+        IReadOnlyList<string> usingNamespaces,
+        Declarations declarations) {
+        var scope = currentNamespace;
+        while (true) {
+            if (scope.Length > 0
+                && declarations.Types.TryGetValue(scope, out var scopeTypes)
+                && scopeTypes.Contains(root))
+                return null;
+            if (usingNamespaces.Any(ns => declarations.Types.TryGetValue(ns, out var importedTypes) && importedTypes.Contains(root)))
+                return null;
+            if (scope.Length > 0) {
+                var candidate = scope + "." + root;
+                if (declarations.Namespaces.Contains(candidate))
+                    return candidate;
+                var dot = scope.LastIndexOf('.');
+                scope = dot < 0 ? string.Empty : scope[..dot];
+                continue;
+            }
+            return declarations.Namespaces.Contains(root) ? root : null;
+        }
+    }
+
+    private static bool DeclaresName(string code, string name) {
+        var escaped = Regex.Escape(name);
+        if (Regex.IsMatch(code, $@"\b(?:var|bool|byte|sbyte|short|ushort|int|uint|long|ulong|float|double|decimal|string|char|object|dynamic|nint|nuint)\s+@?{escaped}\b"))
+            return true;
+        if (Regex.IsMatch(code, $@"\b[A-Z][A-Za-z0-9_]*(?:\s*<[^;{{}}()=]*>)?\??\s+@?{escaped}\b"))
+            return true;
+        if (Regex.IsMatch(code, $@"\b@?{escaped}\s*(?:[+\-*/%&|^]?=(?!=)|\+\+|--)"))
+            return true;
+        return false;
+    }
+
+    private static List<(int Start, int End)> FindNameofSpans(string code) {
+        var spans = new List<(int, int)>();
+        foreach (Match match in Regex.Matches(code, @"\bnameof\s*\(")) {
+            var depth = 1;
+            var at = match.Index + match.Length;
+            while (at < code.Length && depth > 0) {
+                if (code[at] == '(') depth++;
+                else if (code[at] == ')') depth--;
+                at++;
+            }
+            spans.Add((match.Index, at));
+        }
+        return spans;
     }
 
     private static bool IsForbidden(string owner, string target) {
@@ -584,60 +828,193 @@ public class ModuleArchitectureTests {
     private static Regex AssemblyGrant() =>
         new(@"\[assembly\s*:\s*InternalsVisibleTo\s*\(\s*""([^""]+)""", RegexOptions.Compiled);
 
-    /// <summary>Removes comments and string/char literals so only real code references remain.</summary>
+    /// <summary>
+    /// Removes comments and non-interpolated string/char literals so only real code references
+    /// remain. Code inside <c>{...}</c> interpolation holes of regular, verbatim and raw
+    /// interpolated strings is preserved and scanned; escaped <c>{{</c>/<c>}}</c> stay literal.
+    /// </summary>
     private static string StripCommentsAndStrings(string text) {
-        var builder = new StringBuilder(text.Length);
-        for (var i = 0; i < text.Length; i++) {
-            var current = text[i];
-            if (current == '/' && i + 1 < text.Length && text[i + 1] == '/') {
-                while (i < text.Length && text[i] != '\n') i++;
-                builder.Append('\n');
+        var output = new StringBuilder(text.Length);
+        var at = 0;
+        ScanCode(text, ref at, output, stopAtCloseBrace: false, closeBraces: 1);
+        return output.ToString();
+    }
+
+    private static void ScanCode(string text, ref int at, StringBuilder output, bool stopAtCloseBrace, int closeBraces) {
+        var braceDepth = 0;
+        while (at < text.Length) {
+            var current = text[at];
+            if (current == '/' && at + 1 < text.Length && text[at + 1] == '/') {
+                while (at < text.Length && text[at] != '\n') at++;
+                output.Append('\n');
                 continue;
             }
-            if (current == '/' && i + 1 < text.Length && text[i + 1] == '*') {
-                i += 2;
-                while (i + 1 < text.Length && !(text[i] == '*' && text[i + 1] == '/')) i++;
-                i++;
-                builder.Append(' ');
+            if (current == '/' && at + 1 < text.Length && text[at + 1] == '*') {
+                at += 2;
+                while (at + 1 < text.Length && !(text[at] == '*' && text[at + 1] == '/')) at++;
+                at = Math.Min(text.Length, at + 2);
+                output.Append(' ');
                 continue;
             }
-            if (current == '"') {
-                var quoteRun = 1;
-                while (i + quoteRun < text.Length && text[i + quoteRun] == '"') quoteRun++;
-                if (quoteRun >= 3) {
-                    var delimiter = new string('"', quoteRun);
-                    var close = text.IndexOf(delimiter, i + quoteRun, StringComparison.Ordinal);
-                    i = close < 0 ? text.Length - 1 : close + quoteRun - 1;
-                    builder.Append("\"\"");
+            if (TryReadString(text, ref at, output))
+                continue;
+            if (current == '\'') {
+                at++;
+                while (at < text.Length && text[at] != '\'') {
+                    if (text[at] == '\\') at++;
+                    at++;
+                }
+                if (at < text.Length) at++;
+                output.Append("''");
+                continue;
+            }
+            if (stopAtCloseBrace) {
+                if (current == '{') {
+                    braceDepth++;
+                    output.Append(current);
+                    at++;
                     continue;
                 }
-                var verbatim = (i > 0 && text[i - 1] == '@')
-                    || (i > 1 && text[i - 1] == '$' && text[i - 2] == '@')
-                    || (i > 1 && text[i - 1] == '@' && text[i - 2] == '$');
-                i++;
-                while (i < text.Length) {
-                    if (!verbatim && text[i] == '\\') { i += 2; continue; }
-                    if (text[i] == '"') {
-                        if (verbatim && i + 1 < text.Length && text[i + 1] == '"') { i += 2; continue; }
-                        break;
+                if (current == '}' && braceDepth == 0) {
+                    if (CountRun(text, at, '}') >= closeBraces) {
+                        at += closeBraces;
+                        return;
                     }
-                    i++;
+                    output.Append(current);
+                    at++;
+                    continue;
                 }
-                builder.Append("\"\"");
-                continue;
-            }
-            if (current == '\'') {
-                i++;
-                while (i < text.Length && text[i] != '\'') {
-                    if (text[i] == '\\') i++;
-                    i++;
+                if (current == '}' && braceDepth > 0) {
+                    braceDepth--;
+                    output.Append(current);
+                    at++;
+                    continue;
                 }
-                builder.Append("''");
-                continue;
             }
-            builder.Append(current);
+            output.Append(current);
+            at++;
         }
-        return builder.ToString();
+    }
+
+    private static bool TryReadString(string text, ref int at, StringBuilder output) {
+        var i = at;
+        var dollars = 0;
+        var verbatim = false;
+        if (text[i] == '@') {
+            verbatim = true;
+            i++;
+            while (i < text.Length && text[i] == '$') { dollars++; i++; }
+        } else {
+            while (i < text.Length && text[i] == '$') { dollars++; i++; }
+            if (dollars > 0 && i < text.Length && text[i] == '@') { verbatim = true; i++; }
+        }
+        if (i >= text.Length || text[i] != '"')
+            return false;
+
+        var quoteStart = i;
+        var quoteRun = 0;
+        while (i < text.Length && text[i] == '"') { quoteRun++; i++; }
+        if (!verbatim && quoteRun >= 3) {
+            if (dollars == 0) {
+                var delimiter = new string('"', quoteRun);
+                var close = text.IndexOf(delimiter, i, StringComparison.Ordinal);
+                at = close < 0 ? text.Length : close + quoteRun;
+                output.Append("\"\"");
+                return true;
+            }
+            at = i;
+            ScanRawInterpolatedContent(text, ref at, output, quoteRun, dollars);
+            return true;
+        }
+
+        at = quoteStart + 1;
+        if (dollars > 0) {
+            ScanInterpolatedContent(text, ref at, output, verbatim);
+            return true;
+        }
+        if (verbatim)
+            ScanVerbatimString(text, ref at);
+        else
+            ScanRegularString(text, ref at);
+        output.Append("\"\"");
+        return true;
+    }
+
+    private static void ScanRegularString(string text, ref int at) {
+        while (at < text.Length) {
+            if (text[at] == '\\') { at += 2; continue; }
+            if (text[at] == '"') { at++; return; }
+            if (text[at] == '\n') return;
+            at++;
+        }
+    }
+
+    private static void ScanVerbatimString(string text, ref int at) {
+        while (at < text.Length) {
+            if (text[at] == '"') {
+                if (at + 1 < text.Length && text[at + 1] == '"') { at += 2; continue; }
+                at++;
+                return;
+            }
+            at++;
+        }
+    }
+
+    private static void ScanInterpolatedContent(string text, ref int at, StringBuilder output, bool verbatim) {
+        while (at < text.Length) {
+            var current = text[at];
+            if (current == '{') {
+                if (at + 1 < text.Length && text[at + 1] == '{') { at += 2; continue; }
+                at++;
+                output.Append(' ');
+                ScanCode(text, ref at, output, stopAtCloseBrace: true, closeBraces: 1);
+                output.Append(' ');
+                continue;
+            }
+            if (current == '}') {
+                if (at + 1 < text.Length && text[at + 1] == '}') { at += 2; continue; }
+                at++;
+                continue;
+            }
+            if (!verbatim && current == '\\') { at += 2; continue; }
+            if (verbatim && current == '"' && at + 1 < text.Length && text[at + 1] == '"') { at += 2; continue; }
+            if (current == '"') { at++; return; }
+            if (!verbatim && current == '\n') return;
+            at++;
+        }
+    }
+
+    private static void ScanRawInterpolatedContent(string text, ref int at, StringBuilder output, int quoteRun, int dollars) {
+        while (at < text.Length) {
+            if (text[at] == '"') {
+                var run = CountRun(text, at, '"');
+                if (run >= quoteRun) {
+                    at += quoteRun;
+                    return;
+                }
+                at += run;
+                continue;
+            }
+            if (text[at] == '{') {
+                var run = CountRun(text, at, '{');
+                if (run == dollars) {
+                    at += run;
+                    output.Append(' ');
+                    ScanCode(text, ref at, output, stopAtCloseBrace: true, closeBraces: dollars);
+                    output.Append(' ');
+                    continue;
+                }
+                at += run;
+                continue;
+            }
+            at++;
+        }
+    }
+
+    private static int CountRun(string text, int at, char value) {
+        var length = 0;
+        while (at + length < text.Length && text[at + length] == value) length++;
+        return length;
     }
 
     private static string FindRepoRoot() {

@@ -52,8 +52,8 @@ public class ActionScopeTouchShapeTests {
 
     // ── the closed-set tripwire (amendment 2) ──────────────────────────
 
-    static readonly ExtensionCatalog ProbeCatalog = ExtensionCatalog.Core.With(new SqliteLibrary()).With(new HttpLibrary());
-    static readonly string[] ProbeSeed = [.. ExtensionCatalog.ProductAuthoring, "sqlite"];
+    static readonly LibraryCatalog ProbeCatalog = LibraryCatalog.Core.With(new SqliteLibrary()).With(new HttpLibrary());
+    static readonly string[] ProbeSeed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
 
     /// <summary>
     /// Methods that write <c>this</c> with no Touch of their own, each with its reason. Anything else that writes

@@ -256,7 +256,7 @@ internal static class ResolverErrorSiteScanner {
     public static Exception? Capture(string text) {
         using var trace = Poly.Grammar.MatchTrace.Begin();
         try {
-            var session = DomainSession.ForSource(text, ExtensionCatalog.ProductAuthoring, ProductCatalog.Catalog);
+            var session = DomainSession.ForSource(text, LibraryCatalog.ProductAuthoring, ProductCatalog.Catalog);
             new DomainResolver(DslSyntaxTree.Parse(text), session).Resolve();
             return null;
         }

@@ -12,7 +12,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// </summary>
 public sealed class DuplicatePropertyNameTests {
     private static CompileResult Compile(string dsl) =>
-        new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring))
+        new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring))
             .Compile(dsl, "duplicate-property.poly");
 
     [Test]

@@ -26,7 +26,7 @@ public sealed class DslCompilerSelectionTests {
         _ => "persistence",
     };
 
-    private static SessionOptions DbOptions(ExtensionCatalog catalog, DbmsPack pack) =>
+    private static SessionOptions DbOptions(LibraryCatalog catalog, DbmsPack pack) =>
         new(catalog, ProductCatalog.ImplicitIds) { StorageVendor = VendorId(pack) };
 
     private static string DbContextOf(Compiler.CompileResult result) =>

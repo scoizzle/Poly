@@ -212,7 +212,7 @@ public sealed class PublicNavigationClosureTests {
             }
             """;
 
-        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring))
+        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring))
             .Compile(Dsl, "n.poly");
 
         await Assert.That(result.Diagnostics.Count(d => d.Code == "DMCON019")).IsEqualTo(0);

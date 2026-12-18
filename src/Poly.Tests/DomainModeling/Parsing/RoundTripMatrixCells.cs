@@ -12,7 +12,7 @@ internal enum CellSession {
     /// <summary>No extensions: <c>DomainSession.ForExtensions([])</c>.</summary>
     Bare,
 
-    /// <summary>The authoring session (<c>ExtensionCatalog.Core.Authoring</c>): the SQL <c>column</c>/<c>table</c> annotations are registered.</summary>
+    /// <summary>The authoring session (<c>LibraryCatalog.Core.Authoring</c>): the SQL <c>column</c>/<c>table</c> annotations are registered.</summary>
     Authoring,
 
     /// <summary>The temporal extension: durations (<c>12 days</c>) print and parse.</summary>
@@ -238,7 +238,7 @@ internal static class RoundTripMatrixCells {
 
         // durations, one per unit (the temporal extension)
         foreach (var unit in Enum.GetValues<DurationUnit>())
-            Add("duration", unit.ToString(), () => DomainWithExtensions([ExtensionCatalog.TemporalId], Ent("A", [Prop("Wait", "Duration", new DefaultValueConstraint(new Duration(12, unit)))])), CellSession.Temporal, Cov(unit));
+            Add("duration", unit.ToString(), () => DomainWithExtensions([LibraryCatalog.TemporalId], Ent("A", [Prop("Wait", "Duration", new DefaultValueConstraint(new Duration(12, unit)))])), CellSession.Temporal, Cov(unit));
 
         return cells;
     }

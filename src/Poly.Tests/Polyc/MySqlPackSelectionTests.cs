@@ -11,7 +11,7 @@ namespace Poly.Tests.Polyc;
 public sealed class MySqlPackSelectionTests {
     private const string Doc = "domain L\nuses mysql\n\nJob: entity {\n  N: Number\n}\n";
 
-    private static PolyCompiler CompilerOver(ExtensionCatalog catalog) =>
+    private static PolyCompiler CompilerOver(LibraryCatalog catalog) =>
         new(catalog, new SessionOptions(catalog, ProductCatalog.ImplicitIds));
 
     private static CompileDiagnostic MySqlDiagnostic(PolyCompiler compiler) =>

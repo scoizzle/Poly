@@ -13,11 +13,11 @@ namespace Poly.Tests.TestHelpers;
 /// </summary>
 public sealed class GoldenDomainsTests {
     // Same session factory EmitGoldenTests compiles with.
-    private static readonly ExtensionCatalog Catalog = ExtensionCatalog.Core
+    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
-    private static readonly string[] Seed = [.. ExtensionCatalog.ProductAuthoring, "sqlite"];
+    private static readonly string[] Seed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
 
     [Test]
     public async Task All_EveryPathExists_AndParsesWithTheSessionFactory() {

@@ -18,11 +18,11 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// Run it with: dotnet run --project src/Poly.Tests/Poly.Tests.csproj -- --treenode-filter "/*/*/CascadingErrorReportTests/*" --output Detailed
 /// </summary>
 public sealed class CascadingErrorReportTests {
-    private static readonly ExtensionCatalog Catalog = ExtensionCatalog.Core
+    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
-    private static readonly string[] Seed = [.. ExtensionCatalog.ProductAuthoring, "sqlite"];
+    private static readonly string[] Seed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
 
     // The live probes and the demo, minus the probe that is invalid by design.
     private static readonly string[] SampleRoots = ["docs/probes", "demo/live"];

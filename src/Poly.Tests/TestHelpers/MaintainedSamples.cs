@@ -21,11 +21,11 @@ public static class MaintainedSamples {
     public sealed record Sample(
         string Path, string Outcome, int VmErrors, int VmWarnings, string VmErrorMessages, string[] Diagnostics);
 
-    private static readonly ExtensionCatalog Catalog = ExtensionCatalog.Core
+    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
-    private static readonly string[] Seed = [.. ExtensionCatalog.ProductAuthoring, "sqlite"];
+    private static readonly string[] Seed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
 
     private static readonly string[] SampleRoots = ["docs/probes", "demo/live"];
 

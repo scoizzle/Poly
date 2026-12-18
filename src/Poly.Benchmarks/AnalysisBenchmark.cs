@@ -21,7 +21,7 @@ namespace Poly.Benchmarks;
 /// <b>Session.</b> The cases are built on <see cref="BenchmarkSupport.AuthoringSession"/>:
 /// <c>LibrarySelection.Load</c> over <c>[storage, persistence]</c> with the authoring pack, the same
 /// authoring pipeline <c>PolyCompiler</c> runs for the define gate (<c>apply_dsl</c> /
-/// <c>validate_dsl</c>). It differs only in catalog — <see cref="ExtensionCatalog.Core"/> here,
+/// <c>validate_dsl</c>). It differs only in catalog — <see cref="LibraryCatalog.Core"/> here,
 /// <c>ProductCatalog.Model</c> there. That is analysis-neutral for these ten documents: none lists
 /// a vendor <c>uses</c> id, so the vendor libraries contribute no analyzer, and the one library
 /// Core adds (<c>tests</c>, the tests-artifact pass) contributes no error to any of them. Libraries

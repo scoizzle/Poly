@@ -141,19 +141,19 @@ internal static class PrintBaselineBuiltCases {
         cases.Add(Printed("value-types", bare, () => Dom(Val("V", [Prop("X", "Number")], Visibility.Public), Val("W", [Prop("Y", "Text", new LengthConstraint(1, 5))]))));
         cases.Add(Printed("facet-unregistered-annotation", bare, () => Dom(Ent("A", [Prop("Name") with { Facets = [new Annotation("nosuch", new Dictionary<string, AnnotationValue> { ["0"] = new AnnotationString("x") })] }]))));
         cases.Add(Printed("facet-unregistered-type", bare, () => Dom(Ent("A", [Prop("Name") with { Facets = [new UnregisteredFacet()] }]))));
-        cases.Add(Printed("annotation-registry-printer", "AnnotationRegistry of ExtensionCatalog.Core.Authoring",
+        cases.Add(Printed("annotation-registry-printer", "AnnotationRegistry of LibraryCatalog.Core.Authoring",
             () => Dom(Ent("A", [Prop("Name") with { Facets = [new Annotation("column", new Dictionary<string, AnnotationValue> { ["0"] = new AnnotationString("N") })] }]) with { Facets = [new Annotation("table", new Dictionary<string, AnnotationValue> { ["0"] = new AnnotationString("T") })] }),
-            () => new DomainDslPrinter(ExtensionCatalog.Core.Authoring.Annotations)));
+            () => new DomainDslPrinter(LibraryCatalog.Core.Authoring.Annotations)));
 
         // uses: elision against the implicit set, and a pinned uses
         var implicitIds = ProductCatalog.ImplicitIds;
         cases.Add(Printed("implicit-ids-elided", bare + "; implicitIds=ProductCatalog.ImplicitIds",
             () => DomWith(implicitIds, Ent("A", [Prop("Name")])), () => new DomainDslPrinter(Bare, implicitIds)));
         cases.Add(Printed("implicit-ids-not-elided", bare + "; implicitIds=ProductCatalog.ImplicitIds",
-            () => DomWith([ExtensionCatalog.StorageFacetsId], Ent("A", [Prop("Name")])), () => new DomainDslPrinter(Bare, implicitIds)));
+            () => DomWith([LibraryCatalog.StorageFacetsId], Ent("A", [Prop("Name")])), () => new DomainDslPrinter(Bare, implicitIds)));
         cases.Add(Printed("uses-pinned", bare,
-            () => DomWith([ExtensionCatalog.StorageFacetsId], Ent("A", [Prop("Name")])) with {
-                ImportedContracts = [Contract("Pkg", ContractSourceKind.ExternalProvider, "pkg", "v1", []) with { UsesId = ExtensionCatalog.StorageFacetsId, Pin = "2024-11-20" }],
+            () => DomWith([LibraryCatalog.StorageFacetsId], Ent("A", [Prop("Name")])) with {
+                ImportedContracts = [Contract("Pkg", ContractSourceKind.ExternalProvider, "pkg", "v1", []) with { UsesId = LibraryCatalog.StorageFacetsId, Pin = "2024-11-20" }],
             }));
 
         // literals

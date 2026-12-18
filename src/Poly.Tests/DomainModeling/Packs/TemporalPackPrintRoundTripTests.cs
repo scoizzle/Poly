@@ -14,7 +14,7 @@ namespace Poly.Tests.DomainModeling.Packs;
 /// </summary>
 public sealed class TemporalPackPrintRoundTripTests {
     private static DomainSession TemporalInputs() =>
-        ExtensionCatalog.Core.Language;
+        LibraryCatalog.Core.Language;
 
     private const string TemporalDomain = """
         domain TemporalDomain

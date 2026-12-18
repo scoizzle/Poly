@@ -20,11 +20,11 @@ public sealed class DiagnosticElementGapTests {
         // Empty on purpose: every fixture diagnostic today points at a DomainObject.
     };
 
-    private static readonly ExtensionCatalog Catalog = ExtensionCatalog.Core
+    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
-    private static readonly string[] Seed = [.. ExtensionCatalog.ProductAuthoring, "sqlite"];
+    private static readonly string[] Seed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
 
     // Live probes and demo — same roots CascadingErrorReportTests uses.
     private static readonly string[] SampleRoots = ["docs/probes", "demo/live"];

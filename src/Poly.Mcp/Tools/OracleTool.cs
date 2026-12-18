@@ -36,7 +36,7 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
                 failure = InvalidExpression(parseFailure.Error.Message);
                 break;
             case DomainExpression parsed:
-                switch (DslExpressionFragment.TryResolve(parsed, ExtensionCatalog.Core.Authoring)) {
+                switch (DslExpressionFragment.TryResolve(parsed, LibraryCatalog.Core.Authoring)) {
                     case ParseFailure resolveFailure:
                         failure = InvalidExpression(resolveFailure.Error.Message);
                         break;

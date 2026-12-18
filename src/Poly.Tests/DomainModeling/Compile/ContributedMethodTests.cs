@@ -526,8 +526,8 @@ public class ContributedMethodTests {
         string poly, IDomainLibrary library, bool withPersistence = true, params DomainChange[] afterParse) {
         var builder = SessionBuilder.CreateEmpty();
         builder.LoadCore();
-        foreach (var id in ExtensionCatalog.ProductAuthoring)
-            builder.Load(ExtensionCatalog.Core.Resolve(id));
+        foreach (var id in LibraryCatalog.ProductAuthoring)
+            builder.Load(LibraryCatalog.Core.Resolve(id));
         // The storage request facts need the persistence pass. A proof that the
         // fail-closed error works opts out explicitly.
         if (withPersistence)

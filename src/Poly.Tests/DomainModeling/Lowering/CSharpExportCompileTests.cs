@@ -19,11 +19,11 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// with warnings as errors. Created standalone here; later export slices extend it.
 /// </summary>
 public sealed class CSharpExportCompileTests {
-    private static readonly ExtensionCatalog Catalog = ExtensionCatalog.Core
+    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
-    private static readonly string[] Seed = [.. ExtensionCatalog.ProductAuthoring, "sqlite"];
+    private static readonly string[] Seed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
 
     private sealed record Exported(IReadOnlyList<(string FileName, string Source)> Files, CSharpCompilation Compilation) {
         public string AllText => string.Join("\n", Files.Select(f => f.Source));

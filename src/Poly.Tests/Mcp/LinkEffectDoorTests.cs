@@ -78,7 +78,7 @@ public class LinkEffectDoorTests {
 
     [Test]
     public async Task PolycBuild_Refuses_AtTheActionPlacement() {
-        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.Seed("authoring")));
+        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.Seed("authoring")));
 
         var result = compiler.Compile(Dsl, "board.poly");
 

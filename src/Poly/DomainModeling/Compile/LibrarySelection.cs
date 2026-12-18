@@ -96,7 +96,7 @@ public static class LibrarySelection {
     /// <c>persistence</c> listed beside one goes: both register the storage pass, and loading both is refused.
     /// The same rule <see cref="ApplyStorageVendor"/> applies for a host's vendor.
     /// </summary>
-    private static IReadOnlyList<string> WithoutPersistenceBesideAVendor(IReadOnlyList<string> ids, ExtensionCatalog catalog) {
+    private static IReadOnlyList<string> WithoutPersistenceBesideAVendor(IReadOnlyList<string> ids, LibraryCatalog catalog) {
         if (!ids.Contains(PersistenceEmitLibrary.LibraryId, StringComparer.Ordinal))
             return ids;
         var providers = catalog.ProvidersOf(new UniqueConstraint());
@@ -116,7 +116,7 @@ public static class LibrarySelection {
     /// the vendor is appended.
     /// </summary>
     private static void ApplyStorageVendor(
-        List<string> ids, string vendor, bool fromDocument, ExtensionCatalog catalog) {
+        List<string> ids, string vendor, bool fromDocument, LibraryCatalog catalog) {
         catalog.Resolve(vendor);
         var providers = catalog.ProvidersOf(new UniqueConstraint());
         if (!providers.Contains(vendor, StringComparer.Ordinal))
@@ -178,7 +178,7 @@ public static class LibrarySelection {
         SessionOptions.ValidateIds(options.HostIds, nameof(SessionOptions.HostIds));
         var builder = SessionBuilder.CreateEmpty();
         builder.LoadCore();
-        if (!ids.Any(id => string.Equals(id, ExtensionCatalog.TemporalId, StringComparison.Ordinal)))
+        if (!ids.Any(id => string.Equals(id, LibraryCatalog.TemporalId, StringComparison.Ordinal)))
             builder.LoadTemporal();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var id in ids) {

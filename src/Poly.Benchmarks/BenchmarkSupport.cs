@@ -60,7 +60,7 @@ public static class BenchmarkSupport {
             return LibrarySelection.Load(
                 DslSyntaxTree.Parse(text),
                 new SessionOptions(
-                    ExtensionCatalog.Core, [ExtensionCatalog.StorageFacetsId, PersistenceEmitLibrary.LibraryId]) {
+                    LibraryCatalog.Core, [LibraryCatalog.StorageFacetsId, PersistenceEmitLibrary.LibraryId]) {
                     Authoring = true,
                 });
         }

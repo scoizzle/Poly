@@ -146,7 +146,7 @@ Secondary context only (naming, not a source of principles): `docs/decisions/202
 
 **Where it lives in code.**
 
-- Catalog of known ids: `Poly/DomainModeling/Compile/ExtensionCatalog.cs`. Core in-assembly libraries: `temporal`, `storage`, `persistence`. Temporal is implicit at Load and is not a product-language seed; the authoring seed is `storage`.
+- Catalog of known ids: `Poly/DomainModeling/Compile/LibraryCatalog.cs`. Core in-assembly libraries: `temporal`, `storage`, `persistence`. Temporal is implicit at Load and is not a product-language seed; the authoring seed is `storage`.
 - Library contract: `Poly/DomainModeling/Compile/IDomainLibrary.cs` (`Id`, `Register`, optional primitive seeds).
 - Mutable assembly, then freeze: `Poly/DomainModeling/Compile/SessionBuilder.cs` (`Load`, `AddAnalyzer`, `AddArtifactContributor`, `Build`). Duplicate library id or duplicate analyzer pass name throws.
 - Session construction from ids: `DomainSession.ForExtensions`, `DomainSession.Open` (ids taken from an existing domain), `DomainSession.ForSource` (peek `uses` from text, else a seed) in `Poly/DomainModeling/Compile/DomainSession.cs`. Peek: `Poly/DomainModeling/Compile/DomainCompilation.cs`.
@@ -156,7 +156,7 @@ Secondary context only (naming, not a source of principles): `docs/decisions/202
 
 **Observation:** Load happens *before* a full parse when compiling from text (`ForSource` / `DslCompiler.OpenCompileSession` peeks `uses`, loads, then parses). The logical story is “know ids, then parse.” The code peeks just enough of the header to load, then parses with those tables.
 
-**Observation:** The compiler catalog (`DslCompiler`) adds sqlite, sqlserver, and http on top of `ExtensionCatalog.Core`. A core-only session cannot resolve `uses http` or `uses sqlite`.
+**Observation:** The compiler catalog (`DslCompiler`) adds sqlite, sqlserver, and http on top of `LibraryCatalog.Core`. A core-only session cannot resolve `uses http` or `uses sqlite`.
 
 ---
 

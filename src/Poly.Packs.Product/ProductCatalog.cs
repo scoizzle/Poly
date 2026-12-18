@@ -16,7 +16,7 @@ namespace Poly.Packs.Product;
 /// (<c>MySqlRefusal</c>), never silently unknown: the pack ships but has no host provider.
 /// </summary>
 public static class ProductCatalog {
-    public static ExtensionCatalog Catalog { get; } = Build(wired: true, hostVendor: null);
+    public static LibraryCatalog Catalog { get; } = Build(wired: true, hostVendor: null);
 
     /// <summary>
     /// Why <c>uses mysql</c> is refused: <c>Poly.Packs.MySql</c> ships a model library, but the
@@ -42,16 +42,16 @@ public static class ProductCatalog {
     /// MCP harness simulates and exports from this, so a workspace never emits a DbContext or a
     /// Program.cs it did not ask for.
     /// </summary>
-    public static ExtensionCatalog Model { get; } = Build(wired: false, hostVendor: null);
+    public static LibraryCatalog Model { get; } = Build(wired: false, hostVendor: null);
 
     /// <summary>
     /// A fresh wired catalog. <paramref name="hostVendor"/> pins the vendor the Minimal API host
     /// emits (<c>sqlite</c>, <c>sqlserver</c>, anything else means the in-memory provider);
     /// null takes it from the vendor id the domain loads.
     /// </summary>
-    public static ExtensionCatalog Create(string? hostVendor = null) => Build(wired: true, hostVendor);
+    public static LibraryCatalog Create(string? hostVendor = null) => Build(wired: true, hostVendor);
 
-    private static ExtensionCatalog Build(bool wired, string? hostVendor) => new ExtensionCatalog()
+    private static LibraryCatalog Build(bool wired, string? hostVendor) => new LibraryCatalog()
         .With(new TemporalLibrary())
         .With(new StorageFacetLibrary())
         .With(new PersistenceEmitLibrary(wired ? new DbContextArtifactContributor() : null))

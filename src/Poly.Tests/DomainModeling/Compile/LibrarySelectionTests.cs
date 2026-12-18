@@ -14,7 +14,7 @@ namespace Poly.Tests.DomainModeling.Compile;
 /// <summary>
 /// C-01 session options and library selection. T2a pins the shape C-01 must
 /// preserve; T1/T4/T5 record the <see cref="DomainSession.WithDomain"/> reload
-/// bugs (the reload falls back to <see cref="ExtensionCatalog.Core"/>).
+/// bugs (the reload falls back to <see cref="LibraryCatalog.Core"/>).
 /// Step 1 asserts only no-throw, <c>Extensions</c>, <c>Target</c> and
 /// <c>CanAccept</c>; the <c>Options.*</c> assertions arrive with the API (B3).
 /// </summary>
@@ -26,8 +26,8 @@ public sealed class LibrarySelectionTests {
 
     private static DslSyntaxTree TreeWithoutUses() => DslSyntaxTree.Parse(DomainWithoutUses);
 
-    private static ExtensionCatalog ProbeCatalog() =>
-        new ExtensionCatalog().With(new ProbeLibrary("x", new ProbeAnnotation("xmark")));
+    private static LibraryCatalog ProbeCatalog() =>
+        new LibraryCatalog().With(new ProbeLibrary("x", new ProbeAnnotation("xmark")));
 
     /// <summary>
     /// Green on master: the two document factories load the same libraries and
@@ -36,8 +36,8 @@ public sealed class LibrarySelectionTests {
     [Test]
     public async Task DocumentFactories_ShareIdsAndContributions_DifferOnlyByAuthoring() {
         var tree = TreeWithoutUses();
-        var document = DomainSession.Create(tree.Uses, SessionOptions.Bare(ExtensionCatalog.Core));
-        var authoring = LibrarySelection.Load(tree, SessionOptions.Bare(ExtensionCatalog.Core) with { Authoring = true });
+        var document = DomainSession.Create(tree.Uses, SessionOptions.Bare(LibraryCatalog.Core));
+        var authoring = LibrarySelection.Load(tree, SessionOptions.Bare(LibraryCatalog.Core) with { Authoring = true });
 
         await Assert.That(document.Extensions).IsEmpty();
         await Assert.That(authoring.Extensions).IsEmpty();
@@ -54,7 +54,7 @@ public sealed class LibrarySelectionTests {
 
     /// <summary>
     /// Red on master: the reload resolves <c>x</c> against
-    /// <see cref="ExtensionCatalog.Core"/>, which cannot, and throws.
+    /// <see cref="LibraryCatalog.Core"/>, which cannot, and throws.
     /// </summary>
     [Test]
     public async Task WithDomain_AfterUsesChange_KeepsTheSessionCatalog() {
@@ -96,7 +96,7 @@ public sealed class LibrarySelectionTests {
     [Test]
     public async Task WithDomain_AfterUsesChange_KeepsTheAuthoringPack() {
         var session = LibrarySelection.Load(
-            TreeWithoutUses(), SessionOptions.Bare(ExtensionCatalog.Core) with { Authoring = true });
+            TreeWithoutUses(), SessionOptions.Bare(LibraryCatalog.Core) with { Authoring = true });
         await Assert.That(session.Annotations.CanAccept("column")).IsTrue();
 
         var reloaded = session.WithDomain(new Domain("D", []) { Extensions = ["temporal"] });
@@ -113,7 +113,7 @@ public sealed class LibrarySelectionTests {
     /// </summary>
     [Test]
     public async Task Resolve_NonEmptyUses_ReplacesImplicitIds() {
-        var catalog = new ExtensionCatalog()
+        var catalog = new LibraryCatalog()
             .With(new ProbeLibrary("x"))
             .With(new ProbeLibrary("y"));
         var options = new SessionOptions(catalog, ["x"]);
@@ -128,7 +128,7 @@ public sealed class LibrarySelectionTests {
     /// </summary>
     [Test]
     public async Task SessionOptions_BlankIdOrDuplicate_Throws() {
-        var catalog = new ExtensionCatalog();
+        var catalog = new LibraryCatalog();
         await Assert.That(() => new SessionOptions(catalog, ["storage", " "]))
             .Throws<ArgumentException>();
         await Assert.That(() => new SessionOptions(catalog, ["a", "a"]))
@@ -191,7 +191,7 @@ public sealed class LibrarySelectionTests {
     /// The product catalog's library set, built locally so the assertions do not
     /// move when P-04 adds a vendor pack to <see cref="ProductCatalog"/>.
     /// </summary>
-    private static ExtensionCatalog ProductLikeCatalog() => new ExtensionCatalog()
+    private static LibraryCatalog ProductLikeCatalog() => new LibraryCatalog()
         .With(new TemporalLibrary())
         .With(new StorageFacetLibrary())
         .With(new PersistenceEmitLibrary())
@@ -235,7 +235,7 @@ public sealed class LibrarySelectionTests {
     /// <summary>T6: targets and contract names are distinct and ordinal-sorted; seeds keep library order.</summary>
     [Test]
     public async Task Info_SortsAndDeduplicatesTargetsAndContracts() {
-        var catalog = new ExtensionCatalog()
+        var catalog = new LibraryCatalog()
             .With(new SortedProbeLibrary())
             .With(new SeedProbeLibrary());
 
@@ -249,7 +249,7 @@ public sealed class LibrarySelectionTests {
             .IsEqualTo("Zeta,Alpha");
     }
 
-    /// <summary>T2: an unknown id fails through <see cref="ExtensionCatalog.Resolve"/> and the message is shared.</summary>
+    /// <summary>T2: an unknown id fails through <see cref="LibraryCatalog.Resolve"/> and the message is shared.</summary>
     [Test]
     public async Task Info_UnknownId_ThrowsTheResolveMessage() {
         var catalog = ProductLikeCatalog();
@@ -283,7 +283,7 @@ public sealed class LibrarySelectionTests {
     [Test]
     public async Task KnownIds_NeverProbes() {
         var counting = new CountingLibrary("counted");
-        var catalog = new ExtensionCatalog().With(counting);
+        var catalog = new LibraryCatalog().With(counting);
 
         await Assert.That(string.Join(",", catalog.KnownIds)).IsEqualTo("counted");
         await Assert.That(counting.Registrations).IsEqualTo(0);
@@ -299,7 +299,7 @@ public sealed class LibrarySelectionTests {
     /// <summary>The Core library set's one constraint provider is <c>persistence</c>.</summary>
     [Test]
     public async Task CoreProvidersOf_Unique_IsPersistence() {
-        var providers = ExtensionCatalog.Core.ProvidersOf(new UniqueConstraint());
+        var providers = LibraryCatalog.Core.ProvidersOf(new UniqueConstraint());
 
         await Assert.That(string.Join(",", providers)).IsEqualTo("persistence");
     }
@@ -435,7 +435,7 @@ public sealed class LibrarySelectionTests {
     /// </summary>
     [Test]
     public async Task ProvidersOf_ReportsTheCatalogKey_NotTheCompilerLibraryId() {
-        var catalog = new ExtensionCatalog().With(new AliasedCompilerLibrary("alias", "unique-alias"));
+        var catalog = new LibraryCatalog().With(new AliasedCompilerLibrary("alias", "unique-alias"));
 
         var providers = catalog.ProvidersOf(new UniqueConstraint());
 
@@ -450,7 +450,7 @@ public sealed class LibrarySelectionTests {
     [Test]
     public async Task Probe_RegistersOnceUnderContention_AndWithChildReprobes() {
         var counting = new SlowCountingLibrary("counted");
-        var catalog = new ExtensionCatalog().With(counting);
+        var catalog = new LibraryCatalog().With(counting);
 
         Parallel.For(0, 32, i => { _ = catalog.Info("counted"); });
         await Assert.That(counting.Registrations).IsEqualTo(1);
@@ -467,7 +467,7 @@ public sealed class LibrarySelectionTests {
     [Test]
     public async Task Probe_ThrowingRegister_PropagatesAndIsCached() {
         var throwing = new ThrowingLibrary("boom");
-        var catalog = new ExtensionCatalog().With(throwing);
+        var catalog = new LibraryCatalog().With(throwing);
 
         await Assert.That(() => catalog.Info("boom"))
             .Throws<InvalidOperationException>()
@@ -478,7 +478,7 @@ public sealed class LibrarySelectionTests {
         await Assert.That(throwing.Registrations).IsEqualTo(1);
     }
 
-    private static ExtensionCatalog VendorCatalog() =>
+    private static LibraryCatalog VendorCatalog() =>
         ProductCatalog.Catalog.With(new ProbeLibrary("x"));
 
     private static IReadOnlyList<string> ResolveWithVendor(
@@ -548,7 +548,7 @@ public sealed class LibrarySelectionTests {
     /// </summary>
     [Test]
     public async Task ProvidersOf_ThrowingApplies_ThrowsOnEveryCall() {
-        var catalog = new ExtensionCatalog().With(new ThrowingAppliesLibrary("angry"));
+        var catalog = new LibraryCatalog().With(new ThrowingAppliesLibrary("angry"));
 
         for (var i = 0; i < 2; i++) {
             await Assert.That(() => catalog.ProvidersOf(new UniqueConstraint()))
@@ -599,7 +599,7 @@ public sealed class LibrarySelectionTests {
     /// <summary>C-04 F4: with no storage vendor, Resolve never probes the catalog's compilers.</summary>
     [Test]
     public async Task HostIds_WithoutAStorageVendor_DoNotProbeApplies() {
-        var catalog = new ExtensionCatalog().With(new ThrowingAppliesLibrary("angry"));
+        var catalog = new LibraryCatalog().With(new ThrowingAppliesLibrary("angry"));
         var options = new SessionOptions(catalog, []) { HostIds = ["angry"] };
 
         await Assert.That(LibrarySelection.Resolve([], options).SequenceEqual(["angry"])).IsTrue();
@@ -616,7 +616,7 @@ public sealed class LibrarySelectionTests {
     /// <summary>FX3: a throwing <c>Applies</c> propagates out of <c>ProvidersOf</c>.</summary>
     [Test]
     public async Task ProvidersOf_ThrowingApplies_Propagates() {
-        var catalog = new ExtensionCatalog().With(new ThrowingAppliesLibrary("angry"));
+        var catalog = new LibraryCatalog().With(new ThrowingAppliesLibrary("angry"));
 
         await Assert.That(() => catalog.ProvidersOf(new UniqueConstraint()))
             .Throws<InvalidOperationException>()
@@ -751,7 +751,7 @@ public sealed class LibrarySelectionTests {
 
     [Test]
     public async Task TargetError_CatalogWithNoTargets_SaysSo() {
-        await Assert.That(new ExtensionCatalog().TargetError("x"))
+        await Assert.That(new LibraryCatalog().TargetError("x"))
             .IsEqualTo("Unknown host target 'x'. This catalog declares no host targets.");
     }
 
@@ -761,7 +761,7 @@ public sealed class LibrarySelectionTests {
     /// </summary>
     [Test]
     public async Task Session_BlankTarget_ThrowsArgumentException_IncludingThroughWith() {
-        var catalog = ExtensionCatalog.Core;
+        var catalog = LibraryCatalog.Core;
         var positional = new SessionOptions(catalog, [], " ");
         await Assert.That(positional.Target).IsEqualTo(" ");
 
@@ -779,13 +779,13 @@ public sealed class LibrarySelectionTests {
     /// <summary>C-04 sign-off follow-up: <c>Load</c> re-validates ids a <c>with</c> set, as <c>Resolve</c> does.</summary>
     [Test]
     public async Task Load_BlankIdSetThroughWith_Throws() {
-        var bare = SessionOptions.Bare(ExtensionCatalog.Core);
+        var bare = SessionOptions.Bare(LibraryCatalog.Core);
 
         await Assert.That(() => LibrarySelection.Load([], bare with { ImplicitIds = [" "] }))
             .Throws<ArgumentException>();
         await Assert.That(() => LibrarySelection.Load([], bare with { HostIds = [" "] }))
             .Throws<ArgumentException>();
-        await Assert.That(ReferenceEquals(LibrarySelection.Load([], bare).Options.Catalog, ExtensionCatalog.Core)).IsTrue();
+        await Assert.That(ReferenceEquals(LibrarySelection.Load([], bare).Options.Catalog, LibraryCatalog.Core)).IsTrue();
     }
 
     private sealed class CountingLibrary(string id) : IDomainLibrary {

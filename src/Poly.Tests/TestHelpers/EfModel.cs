@@ -76,7 +76,7 @@ public sealed class EfModel : IDisposable {
 
     public static EfModel Create(string poly, string name = "Probe") {
         var compiled = CompiledFixtures.GetOrAdd(poly, _ => new Lazy<(Assembly Assembly, Type ContextType)>(() => {
-            var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring))
+            var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring))
                 .Compile(poly, name + ".poly");
             if (!result.Succeeded) {
                 throw new InvalidOperationException(
@@ -96,7 +96,7 @@ public sealed class EfModel : IDisposable {
     public static EfModel Create(Domain domain) {
         ArgumentNullException.ThrowIfNull(domain);
         var session = DomainSession.Create(
-            domain.Extensions, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring));
+            domain.Extensions, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring));
         var bound = domain with { Extensions = session.Extensions };
         var result = PolyCompiler.Produce(session, bound, session.Analyze(bound));
         if (!result.Succeeded) {

@@ -222,7 +222,7 @@ Suspended: stage {
 ---
 
 Every valid `.poly` document starts with a domain name. Optional `uses` lines list
-**extension ids** this compilation unit depends on. `polyc build` loads the implicit set
+**library ids** this compilation unit depends on. `polyc build` loads the implicit set
 `[storage, persistence]` when none are listed; a non-empty list replaces it, so a `unique`
 property needs `persistence` or a vendor library there — nothing adds it for you, and any other list is
 `DMLIB001` at define time (`polyc`, `poly_define`, `apply_dsl`). Temporal stays implicit; unknown or duplicate ids fail closed.
@@ -543,9 +543,9 @@ reference onto the element IRI.
 
 ### Export order and `uses`
 
-`export_dsl` prints declarations in the order they were authored. Top-level declarations are grouped by kind (enums, value types, entities, functions, contracts, bindings), each kind in model order. Entity members (properties, navigations, stages, actions, policies) print in authored order, with subscriptions last. Members added through incremental MCP tools print after the authored ones. A `uses` line is printed only when the domain's extension list differs from the implicit set (`storage`, `persistence`, in that order) or a `uses <id> <version>` pin is present, so a document that listed no `uses` exports without one. Export drops `uses temporal`; reading re-supplies it.
+`export_dsl` prints declarations in the order they were authored. Top-level declarations are grouped by kind (enums, value types, entities, functions, contracts, bindings), each kind in model order. Entity members (properties, navigations, stages, actions, policies) print in authored order, with subscriptions last. Members added through incremental MCP tools print after the authored ones. A `uses` line is printed only when the domain's library list differs from the implicit set (`storage`, `persistence`, in that order) or a `uses <id> <version>` pin is present, so a document that listed no `uses` exports without one. Export drops `uses temporal`; reading re-supplies it.
 
-Two consequences of the `uses` rule. First, a document that spells exactly the implicit set (`uses storage` then `uses persistence`) exports without those lines: the model is equal, the text is not. Second, an export without `uses` is not self-describing: applying it into a session that already holds other libraries keeps them (for example `uses http`), and `polyc --seed language` loads no libraries (`--seed authoring` is an alias for the implicit set). Write the `uses` lines you need into the document. This is an interim rule until the implicit set stops being recorded in the extension list.
+Two consequences of the `uses` rule. First, a document that spells exactly the implicit set (`uses storage` then `uses persistence`) exports without those lines: the model is equal, the text is not. Second, an export without `uses` is not self-describing: applying it into a session that already holds other libraries keeps them (for example `uses http`), and `polyc --seed language` loads no libraries (`--seed authoring` is an alias for the implicit set). Write the `uses` lines you need into the document. This is an interim rule until the implicit set stops being recorded in the library list.
 
 ## 4. Navigation Properties (N1 Relationships Only)
 
@@ -1557,7 +1557,7 @@ collections unless the document writes a nested quantifier.
 
 #### Temporal Clock Dates (`Now`, `Today`, durations)
 
-The **temporal library** (loaded by the product language default — MCP sessions and `ExtensionCatalog.Core.Language`)
+The **temporal library** (loaded by the product language default — MCP sessions and `LibraryCatalog.Core.Language`)
 owns the **Date**, **Time**, **DateTime**, and **Duration** catalog types, clock date values, and
 relative date arithmetic. These spellings parse to `Now` / `Today` / `DateOperation` IR, pass
 analysis, round-trip through `export_dsl`, and are authorable in **assign RHS and policy comparisons**:

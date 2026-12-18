@@ -22,7 +22,7 @@ public static class DomainFactory {
     /// <returns>A bootstrapped domain with built-in types and clean analysis.</returns>
     public static Domain Create(string name) {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return ApplyBuiltins(new Domain(name, []) { Extensions = [.. ExtensionCatalog.ProductLanguage] });
+        return ApplyBuiltins(new Domain(name, []) { Extensions = [.. LibraryCatalog.ProductLanguage] });
     }
 
     /// <summary>
@@ -35,7 +35,7 @@ public static class DomainFactory {
     public static Domain Create(string name, params DomainChange[] additionalChanges) {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
-        var withBuiltins = ApplyBuiltins(new Domain(name, []) { Extensions = [.. ExtensionCatalog.ProductLanguage] });
+        var withBuiltins = ApplyBuiltins(new Domain(name, []) { Extensions = [.. LibraryCatalog.ProductLanguage] });
 
         if (additionalChanges.Length == 0)
             return withBuiltins;
@@ -59,7 +59,7 @@ public static class DomainFactory {
     public static Domain Create(string name, Func<EvolutionBuilder, EvolutionBuilder> configure) {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
-        var withBuiltins = ApplyBuiltins(new Domain(name, []) { Extensions = [.. ExtensionCatalog.ProductLanguage] });
+        var withBuiltins = ApplyBuiltins(new Domain(name, []) { Extensions = [.. LibraryCatalog.ProductLanguage] });
 
         var evo = new DomainEvolution(withBuiltins);
         var builder = evo.Evolve();

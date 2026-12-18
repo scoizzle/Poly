@@ -52,7 +52,7 @@ public sealed class EmitTwiceVmAnalysisTests {
 
     [Test]
     public async Task Emit_DifferentDomain_AnalyzesAgain() {
-        var session = DomainSession.ForSource(Spotless, ExtensionCatalog.ProductAuthoring);
+        var session = DomainSession.ForSource(Spotless, LibraryCatalog.ProductAuthoring);
         var alpha = Apply(session, Spotless);
         var other = Apply(session, Beta);
 

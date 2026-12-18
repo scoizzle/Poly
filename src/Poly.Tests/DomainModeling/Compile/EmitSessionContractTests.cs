@@ -18,7 +18,7 @@ namespace Poly.Tests.DomainModeling.Compile;
 /// asserted as Syntax trees — not rendered C# text.
 /// </summary>
 public sealed class EmitSessionContractTests {
-    private static readonly ExtensionCatalog Catalog = ExtensionCatalog.Core
+    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 

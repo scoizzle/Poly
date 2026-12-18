@@ -211,17 +211,17 @@ public sealed partial class DomainSession {
     /// <summary>Loads libraries for an existing domain's extension ids. Unknown id throws.</summary>
     public static DomainSession Open(
         Domain domain,
-        ExtensionCatalog? catalog = null) {
+        LibraryCatalog? catalog = null) {
         ArgumentNullException.ThrowIfNull(domain);
-        return ForExtensions(domain.Extensions, catalog ?? ExtensionCatalog.Core).WithDomain(domain);
+        return ForExtensions(domain.Extensions, catalog ?? LibraryCatalog.Core).WithDomain(domain);
     }
 
     /// <summary>Loads libraries for explicit extension ids (parse/print/analyze before a domain exists). Unknown id throws.</summary>
     public static DomainSession ForExtensions(
         IReadOnlyList<string> extensions,
-        ExtensionCatalog? catalog = null) {
+        LibraryCatalog? catalog = null) {
         ArgumentNullException.ThrowIfNull(extensions);
-        return LibrarySelection.Load(extensions, SessionOptions.Bare(catalog ?? ExtensionCatalog.Core));
+        return LibrarySelection.Load(extensions, SessionOptions.Bare(catalog ?? LibraryCatalog.Core));
     }
 
     /// <summary>Loads the libraries <see cref="LibrarySelection.Resolve"/> selects for <paramref name="documentUses"/>.</summary>
@@ -234,10 +234,10 @@ public sealed partial class DomainSession {
     public static DomainSession ForSource(
         string poly,
         IReadOnlyList<string> seed,
-        ExtensionCatalog? catalog = null) {
+        LibraryCatalog? catalog = null) {
         ArgumentNullException.ThrowIfNull(poly);
         ArgumentNullException.ThrowIfNull(seed);
-        return Create(DslSyntaxTree.Parse(poly).Uses, new SessionOptions(catalog ?? ExtensionCatalog.Core, seed));
+        return Create(DslSyntaxTree.Parse(poly).Uses, new SessionOptions(catalog ?? LibraryCatalog.Core, seed));
     }
 
     /// <summary>Keeps tables when <c>uses</c> is unchanged; reloads when it changes.</summary>
@@ -260,7 +260,7 @@ public sealed partial class DomainSession {
     /// <summary>
     /// Analyzes <paramref name="domain"/> with this session's pipeline (type maps included) and its target type system.
     /// The session is bound before the pipeline so passes that ask the cache for maps
-    /// see this compilation, not a second session built from <see cref="ExtensionCatalog.Core"/>.
+    /// see this compilation, not a second session built from <see cref="LibraryCatalog.Core"/>.
     /// </summary>
     public AnalysisResult Analyze(Domain domain) {
         ArgumentNullException.ThrowIfNull(domain);

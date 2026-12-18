@@ -8,10 +8,10 @@ Immutable domain facts, evolution, analysis, and lower-to-AST. Product surface i
 ## Three nouns
 
 1. **Domain** — facts only (types, navs, contracts, `uses` ids). It does not load libraries.
-2. **Catalog** (`ExtensionCatalog`) — which libraries this process knows (`temporal`, `storage`, `sqlite`, …).
+2. **Catalog** (`LibraryCatalog`) — which libraries this process knows (`temporal`, `storage`, `sqlite`, …).
 3. **Session** (`DomainSession`) — this unit’s concept bindings: meaning, folds, type maps, artifacts. Poly’s spell is closed.
 
-`.poly` is one language. `uses foo` loads Foo’s concepts (what `Now` or `column` means), not a dialect. Some extensions **bind product doors** (REST) or projections (SQL); they do not give the Domain a `Main`. MCP holds a `DomainSession` and is the **interactive harness** (simulate with supplied context). Another Poly domain is `ImportedContract`, not an extension id.
+`.poly` is one language. `uses foo` loads Foo’s concepts (what `Now` or `column` means), not a dialect. Some libraries **bind product doors** (REST) or projections (SQL); they do not give the Domain a `Main`. MCP holds a `DomainSession` and is the **interactive harness** (simulate with supplied context). Another Poly domain is `ImportedContract`, not a library id.
 
 ## How you enter
 
@@ -25,7 +25,7 @@ One door per job. Do not add a fourth assembler.
 | Mutation | `new DomainEvolution(domain).Apply(changes, session)` | Apply without a session when maps matter |
 | CLI emit | `session.Emit` (entity C#) then bag-gated DbContext/HTTP | `GenerateAllFiles` / inventing files without analysis bags |
 
-A library is `Id` + `Register`. The product extension slot is `AddAnalyzer` (`INodeAnalyzer`); `uses` means those passes run on `session.Analyze`. Duplicate ids fail closed. Agent lock: [`docs/decisions/2026-08-15-domain-library-extensions-mcp-harness.md`](../../../docs/decisions/2026-08-15-domain-library-extensions-mcp-harness.md).
+A library is `Id` + `Register`. The product library slot is `AddAnalyzer` (`INodeAnalyzer`); `uses` means those passes run on `session.Analyze`. Duplicate ids fail closed. Agent lock: [`docs/decisions/2026-08-15-domain-library-extensions-mcp-harness.md`](../../../docs/decisions/2026-08-15-domain-library-extensions-mcp-harness.md).
 
 ## Quick start
 
@@ -63,7 +63,7 @@ var entity = DomainQueries.GetEntity(domain, "Order");
 4. Prefer `DomainSemanticLookupExtensions` over tree scans. Runtime requires `DomainCatalogMetadata`.
 5. C# / program Syntax IR is produced at export (`DomainProgramProjection.ToSyntax`), not mid-pipeline — a **module** of types and operations, not a process.
 6. Shipped DSL/effects must lower to a complete operation AST. Do not add `Comment` / `EffectExecutor` / consumer lowering flags as product meaning.
-7. Product hosts (REST, …) are opt-in extensions. Core does not emit `Program.cs`.
+7. Product hosts (REST, …) are opt-in libraries. Core does not emit `Program.cs`.
 
 ### Analysis pipeline
 

@@ -24,7 +24,7 @@ public sealed class ContractBindScopeTests {
     /// the diagnostics then reference the nodes of that proposed tree.
     /// </summary>
     private static (Domain Domain, AnalysisResult Analysis) Analyze(string dsl) {
-        var session = ExtensionCatalog.Core.Authoring;
+        var session = LibraryCatalog.Core.Authoring;
         var applied = new DomainEvolution(DomainTestFactory.Create("_", [], []))
             .Apply(new PolyDslParser(dsl, session).Parse(), session: session);
         if (!applied.Succeeded)
@@ -155,7 +155,7 @@ public sealed class ContractBindScopeTests {
     /// </summary>
     [Test]
     public async Task Polyc_PlacesSecondBindOnSameActionOnTheSecondDeclaration() {
-        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring));
+        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring));
         var result = compiler.Compile(SecondBindOnSameActionDsl, "bind-scope.poly");
 
         var errors = result.Diagnostics

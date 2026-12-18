@@ -795,8 +795,6 @@ public class ModuleArchitectureTests {
         if (NamespaceIs(namespaceName, "Poly.DslCompiler")) return "DslCompiler";
         if (NamespaceIs(namespaceName, "Poly.Packs")) return "Extension";
         if (NamespaceIs(namespaceName, "Polyc")) return "Root";
-        // The monolith's Poly.Extensions helper folder is retired intact in slice 2; it is not a project today.
-        if (NamespaceIs(namespaceName, "Poly.Extensions")) return null;
         return null;
     }
 

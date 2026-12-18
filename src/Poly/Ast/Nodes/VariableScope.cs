@@ -1,5 +1,3 @@
-using Poly.Extensions;
-
 namespace Poly.Ast.Nodes;
 
 /// <summary>
@@ -53,7 +51,11 @@ public sealed class VariableScope(VariableScope? parentScope = null) {
     /// </remarks>
     public Variable SetVariable(string name) {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return Variables.GetOrAdd(name, static n => new Variable(n));
+        if (!Variables.TryGetValue(name, out var variable)) {
+            variable = new Variable(name);
+            Variables[name] = variable;
+        }
+        return variable;
     }
 
     /// <summary>

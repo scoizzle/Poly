@@ -8,8 +8,8 @@ namespace Poly.DomainModeling;
 /// reports "unknown type 'Text'".
 /// It validates nothing else: a test may pass invalid types or relationships on purpose, and the
 /// result then has analysis errors.
-/// An extension id outside <see cref="ExtensionCatalog.Core"/> is recorded but adds no primitives, as
-/// <see cref="Evolution.AddDomainExtensionChange"/> does. Unlike <c>DomainFactory.Create</c>,
+/// An extension id outside <see cref="LibraryCatalog.Core"/> is recorded but adds no primitives, as
+/// <see cref="Evolution.AddDomainLibraryChange"/> does. Unlike <c>DomainFactory.Create</c>,
 /// extensions default to none.
 /// </summary>
 public static class ValidDomain {
@@ -20,8 +20,8 @@ public static class ValidDomain {
         IReadOnlyList<string>? extensions = null) {
         extensions ??= [];
         var extensionPrimitives = extensions
-            .Where(ExtensionCatalog.Core.Contains)
-            .SelectMany(id => ExtensionCatalog.Core.Resolve(id).PrimitiveSeeds);
+            .Where(LibraryCatalog.Core.Contains)
+            .SelectMany(id => LibraryCatalog.Core.Resolve(id).PrimitiveSeeds);
         var primitives = CanonicalBuiltInTypeCatalog.Definitions.Concat(extensionPrimitives)
             .DistinctBy(p => p.Name)
             .Select(p => new PrimitiveType(p.Name, p.Semantics, []));

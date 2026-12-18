@@ -28,7 +28,7 @@ namespace Poly.Benchmarks;
 /// </para>
 /// <para>
 /// The measured DSL op is the real parse, <c>new PolyDslParser(text, session).Parse()</c>, against
-/// a session from <c>DomainSession.ForSource(text, ExtensionCatalog.ProductAuthoring)</c> (seed
+/// a session from <c>DomainSession.ForSource(text, LibraryCatalog.ProductAuthoring)</c> (seed
 /// <c>["storage"]</c>, core libraries only). That differs from Q-01's session factory, which adds
 /// <c>SqliteLibrary</c>, <c>HttpLibrary</c> and the <c>sqlite</c> seed; the difference is
 /// parse-neutral because none of these documents selects a vendor library.
@@ -101,7 +101,7 @@ public class ParseBenchmarks {
 
         DomainSession session;
         try {
-            session = DomainSession.ForSource(text, ExtensionCatalog.ProductAuthoring);
+            session = DomainSession.ForSource(text, LibraryCatalog.ProductAuthoring);
             _ = new PolyDslParser(text, session).Parse();
         }
         catch (Exception exception) {

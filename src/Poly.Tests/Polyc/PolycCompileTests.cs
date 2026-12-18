@@ -5,7 +5,7 @@ namespace Poly.Tests.Polyc;
 
 public class PolycCompileTests {
     private static PolyCompiler Compiler(string seed = "authoring") =>
-        new(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.Seed(seed)));
+        new(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.Seed(seed)));
 
     /// <summary>A library declaring only the <c>windows</c> target, so a catalog can know it.</summary>
     private sealed class WindowsOnlyLibrary : IDomainLibrary {
@@ -26,7 +26,7 @@ public class PolycCompileTests {
                 targets: ["Win", "win"]);
     }
 
-    private static PolyCompiler CompilerOver(ExtensionCatalog catalog) =>
+    private static PolyCompiler CompilerOver(LibraryCatalog catalog) =>
         new(catalog, new SessionOptions(catalog, ProductCatalog.ImplicitIds));
 
     private const string UsesPosix = "domain Shop\nuses posix\n\nOrder: entity { Total: Number }\n";
@@ -139,8 +139,8 @@ public class PolycCompileTests {
 
     [Test]
     public async Task Seed_UnknownName_FailsClosed() {
-        Assert.Throws<ArgumentException>(() => ExtensionCatalog.Seed("nope"));
-        await Assert.That(ExtensionCatalog.Seed("Authoring")).IsEqualTo(ExtensionCatalog.ProductAuthoring);
+        Assert.Throws<ArgumentException>(() => LibraryCatalog.Seed("nope"));
+        await Assert.That(LibraryCatalog.Seed("Authoring")).IsEqualTo(LibraryCatalog.ProductAuthoring);
     }
 
     [Test]
@@ -268,7 +268,7 @@ public class PolycCompileTests {
 
     [Test]
     public async Task Compile_UnknownTarget_EmptyCatalog_SaysNoHostTargets() {
-        var catalog = ExtensionCatalog.Core;
+        var catalog = LibraryCatalog.Core;
         var compiler = new PolyCompiler(catalog, SessionOptions.Bare(catalog));
 
         var result = compiler.Compile(Valid, "shop.poly", target: "x");

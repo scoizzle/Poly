@@ -15,10 +15,10 @@ public class DurationExpressionFormTests {
         DslExpressionFragment.Resolve(DslExpressionFragment.ParseExpressionFragment(text), session);
 
     private static DomainSession DurationInputs() =>
-        ExtensionCatalog.Core.Language;
+        LibraryCatalog.Core.Language;
 
     private static DomainSession TemporalInputs() =>
-        ExtensionCatalog.Core.Language;
+        LibraryCatalog.Core.Language;
 
     private readonly DomainExpressionLoweringPass Pass = new(
         LoweringFixtures.MinimalContext(new Parameter("entity")) with { Meaning = TemporalMeaningHarness.Create() });

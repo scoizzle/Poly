@@ -13,7 +13,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// </summary>
 public class SqlServerPackTests {
     private static Domain ParseDomain(string poly) {
-        var ctx = ExtensionCatalog.Core.Authoring;
+        var ctx = LibraryCatalog.Core.Authoring;
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
@@ -29,7 +29,7 @@ public class SqlServerPackTests {
     private static StorageModel AnalyzeStorage(
         Domain domain,
         DomainSession? authoring = null) {
-        var ctx = authoring ?? ExtensionCatalog.Core.Authoring;
+        var ctx = authoring ?? LibraryCatalog.Core.Authoring;
         return new StorageAnalyzer(domain, typeMaps: ctx.TypeMaps, conventions: ctx.StorageConventions).Analyze();
     }
 
@@ -182,7 +182,7 @@ public class SqlServerPackTests {
             """);
 
         // Generic SQL defaults (no SqlServer pack)
-        var genericCtx = ExtensionCatalog.Core.Authoring;
+        var genericCtx = LibraryCatalog.Core.Authoring;
         var genericInfra = AnalyzeStorage(domain, genericCtx);
         var genericCols = genericInfra.Entities.Single().Columns
             .ToDictionary(c => c.Name, StringComparer.Ordinal);
@@ -220,7 +220,7 @@ public class SqlServerPackTests {
             }
             """);
 
-        var genericCtx = ExtensionCatalog.Core.Authoring;
+        var genericCtx = LibraryCatalog.Core.Authoring;
         var genericInfra = AnalyzeStorage(domain, genericCtx);
         var genericCol = genericInfra.Entities.Single().Columns.Single();
         await Assert.That(genericCol.ColumnType).IsEqualTo("VARCHAR2(20)");

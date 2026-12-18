@@ -349,7 +349,7 @@ public class ExpressionTypeAnalysisTests {
     /// Clock folds (<c>Now</c>/<c>Today</c>) are parse-time and need the temporal library.
     /// </summary>
     private static EvolutionResult ParseClock(string dsl) {
-        var session = DomainSession.ForExtensions([ExtensionCatalog.TemporalId]);
+        var session = DomainSession.ForExtensions([LibraryCatalog.TemporalId]);
         var changes = new PolyDslParser(dsl, session).Parse();
         return new DomainEvolution(Poly.DomainModeling.DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);

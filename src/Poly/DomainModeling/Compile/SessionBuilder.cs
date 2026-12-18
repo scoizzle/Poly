@@ -274,7 +274,7 @@ public sealed class SessionBuilder {
 
     /// <summary>Freezes the loaded libraries into a session.</summary>
     public DomainSession Build(Domain? domain = null) =>
-        Build(SessionOptions.Bare(ExtensionCatalog.Core), domain);
+        Build(SessionOptions.Bare(LibraryCatalog.Core), domain);
 
     /// <summary>Freezes the loaded libraries into a session that remembers <paramref name="options"/>.</summary>
     internal DomainSession Build(SessionOptions options, Domain? domain = null) {

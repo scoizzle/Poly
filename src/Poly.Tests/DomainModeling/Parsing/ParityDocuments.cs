@@ -23,7 +23,7 @@ internal static class ParityDocuments {
     }
 
     public static List<DomainChange> Resolve(string text) {
-        var session = DomainSession.ForSource(text, ExtensionCatalog.ProductAuthoring, ProductCatalog.Catalog);
+        var session = DomainSession.ForSource(text, LibraryCatalog.ProductAuthoring, ProductCatalog.Catalog);
         return new DomainResolver(DslSyntaxTree.Parse(text), session).Resolve();
     }
 }

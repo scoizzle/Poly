@@ -715,7 +715,7 @@ public sealed record SetDomainNameChange(
 /// When a session is passed to <see cref="DomainEvolution.Apply"/> or
 /// <see cref="DomainEvolution.ApplyAndAnalyze"/>, an id that session has not loaded throws there.
 /// </summary>
-public sealed record AddDomainExtensionChange(
+public sealed record AddDomainLibraryChange(
     string ExtensionId
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {

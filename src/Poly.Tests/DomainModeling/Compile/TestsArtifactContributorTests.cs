@@ -289,7 +289,7 @@ public sealed class TestsArtifactContributorTests {
     }
 
     private static (Domain Domain, AnalysisResult Analysis, DomainSession Session) Evolve(string poly) {
-        var session = DomainSession.ForSource(poly, ExtensionCatalog.ProductAuthoring, ExtensionCatalog.Core);
+        var session = DomainSession.ForSource(poly, LibraryCatalog.ProductAuthoring, LibraryCatalog.Core);
         var result = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(
             new PolyDslParser(poly, session).Parse(), session: session);
         if (!result.Succeeded)

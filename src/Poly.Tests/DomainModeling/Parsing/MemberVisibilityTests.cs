@@ -234,11 +234,11 @@ public class MemberVisibilityTests {
             }
             """;
 
-        var session = ExtensionCatalog.Core.Authoring;
+        var session = LibraryCatalog.Core.Authoring;
         var domain = Apply(poly, session);
         await Assert.That(EntityOf(domain, "Item").Visibility).IsEqualTo(Visibility.Public);
 
-        var printed = new DomainDslPrinter(ExtensionCatalog.Core.Authoring.Annotations).Print(domain);
+        var printed = new DomainDslPrinter(LibraryCatalog.Core.Authoring.Annotations).Print(domain);
         await Assert.That(printed.Contains("public entity Item table(\"INVENTORY\") {", StringComparison.Ordinal)).IsTrue();
 
         var again = Apply(printed, session);

@@ -69,8 +69,8 @@ public static class ContractContributions {
                 [endpoint] = TraceBody($"{contract}.{endpoint}"),
             });
 
-    public static ExtensionCatalog Catalog(params IDomainLibrary[] libraries) {
-        var catalog = new ExtensionCatalog();
+    public static LibraryCatalog Catalog(params IDomainLibrary[] libraries) {
+        var catalog = new LibraryCatalog();
         foreach (var library in libraries)
             catalog = catalog.With(library);
         return catalog;

@@ -70,7 +70,7 @@ public class DslExpressionFragmentTests {
     public async Task Fragment_Resolve_WithTemporal_IsDateOperation() {
         var expr = DslExpressionFragment.Resolve(
             DslExpressionFragment.ParseExpressionFragment("Now - 12 Days"),
-            ExtensionCatalog.Core.Language);
+            LibraryCatalog.Core.Language);
 
         await Assert.That(expr).IsTypeOf<DateOperation>();
         var dateOp = (DateOperation)expr;

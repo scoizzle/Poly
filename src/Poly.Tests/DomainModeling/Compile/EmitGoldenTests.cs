@@ -15,12 +15,12 @@ namespace Poly.Tests.DomainModeling.Compile;
 /// after Emit) for every sample domain, plus DslCompiler host files for CRM.
 /// </summary>
 public sealed class EmitGoldenTests {
-    private static readonly ExtensionCatalog Catalog = ExtensionCatalog.Core
+    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
     // Test-local seed: the ids a Db/All + Sqlite document loads (HttpLibrary is catalog-only here).
-    private static readonly string[] Seed = [.. ExtensionCatalog.ProductAuthoring, "sqlite"];
+    private static readonly string[] Seed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
 
     public static IEnumerable<string> SampleDomains() => GoldenDomains.Compilable.Select(d => d.Path);
 

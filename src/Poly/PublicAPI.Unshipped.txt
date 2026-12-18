@@ -77,3 +77,119 @@ static Poly.Ast.Node.Present(params System.ReadOnlySpan<Poly.Ast.Node?> children
 static Poly.Ast.NodeExtensions.AggregateChildren<T>(this Poly.Ast.Node! node, System.Func<Poly.Ast.Node!, T>! select, System.Func<T, T, T>! combine, T identity) -> T
 static Poly.Ast.NodeExtensions.AnyChild(this Poly.Ast.Node! node, System.Func<Poly.Ast.Node!, bool>! predicate) -> bool
 static Poly.Ast.NodeExtensions.VisitChildren(this Poly.Ast.Node! node, System.Action<Poly.Ast.Node!>! visit) -> void
+
+*REMOVED*Poly.DomainModeling.Compile.ExtensionCatalog
+Poly.DomainModeling.Compile.LibraryCatalog
+*REMOVED*Poly.DomainModeling.Compile.ExtensionCatalog.Authoring.get -> Poly.DomainModeling.Compile.DomainSession!
+Poly.DomainModeling.Compile.LibraryCatalog.Authoring.get -> Poly.DomainModeling.Compile.DomainSession!
+*REMOVED*Poly.DomainModeling.Compile.ExtensionCatalog.Contains(string! id) -> bool
+Poly.DomainModeling.Compile.LibraryCatalog.Contains(string! id) -> bool
+*REMOVED*Poly.DomainModeling.Compile.ExtensionCatalog.ExtensionCatalog() -> void
+Poly.DomainModeling.Compile.LibraryCatalog.LibraryCatalog() -> void
+*REMOVED*Poly.DomainModeling.Compile.ExtensionCatalog.ExtensionError(string! id) -> string?
+Poly.DomainModeling.Compile.LibraryCatalog.ExtensionError(string! id) -> string?
+*REMOVED*Poly.DomainModeling.Compile.ExtensionCatalog.Info(string! id) -> Poly.DomainModeling.Compile.LibraryInfo!
+Poly.DomainModeling.Compile.LibraryCatalog.Info(string! id) -> Poly.DomainModeling.Compile.LibraryInfo!
+*REMOVED*Poly.DomainModeling.Compile.ExtensionCatalog.KnownIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Compile.LibraryCatalog.KnownIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*Poly.DomainModeling.Compile.ExtensionCatalog.KnownTargets.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Compile.LibraryCatalog.KnownTargets.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*Poly.DomainModeling.Compile.ExtensionCatalog.Language.get -> Poly.DomainModeling.Compile.DomainSession!
+Poly.DomainModeling.Compile.LibraryCatalog.Language.get -> Poly.DomainModeling.Compile.DomainSession!
+*REMOVED*Poly.DomainModeling.Compile.ExtensionCatalog.ProvidersOf(Poly.DomainModeling.Ontology.Constraint! constraint) -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Compile.LibraryCatalog.ProvidersOf(Poly.DomainModeling.Ontology.Constraint! constraint) -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*Poly.DomainModeling.Compile.ExtensionCatalog.Resolve(string! id) -> Poly.DomainModeling.Compile.IDomainLibrary!
+Poly.DomainModeling.Compile.LibraryCatalog.Resolve(string! id) -> Poly.DomainModeling.Compile.IDomainLibrary!
+*REMOVED*Poly.DomainModeling.Compile.ExtensionCatalog.TargetError(string? target) -> string?
+Poly.DomainModeling.Compile.LibraryCatalog.TargetError(string? target) -> string?
+*REMOVED*Poly.DomainModeling.Compile.ExtensionCatalog.TryResolve(string! id) -> Poly.DomainModeling.Compile.LibraryResolveResult
+Poly.DomainModeling.Compile.LibraryCatalog.TryResolve(string! id) -> Poly.DomainModeling.Compile.LibraryResolveResult
+*REMOVED*Poly.DomainModeling.Compile.ExtensionCatalog.With(Poly.DomainModeling.Compile.IDomainLibrary! library) -> Poly.DomainModeling.Compile.ExtensionCatalog!
+Poly.DomainModeling.Compile.LibraryCatalog.With(Poly.DomainModeling.Compile.IDomainLibrary! library) -> Poly.DomainModeling.Compile.LibraryCatalog!
+*REMOVED*Poly.DomainModeling.Compile.ExtensionCatalog.WithUnavailable(string! id, string! reason) -> Poly.DomainModeling.Compile.ExtensionCatalog!
+Poly.DomainModeling.Compile.LibraryCatalog.WithUnavailable(string! id, string! reason) -> Poly.DomainModeling.Compile.LibraryCatalog!
+*REMOVED*Poly.DomainModeling.Compile.SessionOptions.Catalog.get -> Poly.DomainModeling.Compile.ExtensionCatalog!
+Poly.DomainModeling.Compile.SessionOptions.Catalog.get -> Poly.DomainModeling.Compile.LibraryCatalog!
+*REMOVED*Poly.DomainModeling.Compile.SessionOptions.Deconstruct(out Poly.DomainModeling.Compile.ExtensionCatalog! Catalog, out System.Collections.Generic.IReadOnlyList<string!>! ImplicitIds, out string? Target) -> void
+Poly.DomainModeling.Compile.SessionOptions.Deconstruct(out Poly.DomainModeling.Compile.LibraryCatalog! Catalog, out System.Collections.Generic.IReadOnlyList<string!>! ImplicitIds, out string? Target) -> void
+*REMOVED*Poly.DomainModeling.Compile.SessionOptions.SessionOptions(Poly.DomainModeling.Compile.ExtensionCatalog! Catalog, System.Collections.Generic.IReadOnlyList<string!>! ImplicitIds, string? Target = null) -> void
+Poly.DomainModeling.Compile.SessionOptions.SessionOptions(Poly.DomainModeling.Compile.LibraryCatalog! Catalog, System.Collections.Generic.IReadOnlyList<string!>! ImplicitIds, string? Target = null) -> void
+*REMOVED*Poly.DomainModeling.Evolution.AddDomainExtensionChange
+Poly.DomainModeling.Evolution.AddDomainLibraryChange
+*REMOVED*Poly.DomainModeling.Evolution.AddDomainExtensionChange.AddDomainExtensionChange(string! ExtensionId) -> void
+Poly.DomainModeling.Evolution.AddDomainLibraryChange.AddDomainLibraryChange(string! ExtensionId) -> void
+*REMOVED*Poly.DomainModeling.Evolution.AddDomainExtensionChange.Deconstruct(out string! ExtensionId) -> void
+Poly.DomainModeling.Evolution.AddDomainLibraryChange.Deconstruct(out string! ExtensionId) -> void
+*REMOVED*Poly.DomainModeling.Evolution.AddDomainExtensionChange.Equals(Poly.DomainModeling.Evolution.AddDomainExtensionChange? other) -> bool
+Poly.DomainModeling.Evolution.AddDomainLibraryChange.Equals(Poly.DomainModeling.Evolution.AddDomainLibraryChange? other) -> bool
+*REMOVED*Poly.DomainModeling.Evolution.AddDomainExtensionChange.ExtensionId.get -> string!
+Poly.DomainModeling.Evolution.AddDomainLibraryChange.ExtensionId.get -> string!
+*REMOVED*Poly.DomainModeling.Evolution.AddDomainExtensionChange.ExtensionId.init -> void
+Poly.DomainModeling.Evolution.AddDomainLibraryChange.ExtensionId.init -> void
+*REMOVED*Poly.Extensions.DictionaryExtensions
+*REMOVED*Poly.Extensions.DictionaryExtensions.extension<TKey, TValue>(System.Collections.Generic.IDictionary<TKey, TValue>!)
+*REMOVED*Poly.Extensions.DictionaryExtensions.extension<TKey, TValue>(System.Collections.Generic.IDictionary<TKey, TValue>!).GetOrAdd(TKey key, System.Func<TKey, TValue>! valueFactory) -> TValue
+*REMOVED*Poly.Extensions.DictionaryExtensions.extension<TKey, TValue>(System.Collections.Generic.IDictionary<TKey, TValue>!).GetOrAdd<TContext>(TKey key, TContext context, System.Func<TKey, TContext, TValue>! valueFactory) -> TValue
+*REMOVED*Poly.Extensions.Guard
+*REMOVED*Poly.Extensions.PropertyInfoExtensions
+*REMOVED*Poly.Extensions.SpanBoundsUtilities
+*REMOVED*Poly.Extensions.TypeExtensions
+*REMOVED*Poly.ZipAllExtension
+*REMOVED*Poly.ZipAllExtension.extension<T1>(System.Collections.Generic.IEnumerable<T1>!)
+*REMOVED*Poly.ZipAllExtension.extension<T1>(System.Collections.Generic.IEnumerable<T1>!).ZipAll<T2>(System.Collections.Generic.IEnumerable<T2>! second) -> System.Collections.Generic.IEnumerable<(T1?, T2?)>!
+*REMOVED*const Poly.DomainModeling.Compile.ExtensionCatalog.StorageFacetsId = "storage" -> string!
+const Poly.DomainModeling.Compile.LibraryCatalog.StorageFacetsId = "storage" -> string!
+*REMOVED*const Poly.DomainModeling.Compile.ExtensionCatalog.TemporalId = "temporal" -> string!
+const Poly.DomainModeling.Compile.LibraryCatalog.TemporalId = "temporal" -> string!
+*REMOVED*override Poly.DomainModeling.Evolution.AddDomainExtensionChange.<Clone>$() -> Poly.DomainModeling.Evolution.AddDomainExtensionChange!
+override Poly.DomainModeling.Evolution.AddDomainLibraryChange.<Clone>$() -> Poly.DomainModeling.Evolution.AddDomainLibraryChange!
+*REMOVED*override Poly.DomainModeling.Evolution.AddDomainExtensionChange.Equals(object? obj) -> bool
+override Poly.DomainModeling.Evolution.AddDomainLibraryChange.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Evolution.AddDomainExtensionChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.AddDomainLibraryChange.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Evolution.AddDomainExtensionChange.ToString() -> string!
+override Poly.DomainModeling.Evolution.AddDomainLibraryChange.ToString() -> string!
+*REMOVED*override sealed Poly.DomainModeling.Evolution.AddDomainExtensionChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+override sealed Poly.DomainModeling.Evolution.AddDomainLibraryChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+*REMOVED*static Poly.DomainModeling.Compile.DomainSession.ForExtensions(System.Collections.Generic.IReadOnlyList<string!>! extensions, Poly.DomainModeling.Compile.ExtensionCatalog? catalog = null) -> Poly.DomainModeling.Compile.DomainSession!
+static Poly.DomainModeling.Compile.DomainSession.ForExtensions(System.Collections.Generic.IReadOnlyList<string!>! extensions, Poly.DomainModeling.Compile.LibraryCatalog? catalog = null) -> Poly.DomainModeling.Compile.DomainSession!
+*REMOVED*static Poly.DomainModeling.Compile.DomainSession.ForSource(string! poly, System.Collections.Generic.IReadOnlyList<string!>! seed, Poly.DomainModeling.Compile.ExtensionCatalog? catalog = null) -> Poly.DomainModeling.Compile.DomainSession!
+static Poly.DomainModeling.Compile.DomainSession.ForSource(string! poly, System.Collections.Generic.IReadOnlyList<string!>! seed, Poly.DomainModeling.Compile.LibraryCatalog? catalog = null) -> Poly.DomainModeling.Compile.DomainSession!
+*REMOVED*static Poly.DomainModeling.Compile.DomainSession.Open(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Compile.ExtensionCatalog? catalog = null) -> Poly.DomainModeling.Compile.DomainSession!
+static Poly.DomainModeling.Compile.DomainSession.Open(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Compile.LibraryCatalog? catalog = null) -> Poly.DomainModeling.Compile.DomainSession!
+*REMOVED*static Poly.DomainModeling.Compile.ExtensionCatalog.Core.get -> Poly.DomainModeling.Compile.ExtensionCatalog!
+static Poly.DomainModeling.Compile.LibraryCatalog.Core.get -> Poly.DomainModeling.Compile.LibraryCatalog!
+*REMOVED*static Poly.DomainModeling.Compile.ExtensionCatalog.Seed(string! name) -> System.Collections.Generic.IReadOnlyList<string!>!
+static Poly.DomainModeling.Compile.LibraryCatalog.Seed(string! name) -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*static Poly.DomainModeling.Compile.ExtensionCatalog.SeedNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+static Poly.DomainModeling.Compile.LibraryCatalog.SeedNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*static Poly.DomainModeling.Compile.ExtensionCatalog.TrySeed(string! name) -> Poly.DomainModeling.Compile.SeedResult
+static Poly.DomainModeling.Compile.LibraryCatalog.TrySeed(string! name) -> Poly.DomainModeling.Compile.SeedResult
+*REMOVED*static Poly.DomainModeling.Compile.SessionOptions.Bare(Poly.DomainModeling.Compile.ExtensionCatalog! catalog) -> Poly.DomainModeling.Compile.SessionOptions!
+static Poly.DomainModeling.Compile.SessionOptions.Bare(Poly.DomainModeling.Compile.LibraryCatalog! catalog) -> Poly.DomainModeling.Compile.SessionOptions!
+*REMOVED*static Poly.DomainModeling.Evolution.AddDomainExtensionChange.operator !=(Poly.DomainModeling.Evolution.AddDomainExtensionChange? left, Poly.DomainModeling.Evolution.AddDomainExtensionChange? right) -> bool
+static Poly.DomainModeling.Evolution.AddDomainLibraryChange.operator !=(Poly.DomainModeling.Evolution.AddDomainLibraryChange? left, Poly.DomainModeling.Evolution.AddDomainLibraryChange? right) -> bool
+*REMOVED*static Poly.DomainModeling.Evolution.AddDomainExtensionChange.operator ==(Poly.DomainModeling.Evolution.AddDomainExtensionChange? left, Poly.DomainModeling.Evolution.AddDomainExtensionChange? right) -> bool
+static Poly.DomainModeling.Evolution.AddDomainLibraryChange.operator ==(Poly.DomainModeling.Evolution.AddDomainLibraryChange? left, Poly.DomainModeling.Evolution.AddDomainLibraryChange? right) -> bool
+*REMOVED*static Poly.Extensions.DictionaryExtensions.GetOrAdd<TKey, TValue, TContext>(this System.Collections.Generic.IDictionary<TKey, TValue>! dictionary, TKey key, TContext context, System.Func<TKey, TContext, TValue>! valueFactory) -> TValue
+*REMOVED*static Poly.Extensions.DictionaryExtensions.GetOrAdd<TKey, TValue>(this System.Collections.Generic.IDictionary<TKey, TValue>! dictionary, TKey key, System.Func<TKey, TValue>! valueFactory) -> TValue
+*REMOVED*static Poly.Extensions.Guard.ThrowIfNullOrEmpty(string! value, string! paramName = "") -> string!
+*REMOVED*static Poly.Extensions.Guard.ThrowIfNullOrWhiteSpace(string! value, string! paramName = "") -> string!
+*REMOVED*static Poly.Extensions.PropertyInfoExtensions.GetDistinctName(this System.Reflection.PropertyInfo! source) -> string!
+*REMOVED*static Poly.Extensions.PropertyInfoExtensions.IsStatic(this System.Reflection.PropertyInfo! source, bool nonPublic = false) -> bool
+*REMOVED*static Poly.Extensions.SpanBoundsUtilities.BoundsCheck<T>(this System.ReadOnlySpan<T> array, int min, int max, int index, int length) -> bool
+*REMOVED*static Poly.Extensions.SpanBoundsUtilities.BoundsCheck<T>(this System.ReadOnlySpan<T> span, int index) -> bool
+*REMOVED*static Poly.Extensions.SpanBoundsUtilities.BoundsCheck<T>(this System.ReadOnlySpan<T> span, int index, int lastIndex) -> bool
+*REMOVED*static Poly.Extensions.SpanBoundsUtilities.BoundsCheck<T>(this System.ReadOnlySpan<T> span, int index, int lastIndex, System.ReadOnlySpan<T> other, int otherIndex, int length) -> bool
+*REMOVED*static Poly.Extensions.SpanBoundsUtilities.BoundsCheck<T>(this System.ReadOnlySpan<T> span, int index, int lastIndex, int length) -> bool
+*REMOVED*static Poly.Extensions.SpanBoundsUtilities.TryGet<T>(this System.ReadOnlySpan<T> array, int index, out T? value) -> bool
+*REMOVED*static Poly.Extensions.SpanBoundsUtilities.TryGet<T>(this System.ReadOnlySpan<T> array, int min, int max, int index, out T? value) -> bool
+*REMOVED*static Poly.Extensions.SpanBoundsUtilities.TrySet<T>(this System.Span<T> array, int index, T value) -> bool
+*REMOVED*static Poly.Extensions.SpanBoundsUtilities.TrySet<T>(this System.Span<T> array, int min, int max, int index, T value) -> bool
+*REMOVED*static Poly.Extensions.TypeExtensions.IsNullable(this System.Type! type) -> bool
+*REMOVED*static Poly.Extensions.TypeExtensions.SafeName(this System.Type! type) -> string!
+*REMOVED*static Poly.ZipAllExtension.ZipAll<T1, T2>(this System.Collections.Generic.IEnumerable<T1>! first, System.Collections.Generic.IEnumerable<T2>! second) -> System.Collections.Generic.IEnumerable<(T1?, T2?)>!
+*REMOVED*static readonly Poly.DomainModeling.Compile.ExtensionCatalog.ProductAuthoring -> System.Collections.Generic.IReadOnlyList<string!>!
+static readonly Poly.DomainModeling.Compile.LibraryCatalog.ProductAuthoring -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*static readonly Poly.DomainModeling.Compile.ExtensionCatalog.ProductLanguage -> System.Collections.Generic.IReadOnlyList<string!>!
+static readonly Poly.DomainModeling.Compile.LibraryCatalog.ProductLanguage -> System.Collections.Generic.IReadOnlyList<string!>!

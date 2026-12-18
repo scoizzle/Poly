@@ -60,7 +60,7 @@ public static class TypeMemberQueryExtensions {
             var score = 0;
             var parameters = member.Parameters ?? [];
 
-            foreach (var (parameter, argument) in parameters.ZipAll(arguments)) {
+            foreach (var (parameter, argument) in ZipAll(parameters, arguments)) {
                 switch (parameter, argument) {
                     case (null, _):
                         return null; // Too many arguments
@@ -82,6 +82,27 @@ public static class TypeMemberQueryExtensions {
             }
 
             return score;
+        }
+    }
+
+    private static IEnumerable<ValueTuple<T1?, T2?>> ZipAll<T1, T2>(IEnumerable<T1> first, IEnumerable<T2> second) {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+
+        using var enum1 = first.GetEnumerator();
+        using var enum2 = second.GetEnumerator();
+
+        var firstHasNext = enum1.MoveNext();
+        var secondHasNext = enum2.MoveNext();
+
+        while (firstHasNext || secondHasNext) {
+            var value1 = firstHasNext ? enum1.Current : default;
+            var value2 = secondHasNext ? enum2.Current : default;
+
+            yield return (value1, value2);
+
+            firstHasNext = firstHasNext && enum1.MoveNext();
+            secondHasNext = secondHasNext && enum2.MoveNext();
         }
     }
 }

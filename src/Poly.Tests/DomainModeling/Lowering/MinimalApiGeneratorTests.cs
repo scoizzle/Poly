@@ -26,7 +26,7 @@ public partial class MinimalApiGeneratorTests {
 
     private static Domain ParseDomain(string poly) {
         poly = WithPersistence(poly);
-        var ctx = ExtensionCatalog.Core.Authoring;
+        var ctx = LibraryCatalog.Core.Authoring;
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
@@ -1094,7 +1094,7 @@ public partial class MinimalApiGeneratorTests {
         """;
 
     private static string HostProgram(string poly) {
-        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring))
+        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring))
             .Compile(poly, "Counter.poly", CancellationToken.None);
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join("; ", result.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
@@ -1230,7 +1230,7 @@ public partial class MinimalApiGeneratorTests {
     public async Task SchemaId_HashedModelText_IsTheOnModelCreatingOfTheEmittedDbContext() {
         var poly = CounterHeader + "Level: enum { Low, High }\n" + CounterBody.Replace("Bump:", "Kind: Level optional\n  Open: stage { Close: action { transition to Done } }\n  Done: stage { }\n  Bump:", StringComparison.Ordinal)
             + "\nOwner: entity {\n  Code: Text unique\n  tallies: many Tally\n}";
-        var emitted = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring))
+        var emitted = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring))
             .Compile(poly, "Counter.poly", CancellationToken.None).Files.Single(f => f.FileName == "CounterDbContext.cs").Source;
         var input = GeneratorFor(poly).SchemaIdInput();
         var body = input.Split('\n').Skip(1).TakeWhile(l => !l.StartsWith("column ", StringComparison.Ordinal)

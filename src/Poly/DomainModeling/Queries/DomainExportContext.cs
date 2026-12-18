@@ -27,7 +27,7 @@ public sealed record DomainExportContext(
         // The lazy session load reports an unloadable extension by throwing; ask the failure-returning load
         // first, so the export can name the policy instead of catching. A loadable set resolves the same
         // cached session as before.
-        switch (LibrarySelection.TryLoad(Domain.Extensions, SessionOptions.Bare(ExtensionCatalog.Core))) {
+        switch (LibrarySelection.TryLoad(Domain.Extensions, SessionOptions.Bare(LibraryCatalog.Core))) {
             case SessionLoadFailure failure:
                 return new PrinterLoadFailure(failure.Error);
             case DomainSession:

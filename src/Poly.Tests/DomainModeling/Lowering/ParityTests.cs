@@ -1349,10 +1349,10 @@ public class ParityTests {
     // Probes declare `uses`; parse them with the product authoring seed and the
     // shipped library catalog (the same construction VmAnalyzerReportTests uses),
     // so a probe that reaches for temporal/storage/http loads here too.
-    static readonly ExtensionCatalog ProbeCatalog = ExtensionCatalog.Core
+    static readonly LibraryCatalog ProbeCatalog = LibraryCatalog.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
-    static readonly string[] ProbeSeed = [.. ExtensionCatalog.ProductAuthoring, "sqlite"];
+    static readonly string[] ProbeSeed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
 
     public static IEnumerable<string> PrintableProbes() {
         var root = GoldenDomains.RepoRoot;

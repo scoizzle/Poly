@@ -2,7 +2,6 @@ using Poly.Ast;
 
 namespace Poly.Analysis;
 
-using Poly.Extensions;
 /// <summary>
 /// Stores analysis metadata keyed by node identity and metadata type.
 /// Uses a two-level layout (NodeId → per-node bucket) so clearing a node is O(1)
@@ -86,7 +85,11 @@ public sealed class NodeMetadataStore : INodeMetadataProvider {
     }
 
     private NodeBucket GetOrCreateBucket(NodeId id) {
-        return _buckets.GetOrAdd(id, static _ => new NodeBucket());
+        if (!_buckets.TryGetValue(id, out var bucket)) {
+            bucket = new NodeBucket();
+            _buckets[id] = bucket;
+        }
+        return bucket;
     }
 
     TMetadata? INodeMetadataProvider.GetMetadata<TMetadata>(Node? node) where TMetadata : class => Get<TMetadata>(node);

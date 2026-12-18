@@ -307,7 +307,7 @@ public class GuardClosedAssignElisionTests {
     }
 
     private static (Domain Domain, AnalysisResult Analysis, DomainSession Session) Build(string poly) {
-        var session = DomainSession.ForSource(poly, ExtensionCatalog.ProductAuthoring);
+        var session = DomainSession.ForSource(poly, LibraryCatalog.ProductAuthoring);
         var changes = new PolyDslParser(poly, session).Parse();
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         if (!result.Succeeded)

@@ -97,7 +97,7 @@ public sealed class DomainDslPrinterTests {
             [new DefaultValueConstraint(new Today())]);
         var entity = new Entity("Account", [created, opened], [], [], []);
         var domain = new Domain("T", [entity]);
-        var session = DomainSession.ForExtensions([ExtensionCatalog.TemporalId]);
+        var session = DomainSession.ForExtensions([LibraryCatalog.TemporalId]);
         var printed = new DomainDslPrinter(session).Print(domain);
 
         await Assert.That(printed).Contains("default(Now)");
@@ -142,7 +142,7 @@ public sealed class DomainDslPrinterTests {
         """;
 
     private static (EvolutionResult Result, string Text) Generate(string poly) {
-        var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, SessionOptions.Bare(ExtensionCatalog.Core));
+        var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, SessionOptions.Bare(LibraryCatalog.Core));
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
         if (!result.Succeeded)

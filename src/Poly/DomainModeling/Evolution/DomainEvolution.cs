@@ -431,7 +431,7 @@ public sealed class EvolutionBuilder {
         Apply(new SetDomainNameChange(name));
 
     public EvolutionBuilder AddDomainExtension(string extensionId) =>
-        Apply(new AddDomainExtensionChange(extensionId));
+        Apply(new AddDomainLibraryChange(extensionId));
 
     public EvolutionBuilder AddConstraintToDomainType(string typeName, Constraint constraint) =>
         Apply(new AddConstraintToDomainTypeChange(typeName, constraint));

@@ -58,7 +58,7 @@ public class ConstraintCoverageTests {
     public async Task NoProviderInCatalog_ReportsNoLibraryHint() {
         var domain = Domain(out _);
         // A catalog with no library at all: no probe can name a fix, so the message says so.
-        var session = LibrarySelection.Load([], SessionOptions.Bare(new ExtensionCatalog()));
+        var session = LibrarySelection.Load([], SessionOptions.Bare(new LibraryCatalog()));
 
         var analysis = session.Analyze(domain);
 
@@ -72,7 +72,7 @@ public class ConstraintCoverageTests {
     [Test]
     public async Task ThrowingProbeCatalog_ReportsHintlessDMLIB001() {
         var domain = Domain(out _);
-        var catalog = new ExtensionCatalog().With(new ThrowingRegisterLibrary("boom"));
+        var catalog = new LibraryCatalog().With(new ThrowingRegisterLibrary("boom"));
         var session = LibrarySelection.Load([], SessionOptions.Bare(catalog));
 
         AnalysisResult analysis = null!;
@@ -105,7 +105,7 @@ public class ConstraintCoverageTests {
     [Test]
     public async Task SameDocument_IsCleanUnderImplicitIds_AndDMLIB001InABareSession() {
         var withImplicit = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)).Analyze(Document);
-        var bare = new PolyCompiler(ExtensionCatalog.Core, SessionOptions.Bare(ExtensionCatalog.Core)).Analyze(Document);
+        var bare = new PolyCompiler(LibraryCatalog.Core, SessionOptions.Bare(LibraryCatalog.Core)).Analyze(Document);
 
         await Assert.That(ErrorCodes(withImplicit)).IsEmpty();
 
@@ -121,7 +121,7 @@ public class ConstraintCoverageTests {
         var domain = ValidDomain.Create("Holder", [entity], extensions: ["storage", "persistence"]);
         var builder = SessionBuilder.CreateEmpty();
         builder.LoadCore();
-        builder.Load(ExtensionCatalog.Core.Resolve("storage"));
+        builder.Load(LibraryCatalog.Core.Resolve("storage"));
         builder.Load(new PersistenceEmitLibrary());
         var session = builder.Build();
         var analysis = session.Analyze(domain);

@@ -12,7 +12,7 @@ namespace Poly.DomainModeling.Analysis;
 /// node so it reports once per constraint, positioned on the constrained property or
 /// type. Reads the session's compilers and the catalog's providers; it never lowers.
 /// <para>
-/// The verdict never reads <see cref="ExtensionCatalog.ProvidersOf"/>: that answers the
+/// The verdict never reads <see cref="LibraryCatalog.ProvidersOf"/>: that answers the
 /// message hint. A catalog whose probe throws is a hintless finding, never a crash.
 /// </para>
 /// </summary>
@@ -91,7 +91,7 @@ internal static class ConstraintCoverage {
     /// <paramref name="catalog"/> that could compile it. The catalog answers a hint only, so a
     /// throwing probe degrades to no hint instead of failing the analysis.
     /// </summary>
-    public static string Message(string owner, Constraint constraint, ExtensionCatalog catalog) {
+    public static string Message(string owner, Constraint constraint, LibraryCatalog catalog) {
         ArgumentNullException.ThrowIfNull(catalog);
         var head = $"Constraint '{ConstraintValidation.Describe(constraint)}' on {owner} has no compiler";
         IReadOnlyList<string> providers;

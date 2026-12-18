@@ -39,11 +39,11 @@ public static class DomainCompilation {
         DomainSession? session = null) {
         ArgumentNullException.ThrowIfNull(changes);
         ArgumentNullException.ThrowIfNull(seed);
-        if (changes.OfType<AddDomainExtensionChange>().Any())
+        if (changes.OfType<AddDomainLibraryChange>().Any())
             return changes;
         var seeded = new List<DomainChange>();
         foreach (var id in seed) {
-            seeded.Add(new AddDomainExtensionChange(id));
+            seeded.Add(new AddDomainLibraryChange(id));
             if (session?.FindContractContribution(id) is { } contribution)
                 seeded.AddRange(contribution.ToChanges(pin: null));
         }

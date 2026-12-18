@@ -1,21 +1,26 @@
 using Poly.Ast;
-using Poly.Extensions;
 
 namespace Poly.DomainModeling.Ontology;
 
 public abstract record DomainExpression : DomainObject {
     // Factory helpers for ergonomic construction (builders and tests)
-    public static DomainExpression Property(string name) =>
-        new PropertyAccess(Guard.ThrowIfNullOrEmpty(name));
+    public static DomainExpression Property(string name) {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        return new PropertyAccess(name);
+    }
 
-    public static DomainExpression Parameter(string name) =>
-        new ParameterAccess(Guard.ThrowIfNullOrEmpty(name));
+    public static DomainExpression Parameter(string name) {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        return new ParameterAccess(name);
+    }
 
     public static DomainExpression Literal(object? value, DomainTypeReference? typeHint = null, int line = 0, int col = 0) =>
         new Literal(value, typeHint, line, col);
 
-    public static DomainExpression Owned(string ownedName, DomainExpression inner) =>
-        new OwnedAccess(Guard.ThrowIfNullOrEmpty(ownedName), inner);
+    public static DomainExpression Owned(string ownedName, DomainExpression inner) {
+        ArgumentException.ThrowIfNullOrEmpty(ownedName);
+        return new OwnedAccess(ownedName, inner);
+    }
 
     public static DomainExpression Exists(DomainExpression target) =>
         new Exists(target);
@@ -46,45 +51,60 @@ public abstract record DomainExpression : DomainObject {
         IReadOnlyList<MatchArm> arms, DomainExpression @else, int line = 0, int col = 0) =>
         new MatchExpr(arms, @else, line, col);
     public static DomainExpression Call(
-        string functionName, IReadOnlyList<DomainExpression> arguments, int line = 0, int col = 0) =>
-        new FunctionCall(Guard.ThrowIfNullOrEmpty(functionName), arguments, line, col);
+        string functionName, IReadOnlyList<DomainExpression> arguments, int line = 0, int col = 0) {
+        ArgumentException.ThrowIfNullOrEmpty(functionName);
+        return new FunctionCall(functionName, arguments, line, col);
+    }
 
-    public static DomainExpression RelationshipNav(string relationshipName, DomainExpression targetProperty) =>
-        new RelationshipNavigation(Guard.ThrowIfNullOrEmpty(relationshipName), targetProperty);
+    public static DomainExpression RelationshipNav(string relationshipName, DomainExpression targetProperty) {
+        ArgumentException.ThrowIfNullOrEmpty(relationshipName);
+        return new RelationshipNavigation(relationshipName, targetProperty);
+    }
 
     // --- Collection quantifiers ---
 
     /// <summary>
     /// ∃ related matching body (Any).
     /// </summary>
-    public static DomainExpression Any(string relationshipName, DomainExpression body) =>
-        new AnyExpr(Guard.ThrowIfNullOrEmpty(relationshipName), body);
+    public static DomainExpression Any(string relationshipName, DomainExpression body) {
+        ArgumentException.ThrowIfNullOrEmpty(relationshipName);
+        return new AnyExpr(relationshipName, body);
+    }
 
     /// <summary>
     /// ∀ related matching body (All).
     /// </summary>
-    public static DomainExpression All(string relationshipName, DomainExpression body) =>
-        new AllExpr(Guard.ThrowIfNullOrEmpty(relationshipName), body);
+    public static DomainExpression All(string relationshipName, DomainExpression body) {
+        ArgumentException.ThrowIfNullOrEmpty(relationshipName);
+        return new AllExpr(relationshipName, body);
+    }
 
     /// <summary>
     /// ¬any — no related entity matches body.
     /// </summary>
-    public static DomainExpression None(string relationshipName, DomainExpression body) =>
-        new NoneExpr(Guard.ThrowIfNullOrEmpty(relationshipName), body);
+    public static DomainExpression None(string relationshipName, DomainExpression body) {
+        ArgumentException.ThrowIfNullOrEmpty(relationshipName);
+        return new NoneExpr(relationshipName, body);
+    }
 
     /// <summary>
     /// Count of related entities, optionally filtered by body.
     /// Produces a numeric value usable in comparisons.
     /// </summary>
-    public static DomainExpression Count(string relationshipName, DomainExpression? body) =>
-        new CountExpr(Guard.ThrowIfNullOrEmpty(relationshipName), body);
+    public static DomainExpression Count(string relationshipName, DomainExpression? body) {
+        ArgumentException.ThrowIfNullOrEmpty(relationshipName);
+        return new CountExpr(relationshipName, body);
+    }
 
     /// <summary>
     /// Sum of a related property across the relationship.
     /// Produces a numeric value usable in comparisons.
     /// </summary>
-    public static DomainExpression Sum(string relationshipName, string propertyName) =>
-        new SumExpr(Guard.ThrowIfNullOrEmpty(relationshipName), Guard.ThrowIfNullOrEmpty(propertyName));
+    public static DomainExpression Sum(string relationshipName, string propertyName) {
+        ArgumentException.ThrowIfNullOrEmpty(relationshipName);
+        ArgumentException.ThrowIfNullOrEmpty(propertyName);
+        return new SumExpr(relationshipName, propertyName);
+    }
 
     public static DomainExpression And(DomainExpression left, DomainExpression right) =>
         new And(left, right);

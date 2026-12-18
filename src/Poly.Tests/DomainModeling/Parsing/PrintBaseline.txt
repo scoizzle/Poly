@@ -3250,7 +3250,7 @@ W: value {
 }
 ##### built/facet-unregistered-annotation	built: print(code-built Domain)	DomainSession.ForExtensions([])	failed:FormatException	E3B0C442
 ##### built/facet-unregistered-type	built: print(code-built Domain)	DomainSession.ForExtensions([])	failed:FormatException	E3B0C442
-##### built/annotation-registry-printer	built: print(code-built Domain)	AnnotationRegistry of ExtensionCatalog.Core.Authoring	printed	E42D7326
+##### built/annotation-registry-printer	built: print(code-built Domain)	AnnotationRegistry of LibraryCatalog.Core.Authoring	printed	E42D7326
 domain Matrix
 
 A: entity table("T") {

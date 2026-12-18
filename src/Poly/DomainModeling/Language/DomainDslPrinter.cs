@@ -144,10 +144,10 @@ public sealed partial class DomainDslPrinter {
     // is authored, never seeded, so it always prints.
     private IEnumerable<string> UsesToPrint(Domain domain) {
         var extensions = domain.Extensions
-            .Where(id => !string.Equals(id, ExtensionCatalog.TemporalId, StringComparison.Ordinal))
+            .Where(id => !string.Equals(id, LibraryCatalog.TemporalId, StringComparison.Ordinal))
             .ToList();
         var implicitIds = _implicitIds
-            .Where(id => !string.Equals(id, ExtensionCatalog.TemporalId, StringComparison.Ordinal));
+            .Where(id => !string.Equals(id, LibraryCatalog.TemporalId, StringComparison.Ordinal));
         var anyPinned = domain.ImportedContracts.Any(c =>
             c.Pin is { Length: > 0 } && c.UsesId is not null && extensions.Contains(c.UsesId, StringComparer.Ordinal));
         return !anyPinned && extensions.SequenceEqual(implicitIds, StringComparer.Ordinal) ? [] : extensions;

@@ -40,14 +40,14 @@ public sealed class ContractContributionTests {
             ]
         };
 
-    private static ExtensionCatalog Catalog(params IDomainLibrary[] libraries) {
-        var catalog = new ExtensionCatalog();
+    private static LibraryCatalog Catalog(params IDomainLibrary[] libraries) {
+        var catalog = new LibraryCatalog();
         foreach (var library in libraries)
             catalog = catalog.With(library);
         return catalog;
     }
 
-    private static Domain ParseWith(string poly, ExtensionCatalog catalog) {
+    private static Domain ParseWith(string poly, LibraryCatalog catalog) {
         var tree = DslSyntaxTree.Parse(poly);
         var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(catalog));
         var changes = new DomainResolver(tree, session).Resolve();
@@ -281,7 +281,7 @@ public sealed class ContractContributionTests {
 
     [Test]
     public async Task Uses_PinOnIdWithoutContribution_FailsClosed() {
-        var session = DomainSession.ForExtensions([ExtensionCatalog.TemporalId]);
+        var session = DomainSession.ForExtensions([LibraryCatalog.TemporalId]);
 
         var ex = Assert.Throws<GrammarException>(() =>
             new PolyDslParser("domain Shop\nuses temporal 2024-11-20\n", session).Parse());

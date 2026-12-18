@@ -106,7 +106,7 @@ public class CompileCostTests {
     [Arguments("mixed")]
     [Arguments("comparison")]
     public async Task AnalyzeAndProduce_LeftNestedChainThroughDsl_FinishesWithinTheBound(string shape, CancellationToken cancellationToken) {
-        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring));
+        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring));
         var text = PolicyDsl(DslExpression(shape, ChainLength));
         await AssertFinishesWithinBound("dsl " + shape, () => {
             var sw = Stopwatch.StartNew();

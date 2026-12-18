@@ -12,7 +12,7 @@ public sealed class DomainExtensionTests {
             uses temporal
             Item: entity { Name: Text }
             """;
-        var host = DomainSession.ForSource(poly, ExtensionCatalog.ProductLanguage);
+        var host = DomainSession.ForSource(poly, LibraryCatalog.ProductLanguage);
         var changes = new PolyDslParser(poly, host).Parse();
         var result = new DomainEvolution(new Domain("T", [])).ApplyAndAnalyze(changes);
 
@@ -52,10 +52,10 @@ public sealed class DomainExtensionTests {
             domain T
             Item: entity { Name: Text }
             """;
-        var host = DomainSession.ForSource(poly, ExtensionCatalog.ProductAuthoring);
+        var host = DomainSession.ForSource(poly, LibraryCatalog.ProductAuthoring);
         var changes = DomainCompilation.WithSeed(
             new PolyDslParser(poly, host).Parse(),
-            ExtensionCatalog.ProductAuthoring);
+            LibraryCatalog.ProductAuthoring);
         var result = new DomainEvolution(new Domain("T", [])).ApplyAndAnalyze(changes);
 
         await Assert.That(result.Succeeded).IsTrue();
@@ -66,7 +66,7 @@ public sealed class DomainExtensionTests {
     [Test]
     public async Task AddDomainExtension_Duplicate_FailsEvolution() {
         var start = new Domain("T", []) { Extensions = ["temporal"] };
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new AddDomainExtensionChange("temporal")]);
+        var result = new DomainEvolution(start).ApplyAndAnalyze([new AddDomainLibraryChange("temporal")]);
 
         await Assert.That(result.Succeeded).IsFalse();
     }
@@ -76,7 +76,7 @@ public sealed class DomainExtensionTests {
         var session = DomainSession.ForExtensions(["temporal"]);
         var start = new Domain("T", []) { Extensions = ["temporal"] };
         await Assert.That(() => new DomainEvolution(start).ApplyAndAnalyze(
-                [new AddDomainExtensionChange("storage")], session: session))
+                [new AddDomainLibraryChange("storage")], session: session))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("storage");
     }
@@ -91,7 +91,7 @@ public sealed class DomainExtensionTests {
 
     [Test]
     public async Task Policy_SameNameOnEntityAndStage_IsRedefinition() {
-        var session = DomainSession.ForExtensions(ExtensionCatalog.ProductLanguage);
+        var session = DomainSession.ForExtensions(LibraryCatalog.ProductLanguage);
         var result = new DomainEvolution(new Domain("T", [])).Evolve()
             .AddEntity("Item")
             .AddPolicyToEntity("Item", "Ready", DomainExpression.Literal(true))
@@ -106,7 +106,7 @@ public sealed class DomainExtensionTests {
 
     [Test]
     public async Task AddDomainExtension_Temporal_SeedsTemporalPrimitives() {
-        var result = new DomainEvolution(new Domain("T", [])).ApplyAndAnalyze([new AddDomainExtensionChange("temporal")]);
+        var result = new DomainEvolution(new Domain("T", [])).ApplyAndAnalyze([new AddDomainLibraryChange("temporal")]);
 
         await Assert.That(result.Succeeded).IsTrue();
         var names = result.Root!.Types.OfType<PrimitiveType>().Select(p => p.Name).ToHashSet();
@@ -119,7 +119,7 @@ public sealed class DomainExtensionTests {
     [Test]
     public async Task AddDomainExtension_Temporal_AfterCanonicalBuiltins_SeedsOneDate() {
         var seeded = CanonicalBuiltInTypeCatalog.ApplyTo(new Domain("T", []));
-        var result = new DomainEvolution(seeded).ApplyAndAnalyze([new AddDomainExtensionChange("temporal")]);
+        var result = new DomainEvolution(seeded).ApplyAndAnalyze([new AddDomainLibraryChange("temporal")]);
 
         await Assert.That(result.Succeeded).IsTrue();
         var dates = result.Root!.Types.OfType<PrimitiveType>().Where(p => p.Name == "Date").ToList();

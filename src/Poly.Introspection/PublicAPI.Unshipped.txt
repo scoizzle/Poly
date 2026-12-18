@@ -51,9 +51,21 @@ override Poly.Introspection.CommonLanguageRuntime.ClrTypeProperty.Mutability.get
 override Poly.Introspection.CommonLanguageRuntime.ClrTypeProperty.Name.get -> string!
 override Poly.Introspection.CommonLanguageRuntime.ClrTypeProperty.Parameters.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.CommonLanguageRuntime.ClrParameter!>!
 override Poly.Introspection.CommonLanguageRuntime.ClrTypeProperty.ToString() -> string!
+Poly.Introspection.ClrTypeSystem
+Poly.Introspection.ClrTypeSystem.Bind(string! word) -> Poly.Introspection.ITypeDefinition?
+Poly.Introspection.ClrTypeSystem.Conversion(Poly.Introspection.ITypeDefinition! source, Poly.Introspection.ITypeDefinition! destination) -> Poly.Introspection.ITypeConversion?
+Poly.Introspection.ClrTypeSystem.ElementType(Poly.Introspection.ITypeDefinition! definition) -> Poly.Introspection.ITypeDefinition?
+Poly.Introspection.ClrTypeSystem.IsAssignableWithoutConversion(Poly.Introspection.ITypeDefinition! destination, Poly.Introspection.ITypeDefinition! source) -> bool
+Poly.Introspection.ClrTypeSystem.IsSame(Poly.Introspection.ITypeDefinition! a, Poly.Introspection.ITypeDefinition! b) -> bool
+Poly.Introspection.ClrTypeSystem.NullableOf(Poly.Introspection.ITypeDefinition! definition) -> Poly.Introspection.ITypeDefinition?
+Poly.Introspection.ClrTypeSystem.Operator(Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition! left, Poly.Introspection.ITypeDefinition? right) -> Poly.Introspection.ITypeOperator?
+Poly.Introspection.ClrTypeSystem.Resolve(string! qualifiedName) -> Poly.Introspection.ITypeDefinition?
+Poly.Introspection.ClrTypeSystem.Rule<TRule>() -> TRule?
+Poly.Introspection.ClrTypeSystem.Sources.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>!
+Poly.Introspection.ClrTypeSystem.Spell(Poly.Introspection.ITypeDefinition! definition) -> string?
+Poly.Introspection.ClrTypeSystem.Target.get -> Poly.Introspection.ITypeSystem?
 Poly.Introspection.CommonLanguageRuntime.ClrBuiltInRules
 Poly.Introspection.CommonLanguageRuntime.ClrConstructor
-Poly.Introspection.CommonLanguageRuntime.ClrConstructor.ClrConstructor(Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition! declaringType, System.Collections.Generic.IEnumerable<Poly.Introspection.CommonLanguageRuntime.ClrParameter!>! parameters, System.Reflection.ConstructorInfo! constructorInfo) -> void
 Poly.Introspection.CommonLanguageRuntime.ClrConstructor.ConstructorInfo.get -> System.Reflection.ConstructorInfo!
 Poly.Introspection.CommonLanguageRuntime.ClrConvertMethods
 Poly.Introspection.CommonLanguageRuntime.ClrDefinitionLookup
@@ -75,10 +87,8 @@ Poly.Introspection.CommonLanguageRuntime.ClrDelegateTypeUnavailable.<Clone>$() -
 Poly.Introspection.CommonLanguageRuntime.ClrDelegateTypeUnavailable.ClrDelegateTypeUnavailable() -> void
 Poly.Introspection.CommonLanguageRuntime.ClrDelegateTypeUnavailable.Equals(Poly.Introspection.CommonLanguageRuntime.ClrDelegateTypeUnavailable? other) -> bool
 Poly.Introspection.CommonLanguageRuntime.ClrMethod
-Poly.Introspection.CommonLanguageRuntime.ClrMethod.ClrMethod(System.Lazy<Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition!>! memberTypeResolver, Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition! declaringType, System.Collections.Generic.IEnumerable<Poly.Introspection.CommonLanguageRuntime.ClrParameter!>! parameters, System.Reflection.MethodInfo! methodInfo) -> void
 Poly.Introspection.CommonLanguageRuntime.ClrMethod.MethodInfo.get -> System.Reflection.MethodInfo!
 Poly.Introspection.CommonLanguageRuntime.ClrOperatorParameter
-Poly.Introspection.CommonLanguageRuntime.ClrOperatorParameter.ClrOperatorParameter(int position, string! name, Poly.Introspection.ITypeDefinition! type) -> void
 Poly.Introspection.CommonLanguageRuntime.ClrOperatorParameter.DefaultValue.get -> object?
 Poly.Introspection.CommonLanguageRuntime.ClrOperatorParameter.IsOptional.get -> bool
 Poly.Introspection.CommonLanguageRuntime.ClrOperatorParameter.Name.get -> string!
@@ -86,7 +96,6 @@ Poly.Introspection.CommonLanguageRuntime.ClrOperatorParameter.ParameterTypeDefin
 Poly.Introspection.CommonLanguageRuntime.ClrOperatorParameter.Position.get -> int
 Poly.Introspection.CommonLanguageRuntime.ClrOperatorResolution
 Poly.Introspection.CommonLanguageRuntime.ClrParameter
-Poly.Introspection.CommonLanguageRuntime.ClrParameter.ClrParameter(string! name, System.Lazy<Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition!>! type, int position, bool isOptional, object? defaultValue) -> void
 Poly.Introspection.CommonLanguageRuntime.ClrParameter.DefaultValue.get -> object?
 Poly.Introspection.CommonLanguageRuntime.ClrParameter.IsOptional.get -> bool
 Poly.Introspection.CommonLanguageRuntime.ClrParameter.Name.get -> string!
@@ -104,7 +113,6 @@ Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition
 Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition.AccessModifier.get -> Poly.Introspection.AccessModifier
 Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition.AssignsWithoutConversion(Poly.Introspection.ITypeDefinition! source) -> bool
 Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition.BaseType.get -> Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition?
-Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition.ClrTypeDefinition(System.Type! type, Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry! provider, Poly.Introspection.ITypeSystem! owner) -> void
 Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition.Constructors.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.CommonLanguageRuntime.ClrConstructor!>!
 Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition.Fields.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.CommonLanguageRuntime.ClrTypeField!>!
 Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition.FindDeclaredConversion(Poly.Introspection.ITypeDefinition! source, Poly.Introspection.ConversionOperatorKind kind) -> Poly.Introspection.ITypeConversion?
@@ -124,17 +132,13 @@ Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition.RuntimeType.get -> Sy
 Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition.SequenceElementType.get -> Poly.Introspection.ITypeDefinition?
 Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition.System.get -> Poly.Introspection.ITypeSystem!
 Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry
-Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.AddType(Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition! type) -> void
-Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.GetDeferredTypeDefinitionResolver(System.Type! type) -> System.Lazy<Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition!>!
 Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.GetTypeDefinition(string! name) -> Poly.Introspection.ITypeDefinition?
 Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.GetTypeDefinition(System.Type! type) -> Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition!
 Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.GetTypeDefinition<T>() -> Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition!
-Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.RemoveType(Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition! type) -> void
 Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.TypeIn(string? namespace, string! name) -> Poly.Introspection.ITypeDefinition?
 Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Types.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>!
 Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.TypesIn(string? namespace) -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>!
 Poly.Introspection.CommonLanguageRuntime.ClrTypeField
-Poly.Introspection.CommonLanguageRuntime.ClrTypeField.ClrTypeField(System.Lazy<Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition!>! memberType, Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition! declaringType, System.Reflection.FieldInfo! fieldInfo) -> void
 Poly.Introspection.CommonLanguageRuntime.ClrTypeField.FieldInfo.get -> System.Reflection.FieldInfo!
 Poly.Introspection.CommonLanguageRuntime.ClrTypeMember
 Poly.Introspection.CommonLanguageRuntime.ClrTypeMember.CanInitialize.get -> bool
@@ -152,7 +156,6 @@ Poly.Introspection.CommonLanguageRuntime.ClrTypeOperator.ResultTypeDefinition.ge
 Poly.Introspection.CommonLanguageRuntime.ClrTypeProperty
 Poly.Introspection.CommonLanguageRuntime.ClrTypeProperty.CanInitialize.get -> bool
 Poly.Introspection.CommonLanguageRuntime.ClrTypeProperty.CanWrite.get -> bool
-Poly.Introspection.CommonLanguageRuntime.ClrTypeProperty.ClrTypeProperty(System.Lazy<Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition!>! memberType, Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition! declaringType, System.Collections.Generic.IEnumerable<Poly.Introspection.CommonLanguageRuntime.ClrParameter!>? parameters, System.Reflection.PropertyInfo! propertyInfo) -> void
 Poly.Introspection.CommonLanguageRuntime.ClrTypeProperty.PropertyInfo.get -> System.Reflection.PropertyInfo!
 Poly.Introspection.CommonLanguageRuntime.DelegateShape
 Poly.Introspection.CommonLanguageRuntime.Ref
@@ -162,6 +165,9 @@ Poly.Introspection.CommonLanguageRuntime.TypeDefinitionRuntimeTypeExtensions.ext
 Poly.Introspection.CommonLanguageRuntime.TypeDefinitionRuntimeTypeExtensions.extension(Poly.Introspection.ITypeDefinition!).GetRuntimeType() -> System.Type?
 Poly.Introspection.CommonLanguageRuntime.TypeDefinitionRuntimeTypeExtensions.extension(Poly.Introspection.ITypeDefinition!).GetRuntimeTypeOrThrow() -> System.Type!
 Poly.Introspection.CommonLanguageRuntime.TypeDefinitionRuntimeTypeExtensions.extension(Poly.Introspection.ITypeDefinition!).TryGetRuntimeType(out System.Type? runtimeType) -> bool
+Poly.Introspection.IClrCollectionTypeDefinition
+Poly.Introspection.IClrCollectionTypeDefinition.CollectionShape.get -> string!
+Poly.Introspection.IClrCollectionTypeDefinition.ElementType.get -> Poly.Introspection.ITypeDefinition!
 Poly.Introspection.IQualifiedNameSource
 Poly.Introspection.IQualifiedNameSource.ByQualifiedName(string! name) -> Poly.Introspection.ITypeDefinition?
 Poly.Introspection.ITypeDefinition.Conversions.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeConversion!>!
@@ -173,6 +179,7 @@ Poly.Introspection.TypeDefinitionOperatorExtensions.extension(Poly.Introspection
 Poly.Introspection.TypeDefinitionOperatorExtensions.extension(Poly.Introspection.ITypeDefinition!).GetOperator(Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition? right, Poly.Introspection.ITypeSystem! system) -> Poly.Introspection.ITypeOperator?
 Poly.Introspection.TypeDefinitionOperatorExtensions.extension(System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>!)
 Poly.Introspection.TypeDefinitionOperatorExtensions.extension(System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>!).GetCommonType(Poly.Introspection.ITypeSystem! system) -> Poly.Introspection.ITypeDefinition?
+static Poly.Introspection.ClrTypeSystem.Shared.get -> Poly.Introspection.ClrTypeSystem!
 static Poly.Introspection.CommonLanguageRuntime.ClrBuiltInRules.IsByteArray(Poly.Introspection.ITypeDefinition! definition) -> bool
 static Poly.Introspection.CommonLanguageRuntime.ClrBuiltInRules.IsCalendarType(Poly.Introspection.ITypeDefinition! definition) -> bool
 static Poly.Introspection.CommonLanguageRuntime.ClrBuiltInRules.IsGuid(Poly.Introspection.ITypeDefinition! definition) -> bool

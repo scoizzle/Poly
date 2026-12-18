@@ -492,23 +492,6 @@ static readonly Poly.DomainModeling.Compile.LibraryCatalog.ProductLanguage -> Sy
 *REMOVED*~override Poly.Interpretation.CSharp.CSharpComment.ToString() -> string
 *REMOVED*~override Poly.Interpretation.CSharp.CSharpToken.Equals(object obj) -> bool
 *REMOVED*~override Poly.Interpretation.CSharp.CSharpToken.ToString() -> string
-*REMOVED*Poly.Introspection.ClrTypeSystem
-*REMOVED*Poly.Introspection.ClrTypeSystem.Bind(string! word) -> Poly.Introspection.ITypeDefinition?
-*REMOVED*Poly.Introspection.ClrTypeSystem.Conversion(Poly.Introspection.ITypeDefinition! source, Poly.Introspection.ITypeDefinition! destination) -> Poly.Introspection.ITypeConversion?
-*REMOVED*Poly.Introspection.ClrTypeSystem.ElementType(Poly.Introspection.ITypeDefinition! definition) -> Poly.Introspection.ITypeDefinition?
-*REMOVED*Poly.Introspection.ClrTypeSystem.IsAssignableWithoutConversion(Poly.Introspection.ITypeDefinition! destination, Poly.Introspection.ITypeDefinition! source) -> bool
-*REMOVED*Poly.Introspection.ClrTypeSystem.IsSame(Poly.Introspection.ITypeDefinition! a, Poly.Introspection.ITypeDefinition! b) -> bool
-*REMOVED*Poly.Introspection.ClrTypeSystem.NullableOf(Poly.Introspection.ITypeDefinition! definition) -> Poly.Introspection.ITypeDefinition?
-*REMOVED*Poly.Introspection.ClrTypeSystem.Operator(Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition! left, Poly.Introspection.ITypeDefinition? right) -> Poly.Introspection.ITypeOperator?
-*REMOVED*Poly.Introspection.ClrTypeSystem.Resolve(string! qualifiedName) -> Poly.Introspection.ITypeDefinition?
-*REMOVED*Poly.Introspection.ClrTypeSystem.Rule<TRule>() -> TRule?
-*REMOVED*Poly.Introspection.ClrTypeSystem.Sources.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>!
-*REMOVED*Poly.Introspection.ClrTypeSystem.Spell(Poly.Introspection.ITypeDefinition! definition) -> string?
-*REMOVED*Poly.Introspection.ClrTypeSystem.Target.get -> Poly.Introspection.ITypeSystem?
-*REMOVED*Poly.Introspection.IClrCollectionTypeDefinition
-*REMOVED*Poly.Introspection.IClrCollectionTypeDefinition.CollectionShape.get -> string!
-*REMOVED*Poly.Introspection.IClrCollectionTypeDefinition.ElementType.get -> Poly.Introspection.ITypeDefinition!
-*REMOVED*static Poly.Introspection.ClrTypeSystem.Shared.get -> Poly.Introspection.ClrTypeSystem!
 Poly.Interpretation.Vm.VmProgram.Deconstruct(out System.Action<Poly.Interpretation.Vm.VmState!>! Delegate, out int MaxRingDepth, out Poly.Interpretation.Vm.Abi.ValueRepresentationKind? RootValueKind, out System.Type? RootClrType, out System.Collections.Generic.IReadOnlyList<Poly.Ast.Node!>? StepNodes, out object? DebugInfo, out System.Collections.Generic.IReadOnlyList<System.Type?>? RootParameterClrTypes, out Poly.Introspection.ITypeSystem? TypeSystem) -> void
 Poly.Interpretation.Vm.VmProgram.TypeSystem.get -> Poly.Introspection.ITypeSystem?
 Poly.Interpretation.Vm.VmProgram.TypeSystem.init -> void

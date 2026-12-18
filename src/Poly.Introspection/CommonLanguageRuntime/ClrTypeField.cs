@@ -13,7 +13,7 @@ public sealed class ClrTypeField : ClrTypeMember, ITypeField {
     private readonly ClrTypeDefinition _declaringType;
     private readonly bool _isVolatile;
 
-    public ClrTypeField(Lazy<ClrTypeDefinition> memberType, ClrTypeDefinition declaringType, FieldInfo fieldInfo) {
+    internal ClrTypeField(Lazy<ClrTypeDefinition> memberType, ClrTypeDefinition declaringType, FieldInfo fieldInfo) {
         ArgumentNullException.ThrowIfNull(memberType);
         ArgumentNullException.ThrowIfNull(declaringType);
         ArgumentNullException.ThrowIfNull(fieldInfo);

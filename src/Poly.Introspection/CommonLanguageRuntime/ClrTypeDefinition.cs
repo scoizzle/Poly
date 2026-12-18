@@ -19,7 +19,7 @@ public sealed class ClrTypeDefinition : IClrTypeDefinition {
     private readonly Lazy<IReadOnlyList<ClrTypeOperator>> _operators;
     private readonly Lazy<IReadOnlyList<ITypeConversion>> _conversions;
 
-    public ClrTypeDefinition(Type type, ClrTypeDefinitionRegistry provider, ITypeSystem owner) {
+    internal ClrTypeDefinition(Type type, ClrTypeDefinitionRegistry provider, ITypeSystem owner) {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(owner);

@@ -11,7 +11,7 @@ public sealed class ClrConstructor : ClrTypeMember, ITypeConstructor {
     private readonly ClrTypeDefinition _declaringType;
     private readonly IReadOnlyList<ClrParameter> _parameters;
 
-    public ClrConstructor(ClrTypeDefinition declaringType, IEnumerable<ClrParameter> parameters, ConstructorInfo constructorInfo) {
+    internal ClrConstructor(ClrTypeDefinition declaringType, IEnumerable<ClrParameter> parameters, ConstructorInfo constructorInfo) {
         ArgumentNullException.ThrowIfNull(declaringType);
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(constructorInfo);

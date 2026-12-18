@@ -50,10 +50,16 @@ public sealed class ClrTypeOperator : ITypeOperator {
         $"{ResultTypeDefinition} {DeclaringTypeDefinition}.{Method?.Name ?? $"operator {Kind}"}({string.Join(", ", _parameters.Select(static p => p.ParameterTypeDefinition))})";
 }
 
-public sealed class ClrOperatorParameter(int position, string name, ITypeDefinition type) : IParameter {
-    public int Position { get; } = position;
-    public string Name { get; } = name;
-    public ITypeDefinition ParameterTypeDefinition { get; } = type;
+public sealed class ClrOperatorParameter : IParameter {
+    internal ClrOperatorParameter(int position, string name, ITypeDefinition type) {
+        Position = position;
+        Name = name;
+        ParameterTypeDefinition = type;
+    }
+
+    public int Position { get; }
+    public string Name { get; }
+    public ITypeDefinition ParameterTypeDefinition { get; }
     public bool IsOptional => false;
     public object? DefaultValue => null;
 }

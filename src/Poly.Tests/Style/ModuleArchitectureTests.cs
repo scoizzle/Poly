@@ -13,9 +13,10 @@ namespace Poly.Tests.Style;
 /// <list type="bullet">
 /// <item>every ProjectReference points leftward (or at the monolith until slice 8);</item>
 /// <item>every explicit <c>using</c>/<c>using static</c>/<c>using Alias =</c> directive,
-/// namespace declaration and qualified <c>Poly.*</c> reference points leftward; the allow-list
-/// must match the scan exactly, so an entry that is gone fails and must be deleted with its
-/// removing slice;</item>
+/// namespace declaration, qualified <c>Poly.*</c> reference and partially qualified module-root
+/// chain (<c>Root.X</c>, resolved through the enclosing <c>Poly</c> namespace) points leftward;
+/// the allow-list must match the scan exactly, so an entry that is gone fails and must be deleted
+/// with its removing slice;</item>
 /// <item>no <c>global using</c> in a source file or <c>&lt;Using&gt;</c> item in a project file
 /// imports a namespace from a module above the lowest module compiled in that assembly;</item>
 /// <item>no module file uses the root <c>namespace Poly;</c> to reach sibling or higher modules
@@ -218,6 +219,13 @@ public class ModuleArchitectureTests {
                 "namespace Poly.Ast;\ninternal sealed class ProbeB { private Analysis.AnalysisResult? _result; }\n",
             ["Poly/Analysis/ProbeC.cs"] =
                 "namespace Poly.Analysis;\ninternal sealed class ProbeC { private string Value => $\"{Interpretation.CSharp.CSharpTypeSystem.Shared}\"; }\n",
+            // A same-named property, local or anonymous-type field must not disable the chain check (probes D, E, F).
+            ["Poly/Ast/ProbeD.cs"] =
+                "namespace Poly.Ast;\ninternal sealed class ProbeD { internal Analysis.AnalysisResult? Analysis { get; init; } }\n",
+            ["Poly/Introspection/ProbeE.cs"] =
+                "namespace Poly.Introspection;\ninternal sealed class ProbeE { internal Ast.Node? Ast { get; init; } }\n",
+            ["Poly/Interpretation/ProbeF.cs"] =
+                "namespace Poly.Interpretation;\ninternal sealed class ProbeF { private DomainModeling.Compile.DomainSession? S { get; init; } private object Anonymous => new { DomainModeling = S }; }\n",
         };
         var violations = ScanProject(monolith, probes);
 
@@ -231,6 +239,9 @@ public class ModuleArchitectureTests {
             "Poly/Interpretation/ProbeA.cs",
             "Poly/Ast/ProbeB.cs",
             "Poly/Analysis/ProbeC.cs",
+            "Poly/Ast/ProbeD.cs",
+            "Poly/Introspection/ProbeE.cs",
+            "Poly/Interpretation/ProbeF.cs",
         }) {
             await Assert.That(violations.ContainsKey(probe)).IsTrue()
                 .Because($"{probe} reaches a higher module without a Poly.-qualified reference");
@@ -420,8 +431,6 @@ public class ModuleArchitectureTests {
     private static readonly Regex TypeDeclarationPattern = new(
         @"\b(?:class|struct|interface|enum|union)\s+([A-Za-z_]\w*)|\brecord(?:\s+(?:class|struct))?\s+([A-Za-z_]\w*)",
         RegexOptions.Compiled);
-
-    private static readonly Regex UsingAliasPattern = new(@"^\s*using\s+([A-Za-z_]\w*)\s*=", RegexOptions.Compiled | RegexOptions.Multiline);
 
     private static readonly Regex UsingNamespacePattern = new(
         @"^\s*(?:global\s+)?using\s+(?!static\b)(?!\w+\s*=)([A-Za-z_][\w.]*)\s*;",
@@ -623,9 +632,6 @@ public class ModuleArchitectureTests {
             .Select(match => (Start: match.Groups[1].Index, End: match.Groups[1].Index + match.Groups[1].Length))
             .ToList();
         var nameofSpans = FindNameofSpans(code);
-        var aliases = UsingAliasPattern.Matches(code).Cast<Match>()
-            .Select(match => match.Groups[1].Value)
-            .ToHashSet(StringComparer.Ordinal);
         var usingNamespaces = UsingNamespacePattern.Matches(code).Cast<Match>()
             .Select(match => match.Groups[1].Value)
             .ToList();
@@ -637,8 +643,6 @@ public class ModuleArchitectureTests {
             if (nameofSpans.Any(span => start >= span.Start && start < span.End))
                 continue;
             var root = match.Groups["root"].Value;
-            if (aliases.Contains(root) || DeclaresName(code, root))
-                continue;
             var currentNamespace = CurrentNamespaceAt(code, namespaceMatches, start);
             var resolved = ResolveNamespaceRoot(root, currentNamespace, usingNamespaces, declarations);
             if (resolved is null)
@@ -686,17 +690,6 @@ public class ModuleArchitectureTests {
             }
             return declarations.Namespaces.Contains(root) ? root : null;
         }
-    }
-
-    private static bool DeclaresName(string code, string name) {
-        var escaped = Regex.Escape(name);
-        if (Regex.IsMatch(code, $@"\b(?:var|bool|byte|sbyte|short|ushort|int|uint|long|ulong|float|double|decimal|string|char|object|dynamic|nint|nuint)\s+@?{escaped}\b"))
-            return true;
-        if (Regex.IsMatch(code, $@"\b[A-Z][A-Za-z0-9_]*(?:\s*<[^;{{}}()=]*>)?\??\s+@?{escaped}\b"))
-            return true;
-        if (Regex.IsMatch(code, $@"\b@?{escaped}\s*(?:[+\-*/%&|^]?=(?!=)|\+\+|--)"))
-            return true;
-        return false;
     }
 
     private static List<(int Start, int End)> FindNameofSpans(string code) {

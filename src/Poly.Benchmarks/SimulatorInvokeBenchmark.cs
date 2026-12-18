@@ -84,7 +84,7 @@ public sealed class UniqueAssignCase {
 
     /// <summary>Loads the inline document, lowers it and registers one permit.</summary>
     public static UniqueAssignCase Create() {
-        var session = DomainSession.ForExtensions(["persistence"], LibraryCatalog.Core.WithTargetTypeSystem(CSharpTypeSystem.Shared));
+        var session = DomainSession.ForExtensions(["persistence"], BenchmarkSupport.CoreStorageCatalog);
         var changes = new PolyDslParser("""
             domain Parking
             Permit: entity {

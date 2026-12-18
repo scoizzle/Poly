@@ -28,7 +28,8 @@ public sealed partial class DomainSession {
 
     public TypeMappingRegistry TypeMaps { get; }
 
-    public IReadOnlyList<IStorageConvention> StorageConventions { get; }
+    /// <summary>Neutral library-contributed session extensions, frozen at build.</summary>
+    public SessionExtensionRegistry SessionExtensions { get; }
 
     public ExpressionMeaning Meaning { get; }
 
@@ -137,7 +138,7 @@ public sealed partial class DomainSession {
         AnnotationRegistry annotations,
         ExpressionFormRegistry expressionForms,
         TypeMappingRegistry typeMaps,
-        IReadOnlyList<IStorageConvention> storageConventions,
+        SessionExtensionRegistry sessionExtensions,
         ExpressionMeaning meaning,
         IReadOnlyList<IArtifactContributor>? artifacts = null,
         IReadOnlyList<INodeAnalyzer>? analyzers = null,
@@ -162,7 +163,7 @@ public sealed partial class DomainSession {
         Annotations = annotations;
         ExpressionForms = expressionForms;
         TypeMaps = typeMaps;
-        StorageConventions = storageConventions;
+        SessionExtensions = sessionExtensions;
         Meaning = meaning;
         Artifacts = artifacts ?? [];
         Analyzers = analyzers ?? [];
@@ -196,7 +197,7 @@ public sealed partial class DomainSession {
     /// goes through here so a new session fact cannot be dropped by one of them.
     /// </summary>
     private DomainSession Clone(Domain? domain, SessionOptions options) =>
-        new(domain, Extensions, options, Annotations, ExpressionForms, TypeMaps, StorageConventions,
+        new(domain, Extensions, options, Annotations, ExpressionForms, TypeMaps, SessionExtensions,
             Meaning, Artifacts, Analyzers, Contributions, PrimitiveSeeds, ConstraintCompilers,
             ObservedFlows, DiagnosticAllowances, ContractContributions, _explicitTargetTypeSystem);
 
@@ -251,7 +252,7 @@ public sealed partial class DomainSession {
         if (SameExtensions(Extensions, domain.Extensions))
             return Clone(domain, Options);
         var reloaded = LibrarySelection.Load(domain.Extensions, Options);
-        return new DomainSession(domain, reloaded.Extensions, Options, reloaded.Annotations, reloaded.ExpressionForms, reloaded.TypeMaps, reloaded.StorageConventions, reloaded.Meaning, reloaded.Artifacts, reloaded.Analyzers, reloaded.Contributions, reloaded.PrimitiveSeeds, reloaded.ConstraintCompilers, ObservedFlows, DiagnosticAllowances, reloaded.ContractContributions, _explicitTargetTypeSystem);
+        return new DomainSession(domain, reloaded.Extensions, Options, reloaded.Annotations, reloaded.ExpressionForms, reloaded.TypeMaps, reloaded.SessionExtensions, reloaded.Meaning, reloaded.Artifacts, reloaded.Analyzers, reloaded.Contributions, reloaded.PrimitiveSeeds, reloaded.ConstraintCompilers, ObservedFlows, DiagnosticAllowances, reloaded.ContractContributions, _explicitTargetTypeSystem);
     }
 
     /// <summary>The type system the session's analysis decides by: the builder's explicit target, or the domain language

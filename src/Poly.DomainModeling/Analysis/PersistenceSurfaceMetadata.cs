@@ -13,7 +13,9 @@ public sealed class PersistenceSurfacePass : INodeAnalyzer {
     public string PassName => Id;
 
     public void Analyze(AnalysisContext context, Node node) {
-        if (node is Domain domain)
-            context.SetMetadata(domain, new PersistenceSurfaceMetadata());
+        if (node is not Domain domain)
+            return;
+        context.SetMetadata(domain, new PersistenceSurfaceMetadata());
+        context.SetMetadata(domain, new ParameterlessConstructorMetadata());
     }
 }

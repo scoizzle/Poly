@@ -7,7 +7,7 @@ namespace Poly.DomainModeling.Libraries.Storage;
 /// Optional storage-facet spellings (<c>column</c> / <c>table</c>). Not language.
 /// Compiler and MCP authoring load this; language-only resolve does not.
 /// </summary>
-public sealed class StorageFacetLibrary : IDomainLibrary {
+public sealed class StorageFacetLibrary : IDomainLibrary, ILibrarySelectionRuleProvider {
     public string Id => "storage";
 
     public void Register(SessionBuilder builder) {
@@ -27,4 +27,7 @@ public sealed class StorageFacetLibrary : IDomainLibrary {
             return;
         new StorageFacetLibrary().Register(builder);
     }
+
+    /// <summary>Storage's vendor replacement and authoring-facet rule.</summary>
+    public IReadOnlyList<ILibrarySelectionRule> SelectionRules => [StorageLibrarySelectionRule.Instance];
 }

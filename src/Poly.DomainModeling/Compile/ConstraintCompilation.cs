@@ -43,7 +43,6 @@ internal static class ConstraintCompilation {
         Domain domain,
         AnalysisResult analysis,
         IReadOnlyList<IConstraintCompiler> compilers) {
-        var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)?.Storage;
         // Declaration order within a library relies on pending being insertion-ordered (a Dictionary with no removals); the C-10 tests (a)-(d) in ContributedMethodTests pin it.
         var pending = new Dictionary<(string Library, string Type, string Method, ContributionPlacement Placement), Pending>(PendingKey.Comparer);
         foreach (var entity in domain.Types.OfType<Entity>()) {
@@ -72,7 +71,7 @@ internal static class ConstraintCompilation {
                     // interleave with the enum checks or reach an assign.
                     if (match is BuiltinConstraintCompiler)
                         continue;
-                    var request = Request(entity, property, constraint, type, storage, analysis);
+                    var request = Request(entity, property, constraint, type, domain, analysis);
                     var compiled = match.Compile(request) with {
                         Provenance = $"{entity.Name}.{property.Name} ({constraint.GetType().Name})"
                     };
@@ -94,7 +93,7 @@ internal static class ConstraintCompilation {
 
     private static ConstraintCompileRequest Request(
         Entity entity, Property property, Constraint constraint, TypeDefinitionNode type,
-        StorageModel? storage, AnalysisResult analysis) {
+        Domain domain, AnalysisResult analysis) {
         var parameterName = DomainModuleLowering.ToCamelCase(property.Name);
         var parameters = new Dictionary<string, Parameter>(StringComparer.Ordinal);
         if (type.Methods is not null) {
@@ -105,7 +104,7 @@ internal static class ConstraintCompilation {
                     parameters[method.Name] = parameter;
             }
         }
-        return new ConstraintCompileRequest(entity, property, constraint, parameters, storage, analysis.TypeSystem);
+        return new ConstraintCompileRequest(entity, property, constraint, parameters, analysis.TypeSystem, domain, analysis);
     }
 
     private static void Absorb(

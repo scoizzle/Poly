@@ -925,11 +925,13 @@ Poly.DomainModeling.Analysis.IExpressionTypeCheck.Check(Poly.AbstractSyntax.Anal
 *REMOVED*Poly.DomainModeling.Analysis.PersistenceSurfacePass.Analyze(Poly.Analysis.AnalysisContext! context, Poly.Ast.Node! node) -> void
 Poly.DomainModeling.Analysis.PersistenceSurfacePass.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
 *REMOVED*Poly.DomainModeling.Analysis.StorageAnalyzer.StorageAnalyzer(Poly.DomainModeling.Ontology.Domain! domain, Poly.Analysis.AnalysisResult? analysis = null, Poly.Analysis.AnalysisContext? context = null, Poly.DomainModeling.Meaning.TypeMappingRegistry? typeMaps = null, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Meaning.IStorageConvention!>? conventions = null) -> void
-Poly.DomainModeling.Analysis.StorageAnalyzer.StorageAnalyzer(Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult? analysis = null, Poly.AbstractSyntax.Analysis.AnalysisContext? context = null, Poly.DomainModeling.Meaning.TypeMappingRegistry? typeMaps = null, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Meaning.IStorageConvention!>? conventions = null) -> void
+*REMOVED*Poly.DomainModeling.Analysis.StorageAnalyzer.StorageAnalyzer(Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult? analysis = null, Poly.AbstractSyntax.Analysis.AnalysisContext? context = null, Poly.DomainModeling.Meaning.TypeMappingRegistry? typeMaps = null, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Meaning.IStorageConvention!>? conventions = null) -> void
+Poly.DomainModeling.Analysis.StorageAnalyzer.StorageAnalyzer(Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult? analysis = null, Poly.AbstractSyntax.Analysis.AnalysisContext? context = null, Poly.DomainModeling.Meaning.TypeMappingRegistry? typeMaps = null, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Libraries.Storage.IStorageConvention!>? conventions = null) -> void
 *REMOVED*Poly.DomainModeling.Analysis.StoragePass.Analyze(Poly.Analysis.AnalysisContext! context, Poly.Ast.Node! node) -> void
 Poly.DomainModeling.Analysis.StoragePass.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
 *REMOVED*Poly.DomainModeling.Analysis.StoragePass.StoragePass(Poly.DomainModeling.Meaning.TypeMappingRegistry? typeMaps = null, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Meaning.IStorageConvention!>? conventions = null, Poly.Analysis.AnalysisResult? analysis = null) -> void
-Poly.DomainModeling.Analysis.StoragePass.StoragePass(Poly.DomainModeling.Meaning.TypeMappingRegistry? typeMaps = null, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Meaning.IStorageConvention!>? conventions = null, Poly.AbstractSyntax.Analysis.AnalysisResult? analysis = null) -> void
+*REMOVED*Poly.DomainModeling.Analysis.StoragePass.StoragePass(Poly.DomainModeling.Meaning.TypeMappingRegistry? typeMaps = null, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Meaning.IStorageConvention!>? conventions = null, Poly.AbstractSyntax.Analysis.AnalysisResult? analysis = null) -> void
+Poly.DomainModeling.Analysis.StoragePass.StoragePass(Poly.DomainModeling.Meaning.TypeMappingRegistry? typeMaps = null, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Libraries.Storage.IStorageConvention!>? conventions = null, Poly.AbstractSyntax.Analysis.AnalysisResult? analysis = null) -> void
 *REMOVED*Poly.DomainModeling.Compile.AnalysisFinding.AnalysisFinding(string? Code, Poly.Analysis.DiagnosticSeverity Severity, string! Message, string! ElementPath) -> void
 Poly.DomainModeling.Compile.AnalysisFinding.AnalysisFinding(string? Code, Poly.AbstractSyntax.Analysis.DiagnosticSeverity Severity, string! Message, string! ElementPath) -> void
 *REMOVED*Poly.DomainModeling.Compile.AnalysisFinding.Deconstruct(out string? Code, out Poly.Analysis.DiagnosticSeverity Severity, out string! Message, out string! ElementPath) -> void
@@ -941,7 +943,8 @@ Poly.DomainModeling.Compile.CatalogIndex.Method(string! treeName, string! method
 *REMOVED*Poly.DomainModeling.Compile.CatalogIndex.Navigation(string! treeName, string! memberName) -> Poly.Ast.Nodes.PropertyDefinitionNode?
 Poly.DomainModeling.Compile.CatalogIndex.Navigation(string! treeName, string! memberName) -> Poly.AbstractSyntax.Nodes.PropertyDefinitionNode?
 *REMOVED*Poly.DomainModeling.Compile.ConstraintCompileRequest.ConstraintCompileRequest(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Property! property, Poly.DomainModeling.Ontology.Constraint! constraint, System.Collections.Generic.IReadOnlyDictionary<string!, Poly.Ast.Nodes.Parameter!>! parameters, Poly.DomainModeling.Analysis.StorageModel? storage, Poly.Introspection.ITypeSystem? types = null) -> void
-Poly.DomainModeling.Compile.ConstraintCompileRequest.ConstraintCompileRequest(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Property! property, Poly.DomainModeling.Ontology.Constraint! constraint, System.Collections.Generic.IReadOnlyDictionary<string!, Poly.AbstractSyntax.Nodes.Parameter!>! parameters, Poly.DomainModeling.Analysis.StorageModel? storage, Poly.Introspection.ITypeSystem? types = null) -> void
+*REMOVED*Poly.DomainModeling.Compile.ConstraintCompileRequest.ConstraintCompileRequest(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Property! property, Poly.DomainModeling.Ontology.Constraint! constraint, System.Collections.Generic.IReadOnlyDictionary<string!, Poly.AbstractSyntax.Nodes.Parameter!>! parameters, Poly.DomainModeling.Analysis.StorageModel? storage, Poly.Introspection.ITypeSystem? types = null) -> void
+Poly.DomainModeling.Compile.ConstraintCompileRequest.ConstraintCompileRequest(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Property! property, Poly.DomainModeling.Ontology.Constraint! constraint, System.Collections.Generic.IReadOnlyDictionary<string!, Poly.AbstractSyntax.Nodes.Parameter!>! parameters, Poly.Introspection.ITypeSystem? types = null, Poly.DomainModeling.Ontology.Domain? domain = null, Poly.AbstractSyntax.Analysis.AnalysisResult? analysis = null) -> void
 *REMOVED*Poly.DomainModeling.Compile.ConstraintCompileRequest.ParameterOn(string! methodName) -> Poly.Ast.Nodes.Parameter?
 Poly.DomainModeling.Compile.ConstraintCompileRequest.ParameterOn(string! methodName) -> Poly.AbstractSyntax.Nodes.Parameter?
 *REMOVED*Poly.DomainModeling.Compile.ConstraintCompileRequest.TypeReference(System.Type! type) -> Poly.Ast.Node!
@@ -4527,3 +4530,62 @@ static Poly.DomainModeling.Compile.NotUnderstoodEntry.operator ==(Poly.DomainMod
 static Poly.DomainModeling.Compile.NotUnderstoodLedger.operator !=(Poly.DomainModeling.Compile.NotUnderstoodLedger? left, Poly.DomainModeling.Compile.NotUnderstoodLedger? right) -> bool
 static Poly.DomainModeling.Compile.NotUnderstoodLedger.operator ==(Poly.DomainModeling.Compile.NotUnderstoodLedger? left, Poly.DomainModeling.Compile.NotUnderstoodLedger? right) -> bool
 static Poly.DomainModeling.Compile.NotUnderstoodLedger.Empty.get -> Poly.DomainModeling.Compile.NotUnderstoodLedger!
+
+*REMOVED*Poly.DomainModeling.Compile.ConstraintCompileRequest.RequireStorage() -> Poly.DomainModeling.Analysis.StorageEntity!
+*REMOVED*Poly.DomainModeling.Compile.ConstraintCompileRequest.Storage.get -> Poly.DomainModeling.Analysis.StorageEntity?
+*REMOVED*Poly.DomainModeling.Compile.ConstraintCompileRequest.StorageModel.get -> Poly.DomainModeling.Analysis.StorageModel?
+*REMOVED*Poly.DomainModeling.Compile.DomainSession.StorageConventions.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Meaning.IStorageConvention!>!
+*REMOVED*Poly.DomainModeling.Compile.SessionBuilder.AddStorageConvention(Poly.DomainModeling.Meaning.IStorageConvention! convention) -> Poly.DomainModeling.Compile.SessionBuilder!
+*REMOVED*Poly.DomainModeling.Compile.SessionBuilder.StorageConventions.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Meaning.IStorageConvention!>!
+*REMOVED*Poly.DomainModeling.Meaning.IStorageConvention
+*REMOVED*Poly.DomainModeling.Meaning.IStorageConvention.ProjectColumn(Poly.DomainModeling.Ontology.Property! property, Poly.DomainModeling.Analysis.StorageColumn! baseline) -> Poly.DomainModeling.Analysis.StorageColumn?
+*REMOVED*Poly.DomainModeling.Meaning.IStorageConvention.ProjectEntity(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Analysis.StorageEntity! baseline) -> Poly.DomainModeling.Analysis.StorageEntity?
+Poly.DomainModeling.Analysis.ParameterlessConstructorMetadata
+Poly.DomainModeling.Analysis.ParameterlessConstructorMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.ParameterlessConstructorMetadata!
+Poly.DomainModeling.Analysis.ParameterlessConstructorMetadata.Equals(Poly.DomainModeling.Analysis.ParameterlessConstructorMetadata? other) -> bool
+override Poly.DomainModeling.Analysis.ParameterlessConstructorMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ParameterlessConstructorMetadata.GetHashCode() -> int
+Poly.DomainModeling.Analysis.ParameterlessConstructorMetadata.ParameterlessConstructorMetadata() -> void
+override Poly.DomainModeling.Analysis.ParameterlessConstructorMetadata.ToString() -> string!
+static Poly.DomainModeling.Analysis.ParameterlessConstructorMetadata.operator !=(Poly.DomainModeling.Analysis.ParameterlessConstructorMetadata? left, Poly.DomainModeling.Analysis.ParameterlessConstructorMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.ParameterlessConstructorMetadata.operator ==(Poly.DomainModeling.Analysis.ParameterlessConstructorMetadata? left, Poly.DomainModeling.Analysis.ParameterlessConstructorMetadata? right) -> bool
+Poly.DomainModeling.Compile.ConstraintCompileRequest.Analysis.get -> Poly.AbstractSyntax.Analysis.AnalysisResult?
+Poly.DomainModeling.Compile.ConstraintCompileRequest.Domain.get -> Poly.DomainModeling.Ontology.Domain?
+Poly.DomainModeling.Compile.ILibrarySelectionRule
+Poly.DomainModeling.Compile.ILibrarySelectionRule.Complete(Poly.DomainModeling.Compile.SessionBuilder! builder, Poly.DomainModeling.Compile.SessionOptions! options) -> void
+Poly.DomainModeling.Compile.ILibrarySelectionRule.SelectAllIds(System.Collections.Generic.IReadOnlyList<string!>! ids, bool fromDocument, Poly.DomainModeling.Compile.SessionOptions! options, Poly.DomainModeling.Compile.LibraryCatalog! catalog) -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Compile.ILibrarySelectionRule.SelectDocumentIds(System.Collections.Generic.IReadOnlyList<string!>! ids, Poly.DomainModeling.Compile.LibraryCatalog! catalog) -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Compile.ILibrarySelectionRuleProvider
+Poly.DomainModeling.Compile.ILibrarySelectionRuleProvider.SelectionRules.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.ILibrarySelectionRule!>!
+Poly.DomainModeling.Compile.SessionExtensionRegistry
+Poly.DomainModeling.Compile.SessionExtensionRegistry.Add<T>(T! extension) -> void
+Poly.DomainModeling.Compile.SessionExtensionRegistry.Of<T>() -> System.Collections.Generic.IReadOnlyList<T!>!
+Poly.DomainModeling.Compile.SessionBuilder.SessionExtensions.get -> Poly.DomainModeling.Compile.SessionExtensionRegistry!
+Poly.DomainModeling.Compile.DomainSession.SessionExtensions.get -> Poly.DomainModeling.Compile.SessionExtensionRegistry!
+Poly.DomainModeling.Libraries.Storage.IStorageConvention
+Poly.DomainModeling.Libraries.Storage.IStorageConvention.ProjectColumn(Poly.DomainModeling.Ontology.Property! property, Poly.DomainModeling.Analysis.StorageColumn! baseline) -> Poly.DomainModeling.Analysis.StorageColumn?
+Poly.DomainModeling.Libraries.Storage.IStorageConvention.ProjectEntity(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Analysis.StorageEntity! baseline) -> Poly.DomainModeling.Analysis.StorageEntity?
+Poly.DomainModeling.Libraries.Storage.PersistenceEmitLibrary.SelectionRules.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.ILibrarySelectionRule!>!
+Poly.DomainModeling.Libraries.Storage.StorageFacetLibrary.SelectionRules.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.ILibrarySelectionRule!>!
+Poly.DomainModeling.Libraries.Storage.StorageLibrarySelectionRule
+Poly.DomainModeling.Libraries.Storage.StorageLibrarySelectionRule.Complete(Poly.DomainModeling.Compile.SessionBuilder! builder, Poly.DomainModeling.Compile.SessionOptions! options) -> void
+Poly.DomainModeling.Libraries.Storage.StorageLibrarySelectionRule.SelectAllIds(System.Collections.Generic.IReadOnlyList<string!>! ids, bool fromDocument, Poly.DomainModeling.Compile.SessionOptions! options, Poly.DomainModeling.Compile.LibraryCatalog! catalog) -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Libraries.Storage.StorageLibrarySelectionRule.SelectDocumentIds(System.Collections.Generic.IReadOnlyList<string!>! ids, Poly.DomainModeling.Compile.LibraryCatalog! catalog) -> System.Collections.Generic.IReadOnlyList<string!>!
+static Poly.DomainModeling.Libraries.Storage.StorageLibrarySelectionRule.Instance.get -> Poly.DomainModeling.Libraries.Storage.StorageLibrarySelectionRule!
+Poly.DomainModeling.Libraries.Storage.StorageConstraintCompileRequestExtensions
+Poly.DomainModeling.Libraries.Storage.StorageConstraintCompileRequestExtensions.extension(Poly.DomainModeling.Compile.ConstraintCompileRequest!)
+Poly.DomainModeling.Libraries.Storage.StorageConstraintCompileRequestExtensions.extension(Poly.DomainModeling.Compile.ConstraintCompileRequest!).RequireStorage() -> Poly.DomainModeling.Analysis.StorageEntity!
+Poly.DomainModeling.Libraries.Storage.StorageConstraintCompileRequestExtensions.extension(Poly.DomainModeling.Compile.ConstraintCompileRequest!).Storage.get -> Poly.DomainModeling.Analysis.StorageEntity?
+Poly.DomainModeling.Libraries.Storage.StorageConstraintCompileRequestExtensions.extension(Poly.DomainModeling.Compile.ConstraintCompileRequest!).StorageModel.get -> Poly.DomainModeling.Analysis.StorageModel?
+static Poly.DomainModeling.Libraries.Storage.StorageConstraintCompileRequestExtensions.RequireStorage(this Poly.DomainModeling.Compile.ConstraintCompileRequest! request) -> Poly.DomainModeling.Analysis.StorageEntity!
+static Poly.DomainModeling.Libraries.Storage.StorageConstraintCompileRequestExtensions.get_Storage(Poly.DomainModeling.Compile.ConstraintCompileRequest! request) -> Poly.DomainModeling.Analysis.StorageEntity?
+static Poly.DomainModeling.Libraries.Storage.StorageConstraintCompileRequestExtensions.get_StorageModel(Poly.DomainModeling.Compile.ConstraintCompileRequest! request) -> Poly.DomainModeling.Analysis.StorageModel?
+Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions
+Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.extension(Poly.DomainModeling.Compile.DomainSession!)
+Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.extension(Poly.DomainModeling.Compile.DomainSession!).StorageConventions.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Libraries.Storage.IStorageConvention!>!
+Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.extension(Poly.DomainModeling.Compile.SessionBuilder!)
+Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.extension(Poly.DomainModeling.Compile.SessionBuilder!).AddStorageConvention(Poly.DomainModeling.Libraries.Storage.IStorageConvention! convention) -> Poly.DomainModeling.Compile.SessionBuilder!
+Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.extension(Poly.DomainModeling.Compile.SessionBuilder!).StorageConventions.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Libraries.Storage.IStorageConvention!>!
+static Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.AddStorageConvention(this Poly.DomainModeling.Compile.SessionBuilder! builder, Poly.DomainModeling.Libraries.Storage.IStorageConvention! convention) -> Poly.DomainModeling.Compile.SessionBuilder!
+static Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.get_StorageConventions(Poly.DomainModeling.Compile.DomainSession! session) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Libraries.Storage.IStorageConvention!>!
+static Poly.DomainModeling.Libraries.Storage.StorageConventionSessionExtensions.get_StorageConventions(Poly.DomainModeling.Compile.SessionBuilder! builder) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Libraries.Storage.IStorageConvention!>!

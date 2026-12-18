@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Libraries.Storage;
 
 namespace Poly.Packs.MySql;
@@ -7,7 +8,7 @@ namespace Poly.Packs.MySql;
 /// When constructed with an <see cref="IArtifactContributor"/>, Register adds it
 /// (Load-time, not bag invent).
 /// </summary>
-public sealed class MySqlLibrary : IDomainLibrary {
+public sealed class MySqlLibrary : IDomainLibrary, ILibrarySelectionRuleProvider {
     private readonly IArtifactContributor? _contributor;
 
     public MySqlLibrary(IArtifactContributor? contributor = null) {
@@ -25,4 +26,7 @@ public sealed class MySqlLibrary : IDomainLibrary {
         if (_contributor is not null)
             builder.AddArtifactContributor(_contributor);
     }
+
+    /// <summary>Storage's vendor replacement and authoring-facet rule.</summary>
+    public IReadOnlyList<ILibrarySelectionRule> SelectionRules => [StorageLibrarySelectionRule.Instance];
 }

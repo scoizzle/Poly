@@ -549,7 +549,9 @@ public sealed class LibrarySelectionTests {
     /// </summary>
     [Test]
     public async Task ProvidersOf_ThrowingApplies_ThrowsOnEveryCall() {
-        var catalog = TestCatalogs.Blank.With(new ThrowingAppliesLibrary("angry"));
+        var catalog = TestCatalogs.Blank
+            .With(new PersistenceEmitLibrary())
+            .With(new ThrowingAppliesLibrary("angry"));
 
         for (var i = 0; i < 2; i++) {
             await Assert.That(() => catalog.ProvidersOf(new UniqueConstraint()))

@@ -77,8 +77,7 @@ public class BuiltinConstraintCompilerTests {
             entity,
             property,
             new RequiredConstraint(),
-            new Dictionary<string, Parameter>(StringComparer.Ordinal),
-            storage: null);
+            new Dictionary<string, Parameter>(StringComparer.Ordinal));
 
         await Assert.That(() => compiler.Compile(request)).Throws<NotSupportedException>();
     }

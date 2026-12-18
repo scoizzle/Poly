@@ -226,6 +226,8 @@ public class ModuleArchitectureTests {
                 "namespace Poly.Introspection;\ninternal sealed class ProbeE { internal Ast.Node? Ast { get; init; } }\n",
             ["Poly/Interpretation/ProbeF.cs"] =
                 "namespace Poly.Interpretation;\ninternal sealed class ProbeF { private DomainModeling.Compile.DomainSession? S { get; init; } private object Anonymous => new { DomainModeling = S }; }\n",
+            ["Poly/Interpretation/ProbeG.cs"] =
+                "namespace Poly.Interpretation;\ninternal sealed class ProbeG { internal const string N = nameof(DomainModeling.Compile.DomainSession); }\n",
         };
         var violations = ScanProject(monolith, probes);
 
@@ -242,6 +244,7 @@ public class ModuleArchitectureTests {
             "Poly/Ast/ProbeD.cs",
             "Poly/Introspection/ProbeE.cs",
             "Poly/Interpretation/ProbeF.cs",
+            "Poly/Interpretation/ProbeG.cs",
         }) {
             await Assert.That(violations.ContainsKey(probe)).IsTrue()
                 .Because($"{probe} reaches a higher module without a Poly.-qualified reference");
@@ -631,7 +634,6 @@ public class ModuleArchitectureTests {
             .Cast<Match>()
             .Select(match => (Start: match.Groups[1].Index, End: match.Groups[1].Index + match.Groups[1].Length))
             .ToList();
-        var nameofSpans = FindNameofSpans(code);
         var usingNamespaces = UsingNamespacePattern.Matches(code).Cast<Match>()
             .Select(match => match.Groups[1].Value)
             .ToList();
@@ -639,8 +641,6 @@ public class ModuleArchitectureTests {
         foreach (Match match in PartialModuleRootPattern.Matches(code)) {
             var start = match.Index;
             if (namespaceSpans.Any(span => start >= span.Start && start < span.End))
-                continue;
-            if (nameofSpans.Any(span => start >= span.Start && start < span.End))
                 continue;
             var root = match.Groups["root"].Value;
             var currentNamespace = CurrentNamespaceAt(code, namespaceMatches, start);
@@ -690,21 +690,6 @@ public class ModuleArchitectureTests {
             }
             return declarations.Namespaces.Contains(root) ? root : null;
         }
-    }
-
-    private static List<(int Start, int End)> FindNameofSpans(string code) {
-        var spans = new List<(int, int)>();
-        foreach (Match match in Regex.Matches(code, @"\bnameof\s*\(")) {
-            var depth = 1;
-            var at = match.Index + match.Length;
-            while (at < code.Length && depth > 0) {
-                if (code[at] == '(') depth++;
-                else if (code[at] == ')') depth--;
-                at++;
-            }
-            spans.Add((match.Index, at));
-        }
-        return spans;
     }
 
     private static bool IsForbidden(string owner, string target) {

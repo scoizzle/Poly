@@ -4,26 +4,23 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Folder Name="/demo/">
-    <Project Path="demo/Poly.RestApi/Poly.RestApi.csproj" />
-  </Folder>
-  <Folder Name="/Poly.Demo/">
-    <Project Path="Poly.Demo/Poly.Demo.Shared/Poly.Demo.Shared.csproj" />
-    <Project Path="Poly.Demo/Poly.Demo.Web/Poly.Demo.Web.csproj" />
-  </Folder>
   <Folder Name="/src/">
+    <Project Path="src/Poly/Poly.csproj" />
+    <Project Path="src/Poly.Benchmarks/Poly.Benchmarks.csproj" />
     <Project Path="src/Poly.Compile/Poly.Compile.csproj" />
+    <Project Path="src/Poly.Demo/Poly.Demo.Shared/Poly.Demo.Shared.csproj" />
+    <Project Path="src/Poly.Demo/Poly.Demo.Web/Poly.Demo.Web.csproj" />
     <Project Path="src/Poly.DslCompiler/Poly.DslCompiler.csproj" />
+    <Project Path="src/Poly.Grammar/Poly.Grammar.csproj" />
+    <Project Path="src/Poly.IntegrationTests/Poly.IntegrationTests.csproj" />
+    <Project Path="src/Poly.Mcp/Poly.Mcp.csproj" />
     <Project Path="src/Poly.Packs.MySql/Poly.Packs.MySql.csproj" />
     <Project Path="src/Poly.Packs.Product/Poly.Packs.Product.csproj" />
-    <Project Path="src/Poly.Packs.Sqlite/Poly.Packs.Sqlite.csproj" />
     <Project Path="src/Poly.Packs.SqlServer/Poly.Packs.SqlServer.csproj" />
+    <Project Path="src/Poly.Packs.Sqlite/Poly.Packs.Sqlite.csproj" />
+    <Project Path="src/Poly.RestApi/Poly.RestApi.csproj" />
+    <Project Path="src/Poly.Runtime/Poly.Runtime.csproj" />
+    <Project Path="src/Poly.Tests/Poly.Tests.csproj" />
     <Project Path="src/polyc/polyc.csproj" />
   </Folder>
-  <Project Path="Poly.Benchmarks/Poly.Benchmarks.csproj" />
-  <Project Path="Poly.IntegrationTests/Poly.IntegrationTests.csproj" />
-  <Project Path="Poly.Mcp/Poly.Mcp.csproj" />
-  <Project Path="Poly.Runtime/Poly.Runtime.csproj" />
-  <Project Path="Poly.Tests/Poly.Tests.csproj" />
-  <Project Path="Poly/Poly.csproj" />
 </Solution>

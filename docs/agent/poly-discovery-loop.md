@@ -12,7 +12,7 @@ Classify every finding by its strongest signal:
 |--------|---------|----------|
 | **Compile-fail** | The export does not compile (CSxxxx) or has warnings | 🔴 |
 | **Export/runtime divergence** | The same DSL produces different behavior in the export vs the runtime (one of them is wrong) | 🟠 |
-| **Guide drift** | Behavior contradicts [`Poly.Mcp/Docs/poly-dsl-guide.md`](../../Poly.Mcp/Docs/poly-dsl-guide.md) | 🟠 |
+| **Guide drift** | Behavior contradicts [`Poly.Mcp/Docs/poly-dsl-guide.md`](../../src/Poly.Mcp/Docs/poly-dsl-guide.md) | 🟠 |
 | **Silent gap** | A DSL effect silently does nothing in the export (no-op, dropped, empty result with no failure) | 🟠 |
 | **Fail-loud-but-sharp** | Fails loudly but unusable / dead-ends a whole surface | 🟡 |
 | **Modeling trap** | Faithful but surprising semantics (entry/exit overriding an action's own assigns, entity-level policies gating every action) | 🟡 |
@@ -39,7 +39,7 @@ bare-identifier siblings late-rung. Add a regression test per form.
 
 1. **Author 2–3 probe domains** under `docs/probes/<your-agent>/<name>.poly`. Model a real,
    well-known system (library, orders, issue tracker, hotel booking…) that stresses
-   your slice. Read [`Poly.Mcp/Docs/poly-dsl-guide.md`](../../Poly.Mcp/Docs/poly-dsl-guide.md)
+   your slice. Read [`Poly.Mcp/Docs/poly-dsl-guide.md`](../../src/Poly.Mcp/Docs/poly-dsl-guide.md)
    first — author only shipped surface.
 2. **Parse + export + compile-check:**
    `scripts/run-probe.sh docs/probes/<your-agent>/<name>.poly`

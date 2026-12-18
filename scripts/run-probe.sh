@@ -67,7 +67,7 @@ if grep -Eq '^[[:space:]]*uses[[:space:]]+http([[:space:]]|$)' "$PROBE"; then
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.13" />
-    <ProjectReference Include="$REPO/Poly/Poly.csproj" />
+    <ProjectReference Include="$REPO/src/Poly/Poly.csproj" />
   </ItemGroup>
 </Project>
 EOF
@@ -96,7 +96,7 @@ else
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
-    <ProjectReference Include="$REPO/Poly.Runtime/Poly.Runtime.csproj" />
+    <ProjectReference Include="$REPO/src/Poly.Runtime/Poly.Runtime.csproj" />
   </ItemGroup>
 </Project>
 EOF

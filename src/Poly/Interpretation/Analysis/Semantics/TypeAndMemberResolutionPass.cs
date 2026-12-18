@@ -1,0 +1,1300 @@
+using Poly.Analysis;
+using Poly.Ast;
+
+namespace Poly.Interpretation.Analysis.Semantics;
+
+using Poly.Ast.Nodes;
+using Poly.Introspection;
+using Poly.Introspection.CommonLanguageRuntime;
+
+/// <summary>Resolves both types and member references for all AST nodes.
+/// Merged from the former separate TypeResolver + MemberResolver passes
+/// to avoid duplicate tree walks — both call the same resolvers for
+/// Invoke, New, Member, and IndexAccess nodes.</summary>
+internal sealed class TypeAndMemberResolver : INodeAnalyzer {
+    public const string Id = "TypeAndMember";
+    public string PassName => Id;
+    public void Analyze(AnalysisContext context, Node node) {
+        if (node is TryCatchFinally tcf) {
+            AnalyzeTryCatchFinally(context, tcf);
+            return;
+        }
+        if (node is ForLoop loop)
+            ApplyForLoopStoredLambdas(context, loop);
+        if (node is Lambda declaring)
+            MarkLambdaParameters(context, declaring);
+
+        var resolvedType = ResolveNodeType(context, node);
+
+        if (resolvedType != null) {
+            context.SetResolvedType(node, resolvedType!);
+        }
+        if (node is NamedTypeReference generic
+            && AstTypeReferenceResolver.DeclaredWithAnotherArity(generic, context.Layer, context.TypeSystem) is { } declared) {
+            context.ReportError(generic,
+                $"'{declared.Name}' is declared with {declared.GenericParameters.Count()} type parameter(s) and cannot be used with {generic.TypeArguments!.Count} type argument(s)");
+        }
+
+        this.AnalyzeChildren(context, node);
+
+        // A block's or lambda's yield can only be typed once its children are: the
+        // declaration a tail reads may be assigned inside a nested loop/block. The
+        // pre-order pass above resolves structure; this settles the yield.
+        if (node is Block block && ResolveYieldType(context, block) is { } blockType)
+            context.SetResolvedType(block, blockType);
+        else if (node is Lambda lambda && ResolveLambdaType(context, lambda) is { } lambdaType)
+            context.SetResolvedType(lambda, lambdaType);
+    }
+
+    /// <summary>Stamp the catch variable's synthetic declaration from the resolved
+    /// exception type before the body is analyzed; uses project through the binding.</summary>
+    private void AnalyzeTryCatchFinally(AnalysisContext context, TryCatchFinally tcf) {
+        Analyze(context, tcf.TryBlock);
+        if (tcf.CatchClauses is not null) {
+            foreach (var clause in tcf.CatchClauses) {
+                ITypeDefinition? exType = null;
+                if (clause.ExceptionType is not null) {
+                    Analyze(context, clause.ExceptionType);
+                    exType = context.GetResolvedType(clause.ExceptionType);
+                }
+                exType ??= context.TypeSystem.ClrDefinitionOf(typeof(Exception));
+                if (exType is not null
+                    && context.GetMetadata<CatchBindingMetadata>(clause.Body) is { } binding)
+                    context.SetResolvedType(binding.Declaration, exType);
+                Analyze(context, clause.Body);
+            }
+        }
+        if (tcf.FinallyBlock is not null)
+            Analyze(context, tcf.FinallyBlock);
+        var tryType = context.GetResolvedType(tcf.TryBlock);
+        if (tryType is not null)
+            context.SetResolvedType(tcf, tryType);
+    }
+
+    /// <summary>A use's type is its declaration's type, found through the binding.
+    /// The analyzer stamps the use from this result.</summary>
+    private static ITypeDefinition? ResolveVariableType(AnalysisContext context, Variable variable) {
+        if (context.GetResolvedType(variable) is { } existing)
+            return existing;
+        var binding = StoredLambdaBinding.BindingOf(context, variable);
+        return ReferenceEquals(binding, variable) ? null : ResolveNodeType(context, binding);
+    }
+
+    /// <summary>Attach a stored lambda's shape to its declaring binding and decide
+    /// whether the AST at that binding is the lambda itself. Only a single
+    /// unconditional syntactic lambda assignment is quotable; a nested, conditional,
+    /// produced, or copied closure keeps the shape for the delegate adapter but is
+    /// marked unquotable.</summary>
+    private static void ApplyStoredLambdaBinding(
+        AnalysisContext context, Node declaringScope, Variable declaration) {
+        var (assignments, singleLambda, direct, singleValueIsLambda) =
+            CountStoredLambdaAssignments(context, declaringScope, declaration);
+        if (singleLambda is null) {
+            context.Metadata.Remove<StoredLambdaMetadata>(declaration);
+            return;
+        }
+        context.SetMetadata(declaration, new StoredLambdaMetadata(singleLambda));
+        if (assignments != 1 || !direct || !singleValueIsLambda)
+            context.SetMetadata(declaration, new UnquotableStoredLambdaMetadata());
+    }
+
+    /// <summary>Count the writes that reach <paramref name="declaration"/> across its
+    /// declaring scope. <c>Direct</c> is true only for a statement of that scope (a
+    /// for-init write counts as direct for the variable the loop declares);
+    /// <c>SingleValueIsLambda</c> is true only when the value is syntactically a lambda,
+    /// so a produced or copied closure is never quoted.</summary>
+    private static (int Assignments, Lambda? SingleLambda, bool Direct, bool SingleValueIsLambda)
+        CountStoredLambdaAssignments(
+            AnalysisContext context, Node declaringScope, Variable declaration) {
+        int assignments = 0;
+        Lambda? singleLambda = null;
+        bool direct = false;
+        bool singleValueIsLambda = false;
+
+        void Visit(Node node, bool isDirectStatement) {
+            if (node is ForLoop loop) {
+                bool declares = loop.DeclaredVariables?.Contains(declaration) == true;
+                foreach (var child in loop.Children) {
+                    Visit(child, isDirectStatement && declares
+                        && ReferenceEquals(child, loop.Initializer));
+                }
+                return;
+            }
+            if (node is Assignment assignment
+                && assignment.Destination is Variable destination
+                && ReferenceEquals(StoredLambdaBinding.BindingOf(context, destination), declaration)) {
+                assignments++;
+                direct |= isDirectStatement;
+                if (assignment.Value is Lambda assigned) {
+                    singleLambda = assigned;
+                    singleValueIsLambda = true;
+                }
+                else {
+                    if (StoredLambdaBinding.TryGet(context, assignment.Value, out var produced)
+                        && produced is not null)
+                        singleLambda = produced.Lambda;
+                    singleValueIsLambda = false;
+                }
+            }
+            foreach (var child in node.Children) {
+                Visit(child, false);
+            }
+        }
+
+        if (declaringScope is Block block) {
+            foreach (var statement in block.Nodes) {
+                if (statement is not null)
+                    Visit(statement, true);
+            }
+        }
+        else if (declaringScope is ForLoop forLoop) {
+            // Only the initializer is a single unconditional write; the condition and
+            // increment run repeatedly, so a lambda written there is not quotable.
+            if (forLoop.Initializer is { } initializer)
+                Visit(initializer, true);
+            if (forLoop.Condition is { } condition)
+                Visit(condition, false);
+            if (forLoop.Body is { } body)
+                Visit(body, false);
+            if (forLoop.Increment is { } increment)
+                Visit(increment, false);
+        }
+        else {
+            Visit(declaringScope, true);
+        }
+        return (assignments, singleLambda, direct, singleValueIsLambda);
+    }
+
+    /// <summary>A for-init declaration is not a block variable, so its stored lambda's
+    /// shape and quotability are attached from its own initializer write.</summary>
+    private static void ApplyForLoopStoredLambdas(AnalysisContext context, ForLoop loop) {
+        if (loop.DeclaredVariables is not { } declared)
+            return;
+        foreach (var declaration in declared) {
+            if (loop.Initializer is Assignment initializer
+                && ReferenceEquals(initializer.Destination, declaration))
+                ResolveNodeType(context, initializer.Value);
+            ApplyStoredLambdaBinding(context, loop, declaration);
+        }
+    }
+
+    /// <summary>
+    /// The type of a node. An operator node the provider defines no operator for gets none, and neither does a parent that
+    /// reads it.
+    /// </summary>
+    private static ITypeDefinition? ResolveNodeType(AnalysisContext context, Node node) {
+        // A node may have been rewritten to a type reference (a dotted CLR type name folded
+        // as a member chain); resolve through the replacement, as the emitter does.
+        if (context.GetNodeReplacement(node) is { } replaced && replaced != node)
+            return ResolveNodeType(context, replaced);
+        return node switch {
+            Constant c => context.TypeSystem.ClrDefinitionOf(c.Value?.GetType() ?? typeof(object)),
+            InterpolatedString => context.TypeSystem.ClrDefinitionOf(typeof(string)),
+            ThisReference @this => ResolveThisReferenceType(context, @this),
+            Parameter p => ResolveParameterType(context, p),
+            Variable v => ResolveVariableType(context, v),
+            Add add => ResolveOperatorResultType(context, OperatorKind.Add, add.LeftHandValue, add.RightHandValue),
+            Subtract sub => ResolveOperatorResultType(context, OperatorKind.Subtract, sub.LeftHandValue, sub.RightHandValue),
+            Multiply mul => ResolveOperatorResultType(context, OperatorKind.Multiply, mul.LeftHandValue, mul.RightHandValue),
+            Divide div => ResolveOperatorResultType(context, OperatorKind.Divide, div.LeftHandValue, div.RightHandValue),
+            Modulo mod => ResolveOperatorResultType(context, OperatorKind.Modulo, mod.LeftHandValue, mod.RightHandValue),
+            UnaryMinus minus => ResolveUnaryResultType(context, OperatorKind.UnaryMinus, minus.Operand),
+            And => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
+            Or => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
+            Not => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
+            Equal => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
+            NotEqual => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
+            LessThan => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
+            LessThanOrEqual => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
+            GreaterThan => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
+            GreaterThanOrEqual => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
+            Member memberAccess => ResolveMemberAccessType(context, memberAccess),
+            Invoke methodInv => ResolveMethodInvocationType(context, methodInv),
+            New @new => ResolveConstructorInvocationType(context, @new),
+            NewArray newArr => ResolveNewArrayType(context, newArr),
+            IndexAccess indexAccess => ResolveIndexAccessType(context, indexAccess),
+            TypeDefinitionReference typeDefRef => typeDefRef.TypeDefinition,
+            NamedTypeReference named =>
+                AstTypeReferenceResolver.TryResolve(named, context.Layer, context.TypeSystem),
+            OptionalTypeReference optional => ResolveOptionalType(context, optional),
+            TypeReference typeRef => context.TypeSystem.Resolve(typeRef.TypeName),
+            TypeCast cast => ResolveNodeType(context, cast.TargetTypeReference),
+            Default d => d.TargetType is null ? null : ResolveNodeType(context, d.TargetType),
+            TypeIs => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
+            TypeAs asType => ResolveAsType(context, asType.TargetTypeReference),
+            Conditional cond => ResolveConditionalType(context, cond),
+            Coalesce coal => ResolveNodeType(context, coal.RightHandValue),
+            Block block => ResolveBlockType(context, block),
+            Assignment assign => ResolveAssignmentType(context, assign),
+            ForEachLoop foreachLoop => ResolveForEachLoopType(context, foreachLoop),
+            Lambda lambda => ResolveLambdaType(context, lambda),
+            NullForgiving nf => ResolveNodeType(context, nf.Operand),
+            IfStatement => null,
+            BitwiseAnd ba => ResolveOperatorResultType(context, OperatorKind.BitwiseAnd, ba.LeftHandValue, ba.RightHandValue),
+            BitwiseOr bor => ResolveOperatorResultType(context, OperatorKind.BitwiseOr, bor.LeftHandValue, bor.RightHandValue),
+            BitwiseXor bx => ResolveOperatorResultType(context, OperatorKind.BitwiseXor, bx.LeftHandValue, bx.RightHandValue),
+            ShiftLeft sl => ResolveOperatorResultType(context, OperatorKind.ShiftLeft, sl.LeftHandValue, sl.RightHandValue),
+            ShiftRight sr => ResolveOperatorResultType(context, OperatorKind.ShiftRight, sr.LeftHandValue, sr.RightHandValue),
+            BitwiseNot bn => ResolveUnaryResultType(context, OperatorKind.BitwiseNot, bn.Operand),
+            PopCount => context.TypeSystem.ClrDefinitionOf(typeof(int)),
+            UsingStatement => null,
+            TryCatchFinally tcf => ResolveNodeType(context, tcf.TryBlock),
+            SwitchStatement swt => ResolveSwitchType(context, swt),
+            Await aw => ResolveAwaitType(context, aw),
+            Return r => r.Value is null ? null : ResolveNodeType(context, r.Value),
+            _ => null
+        };
+    }
+
+    private static ITypeDefinition? ResolveAsType(AnalysisContext context, Node targetTypeReference) {
+        var targetType = ResolveNodeType(context, targetTypeReference);
+        if (targetType is null) {
+            return null;
+        }
+
+        var runtimeType = targetType.GetRuntimeType();
+        if (runtimeType is null || !runtimeType.IsValueType || Nullable.GetUnderlyingType(runtimeType) is not null) {
+            return targetType;
+        }
+
+        var nullableType = typeof(Nullable<>).MakeGenericType(runtimeType);
+        return context.TypeSystem.ClrDefinitionOf(nullableType) ?? targetType;
+    }
+
+    /// <summary>The type of an <c>await</c> is the awaiter's <c>GetResult()</c>.
+    /// A non-awaitable operand, including one whose awaiter has no <c>IsCompleted</c>
+    /// and no completion method, resolves to null.</summary>
+    private static ITypeDefinition? ResolveAwaitType(AnalysisContext context, Await await) {
+        var operandType = ResolveNodeType(context, await.Operand);
+        if (operandType is null)
+            return null;
+
+        var binding = AwaitPattern.TryBind(operandType);
+        if (binding is null)
+            return null;
+
+        var result = binding.GetResult.ReturnType;
+        if (result == typeof(void))
+            return context.TypeSystem.ClrDefinitionOf(typeof(void));
+        return context.TypeSystem.ClrDefinitionOf(result);
+    }
+
+    private static ITypeDefinition? ResolveForEachLoopType(
+        AnalysisContext context,
+        ForEachLoop foreachLoop) {
+        var collectionType = ResolveNodeType(context, foreachLoop.Collection);
+        ITypeDefinition? elementType = null;
+        if (foreachLoop.Collection is Member member
+            && context.GetResolvedMember(member) is AstPropertyDefinition astProp) {
+            elementType = astProp.TryGetCollectionElementType();
+        }
+        elementType ??= collectionType is null ? null : context.TypeSystem.ElementType(collectionType);
+
+        // Publish the element type so the compatibility check and the emitter agree on it.
+        context.SetMetadata(foreachLoop, new ForEachElementTypeMetadata(elementType));
+
+        // A declared loop type wins over the element type (`foreach (double d in ints)`).
+        ITypeDefinition? declaredType = null;
+        if (foreachLoop.DeclaredType is not null) {
+            declaredType = ResolveNodeType(context, foreachLoop.DeclaredType);
+            if (declaredType is null)
+                return context.TypeSystem.ClrDefinitionOf(typeof(void));
+            context.SetResolvedType(foreachLoop.DeclaredType, declaredType);
+        }
+
+        var loopType = declaredType ?? elementType;
+        if (loopType != null)
+            context.SetResolvedType(foreachLoop.LoopVariable, loopType);
+
+        return context.TypeSystem.ClrDefinitionOf(typeof(void));
+    }
+
+    private static ITypeDefinition? ResolveThisReferenceType(AnalysisContext context, ThisReference thisReference) =>
+        context.GetResolvedType(thisReference);
+
+    /// <summary>
+    /// The result type of an arithmetic, bitwise or shift operator is the type provider's operator for the operands with
+    /// their nullable unwrapped; a nullable operand lifts a value-type result to <c>Nullable&lt;R&gt;</c>. A pair the
+    /// provider defines no operator for has no type: the pass invents none. The lifting stays here until T-06 states it in
+    /// the provider. A non-negative signed constant beside a <c>ulong</c> or <c>nuint</c> is judged by T-18's shared
+    /// <see cref="ConstantOperandRule"/> (T-26 removes it), and enum bitwise by <see cref="EnumBitwiseRule"/> (T-29).
+    /// </summary>
+    private static ITypeDefinition? ResolveOperatorResultType(
+        AnalysisContext context, OperatorKind kind, Node left, Node right) {
+        return LiftedOperatorResult(context, kind, left, right, ResolveNodeType(context, left), ResolveNodeType(context, right));
+    }
+
+    /// <summary>The result type of a unary minus or complement: the provider's operator for the operand, lifted as above.</summary>
+    private static ITypeDefinition? ResolveUnaryResultType(AnalysisContext context, OperatorKind kind, Node operand) {
+        if (ResolveNodeType(context, operand) is not { } operandType)
+            return null;
+        var underlying = PeelNullable(context, operandType);
+        var result = context.TypeSystem.Operator(kind, underlying, null)?.ResultTypeDefinition ?? EnumBitwiseRule.Of(kind, underlying, null);
+        return result is null ? null : Lift(context, result, IsNullableType(operandType));
+    }
+
+    /// <summary>The operator's result for two already-resolved operand types; callers resolve each operand once, since
+    /// a deep chain must not re-resolve its subtree per parent.</summary>
+    private static ITypeDefinition? LiftedOperatorResult(
+        AnalysisContext context, OperatorKind kind, Node left, Node right,
+        ITypeDefinition? leftType, ITypeDefinition? rightType) {
+        if (leftType == null || rightType == null)
+            return null;
+
+        bool lift = IsNullableType(leftType) || IsNullableType(rightType);
+        var leftUnderlying = PeelNullable(context, leftType);
+        var rightUnderlying = PeelNullable(context, rightType);
+
+        ITypeDefinition? result;
+        if (ConstantOperandRule.Applies(kind, context.GetEffectiveNode(left), leftType.GetRuntimeType(),
+                context.GetEffectiveNode(right), rightType.GetRuntimeType())) {
+            var native = leftUnderlying.GetRuntimeType() == typeof(nuint) || rightUnderlying.GetRuntimeType() == typeof(nuint)
+                || context.GetEffectiveNode(left) is Constant { Value: nuint } || context.GetEffectiveNode(right) is Constant { Value: nuint };
+            result = context.TypeSystem.ClrDefinitionOf(native ? typeof(nuint) : typeof(ulong));
+        }
+        else if (DateOffsetRule.Applies(context.TypeSystem, kind, leftType, rightType))
+            result = leftUnderlying;
+        else
+            result = context.TypeSystem.Operator(kind, leftUnderlying, rightUnderlying)?.ResultTypeDefinition ?? EnumBitwiseRule.Of(kind, leftUnderlying, rightUnderlying);
+        return result is null ? null : Lift(context, result, lift);
+    }
+
+    private static ITypeDefinition Lift(AnalysisContext context, ITypeDefinition result, bool lift) {
+        if (!lift || result.GetRuntimeType() is not { IsValueType: true } runtime
+            || Nullable.GetUnderlyingType(runtime) is not null)
+            return result;
+        return context.TypeSystem.ClrDefinitionOf(typeof(Nullable<>).MakeGenericType(runtime))
+            ?? result;
+    }
+
+    private static bool IsNullableType(ITypeDefinition type) =>
+        type.GetRuntimeType() is { } runtime && Nullable.GetUnderlyingType(runtime) is not null;
+
+    private static ITypeDefinition PeelNullable(AnalysisContext context, ITypeDefinition type) {
+        if (type.GetRuntimeType() is not { } runtime
+            || Nullable.GetUnderlyingType(runtime) is not { } underlying)
+            return type;
+        return context.TypeSystem.ClrDefinitionOf(underlying) ?? type;
+    }
+
+    /// <summary>A value-type optional is <c>Nullable&lt;T&gt;</c>. A reference optional
+    /// stays the reference: null is already its absent value.</summary>
+    private static ITypeDefinition? ResolveOptionalType(
+        AnalysisContext context, OptionalTypeReference optional) {
+        var inner = ResolveNodeType(context, optional.InnerType);
+        if (inner?.GetRuntimeType() is not { IsValueType: true } runtime
+            || Nullable.GetUnderlyingType(runtime) is not null)
+            return inner;
+        return context.TypeSystem.ClrDefinitionOf(typeof(Nullable<>).MakeGenericType(runtime));
+    }
+
+    private static ITypeDefinition? ResolveMemberAccessType(
+        AnalysisContext context,
+        Member memberAccess) {
+        var instanceType = ResolveNodeType(context, memberAccess.Value);
+        if (instanceType == null) {
+            // A dotted CLR type name (`System.String`, `System.Threading.Tasks.Task`) is
+            // folded as a member chain over an identifier. Resolve the dotted name; on a
+            // CLR type hit, rewrite this node to the type so the access above it is a
+            // static member access.
+            // A bound root wins even when its projected type is null (an untyped
+            // parameter): do not steal the name for a CLR type. Only an unbound
+            // spine is a type name.
+            if (DottedTypeNames.TryGetSpine(memberAccess, out _, out var rootVariable)
+                && context.GetMetadata<VariableAnalysisMetadata>(rootVariable) is { } bindingMetadata
+                && (bindingMetadata.VariableReferences.ContainsKey(rootVariable)
+                    || bindingMetadata.ParameterReferences.ContainsKey(rootVariable)))
+                return null;
+            if (DottedTypeNames.TryResolveType(context, memberAccess, out var clr)) {
+                // Rewrite this member node to the type; the access above it becomes a
+                // static member access (the emitter follows the replacement).
+                var typeRef = new TypeDefinitionReference(clr);
+                context.SetNodeReplacement(memberAccess, typeRef);
+                context.SetResolvedType(memberAccess, clr);
+                return clr;
+            }
+            return null;
+        }
+
+        // A constructor is a member (#998 T11) named after its type, but member access never reaches one.
+        var member = instanceType.Members.WithName(memberAccess.MemberName).FirstOrDefault(static m => m is not ITypeConstructor);
+        if (member is null)
+            context.ReportError(memberAccess, $"Type '{instanceType.Name}' does not contain a member named '{memberAccess.MemberName}'.");
+        else
+            context.SetResolvedMember(memberAccess, member);
+        return member?.MemberTypeDefinition;
+    }
+
+    private static ITypeDefinition? ResolveMethodInvocationType(
+        AnalysisContext context,
+        Invoke invoke) {
+        // Resolve the target type through the method reference so the semantic
+        // resolver can look it up by name when FindMatchingMethodOverloads is called.
+        if (invoke.Delegate is Member memberAccess) {
+            var targetType = ResolveNodeType(context, memberAccess.Value);
+            if (targetType != null) {
+                context.SetResolvedType(memberAccess.Value, targetType);
+            }
+        }
+        else if (invoke.Delegate is Lambda lambda) {
+            BindLambdaArguments(context, lambda, invoke.Arguments);
+            NoteProducedLambda(context, invoke, lambda.Body);
+            return ResolveNodeType(context, lambda.Body);
+        }
+        else if (invoke.Delegate is Variable or Parameter) {
+            if (StoredLambdaBinding.TryGet(context, invoke.Delegate, out var stored)
+                && stored is not null) {
+                BindLambdaArguments(context, stored.Lambda, invoke.Arguments);
+                NoteProducedLambda(context, invoke, stored.Lambda.Body);
+                return ResolveNodeType(context, stored.Lambda.Body);
+            }
+            var calleeType = ResolveNodeType(context, invoke.Delegate);
+            if (calleeType is not null)
+                return calleeType;
+        }
+
+        foreach (var argument in invoke.Arguments) {
+            var argumentType = ResolveNodeType(context, argument);
+            if (argumentType != null) {
+                context.SetResolvedType(argument, argumentType);
+            }
+        }
+
+        var method = MethodInvocationSemanticResolver.ResolveMethod(context, invoke);
+        if (method is not null)
+            context.SetResolvedMember(invoke, method);
+        return method?.MemberTypeDefinition;
+    }
+
+    private static ITypeDefinition? ResolveConstructorInvocationType(
+        AnalysisContext context,
+        New @new) {
+        var targetType = ResolveNodeType(context, @new.Type);
+        if (targetType != null) {
+            context.SetResolvedType(@new.Type, targetType);
+        }
+
+        foreach (var argument in @new.Arguments) {
+            var argumentType = ResolveNodeType(context, argument);
+            if (argumentType != null) {
+                context.SetResolvedType(argument, argumentType);
+            }
+        }
+
+        var constructor = ConstructorInvocationSemanticResolver.ResolveConstructor(context, @new);
+        if (constructor is not null)
+            context.SetResolvedMember(@new, constructor);
+        return constructor?.MemberTypeDefinition ?? targetType;
+    }
+
+    private static ITypeDefinition? ResolveNewArrayType(AnalysisContext context, NewArray newArr) {
+        var elemType = ResolveNodeType(context, newArr.ElementType);
+        var lengthType = ResolveNodeType(context, newArr.Length);
+        if (elemType is Introspection.CommonLanguageRuntime.ClrTypeDefinition elemClr)
+            return context.TypeSystem.ClrDefinitionOf(elemClr.RuntimeType.MakeArrayType());
+        if (elemType?.FullName is { } fn)
+            return context.TypeSystem.Resolve(fn + "[]");
+        return null;
+    }
+
+    private static ITypeDefinition? ResolveIndexAccessType(
+        AnalysisContext context,
+        IndexAccess indexAccess) {
+        var instanceType = ResolveNodeType(context, indexAccess.Value);
+        if (instanceType == null)
+            return null;
+
+        var argumentTypes = indexAccess.Arguments
+            .Select(argument => ResolveNodeType(context, argument))
+            .ToArray();
+
+        // Also store the resolved indexer member (merged from MemberResolver)
+        if (argumentTypes.All(static type => type is not null)) {
+            var matchedIndexer = instanceType.FindMatchingIndexers(argumentTypes!, context.TypeSystem).FirstOrDefault();
+            if (matchedIndexer is not null)
+                context.SetResolvedMember(indexAccess, matchedIndexer);
+            // An array's synthetic indexer takes Int32, but C# accepts any integral
+            // index; fall back to the target's element type when no indexer signature matches.
+            return instanceType.GetElementType(context.TypeSystem, argumentTypes!) ?? context.TypeSystem.ElementType(instanceType);
+        }
+
+        var fallbackIndexer = instanceType.Properties
+            .FirstOrDefault(static property => property.Parameters is { } parameters && parameters.Any());
+        if (fallbackIndexer is not null)
+            context.SetResolvedMember(indexAccess, fallbackIndexer);
+        return context.TypeSystem.ElementType(instanceType);
+    }
+
+    /// <summary>
+    /// An assignment from <c>Method</c> whose declared return type is
+    /// <c>DomainResult&lt;T&gt;</c> remembers <c>T</c> on the result variable.
+    /// </summary>
+    private static void NoteDomainResultValue(AnalysisContext context, Assignment assignment) {
+        if (assignment.Destination is not Variable variable)
+            return;
+        if (assignment.Value is not Invoke invoke)
+            return;
+        if (context.GetResolvedMember(invoke) is not AstMethodDefinition method)
+            return;
+        if (method.DefinitionNode.ReturnType is not NamedTypeReference {
+            TypeName: "DomainResult",
+            TypeArguments: [var typeArgument]
+        })
+            return;
+        var closed = ResolveNodeType(context, typeArgument);
+        if (closed is not null)
+            context.SetMetadata(variable, new DomainResultValueMetadata(closed));
+    }
+
+    /// <summary>
+    /// <c>result.Value</c> after a <c>DomainResult&lt;T&gt;</c> call is <c>T</c>,
+    /// so members of <c>T</c> resolve. The CLR property stays <c>object</c>.
+    /// </summary>
+    private static ITypeDefinition? DomainResultValueType(AnalysisContext context, Node value) {
+        if (value is not Member { MemberName: "Value", Value: Variable result })
+            return null;
+        return context.GetMetadata<DomainResultValueMetadata>(result)?.Type;
+    }
+
+    private static ITypeDefinition? ResolveAssignmentType(
+        AnalysisContext context,
+        Assignment assignment) {
+        var valueType = ResolveNodeType(context, assignment.Value);
+        NoteDomainResultValue(context, assignment);
+        valueType = DomainResultValueType(context, assignment.Value) ?? valueType;
+
+        if (assignment.Destination is Variable variable) {
+            // A write to a bound local takes the declaration's type; the use projects
+            // through the binding. Only the declaration's own initializer stamps the
+            // declared shape.
+            // The declaration's type is its initializer's type. A later write to the
+            // same binding projects through the resolved declaration; it must not
+            // overwrite the declared shape with the value it happens to store.
+            if (valueType != null && ReferenceEquals(StoredLambdaBinding.BindingOf(context, variable), variable)
+                && context.GetResolvedType(variable) is null)
+                context.SetResolvedType(variable, valueType);
+            // The shape and its quotability live on the binding, never on this write's
+            // destination node. A closure produced or copied by the value keeps the
+            // shape for the delegate adapter but is not the AST at this position.
+            var binding = StoredLambdaBinding.BindingOf(context, variable);
+            if (assignment.Value is Lambda assignedLambda) {
+                context.SetMetadata(binding, new StoredLambdaMetadata(assignedLambda));
+            }
+            else if (StoredLambdaBinding.TryGet(context, assignment.Value, out var produced)
+                && produced is not null) {
+                context.SetMetadata(binding, produced);
+                context.SetMetadata(binding, new UnquotableStoredLambdaMetadata());
+            }
+            else if (context.GetMetadata<UnquotableStoredLambdaMetadata>(binding) is null) {
+                context.Metadata.Remove<StoredLambdaMetadata>(binding);
+            }
+        }
+
+        return valueType;
+    }
+
+    private static ITypeDefinition? ResolveBlockType(
+        AnalysisContext context,
+        Block block) {
+        // Direct indexed access over block.Nodes and Variables (per AggregateChildren/direct precedent from SideEffect for position-dependent/wide fanout like blocks; avoids LINQ allocs/enumerators).
+        var nodes = block.Nodes;
+        int n = nodes.Count;
+        foreach (var variable in block.Variables) {
+            if (variable is not Variable v) continue;
+            ITypeDefinition? resolved = null;
+            for (int i = 0; i < n; i++) {
+                if (nodes[i] is Assignment a && ReferenceEquals(a.Destination, v)) {
+                    resolved = ResolveNodeType(context, a.Value);
+                    NoteDomainResultValue(context, a);
+                    resolved = DomainResultValueType(context, a.Value) ?? resolved;
+                    break;
+                }
+            }
+            if (resolved != null)
+                context.SetResolvedType(v, resolved);
+            // A stored lambda's shape and its quotability both live on the
+            // declaration; each use projects through the binding.
+            ApplyStoredLambdaBinding(context, block, v);
+        }
+
+        if (n == 0) return null;
+        return ResolveYieldType(context, block);
+    }
+
+    private static ITypeDefinition? ResolveYieldType(AnalysisContext context, Node body) {
+        if (body is not Block block)
+            return ResolveNodeType(context, body);
+        if (block.Nodes.Count == 0)
+            return null;
+        // A dominating valued return is what the emitter leaves, even when a later
+        // non-void tail is unreachable. Prefer the unconditional return itself over
+        // the first return found in preorder (an earlier if-branch).
+        var dominantReturn = DominatingReturnValue(context, block);
+        if (dominantReturn is not null)
+            return ResolveNodeType(context, dominantReturn);
+        var fromReturn = FindValuedReturnType(context, block);
+        var last = block.Nodes[^1];
+        if (last is Variable tail && context.GetResolvedType(tail) is null) {
+            var declaration = DeclarationOf(context, tail);
+            if (context.GetResolvedType(declaration) is null
+                && FindAssignmentType(context, block, declaration) is { } tailType) {
+                context.SetResolvedType(declaration, tailType);
+                context.SetResolvedType(tail, tailType);
+            }
+        }
+        var lastType = ResolveNodeType(context, last);
+        if (lastType is not null && !IsVoidYieldNode(last))
+            return lastType;
+        if (fromReturn is not null)
+            return fromReturn;
+        // A statement tail yields nothing; the block is a statement, not a value.
+        return IsVoidYieldNode(last)
+            ? context.TypeSystem.ClrDefinitionOf(typeof(void))
+            : lastType;
+    }
+
+    /// <summary>A block tail that reads a variable declared outside the block takes
+    /// its type from the first assignment in the block, including one inside a
+    /// nested statement. That assignment is a child, analyzed after the block's
+    /// yield under the pre-order pass, so resolve it here or the yield is unresolved.
+    /// Nested lambda bodies are a different scope and are not searched.</summary>
+    private static ITypeDefinition? FindAssignmentType(
+        AnalysisContext context, Node? node, Variable declaration) {
+        if (node is null or Lambda)
+            return null;
+        if (node is Assignment { Destination: Variable destination } assignment
+            && ReferenceEquals(DeclarationOf(context, destination), declaration)) {
+            var valueType = ResolveNodeType(context, assignment.Value);
+            if (valueType is not null && valueType.GetRuntimeType() != typeof(void))
+                return valueType;
+        }
+        foreach (var child in node.Children) {
+            if (FindAssignmentType(context, child, declaration) is { } found)
+                return found;
+        }
+        return null;
+    }
+
+    /// <summary>The declaration a variable node binds to; a declaration binds to
+    /// itself.</summary>
+    private static Variable DeclarationOf(AnalysisContext context, Variable variable) {
+        if (context.GetMetadata<VariableAnalysisMetadata>(variable) is { } metadata
+            && metadata.VariableReferences.TryGetValue(variable, out var declaration)
+            && declaration is not null)
+            return declaration;
+        return variable;
+    }
+
+    /// <summary>The value of the return that always yields from this block: an
+    /// unconditional valued return, or a return inside an <c>if (true)</c> branch.
+    /// Null when no return dominates.</summary>
+    private static Node? DominatingReturnValue(AnalysisContext context, Node? node) {
+        switch (node) {
+            case null:
+                return null;
+            case Return { Value: { } value }:
+                return value;
+            case Block block:
+                foreach (var statement in block.Nodes) {
+                    if (DominatingReturnValue(context, statement) is { } fromStatement)
+                        return fromStatement;
+                }
+                return null;
+            case TryCatchFinally { TryBlock: { } tryBlock }:
+                return DominatingReturnValue(context, tryBlock);
+            case IfStatement ifStatement:
+                return DominatingReturnValue(context, ifStatement);
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>The return that always yields from an <c>if</c>: <c>if (true)</c> yields
+    /// its then-branch, and a two-armed <c>if</c> yields only when both arms do.</summary>
+    private static Node? DominatingReturnValue(AnalysisContext context, IfStatement ifStatement) {
+        if (ifStatement.Condition is Constant { Value: true })
+            return DominatingReturnValue(context, ifStatement.ThenBranch);
+        if (ifStatement.Condition is Constant { Value: false })
+            return DominatingReturnValue(context, ifStatement.ElseBranch);
+        if (ifStatement.ElseBranch is null)
+            return null;
+        var then = DominatingReturnValue(context, ifStatement.ThenBranch);
+        var otherwise = DominatingReturnValue(context, ifStatement.ElseBranch);
+        if (then is null || otherwise is null)
+            return null;
+        // Both arms yield; only one value type can describe the block, so the arms
+        // must agree. Differing arms have no single type.
+        var thenType = ResolveNodeType(context, then)?.GetRuntimeType();
+        var elseType = ResolveNodeType(context, otherwise)?.GetRuntimeType();
+        return Equals(thenType, elseType) ? then : null;
+    }
+
+    /// <summary>#805: a switch's value is its arms', so its type is the arms' common type (decimal
+    /// over long, long over int), lifted when any arm is nullable. The old answer — the first case
+    /// body's type — left a default of another shape stored as a raw word and read as the first
+    /// arm's type. Arms with no common type keep the first one; a statement switch that merely
+    /// discards mixed bodies is legal, and its value is never read.</summary>
+    private static ITypeDefinition? ResolveSwitchType(AnalysisContext context, SwitchStatement swt) {
+        var arms = new List<ITypeDefinition>();
+        foreach (var c in swt.Cases)
+            if (ResolveNodeType(context, c.Body) is { } body)
+                arms.Add(body);
+        if (swt.DefaultCase is not null && ResolveNodeType(context, swt.DefaultCase) is { } fallback)
+            arms.Add(fallback);
+        if (arms.Count == 0)
+            return null;
+        bool lift = arms.Any(IsNullableType);
+        var peeled = arms.Select(arm => PeelNullable(context, arm)).ToList();
+        var common = peeled.GetCommonType(context.TypeSystem);
+        return common is null ? arms[0] : Lift(context, common, lift);
+    }
+
+    private static ITypeDefinition? ResolveConditionalType(AnalysisContext context, Conditional cond) {
+        var ifTrue = ResolveNodeType(context, cond.IfTrue);
+        var ifFalse = ResolveNodeType(context, cond.IfFalse);
+        // #803: C# lifts the conditional when one arm is T? and the other converts to T,
+        // and the conditional's type is then T?. The tree does not state the lift, so
+        // analysis names it here; without this the root was the non-nullable arm's type
+        // and a null arm read back as a bare word.
+        if (LiftedConditional(context, ifTrue, ifFalse) is { } lifted)
+            return lifted;
+        if (ifTrue is not null && ifTrue.GetRuntimeType() != typeof(void))
+            return ifTrue;
+        return ifFalse ?? ifTrue;
+    }
+
+    /// <summary>The nullable arm of a conditional whose other arm converts to its underlying
+    /// type: the conditional's own type. Null when neither arm lifts the other.</summary>
+    private static ITypeDefinition? LiftedConditional(
+        AnalysisContext context, ITypeDefinition? first, ITypeDefinition? second) =>
+        NullableArmOfConditional(context, first, second)
+        ?? NullableArmOfConditional(context, second, first);
+
+    private static ITypeDefinition? NullableArmOfConditional(
+        AnalysisContext context, ITypeDefinition? nullableArm, ITypeDefinition? other) {
+        if (nullableArm is null || other is null || !IsNullableType(nullableArm) || IsNullableType(other))
+            return null;
+        var underlying = PeelNullable(context, nullableArm);
+        var converts = context.TypeSystem.IsAssignableWithoutConversion(underlying, other)
+            || context.TypeSystem.Conversion(other, underlying) is { Kind: ConversionOperatorKind.Implicit };
+        return converts ? nullableArm : null;
+    }
+
+    private static bool IsVoidYieldNode(Node node) =>
+        node is Comment or IfStatement or WhileLoop or DoWhileLoop or ForLoop or ForEachLoop
+            or UsingStatement or BreakStatement or ContinueStatement or GotoStatement
+            or ThrowStatement or YieldStatement
+        || node is Return { Value: null };
+
+    private static ITypeDefinition? FindValuedReturnType(AnalysisContext context, Node node) {
+        if (node is Lambda)
+            return null;
+        if (node is IfStatement ifStmt && ifStmt.Condition is Constant { Value: false })
+            return ifStmt.ElseBranch is null ? null : FindValuedReturnType(context, ifStmt.ElseBranch);
+        if (node is IfStatement ifTrue && ifTrue.Condition is Constant { Value: true })
+            return FindValuedReturnType(context, ifTrue.ThenBranch);
+        if (node is Return { Value: not null } ret)
+            return ResolveNodeType(context, ret.Value);
+        foreach (var child in node.Children) {
+            var found = FindValuedReturnType(context, child);
+            if (found is not null)
+                return found;
+        }
+        return null;
+    }
+
+    /// <summary>A <see cref="Lambda"/> produces a closure, not the body result.
+    /// Tag it as <c>Func&lt;…&gt;</c> / <c>Action&lt;…&gt;</c> from parameter types
+    /// plus the body's yield type (what <c>Invoke</c> of that value returns).</summary>
+    private static ITypeDefinition? ResolveLambdaType(AnalysisContext context, Lambda lambda) {
+        MarkLambdaParameters(context, lambda);
+        var paramClr = new Type[lambda.Parameters.Count];
+        for (int i = 0; i < paramClr.Length; i++) {
+            paramClr[i] = RuntimeTypeOf(context, lambda.Parameters[i]) ?? typeof(object);
+        }
+        var yieldType = ResolveYieldType(context, lambda.Body);
+        var yieldClr = yieldType?.GetRuntimeType();
+        return ClrDelegateTypes.TryOf(paramClr, yieldClr) switch {
+            ClrDelegateType found => context.TypeSystem.ClrDefinitionOf(found.Value),
+            ClrDelegateTypeUnavailable => context.TypeSystem.ClrDefinitionOf(typeof(object)),
+        };
+    }
+
+    private static Type? RuntimeTypeOf(AnalysisContext context, Node node) =>
+        ResolveNodeType(context, node)?.GetRuntimeType()
+        ?? context.GetResolvedType(node)?.GetRuntimeType();
+
+    private static ITypeDefinition? ResolveParameterType(AnalysisContext context, Parameter parameter) {
+        if (parameter.TypeReference is not null) {
+            return ResolveNodeType(context, parameter.TypeReference);
+        }
+
+        // A use in a body carries no type reference; the bind pass linked it to the
+        // declaration that does.
+        var declaration = context.GetMetadata<ParameterBindingMetadata>(parameter)?.Declaration ?? parameter;
+        if (declaration.TypeReference is { } declared)
+            return ResolveNodeType(context, declared);
+
+        // An untyped parameter is `object`: it compiles as object (AstParameterDefinition) and its frame slot holds a
+        // handle. A lambda's untyped parameter is the exception: its type is the delegate's, settled where it converts.
+        return context.GetMetadata<LambdaParameterMetadata>(declaration) is null
+            ? context.TypeSystem.ClrDefinitionOf(typeof(object))
+            : null;
+    }
+
+    /// <summary>Marks the parameters a lambda declares before any route resolves its body (the pass's own visit, a
+    /// delegate position, an inline or stored invoke), so an untyped one is left to its delegate rather than <c>object</c>.</summary>
+    private static void MarkLambdaParameters(AnalysisContext context, Lambda lambda) {
+        foreach (var parameter in lambda.Parameters)
+            context.SetMetadata(parameter, LambdaParameterMetadata.Instance);
+    }
+
+    /// <summary>Marks a parameter a lambda declares, so an untyped one is left to its delegate rather than <c>object</c>.</summary>
+    private sealed record LambdaParameterMetadata : IAnalysisMetadata {
+        public static readonly LambdaParameterMetadata Instance = new();
+    }
+
+    private static void BindLambdaArguments(
+        AnalysisContext context, Lambda lambda, IReadOnlyList<Node> arguments) {
+        MarkLambdaParameters(context, lambda);
+        int n = Math.Min(lambda.Parameters.Count, arguments.Count);
+        for (int i = 0; i < n; i++) {
+            var arg = arguments[i];
+            var param = lambda.Parameters[i];
+            if (arg is Lambda argLambda)
+                context.SetMetadata(param, new StoredLambdaMetadata(argLambda));
+            else if (StoredLambdaBinding.TryGet(context, arg, out var produced)
+                && produced is not null)
+                context.SetMetadata(param, produced);
+        }
+    }
+
+    private static void NoteProducedLambda(AnalysisContext context, Node invoke, Node body) {
+        var value = YieldNode(context, body);
+        if (value is Lambda lambda)
+            context.SetMetadata(invoke, new StoredLambdaMetadata(lambda));
+        else if (StoredLambdaBinding.TryGet(context, value, out var produced)
+            && produced is not null)
+            context.SetMetadata(invoke, produced);
+    }
+
+    internal static Node YieldNode(AnalysisContext context, Node body) {
+        if (body is not Block block || block.Nodes.Count == 0)
+            return body;
+        // A dominating valued return is the node the emitter yields.
+        if (DominatingReturnValue(context, block) is { } dominating)
+            return dominating;
+        var last = block.Nodes[^1];
+        if (!IsVoidYieldNode(last))
+            return last;
+        var fromReturn = FindReturnValueNode(block);
+        return fromReturn ?? last;
+    }
+
+    private static Node? FindReturnValueNode(Node node) {
+        if (node is Lambda)
+            return null;
+        if (node is IfStatement ifStmt && ifStmt.Condition is Constant { Value: false })
+            return ifStmt.ElseBranch is null ? null : FindReturnValueNode(ifStmt.ElseBranch);
+        if (node is IfStatement ifTrue && ifTrue.Condition is Constant { Value: true })
+            return FindReturnValueNode(ifTrue.ThenBranch);
+        if (node is Return { Value: not null } ret)
+            return ret.Value;
+        foreach (var child in node.Children) {
+            var found = FindReturnValueNode(child);
+            if (found is not null)
+                return found;
+        }
+        return null;
+    }
+}
+
+/// <summary>The node holds or produces a stored <see cref="Lambda"/> (a delegate object).
+/// Invoke uses the lambda body type; the binding itself is a reference.</summary>
+internal sealed record StoredLambdaMetadata(Lambda Lambda) : IAnalysisMetadata;
+
+/// <summary>Marks a binding whose lambda is reassigned or conditionally assigned. The
+/// closure handle is still the value at a use, so delegate wrapping is sound, but the
+/// AST is not that value, so an <c>Expression&lt;D&gt;</c> quote must fail closed.</summary>
+internal sealed record UnquotableStoredLambdaMetadata : IAnalysisMetadata;
+
+/// <summary>The one rule for reading a stored lambda off a node: metadata lives on the
+/// binding the bind pass linked a use to, never on the use itself. A parameter binding
+/// is never quotable — it has no write history to prove the AST is its value.</summary>
+internal static class StoredLambdaBinding {
+    /// <summary>The declaration a node is bound to: a use projects through the bind
+    /// pass; a declaration, parameter, or any other node is its own binding.</summary>
+    public static Node BindingOf(INodeMetadataProvider provider, Node node) {
+        if (node is not Variable use)
+            return node;
+        if (provider.GetMetadata<VariableAnalysisMetadata>(use) is not { } metadata)
+            return use;
+        if (metadata.VariableReferences.TryGetValue(use, out var declaration)
+            && declaration is not null
+            && !ReferenceEquals(declaration, use))
+            return declaration;
+        if (metadata.ParameterReferences.TryGetValue(use, out var parameter))
+            return parameter;
+        return use;
+    }
+
+    /// <summary>True when the node holds a stored module lambda. Quotable only when the
+    /// binding is a local declaration whose AST really is that lambda.</summary>
+    public static bool TryGet(
+        INodeMetadataProvider provider, Node node, out StoredLambdaMetadata? stored) {
+        var binding = BindingOf(provider, node);
+        stored = provider.GetMetadata<StoredLambdaMetadata>(binding);
+        return stored is not null;
+    }
+
+    /// <summary>True when the node's stored lambda is the AST value at that position,
+    /// so an <c>Expression&lt;D&gt;</c> can quote it. Only a local declaration qualifies:
+    /// a parameter has no write history, and a produced closure is a call result.</summary>
+    public static bool IsQuotable(INodeMetadataProvider provider, Node node) {
+        var binding = BindingOf(provider, node);
+        return binding is Variable
+            && provider.GetMetadata<StoredLambdaMetadata>(binding) is not null
+            && provider.GetMetadata<UnquotableStoredLambdaMetadata>(binding) is null;
+    }
+}
+
+/// <summary>
+/// <c>DomainResult&lt;T&gt;</c> declared on an AST method. On the wrapped provider stack
+/// closing that name erases to <c>DomainResult&lt;object&gt;</c>, whose <c>Value</c> is
+/// object. The variable that received the call still carries <c>T</c>.
+/// </summary>
+internal sealed record DomainResultValueMetadata(ITypeDefinition Type) : IAnalysisMetadata;
+
+public static class TypeResolutionMetadataExtensions {
+    private sealed record TypeResolutionMetadata : IAnalysisMetadata {
+        public ITypeDefinition? ResolvedTypeDefinition { get; set; }
+    };
+
+    extension(AnalyzerBuilder builder) {
+        public AnalyzerBuilder UseTypeAndMemberResolver() {
+            builder.AddAnalyzer(new TypeAndMemberResolver());
+            return builder;
+        }
+    }
+
+    extension(AnalysisContext context) {
+        public void SetResolvedType(Node node, ITypeDefinition type) {
+            var metadata = context.GetOrAddMetadata(node, static () => new TypeResolutionMetadata());
+            metadata.ResolvedTypeDefinition = type;
+        }
+    }
+
+    extension(INodeMetadataProvider typedMetadataProvider) {
+        public ITypeDefinition? GetResolvedType(Node node) {
+            return typedMetadataProvider.GetMetadata<TypeResolutionMetadata>(node)?.ResolvedTypeDefinition;
+        }
+    }
+}
+
+// ── Shared resolvers (used by TypeAndMemberResolver) ──
+
+internal static class MethodInvocationSemanticResolver {
+    public static ITypeMethod? ResolveMethod(AnalysisContext context, Invoke methodInv) {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(methodInv);
+
+        if (methodInv.Delegate is not Member memberAccess)
+            return null;
+
+        var targetType = context.GetResolvedType(memberAccess.Value);
+        if (targetType == null)
+            return null;
+
+        var argumentTypes = new ITypeDefinition[methodInv.Arguments.Length];
+        for (var i = 0; i < methodInv.Arguments.Length; i++) {
+            var argumentType = context.GetResolvedType(methodInv.Arguments[i]);
+            if (argumentType == null)
+                return null;
+
+            argumentTypes[i] = argumentType;
+        }
+
+        var matches = targetType
+            .FindMatchingMethodOverloads(memberAccess.MemberName, argumentTypes, context.TypeSystem)
+            .ToList();
+        // A lambda argument's natural type is its Func/Action shape, not the
+        // delegate or Expression<D> the parameter declares. Ordinary matching may
+        // find nothing, or may bind the lambda to a wider non-delegate parameter
+        // (object). The bridge's rule wins whenever the ordinary winner cannot take
+        // the lambda as a delegate whose parameter list agrees.
+        bool hasLambdaArgument = methodInv.Arguments.Any(argument =>
+            argument is Lambda || StoredLambdaBinding.TryGet(context, argument, out _));
+        if (hasLambdaArgument
+            && (matches.Count == 0
+                || !LambdaArgumentsAreDelegates(context, matches[0], methodInv.Arguments))) {
+            var bridged = FindLambdaDelegateOverloads(
+                context, targetType, memberAccess.MemberName, methodInv.Arguments).ToList();
+            if (bridged.Count > 0)
+                matches = bridged;
+        }
+        // A type-name receiver (`Person.Create(name)`) binds the static factory.
+        // An instance host job of the same arity stays for `this.Create(...)`.
+        // When no static overload matches, the instance method remains so the
+        // VM still rejects an instance call on a type name.
+        if (matches.Count > 1 && IsTypeName(context.GetNodeReplacement(memberAccess.Value) ?? memberAccess.Value)) {
+            var staticMatch = matches.FirstOrDefault(static method => method.IsStatic);
+            if (staticMatch is not null)
+                return staticMatch;
+        }
+        return matches.FirstOrDefault();
+    }
+
+    private static bool IsTypeName(Node node) => node is
+        NamedTypeReference or TypeReference;
+
+    /// <summary>True when every lambda-shaped argument of <paramref name="method"/> is
+    /// accepted by its parameter as a delegate or <c>Expression&lt;D&gt;</c>.</summary>
+    private static bool LambdaArgumentsAreDelegates(
+        AnalysisContext context, ITypeMethod method, IReadOnlyList<Node> arguments) {
+        var parameters = method.Parameters?.ToArray() ?? [];
+        for (int i = 0; i < arguments.Count && i < parameters.Length; i++) {
+            var shape = arguments[i] as Lambda
+                ?? (StoredLambdaBinding.TryGet(context, arguments[i], out var stored)
+                    ? stored!.Lambda
+                    : null);
+            if (shape is null)
+                continue;
+            if (!AcceptsLambdaArgument(context, shape, parameters[i].ParameterTypeDefinition))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Best-scoring overload when one or more arguments are lambdas bound to a
+    /// delegate or <c>Expression&lt;D&gt;</c> parameter. Parameter count and
+    /// parameter types must agree; the return type is checked by the emitter so a
+    /// value body against a void delegate fails with the bridge's own diagnostic.
+    /// </summary>
+    private static IEnumerable<ITypeMethod> FindLambdaDelegateOverloads(
+        AnalysisContext context,
+        ITypeDefinition targetType,
+        string name,
+        IReadOnlyList<Node> arguments) {
+        int? bestScore = null;
+        var best = new List<ITypeMethod>();
+        foreach (var candidate in targetType.Methods.WithName(name)) {
+            int? score = LambdaOverloadScore(context, candidate, arguments);
+            if (score is null)
+                continue;
+            if (bestScore is null || score < bestScore) {
+                bestScore = score;
+                best = [candidate];
+            }
+            else if (score == bestScore) {
+                best.Add(candidate);
+            }
+        }
+        return best;
+    }
+
+    private static int? LambdaOverloadScore(
+        AnalysisContext context, ITypeMethod candidate, IReadOnlyList<Node> arguments) {
+        var parameters = candidate.Parameters?.ToArray() ?? [];
+        if (arguments.Count > parameters.Length)
+            return null;
+        for (int i = arguments.Count; i < parameters.Length; i++) {
+            if (!parameters[i].IsOptional)
+                return null;
+        }
+
+        var score = 0;
+        for (int i = 0; i < arguments.Count; i++) {
+            var argument = arguments[i];
+            var parameterType = parameters[i].ParameterTypeDefinition;
+            var shape = argument as Lambda
+                ?? (StoredLambdaBinding.TryGet(context, argument, out var argumentStored)
+                    ? argumentStored!.Lambda
+                    : null);
+            if (shape is not null) {
+                // A lambda's Func/Action type is not its meaning: only a delegate or
+                // Expression<D> parameter receives it, never a wider object parameter.
+                if (!AcceptsLambdaArgument(context, shape, parameterType))
+                    return null;
+                score += 2;
+                continue;
+            }
+            var argumentType = context.GetResolvedType(argument);
+            if (argumentType is not null
+                && (ReferenceEquals(parameterType, argumentType)
+                    || parameterType.IsAssignableFrom(argumentType, context.TypeSystem))) {
+                if (!ReferenceEquals(parameterType, argumentType))
+                    score++;
+                continue;
+            }
+            else
+                return null;
+        }
+        return score;
+    }
+
+    /// <summary>
+    /// True when <paramref name="parameterType"/> is a delegate <c>D</c> or
+    /// <c>Expression&lt;D&gt;</c> whose Invoke parameter list matches the lambda's
+    /// declared parameter list. Untyped lambda parameters take the delegate's types.
+    /// </summary>
+    internal static bool AcceptsLambdaArgument(
+        AnalysisContext context, Lambda lambda, ITypeDefinition parameterType) {
+        var parameterClr = parameterType.GetRuntimeType();
+        if (parameterClr is null)
+            return false;
+        if (!DelegateShape.TryGet(parameterClr, out var delegateType, out _))
+            return false;
+        var invoke = delegateType.GetMethod(nameof(Action.Invoke));
+        if (invoke is null)
+            return false;
+        var delegateParameters = invoke.GetParameters();
+        if (delegateParameters.Length != lambda.Parameters.Count)
+            return false;
+        for (int i = 0; i < delegateParameters.Length; i++) {
+            var declared = DeclaredParameterType(context, lambda.Parameters[i]);
+            if (declared is not null && declared != delegateParameters[i].ParameterType)
+                return false;
+        }
+        return true;
+    }
+
+    private static Type? DeclaredParameterType(AnalysisContext context, Parameter parameter) =>
+        ClrTypeResolution.Resolve(
+            parameter.TypeReference, parameter,
+            // A lambda's own parameter is not in the module the type pass walks, so the table has no entry for its
+            // type reference: resolve that reference through the provider instead of reading the shape as absent.
+            node => context.GetResolvedType(node)
+                ?? (ReferenceEquals(node, parameter.TypeReference)
+                    ? AstTypeReferenceResolver.TryResolve(node, context.Layer, context.TypeSystem)
+                    : null));
+}
+
+internal static class ConstructorInvocationSemanticResolver {
+    public static ITypeConstructor? ResolveConstructor(AnalysisContext context, New @new) {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(@new);
+
+        var targetType = context.GetResolvedType(@new.Type);
+        if (targetType == null)
+            return null;
+
+        var argumentTypes = new ITypeDefinition?[@new.Arguments.Length];
+        var incomplete = false;
+        for (var i = 0; i < @new.Arguments.Length; i++) {
+            // A null literal's resolved type is object, which rejects string? / entity?.
+            if (@new.Arguments[i] is Constant { Value: null }) {
+                argumentTypes[i] = null;
+                incomplete = true;
+                continue;
+            }
+
+            argumentTypes[i] = context.GetResolvedType(@new.Arguments[i]);
+            if (argumentTypes[i] is null)
+                incomplete = true;
+        }
+
+        if (!incomplete) {
+            var complete = new ITypeDefinition[argumentTypes.Length];
+            for (var i = 0; i < argumentTypes.Length; i++)
+                complete[i] = argumentTypes[i]!;
+            return targetType.FindMatchingConstructors(complete, context.TypeSystem).FirstOrDefault();
+        }
+
+        return MatchIncompleteConstructor(context.TypeSystem, targetType, @new, argumentTypes);
+    }
+
+    /// <summary>
+    /// Member invoke already treats a null argument type as incomplete and skips the error.
+    /// Constructors still have to bind: an exact-arity ctor whose known args are assignable,
+    /// and whose null literals fit a reference or <c>Nullable&lt;T&gt;</c> parameter.
+    /// </summary>
+    private static ITypeConstructor? MatchIncompleteConstructor(
+        ITypeSystem system, ITypeDefinition targetType, New @new, ITypeDefinition?[] argumentTypes) {
+        ITypeConstructor? best = null;
+        var bestScore = int.MaxValue;
+        var ties = 0;
+        foreach (var constructor in targetType.Constructors) {
+            if (!TryScoreConstructor(system, constructor, @new, argumentTypes, out var score))
+                continue;
+            if (score < bestScore) {
+                bestScore = score;
+                best = constructor;
+                ties = 1;
+            }
+            else if (score == bestScore) {
+                ties++;
+            }
+        }
+
+        return ties == 1 ? best : null;
+    }
+
+    private static bool TryScoreConstructor(
+        ITypeSystem system, ITypeConstructor constructor, New @new, ITypeDefinition?[] argumentTypes, out int score) {
+        score = 0;
+        var parameters = constructor.Parameters?.ToArray() ?? [];
+        if (!SyntaxTypeCompatibilityAnalyzer.CallFits(parameters, argumentTypes.Length))
+            return false;
+
+        if (parameters.Length != argumentTypes.Length)
+            score++;
+
+        for (var i = 0; i < argumentTypes.Length; i++) {
+            var paramType = parameters[i].ParameterTypeDefinition;
+            if (@new.Arguments[i] is Constant { Value: null }) {
+                if (!SyntaxTypeCompatibilityAnalyzer.AcceptsNull(paramType))
+                    return false;
+                score++;
+                continue;
+            }
+
+            var argType = argumentTypes[i];
+            // A non-literal argument with no resolved type is incomplete, same as
+            // a member invoke. It does not reject the constructor and it does not
+            // change the score. Two constructors that both accept the known args
+            // still tie and bind nothing.
+            if (argType is null)
+                continue;
+            if (paramType == argType)
+                continue;
+            if (paramType.IsAssignableFrom(argType, system)) {
+                score++;
+                continue;
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+}
+
+// ── Member resolution metadata (populated by TypeAndMemberResolver) ──
+
+public static class MemberResolutionMetadataExtensions {
+    private sealed class MemberResolutionMetadata : IAnalysisMetadata {
+        public ITypeMember? ResolvedMember { get; set; }
+    };
+
+    extension(AnalysisContext context) {
+        public void SetResolvedMember(Node node, ITypeMember member) {
+            ArgumentNullException.ThrowIfNull(member);
+
+            var metadata = context.GetOrAddMetadata(node, static () => new MemberResolutionMetadata());
+            metadata.ResolvedMember = member;
+
+            context.SetResolvedType(node, member.MemberTypeDefinition);
+        }
+    }
+
+    extension(INodeMetadataProvider typedMetadataProvider) {
+        public ITypeMember? GetResolvedMember(Node node) {
+            return typedMetadataProvider.GetMetadata<MemberResolutionMetadata>(node)?.ResolvedMember;
+        }
+    }
+}
+
+/// <summary>The collection element type resolved for a <see cref="ForEachLoop"/>, published
+/// so the compatibility check and the emitter use one derivation.</summary>
+internal sealed record ForEachElementTypeMetadata(ITypeDefinition? ElementType) : IAnalysisMetadata;

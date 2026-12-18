@@ -1,0 +1,369 @@
+using Poly.Interpretation.Analysis;
+using Poly.Interpretation.Analysis.ConstantFolding;
+using Poly.Interpretation.Analysis.ControlFlow;
+using Poly.Interpretation.Analysis.Semantics;
+using Poly.Interpretation.Vm;
+using Poly.Interpretation.Vm.Abi;
+
+using PrimValueKind = Poly.Interpretation.Vm.Abi.ValueRepresentationKind;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.Ast.Nodes;
+
+namespace Poly.Interpretation;
+
+/// <summary>
+/// Language VM: analyze, compile, and execute <c>Poly.Ast</c> programs.
+/// DomainModeling is a client that lowers into this language — not a VM concern.
+///
+/// Direct AST-to-VM-ABI lowering is the sole compilation path.
+/// <see cref="Compile(Node, CompilationMode)"/> fails closed on analysis errors.
+/// </summary>
+public static class Interpreter {
+    private static readonly Analyzer _analyzer = new AnalyzerBuilder()
+        .UseTypeDefinitionNodeAnalyzer()
+        .UseUnitTypeScope()
+        .UseThisReferenceContext()
+        // Bindings precede type/member resolution so a use's type projects from its
+        // declaration; the bind pass resolves dotted type names against the scope.
+        .UseVariableScopeValidator()
+        .UseTypeAndMemberResolver()
+        .UseLambdaReturnTypeResolution()
+        .UseSideEffectAnalysis()
+        .UseConstantFolding()
+        .UseJumpTargetResolution()
+        .UseControlFlowAnalysis()
+        .UseAvailableExpressions()
+        .UseLoopInvariantMotion()
+        .UseExceptionRegionAnalysis()
+        .UseSyntaxTypeCompatibility()
+        .UseIteratorLegality()
+        .UseCallSiteCatalog()
+        .UseDefiniteAssignmentAnalysis()
+        .Build();
+
+    /// <summary>
+    /// Gets the cached <see cref="Analyzer"/> instance for the standard VM pipeline.
+    /// </summary>
+    public static Analyzer Analyzer => _analyzer;
+
+    /// <summary>
+    /// Analyze <paramref name="node"/> through the standard pipeline.
+    /// The analysis pipeline runs before compilation to produce metadata.
+    /// Direct AST lowering is the primary execution path.
+    /// </summary>
+    public static AnalysisResult Analyze(Node node) =>
+        _analyzer.Analyze(node);
+
+    /// <summary>
+    /// Analyze <paramref name="node"/> with the AST type declarations its source supplies.
+    /// The declarations and the root are one compilation unit, so every member body the
+    /// root can reach is analyzed in the same result. Emit never analyzes.
+    /// </summary>
+    public static AnalysisResult Analyze(
+        Node node,
+        ITypeSource source,
+        Action<AnalysisContext>? setup = null) {
+        ArgumentNullException.ThrowIfNull(source);
+        return Analyze(node, [source], setup);
+    }
+
+    /// <summary>
+    /// Analyze <paramref name="node"/> with the AST type declarations its sources supply, in the sources' order
+    /// (#998 T12b). Each source is registered as the analysis' own, so it answers a name before the analysis' target.
+    /// </summary>
+    public static AnalysisResult Analyze(
+        Node node,
+        IReadOnlyList<ITypeSource> sources,
+        Action<AnalysisContext>? setup = null) {
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(sources);
+        return _analyzer.Analyze(
+            AnalysisRoot(node, sources),
+            setup: context => {
+                context.AddSources(sources);
+                setup?.Invoke(context);
+            });
+    }
+
+    /// <summary>
+    /// Analyze and compile a Syntax program. Analysis errors fail closed.
+    /// Diagnostics on AST member bodies the root does not contain are handled by
+    /// the emitter's callable path, not by the root gate.
+    /// </summary>
+    public static VmProgram Compile(Node node, ITypeSource source, CompilationMode mode = CompilationMode.Normal) =>
+        Compile(node, [source], mode);
+
+    /// <summary>
+    /// Analyze and compile a Syntax program over the given sources. Analysis errors fail closed.
+    /// </summary>
+    public static VmProgram Compile(Node node, IReadOnlyList<ITypeSource> sources, CompilationMode mode = CompilationMode.Normal) {
+        var analysis = Analyze(node, sources);
+        FailLoudOnAnalysisErrors(analysis, node);
+        return AbiEmitter.Emit(node, analysis, mode);
+    }
+
+    /// <summary>The analyzed root: a compilation unit containing the sources' AST type declarations and
+    /// <paramref name="node"/> as its top-level statement. A root that already is a unit or a type declaration is used as
+    /// is.</summary>
+    private static Node AnalysisRoot(Node node, IReadOnlyList<ITypeSource> sources) {
+        if (node is CompilationUnitNode or TypeDefinitionNode)
+            return node;
+        var types = sources
+            .OfType<ITypeDefinitionNodeProvider>()
+            .SelectMany(static provider => provider.GetTypeDefinitionNodes())
+            .Distinct<TypeDefinitionNode>(ReferenceEqualityComparer.Instance)
+            .ToArray();
+        return types.Length == 0
+            ? node
+            : new CompilationUnitNode([], null, types, [node]);
+    }
+
+    /// <summary>Alias of <see cref="Compile(Node, ITypeSource, CompilationMode)"/>.</summary>
+    public static VmProgram CompileChecked(Node node, ITypeSource source, CompilationMode mode = CompilationMode.Normal) =>
+        Compile(node, source, mode);
+
+    /// <summary>
+    /// Analyze and compile a Syntax program. Analysis errors fail closed.
+    /// This is the language-VM compile door.
+    /// </summary>
+    public static VmProgram Compile(Node node, CompilationMode mode = CompilationMode.Normal) {
+        var analysis = _analyzer.Analyze(node);
+        FailLoudOnAnalysisErrors(analysis);
+        return AbiEmitter.Emit(node, analysis, mode);
+    }
+
+    /// <summary>
+    /// Illegal programs do not emit. Call <see cref="Analyze"/> to inspect diagnostics
+    /// without compiling.
+    /// </summary>
+    private static void FailLoudOnAnalysisErrors(AnalysisResult analysis) {
+        foreach (var d in analysis.Diagnostics) {
+            if (d.Severity != DiagnosticSeverity.Error) continue;
+            throw new VmCompileRejectedException(d);
+        }
+    }
+
+    /// <summary>Fail on an error that belongs to the root's own subtree. A
+    /// diagnostic on an AST member body outside the root is a callable concern:
+    /// the emitter compiles that body and either rejects the forwarder or falls
+    /// back.</summary>
+    private static void FailLoudOnAnalysisErrors(AnalysisResult analysis, Node root) {
+        foreach (var diagnostic in analysis.Diagnostics) {
+            if (diagnostic.Severity != DiagnosticSeverity.Error)
+                continue;
+            if (diagnostic.Node is not { } node)
+                continue;
+            if (!ReferenceEquals(node, root) && !ContainsNode(root, node))
+                continue;
+            throw new VmCompileRejectedException(diagnostic);
+        }
+    }
+
+    private static bool ContainsNode(Node root, Node target) {
+        foreach (var child in root.Children) {
+            if (ReferenceEquals(child, target) || ContainsNode(child, target))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Compile a previously-analyzed node. Analysis errors on
+    /// <paramref name="analysis"/> fail closed.
+    /// </summary>
+    public static VmProgram Compile(Node node, AnalysisResult analysis, CompilationMode mode = CompilationMode.Normal) {
+        FailLoudOnAnalysisErrors(analysis, node);
+        return AbiEmitter.Emit(node, analysis, mode);
+    }
+
+    /// <summary>
+    /// Compile a root module body whose declared parameters sit after <c>this</c>
+    /// (SetArgs slot 0). <paramref name="rootParameters"/> are pre-declared in order
+    /// at slots 1+ so they match <c>SetArgs(this, …)</c>.
+    /// </summary>
+    public static VmProgram Compile(
+        Node node,
+        AnalysisResult analysis,
+        IReadOnlyList<Parameter> rootParameters,
+        CompilationMode mode = CompilationMode.Normal) {
+        ArgumentNullException.ThrowIfNull(rootParameters);
+        FailLoudOnAnalysisErrors(analysis, node);
+        return AbiEmitter.Emit(node, analysis, mode, rootParameters);
+    }
+
+    /// <summary>
+    /// The failure-returning form of the parameterised compile for a host that must classify a refusal
+    /// without catching it: analyze, then emit, and report a <see cref="CompileResult"/> whose case names
+    /// the invoke-chain or stack-budget stop, or a plain rejection whose original exception is kept. A host
+    /// branches on the case, never on message text.
+    /// </summary>
+    internal static CompileResult TryCompile(
+        Node node,
+        IReadOnlyList<ITypeSource> sources,
+        Action<AnalysisContext>? setup,
+        IReadOnlyList<Parameter> rootParameters) {
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(rootParameters);
+        try {
+            var analysis = Analyze(node, sources, setup);
+            FailLoudOnAnalysisErrors(analysis, node);
+            return AbiEmitter.Emit(
+                node, analysis, CompilationMode.Normal, rootParameters.Count == 0 ? null : rootParameters);
+        }
+        catch (Exception ex) when (
+            ex is InvalidOperationException or NotSupportedException or InsufficientExecutionStackException) {
+            // LOCAL: the analysis and the emitter's refusals unwind to this compile entry, where they become
+            // the result; the emitter keeps throwing them.
+            return ex switch {
+                AbiEmitter.InvokeChainTooDeepException deep =>
+                    new InvokeChainTooDeep(deep.Message, deep),
+                InsufficientExecutionStackException =>
+                    new StackBudgetSpent(ex.Message, ex),
+                _ => new CompileRejected(ex.Message, ex),
+            };
+        }
+    }
+
+    /// <summary>
+    /// Analyze, compile, and execute <paramref name="node"/>, returning the
+    /// top-of-stack value.
+    /// </summary>
+    public static long Execute(Node node) {
+        using var result = Execute(Compile(node, CompilationMode.Normal));
+        return result.RawValue;
+    }
+
+    /// <summary>
+    /// Execute a pre-compiled <paramref name="program"/>, constructing a
+    /// <see cref="VmState"/> internally and returning an <see cref="ExecutionResult"/>
+    /// that owns the state.  The result carries both the <see cref="InterpreterResult"/>
+    /// and the <see cref="VmState"/> for inspection or resumption.
+    /// </summary>
+    public static ExecutionResult Execute(VmProgram program, params IEnumerable<object?> args) =>
+        Execute(program, s => s.SetArgs(args));
+
+    /// <summary>
+    /// Execute a pre-compiled <paramref name="program"/> with state configuration
+    /// before the compiled delegate runs.  The <paramref name="configure"/> callback
+    /// can set state properties (e.g. <c>MaxLoopIterations</c>) and
+    /// call <c>state.SetArgs(...)</c> to seed arguments.
+    /// </summary>
+    public static ExecutionResult Execute(VmProgram program, Action<VmState> configure) =>
+        Execute(program, configure, valueStackSlots: 256);
+
+    /// <inheritdoc cref="Execute(VmProgram, Action{VmState})"/>
+    /// <param name="valueStackSlots">Slots the value stack starts with, for a program whose call chain a host
+    /// knows is deep. A live frame caches the backing array, so the buffer is sized before execution rather
+    /// than grown under it.</param>
+    public static ExecutionResult Execute(
+        VmProgram program, Action<VmState> configure, int valueStackSlots) {
+        var state = new VmState(program, valueStackSlots);
+        configure(state);
+        state.Status = InterpreterStatus.Running;
+        RunDelegate(state);
+        return new ExecutionResult(state, InterpretResult(state));
+    }
+
+    /// <summary>
+    /// Runs the compiled delegate and restores the entry frame state once if it throws. A throw that leaves the
+    /// program is restored here, at the one entry point: a catch-and-rethrow in every call frame
+    /// (<see cref="VmCall"/>) made an unwind cost thousands of bytes per live level, so a depth refusal thrown deep
+    /// in an invoke chain overflowed the stack it was protecting (#1115). A throw that a guest catch handles is
+    /// restored by that emitted catch handler instead.
+    /// </summary>
+    internal static void RunDelegate(VmState state) {
+        try {
+            state.Program.Delegate(state);
+        }
+        catch {
+            state.FramePos = 0;
+            state.ClosureHandle = 0;
+            state.Stack.Reset();
+            throw;
+        }
+    }
+
+    // ── Shared implementation ─────────────────────────────────────
+
+    /// <summary>
+    /// Execute a pre-configured <see cref="VmState"/> inline (no new state
+    /// created). Internal — tests and resumption scenarios only.
+    /// </summary>
+    internal static void Execute(VmState state) {
+        RunDelegate(state);
+    }
+
+    /// <summary>
+    /// Execute or resume on an existing <see cref="VmState"/> with new arguments.
+    /// Internal — calling code should generally prefer the state-owning
+    /// <see cref="ExecutionResult"/> API via the <c>Execute</c> overloads.
+    /// </summary>
+    internal static InterpreterResult Resume(VmState state, params IEnumerable<object?> args) {
+        state.Status = InterpreterStatus.Resuming;
+        state.SetArgs(args);
+        RunDelegate(state);
+        return InterpretResult(state);
+    }
+
+    private static InterpreterResult InterpretResult(VmState state) {
+        if (state.Status == InterpreterStatus.Suspended)
+            return InterpreterResult.Suspend();
+
+        int sp = state.Stack.StackPointer;
+        if (sp <= 0)
+            return InterpreterResult.Void;
+
+        long raw = state.Stack.RawSlots[sp - 1];
+        int handle = (int)raw;
+
+        // The emit-side classifier records the effective root's slot kind; it
+        // distinguishes heap handles from raw scalars (INT-002).
+        var rootKind = state.Program.RootValueKind;
+        var clr = state.Program.RootClrType;
+
+        if (rootKind == PrimValueKind.Void)
+            return InterpreterResult.Void;
+
+        if (rootKind == PrimValueKind.StackScalar) {
+            // The word is not the number for two shapes: a single-precision value stores a double's IEEE bits of the
+            // float, and an unsigned 64-bit value stores its bitcast. Answer the type the program states, which is the
+            // CLR value C# computes; every other word is the number itself.
+            if (clr == typeof(double))
+                return InterpreterResult.FromValue(BitConverter.Int64BitsToDouble(raw));
+            if (clr == typeof(float))
+                return InterpreterResult.FromValue((float)BitConverter.Int64BitsToDouble(raw));
+            if (clr == typeof(ulong))
+                return InterpreterResult.FromValue(unchecked((ulong)raw));
+            if (clr == typeof(nuint))
+                return InterpreterResult.FromValue(unchecked((nuint)(ulong)raw));
+            // A temporal word is the value, not the bits. DateTime.FromBinary keeps Kind.
+            if (clr is not null && LocalType.Of(clr) is LocalType.TemporalLocal { IsWord: true } temporal)
+                return InterpreterResult.FromValue(temporal.Read(raw));
+            return InterpreterResult.FromValue(raw);
+        }
+
+        if (rootKind == PrimValueKind.HeapRef) {
+            if (raw == 0L)
+                return InterpreterResult.FromValue(null);
+            if (handle > 0 && handle < state.Heap.Count) {
+                var heapObj = state.Heap.UnsafeGet(handle);
+                if (heapObj is not null)
+                    return InterpreterResult.FromValue(heapObj);
+            }
+            return InterpreterResult.FromValue(raw);
+        }
+
+        if (raw == 0L)
+            return InterpreterResult.FromValue(raw);
+        if (handle > 0 && handle < state.Heap.Count) {
+            var heapObj = state.Heap.UnsafeGet(handle);
+            if (heapObj is not null)
+                return InterpreterResult.FromValue(heapObj);
+        }
+
+        return InterpreterResult.FromValue(raw);
+    }
+
+}

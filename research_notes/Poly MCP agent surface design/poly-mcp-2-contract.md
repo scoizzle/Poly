@@ -16,23 +16,23 @@ Six. The right cut is **one tool per decision an agent makes, not per endpoint**
 
 ### Cited Findings
 
-- The surface is 30 tools across 7 classes: `SessionTool`, `QueryTool`, `EvolveTool`, `PolicyTool`, `DslTool`, `OracleTool`, `RuntimeTool` — [`Poly.Mcp/README.md`](../../Poly.Mcp/README.md), line 10.
+- The surface is 30 tools across 7 classes: `SessionTool`, `QueryTool`, `EvolveTool`, `PolicyTool`, `DslTool`, `OracleTool`, `RuntimeTool` — [`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), line 10.
 - Measured: 30 tool descriptions total **6,730 characters** (mean 224, max 732 for `link_instances`, min 35 for `list_sessions`). That is roughly 1.7k tokens of prose before a single JSON schema is counted; with 30 schemas at ~3 parameters each the pre-call cost is estimated at 7–12k tokens.
-- Eight of the 30 are read projections of the same `LatestAnalysis`: `get_domain_overview`, `get_entity_detail`, `get_domain_analysis`, `get_domain_report`, `get_domain_suggestions`, `get_relationships`, `get_constraints`, `get_policy_expression` — [`Poly.Mcp/Tools/DomainTools.cs`](../../Poly.Mcp/Tools/DomainTools.cs), lines 245–1289.
-- Six are one exporter each, differing only in output format — [`Poly.Mcp/Tools/OracleTool.cs`](../../Poly.Mcp/Tools/OracleTool.cs), lines 122–265.
-- Seven are runtime primitives (`create_instance`, `get_instance`, `list_instances`, `link_instances`, `unlink_instances`, `invoke_action`, `evaluate_policy`) that an agent must sequence by hand — [`Poly.Mcp/README.md`](../../Poly.Mcp/README.md), lines 66–75.
-- Two authoring paths are advertised as co-equal: bulk `apply_dsl` and incremental `add`/`remove`, with a "Choosing Between Them" table — [`Poly.Mcp/README.md`](../../Poly.Mcp/README.md), lines 109–159.
-- The analyzer already publishes queryable solver facts that **no MCP tool reads**: `ActionStageInvariant` (preconditions, narrowed ranges, merged constraints, postconditions) and `EffectInvariantMetadata` — [`Poly/DomainModeling/Analysis/EffectInvariantAnalyzer.cs`](../../Poly/DomainModeling/Analysis/EffectInvariantAnalyzer.cs), lines 29–39 and 487–540. Its only consumers are `StorageAnalyzer` and `EffectAnalyzer`, plus tests.
-- The assign-legality check already distinguishes *certain* violation from *possible* violation: an error when the produced range is disjoint from the constraint, a warning when it merely overlaps — [`Poly/DomainModeling/Analysis/EffectAnalyzer.cs`](../../Poly/DomainModeling/Analysis/EffectAnalyzer.cs), lines 1378–1395.
-- The abstract interpreter returns `AbstractValue.Unknown` for anything it cannot model (division, non-numeric operators, unbound symbols), and that unknown propagates silently into the published metadata — [`EffectInvariantAnalyzer.cs`](../../Poly/DomainModeling/Analysis/EffectInvariantAnalyzer.cs), lines 216–266.
-- Composition of several models is a *language* concern: a `uses` line names extensions, and "another Poly domain is a `contract`, not a `uses` line" — [`Poly.Mcp/Docs/poly-dsl-guide.md`](../../Poly.Mcp/Docs/poly-dsl-guide.md), lines 192–201 and 253–283.
+- Eight of the 30 are read projections of the same `LatestAnalysis`: `get_domain_overview`, `get_entity_detail`, `get_domain_analysis`, `get_domain_report`, `get_domain_suggestions`, `get_relationships`, `get_constraints`, `get_policy_expression` — [`Poly.Mcp/Tools/DomainTools.cs`](../../src/Poly.Mcp/Tools/DomainTools.cs), lines 245–1289.
+- Six are one exporter each, differing only in output format — [`Poly.Mcp/Tools/OracleTool.cs`](../../src/Poly.Mcp/Tools/OracleTool.cs), lines 122–265.
+- Seven are runtime primitives (`create_instance`, `get_instance`, `list_instances`, `link_instances`, `unlink_instances`, `invoke_action`, `evaluate_policy`) that an agent must sequence by hand — [`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), lines 66–75.
+- Two authoring paths are advertised as co-equal: bulk `apply_dsl` and incremental `add`/`remove`, with a "Choosing Between Them" table — [`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), lines 109–159.
+- The analyzer already publishes queryable solver facts that **no MCP tool reads**: `ActionStageInvariant` (preconditions, narrowed ranges, merged constraints, postconditions) and `EffectInvariantMetadata` — [`Poly/DomainModeling/Analysis/EffectInvariantAnalyzer.cs`](../../src/Poly/DomainModeling/Analysis/EffectInvariantAnalyzer.cs), lines 29–39 and 487–540. Its only consumers are `StorageAnalyzer` and `EffectAnalyzer`, plus tests.
+- The assign-legality check already distinguishes *certain* violation from *possible* violation: an error when the produced range is disjoint from the constraint, a warning when it merely overlaps — [`Poly/DomainModeling/Analysis/EffectAnalyzer.cs`](../../src/Poly/DomainModeling/Analysis/EffectAnalyzer.cs), lines 1378–1395.
+- The abstract interpreter returns `AbstractValue.Unknown` for anything it cannot model (division, non-numeric operators, unbound symbols), and that unknown propagates silently into the published metadata — [`EffectInvariantAnalyzer.cs`](../../src/Poly/DomainModeling/Analysis/EffectInvariantAnalyzer.cs), lines 216–266.
+- Composition of several models is a *language* concern: a `uses` line names extensions, and "another Poly domain is a `contract`, not a `uses` line" — [`Poly.Mcp/Docs/poly-dsl-guide.md`](../../src/Poly.Mcp/Docs/poly-dsl-guide.md), lines 192–201 and 253–283.
 
 ### Inferences
 
 - Description cost is not the main problem; **name collision is**. `get_domain_analysis` vs `get_domain_suggestions` vs `get_constraints` vs `validate_dsl` vs `describe_domain_element` all answer "tell me about the model", and an agent must read five descriptions to pick one. Collapsing them to one `poly_inspect` with a `select` path removes the choice rather than shortening it.
 - The reverse is true for formats: `format: "shacl"` in a description is ~2 tokens and creates no ambiguity, because the agent already knows which artifact the task needs. **Multiplicity in data is cheap; multiplicity in tools is expensive.**
 - The 2026-10-12 gap map proposed more emitters (OpenAPI, GraphQL, Protobuf, SQL, OWL) as separate work — [`docs/reference/research/2026-10-12-ontology-of-ontologies-gap-map.md`](../../docs/reference/research/2026-10-12-ontology-of-ontologies-gap-map.md), lines 51–58. Under this contract each is one enum value plus one pure projection, which is a stronger argument for the single-`poly_export` shape than for the gap map's emitter-per-feature framing.
-- The gap map is **stale on the emitters it calls absent**: JSON Schema, JSON-LD, SHACL and HTML now ship ([`Poly.Mcp/README.md`](../../Poly.Mcp/README.md), lines 60–64). Treat its Tier 1/2 list as historical rationale, not inventory.
+- The gap map is **stale on the emitters it calls absent**: JSON Schema, JSON-LD, SHACL and HTML now ship ([`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), lines 60–64). Treat its Tier 1/2 list as historical rationale, not inventory.
 
 ### Gaps
 
@@ -63,7 +63,7 @@ Two conventions that are part of the contract, not cosmetics:
 
 **Identity is the MCP connection.** No `sessionId` argument, no `create_domain_session`, no `list_sessions`.
 
-Why this is safe here: the server is stdio and process-local, and the README already notes that session identity "stays the `sessionId` argument — this process is stdio and has no `Mcp-Session-Id` header" ([`Poly.Mcp/README.md`](../../Poly.Mcp/README.md), line 217). Today's `sessionId` is therefore pure bookkeeping: every call pays for it, it can be mistyped, it can be evicted after 8h idle, and there is no ownership check — the shipped skill warns agents to "work only in the `sessionId` you created" ([`.agents/skills/poly/SKILL.md`](../../.agents/skills/poly/SKILL.md), line 32). That warning is evidence the id is a failure surface, not a feature.
+Why this is safe here: the server is stdio and process-local, and the README already notes that session identity "stays the `sessionId` argument — this process is stdio and has no `Mcp-Session-Id` header" ([`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), line 217). Today's `sessionId` is therefore pure bookkeeping: every call pays for it, it can be mistyped, it can be evicted after 8h idle, and there is no ownership check — the shipped skill warns agents to "work only in the `sessionId` you created" ([`.agents/skills/poly/SKILL.md`](../../.agents/skills/poly/SKILL.md), line 32). That warning is evidence the id is a failure surface, not a feature.
 
 The whole state is three fields per workspace:
 
@@ -78,9 +78,9 @@ WorkspaceState {
 Rules:
 
 - **Empty is a state, not an error.** `poly_inspect` on an empty workspace returns `ok: true`, `summary: "No model."`, `data: {model: null}`, and `next: ["poly_guide()", "poly_describe(poly: \"...\")"]`. No `session not found` branch exists any more, which deletes a whole failure class.
-- **Replace is the only write.** `poly_describe(apply: true)` atomically swaps `model`, increments `revision`, and clears `run`. That is exactly today's `Replace` contract: "Atomically replaces a session's domain and analysis (revision + 1) and clears runtime instances" ([`Poly.Mcp/Sessions/ISessionStore.cs`](../../Poly.Mcp/Sessions/ISessionStore.cs), lines 34–40).
+- **Replace is the only write.** `poly_describe(apply: true)` atomically swaps `model`, increments `revision`, and clears `run`. That is exactly today's `Replace` contract: "Atomically replaces a session's domain and analysis (revision + 1) and clears runtime instances" ([`Poly.Mcp/Sessions/ISessionStore.cs`](../../src/Poly.Mcp/Sessions/ISessionStore.cs), lines 34–40).
 - **Every envelope carries `state`** (`model`, `revision`, `entities`, `instances`). Five fields, ~15 tokens, and it answers "which model am I looking at?" without a second call. A revision that resets to 0 is how an agent detects a server restart.
-- **Multi-model, if it is ever needed, is `workspace: string`** defaulting to `"default"`. The state becomes a dictionary keyed by that string; no lifecycle tools, no ids to leak. This is deliberately *not* built now: two models are almost always two *documents*, and a Poly model composes through `uses` and `contract` inside one document ([`Poly.Mcp/Docs/poly-dsl-guide.md`](../../Poly.Mcp/Docs/poly-dsl-guide.md), lines 192–201). **Multi-model is a language concern, not a session concern.**
+- **Multi-model, if it is ever needed, is `workspace: string`** defaulting to `"default"`. The state becomes a dictionary keyed by that string; no lifecycle tools, no ids to leak. This is deliberately *not* built now: two models are almost always two *documents*, and a Poly model composes through `uses` and `contract` inside one document ([`Poly.Mcp/Docs/poly-dsl-guide.md`](../../src/Poly.Mcp/Docs/poly-dsl-guide.md), lines 192–201). **Multi-model is a language concern, not a session concern.**
 - **Branching without a second model** is `poly_describe(apply: false)`: parse, evolve and analyze the proposal, return findings and counts, touch nothing. That is today's `validate_dsl` dry run, and it covers "compare two designs" without forking state.
 
 ### 2.3 Response envelope
@@ -102,7 +102,7 @@ Field contract:
 - **`summary`** — one sentence, always present, states the outcome *and* the state change. Prefix `INVALID:` when the model has errors, so an agent skimming one field cannot misread `check`.
 - **`findings`** — always an array, never null, empty when there is nothing to act on. Shape below.
 - **`data`** — present only when the answer *is* an artifact or a fact set (`inspect`, `export`, targeted `check`, `simulate`). Omitted for verdict-shaped answers (`describe`, model-level `check`), where `summary` + `findings` are the whole answer. This is the "when to return detail" rule: **detail when the caller asked for a thing, not when it asked for a judgement.**
-- **`next`** — zero to three *call sketches* with at least one argument, e.g. `"poly_check(action: \"Order.Submit\")"`. Today's `affordances` is a list of bare names ([`Poly.Mcp/Tools/DomainTools.cs`](../../Poly.Mcp/Tools/DomainTools.cs), line 32); bare names force the agent to re-derive the arguments from the schema. Sketches are ~8 tokens and remove that step.
+- **`next`** — zero to three *call sketches* with at least one argument, e.g. `"poly_check(action: \"Order.Submit\")"`. Today's `affordances` is a list of bare names ([`Poly.Mcp/Tools/DomainTools.cs`](../../src/Poly.Mcp/Tools/DomainTools.cs), line 32); bare names force the agent to re-derive the arguments from the schema. Sketches are ~8 tokens and remove that step.
 
 **Finding shape:**
 
@@ -118,7 +118,7 @@ Field contract:
 ```
 
 - `severity` ∈ `error | warning | hint | info` — the existing `DiagnosticSeverity` values.
-- `path` — the existing element path from `DslFinding.ElementPath` ([`DomainTools.cs`](../../Poly.Mcp/Tools/DomainTools.cs), lines 157–162), dot-joined: `Orders.Order.Draft.Submit` for an action in a stage, `Orders.Order.Email` for a property. **The same vocabulary is a valid `poly_inspect` selector** (2.7) — one path language in both directions, so `finding.path` can be pasted straight into `select`.
+- `path` — the existing element path from `DslFinding.ElementPath` ([`DomainTools.cs`](../../src/Poly.Mcp/Tools/DomainTools.cs), lines 157–162), dot-joined: `Orders.Order.Draft.Submit` for an action in a stage, `Orders.Order.Email` for a property. **The same vocabulary is a valid `poly_inspect` selector** (2.7) — one path language in both directions, so `finding.path` can be pasted straight into `select`.
 - `hint` — the *why*, one sentence, distinct from `message` (the *what*). The analyzers already produce messages that mix both; splitting them is a projection, not new analysis.
 - `fix` — **advisory text, not an executable patch.** The repo has no auto-fix engine and this contract does not add one. Saying so in the schema description prevents an agent from trying to apply it.
 - Findings are capped at 20 with `"truncated": true, "omitted": <n>`; the full text is never silently dropped, because `poly_export("dsl")` reproduces the model and the agent can re-`check` with a narrower selector.
@@ -147,7 +147,7 @@ Output: `summary`, `findings`, `state`; `data` only on success with `{domainName
 **Do `add` / `remove` survive? No.** Four reasons, in order of weight:
 
 1. **They cannot round-trip.** Anything authored incrementally must survive `poly_describe` → `poly_export("dsl")`, and the shipped rule is "anything you author must survive `apply_dsl` → `export_dsl`" ([`.agents/skills/poly/SKILL.md`](../../.agents/skills/poly/SKILL.md), line 23). A path that can produce a document the printer cannot reproduce is a second, weaker definition of the model.
-2. **They are strictly less expressive.** No constraint removal (documented workaround: "use `apply_dsl`" — [`Poly.Mcp/README.md`](../../Poly.Mcp/README.md), line 37), no entry/exit blocks, no stage subscriptions, no contracts, and a per-kind payload table that itself needs a guide section ([`Poly.Mcp/Docs/poly-dsl-guide.md`](../../Poly.Mcp/Docs/poly-dsl-guide.md), §12).
+2. **They are strictly less expressive.** No constraint removal (documented workaround: "use `apply_dsl`" — [`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), line 37), no entry/exit blocks, no stage subscriptions, no contracts, and a per-kind payload table that itself needs a guide section ([`Poly.Mcp/Docs/poly-dsl-guide.md`](../../src/Poly.Mcp/Docs/poly-dsl-guide.md), §12).
 3. **They cost more per edit.** A 40-line model is ~400 tokens; twelve `add` calls at ~150 tokens of call overhead each is strictly worse, and each call re-runs the whole analysis pipeline.
 4. **They create the selection question** the contract exists to delete: "bulk or incremental?" is a decision with no correct answer, which is why the README needs a five-row table to explain it.
 
@@ -194,9 +194,9 @@ What it answers, and the exact engine fact behind each answer:
 | Question | Engine source | Fidelity |
 |---|---|---|
 | Whole-model validity | `AnalysisResult.Diagnostics` (DMSTR/DMSEM/DMEFF/DMCS/DMSS/DMDEP/DMBEH/DMREL/DMAS codes) | exact |
-| Is a property's constraint set jointly satisfiable | `ConstraintQualityAnalyzer` — duplicate range/length/pattern merge, equality-vs-other, default-vs-other ([`ConstraintQualityAnalyzer.cs`](../../Poly/DomainModeling/Analysis/ConstraintQualityAnalyzer.cs), lines 91–135) | exact for literals |
-| Can this action, in this stage, assign out of range | `EffectAnalyzer` disjoint-vs-overlap test ([`EffectAnalyzer.cs`](../../Poly/DomainModeling/Analysis/EffectAnalyzer.cs), lines 1378–1395) | error = disjoint, warning = overlap |
-| What values are admissible for a property in this action+stage | `ActionStageInvariant.NarrowedRanges` / `MergedConstraints` (declared ∩ guard-narrowed) ([`EffectInvariantAnalyzer.cs`](../../Poly/DomainModeling/Analysis/EffectInvariantAnalyzer.cs), lines 29–34) | interval only |
+| Is a property's constraint set jointly satisfiable | `ConstraintQualityAnalyzer` — duplicate range/length/pattern merge, equality-vs-other, default-vs-other ([`ConstraintQualityAnalyzer.cs`](../../src/Poly/DomainModeling/Analysis/ConstraintQualityAnalyzer.cs), lines 91–135) | exact for literals |
+| Can this action, in this stage, assign out of range | `EffectAnalyzer` disjoint-vs-overlap test ([`EffectAnalyzer.cs`](../../src/Poly/DomainModeling/Analysis/EffectAnalyzer.cs), lines 1378–1395) | error = disjoint, warning = overlap |
+| What values are admissible for a property in this action+stage | `ActionStageInvariant.NarrowedRanges` / `MergedConstraints` (declared ∩ guard-narrowed) ([`EffectInvariantAnalyzer.cs`](../../src/Poly/DomainModeling/Analysis/EffectInvariantAnalyzer.cs), lines 29–34) | interval only |
 | Do these argument values violate a constraint | parameter constraints merged into the target property's constraints on assign (`BuildPostconditionConstraints`, lines 428–448), plus `ConstraintValidation.IsSatisfiedBy` | exact for the merged set |
 | Are the preconditions themselves unsatisfiable | `ReportUnsatisfiablePreconditions` → `DMCS001` (lines 452–464) | exact (empty set) |
 | Does this expression hold for this binding | `oracle_expression`'s existing evaluator, or `EvaluatePolicy` on a live instance | exact where bound |
@@ -205,9 +205,9 @@ What it answers, and the exact engine fact behind each answer:
 
 **A "witness" is an interval witness, not a model.** For a numeric conflict, the witness is the boundary value the analyzer's own ranges imply (the smallest value in the guard's admissible set that the property rejects, or vice versa). For string, pattern, enum or equality conflicts there is no constructive witness; return the conflicting constraint pair and `witness: null`. Do not simulate a counterexample search — the engine has no such solver.
 
-**What it must not claim:** cross-entity or relational reasoning beyond the documented call-chain and for-invoke propagation; arithmetic inversion beyond min/max endpoint composition; uniqueness (explicitly "cannot validate statically; requires instance set" — [`ConstraintValidation.cs`](../../Poly/DomainModeling/Analysis/ConstraintValidation.cs), line 19). `proven` means "no violation is derivable from this abstract model", and the description says exactly that.
+**What it must not claim:** cross-entity or relational reasoning beyond the documented call-chain and for-invoke propagation; arithmetic inversion beyond min/max endpoint composition; uniqueness (explicitly "cannot validate statically; requires instance set" — [`ConstraintValidation.cs`](../../src/Poly/DomainModeling/Analysis/ConstraintValidation.cs), line 19). `proven` means "no violation is derivable from this abstract model", and the description says exactly that.
 
-`severity` defaults to errors + warnings; hints are opt-in because `DMAS001`/`DMAS002` are advisory authoring suggestions ([`DomainModelDiagnosticCodes.cs`](../../Poly/DomainModeling/Analysis/DomainModelDiagnosticCodes.cs), lines 53–55) and would otherwise drown the two findings that matter.
+`severity` defaults to errors + warnings; hints are opt-in because `DMAS001`/`DMAS002` are advisory authoring suggestions ([`DomainModelDiagnosticCodes.cs`](../../src/Poly/DomainModeling/Analysis/DomainModelDiagnosticCodes.cs), lines 53–55) and would otherwise drown the two findings that matter.
 
 ### 2.7 `poly_inspect` — read the model
 
@@ -232,7 +232,7 @@ This tool is where the solver's *facts* live (admissible ranges, preconditions, 
 
 Inputs: `format: "dsl" | "json-schema" | "csharp" | "markdown" | "html" | "json-ld" | "shacl"`, `workspace?`.
 
-Output `data`: `{format, files: [{name, text}], entry?, bytes}` — always a file list, because `csharp` emits several files ([`OracleTool.cs`](../../Poly.Mcp/Tools/OracleTool.cs), lines 122–155) and one uniform shape beats a union.
+Output `data`: `{format, files: [{name, text}], entry?, bytes}` — always a file list, because `csharp` emits several files ([`OracleTool.cs`](../../src/Poly.Mcp/Tools/OracleTool.cs), lines 122–155) and one uniform shape beats a union.
 
 | Format | Verdict | Why |
 |---|---|---|
@@ -245,7 +245,7 @@ Output `data`: `{format, files: [{name, text}], entry?, bytes}` — always a fil
 | `shacl` | keep, second tier | same projection, validation-shaped; already built and tested |
 | OWL / RDFS / OpenAPI / GraphQL / Protobuf / SQL / CSV / Excel | **not in the contract** | not built, and promising them in a description would be a lie. Adding one later is one enum value plus one projection — which is the argument for this shape |
 
-Fails closed exactly as today: a model with analysis errors exports nothing and returns the errors ([`OracleTool.cs`](../../Poly.Mcp/Tools/OracleTool.cs), lines 128–131).
+Fails closed exactly as today: a model with analysis errors exports nothing and returns the errors ([`OracleTool.cs`](../../src/Poly.Mcp/Tools/OracleTool.cs), lines 128–131).
 
 ### 2.9 `poly_simulate` — run a scenario
 
@@ -261,7 +261,7 @@ Step vocabulary — **only what the executor can do**, nothing invented:
 | `evaluate` | `on`, `policy` | `executor.EvaluatePolicy(instance, policyName)` |
 | `get` | `on` (handle or `"*"`) | snapshot renderer |
 
-`ModuleInstanceExecutor` exposes `Create`, `Invoke`, `EvaluatePolicy`, `Link`, `Unlink` and `SetProperty` ([`Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs`](../../Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs), lines 102–280). **`SetProperty` is deliberately not exposed as a step.** Initial state belongs in `create.props`; a mid-run write is a host backdoor that lets a scenario repair data the model forbids, which inverts the tool's purpose. If a test needs it, that is a test concern, not an agent concern.
+`ModuleInstanceExecutor` exposes `Create`, `Invoke`, `EvaluatePolicy`, `Link`, `Unlink` and `SetProperty` ([`Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs`](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs), lines 102–280). **`SetProperty` is deliberately not exposed as a step.** Initial state belongs in `create.props`; a mid-run write is a host backdoor that lets a scenario repair data the model forbids, which inverts the tool's purpose. If a test needs it, that is a test concern, not an agent concern.
 
 Output `data`:
 
@@ -285,7 +285,7 @@ Semantics that must be explicit, because they are the compound tool's main hazar
 - `ok` at the call level = "the steps could be executed". A guard-blocked `invoke` is `ok: false` **for that step**, `ok: true` for the call, plus a `findings` entry with `path: "step:1"`; an unknown action, entity, relationship or handle is `ok: false` for the call, because the scenario itself is malformed. Without this split an agent reads a correct guard rejection as a broken tool.
 - `stopOnError: true` by default. Continuing after a failed invoke produces a trace whose later steps ran against unexpected state — confusing, and rarely what the caller wanted.
 - Handles (`Order#1`) are stable for the life of the run and are the only way to reference an instance. `create.as` lets a scenario use readable names (`as: "order"`).
-- Instances persist across calls. `reset: true` clears them. `poly_describe(apply: true)` clears them too — same rule as today, where a successful apply "clears prior runtime instances" ([`Poly.Mcp/README.md`](../../Poly.Mcp/README.md), line 206).
+- Instances persist across calls. `reset: true` clears them. `poly_describe(apply: true)` clears them too — same rule as today, where a successful apply "clears prior runtime instances" ([`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), line 206).
 - **No `runId`.** One run per workspace. Two concurrent runs is an A/B scripting concern, not a modelling one; the agent can `reset` and re-run. If it is ever needed, add `run: string` on the same pattern as `workspace` and change nothing else.
 
 ### 2.10 Tool descriptions and server instructions (verbatim drafts)
@@ -310,7 +310,7 @@ Each description names the job, the trigger, what comes back, and the one gotcha
 **`poly_simulate`**
 > Runs an ordered scenario against the current model — create, link, unlink, invoke, evaluate, get — and returns one trace entry per step. Instances persist between calls; `reset: true` starts from an empty instance set. A guard-blocked invoke is a failed step, not a failed call.
 
-**Server instructions** (replaces [`PolyMcpInstructions.cs`](../../Poly.Mcp/PolyMcpInstructions.cs)):
+**Server instructions** (replaces [`PolyMcpInstructions.cs`](../../src/Poly.Mcp/PolyMcpInstructions.cs)):
 
 ```
 Poly is an executable ontology tool. Use it when a task has a domain: instead of
@@ -375,11 +375,11 @@ Rules that matter:
 
 ### 2.12 Buildability
 
-- `poly_guide` — embedded resource, already loaded by `DslTool` ([`DomainTools.cs`](../../Poly.Mcp/Tools/DomainTools.cs), lines 1528–1545); add a `quickstart` composition.
+- `poly_guide` — embedded resource, already loaded by `DslTool` ([`DomainTools.cs`](../../src/Poly.Mcp/Tools/DomainTools.cs), lines 1528–1545); add a `quickstart` composition.
 - `poly_describe` — the existing `validate_dsl` path plus `store.Replace`; no new parser work.
 - `poly_check` — a projection over `AnalysisResult.Diagnostics` + `EffectInvariantQueries` + `ConstraintValidation.Describe`. Zero analyzer changes: everything it reports is already computed and already published (that no MCP tool consumes it today is the gap this closes).
 - `poly_inspect` — `DomainQueries`, `BehaviorMetadata`, `OwnershipAggregateMetadata`, `TermFacets`; all exist.
-- `poly_export` — existing exporters are pure projections over `Domain` ([`Poly.Mcp/README.md`](../../Poly.Mcp/README.md), lines 82–92); the tool adds a `switch`.
+- `poly_export` — existing exporters are pure projections over `Domain` ([`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), lines 82–92); the tool adds a `switch`.
 - `poly_simulate` — the only real new code: a step loop, handle registry and trace renderer over `ModuleInstanceExecutor`. Still no semantics change, because every step is one existing method call.
 
 ---
@@ -392,12 +392,12 @@ Three things lose their home on purpose (incremental authoring, session lifecycl
 
 ### Cited Findings
 
-- `remove` cannot delete a constraint; the documented workaround is `apply_dsl` — [`Poly.Mcp/README.md`](../../Poly.Mcp/README.md), line 37.
-- The incremental payload table lives in guide §12 and lists nine kinds plus contract shapes — [`Poly.Mcp/Docs/poly-dsl-guide.md`](../../Poly.Mcp/Docs/poly-dsl-guide.md), §12 (3,551 chars).
-- `.poly` is N1-only for navigations, so incremental `add relationship` accepts cardinalities the document cannot express — [`Poly.Mcp/README.md`](../../Poly.Mcp/README.md), line 24 and the guide's §4 title.
-- `oracle_expression` is a session-free fragment probe that "fail-closed for those reads" on relationships — [`Poly.Mcp/README.md`](../../Poly.Mcp/README.md), lines 59 and 207.
-- `SetProperty` exists on the executor and is used by the host/tests, not by any MCP tool — [`ModuleInstanceExecutor.cs`](../../Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs), line 276.
-- Instances are session-scoped and enumerated by `list_instances` with an optional entity filter — [`RuntimeTool.cs`](../../Poly.Mcp/Tools/RuntimeTool.cs), lines 564–570.
+- `remove` cannot delete a constraint; the documented workaround is `apply_dsl` — [`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), line 37.
+- The incremental payload table lives in guide §12 and lists nine kinds plus contract shapes — [`Poly.Mcp/Docs/poly-dsl-guide.md`](../../src/Poly.Mcp/Docs/poly-dsl-guide.md), §12 (3,551 chars).
+- `.poly` is N1-only for navigations, so incremental `add relationship` accepts cardinalities the document cannot express — [`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), line 24 and the guide's §4 title.
+- `oracle_expression` is a session-free fragment probe that "fail-closed for those reads" on relationships — [`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), lines 59 and 207.
+- `SetProperty` exists on the executor and is used by the host/tests, not by any MCP tool — [`ModuleInstanceExecutor.cs`](../../src/Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs), line 276.
+- Instances are session-scoped and enumerated by `list_instances` with an optional entity filter — [`RuntimeTool.cs`](../../src/Poly.Mcp/Tools/RuntimeTool.cs), lines 564–570.
 
 ### Inferences
 
@@ -411,7 +411,7 @@ Three things lose their home on purpose (incremental authoring, session lifecycl
 | Markdown vs HTML | both kept | Same projection, different rendering; one enum value each. Not a home question. |
 | `get_domain_suggestions` | merged | Advisory hints are findings; the tool was only a `severity` filter. |
 | `get_policy_expression` | merged | A policy is a `select` path. |
-| Contract/`uses` composition | never had a tool | Correct: composition is language-level ([`Poly.Mcp/Docs/poly-dsl-guide.md`](../../Poly.Mcp/Docs/poly-dsl-guide.md), lines 192–201), not a session operation. |
+| Contract/`uses` composition | never had a tool | Correct: composition is language-level ([`Poly.Mcp/Docs/poly-dsl-guide.md`](../../src/Poly.Mcp/Docs/poly-dsl-guide.md), lines 192–201), not a session operation. |
 
 ### Gaps
 
@@ -428,12 +428,12 @@ Four new failure classes appear: implicit state, compound-tool partial failure, 
 
 ### Cited Findings
 
-- Today's envelope is `{success, message, sessionId, revision, data, diagnostics[], affordances[]}` — [`DomainTools.cs`](../../Poly.Mcp/Tools/DomainTools.cs), lines 25–33.
+- Today's envelope is `{success, message, sessionId, revision, data, diagnostics[], affordances[]}` — [`DomainTools.cs`](../../src/Poly.Mcp/Tools/DomainTools.cs), lines 25–33.
 - `affordances` carries bare tool names, e.g. `["get_domain_analysis"]` — same file, lines 452–460.
-- Today a failed call can be a missing session, a missing analysis, a model with errors, or a lowering failure — four shapes across `OracleTool` ([`OracleTool.cs`](../../Poly.Mcp/Tools/OracleTool.cs), lines 126–131).
-- The session store evicts idle sessions after 8h and the process is in-memory only — [`Poly.Mcp/README.md`](../../Poly.Mcp/README.md), lines 211–215.
-- `invoke_action` distinguishes a guard block from an execution failure and names the guard — [`RuntimeTool.cs`](../../Poly.Mcp/Tools/RuntimeTool.cs), lines 700–740.
-- The DSL guide's "Do NOT Use" section is 627 chars of fail-closed constructs — [`Poly.Mcp/Docs/poly-dsl-guide.md`](../../Poly.Mcp/Docs/poly-dsl-guide.md), §10.
+- Today a failed call can be a missing session, a missing analysis, a model with errors, or a lowering failure — four shapes across `OracleTool` ([`OracleTool.cs`](../../src/Poly.Mcp/Tools/OracleTool.cs), lines 126–131).
+- The session store evicts idle sessions after 8h and the process is in-memory only — [`Poly.Mcp/README.md`](../../src/Poly.Mcp/README.md), lines 211–215.
+- `invoke_action` distinguishes a guard block from an execution failure and names the guard — [`RuntimeTool.cs`](../../src/Poly.Mcp/Tools/RuntimeTool.cs), lines 700–740.
+- The DSL guide's "Do NOT Use" section is 627 chars of fail-closed constructs — [`Poly.Mcp/Docs/poly-dsl-guide.md`](../../src/Poly.Mcp/Docs/poly-dsl-guide.md), §10.
 
 ### Inferences
 

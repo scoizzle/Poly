@@ -1,7 +1,7 @@
 # Domain Execution Model — Developer's Guide
 
 **Audience:** Developers extending the DomainModeling module or adding new effect/expression types.  
-**Prerequisites:** [`Poly/Interpretation/README.md`](../../Poly/Interpretation/README.md), [`docs/CORE.md`](../CORE.md).  
+**Prerequisites:** [`Poly/Interpretation/README.md`](../../src/Poly/Interpretation/README.md), [`docs/CORE.md`](../CORE.md).  
 **Corpus:** Lowering passes live under `Poly/DomainModeling/Lowering/`. Simulation is the interpreter host in `Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs` (the instance is the module dictionary). Policy evaluation runs through `ModuleInstanceExecutor.EvaluatePolicy` on the cached policy body → `Interpreter`; the CLR-subject wrapper `PolicyEvaluator` is test-only (`Poly.Tests/TestHelpers/`).
 
 This document describes the execution model that bridges **domain concepts** (effects, policies, expressions) to **executable results** through the Syntax AST and VM pipeline. It is the missing layer between `Poly.DomainModeling` and the Interpretation system documented in this directory.
@@ -354,7 +354,7 @@ The registry is host bookkeeping beside the bag. The effects are the module.
 
 | Document | Purpose |
 |----------|---------|
-| [`Poly/Interpretation/README.md`](../../Poly/Interpretation/README.md) | Interpretation system overview (below this layer) |
+| [`Poly/Interpretation/README.md`](../../src/Poly/Interpretation/README.md) | Interpretation system overview (below this layer) |
 | [`vm-abi-reference.md`](vm-abi-reference.md) | VM ABI, frame layout, register model (below this layer) |
 | [`docs/CORE.md`](../CORE.md) | Module boundaries and pipeline ownership |
 | `Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs` | Interpreter host; named invoke runs the cached module on the dictionary |

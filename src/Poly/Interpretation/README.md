@@ -102,7 +102,7 @@ long handle = exec.RawValue;
 |-----------|------|--------|
 | [`Analysis/`](Analysis/) | Semantic analysis passes | [`Analysis/README.md`](Analysis/README.md) — pass registry, ordering, diagnostics |
 | [`Vm/`](Vm/) | Compile primitives → delegate; runtime state | [`Vm/README.md`](Vm/README.md) — `ProgramCompiler`, stack/heap ABI |
-| [`CSharp/`](CSharp/) | C# source emission from AST | Secondary backend; not canonical semantics |
+| [`Poly.Extensions.CSharp/`](../../Poly.Extensions.CSharp/) | C# source emission from AST | Secondary backend in the C# extension project; not canonical semantics |
 | [`Mermaid/`](Mermaid/) | Mermaid diagrams from AST | Visualization only; labels from `NodeFacts`, children from `Node.Children` |
 
 Root files: `Interpreter.cs` (pipeline + execute), `ExecutionResult.cs`, `InterpreterResult.cs`, `NodeFacts.cs`.

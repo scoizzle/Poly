@@ -1,7 +1,7 @@
 using Poly.Compile;
 using Poly.Extensions.Dsl;
 using Poly.Grammar;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Parsing;
 
@@ -32,7 +32,7 @@ public class DuplicateUsePositionTests {
     public async Task Compiler_KeepsTheDuplicateExtensionCode_AtTheSamePosition() {
         var compiler = new PolyCompiler(
             ProductCatalog.Catalog,
-            new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring));
+            new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed));
 
         var refused = compiler.Analyze(Duplicate, "duplicate.poly").Diagnostics.Single(d => d.IsError);
 

@@ -1,5 +1,5 @@
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 using static Poly.Tests.DomainModeling.Parsing.ModelKit;
 
@@ -150,10 +150,10 @@ internal static class PrintBaselineBuiltCases {
         cases.Add(Printed("implicit-ids-elided", bare + "; implicitIds=ProductCatalog.ImplicitIds",
             () => DomWith(implicitIds, Ent("A", [Prop("Name")])), () => new DomainDslPrinter(Bare, implicitIds)));
         cases.Add(Printed("implicit-ids-not-elided", bare + "; implicitIds=ProductCatalog.ImplicitIds",
-            () => DomWith([LibraryCatalog.StorageFacetsId], Ent("A", [Prop("Name")])), () => new DomainDslPrinter(Bare, implicitIds)));
+            () => DomWith(["storage"], Ent("A", [Prop("Name")])), () => new DomainDslPrinter(Bare, implicitIds)));
         cases.Add(Printed("uses-pinned", bare,
-            () => DomWith([LibraryCatalog.StorageFacetsId], Ent("A", [Prop("Name")])) with {
-                ImportedContracts = [Contract("Pkg", ContractSourceKind.ExternalProvider, "pkg", "v1", []) with { UsesId = LibraryCatalog.StorageFacetsId, Pin = "2024-11-20" }],
+            () => DomWith(["storage"], Ent("A", [Prop("Name")])) with {
+                ImportedContracts = [Contract("Pkg", ContractSourceKind.ExternalProvider, "pkg", "v1", []) with { UsesId = "storage", Pin = "2024-11-20" }],
             }));
 
         // literals

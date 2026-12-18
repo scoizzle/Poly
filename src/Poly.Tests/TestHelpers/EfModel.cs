@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Poly.Compile;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.TestHelpers;
 
@@ -76,7 +76,7 @@ public sealed class EfModel : IDisposable {
 
     public static EfModel Create(string poly, string name = "Probe") {
         var compiled = CompiledFixtures.GetOrAdd(poly, _ => new Lazy<(Assembly Assembly, Type ContextType)>(() => {
-            var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring))
+            var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed))
                 .Compile(poly, name + ".poly");
             if (!result.Succeeded) {
                 throw new InvalidOperationException(
@@ -96,7 +96,7 @@ public sealed class EfModel : IDisposable {
     public static EfModel Create(Domain domain) {
         ArgumentNullException.ThrowIfNull(domain);
         var session = DomainSession.Create(
-            domain.Extensions, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring));
+            domain.Extensions, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed));
         var bound = domain with { Extensions = session.Extensions };
         var result = PolyCompiler.Produce(session, bound, session.Analyze(bound));
         if (!result.Succeeded) {

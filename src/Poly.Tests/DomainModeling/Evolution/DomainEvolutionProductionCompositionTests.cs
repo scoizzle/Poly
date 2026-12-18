@@ -3,7 +3,7 @@ using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
 using Poly.Extensions.Dsl;
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Evolution;
 

@@ -1,3 +1,4 @@
+using Poly.Extensions.Http;
 using Poly.Extensions.Storage;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
@@ -6,7 +7,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.Extensions.CSharp;
 
 using Poly.Interpretation;
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 // MinimalApiGenerator (Host) — Program.cs host wiring: provider registration, seeding, failure status.
 public sealed partial class MinimalApiGenerator {

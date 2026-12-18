@@ -1,4 +1,4 @@
-using Poly.DomainModeling.Libraries.Http;
+using Poly.Extensions.Http;
 using Poly.Extensions.Storage.Sqlite;
 
 using CompileMode = Poly.DslCompiler.CompileMode;
@@ -130,7 +130,7 @@ public class DslCompilerSqliteOracleTests {
     public async Task ForExtensions_Sqlite_RegistersTypeMaps() {
         var catalog = TestCatalogs.Core.With(new SqliteLibrary());
         var session = DomainSession.ForExtensions(
-            [LibraryCatalog.TemporalId, LibraryCatalog.StorageFacetsId, "sqlite"],
+            [LibraryCatalog.TemporalId, "storage", "sqlite"],
             catalog);
         await Assert.That(session.StorageTypeMaps.ToSqlColumnType("Text")).IsEqualTo("TEXT");
         await Assert.That(session.StorageTypeMaps.ToSqlColumnType("Boolean")).IsEqualTo("INTEGER");

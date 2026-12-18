@@ -20,8 +20,6 @@ public sealed class DomainTypeMap {
             _overrides[pair.Key] = pair.Value;
     }
 
-    public bool HasOverrides => _overrides.Count > 0;
-
     /// <summary>True when the temporal language words (Date, Time, Duration, Timestamp) are bound.</summary>
     public bool IncludesTemporalMappings =>
         string.Equals(Resolve("Date"), "DateOnly", StringComparison.Ordinal)

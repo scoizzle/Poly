@@ -3,7 +3,7 @@ namespace Poly.Tests.DomainModeling.Parsing;
 /// <summary>
 /// A deterministic allocation ceiling for one DSL parse, the benchmark's op
 /// (<c>new PolyDslParser(text, session).Parse()</c> on <c>dsl/hotel</c>, session from
-/// <c>DomainSession.ForSource(DslFrontEnd.Instance, text, LibraryCatalog.ProductAuthoring)</c>). BenchmarkDotNet's
+/// <c>DomainSession.ForSource(DslFrontEnd.Instance, text, ProductCatalog.AuthoringSeed)</c>). BenchmarkDotNet's
 /// <c>--job short</c> moves by hundreds of bytes per row between runs of unchanged code; this test does not,
 /// because it counts the bytes the parse allocates on its own thread: the whole loop runs on the parse
 /// stack (so <c>Resolve</c> runs inline), 30 warm-up parses settle JIT tiering and lazy statics, and the
@@ -25,7 +25,7 @@ public sealed class ParseAllocationTests {
 
     internal static long MeasureHotelParse() {
         var text = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/hotel.poly"));
-        var session = DomainSession.ForSource(DslFrontEnd.Instance, text, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, text, ProductCatalog.AuthoringSeed, TestCatalogs.Core);
         return DslLimits.RunOnParseStack(() => {
             for (var i = 0; i < 30; i++)
                 _ = new PolyDslParser(text, session).Parse();

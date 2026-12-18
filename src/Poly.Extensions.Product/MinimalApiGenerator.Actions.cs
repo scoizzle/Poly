@@ -2,7 +2,7 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 // MinimalApiGenerator (Actions) — action endpoints, contributed arguments, result switching.
 public sealed partial class MinimalApiGenerator {

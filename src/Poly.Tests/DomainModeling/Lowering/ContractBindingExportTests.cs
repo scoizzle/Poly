@@ -1,6 +1,6 @@
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
-using Poly.DomainModeling.Libraries.Http;
+using Poly.Extensions.Http;
 using Poly.DomainModeling.Ontology;
 
 using CompileMode = Poly.DslCompiler.CompileMode;

@@ -62,7 +62,7 @@ public class InitialEntryAssignTests {
 
     [Test]
     public async Task HandlerAssign_WhenItCopiesAGuardClosedProperty_KeepsTheTargetsGuardInThePrintedHandler() {
-        var session = ParitySessions.Create(LibraryCatalog.ProductAuthoring);
+        var session = ParitySessions.Create(ProductCatalog.AuthoringSeed);
         var changes = new PolyDslParser(HandlerElisionDsl, session).Parse();
         var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);

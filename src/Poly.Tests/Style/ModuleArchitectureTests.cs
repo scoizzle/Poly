@@ -47,6 +47,9 @@ public class ModuleArchitectureTests {
         ["Storage"] = 7,
         ["Extension"] = 7,
         ["TestGeneration"] = 7,
+        ["Product"] = 7,
+        ["Http"] = 7,
+        ["Posix"] = 7,
         // Reserved verification row (not built): independently checks proposed rules and returns
         // typed verified/unverified evidence; promotion writes only through DomainModeling.Evolution.
         ["Verification"] = 8,
@@ -56,6 +59,11 @@ public class ModuleArchitectureTests {
         ["Root"] = 11,
         ["Benchmarks"] = 12,
         ["Demo"] = 12,
+    };
+
+    /// <summary>Modules Http and Posix may reference: DomainModeling and every module below it.</summary>
+    private static readonly HashSet<string> DomainModelingAndBelow = new(StringComparer.Ordinal) {
+        "Runtime", "Grammar", "Introspection", "AbstractSyntax", "Interpretation", "DomainModeling",
     };
 
     private static readonly HashSet<string> TestProjects = new(StringComparer.Ordinal) {
@@ -104,6 +112,10 @@ public class ModuleArchitectureTests {
                 }
                 if (source == "Runtime") {
                     offenders.Add($"{project.RelativePath} -> {target.RelativePath}: Runtime references only Runtime/BCL");
+                    continue;
+                }
+                if (source is "Http" or "Posix" && !DomainModelingAndBelow.Contains(target.Module!)) {
+                    offenders.Add($"{project.RelativePath} -> {target.RelativePath}: {source} references only DomainModeling and modules below it");
                     continue;
                 }
                 var sourceRank = ModuleRank(source!);
@@ -432,6 +444,53 @@ public class ModuleArchitectureTests {
     }
 
     [Test]
+    public async Task Guard_HttpAndPosixReferenceOnlyDomainModelingAndBelow() {
+        var http = SolutionProjects().Single(project => project.Name == "Poly.Extensions.Http");
+        var posix = SolutionProjects().Single(project => project.Name == "Poly.Extensions.Posix");
+        var httpProbes = new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["Poly.Extensions.Http/ProductProbe.cs"] =
+                "using Poly.Extensions.Product;\nnamespace Poly.Extensions.Http;\ninternal sealed class ProductProbe { private ProductCatalog? _catalog; }\n",
+            ["Poly.Extensions.Http/StorageProbe.cs"] =
+                "using Poly.Extensions.Storage;\nnamespace Poly.Extensions.Http;\ninternal sealed class StorageProbe { private StorageFacetLibrary? _facets; }\n",
+            ["Poly.Extensions.Http/CSharpProbe.cs"] =
+                "using Poly.Extensions.CSharp;\nnamespace Poly.Extensions.Http;\ninternal sealed class CSharpProbe { private CSharpTypeSystem? _types; }\n",
+            ["Poly.Extensions.Http/AllowedProbe.cs"] =
+                "using Poly.DomainModeling.Compile;\nnamespace Poly.Extensions.Http;\ninternal sealed class AllowedProbe { private SessionOptions? _options; }\n",
+        };
+        var posixProbes = new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["Poly.Extensions.Posix/DslProbe.cs"] =
+                "using Poly.Extensions.Dsl;\nnamespace Poly.Extensions.Posix;\ninternal sealed class DslProbe { private DslSyntaxTree? _tree; }\n",
+            ["Poly.Extensions.Posix/ProductProbe.cs"] =
+                "namespace Poly.Extensions.Posix;\ninternal sealed class ProductProbe { private Poly.Extensions.Product.ProductCatalog? _catalog; }\n",
+            ["Poly.Extensions.Posix/AllowedProbe.cs"] =
+                "using Poly.DomainModeling.Ontology;\nnamespace Poly.Extensions.Posix;\ninternal sealed class AllowedProbe { private Domain? _domain; }\n",
+        };
+        foreach (var (project, probes, forbidden, allowed) in new[] {
+            (http, httpProbes, new[] { "Poly.Extensions.Http/ProductProbe.cs", "Poly.Extensions.Http/StorageProbe.cs", "Poly.Extensions.Http/CSharpProbe.cs" }, "Poly.Extensions.Http/AllowedProbe.cs"),
+            (posix, posixProbes, new[] { "Poly.Extensions.Posix/DslProbe.cs", "Poly.Extensions.Posix/ProductProbe.cs" }, "Poly.Extensions.Posix/AllowedProbe.cs"),
+        }) {
+            var violations = ScanProject(project, probes);
+            foreach (var probe in forbidden)
+                await Assert.That(violations.ContainsKey(probe)).IsTrue()
+                    .Because($"{probe}: Http and Posix reference only DomainModeling and modules below it");
+            await Assert.That(violations.ContainsKey(allowed)).IsFalse()
+                .Because($"{allowed} references DomainModeling, which is allowed");
+        }
+
+        var domainModeling = SolutionProjects().Single(project => project.Name == "Poly.DomainModeling");
+        var lowerProbes = new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["Poly.DomainModeling/HttpProbe.cs"] =
+                "using Poly.Extensions.Http;\nnamespace Poly.DomainModeling;\ninternal sealed class HttpProbe { private HttpLibrary? _library; }\n",
+            ["Poly.AbstractSyntax/PosixProbe.cs"] =
+                "using Poly.Extensions.Posix;\nnamespace Poly.AbstractSyntax;\ninternal sealed class PosixProbe { private PosixLibrary? _library; }\n",
+        };
+        var lowerViolations = ScanProject(domainModeling, lowerProbes);
+        foreach (var probe in lowerProbes.Keys)
+            await Assert.That(lowerViolations.ContainsKey(probe)).IsTrue()
+                .Because($"{probe}: DomainModeling and every module below it never reference Http or Posix");
+    }
+
+    [Test]
     public async Task Guard_RejectsDomainModelingStorageTypesAndEdges() {
         var domainModeling = SolutionProjects().Single(project => project.Name == "Poly.DomainModeling");
         var projectRefs = XDocument.Load(domainModeling.FullPath).Descendants("ProjectReference")
@@ -472,19 +531,49 @@ public class ModuleArchitectureTests {
         var forbiddenSlots = new[] {
             "ToSqlColumnType", "ToClrTypeName", "OverrideSqlColumnType", "OverrideClrTypeName",
             "IsNonNullableClrValueType", "TryClrType", "TryDefaultMember",
+            "StorageVendor", "HandlesHostVendor", "StorageFacetsId",
         };
         var offenders = new List<string>();
+        foreach (var referencedAssembly in assembly.GetReferencedAssemblies()) {
+            if (referencedAssembly.Name?.StartsWith("Poly.Extensions.", StringComparison.Ordinal) == true)
+                offenders.Add($"assembly reference: {referencedAssembly.Name}");
+        }
         foreach (var type in assembly.GetTypes()) {
-            if (type.Namespace is not null && type.Namespace.StartsWith("Poly.Extensions.Storage", StringComparison.Ordinal))
-                offenders.Add($"{type.FullName}: storage namespace in DomainModeling");
+            if (type.Namespace is not null && type.Namespace.StartsWith("Poly.Extensions.", StringComparison.Ordinal))
+                offenders.Add($"{type.FullName}: extension namespace in DomainModeling");
             if (storageTypes.Contains(type.Name, StringComparer.Ordinal))
                 offenders.Add($"{type.FullName}: storage type name in DomainModeling");
+            if (StartsWithStorageOrPersistence(type.Name)
+                || type.Name.EndsWith("SessionExtensions", StringComparison.Ordinal) && type.Name.StartsWith("Storage", StringComparison.Ordinal)
+                || type.Name == "StorageConstraintCompileRequestExtensions")
+                offenders.Add($"{type.FullName}: storage/persistence type name in DomainModeling");
+            foreach (var attribute in type.GetCustomAttributesData()) {
+                if (IsExtensionType(attribute.AttributeType))
+                    offenders.Add($"{type.FullName}: carries extension attribute {attribute.AttributeType.FullName}");
+            }
+            if (type.BaseType is { } baseType && IsExtensionType(baseType))
+                offenders.Add($"{type.FullName}: derives from extension type {baseType.FullName}");
+            foreach (var implemented in type.GetInterfaces()) {
+                if (IsExtensionType(implemented))
+                    offenders.Add($"{type.FullName}: implements extension type {implemented.FullName}");
+            }
             foreach (var member in type.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)) {
                 if (forbiddenSlots.Contains(member.Name, StringComparer.Ordinal))
                     offenders.Add($"{type.FullName}.{member.Name}: storage/CLR mapping slot in DomainModeling");
+                var neutralRuntimePort = type.FullName == "Poly.DomainModeling.Runtime.ModuleInstanceExecutor" && member.Name == "Storage";
+                if (member is not ConstructorInfo && !neutralRuntimePort && StartsWithStorageOrPersistence(member.Name))
+                    offenders.Add($"{type.FullName}.{member.Name}: storage/persistence member name in DomainModeling");
+                if (member.Name.StartsWith("Storage", StringComparison.Ordinal)
+                    && (member.Name.EndsWith("SessionExtensions", StringComparison.Ordinal)
+                        || member.Name == "StorageConstraintCompileRequestExtensions"))
+                    offenders.Add($"{type.FullName}.{member.Name}: storage extension member in DomainModeling");
+                foreach (var attribute in member.GetCustomAttributesData()) {
+                    if (IsExtensionType(attribute.AttributeType))
+                        offenders.Add($"{type.FullName}.{member.Name}: carries extension attribute {attribute.AttributeType.FullName}");
+                }
                 foreach (var referenced in ReferencedTypes(member)) {
-                    if (referenced.Namespace is not null && referenced.Namespace.StartsWith("Poly.Extensions.Storage", StringComparison.Ordinal))
-                        offenders.Add($"{type.FullName}.{member.Name}: references storage type {referenced.FullName}");
+                    if (IsExtensionType(referenced))
+                        offenders.Add($"{type.FullName}.{member.Name}: references extension type {referenced.FullName}");
                 }
             }
         }
@@ -492,6 +581,14 @@ public class ModuleArchitectureTests {
             .Because("DomainModeling is storage-agnostic: no storage types, slots or references remain");
         await Assert.That(WrongWayAllowList).IsEmpty().Because("the wrong-way allow-list stays at 0 entries");
     }
+
+    private static bool StartsWithStorageOrPersistence(string name) =>
+        name.StartsWith("Storage", StringComparison.Ordinal)
+        || name.StartsWith("Persistence", StringComparison.Ordinal);
+
+    private static bool IsExtensionType(Type type) =>
+        type.Namespace?.StartsWith("Poly.Extensions.", StringComparison.Ordinal) == true
+        || type.Assembly.GetName().Name?.StartsWith("Poly.Extensions.", StringComparison.Ordinal) == true;
 
     private static IEnumerable<Type> ReferencedTypes(MemberInfo member) {
         switch (member) {
@@ -936,6 +1033,10 @@ public class ModuleArchitectureTests {
             return target != "Grammar";
         if (owner == "Runtime")
             return target != "Runtime";
+        if (owner is "Http" or "Posix")
+            return target != owner && !DomainModelingAndBelow.Contains(target);
+        if (target is "Http" or "Posix" && DomainModelingAndBelow.Contains(owner))
+            return true;
         return ModuleRank(target) > ModuleRank(owner);
     }
 
@@ -971,6 +1072,9 @@ public class ModuleArchitectureTests {
         "Poly.Extensions.Dsl" => "Dsl",
         "Poly.Extensions.TestGeneration" => "TestGeneration",
         "Poly.Extensions.Storage" => "Storage",
+        "Poly.Extensions.Product" => "Product",
+        "Poly.Extensions.Http" => "Http",
+        "Poly.Extensions.Posix" => "Posix",
         "Poly.Verification" => "Verification",
         "Poly.Mcp" => "Mcp",
         "Poly.Compile" => "Compile",
@@ -1012,6 +1116,9 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly.Extensions.TestGeneration/", StringComparison.Ordinal)) return "TestGeneration";
         if (logicalPath.StartsWith("Poly.Extensions.Storage/", StringComparison.Ordinal)) return "Storage";
         if (logicalPath.StartsWith("Poly.Extensions.Storage.", StringComparison.Ordinal)) return "Extension";
+        if (logicalPath.StartsWith("Poly.Extensions.Product/", StringComparison.Ordinal)) return "Product";
+        if (logicalPath.StartsWith("Poly.Extensions.Http/", StringComparison.Ordinal)) return "Http";
+        if (logicalPath.StartsWith("Poly.Extensions.Posix/", StringComparison.Ordinal)) return "Posix";
         if (logicalPath.StartsWith("Poly.Verification/", StringComparison.Ordinal)) return "Verification";
         if (logicalPath.StartsWith("Poly/Grammar/", StringComparison.Ordinal)) return "Grammar";
         if (logicalPath.StartsWith("Poly.Interpretation/", StringComparison.Ordinal)) return "Interpretation";
@@ -1038,6 +1145,9 @@ public class ModuleArchitectureTests {
         if (NamespaceIs(namespaceName, "Poly.Extensions.Dsl")) return "Dsl";
         if (NamespaceIs(namespaceName, "Poly.Extensions.TestGeneration")) return "TestGeneration";
         if (NamespaceIs(namespaceName, "Poly.Extensions.Storage")) return "Storage";
+        if (NamespaceIs(namespaceName, "Poly.Extensions.Product")) return "Product";
+        if (NamespaceIs(namespaceName, "Poly.Extensions.Http")) return "Http";
+        if (NamespaceIs(namespaceName, "Poly.Extensions.Posix")) return "Posix";
         if (NamespaceIs(namespaceName, "Poly.Verification")) return "Verification";
         if (NamespaceIs(namespaceName, "Poly.Grammar")) return "Grammar";
         if (NamespaceIs(namespaceName, "Poly.Introspection")) return "Introspection";

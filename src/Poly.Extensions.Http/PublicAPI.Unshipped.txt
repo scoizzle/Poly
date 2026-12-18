@@ -1,0 +1,19 @@
+#nullable enable
+Poly.Extensions.Http.HttpSurfaceMetadata
+Poly.Extensions.Http.HttpSurfaceMetadata.<Clone>$() -> Poly.Extensions.Http.HttpSurfaceMetadata!
+Poly.Extensions.Http.HttpSurfaceMetadata.Equals(Poly.Extensions.Http.HttpSurfaceMetadata? other) -> bool
+Poly.Extensions.Http.HttpSurfaceMetadata.HttpSurfaceMetadata() -> void
+Poly.Extensions.Http.HttpSurfacePass
+Poly.Extensions.Http.HttpSurfacePass.HttpSurfacePass() -> void
+Poly.Extensions.Http.HttpSurfacePass.PassName.get -> string!
+Poly.Extensions.Http.HttpLibrary
+Poly.Extensions.Http.HttpLibrary.HttpLibrary(Poly.DomainModeling.Compile.IArtifactContributor? contributor = null) -> void
+Poly.Extensions.Http.HttpLibrary.Id.get -> string!
+Poly.Extensions.Http.HttpLibrary.Register(Poly.DomainModeling.Compile.SessionBuilder! builder) -> void
+const Poly.Extensions.Http.HttpSurfacePass.Id = "HttpSurface" -> string!
+override Poly.Extensions.Http.HttpSurfaceMetadata.Equals(object? obj) -> bool
+override Poly.Extensions.Http.HttpSurfaceMetadata.GetHashCode() -> int
+override Poly.Extensions.Http.HttpSurfaceMetadata.ToString() -> string!
+static Poly.Extensions.Http.HttpSurfaceMetadata.operator !=(Poly.Extensions.Http.HttpSurfaceMetadata? left, Poly.Extensions.Http.HttpSurfaceMetadata? right) -> bool
+static Poly.Extensions.Http.HttpSurfaceMetadata.operator ==(Poly.Extensions.Http.HttpSurfaceMetadata? left, Poly.Extensions.Http.HttpSurfaceMetadata? right) -> bool
+Poly.Extensions.Http.HttpSurfacePass.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void

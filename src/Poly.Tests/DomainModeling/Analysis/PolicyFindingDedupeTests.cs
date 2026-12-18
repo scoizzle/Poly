@@ -194,7 +194,7 @@ public class PolicyFindingDedupeTests {
     public async Task SecondAnalysisOfOneDomain_ReportsDMSEM005Once() {
         var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared);
         builder.LoadCore();
-        foreach (var id in LibraryCatalog.ProductAuthoring)
+        foreach (var id in ProductCatalog.AuthoringSeed)
             builder.Load(TestCatalogs.Core.Resolve(id));
         var session = builder.Build();
 
@@ -378,7 +378,7 @@ public class PolicyFindingDedupeTests {
     public async Task SecondAnalysisOfOneDomain_ReportsDMFUN001Once() {
         var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared);
         builder.LoadCore();
-        foreach (var id in LibraryCatalog.ProductAuthoring)
+        foreach (var id in ProductCatalog.AuthoringSeed)
             builder.Load(TestCatalogs.Core.Resolve(id));
         var session = builder.Build();
 

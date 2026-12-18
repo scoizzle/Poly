@@ -4,7 +4,7 @@ using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 using static Poly.Tests.DomainModeling.Parsing.ModelKit;
 

@@ -71,11 +71,6 @@ public static class LibrarySelection {
         if (fromDocument)
             ValidateDocumentUses(documentUses);
         var rules = catalog.SelectionRules;
-        if (options.StorageVendor is { } vendor
-            && !rules.Any(rule => rule.HandlesHostVendor))
-            throw new InvalidOperationException(
-                $"Storage vendor '{vendor}' cannot be selected: no library in this catalog supplies a "
-                + "selection rule for host storage vendors.");
         var chosen = fromDocument ? documentUses : options.ImplicitIds;
         foreach (var id in chosen)
             catalog.Resolve(id);

@@ -1,6 +1,6 @@
 using Poly.Compile;
 using Poly.Grammar;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 using Poly.Tests.Docs;
 
 namespace Poly.Tests.DomainModeling.Parsing;
@@ -68,7 +68,7 @@ public sealed class PackDoorParityTests {
 
     internal static string Compiler(string text) {
         try {
-            _compiler ??= new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring));
+            _compiler ??= new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed));
             var errors = _compiler.Analyze(text, "pack.poly").Diagnostics.Where(d => d.IsError)
                 .Select(d => $"{d.Code}@{d.Line}:{d.Column} {ResolverErrorBaseline.Escape(d.Message)}");
             return "errors=[" + string.Join("|", errors) + "]";
@@ -177,7 +177,7 @@ public sealed class PackDoorParityTests {
                     failures.Add($"{key}: resolver positions its refusal at {g.Line}:{g.Column}, the id token is at {expectedId.Line}:{expectedId.Col}");
             }
 
-            _compiler ??= new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring));
+            _compiler ??= new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed));
             foreach (var d in _compiler.Analyze(text, "pack.poly").Diagnostics.Where(d => d.IsError && d.Message.Contains($"'{id}'", StringComparison.Ordinal))) {
                 // A duplicate is placed on the second occurrence; every other id finding on the first.
                 var expected = d.Code == DiagnosticCodes.DuplicateExtension ? idTokens[1] : idTokens[0];

@@ -8,7 +8,7 @@ using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
 using Poly.Interpretation;
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 // DbContextGenerator (Tables) — entity config block: ToTable, shadow key, columns, indexes, navigations, table names.
 public sealed partial class DbContextGenerator {

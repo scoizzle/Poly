@@ -7,7 +7,7 @@ using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
 
 using Poly.Interpretation;
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 // DbContextGenerator (Constraints) — column fluent chain (type, required, length, default) and CHECK SQL.
 public sealed partial class DbContextGenerator {

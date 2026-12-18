@@ -33,7 +33,7 @@ static class ModuleExec {
         builder.LoadCore();
         var ids = domain.Extensions.Count > 0
             ? domain.Extensions
-            : LibraryCatalog.ProductAuthoring;
+            : ProductCatalog.AuthoringSeed;
         foreach (var id in ids) {
             if (string.Equals(id, "persistence", StringComparison.Ordinal))
                 continue;

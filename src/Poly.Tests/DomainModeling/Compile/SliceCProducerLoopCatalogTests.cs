@@ -1,3 +1,4 @@
+using Poly.Extensions.Http;
 using Poly.Extensions.Storage;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
@@ -7,9 +8,9 @@ using Poly.DomainModeling.Ontology;
 using Artifact = Poly.DomainModeling.Compile.Artifact;
 using CompileMode = Poly.DslCompiler.CompileMode;
 using Compiler = Poly.DslCompiler.DslCompiler;
-using DbContextArtifactContributor = Poly.Packs.Product.DbContextArtifactContributor;
+using DbContextArtifactContributor = Poly.Extensions.Product.DbContextArtifactContributor;
 using DbmsPack = Poly.DslCompiler.DbmsPack;
-using MinimalApiHostArtifactContributor = Poly.Packs.Product.MinimalApiHostArtifactContributor;
+using MinimalApiHostArtifactContributor = Poly.Extensions.Product.MinimalApiHostArtifactContributor;
 
 namespace Poly.Tests.DomainModeling.Compile;
 
@@ -235,7 +236,7 @@ public class SliceCProducerLoopCatalogTests {
         result.Files!.Single(f => f.FileName == fileName).Source;
 
     internal static (Domain Domain, AnalysisResult Analysis, DomainSession Session) Evolve(string poly) {
-        var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, ProductCatalog.AuthoringSeed, TestCatalogs.Core);
         var changes = new PolyDslParser(poly, session).Parse();
         var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         if (!result.Succeeded)

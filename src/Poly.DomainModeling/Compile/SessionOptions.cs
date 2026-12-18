@@ -38,14 +38,6 @@ public sealed record SessionOptions(
     public bool Authoring { get; init; }
 
     /// <summary>
-    /// The storage library the host chose (a vendor id, or the generic persistence id), or null
-    /// when the host chose none. <see cref="LibrarySelection.Resolve"/> replaces a listed
-    /// <c>persistence</c> with it in place and appends it only when no storage compiler is
-    /// listed. Only a host that picks a database (a facade, not a document) sets it.
-    /// </summary>
-    public string? StorageVendor { get; init; }
-
-    /// <summary>
     /// Libraries the host loaded outside the document's <c>uses</c>. They join the selection
     /// once, after it. Blank or repeated entries are rejected here; a value set through
     /// <c>with</c> is re-checked by <see cref="LibrarySelection.Resolve"/>.

@@ -3,7 +3,7 @@ using Poly.Compile;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.TestHelpers;
 
@@ -14,7 +14,7 @@ namespace Poly.Tests.TestHelpers;
 /// </summary>
 public static class MinimalApiGeneratorFixture {
     public static MinimalApiGenerator For(string poly) {
-        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring))
+        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed))
             .Compile(poly, "Counter.poly", CancellationToken.None);
         var domain = result.Domain!;
         var analysis = result.Analysis!;

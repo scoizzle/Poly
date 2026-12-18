@@ -53,11 +53,11 @@ public class DomainExportContextTests {
     /// </summary>
     [Test]
     public async Task Export_DefaultNoUsesDomainWithPolicy_UsesTheBoundProductSession() {
-        var catalogue = Poly.Packs.Product.ProductCatalog.Catalog;
+        var catalogue = Poly.Extensions.Product.ProductCatalog.Catalog;
         var compiled = new PolyCompiler(
             catalogue,
             new Poly.DomainModeling.Compile.SessionOptions(
-                catalogue, Poly.Packs.Product.ProductCatalog.ImplicitIds)).Compile(DefaultNoUsesPolicy, "clinic.poly");
+                catalogue, Poly.Extensions.Product.ProductCatalog.ImplicitIds)).Compile(DefaultNoUsesPolicy, "clinic.poly");
         await Assert.That(compiled.Succeeded).IsTrue()
             .Because(string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
         var domain = compiled.Domain!;

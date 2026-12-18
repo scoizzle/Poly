@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 
 using Poly.Interpretation;
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 // DbContextGenerator (Keys) — the IStoragePort host half: pending-key set and
 // Exists/TryReserve/Record/Release. Every key is KeyCodec.Canonical, so the host and the

@@ -2,7 +2,7 @@ using Poly.DomainModeling.Ontology;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 
-namespace Poly.DomainModeling.Analysis;
+namespace Poly.Extensions.Http;
 
 /// <summary>This unit should emit a process door (Program.cs + demo.http).</summary>
 public sealed record HttpSurfaceMetadata : IAnalysisMetadata;

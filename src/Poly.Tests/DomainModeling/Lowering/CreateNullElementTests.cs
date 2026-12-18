@@ -1,7 +1,7 @@
 using Poly.AbstractSyntax.Nodes;
 using Poly.Compile;
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 using Poly.Runtime;
 using Poly.Tests.TestHelpers;
 
@@ -38,7 +38,7 @@ public class CreateNullElementTests {
 
     private static CompileResult Compile() {
         var catalog = ProductCatalog.Create("sqlite");
-        var options = new SessionOptions(catalog, ProductCatalog.ImplicitIds) { StorageVendor = "sqlite" };
+        var options = new SessionOptions(catalog, ProductCatalog.ImplicitIds);
         var compiled = new PolyCompiler(catalog, options).Compile(Poly);
         if (!compiled.Succeeded)
             throw new InvalidOperationException(string.Join("; ",

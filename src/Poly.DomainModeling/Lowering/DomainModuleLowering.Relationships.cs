@@ -1,4 +1,5 @@
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.Runtime;
 
@@ -199,7 +200,7 @@ public sealed partial class DomainModuleLowering {
                          or RelationshipCardinality.ManyToMany;
             var targetType = new NamedTypeReference(rel.Target.TypeName);
             var pascalName = ToPascalCase(rel.Name);
-            var paramName = ToCamelCase(pascalName);
+            var paramName = DomainTypeMapping.ToCamelCase(pascalName);
 
             if (isMany) {
                 // Collection nav: private field, IEnumerable<T> constructor param,

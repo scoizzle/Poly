@@ -1,6 +1,6 @@
 using Poly.AbstractSyntax.Nodes;
 
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 /// <summary>
 /// Optional extension point for storage-specific syntax decoration.

@@ -1,7 +1,6 @@
-using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 
-namespace Poly.DomainModeling.Libraries.Http;
+namespace Poly.Extensions.Http;
 
 /// <summary>
 /// Host door: <c>uses http</c> publishes <see cref="HttpSurfaceMetadata"/>.

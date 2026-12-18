@@ -6,7 +6,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 using Poly.Tests.DomainModeling.Lowering;
 
 using ValueType = Poly.DomainModeling.Ontology.ValueType;

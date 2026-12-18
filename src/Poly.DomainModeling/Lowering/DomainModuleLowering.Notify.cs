@@ -1,4 +1,5 @@
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Effects;
 
@@ -24,7 +25,7 @@ public sealed partial class DomainModuleLowering {
     /// <summary>Registry field on the watched target that lists subscribers of one stage.</summary>
     public static string SubscriberRegistryFieldName(
         string sourceEntityName, string relationshipName, string stageName) =>
-        $"_{ToCamelCase(sourceEntityName)}{ToPascalCase(relationshipName)}{stageName}Subscribers";
+        $"_{DomainTypeMapping.ToCamelCase(sourceEntityName)}{ToPascalCase(relationshipName)}{stageName}Subscribers";
 
     private static string SubscriberRegisterMethodName(SubscriptionInfo info) =>
         $"Register{info.SourceEntity.Name}{ToPascalCase(info.Relationship.Name)}{info.StageName}Subscriber";

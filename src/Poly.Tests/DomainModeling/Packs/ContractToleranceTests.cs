@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
-using Poly.DomainModeling.Libraries.Platform;
+using Poly.Extensions.Posix;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 

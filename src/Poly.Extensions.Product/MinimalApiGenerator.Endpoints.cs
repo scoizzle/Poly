@@ -3,7 +3,7 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.Extensions.Storage;
 
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 // MinimalApiGenerator (Endpoints) — CRUD and child-entity endpoint statements.
 public sealed partial class MinimalApiGenerator {

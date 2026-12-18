@@ -4,7 +4,7 @@ using System.Text;
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 /// <summary>
 /// Generates a <c>demo.http</c> file with REST Client requests for every

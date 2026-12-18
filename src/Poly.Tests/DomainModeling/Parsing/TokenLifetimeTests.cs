@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 using Poly.Compile;
 using Poly.DomainModeling.Evolution;
 using Poly.Grammar;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Parsing;
 
@@ -127,7 +127,7 @@ public sealed class TokenLifetimeTests {
     }
 
     private static DomainSession SessionFor(string text) =>
-        DomainSession.ForSource(DslFrontEnd.Instance, text, LibraryCatalog.ProductAuthoring, ProductCatalog.Catalog);
+        DomainSession.ForSource(DslFrontEnd.Instance, text, ProductCatalog.AuthoringSeed, ProductCatalog.Catalog);
 
     [Test]
     public async Task Walk_FindsTheTokensASyntaxTreeHolds() {
@@ -146,7 +146,7 @@ public sealed class TokenLifetimeTests {
     public async Task NoParseResult_HoldsATokenSourceNameTableReaderOrMatch() {
         var tree = DslSyntaxTree.Parse(Document);
         var changes = new DomainResolver(tree, SessionFor(Document)).Resolve();
-        var compiled = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring))
+        var compiled = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed))
             .Analyze(Document, "lifetime.poly");
         var outline = DslOutline.Build(Document);
         var edit = PolyEdit.Apply(Document, """[{"op":"add","parent":"Order","dsl":"Note: Text optional"}]""");

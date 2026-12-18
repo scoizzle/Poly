@@ -52,10 +52,10 @@ public sealed class DomainExtensionTests {
             domain T
             Item: entity { Name: Text }
             """;
-        var host = DomainSession.ForSource(DslFrontEnd.Instance, poly, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
+        var host = DomainSession.ForSource(DslFrontEnd.Instance, poly, ProductCatalog.AuthoringSeed, TestCatalogs.Core);
         var changes = DomainCompilation.WithSeed(
             new PolyDslParser(poly, host).Parse(),
-            LibraryCatalog.ProductAuthoring);
+            ProductCatalog.AuthoringSeed);
         var result = new DomainEvolution(TestCatalogs.Core, new Domain("T", [])).ApplyAndAnalyze(changes);
 
         await Assert.That(result.Succeeded).IsTrue();

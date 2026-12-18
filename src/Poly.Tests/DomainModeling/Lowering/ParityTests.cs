@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
-using Poly.DomainModeling.Libraries.Http;
+using Poly.Extensions.Http;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
@@ -1352,7 +1352,7 @@ public class ParityTests {
     static readonly LibraryCatalog ProbeCatalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
-    static readonly string[] ProbeSeed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
+    static readonly string[] ProbeSeed = [.. ProductCatalog.AuthoringSeed, "sqlite"];
 
     public static IEnumerable<string> PrintableProbes() {
         var root = GoldenDomains.RepoRoot;

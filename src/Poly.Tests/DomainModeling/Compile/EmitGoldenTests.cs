@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
-using Poly.DomainModeling.Libraries.Http;
+using Poly.Extensions.Http;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.Storage.Sqlite;
 
@@ -20,7 +20,7 @@ public sealed class EmitGoldenTests {
         .With(new HttpLibrary());
 
     // Test-local seed: the ids a Db/All + Sqlite document loads (HttpLibrary is catalog-only here).
-    private static readonly string[] Seed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
+    private static readonly string[] Seed = [.. ProductCatalog.AuthoringSeed, "sqlite"];
 
     public static IEnumerable<string> SampleDomains() => GoldenDomains.Compilable.Select(d => d.Path);
 

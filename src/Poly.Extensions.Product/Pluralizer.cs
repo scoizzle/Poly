@@ -1,4 +1,4 @@
-namespace Poly.Packs.Product;
+namespace Poly.Extensions.Product;
 
 /// <summary>
 /// English plural for generated names (route segments, <c>demo.http</c> labels,

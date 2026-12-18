@@ -12,7 +12,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
 using Poly.Compile;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.IntegrationTests.TestHelpers;
 
@@ -777,7 +777,7 @@ public sealed class PackOracle : IAsyncDisposable {
 
     private static (string DomainName, IReadOnlyList<(string FileName, string Source)> Sources) PolyCompile(
         PackOracleDomain fixture, CancellationToken cancel) {
-        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring))
+        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed))
             .Compile(fixture.Poly, fixture.Name + ".poly", cancel);
         if (!result.Succeeded) {
             throw new InvalidOperationException(

@@ -19,7 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Poly.DslCompiler\Poly.DslCompiler.csproj" />
-    <ProjectReference Include="..\..\Poly.Packs.Product\Poly.Packs.Product.csproj" />
+    <ProjectReference Include="..\..\Poly.Extensions.Product\Poly.Extensions.Product.csproj" />
     <ProjectReference Include="..\..\Poly.Interpretation\Poly.Interpretation.csproj" />
     <ProjectReference Include="..\..\Poly.Extensions.CSharp\Poly.Extensions.CSharp.csproj" />
     <ProjectReference Include="../../Poly.AbstractSyntax/Poly.AbstractSyntax.csproj" />

@@ -115,8 +115,8 @@ public sealed partial class DomainModuleLowering {
         }
 
         var bodyNodes = new List<Node>();
-        var localResult = new Variable($"__{ToCamelCase(targetTypeName)}Result");
-        var local = new Variable($"__{ToCamelCase(targetTypeName)}");
+        var localResult = new Variable($"__{DomainTypeMapping.ToCamelCase(targetTypeName)}Result");
+        var local = new Variable($"__{DomainTypeMapping.ToCamelCase(targetTypeName)}");
         var locals = new List<Node> { localResult, local };
 
         bodyNodes.Add(new Assignment(localResult,
@@ -302,14 +302,14 @@ public sealed partial class DomainModuleLowering {
 
     /// <summary>A <c>Create</c> (or <c>Create{Nav}</c>) parameter: <c>T? x = default</c>.</summary>
     internal static Parameter CreateSlotParameter(CreateSlot slot, Domain domain, INodeMetadataProvider metadata) =>
-        new(ToCamelCase(slot.Name), new OptionalTypeReference(SlotValueType(slot, domain, metadata)),
+        new(DomainTypeMapping.ToCamelCase(slot.Name), new OptionalTypeReference(SlotValueType(slot, domain, metadata)),
             DefaultValue: new Syntactic.Default());
 
     /// <summary>
     /// The reserved local a Required or Defaulted slot's value lives in once its guard
     /// and default have run. <c>__</c> is a reserved prefix, so it cannot shadow a parameter.
     /// </summary>
-    internal static string EffectiveLocalName(string slotName) => "__" + ToCamelCase(slotName);
+    internal static string EffectiveLocalName(string slotName) => "__" + DomainTypeMapping.ToCamelCase(slotName);
 
     /// <summary>
     /// A lowered local's variable, moved off the names <paramref name="taken"/> already holds in the method. An
@@ -440,8 +440,8 @@ public sealed partial class DomainModuleLowering {
     private static Node NullElementGuard(Entity entity, CreateSlot slot) {
         var resultType = new NamedTypeReference("DomainResult",
             TypeArguments: [new NamedTypeReference(entity.Name)]);
-        var collection = new Variable(ToCamelCase(slot.Name));
-        var element = new Variable($"__{ToCamelCase(slot.Name)}Element");
+        var collection = new Variable(DomainTypeMapping.ToCamelCase(slot.Name));
+        var element = new Variable($"__{DomainTypeMapping.ToCamelCase(slot.Name)}Element");
         var refusal = new IfStatement(
             new Equal(element, new Constant(null)),
             new Block([FailureLowering.Return(resultType, new FailureLowering.Spec(
@@ -459,7 +459,7 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static Parameter ConstructorParameter(CreateSlot slot, Domain domain, INodeMetadataProvider metadata) {
         var type = SlotValueType(slot, domain, metadata);
-        return new Parameter(ToCamelCase(slot.Name),
+        return new Parameter(DomainTypeMapping.ToCamelCase(slot.Name),
             slot.Kind == CreateSlotKind.Optional || slot.Shape != CreateSlotShape.Scalar
                 ? new OptionalTypeReference(type)
                 : type);
@@ -653,7 +653,7 @@ public sealed partial class DomainModuleLowering {
         }
         var lookup = metadata.GetTypeLookup(domain);
         foreach (var navParam in esm.CreateSlots.Where(s => s.Shape == CreateSlotShape.Reference)) {
-            var paramName = ToCamelCase(navParam.Name);
+            var paramName = DomainTypeMapping.ToCamelCase(navParam.Name);
             // The signature parameter, not a same-named copy. A copy has no
             // type, so the VM reads an empty slot and skips Attach.
             var paramRef = createParams.FirstOrDefault(p =>
@@ -714,7 +714,7 @@ public sealed partial class DomainModuleLowering {
         // bound to another owner is refused, never silently re-pointed, so the previous owner's
         // collection cannot keep a child it no longer owns.
         foreach (var collectionSlot in esm.CreateSlots.Where(s => s.Shape == CreateSlotShape.Collection)) {
-            var paramName = ToCamelCase(collectionSlot.Name);
+            var paramName = DomainTypeMapping.ToCamelCase(collectionSlot.Name);
             // The signature parameter, not a same-named copy (the reference loop's reason).
             var paramRef = createParams.FirstOrDefault(p =>
                 string.Equals(p.Name, paramName, StringComparison.Ordinal));

@@ -5,7 +5,7 @@ using System.Text;
 
 using Poly.Compile;
 using Poly.Grammar;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 using Poly.Tests.Docs;
 
 namespace Poly.Tests.DomainModeling.Parsing;
@@ -777,14 +777,14 @@ public sealed class ResolverBaselineTests {
         if (_seed is not null)
             return _seed;
         const string empty = "domain A\n";
-        var session = DomainSession.ForSource(DslFrontEnd.Instance, empty, LibraryCatalog.ProductAuthoring, ProductCatalog.Catalog);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, empty, ProductCatalog.AuthoringSeed, ProductCatalog.Catalog);
         var seed = new DomainResolver(DslSyntaxTree.Parse(empty), session).Resolve()
             .Select(Canonical).Where(p => !p.StartsWith("SetDomainNameChange(", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
         return _seed = seed;
     }
 
     internal static List<string> Changes(string text) {
-        var session = DomainSession.ForSource(DslFrontEnd.Instance, text, LibraryCatalog.ProductAuthoring, ProductCatalog.Catalog);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, text, ProductCatalog.AuthoringSeed, ProductCatalog.Catalog);
         return [.. new DomainResolver(DslSyntaxTree.Parse(text), session).Resolve().Select(Canonical)];
     }
 

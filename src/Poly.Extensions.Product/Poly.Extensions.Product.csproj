@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <ImplicitUsings>enable</ImplicitUsings>
-    <RootNamespace>Poly.Packs.Product</RootNamespace>
+    <RootNamespace>Poly.Extensions.Product</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,6 +16,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../Poly.Extensions.Http/Poly.Extensions.Http.csproj" />
+    <ProjectReference Include="../Poly.Extensions.Posix/Poly.Extensions.Posix.csproj" />
     <ProjectReference Include="../Poly.Extensions.Storage/Poly.Extensions.Storage.csproj" />
     <ProjectReference Include="../Poly.DomainModeling/Poly.DomainModeling.csproj" />
     <ProjectReference Include="../Poly.Runtime/Poly.Runtime.csproj" />

@@ -1,7 +1,7 @@
 using Poly.Compile;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
-using Poly.Packs.Product;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Analysis;
 
@@ -12,7 +12,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// </summary>
 public sealed class DuplicatePropertyNameTests {
     private static CompileResult Compile(string dsl) =>
-        new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, LibraryCatalog.ProductAuthoring))
+        new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed))
             .Compile(dsl, "duplicate-property.poly");
 
     [Test]

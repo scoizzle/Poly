@@ -22,7 +22,7 @@ public sealed class DslSessionStateTests {
 
         for (var round = 0; round < Rounds; round++) {
             var session = DomainSession.ForSource(
-                DslFrontEnd.Instance, "domain T\n", LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
+                DslFrontEnd.Instance, "domain T\n", ProductCatalog.AuthoringSeed, TestCatalogs.Core);
             using var barrier = new Barrier(Threads);
             var workers = Enumerable.Range(0, Threads).Select(worker =>
                 Task.Factory.StartNew(() => {

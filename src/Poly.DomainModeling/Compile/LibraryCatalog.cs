@@ -30,22 +30,23 @@ public sealed record LibraryResolveFailure(InvalidOperationException Error);
 /// </summary>
 public sealed class LibraryCatalog {
     public const string TemporalId = "temporal";
-    public const string StorageFacetsId = "storage";
 
-    /// <summary>Authored language ids. Temporal is implicit at Load, not a product seed.</summary>
+    /// <summary>Authored language ids. Temporal is implicit at Load, not an extension seed.</summary>
     public static readonly IReadOnlyList<string> ProductLanguage = [];
 
-    /// <summary>MCP authoring seed: <c>column</c>/<c>table</c>. Temporal stays implicit.</summary>
-    public static readonly IReadOnlyList<string> ProductAuthoring = [StorageFacetsId];
+    /// <summary>Default authoring seed: empty in core. The composition root registers its own
+    /// <c>authoring</c> seed with <see cref="WithSeed"/>.</summary>
+    public static readonly IReadOnlyList<string> ProductAuthoring = [];
 
     /// <summary>Names a seed can be looked up by: <c>authoring</c> and <c>language</c>.</summary>
     public static IReadOnlyList<string> SeedNames { get; } = ["authoring", "language"];
 
     /// <summary>
-    /// Looks up a named seed: <c>authoring</c> is <see cref="ProductAuthoring"/>, <c>language</c>
-    /// is <see cref="ProductLanguage"/>. Unknown name fails closed.
+    /// Looks up a named seed: <c>authoring</c> is this catalog's registered authoring seed (else
+    /// <see cref="ProductAuthoring"/>), <c>language</c> is <see cref="ProductLanguage"/>. Unknown
+    /// name fails closed.
     /// </summary>
-    public static IReadOnlyList<string> Seed(string name) =>
+    public IReadOnlyList<string> Seed(string name) =>
         TrySeed(name) switch {
             ExtensionSeed seed => seed.Ids,
             SeedFailure failure => throw failure.Error,
@@ -55,7 +56,7 @@ public sealed class LibraryCatalog {
     /// The failure-returning form of <see cref="Seed"/>: the same <see cref="ArgumentException"/>
     /// for a blank or unknown name instead of throwing it past this entry.
     /// </summary>
-    public static SeedResult TrySeed(string name) {
+    public SeedResult TrySeed(string name) {
         try {
             return new ExtensionSeed(SeedCore(name));
         }
@@ -66,24 +67,50 @@ public sealed class LibraryCatalog {
         }
     }
 
-    private static IReadOnlyList<string> SeedCore(string name) {
+    /// <summary>Returns a copy of this catalog with a named seed registered or replaced.</summary>
+    public LibraryCatalog WithSeed(string name, IReadOnlyList<string> ids) {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return name.Trim().ToLowerInvariant() switch {
-            "authoring" => ProductAuthoring,
-            "language" => ProductLanguage,
-            _ => throw new ArgumentException(
-                $"Unknown seed '{name}'. Valid values: {string.Join(", ", SeedNames)}.", nameof(name)),
+        ArgumentNullException.ThrowIfNull(ids);
+        var key = name.Trim().ToLowerInvariant();
+        if (!SeedNames.Contains(key, StringComparer.Ordinal))
+            throw new ArgumentException(
+                $"Unknown seed '{name}'. Valid values: {string.Join(", ", SeedNames)}.", nameof(name));
+        var seed = new List<string>(ids.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in ids) {
+            if (string.IsNullOrWhiteSpace(id))
+                throw new ArgumentException("Seed id must be non-empty.", nameof(ids));
+            if (!seen.Add(id))
+                throw new InvalidOperationException($"Seed '{key}' lists id '{id}' more than once.");
+            seed.Add(id);
+        }
+        var seeds = new Dictionary<string, IReadOnlyList<string>>(_seeds, StringComparer.Ordinal) {
+            [key] = seed.ToArray()
         };
+        return new LibraryCatalog(_libraries, _unavailable, TargetTypeSystem, seeds, _selectionRules);
+    }
+
+    private IReadOnlyList<string> SeedCore(string name) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        var key = name.Trim().ToLowerInvariant();
+        if (key == "language")
+            return ProductLanguage;
+        if (key == "authoring")
+            return _seeds.TryGetValue("authoring", out var seed) ? seed : ProductAuthoring;
+        throw new ArgumentException(
+            $"Unknown seed '{name}'. Valid values: {string.Join(", ", SeedNames)}.", nameof(name));
     }
 
     /// <summary>Session for <see cref="ProductLanguage"/>.</summary>
     public DomainSession Language => DomainSession.ForExtensions(ProductLanguage, this);
 
-    /// <summary>Session for <see cref="ProductAuthoring"/>.</summary>
-    public DomainSession Authoring => DomainSession.ForExtensions(ProductAuthoring, this);
+    /// <summary>Session for this catalog's <c>authoring</c> seed.</summary>
+    public DomainSession Authoring => DomainSession.ForExtensions(Seed("authoring"), this);
 
     private readonly Dictionary<string, IDomainLibrary> _libraries;
     private readonly IReadOnlyDictionary<string, string> _unavailable;
+    private readonly IReadOnlyDictionary<string, IReadOnlyList<string>> _seeds;
+    private readonly IReadOnlyList<ILibrarySelectionRule> _selectionRules;
     private readonly ConcurrentDictionary<string, Lazy<LibraryProbe>> _probes = new(StringComparer.Ordinal);
 
     /// <summary>The target type system the host supplies for a session created from this catalog, or null when the
@@ -101,6 +128,10 @@ public sealed class LibraryCatalog {
         get {
             var rules = new List<ILibrarySelectionRule>();
             var seen = new HashSet<Type>();
+            foreach (var rule in _selectionRules) {
+                if (seen.Add(rule.GetType()))
+                    rules.Add(rule);
+            }
             foreach (var library in _libraries.Values) {
                 if (library is not ILibrarySelectionRuleProvider provider)
                     continue;
@@ -116,19 +147,36 @@ public sealed class LibraryCatalog {
     public LibraryCatalog() {
         _libraries = new Dictionary<string, IDomainLibrary>(StringComparer.Ordinal);
         _unavailable = new Dictionary<string, string>(StringComparer.Ordinal);
+        _seeds = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        _selectionRules = [];
     }
 
     private LibraryCatalog(Dictionary<string, IDomainLibrary> libraries, IReadOnlyDictionary<string, string> unavailable,
-        Poly.Introspection.ITypeSystem? targetTypeSystem = null) {
+        Poly.Introspection.ITypeSystem? targetTypeSystem = null,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? seeds = null,
+        IReadOnlyList<ILibrarySelectionRule>? selectionRules = null) {
         _libraries = libraries;
         _unavailable = unavailable;
         TargetTypeSystem = targetTypeSystem;
+        _seeds = seeds ?? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        _selectionRules = selectionRules ?? [];
+    }
+
+    /// <summary>
+    /// Returns a copy of this catalog with an explicit selection rule. A rule registered here
+    /// wins over a library-contributed rule of the same type, so the composition root can bind
+    /// a host fact (for example a host vendor) without changing the libraries themselves.
+    /// </summary>
+    public LibraryCatalog WithSelectionRule(ILibrarySelectionRule rule) {
+        ArgumentNullException.ThrowIfNull(rule);
+        return new LibraryCatalog(_libraries, _unavailable, TargetTypeSystem, _seeds,
+            [.. _selectionRules.Where(existing => existing.GetType() != rule.GetType()), rule]);
     }
 
     /// <summary>Returns a copy of this catalog with the host's explicit target type system.</summary>
     public LibraryCatalog WithTargetTypeSystem(Poly.Introspection.ITypeSystem targetTypeSystem) {
         ArgumentNullException.ThrowIfNull(targetTypeSystem);
-        return new LibraryCatalog(_libraries, _unavailable, targetTypeSystem);
+        return new LibraryCatalog(_libraries, _unavailable, targetTypeSystem, _seeds, _selectionRules);
     }
 
     public LibraryCatalog With(IDomainLibrary library) {
@@ -140,7 +188,7 @@ public sealed class LibraryCatalog {
         var next = new Dictionary<string, IDomainLibrary>(_libraries, StringComparer.Ordinal) {
             [library.Id] = library
         };
-        return new LibraryCatalog(next, _unavailable, TargetTypeSystem);
+        return new LibraryCatalog(next, _unavailable, TargetTypeSystem, _seeds, _selectionRules);
     }
 
     /// <summary>
@@ -160,7 +208,7 @@ public sealed class LibraryCatalog {
         var next = new Dictionary<string, string>(_unavailable, StringComparer.Ordinal) {
             [id] = reason
         };
-        return new LibraryCatalog(_libraries, next, TargetTypeSystem);
+        return new LibraryCatalog(_libraries, next, TargetTypeSystem, _seeds, _selectionRules);
     }
 
     /// <summary>

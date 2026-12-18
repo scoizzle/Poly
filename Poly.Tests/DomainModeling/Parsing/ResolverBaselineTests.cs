@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Globalization;
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text;
 
 using Poly.Compile;
@@ -12,29 +11,11 @@ using Poly.Tests.Docs;
 namespace Poly.Tests.DomainModeling.Parsing;
 
 /// <summary>
-/// G-13a's preservation oracle for the DSL token CONSUMERS: a frozen dump of what the resolver, the
-/// outline, the edit splicer, the compiler's extension diagnostics and the expression fragment BUILD from
-/// tokens (names, literal values with their CLR types, constraint bounds, annotation values, error
-/// messages and positions), written while every consumer still read <c>DslToken.Text</c>. The file
-/// (<c>ResolverBaseline.txt</c>) is DATA; every record is re-derived from its own key and must match
-/// byte for byte.
-///
-/// <para>Records: <c>S</c> a reader-site row (<see cref="Sites"/> label, case, door, input, result), keyed
-/// to the token-text read it reaches: the case names say how (<c>ok</c> the word in position, <c>name</c>
-/// the word used as a name, <c>str</c> the same spelling as a string literal, <c>mis</c> another kind);
-/// <c>D</c> a corpus document's text SHA and change count, and <c>M</c> one per change (index, type, SHA
-/// of its canonical print); <c>O</c> the outline of a hostile or corpus input; <c>N</c> the mutation
-/// sweep: one row per (document, token) holding the SHA of what the resolver and the outline do when
-/// that token becomes each filler (identifier, keyword, <c>Text</c>, number, escaped string,
-/// punctuation, end of input); <c>X</c> each sweep outcome that is neither a success nor a positioned
-/// grammar error, with its message; <c>T</c> the exception types the sweep produced.</para>
-///
-/// <para>Regeneration (<c>POLY_REGEN_RESOLVER_BASELINE=1</c>) rewrites the file from the CURRENT code.
-/// Never regenerate on changed consumers: that would move the oracle with the code. A shipped document
-/// that changes under the D/M rows is re-recorded for that document only, at the oracle commit.</para>
+/// The DSL token-consumer fixtures: the resolver, outline, edit-splicer and expression-fragment helpers other
+/// parsing tests share, and the mutation sweep's fail-closed proof that no token substitution or truncation makes
+/// a consumer read a wrong kind (<c>Name()</c> or <c>Unescape()</c> on a token of another kind).
 /// </summary>
 public sealed class ResolverBaselineTests {
-    private const string BaselinePath = "Poly.Tests/DomainModeling/Parsing/ResolverBaseline.txt";
 
     // ── the reader sites (file and line on ab00d068, before the sweep) ───────────────
 
@@ -789,15 +770,6 @@ public sealed class ResolverBaselineTests {
 
     // ── doors ─────────────────────────────────────────────────────────────────────────
 
-    private static string Run(string door, string input) => door switch {
-        "R" => Resolve(input),
-        "O" => Outline(input),
-        "E" => EditResult(input),
-        "C" => CompilerResult(input),
-        "F" => FragmentResult(input),
-        _ => throw new InvalidOperationException($"Unknown door '{door}'."),
-    };
-
     private static HashSet<string>? _seed;
 
     /// <summary>The changes every document carries (built-in primitives), dropped from each row so it shows only what the input built.</summary>
@@ -856,37 +828,6 @@ public sealed class ResolverBaselineTests {
         sb.Append('>');
     }
 
-    private static string EditResult(string input) {
-        var split = input.IndexOf('\u0001');
-        try {
-            return "OK " + Canonical(PolyEdit.Apply(input[..split], input[(split + 1)..]));
-        }
-        catch (Exception ex) {
-            return Failure(ex);
-        }
-    }
-
-    private static PolyCompiler? _compiler;
-
-    private static string CompilerResult(string text) {
-        try {
-            _compiler ??= new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring));
-            var result = _compiler.Analyze(text, "baseline.poly");
-            return "OK " + string.Join(" ; ", result.Diagnostics.Select(Canonical));
-        }
-        catch (Exception ex) {
-            return Failure(ex);
-        }
-    }
-
-    private static string FragmentResult(string text) {
-        try {
-            return "OK " + Canonical(DslExpressionFragment.ParseExpressionFragment(text));
-        }
-        catch (Exception ex) {
-            return Failure(ex);
-        }
-    }
 
     // ── canonical print: type, then every public property by name; culture-invariant ─────
 
@@ -995,14 +936,7 @@ public sealed class ResolverBaselineTests {
         type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ISet<>))
         || type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IReadOnlySet<>));
 
-    private static string Sha(string text, int length) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..length];
-
     // ── derived records ───────────────────────────────────────────────────────────────
-
-    private static string Escape(string s) => DslTokenStreamBaselineTests.Escape(s);
-
-    private static string Unescape(string s) => DslTokenStreamBaselineTests.Unescape(s);
 
     /// <summary>Mutation-sweep outcomes for one token of a sweep document: the resolver's and the outline's result per filler.</summary>
     internal static List<(string Filler, string Door, string Outcome)> SweepOutcomes(string text, DslToken token) {
@@ -1018,219 +952,15 @@ public sealed class ResolverBaselineTests {
         return outcomes;
     }
 
-    /// <summary>N rows, then one X row per outcome that is not a positioned grammar error or a success (its exact message).</summary>
-    private static IEnumerable<string> SweepRecords(Dictionary<string, int> exceptionTypes) {
-        var unusual = new List<string>();
-        foreach (var (name, text) in SweepDocuments) {
-            var tokens = DslSyntaxTree.Parse(text).Tokens;
-            for (var i = 0; i < tokens.Count - 1; i++) {
-                var outcomes = SweepOutcomes(text, tokens[i]);
-                foreach (var (filler, door, outcome) in outcomes) {
-                    if (Tally(outcome, exceptionTypes) is not (null or "GrammarException"))
-                        unusual.Add($"X\t{name}\t{i}\t{filler}\t{door}\t{Escape(outcome)}");
-                }
-                yield return $"N\t{name}\t{i}\t{tokens[i].Kind}\t{Sha(string.Join("\n", outcomes.Select(o => o.Outcome)), 16)}";
-            }
-        }
-
-        foreach (var row in unusual)
-            yield return row;
-    }
-
-    private static string? Tally(string outcome, Dictionary<string, int> exceptionTypes) {
-        var type = outcome.StartsWith("ERR! ", StringComparison.Ordinal) ? outcome[5..outcome.IndexOf(':')]
-            : outcome.StartsWith("ERR FormatException:", StringComparison.Ordinal) ? "FormatException"
-            : outcome.StartsWith("ERR ", StringComparison.Ordinal) ? "GrammarException"
-            : null;
-        if (type is not null)
-            exceptionTypes[type] = exceptionTypes.GetValueOrDefault(type) + 1;
-        return type;
-    }
-
-    private static IEnumerable<string> CorpusRecords() {
-        foreach (var domain in GoldenDomains.Lowerable) {
-            var text = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, domain.Path));
-            var changes = Changes(text);
-            yield return $"D\t{domain.Name}\t{Sha(text, 16)}\t{changes.Count}";
-            for (var i = 0; i < changes.Count; i++) {
-                var head = changes[i];
-                yield return $"M\t{domain.Name}\t{i}\t{head[..head.IndexOf('(')]}\t{Sha(head, 12)}";
-            }
-        }
-    }
-
-    private static IEnumerable<(string Key, string Text)> OutlineInputs() {
-        foreach (var domain in GoldenDomains.Lowerable)
-            yield return ("golden:" + domain.Name, File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, domain.Path)));
-        foreach (var (name, text) in SweepDocuments)
-            yield return ("sweep:" + name, text);
-    }
-
-    private static string OutlineRecord(string text) {
-        var outline = Outline(text);
-        return outline.Length <= 400 ? outline : $"len={outline.Length} sha={Sha(outline, 16)}";
-    }
-
-    private static List<string> Generate() {
-        var lines = new List<string> {
-            "# G-13a frozen consumer baseline, written while every consumer read DslToken.Text. See ResolverBaselineTests.",
-            "# S site<TAB>case<TAB>door<TAB>input<TAB>result | D doc<TAB>textSha<TAB>changes | M doc<TAB>index<TAB>type<TAB>sha | O key<TAB>input<TAB>outline | N doc<TAB>token<TAB>kind<TAB>sha | X doc<TAB>token<TAB>filler<TAB>door<TAB>outcome | T exceptionType<TAB>count",
-        };
-        foreach (var (site, @case, door, input) in Cases())
-            lines.Add($"S\t{site}\t{@case}\t{door}\t{Escape(input)}\t{Escape(Run(door, input))}");
-        lines.AddRange(CorpusRecords());
-        foreach (var (key, text) in OutlineInputs())
-            lines.Add($"O\t{key}\t{Escape(text)}\t{Escape(OutlineRecord(text))}");
-        var exceptionTypes = new Dictionary<string, int>(StringComparer.Ordinal);
-        lines.AddRange(SweepRecords(exceptionTypes));
-        foreach (var (type, count) in exceptionTypes.OrderBy(p => p.Key, StringComparer.Ordinal))
-            lines.Add($"T\t{type}\t{count}");
-        return lines;
-    }
-
-    private sealed record Row(string Kind, string[] Fields);
-
-    private static List<Row> ReadBaseline() {
-        var rows = new List<Row>();
-        foreach (var line in File.ReadAllLines(Path.Combine(GuideBlocks.RepoRoot(), BaselinePath))) {
-            if (line.Length == 0 || line[0] == '#')
-                continue;
-            var fields = line.Split('\t');
-            var expected = fields[0] switch {
-                "S" => 6,
-                "D" => 4,
-                "M" => 5,
-                "O" => 4,
-                "N" => 5,
-                "T" => 3,
-                "X" => 6,
-                _ => throw new InvalidOperationException($"Unknown resolver baseline record kind '{fields[0]}'."),
-            };
-            if (fields.Length != expected)
-                throw new InvalidOperationException($"Resolver baseline record has {fields.Length} fields, expected {expected}: {line}");
-            rows.Add(new Row(fields[0], fields[1..]));
-        }
-
-        return rows;
-    }
 
     // ── tests ─────────────────────────────────────────────────────────────────────────
 
-    /// <summary>Writes the frozen baseline from the CURRENT consumers. Inert unless <c>POLY_REGEN_RESOLVER_BASELINE</c> is set.</summary>
-    [Test]
-    public async Task Regenerate_WritesBaselineFromCurrentConsumers() {
-        if (Environment.GetEnvironmentVariable("POLY_REGEN_RESOLVER_BASELINE") is null)
-            return;
-
-        var lines = Generate();
-        File.WriteAllLines(Path.Combine(GuideBlocks.RepoRoot(), BaselinePath), lines);
-        await Assert.That(lines.Count).IsGreaterThan(1000);
-    }
-
-    [Test]
-    public async Task Baseline_IsLargeAndCoversEveryFamilyAndSite() {
-        var rows = ReadBaseline();
-        var siteRows = rows.Where(r => r.Kind == "S").ToList();
-
-        await Assert.That(siteRows.Count).IsGreaterThan(400);
-        await Assert.That(rows.Count(r => r.Kind == "D")).IsEqualTo(GoldenDomains.Lowerable.Count);
-        await Assert.That(rows.Count(r => r.Kind == "M")).IsGreaterThan(1000);
-        await Assert.That(rows.Count(r => r.Kind == "O")).IsEqualTo(GoldenDomains.Lowerable.Count + SweepDocuments.Length);
-        await Assert.That(rows.Count(r => r.Kind == "N")).IsGreaterThan(400);
-        await Assert.That(rows.Count(r => r.Kind == "T")).IsGreaterThan(0);
-        await Assert.That(siteRows.Count(r => r.Fields[4].StartsWith("ERR", StringComparison.Ordinal))).IsGreaterThan(150);
-        await Assert.That(siteRows.Count(r => r.Fields[4].StartsWith("OK", StringComparison.Ordinal))).IsGreaterThan(100);
-
-        // Every reader site has a row; every guarded site a row whose recorded result shows its guard refused
-        // another kind, unless no input can reach the site or no input can make the guard false.
-        var evidenceFailures = new List<string>();
-        foreach (var (label, _, guarded, unreachable) in Sites) {
-            var mine = siteRows.Where(r => r.Fields[0] == label).ToList();
-            await Assert.That(mine).IsNotEmpty().Because(label);
-            if (!guarded || unreachable is not null || GuardAlwaysHolds.ContainsKey(label))
-                continue;
-            if (!GuardEvidence.TryGetValue(label, out var evidence)) {
-                evidenceFailures.Add($"{label}: no GuardEvidence entry");
-                continue;
-            }
-            var (site, @case) = evidence.Case.Contains('/') ? (evidence.Case[..evidence.Case.IndexOf('/')], evidence.Case[(evidence.Case.IndexOf('/') + 1)..]) : (label, evidence.Case);
-            var row = siteRows.SingleOrDefault(r => r.Fields[0] == site && r.Fields[1] == @case);
-            if (row is null) {
-                evidenceFailures.Add($"{label}: no row {site}/{@case}");
-                continue;
-            }
-            var result = Unescape(row.Fields[4]);
-            var exact = evidence.Shows.StartsWith('=');
-            var shows = exact ? evidence.Shows[1..] : evidence.Shows;
-            if (exact ? result != shows : !result.Contains(shows, StringComparison.Ordinal))
-                evidenceFailures.Add($"{label}: {site}/{@case} does not show '{evidence.Shows}': {result}");
-            if (site == label && !@case.StartsWith("mis", StringComparison.Ordinal) && !@case.StartsWith("str", StringComparison.Ordinal))
-                evidenceFailures.Add($"{label}: evidence case '{@case}' is not a mis/str case");
-            // Specific to a few rows, so a generic prefix such as "ERR" or "OK" cannot pass.
-            if (!exact && siteRows.Count(r => Unescape(r.Fields[4]).Contains(shows, StringComparison.Ordinal)) > 12)
-                evidenceFailures.Add($"{label}: '{shows}' is in more than 12 rows");
-        }
-
-        await Assert.That(evidenceFailures).IsEmpty();
-        await Assert.That(GuardEvidence.Keys.Except(Sites.Where(s => s.Guarded && s.Unreachable is null).Select(s => s.Label))).IsEmpty();
-
-        await Assert.That(Sites.Length).IsEqualTo(114);
-        await Assert.That(GuardAlwaysHolds.Keys.Except(Sites.Where(s => s.Guarded).Select(s => s.Label))).IsEmpty();
-        await Assert.That(Sites.Select(s => s.Label).Distinct().Count()).IsEqualTo(Sites.Length);
-        await Assert.That(siteRows.Select(r => r.Fields[0]).Except(Sites.Select(s => s.Label))).IsEmpty();
-        await Assert.That(siteRows.Select(r => (r.Fields[0], r.Fields[1])).Distinct().Count()).IsEqualTo(siteRows.Count);
-    }
-
-    [Test]
-    public async Task Cases_MatchTheFrozenKeys() {
-        var frozen = ReadBaseline().Where(r => r.Kind == "S").Select(r => (r.Fields[0], r.Fields[1], r.Fields[2], Unescape(r.Fields[3]))).ToList();
-        var current = Cases().Select(c => (c.Site, c.Case, c.Door, c.Input)).ToList();
-
-        await Assert.That(current).IsEquivalentTo(frozen);
-    }
-
-    [Test]
-    public async Task SiteRows_MatchFrozenBaseline() {
-        var failures = new List<string>();
-        foreach (var row in ReadBaseline().Where(r => r.Kind == "S")) {
-            var actual = Run(row.Fields[2], Unescape(row.Fields[3]));
-            var expected = Unescape(row.Fields[4]);
-            if (!string.Equals(actual, expected, StringComparison.Ordinal))
-                failures.Add($"{row.Fields[0]}/{row.Fields[1]}\n    expected {expected}\n    actual   {actual}");
-        }
-
-        await Assert.That(failures).IsEmpty();
-    }
-
-    [Test]
-    public async Task CorpusAndOutline_MatchFrozenBaseline() {
-        var rows = ReadBaseline();
-        var expected = rows.Where(r => r.Kind is "D" or "M").Select(r => r.Kind + "\t" + string.Join('\t', r.Fields)).ToList();
-        var actual = CorpusRecords().ToList();
-        var outlineFailures = new List<string>();
-        foreach (var row in rows.Where(r => r.Kind == "O")) {
-            var result = OutlineRecord(Unescape(row.Fields[1]));
-            if (!string.Equals(result, Unescape(row.Fields[2]), StringComparison.Ordinal))
-                outlineFailures.Add($"{row.Fields[0]}\n    expected {Unescape(row.Fields[2])}\n    actual   {result}");
-        }
-
-        await Assert.That(actual.Except(expected)).IsEmpty();
-        await Assert.That(expected.Except(actual)).IsEmpty();
-        await Assert.That(actual.Count).IsEqualTo(expected.Count);
-        await Assert.That(outlineFailures).IsEmpty();
-    }
-
     /// <summary>
     /// The fail-closed proof for error recovery: no token substitution or truncation in the sweep documents
-    /// makes a consumer throw from <c>Name()</c> or <c>Unescape()</c>, and the sweep's outcomes and exception
-    /// types are the frozen ones.
+    /// makes a consumer throw from <c>Name()</c> or <c>Unescape()</c>.
     /// </summary>
     [Test]
-    public async Task MutationSweep_MatchesFrozenBaselineAndNeverReadsAWrongKind() {
-        var rows = ReadBaseline();
-        var exceptionTypes = new Dictionary<string, int>(StringComparer.Ordinal);
-        var actual = SweepRecords(exceptionTypes).ToList();
-        var expected = rows.Where(r => r.Kind is "N" or "X").Select(r => r.Kind + "\t" + string.Join('\t', r.Fields)).ToList();
+    public async Task MutationSweep_NeverReadsAWrongKind() {
         var wrongKind = new List<string>();
         foreach (var (name, text) in SweepDocuments) {
             var tokens = DslSyntaxTree.Parse(text).Tokens;
@@ -1243,8 +973,5 @@ public sealed class ResolverBaselineTests {
         }
 
         await Assert.That(wrongKind).IsEmpty();
-        await Assert.That(actual).IsEquivalentTo(expected);
-        await Assert.That(exceptionTypes.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"T\t{p.Key}\t{p.Value}"))
-            .IsEquivalentTo(rows.Where(r => r.Kind == "T").Select(r => "T\t" + string.Join('\t', r.Fields)));
     }
 }

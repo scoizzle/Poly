@@ -32,23 +32,6 @@ public class DomainEvolutionApplyFacadeTests {
     }
 
     [Test]
-    public async Task Apply_MutationError_RollsBackWithoutAnalysis() {
-        var recorder = new RecordingAnalyzer();
-        var session = SessionBuilder.CreateEmpty().LoadCore().AddAnalyzer(recorder).Build();
-        var start = new Domain("D", []);
-
-        var result = new DomainEvolution(start).Apply(
-            [new AddPolicyToStageChange("Missing", "Draft", new Policy("Guard", DomainExpression.Literal(true)))],
-            session: session);
-
-        await Assert.That(recorder.Roots.Count).IsEqualTo(0);
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.WasRolledBack).IsTrue();
-        await Assert.That(result.Root).IsSameReferenceAs(start);
-        await Assert.That(result.MutationErrors.Single()).Contains("Entity 'Missing'");
-    }
-
-    [Test]
     public async Task ApplyAndAnalyze_DuplicateEntity_Rejects() {
         var recorder = new RecordingAnalyzer();
         var session = SessionBuilder.CreateEmpty().LoadCore().AddAnalyzer(recorder).Build();

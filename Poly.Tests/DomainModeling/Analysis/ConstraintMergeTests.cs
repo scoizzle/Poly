@@ -11,8 +11,6 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// DSL/evolution path keeps one of them so Lower does not compile the same guard twice.
 /// </summary>
 public class ConstraintMergeTests {
-    private sealed record UnregisteredConstraint : Constraint;
-
     private static EvolutionResult Parse(string dsl) {
         var changes = new PolyDslParser(dsl).Parse();
         var empty = DomainTestFactory.Create("_", [], []);
@@ -28,7 +26,7 @@ public class ConstraintMergeTests {
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);
         if (result.Succeeded)
-            session.Lower(result.Root!, result.Analysis);
+            session.Lower(result.Root!, result.Analysis.RequireClean());
         return result;
     }
 
@@ -161,12 +159,6 @@ public class ConstraintMergeTests {
         await Assert.That(result.Kind).IsEqualTo(ConstraintMergeKind.Unmergeable);
     }
 
-    [Test]
-    public async Task MergeResult_UnregisteredConstraintKind_IsUnmergeable() {
-        var result = new UnregisteredConstraint().MergeResult(new UnregisteredConstraint());
-
-        await Assert.That(result.Kind).IsEqualTo(ConstraintMergeKind.Unmergeable);
-    }
 
     [Test]
     public async Task Merge_KeepsNetOrNullContract() {
@@ -174,8 +166,6 @@ public class ConstraintMergeTests {
         await Assert.That(new UniqueConstraint().Merge(new UniqueConstraint()))
             .IsTypeOf<UniqueConstraint>();
         await Assert.That(new RangeConstraint(0d, 5d).Merge(new RangeConstraint(10d, 20d)))
-            .IsNull();
-        await Assert.That(new UnregisteredConstraint().Merge(new UnregisteredConstraint()))
             .IsNull();
     }
 
@@ -196,17 +186,6 @@ public class ConstraintMergeTests {
         await Assert.That(value.Unsatisfiable).IsTrue();
     }
 
-    [Test]
-    public async Task AbstractValue_UnmergeableKind_IsDroppedAndNotReadded() {
-        var value = AbstractValue.From([
-            new UnregisteredConstraint(),
-            new UnregisteredConstraint(),
-            new UnregisteredConstraint(),
-        ]);
-
-        await Assert.That(value.Unsatisfiable).IsFalse();
-        await Assert.That(value.Constraints.Any(c => c is UnregisteredConstraint)).IsFalse();
-    }
 
     // ── the DSL and evolution path ───────────────────────────────
 

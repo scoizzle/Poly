@@ -77,7 +77,7 @@ public sealed class CascadingErrorReportTests {
         var results = domains.ToDictionary(
             path => path,
             path => {
-                var poly = File.ReadAllText(Path.Combine(FindRepoRoot(), path));
+                var poly = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, path));
                 return Breaks.Select(b => Measure(poly, b)).ToList();
             });
 
@@ -206,7 +206,7 @@ public sealed class CascadingErrorReportTests {
     }
 
     private static IEnumerable<string> SampleDomains() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         return SampleRoots
             .Select(r => Path.Combine(root, r))
             .Where(Directory.Exists)
@@ -214,15 +214,5 @@ public sealed class CascadingErrorReportTests {
             .Where(path => !InvalidProbes.Contains(Path.GetFileName(path)))
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .Order(StringComparer.Ordinal);
-    }
-
-    private static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
     }
 }

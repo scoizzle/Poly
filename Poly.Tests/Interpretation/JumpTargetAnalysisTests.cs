@@ -52,14 +52,6 @@ public class JumpTargetAnalysisTests {
     }
 
     [Test]
-    public async Task LabeledContinue_UnknownLabel_ReportsJT0003() {
-        var node = new WhileLoop(new Constant(true), new ContinueStatement("nope"));
-        var result = AnalyzeJumps(node);
-        await Assert.That(result.Diagnostics.Any(d => d.Code == "JT0003")).IsTrue();
-        await Assert.That(() => Interpreter.Compile(node)).Throws<InvalidOperationException>();
-    }
-
-    [Test]
     public async Task LabeledBreak_MatchingOuter_StampsOuterLoop() {
         var br = new BreakStatement("outer");
         var inner = new WhileLoop(new Constant(true), br);

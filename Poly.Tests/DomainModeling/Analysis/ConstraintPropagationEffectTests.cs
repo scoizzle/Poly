@@ -221,7 +221,9 @@ public class ConstraintPropagationEffectTests {
         var domain = DomainTestFactory.Create("Test", [entity], []);
         var analysis = DomainModelAnalyzer.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Message.Contains("contradictory EqualityConstraints"))).IsTrue();
+            d.Severity == DiagnosticSeverity.Error
+            && d.Code == DomainModelDiagnosticCodes.ConstraintSatisfiability
+            && ReferenceEquals(d.Node, entity.Properties[0]))).IsTrue();
     }
 
     [Test]
@@ -234,7 +236,7 @@ public class ConstraintPropagationEffectTests {
         var domain = DomainTestFactory.Create("Test", [entity], []);
         var analysis = DomainModelAnalyzer.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Message.Contains("contradictory EqualityConstraints"))).IsFalse();
+            d.Code == DomainModelDiagnosticCodes.ConstraintSatisfiability)).IsFalse();
     }
 
     [Test]
@@ -247,7 +249,9 @@ public class ConstraintPropagationEffectTests {
         var domain = DomainTestFactory.Create("Test", [entity], []);
         var analysis = DomainModelAnalyzer.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Message.Contains("is outside its RangeConstraint"))).IsTrue();
+            d.Severity == DiagnosticSeverity.Error
+            && d.Code == DomainModelDiagnosticCodes.ConstraintSatisfiability
+            && ReferenceEquals(d.Node, entity.Properties[0]))).IsTrue();
     }
 
     [Test]
@@ -274,7 +278,8 @@ public class ConstraintPropagationEffectTests {
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Warning
-            && d.Message.Contains("can fall outside constraint range(0, 90)"))).IsTrue();
+            && d.Code == DomainModelDiagnosticCodes.EffectConstraintViolation
+            && ReferenceEquals(d.Node, inc.Effects[0]))).IsTrue();
     }
 
     [Test]
@@ -286,7 +291,9 @@ public class ConstraintPropagationEffectTests {
             [], [], []);
         var analysis = DomainModelAnalyzer.Analyze(DomainTestFactory.Create("Test", [entity], []));
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Message.Contains("contradictory range(0, 5) constraints"))).IsTrue();
+            d.Severity == DiagnosticSeverity.Error
+            && d.Code == DomainModelDiagnosticCodes.ConstraintSatisfiability
+            && ReferenceEquals(d.Node, entity.Properties[0]))).IsTrue();
     }
 
     [Test]
@@ -297,7 +304,9 @@ public class ConstraintPropagationEffectTests {
             [], [], []);
         var analysis = DomainModelAnalyzer.Analyze(DomainTestFactory.Create("Test", [entity], []));
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Message.Contains("EqualityConstraint value 'abc' violates length(2, 2)"))).IsTrue();
+            d.Severity == DiagnosticSeverity.Error
+            && d.Code == DomainModelDiagnosticCodes.ConstraintSatisfiability
+            && ReferenceEquals(d.Node, entity.Properties[0]))).IsTrue();
     }
 
     [Test]
@@ -309,7 +318,9 @@ public class ConstraintPropagationEffectTests {
             [], [], []);
         var analysis = DomainModelAnalyzer.Analyze(DomainTestFactory.Create("Test", [entity], []));
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Message.Contains("default value 'abc' violates pattern"))).IsTrue();
+            d.Severity == DiagnosticSeverity.Error
+            && d.Code == DomainModelDiagnosticCodes.ConstraintSatisfiability
+            && ReferenceEquals(d.Node, entity.Properties[0]))).IsTrue();
     }
 
     [Test]

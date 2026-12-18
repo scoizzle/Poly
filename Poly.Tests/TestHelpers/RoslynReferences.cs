@@ -10,7 +10,7 @@ namespace Poly.Tests.TestHelpers;
 /// The suite's Roslyn reference sets, each built once per test process. A <see cref="MetadataReference"/> owns the
 /// metadata Roslyn reads from its file, so compilations that share reference instances share that metadata; a set built
 /// per compilation re-reads every assembly (about 270 for the platform) each time. On 2026-11-16 the per-call sets cost
-/// the full suite 6.5 GB of peak RSS against 2.7 GB with shared ones. <c>RoslynReferenceReuseTests</c> keeps every
+/// the full suite 6.5 GB of peak RSS against 2.7 GB with shared ones. The banned-API analyzer (<c>BannedSymbols.txt</c>) keeps every
 /// compilation on these.
 /// </summary>
 public static class RoslynReferences {
@@ -62,7 +62,10 @@ public static class RoslynReferences {
         ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "")
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
 
+    // The one place a reference is read from a file: every other compilation shares these sets (RS0030 bans the call elsewhere).
+#pragma warning disable RS0030
     private static MetadataReference Reference(string path) => MetadataReference.CreateFromFile(path);
+#pragma warning restore RS0030
 
     private static MetadataReference[] BuildHost() {
         var byName = new Dictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);

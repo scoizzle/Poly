@@ -39,18 +39,27 @@ public class AstParitySequenceTests {
         yield return InterpolatedString_BuiltInsideLoop();
     }
 
+    /// <summary>
+    /// Each case is compared once whole and once per prefix, and every facet reads those rows: the verdict (or its
+    /// pin), that the sequence changes its observable, and that the prefix walk agrees with the whole-program verdict.
+    /// </summary>
     [Test]
     [MethodDataSource(nameof(Cases))]
     public async Task OrderedPrimitives_PrintedCSharp_AgreesWithTheVm(AstParitySequence.SequenceCase sequence) {
         var row = AstParitySequence.Compare(sequence);
+        var prefixes = AstParitySequence.Prefixes(sequence);
         await Assert.That(row.Vm).IsEqualTo(ParityDisposal.Executed)
             .Because($"{sequence.Label}: the VM refused the sequence — {row.VmOutcome}");
         await Assert.That(row.Printed).IsEqualTo(ParityDisposal.Executed)
             .Because($"{sequence.Label}: the printed side refused the sequence — {row.PrintedOutcome}");
 
+        await AssertTheSequenceChangesTheObservableOutcome(sequence, row, prefixes);
+        await Assert.That(AstParitySequence.FirstDivergence(sequence, prefixes) is null).IsEqualTo(row.Agrees)
+            .Because($"{sequence.Label}: the prefix walk and the whole-program run disagree about whether the sequence diverges");
+
         var pinned = PinnedDivergences.FirstOrDefault(pin => pin.Where == sequence.Label);
         if (pinned is null) {
-            await Assert.That(row.Agrees).IsTrue().Because(AstParitySequence.Describe(sequence));
+            await Assert.That(row.Agrees).IsTrue().Because(row.Agrees ? "" : AstParitySequence.Describe(sequence, row, prefixes));
             return;
         }
         await Assert.That(row.Agrees).IsFalse()
@@ -104,30 +113,15 @@ public class AstParitySequenceTests {
     /// less than it claims. An intermediate step may legitimately only prepare state a later step
     /// reads, which is why this checks the whole sequence and its final step rather than every step.
     /// </summary>
-    [Test]
-    [MethodDataSource(nameof(Cases))]
-    public async Task TheSequenceChangesTheObservableOutcome(AstParitySequence.SequenceCase sequence) {
-        var seed = AstParitySequence.Compare(sequence, prefixSteps: 1).VmOutcome;
-        var beforeLast = AstParitySequence.Compare(sequence, prefixSteps: sequence.Steps.Count - 1).VmOutcome;
-        var whole = AstParitySequence.Compare(sequence).VmOutcome;
+    static async Task AssertTheSequenceChangesTheObservableOutcome(AstParitySequence.SequenceCase sequence, ParityRow row, IReadOnlyList<ParityRow> prefixes) {
+        var seed = prefixes[0].VmOutcome;
+        var beforeLast = prefixes[^2].VmOutcome;
+        var whole = row.VmOutcome;
 
         await Assert.That(whole).IsNotEqualTo(beforeLast)
             .Because($"{sequence.Label}: the last step '{sequence.Steps[^1].Label}' left the observable untouched");
         await Assert.That(whole).IsNotEqualTo(seed)
             .Because($"{sequence.Label}: the steps sum to the seed value, so the case proves nothing");
-    }
-
-    /// <summary>
-    /// The localizer splits a case into prefixes, so it must agree with the whole-program verdict on
-    /// every case: an agreeing sequence localizes to nothing, and a diverging one names a step.
-    /// </summary>
-    [Test]
-    [MethodDataSource(nameof(Cases))]
-    public async Task FirstDivergence_AgreesWithTheWholeProgramVerdict(AstParitySequence.SequenceCase sequence) {
-        var whole = AstParitySequence.Compare(sequence);
-        var first = AstParitySequence.FirstDivergence(sequence);
-        await Assert.That(first is null).IsEqualTo(whole.Agrees)
-            .Because($"{sequence.Label}: the prefix walk and the whole-program run disagree about whether the sequence diverges");
     }
 
     // ── The cases ───────────────────────────────────────────────

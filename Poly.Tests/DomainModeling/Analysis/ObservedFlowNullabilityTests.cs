@@ -76,9 +76,9 @@ public class ObservedFlowNullabilityTests {
         await Assert.That(DomainElementPath.Resolve(domain, finding.Node)).IsEqualTo(NotePath);
         await Assert.That(Of(analysis, "DMALW001").Count()).IsEqualTo(0);
 
-        var lower = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        var lower = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
         await Assert.That(lower.Message).IsEqualTo(finding.Message);
-        var emit = Assert.Throws<InvalidOperationException>(() => session.Emit(domain, analysis));
+        var emit = Assert.Throws<InvalidOperationException>(() => session.Emit(domain, analysis.RequireClean()));
         await Assert.That(emit.Message).IsEqualTo(finding.Message);
     }
 
@@ -93,7 +93,7 @@ public class ObservedFlowNullabilityTests {
         await Assert.That(Of(analysis, "DMALW002").Single().Severity).IsEqualTo(DiagnosticSeverity.Error);
         await Assert.That(Of(analysis, "DMALW001").Count()).IsEqualTo(0);
 
-        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
     }
 
     [Test]
@@ -121,7 +121,7 @@ public class ObservedFlowNullabilityTests {
         await Assert.That(Of(widthOnly, "DMEFF008").Single().Severity).IsEqualTo(DiagnosticSeverity.Warning);
         await Assert.That(Of(widthOnly, "DMEFF014").Single().Severity).IsEqualTo(DiagnosticSeverity.Error);
         await Assert.That(Of(widthOnly, "DMALW001").Count()).IsEqualTo(0);
-        Assert.Throws<InvalidOperationException>(() => widthSession.Lower(widthDomain, widthOnly));
+        Assert.Throws<InvalidOperationException>(() => widthSession.Lower(widthDomain, widthOnly.RequireClean()));
 
         var (session, domain, both) = Run(
             WidthAndNullabilityDomain, [flow], [Allow("DMEFF008", NotePath), Allow("DMEFF014", NotePath)]);
@@ -129,7 +129,7 @@ public class ObservedFlowNullabilityTests {
         await Assert.That(Of(both, "DMEFF014").Single().Severity).IsEqualTo(DiagnosticSeverity.Error);
         await Assert.That(Of(both, "DMALW001").Count()).IsEqualTo(0);
         await Assert.That(Of(both, "DMALW002").Count()).IsEqualTo(1);
-        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, both));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, both.RequireClean()));
     }
 
     [Test]
@@ -140,7 +140,7 @@ public class ObservedFlowNullabilityTests {
         await Assert.That(Of(analysis, "DMEFF014").Count()).IsEqualTo(0);
         var unused = Of(analysis, "DMALW001").Single();
         await Assert.That(unused.Severity).IsEqualTo(DiagnosticSeverity.Error);
-        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
     }
 
     [Test]

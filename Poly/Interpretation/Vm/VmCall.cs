@@ -111,12 +111,12 @@ internal static class VmCall {
         // check — its remaining-stack estimate is smaller than some compiled frames — so a recursion, or a
         // chain past the buffer, is the typed failure, never the process abort a stack overflow is (#1115).
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
-            throw new InvalidOperationException("VM: value stack overflow.");
+            throw new VmStackOverflowException("VM: value stack overflow.");
         var stack = state.Stack;
         int callSp = stack.StackPointer;
         int need = callSp + Extent(args.Length);
         if (need > stack.RawSlots.Length)
-            throw new InvalidOperationException("VM: value stack overflow.");
+            throw new VmStackOverflowException("VM: value stack overflow.");
         stack.SetStackPointer(need);
 
         var slots = stack.RawSlots;

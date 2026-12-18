@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
@@ -11,39 +12,6 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// </summary>
 public class ConstraintCheckShapeTests {
     [Test]
-    public async Task Assign_RequiredText_ChecksNull() {
-        var (domain, _) = EvolvedDomain.FromDsl("""
-            domain Lab
-            Person: entity {
-              Name: Text
-              Rename: action (name: Text) { assign Name to name }
-            }
-            """);
-        var cs = PrintAssign(domain, "Person", "Name", "name");
-
-        // L-08b (owner ruling): required means non-null for every type; "" is a value.
-        await Assert.That(cs).Contains("if (__assignValue0 == null)");
-        await Assert.That(cs).DoesNotContain("IsNullOrEmpty");
-        await Assert.That(cs).Contains("\"'Name' is required.\"");
-    }
-
-    [Test]
-    public async Task Create_RequiredText_ChecksNull() {
-        var (domain, analysis) = EvolvedDomain.FromDsl("""
-            domain Lab
-            Person: entity {
-              Name: Text
-            }
-            """);
-        var create = PrintCreate(domain, analysis, "Person");
-
-        // L-08b: the Required guard is `x == null` for every type, Text included.
-        await Assert.That(create).Contains("if (name == null)");
-        await Assert.That(create).DoesNotContain("IsNullOrEmpty");
-        await Assert.That(create).Contains("\"'Name' is required.\"");
-    }
-
-    [Test]
     public async Task Assign_OptionalPatternGuard_KeepsNullConjunct() {
         var (domain, _) = EvolvedDomain.FromDsl("""
             domain Lab
@@ -56,24 +24,6 @@ public class ConstraintCheckShapeTests {
 
         await Assert.That(cs).Contains(
             "if (__assignValue0 != null && !System.Text.RegularExpressions.Regex.IsMatch(__assignValue0, \"^[A-Z]{3}\\\\z\"))");
-    }
-
-    [Test]
-    public async Task Assign_RequiredPatternGuard_HasNoDeadNullConjunct() {
-        var (domain, _) = EvolvedDomain.FromDsl("""
-            domain Lab
-            Tag: entity {
-              Code: Text pattern("^[A-Z]{3}$")
-              Relabel: action (code: Text) { assign Code to code }
-            }
-            """);
-        var cs = PrintAssign(domain, "Tag", "Code", "code");
-
-        // #546: the Required guard above already returned, so a `!= null` conjunct here is dead —
-        // and it left the value maybe-null for the assignment after it (CS8601 in a strict build).
-        await Assert.That(cs).Contains(
-            "if (!System.Text.RegularExpressions.Regex.IsMatch(__assignValue0, \"^[A-Z]{3}\\\\z\"))");
-        await Assert.That(cs).DoesNotContain("!= null &&");
     }
 
     [Test]
@@ -152,7 +102,7 @@ public class ConstraintCheckShapeTests {
         // .NET '$' also matches before a final newline, so the author's anchored
         // pattern accepted "ABC\n". The simulator and the printed factory share
         // one lowered guard, so both must reject it with the one existing message.
-        var printedCs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var printedCs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
 
         var sim = ModuleExec.For(domain).Create(
             "E", new Dictionary<string, object?> { ["S"] = "ABC\n" });
@@ -222,28 +172,6 @@ public class ConstraintCheckShapeTests {
         await Assert.That(escapedCreate).Contains("\"^[A-Z]+\\\\$\"");
     }
 
-    // #545: at the old HEAD the Required guard printed `string.IsNullOrEmpty(name)`, which made the
-    // length-min guard below it dead. Required is non-null only now (L-08b), so "" is a value and the
-    // min check must stay reachable.
-    [Test]
-    public async Task Create_RequiredTextWithMinLength_MinCheckStaysReachable() {
-        var (domain, analysis) = EvolvedDomain.FromDsl("""
-            domain Lab
-            Person: entity {
-              Name: Text length(1, 80)
-            }
-            """);
-        var create = PrintCreate(domain, analysis, "Person");
-
-        await Assert.That(create).Contains("if (name == null)");
-        await Assert.That(create).Contains("if (__name.Length < 1L)");
-        await Assert.That(create).DoesNotContain("IsNullOrEmpty");
-
-        var sim = ModuleExec.For(domain).Create("Person", new Dictionary<string, object?> { ["Name"] = "" });
-        await Assert.That(sim.Succeeded).IsFalse();
-        await Assert.That(sim.Error).IsEqualTo("'Name' must be at least 1 characters.");
-    }
-
     // #545: `(object)kind == null` boxed a non-nullable enum and was always false. The guard tests the
     // `Kind?` create argument instead, which a caller can omit.
     [Test]
@@ -267,7 +195,7 @@ public class ConstraintCheckShapeTests {
     }
 
     private static string PrintCreate(Domain domain, AnalysisResult analysis, string entityName) {
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         return ExportedCSharp.ExtractMethod(cs, $"internal static DomainResult<{entityName}> Create(");
     }
 

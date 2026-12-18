@@ -9,15 +9,7 @@ namespace Poly.Tests.DomainModeling.Parsing;
 /// It parses as one constraint, prints back, and is rejected on value-type members.
 /// </summary>
 public sealed class OptionalKeywordTests {
-    private static Domain Parse(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ",
-                result.Analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                    .Select(d => d.Message)));
-        return result.Root!;
-    }
+    private static Domain Parse(string poly) => EvolvedDomain.FromDsl(poly).Domain;
 
     [Test]
     public async Task Parse_OptionalProperty_IsOptionalConstraint() {

@@ -40,8 +40,6 @@ internal sealed record ExistingRun(string Key, Exception Exception, ErrorOrigin 
 internal static class ResolverErrorBaseline {
     public const string FilePath = "Poly.Tests/DomainModeling/Parsing/ResolverErrorSites.txt";
 
-    private const string G13aPath = "Poly.Tests/DomainModeling/Parsing/ResolverBaseline.txt";
-
     // ── the closed owner set ─────────────────────────────────────────────────────────
 
     /// <summary>The rows that will replace a pinned-wrong result (owner ruling, #677 comment 6843661801).</summary>
@@ -276,17 +274,27 @@ internal static class ResolverErrorBaseline {
         ExistingRuns.Where(r => r.Origin.IsSite && r.Key.StartsWith(sourcePrefix, StringComparison.Ordinal))
             .GroupBy(r => r.Origin.SiteId!).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
 
-    // ── G-13a frozen results (for the tags) ──────────────────────────────────────────
+    // ── G-13a results (for the tags) ─────────────────────────────────────────────────
 
-    /// <summary>The recorded result of every S row and X row of <c>ResolverBaseline.txt</c>, keyed as <see cref="KnownWrong"/> keys.</summary>
+    /// <summary>
+    /// The result of every S row and of every sweep outcome the tags can name, re-derived from the current consumers
+    /// (the frozen <c>ResolverBaseline.txt</c> is gone).
+    /// </summary>
     public static Dictionary<string, string> FrozenG13aResults() {
         var results = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var line in File.ReadAllLines(Path.Combine(GuideBlocks.RepoRoot(), G13aPath))) {
-            var f = line.Split('\t');
-            if (f[0] == "S" && f.Length == 6)
-                results[$"S:{f[1]}/{f[2]}"] = Unescape(f[5]);
-            else if (f[0] == "X" && f.Length == 6)
-                results[$"X:{f[1]}#{f[2]}/{f[3]}/{f[4]}"] = Unescape(f[5]);
+        foreach (var (site, @case, door, input) in ResolverBaselineTests.Cases()) {
+            if (door == "R")
+                results[$"S:{site}/{@case}"] = ResolverBaselineTests.Resolve(input);
+        }
+        foreach (var (name, text) in ResolverBaselineTests.SweepDocuments) {
+            var tokens = DslSyntaxTree.Parse(text).Tokens;
+            for (var i = 0; i < tokens.Count - 1; i++) {
+                foreach (var (filler, door, outcome) in ResolverBaselineTests.SweepOutcomes(text, tokens[i])) {
+                    if (outcome.StartsWith("OK ", StringComparison.Ordinal) || outcome.StartsWith("ERR ", StringComparison.Ordinal) && !outcome.StartsWith("ERR FormatException:", StringComparison.Ordinal))
+                        continue;
+                    results[$"X:{name}#{i}/{filler}/{door}"] = outcome;
+                }
+            }
         }
 
         return results;
@@ -452,12 +460,7 @@ internal static class ResolverErrorBaseline {
                 return "";
         }
 
-        try {
-            return DslGrammar.CanonicalText(kind);
-        }
-        catch (ArgumentOutOfRangeException) {
-            return null;
-        }
+        return DslGrammar.TryGetCanonicalText(kind) is CanonicalText canonical ? canonical.Text : null;
     }
 
     /// <summary>

@@ -4,9 +4,11 @@ using Poly.Interpretation.CSharp;
 namespace Poly.Tests.Interpretation;
 
 /// <summary>
-/// The producer table is a claim; these tests are what make it a check. Every concrete
-/// <see cref="Node"/> kind has a fact, every claim is backed by a corpus case the producer
-/// honours, and every deliberate rejection carries the message the emitter throws.
+/// The producer table is a claim; these tests are what make it a check. The closed
+/// <see cref="Node"/> hierarchy and the exhaustive switch in <see cref="NodeFacts.FactFor"/>
+/// make a missing fact a compile error, so these tests keep the other half: every claim is
+/// backed by a corpus case the producer honours, and every deliberate rejection carries the
+/// message the emitter throws.
 /// </summary>
 public class NodeFactsTotalityTests {
     private static IEnumerable<KeyValuePair<Type, NodeFact>> Ordered() =>
@@ -20,18 +22,6 @@ public class NodeFactsTotalityTests {
 
     private static string Explain(string headline, IEnumerable<string> failures) =>
         $"{headline}: {string.Join("; ", failures)}";
-
-    [Test]
-    public async Task EveryConcreteNodeType_HasAFact() {
-        var kinds = ConcreteKinds();
-        var missing = kinds.Where(t => !NodeFacts.All.ContainsKey(t)).Select(t => t.Name).ToArray();
-        await Assert.That(missing).IsEmpty()
-            .Because(Explain("every concrete Node kind needs one fact", missing));
-
-        var stale = NodeFacts.All.Keys.Where(t => !kinds.Contains(t)).Select(t => t.Name).ToArray();
-        await Assert.That(stale).IsEmpty()
-            .Because(Explain("a fact for a type that is not a concrete Node is stale", stale));
-    }
 
     /// <summary>
     /// The effects column is an independent statement of what each kind does, so a new row or a
@@ -243,12 +233,5 @@ public class NodeFactsTotalityTests {
         await Assert.That(offenders).IsEmpty()
             .Because(Explain("a node's Children must not contain null", offenders));
     }
-
-    private static Type[] ConcreteKinds() =>
-        [.. typeof(Node).Assembly.GetTypes()
-            .Where(t => t.IsClass && !t.IsAbstract && typeof(Node).IsAssignableFrom(t)
-                && t.Namespace is not null
-                && (t.Namespace == "Poly.Ast" || t.Namespace.StartsWith("Poly.Ast.")))
-            .OrderBy(t => t.Name, StringComparer.Ordinal)];
 
 }

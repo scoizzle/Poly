@@ -1,10 +1,11 @@
+using Poly.DomainModeling;
+using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
-using Poly.Mcp.Tools;
 
 namespace Poly.Tests.Mcp;
 
 /// <summary>
-/// MCP <c>add</c> and <c>create_domain_session</c> accept a new name exactly when the DSL parser would.
+/// MCP <c>create_domain_session</c> and <c>poly_define</c> accept a new name exactly when the DSL parser would.
 /// </summary>
 public class McpNameRuleTests {
     private const string PropertyTemplate =
@@ -24,10 +25,21 @@ public class McpNameRuleTests {
 
     private static readonly PolySurfaceHarness Surface = McpTestTools.Surface;
 
-    private static bool Parses(string template, string name) {
-        var sessionId = Surface.Open("Probe");
-        return Surface.Define(sessionId, template.Replace("NAME", name)).Success;
+    /// <summary>Whether the DSL parser and evolution accept the document: the path MCP <c>define</c> takes, without a session per row.</summary>
+    private static bool Accepts(string poly) {
+        try {
+            return new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(poly).Parse()).Succeeded;
+        }
+        catch (FormatException) {
+            return false;
+        }
     }
+
+    private static bool Parses(string template, string name) => Accepts(template.Replace("NAME", name));
+
+    private static readonly IReadOnlySet<string> Primitives =
+        new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(EntityTemplate.Replace("NAME", "E")).Parse())
+            .Root!.Types.OfType<PrimitiveType>().Select(t => t.Name).ToHashSet();
 
     [Test]
     [MethodDataSource(nameof(IdentifierCases))]
@@ -45,13 +57,9 @@ public class McpNameRuleTests {
     [Test]
     [MethodDataSource(nameof(PropertyNameCases))]
     public async Task IsPropertyName_AgreesWithTheDslParser(string name, string typeName) {
-        var sessionId = Surface.Open("Probe");
-        McpTestTools.Store.TryGet(sessionId, out var state);
-        var primitives = state.Domain.Types.OfType<PrimitiveType>().Select(t => t.Name).ToHashSet();
+        var parsed = Accepts(PropertyTemplate.Replace("NAME", name).Replace("TYPE", typeName));
 
-        var parsed = Surface.Define(sessionId, PropertyTemplate.Replace("NAME", name).Replace("TYPE", typeName)).Success;
-
-        await Assert.That(DslTokenReader.IsPropertyName(name, typeName, primitives.Contains)).IsEqualTo(parsed);
+        await Assert.That(DslTokenReader.IsPropertyName(name, typeName, Primitives.Contains)).IsEqualTo(parsed);
     }
 
     // Primitive keyword types, a known primitive name (Date), and a non-primitive entity.
@@ -75,93 +83,5 @@ public class McpNameRuleTests {
         var created = McpTestTools.Store.ListSessions()
             .Any(id => McpTestTools.Store.TryGet(id, out var state) && state.Domain.Name == name);
         await Assert.That(created).IsFalse();
-    }
-
-    [Test]
-    [Arguments("entity", """{"name":"BAD"}""")]
-    [Arguments("property", """{"entityName":"Order","name":"BAD","typeName":"Number"}""")]
-    [Arguments("stage", """{"entityName":"Order","name":"BAD"}""")]
-    [Arguments("action", """{"entityName":"Order","name":"BAD"}""")]
-    [Arguments("stage_action", """{"entityName":"Order","stageName":"Draft","name":"BAD"}""")]
-    [Arguments("relationship", """{"name":"BAD","source":"Order","target":"Order"}""")]
-    [Arguments("policy", """{"entityName":"Order","name":"BAD","expression":"true"}""")]
-    [Arguments("value_type", """{"name":"BAD"}""")]
-    [Arguments("contract", """{"name":"BAD","source":"s","version":"1"}""")]
-    [Arguments("contract_value_type", """{"contractName":"C","name":"BAD"}""")]
-    [Arguments("contract_endpoint", """{"contractName":"C","name":"BAD","payloadType":"Number"}""")]
-    [Arguments("contract_binding", """{"name":"BAD","contractName":"C","endpointName":"E","actionName":"A","parameter":"p"}""")]
-    public async Task Add_WithNameTheDslRefuses_ChangesNothing(string kind, string payloadTemplate) {
-        foreach (var bad in new[] { "1st", "Order-Item", "A B", "stage" }) {
-            var (sessionId, _) = McpTestTools.Store.Create("NameRule");
-            McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-            McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Order","name":"Draft"}""");
-            McpTestTools.Store.TryGet(sessionId, out var before);
-
-            var response = McpTestTools.Evolve.Add(sessionId, kind, payloadTemplate.Replace("BAD", bad));
-
-            await Assert.That(response.Success).IsFalse();
-            await Assert.That(response.Message).Contains("is not a valid name").And.Contains(bad);
-            McpTestTools.Store.TryGet(sessionId, out var after);
-            await Assert.That(after.Revision).IsEqualTo(before.Revision);
-            await Assert.That(ReferenceEquals(after.Domain, before.Domain)).IsTrue();
-        }
-    }
-
-    [Test]
-    public async Task Add_PropertyAndStage_WithNameTheDslRefuses_LeaveTheEntityAsItWas() {
-        var (sessionId, _) = McpTestTools.Store.Create("NameRule");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-
-        McpTestTools.Evolve.Add(sessionId, "property", """{"entityName":"Order","name":"Total-Price","typeName":"Number"}""");
-        McpTestTools.Evolve.Add(sessionId, "stage", """{"entityName":"Order","name":"1st"}""");
-
-        var data = (EntityDetailData)McpTestTools.Query.GetEntityDetail(sessionId, "Order").Data!;
-        await Assert.That(data.Properties).IsEmpty();
-        await Assert.That(data.Stages).IsEmpty();
-    }
-
-    [Test]
-    [Arguments("Text", "Number")]
-    [Arguments("Number", "Text")]
-    [Arguments("Boolean", "Boolean")]
-    [Arguments("Text", "Date")]
-    public async Task Add_Property_NamedAfterAPrimitiveKeyword_WithAPrimitiveType_SucceedsAndReapplies(string name, string typeName) {
-        var (sessionId, _) = McpTestTools.Store.Create("NameRule");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-
-        var response = McpTestTools.Evolve.Add(sessionId, "property", $$"""{"entityName":"Order","name":"{{name}}","typeName":"{{typeName}}"}""");
-
-        await Assert.That(response.Success).IsTrue();
-        var poly = Surface.Export(sessionId, "dsl").Content;
-        var reapplied = Surface.Define(Surface.Open("Reapply"), poly);
-        await Assert.That(reapplied.Success).IsTrue();
-    }
-
-    [Test]
-    [Arguments("Text", "Money")]
-    [Arguments("Number", "Line")]
-    public async Task Add_Property_NamedAfterAPrimitiveKeyword_WithAValueTypeOrEntity_IsRefused(string name, string typeName) {
-        var (sessionId, _) = McpTestTools.Store.Create("NameRule");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Order"}""");
-        McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"Line"}""");
-        McpTestTools.Evolve.Add(sessionId, "value_type", """{"name":"Money"}""");
-        McpTestTools.Store.TryGet(sessionId, out var before);
-
-        var response = McpTestTools.Evolve.Add(sessionId, "property", $$"""{"entityName":"Order","name":"{{name}}","typeName":"{{typeName}}"}""");
-
-        await Assert.That(response.Success).IsFalse();
-        await Assert.That(response.Message).Contains("is not a valid name");
-        McpTestTools.Store.TryGet(sessionId, out var after);
-        await Assert.That(after.Revision).IsEqualTo(before.Revision);
-    }
-
-    [Test]
-    public async Task NameStartingWithUnderscore_IsAcceptedByAddAndByTheDsl() {
-        var (sessionId, _) = McpTestTools.Store.Create("NameRule");
-
-        var response = McpTestTools.Evolve.Add(sessionId, "entity", """{"name":"_Draft"}""");
-
-        await Assert.That(response.Success).IsTrue();
-        await Assert.That(Parses(EntityTemplate, "_Draft")).IsTrue();
     }
 }

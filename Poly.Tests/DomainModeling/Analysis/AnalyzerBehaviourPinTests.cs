@@ -315,10 +315,11 @@ public class AnalyzerBehaviourPinTests {
         var temporalPrimitives = TemporalTypeCatalog.Definitions.Select(static d => (DomainType)new DmPrimitive(d.Name, d.Semantics, []));
         return Render("match { true -> P_<row>, else -> P_<col> }; cols: " + string.Join(' ', MatchTypes),
             MatchTypes, MatchTypes, (a, b) => {
+                var match = DomainExpression.Match(
+                    [new MatchArm(DomainExpression.Literal(true), DomainExpression.Property($"P_{a}"))],
+                    DomainExpression.Property($"P_{b}"));
                 var host = Host("H", [.. MatchTypes.Select(t => new Property($"P_{t}", Ref(t), []))],
-                    policies: [new Policy("M", DomainExpression.Match(
-                        [new MatchArm(DomainExpression.Literal(true), DomainExpression.Property($"P_{a}"))],
-                        DomainExpression.Property($"P_{b}")))]);
+                    policies: [new Policy("M", DomainExpression.Equal(match, match))]);
                 return Run(Dom(BaseTypes(true), [.. temporalPrimitives, host], temporal: true));
             });
     }

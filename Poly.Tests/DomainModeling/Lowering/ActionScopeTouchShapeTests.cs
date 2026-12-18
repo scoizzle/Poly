@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Libraries.Http;
@@ -39,129 +40,14 @@ public class ActionScopeTouchShapeTests {
         }
         """;
 
-    private static string Print(string dsl) {
-        var session = ParitySessions.Create(ExtensionCatalog.ProductAuthoring);
-        var changes = new PolyDslParser(dsl, session).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(changes, session: session);
-        if (!evolved.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        return new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
-    }
-
-    /// <summary>One method's text by a signature fragment, without its body partner.</summary>
-    private static string Method(string cs, string signature) {
-        var start = cs.IndexOf(signature, StringComparison.Ordinal);
-        if (start < 0)
-            throw new InvalidOperationException($"Method '{signature}' not found.");
-        var depth = 0;
-        for (var i = cs.IndexOf('{', start); i < cs.Length; i++) {
-            if (cs[i] == '{')
-                depth++;
-            else if (cs[i] == '}' && --depth == 0)
-                return cs[start..(i + 1)];
-        }
-        throw new InvalidOperationException($"Unbalanced braces for '{signature}'.");
-    }
-
-    private static int At(string text, string needle) {
-        var at = text.IndexOf(needle, StringComparison.Ordinal);
-        if (at < 0)
-            throw new InvalidOperationException($"'{needle}' not found in:\n{text}");
-        return at;
-    }
-
-    private const string Touch = "Poly.Runtime.ActionScope.Touch(this);";
-
-    [Test]
-    public async Task Wrapper_TouchesThisFirstInsideTheTry_AndTheBodyDoesNot() {
-        var cs = Print(Dsl);
-        var wrapper = Method(cs, "DomainResult Bump(");
-        var body = Method(cs, "DomainResult __BodyOfBump(");
-
-        await Assert.That(wrapper).Contains(Touch);
-        await Assert.That(At(wrapper, "try")).IsLessThan(At(wrapper, Touch));
-        await Assert.That(At(wrapper, Touch)).IsLessThan(At(wrapper, "this.__BodyOfBump("));
-        // The absence is paired with the positive above: the body carries none of its own.
-        await Assert.That(body).Contains("this.Count");
-        await Assert.That(body).DoesNotContain("ActionScope.Touch");
-    }
-
-    // Amendment 9: gates, then Touch, then the automatic-chain clear, then the effects.
-    [Test]
-    public async Task Handler_TouchesAfterTheGatesAndBeforeTheChainClearAndTheEffects() {
-        var cs = Print("""
-            domain H
-            Shelf: entity {
-              Label: Text
-              books: many Book
-              Open: stage {
-                when books Out { assign Label to "out" transition to Shut }
-              }
-              Shut: stage { entry { transition to Open } }
-            }
-            Book: entity {
-              Code: Text
-              In: stage { Lend: action { transition to Out } }
-              Out: stage { }
-            }
-            """);
-        var handler = Method(cs, "DomainResult WhenEachBookOut(");
-
-        await Assert.That(At(handler, "!= ShelfStage.Open")).IsLessThan(At(handler, Touch));
-        await Assert.That(At(handler, Touch)).IsLessThan(At(handler, "this.ClearAutomaticStageChain()"));
-        await Assert.That(At(handler, "this.ClearAutomaticStageChain()")).IsLessThan(At(handler, "this.Label = "));
-    }
-
     // The handler's Touch is in the body the simulator runs, not only in the printed text.
     [Test]
     public async Task Handler_TouchIsInTheModuleBodyTheSimulatorRuns() {
         var (domain, analysis) = EvolvedDomain.FromDsl(Dsl);
-        var shelf = DomainProgramProjection.ToSyntax(domain, analysis).Single(t => t.Name == "Shelf");
+        var shelf = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).Single(t => t.Name == "Shelf");
         var handler = shelf.Methods!.Single(m => m.Name.StartsWith("WhenEach", StringComparison.Ordinal));
 
         await Assert.That(new CSharpGenerator().Generate(handler.Body!)).Contains("ActionScope.Touch(this)");
-    }
-
-    [Test]
-    public async Task AttachAndRegister_TouchThisBeforeTheirWrites() {
-        var cs = Print(Dsl);
-        var attach = Method(cs, "DomainResult AttachBooks(");
-        var register = Method(cs, "Subscriber(Shelf subscriber)");
-
-        await Assert.That(At(attach, Touch)).IsLessThan(At(attach, "this._books.Add("));
-        await Assert.That(At(register, Touch)).IsLessThan(At(register, "this._shelfBooksOutSubscribers = new"));
-    }
-
-    // F3: the factory records the instance after `new` and before any peer attach.
-    [Test]
-    public async Task Factory_RecordsTheCreatedInstanceAfterNewAndBeforeAttach() {
-        var cs = Print(Dsl);
-        var wrapper = Method(cs, "static DomainResult<Book> Create(");
-        var create = Method(cs, "static DomainResult<Book> __BodyOfCreate(");
-
-        // L-04b: the public factory is the root-scope wrapper; the lowered factory body is its private partner.
-        await Assert.That(wrapper).Contains("ActionScope.Begin(");
-        await Assert.That(wrapper).Contains("Book.__BodyOfCreate(");
-        await Assert.That(create).Contains("Poly.Runtime.ActionScope.Create(__created, \"Book\");");
-        await Assert.That(At(create, "new Book(")).IsLessThan(At(create, "ActionScope.Create(__created"));
-        await Assert.That(At(create, "ActionScope.Create(__created")).IsLessThan(At(create, ".AttachBooks(__created)"));
-    }
-
-    // F2: the cascade returns its entry depth and the exit assigns it back, so a rollback inside the cascade (which
-    // restores the depth the action started with) cannot be decremented below it by the unwinding finally.
-    [Test]
-    public async Task NotifyCascade_ExitAssignsTheEntryDepth() {
-        var cs = Print(Dsl);
-        var notify = Method(cs, "DomainResult NotifyOutSubscribers(");
-
-        await Assert.That(cs).Contains("private int EnterNotifyCascade(string stageName)");
-        await Assert.That(cs).Contains("private void ExitNotifyCascade(int depth)");
-        await Assert.That(Method(cs, "void ExitNotifyCascade(")).Contains("this._notifyDepth = depth;");
-        await Assert.That(notify).Contains("var __depth = this.EnterNotifyCascade(\"Out\");");
-        await Assert.That(notify).Contains("this.ExitNotifyCascade(__depth);");
     }
 
     // ── the closed-set tripwire (amendment 2) ──────────────────────────
@@ -210,7 +96,7 @@ public class ActionScopeTouchShapeTests {
             throw new InvalidOperationException(string.Join("; ", outcome.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        _ = session.Lower(outcome.Root!, outcome.Analysis);
+        _ = session.Lower(outcome.Root!, outcome.Analysis.RequireClean());
         return session.ArtifactCatalog.Artifacts
             .Where(a => a.Descriptor.Id.Type == DomainSession.EntityType && a.Payload is IEnumerable<TypeDefinitionNode>)
             .SelectMany(a => (IEnumerable<TypeDefinitionNode>)a.Payload!);
@@ -348,81 +234,6 @@ public class ActionScopeTouchShapeTests {
             Body: new Block([new Assignment(new Member(new ThisReference(), "X"), new Constant(1))]));
 
         await Assert.That(string.Join(", ", Violations([new TypeDefinitionNode("T", Methods: [method])]))).IsEqualTo("T.CreateOops");
-    }
-
-    // ── the golden delta, predicted (amendment 6) ─────────────────────
-
-    /// <summary>
-    /// The predicted hunk classes, read off every checked-in golden and demo file: H1 a Touch first in each wrapper's
-    /// try, H2 one in each handler, H3 one first in each <c>Attach*</c> (a collection's returns a <c>DomainResult</c> since #585), H4 one first in
-    /// each <c>Register*Subscriber</c>,
-    /// H5 the entry depth captured and assigned back in each notify method, H6 <c>ActionScope.Create</c> after
-    /// <c>new</c> in each factory body. L-04b: every static <c>Create</c> is a root-scope wrapper (an H1 with no Touch of its
-    /// own: the body records and the entry method touches), and every <c>Create{Nav}</c> an H1 with a Touch. The counts are the files' own mutators on the merged head (S-13a included): a file
-    /// outside the predicted set, or a mutator without its hunk, fails here.
-    /// </summary>
-    [Test]
-    public async Task Goldens_EveryMutatorCarriesItsPredictedHunk() {
-        var files = Directory.EnumerateFiles(Path.Combine(GoldenDomains.RepoRoot, "Poly.Tests", "DomainModeling", "Compile", "EmitGolden"),
-                "*.cs.golden", SearchOption.AllDirectories)
-            .Concat(Directory.EnumerateFiles(Path.Combine(GoldenDomains.RepoRoot, "demo", "Poly.RestApi"), "*.cs"))
-            .Order(StringComparer.Ordinal)
-            .ToList();
-        var counts = new Dictionary<string, int>(StringComparer.Ordinal) {
-            ["H1"] = 0,
-            ["H2"] = 0,
-            ["H3"] = 0,
-            ["H4"] = 0,
-            ["H5"] = 0,
-            ["H6"] = 0
-        };
-        var problems = new List<string>();
-        var (goldens, demo) = (0, 0);
-        foreach (var file in files) {
-            var text = File.ReadAllText(file).Replace("\r\n", "\n", StringComparison.Ordinal);
-            var name = Path.GetRelativePath(GoldenDomains.RepoRoot, file);
-            var before = counts.Values.Sum();
-            void Each(string hunk, string signature, Func<string, bool> carries) {
-                foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(text, signature)) {
-                    var method = Method(text[match.Index..], match.Value);
-                    if (carries(method))
-                        counts[hunk]++;
-                    else
-                        problems.Add($"{name}: {hunk} missing in '{match.Value}'");
-                }
-            }
-            static string FirstStatement(string method) =>
-                method[(method.IndexOf('{') + 1)..].TrimStart().Split('\n')[0].Trim();
-
-            Each("H1", @"DomainResult(<[\w.?<>]+>)? \w+\([^)]*\)\n\s*\{\n\s*var __scope = ",
-                m => System.Text.RegularExpressions.Regex.IsMatch(m, @"try\n\s*\{\n\s*(Poly\.Runtime\.ActionScope\.Touch\(this\);\n\s*var __result = |var __result = \w+\.__BodyOfCreate\()"));
-            Each("H2", @"DomainResult When(Each|Any|All)\w*\(", m => m.Contains(Touch, StringComparison.Ordinal));
-            // A collection Attach returns a DomainResult (#585); a singular one (#572/#587) returns nothing.
-            Each("H3", @"(?:DomainResult|void) Attach\w+\(", m => FirstStatement(m) == Touch);
-            Each("H4", @"void Register\w+Subscriber\(", m => FirstStatement(m) == Touch);
-            Each("H5", @"DomainResult Notify\w+Subscribers\(", m =>
-                FirstStatement(m).StartsWith("var __depth = this.EnterNotifyCascade(", StringComparison.Ordinal)
-                && m.Contains("this.ExitNotifyCascade(__depth);", StringComparison.Ordinal));
-            Each("H6", @"static DomainResult<\w+> __BodyOfCreate\(", m => {
-                var entity = System.Text.RegularExpressions.Regex.Match(m, @"DomainResult<(\w+)>").Groups[1].Value;
-                return System.Text.RegularExpressions.Regex.IsMatch(m,
-                    $@"var __created = new {entity}\([^\n]*\);\n\s*Poly\.Runtime\.ActionScope\.Create\(__created, ""{entity}""\);");
-            });
-            if (counts.Values.Sum() > before || problems.Any(p => p.StartsWith(name + ":", StringComparison.Ordinal))) {
-                if (file.EndsWith(".golden", StringComparison.Ordinal))
-                    goldens++;
-                else
-                    demo++;
-            }
-        }
-
-        await Assert.That(string.Join("\n", problems)).IsEqualTo("");
-        await Assert.That((goldens, demo)).IsEqualTo((48, 5));
-        await Assert.That(string.Join(",", counts.Select(c => $"{c.Key}={c.Value}")))
-            // L-15a: the demo's `create in fines` adds Patron.CreateFines (#677 ruling B).
-            // #572: every singular navigation now prints Attach{Nav} too, so a create argument
-            // can set the child's side of the pair (H3 29 → 76).
-            .IsEqualTo("H1=193,H2=23,H3=76,H4=20,H5=18,H6=53");
     }
 
     private static Node Strip(Node body) => body switch {

@@ -11,6 +11,9 @@ public class AstShapeFuzzTests {
     static IReadOnlyList<(AstShapeGenerator.GeneratedCase Case, ParityRow Row)> Run(IEnumerable<AstShapeGenerator.GeneratedCase> cases) =>
         [.. cases.Select(c => (c, AstParity.Compare(c.Label, c.Program)))];
 
+    /// <summary>The default seed's Roslyn differential, run once for every test that reads it.</summary>
+    static readonly Lazy<IReadOnlyList<(AstShapeGenerator.GeneratedCase Case, ParityRow Row)>> DefaultRows = new(() => Run(DefaultSet));
+
     [Test]
     public async Task Generate_SameSeedTwice_ProducesIdenticalPrograms() {
         var first = AstShapeGenerator.Generate(AstShapeGenerator.DefaultSeed);
@@ -92,7 +95,7 @@ public class AstShapeFuzzTests {
 
     [Test]
     public async Task DefaultSeed_PrintedCSharp_AgreesWithTheVm() {
-        var rows = Run(DefaultSet);
+        var rows = DefaultRows.Value;
 
         var disagreements = rows.Where(r => !r.Row.Agrees && !AstParity.KnownDivergences.Any(d => d.Matches(r.Row)))
             .Select(r => r.Row.Describe()).ToList();
@@ -101,7 +104,7 @@ public class AstShapeFuzzTests {
 
     [Test]
     public async Task DefaultSeed_Verdict_IsNotVacuous() {
-        var rows = Run(DefaultSet);
+        var rows = DefaultRows.Value;
 
         var bothExecuted = rows.Count(r => r.Row.Vm == ParityDisposal.Executed && r.Row.Printed == ParityDisposal.Executed);
         var bothRejected = rows.Count(r => r.Row.RejectedOnBothSides);
@@ -120,9 +123,7 @@ public class AstShapeFuzzTests {
         // The writer erases SuspendNode and prints its child while the VM signals "suspend": a real,
         // already-recorded asymmetry. It stands in for "a writer arm was mutated" without touching the writer.
         var wrong = new AstShapeGenerator.GeneratedCase("injected#wrong", new SuspendNode(new Constant(7L)), "SuspendNode(7)");
-        var cases = DefaultSet.Take(10).Append(wrong).ToList();
-
-        var rows = Run(cases);
+        var rows = DefaultRows.Value.Take(10).Concat(Run([wrong])).ToList();
         var disagreements = rows.Where(r => !r.Row.Agrees).Select(r => r.Case.Label).ToList();
 
         await Assert.That(disagreements).IsEquivalentTo(["injected#wrong"]);

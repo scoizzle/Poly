@@ -19,7 +19,7 @@ public class EnumStageNameCollisionTests {
                 }
                 """).Parse());
 
-        var analysis = result.Succeeded ? DomainModelAnalyzer.Analyze(result.Root!) : result.Analysis;
+        var analysis = result.Analysis;
         var errors = analysis.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .ToList();

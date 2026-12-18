@@ -26,7 +26,7 @@ public sealed class ArtifactContributorCallerTests {
         var contributor = new HostFileContributor();
         var (domain, analysis, session) = Evolve(Spotless, contributor);
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
 
         await Assert.That(files.Select(f => f.FileName).SequenceEqual(["Item.cs", "Poly.Types.cs", "Host.txt"])).IsTrue();
         var host = files.Single(f => f.FileName == "Host.txt");
@@ -89,7 +89,7 @@ public sealed class ArtifactContributorCallerTests {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Spotless);
         await Assert.That(session.Artifacts.Count).IsEqualTo(0);
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
 
         await Assert.That(files.Select(f => f.FileName).SequenceEqual(["Item.cs", "Poly.Types.cs"])).IsTrue();
     }
@@ -99,8 +99,8 @@ public sealed class ArtifactContributorCallerTests {
         var contributor = new HostFileContributor();
         var (domain, analysis, session) = Evolve(Spotless, contributor);
 
-        var first = session.Emit(domain, analysis);
-        var second = session.Emit(domain, analysis);
+        var first = session.Emit(domain, analysis.RequireClean());
+        var second = session.Emit(domain, analysis.RequireClean());
 
         await Assert.That(first.Count(f => f.FileName == "Host.txt")).IsEqualTo(1);
         await Assert.That(second.Count(f => f.FileName == "Host.txt")).IsEqualTo(1);

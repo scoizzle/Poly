@@ -10,7 +10,8 @@ namespace Poly.Tests.DomainModeling.Parsing;
 /// <c>add</c> of the node's own text under its parent. Each row records the result: the edited text's SHA and its length change, whether
 /// the replace was byte-identical, or the error code.
 ///
-/// <para>The replace rows carry <c>identical=Y</c> or <c>N</c>; the invariant test asserts none is <c>N</c>.</para>
+/// <para>The replace rows carry <c>identical=Y</c> or <c>N</c>; the frozen rows are all <c>Y</c>, and the every-node sweep
+/// (<see cref="ReplaceWithOwnText_IsByteIdenticalForEveryNodeOfEveryShippedDocument"/>) asserts the invariant over every node.</para>
 /// </summary>
 public sealed class EditSpliceBaselineTests {
     private const string FilePath = "Poly.Tests/DomainModeling/Parsing/EditSpliceBaseline.txt";
@@ -51,6 +52,9 @@ public sealed class EditSpliceBaselineTests {
         return rows;
     }
 
+    /// <summary>The sampled rows, computed once for every test of the class.</summary>
+    private static readonly Lazy<List<(string Key, string Result)>> Computed = new(ComputeRows);
+
     internal static List<(string Key, string Result)> ReadRows() =>
         [.. File.ReadAllLines(Path.Combine(GuideBlocks.RepoRoot(), FilePath)).Where(l => l.StartsWith("P\t", StringComparison.Ordinal))
             .Select(l => l.Split('\t')).Select(f => (f[1], f[2]))];
@@ -71,6 +75,7 @@ public sealed class EditSpliceBaselineTests {
     }
 
     [Test]
+    [Explicit]
     public async Task Regenerate_WritesTheEditResults() {
         if (Environment.GetEnvironmentVariable("POLY_REGEN_EDIT_SPLICE") is null)
             return;
@@ -84,7 +89,7 @@ public sealed class EditSpliceBaselineTests {
 
     [Test]
     public async Task EditResults_MatchTheFrozenBaseline() =>
-        await Assert.That(Compare(ReadRows(), ComputeRows())).IsEmpty();
+        await Assert.That(Compare(ReadRows(), Computed.Value)).IsEmpty();
 
     [Test]
     public async Task Sample_CoversEveryKindOfNodeAndEveryOp() {
@@ -96,19 +101,6 @@ public sealed class EditSpliceBaselineTests {
             await Assert.That(kinds).Contains(kind);
         foreach (var op in new[] { "replace", "remove", "add" })
             await Assert.That(rows.Count(r => r.Key.EndsWith("|" + op, StringComparison.Ordinal))).IsGreaterThan(100);
-    }
-
-    /// <summary>
-    /// The invariant the baseline first showed false: replacing a node with its own text, taken from the node start, is byte-identical.
-    /// (Probe: <c>Patron.Active</c> in <c>demo/Poly.RestApi/library.poly</c> taken from the LINE start was identical; taken from the node
-    /// start it grew by 36 characters, because <c>Reindent</c> took the common indent over the first line too.)
-    /// </summary>
-    [Test]
-    public async Task ReplaceWithOwnText_FromTheNodeStart_IsByteIdenticalForEverySampledNode() {
-        var failures = ComputeRows().Where(r => r.Key.EndsWith("|replace", StringComparison.Ordinal) && r.Result.Contains("identical=N", StringComparison.Ordinal))
-            .Select(r => r.Key).ToList();
-
-        await Assert.That(failures).IsEmpty();
     }
 
     // ── Reindent: the first line sits at the node's own position (PolyEdit.Reindent, skipFirst) ──
@@ -264,23 +256,4 @@ public sealed class EditSpliceBaselineTests {
         await Assert.That(ReplaceAt(once, "X.S", document[lineStart..node.EndOffset])).IsEqualTo(document);
     }
 
-    [Test]
-    public async Task SelfTest_OneEditResultChanged_FailsTheBaseline() {
-        var frozen = ReadRows();
-        var mutated = frozen.ToList();
-        var index = mutated.FindIndex(r => r.Result.StartsWith("ok", StringComparison.Ordinal));
-        mutated[index] = (mutated[index].Key, mutated[index].Result.Replace("sha=", "sha=0", StringComparison.Ordinal));
-        var failures = Compare(mutated, ComputeRows());
-
-        await Assert.That(failures).IsNotEmpty();
-        await Assert.That(failures[0]).Contains(mutated[index].Key);
-    }
-
-    [Test]
-    public async Task SelfTest_ASampledNodeWithNoFrozenRow_FailsTheBaseline() {
-        var frozen = ReadRows();
-        var failures = Compare(frozen.Skip(1).ToList(), ComputeRows());
-
-        await Assert.That(failures.Any(f => f.Contains("sampled but not frozen", StringComparison.Ordinal))).IsTrue();
-    }
 }

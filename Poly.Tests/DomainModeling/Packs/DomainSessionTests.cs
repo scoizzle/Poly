@@ -117,7 +117,7 @@ public sealed class DomainSessionTests {
         ]);
         var analysis = session.Analyze(domain);
         await Assert.That(analysis.HasErrors).IsTrue();
-        await Assert.That(() => session.Lower(domain, analysis))
+        await Assert.That(() => session.Lower(domain, analysis.RequireClean()))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("Item");
     }
@@ -132,7 +132,7 @@ public sealed class DomainSessionTests {
             .AddActionToStage("Item", "Open", "Go")
             .Apply(session: session);
         await Assert.That(result.Succeeded).IsTrue();
-        var files = session.Emit(result.Root!, result.Analysis);
+        var files = session.Emit(result.Root!, result.Analysis.RequireClean());
         var source = string.Join('\n', files.Select(f => f.Source));
         await Assert.That(source).Contains("bool Ready(");
         await Assert.That(source).Contains("blocked by policy 'Ready'");
@@ -175,7 +175,7 @@ public sealed class DomainSessionTests {
         var domain = evolved.Root;
         var session = DomainSession.Open(domain);
         var analysis = session.Analyze(domain);
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         await Assert.That(files.Any(f => f.FileName == "Book.cs")).IsTrue();
         await Assert.That(files.Any(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal))).IsFalse();
     }

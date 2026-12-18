@@ -132,6 +132,7 @@ public sealed class Matcher<TToken, TTokenKind>
             failure = Report(tracker.Entries, tracker.Far, committed: false);
         }
         catch (CommitAbort abort) {
+            // LOCAL: an unrescued commit unwinds the recursive match to this entry, which reports it.
             failure = abort.Failure;
         }
         finally {

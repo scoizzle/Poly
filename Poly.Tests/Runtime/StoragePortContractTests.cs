@@ -54,18 +54,6 @@ public class StoragePortContractTests {
     }
 
     [Test]
-    public async Task IStoragePort_DeclaresAtomicTryReserve() {
-        await Assert.That(typeof(IStoragePort).Namespace).IsEqualTo("Poly.Runtime");
-
-        var tryReserve = typeof(IStoragePort).GetMethod("TryReserve");
-        await Assert.That(tryReserve).IsNotNull();
-        await Assert.That(tryReserve!.ReturnType).IsEqualTo(typeof(bool));
-        var parameters = tryReserve.GetParameters();
-        await Assert.That(parameters.Length).IsEqualTo(3);
-        await Assert.That(parameters.All(p => p.ParameterType == typeof(string))).IsTrue();
-    }
-
-    [Test]
     public async Task TryReserve_200ParallelSameKey_ExactlyOneWins() {
         // 200 dedicated threads, released together, race 500 keys through one port. A
         // check-then-add without the lock lets two threads win the same key.

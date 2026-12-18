@@ -944,7 +944,7 @@ public static partial class AbiEmitter {
 
         public (LabelTarget breakLabel, LabelTarget continueLabel) ResolveLoopLabels(string? name) {
             if (_loopScopes.Count == 0)
-                throw new InvalidOperationException("VM compile rejected: break/continue outside an enclosing loop.");
+                throw new VmCompileRejectedException("break/continue outside an enclosing loop.");
             int current = _currentCleanup?.Depth ?? 0;
             if (name is null) {
                 var innermost = _loopScopes.Peek();
@@ -957,8 +957,8 @@ public static partial class AbiEmitter {
                     return (scope.breakLabel, scope.continueLabel);
                 }
             }
-            throw new InvalidOperationException(
-                $"VM compile rejected: no enclosing loop with label '{name}'.");
+            throw new VmCompileRejectedException(
+                $"no enclosing loop with label '{name}'.");
         }
 
         /// <summary>A break or continue that leaves a lowered try/finally, using or foreach would skip its
@@ -966,8 +966,8 @@ public static partial class AbiEmitter {
         /// IT0008 first).</summary>
         private static void RejectCleanupCrossing(int loopDepth, int currentDepth) {
             if (currentDepth > loopDepth)
-                throw new InvalidOperationException(
-                    "VM compile rejected: break/continue leaves a try/finally, using or foreach that contains a yield (IT0008).");
+                throw new VmCompileRejectedException(
+                    "break/continue leaves a try/finally, using or foreach that contains a yield (IT0008).");
         }
 
         private readonly Dictionary<string, LabelTarget> _labels = new();

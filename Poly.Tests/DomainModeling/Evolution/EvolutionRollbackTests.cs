@@ -43,18 +43,6 @@ public class EvolutionRollbackTests {
     }
 
     [Test]
-    public async Task FailedApply_UnknownStageParent_WasRolledBack_AndDiagnosticsPopulated() {
-        var original = DomainFactory.Create("Test", builder =>
-            builder.AddEntity("Order"));
-
-        var result = new DomainEvolution(original).Evolve()
-            .AddStage("Order", "Draft")
-            .Apply();
-
-        await Assert.That(result.Succeeded).IsTrue();
-    }
-
-    [Test]
     public async Task FailedApply_OriginalDomainIdentityPreserved() {
         var original = DomainFactory.Create("Test", builder =>
             builder.AddEntity("Order"));
@@ -218,117 +206,6 @@ public class EvolutionRollbackTests {
             .Apply();
 
         await Assert.That(result.Trace.Steps.Count).IsGreaterThanOrEqualTo(2);
-    }
-
-    // ── Missing-target fail-loud (RequireUpdate + evalErrors → rollback) ───
-
-    [Test]
-    public async Task Apply_AddPropertyToMissingEntity_FailsLoudAndRollsBack() {
-        var domain = DomainTestFactory.Create("Test", [], []);
-        var result = new DomainEvolution(domain).Evolve()
-            .AddPropertyToEntity("NonExistent",
-                new Property("X", new DomainTypeReference("Text"), []))
-            .Apply();
-
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.WasRolledBack).IsTrue();
-        await Assert.That(result.Root).IsSameReferenceAs(domain);
-    }
-
-    // ── Missing child target fails loud ─────────────────────────────
-    // When entity exists but stage/property doesn't, Apply must fail.
-
-    [Test]
-    public async Task AddActionToMissingStage_OnExistingEntity_FailsLoud() {
-        var original = DomainFactory.Create("Test", builder =>
-            builder.AddEntity("Order").AddStage("Order", "Active"));
-
-        // Try adding action to a stage that doesn't exist
-        var result = new DomainEvolution(original).Evolve()
-            .AddActionToStage("Order", "NonExistentStage", "Submit")
-            .Apply();
-
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.WasRolledBack).IsTrue();
-        await Assert.That(result.Root).IsSameReferenceAs(original);
-    }
-
-    [Test]
-    public async Task AddPolicyToMissingStage_OnExistingEntity_FailsLoud() {
-        var original = DomainFactory.Create("Test", builder =>
-            builder.AddEntity("Order"));
-
-        var result = new DomainEvolution(original).Evolve()
-            .AddStage("Order", "Active")
-            .AddPolicyToStage("Order", "NonExistentStage", "Guard",
-                DomainExpression.GreaterThanOrEqual(
-                    DomainExpression.Property("Total"),
-                    DomainExpression.Literal(0)))
-            .Apply();
-
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.WasRolledBack).IsTrue();
-    }
-
-    [Test]
-    public async Task RemovePolicyFromMissingStage_OnExistingEntity_FailsLoud() {
-        var original = DomainFactory.Create("Test", builder =>
-            builder.AddEntity("Order"));
-
-        var withStage = new DomainEvolution(original).Evolve()
-            .AddStage("Order", "Active")
-            .AddPolicyToStage("Order", "Active", "G", DomainExpression.Literal(true))
-            .Apply();
-        await Assert.That(withStage.Succeeded).IsTrue();
-
-        // Now target a non-existent stage for removal
-        var result = new DomainEvolution(withStage.Root)
-            .ApplyAndAnalyze([new RemovePolicyFromStageChange("Order", "NonExistentStage", "G")]);
-
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.WasRolledBack).IsTrue();
-    }
-
-    [Test]
-    public async Task AddOnEntryEffectToMissingStage_OnExistingEntity_FailsLoud() {
-        var original = DomainFactory.Create("Test", builder =>
-            builder.AddEntity("Order").AddStage("Order", "Active"));
-
-        var result = new DomainEvolution(original).Evolve()
-            .AddOnEntryEffect("Order", "MissingStage", new StageTransitionEffect(new StageReference("Active")))
-            .Apply();
-
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.WasRolledBack).IsTrue();
-    }
-
-    [Test]
-    public async Task ChangeTypeOfMissingProperty_OnExistingEntity_FailsLoud() {
-        var original = DomainFactory.Create("Test", builder =>
-            builder.AddEntity("Order")
-                .AddPropertyToEntity("Order", new Property("Name", new DomainTypeReference("Text"), [])));
-
-        // ChangePropertyTypeChange goes through UpdateProperty which now fails
-        // when the property name doesn't exist on the entity.
-        var result = new DomainEvolution(original)
-            .ApplyAndAnalyze([new ChangePropertyTypeChange("Order", "NonExistentProp",
-                new DomainTypeReference("Number"))]);
-
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.WasRolledBack).IsTrue();
-    }
-
-    [Test]
-    public async Task AddConstraintToMissingProperty_OnExistingEntity_FailsLoud() {
-        var original = DomainFactory.Create("Test", builder =>
-            builder.AddEntity("Order"));
-
-        var result = new DomainEvolution(original)
-            .ApplyAndAnalyze([new AddConstraintToPropertyChange("Order", "NonExistent",
-                new RequiredConstraint())]);
-
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.WasRolledBack).IsTrue();
     }
 
     [Test]

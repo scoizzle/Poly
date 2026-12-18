@@ -173,7 +173,7 @@ internal static class NodeFactCorpus {
     }
 
     private static IEnumerable<(string Source, string Text)> Texts() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         foreach (var (kind, text) in AddedTexts)
             yield return ($"added corpus case for {kind}: {text}", text);
         var goldenRoot = Path.Combine(root, "Poly.Tests", "DomainModeling", "Compile", "EmitGolden");
@@ -210,16 +210,6 @@ internal static class NodeFactCorpus {
     private static string OneLine(string text) {
         var line = text.ReplaceLineEndings(" ").Trim();
         return line.Length <= 60 ? line : line[..60] + "…";
-    }
-
-    private static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
     }
 
     /// <summary>

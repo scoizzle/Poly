@@ -75,8 +75,8 @@ public sealed class EntityKeyDesignationTests {
         var keyedAnalysis = DomainModelAnalyzer.Analyze(keyed);
         var unkeyedAnalysis = DomainModelAnalyzer.Analyze(unkeyed);
         await Assert.That(keyedAnalysis.Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error)).IsFalse();
-        var keyedCs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(keyed, keyedAnalysis));
-        var unkeyedCs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(unkeyed, unkeyedAnalysis));
+        var keyedCs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(keyed, keyedAnalysis.RequireClean()));
+        var unkeyedCs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(unkeyed, unkeyedAnalysis.RequireClean()));
         await Assert.That(keyedCs).IsEqualTo(unkeyedCs);
     }
 

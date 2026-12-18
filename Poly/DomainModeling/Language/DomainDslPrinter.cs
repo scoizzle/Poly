@@ -8,6 +8,15 @@ using ValueType = Poly.DomainModeling.Ontology.ValueType;
 
 namespace Poly.DomainModeling.Language;
 
+/// <summary>An expression printed as DSL text, or the printer's no-mapping error.</summary>
+public union ExpressionPrintResult(PrintedExpressionText, ExpressionPrintFailure);
+
+/// <summary>A single expression's DSL spelling.</summary>
+public sealed record PrintedExpressionText(string Text);
+
+/// <summary>The printer's error when the session has no print mapping for the expression.</summary>
+public sealed record ExpressionPrintFailure(Exception Error);
+
 /// <summary>
 /// Canonical printer for the product Poly DSL (domain-graph walk).
 /// GI-6: expression print resolves binders → Grammar <c>Printer</c> →
@@ -188,6 +197,22 @@ public sealed partial class DomainDslPrinter {
     }
 
     /// <summary>
+    /// The failure-returning form of <see cref="PrintExpressionText"/>: the printer's error
+    /// when the expression has no print mapping in this session, instead of throwing it to the caller.
+    /// </summary>
+    public ExpressionPrintResult TryPrintExpressionText(DomainExpression expression) {
+        ArgumentNullException.ThrowIfNull(expression);
+        try {
+            return new PrintedExpressionText(PrintExpression(expression));
+        }
+        // LOCAL: a no-mapping error unwinds to this entry point, which turns it into the failure case;
+        // it never crosses the printer's public API.
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) {
+            return new ExpressionPrintFailure(ex);
+        }
+    }
+
+    /// <summary>
     /// Table print for a bound expression: Grammar <see cref="Printer{TToken,TTokenKind}"/>
     /// → <see cref="DslTokenWriter"/>. A binder-supplied fill carries the pack spelling
     /// (e.g. <c>MAGIC</c>, <c>12 days</c>); otherwise the built-in per-type fill supplies
@@ -262,7 +287,7 @@ public sealed partial class DomainDslPrinter {
     /// </summary>
     private void AppendPrintedConstraints(IEnumerable<Constraint> constraints) {
         foreach (var c in constraints) {
-            if (ConstraintKinds.Of(c) is { PrintedInDsl: false })
+            if (!ConstraintKinds.Of(c).PrintedInDsl)
                 continue;
             _sb.Append(' ');
             _sb.Append(PrintConstraint(c));

@@ -12,6 +12,19 @@ internal sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNam
     private readonly ConcurrentDictionary<string, ClrTypeDefinition> _types = new();
 
     /// <summary>
+    /// Names that resolved to no type, each with the assembly-load generation it was looked up under. A miss scans
+    /// every loaded assembly (and loads this assembly's references), and bare names are tried against every imported
+    /// namespace, so most lookups are misses; one is remembered only while no assembly has loaded since, so a name
+    /// still resolves once an assembly that declares it loads.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, int> _misses = new();
+
+    private static int _loadGeneration;
+
+    static ClrTypeDefinitionRegistry() =>
+        AppDomain.CurrentDomain.AssemblyLoad += static (_, _) => Interlocked.Increment(ref _loadGeneration);
+
+    /// <summary>
     /// Gets a thread-safe lazy resolver for a runtime <see cref="Type"/>.
     /// If the type is already cached, returns a pre-initialized lazy wrapper.
     /// </summary>
@@ -81,6 +94,10 @@ internal sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNam
         if (_types.TryGetValue(name, out var existing)) {
             return existing;
         }
+        // Read before the scan: an assembly that loads during it bumps the generation, so the miss is not kept.
+        var generation = Volatile.Read(ref _loadGeneration);
+        if (_misses.TryGetValue(name, out var missedAt) && missedAt == generation)
+            return null;
 
         var clrType = Type.GetType(name) ?? ResolveLoadedAssemblyType(name);
         if (clrType is null) {
@@ -88,6 +105,7 @@ internal sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNam
             clrType = ResolveLoadedAssemblyType(name);
         }
         if (clrType is null) {
+            _misses[name] = generation;
             return null;
         }
 

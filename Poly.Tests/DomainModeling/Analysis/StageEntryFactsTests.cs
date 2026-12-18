@@ -248,7 +248,7 @@ public class StageEntryFactsTests {
     // or apply are recorded and capped, so the sweep cannot pass by skipping the corpus.
     [Test]
     public async Task EntryAssignedProperties_IsSupersetOfFlatHelper_AcrossCorpus() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         var mismatches = new List<string>();
         var skipped = new List<string>();
         var entities = 0;
@@ -472,7 +472,7 @@ public class StageEntryFactsTests {
     // entity of every corpus file that analyzes. The counts keep the pass from being vacuous.
     [Test]
     public async Task LifecyclePropertyName_MatchesAnalyzer_AcrossCorpus() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         var mismatches = new List<string>();
         var staged = 0;
         var withLifecycle = 0;
@@ -541,82 +541,8 @@ public class StageEntryFactsTests {
         }
     }
 
-    // S-04's OnEntry-chain-only walk, kept test-local so the corpus delta can be computed.
-    private static HashSet<string> OnEntryChainOnly(Entity entity) {
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        if (entity.InitialStage() is not { } initial)
-            return names;
-        var visited = new HashSet<string>(StringComparer.Ordinal);
-        var pending = new Queue<Stage>();
-        pending.Enqueue(initial);
-        while (pending.Count > 0) {
-            var stage = pending.Dequeue();
-            if (!visited.Add(stage.Name))
-                continue;
-            foreach (var effect in EffectHelpers.FlattenEffects(stage.OnEntryEffects)) {
-                switch (effect) {
-                    case AssignEffect { Target: PropertyAccess property }:
-                        names.Add(property.Name);
-                        break;
-                    case StageTransitionEffect transition when entity.Stages.FirstOrDefault(
-                        candidate => string.Equals(candidate.Name, transition.TargetStage.StageName, StringComparison.Ordinal)) is { } next:
-                        pending.Enqueue(next);
-                        break;
-                }
-            }
-        }
-        return names;
-    }
-
-    // S7: the corpus delta. Entities whose create-time set now exceeds S-04's OnEntry-chain-only
-    // set, i.e. the models whose verdict changes when S-14 consumes the fact.
-    [Test]
-    public async Task EntryAssignedProperties_CorpusDelta_AgainstOnEntryChainOnly() {
-        var root = FindRepoRoot();
-        var delta = new List<string>();
-        var entities = 0;
-
-        foreach (var path in Directory.EnumerateFiles(root, "*.poly", SearchOption.AllDirectories)
-                     .Where(p => !IsBuildOutput(root, p))
-                     .Order(StringComparer.Ordinal)) {
-            var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
-            MutationResult applied;
-            try {
-                applied = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-                    .Apply(new PolyDslParser(File.ReadAllText(path)).Parse());
-            }
-            catch (Exception) {
-                continue;
-            }
-            if (!applied.Succeeded)
-                continue;
-            foreach (var entity in applied.Root.Types.OfType<Entity>()) {
-                entities++;
-                var widened = StageEntryFacts.EntryAssignedProperties(entity, applied.Root)
-                    .Where(name => !OnEntryChainOnly(entity).Contains(name))
-                    .Order(StringComparer.Ordinal)
-                    .ToList();
-                if (widened.Count > 0)
-                    delta.Add($"{relative}:{entity.Name}:{{{string.Join(",", widened)}}}");
-            }
-        }
-
-        await Assert.That(entities).IsGreaterThanOrEqualTo(50);
-        await Assert.That(delta).IsEquivalentTo(Array.Empty<string>(), StringComparer.Ordinal);
-    }
-
     private static bool IsBuildOutput(string root, string path) =>
         Path.GetRelativePath(root, path)
             .Split(Path.DirectorySeparatorChar)
             .Any(segment => segment is "bin" or "obj" or "node_modules" or ".git");
-
-    private static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
-    }
 }

@@ -199,8 +199,13 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     private void WalkPolicy(
         AnalysisContext context, Policy policy, Dictionary<string, string> props, Dictionary<string, string>? parameters,
         Dictionary<string, EnumType> enumTypes, WalkedExpressions walked) {
+        if (walked.Contains(policy.Expression, parameters, props)) return;
         WalkExpression(context, policy.Expression, props, parameters, enumTypes, walked);
-        StampOptionalBoolean(context, policy.Expression, InferType(context, policy.Expression, props, parameters, enumTypes));
+        var type = InferType(context, policy.Expression, props, parameters, enumTypes);
+        if (IsTyped(type) && Family(type) is not TypeFamily.Boolean)
+            Report(context, policy.Expression,
+                $"policy '{policy.Name}' body must be Boolean (got '{Describe(type)}')");
+        StampOptionalBoolean(context, policy.Expression, type);
     }
 
     /// <summary>A subscription's effects read its peer binder (<c>when Rel Stage as o</c>) as the relationship's target.</summary>
@@ -222,6 +227,10 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     /// </summary>
     private sealed class WalkedExpressions {
         private readonly Dictionary<string, HashSet<Node>> _byScope = new(StringComparer.Ordinal);
+
+        public bool Contains(
+            DomainExpression expr, Dictionary<string, string>? parameters, Dictionary<string, string> props) =>
+            _byScope.TryGetValue(ScopeOf(expr, parameters, props), out var seen) && seen.Contains(expr);
 
         public bool TryEnter(
             DomainExpression expr, Dictionary<string, string>? parameters, Dictionary<string, string> props) {
@@ -598,13 +607,8 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         var printer = context.GetTypeLookup()?.Domain is { } domain
             ? new Language.DomainDslPrinter(RuntimeAnalysisCache.Session(domain))
             : new Language.DomainDslPrinter();
-        try {
-            return printer.PrintExpressionText(expr);
-        }
-        catch (InvalidOperationException) {
-            // A library form with no print mapping in this session (a test pack's own literal).
-            return expr.GetType().Name;
-        }
+        // A library form with no print mapping in this session (a test pack's own literal) names its type.
+        return printer.TryPrintExpressionText(expr) is PrintedExpressionText printed ? printed.Text : expr.GetType().Name;
     }
 
     private void CheckBooleanOperands(

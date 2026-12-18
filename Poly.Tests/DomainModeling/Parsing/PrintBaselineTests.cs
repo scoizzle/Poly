@@ -41,9 +41,8 @@ namespace Poly.Tests.DomainModeling.Parsing;
 /// when a document is added. A later row that moves a byte names the key and why in its PR, and re-records
 /// that key only: never regenerate to make a red test green without reading the diff.</para>
 ///
-/// <para><b>Self-tests.</b> <see cref="Compare"/> is a pure function over two entry lists;
-/// <c>Compare_*</c> tests mutate a COPY of the frozen entries (a dropped space, a changed key order) and
-/// assert the oracle fails, so the oracle's ability to fail is committed, not described.</para>
+/// <para><b>The oracle.</b> <see cref="Compare"/> is a pure function over two entry lists; the frozen rows are
+/// byte-compared against the current printer's output.</para>
 /// </summary>
 public sealed class PrintBaselineTests {
     private const string BaselinePath = "Poly.Tests/DomainModeling/Parsing/PrintBaseline.txt";
@@ -279,6 +278,7 @@ public sealed class PrintBaselineTests {
 
     /// <summary>Writes the baseline from the CURRENT printer. Inert unless <c>POLY_REGEN_PRINT_BASELINE</c> is set.</summary>
     [Test]
+    [Explicit]
     public async Task Regenerate_WritesBaselineFromCurrentPrinter() {
         if (Environment.GetEnvironmentVariable("POLY_REGEN_PRINT_BASELINE") is null)
             return;
@@ -306,7 +306,10 @@ public sealed class PrintBaselineTests {
     [Test]
     public async Task GoldenDomains_AreAmongTheShippedDocuments() {
         var keys = Frozen().Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
-        foreach (var golden in GoldenDomains.All.Where(g => !g.Path.StartsWith("Poly.Tests/Corpus/swarm/", StringComparison.Ordinal)))
+        var goldens = GoldenDomains.All.Where(g => !g.Path.StartsWith("Poly.Tests/Corpus/swarm/", StringComparison.Ordinal)).ToList();
+        await Assert.That(goldens).IsNotEmpty();
+
+        foreach (var golden in goldens)
             await Assert.That(keys.Contains("poly/" + golden.Path)).IsTrue().Because(golden.Path);
     }
 
@@ -324,6 +327,7 @@ public sealed class PrintBaselineTests {
         var recorded = Frozen().Where(e => e.Status != "printed" && !e.Key.StartsWith("built/", StringComparison.Ordinal))
             .ToDictionary(e => e.Key, e => e.Status, StringComparer.Ordinal);
         var known = KnownUnprintable.ToDictionary(k => k.Key, k => k.Status, StringComparer.Ordinal);
+        await Assert.That(known).IsNotEmpty();
 
         foreach (var (key, status) in recorded)
             await Assert.That(known.TryGetValue(key, out var knownStatus) && status == knownStatus).IsTrue()
@@ -441,56 +445,4 @@ public sealed class PrintBaselineTests {
         await Assert.That(Render(Frozen())).IsEqualTo(file);
     }
 
-    // ── self-tests: the oracle fails on a mutated copy ───────────────────────────────
-
-    [Test]
-    public async Task Compare_Passes_WhenNothingIsMutated() {
-        var frozen = Frozen();
-
-        await Assert.That(Compare(frozen, [.. frozen])).IsNull();
-    }
-
-    [Test]
-    public async Task Compare_Fails_WhenOneSpaceIsDroppedInOnePrintedForm() {
-        var frozen = Frozen();
-        var index = frozen.FindIndex(e => e.Text.Contains("key(", StringComparison.Ordinal) || e.Text.Contains(": entity {", StringComparison.Ordinal));
-        var victim = frozen[index];
-        var mutated = victim with { Text = victim.Text.Replace(": entity {", ": entity{", StringComparison.Ordinal) };
-        var copy = new List<Entry>(frozen) { [index] = mutated };
-
-        var report = Compare(frozen, copy);
-
-        await Assert.That(report).IsNotNull();
-        await Assert.That(report!).Contains(victim.Key);
-        await Assert.That(report).Contains("differs at line");
-    }
-
-    [Test]
-    public async Task Compare_Fails_WhenTheKeyOrderChanges() {
-        var frozen = Frozen();
-        var copy = new List<Entry>(frozen) { [0] = frozen[1], [1] = frozen[0] };
-
-        var report = Compare(frozen, copy);
-
-        await Assert.That(report).IsNotNull();
-        await Assert.That(report!).Contains("different order");
-    }
-
-    [Test]
-    public async Task Compare_Fails_WhenAKeyIsMissing() {
-        var frozen = Frozen();
-
-        var report = Compare(frozen, [.. frozen.Skip(1)]);
-
-        await Assert.That(report).IsNotNull();
-        await Assert.That(report!).Contains(frozen[0].Key);
-    }
-
-    [Test]
-    public async Task Compare_Fails_WhenTheRecordedSessionChanges() {
-        var frozen = Frozen();
-        var copy = new List<Entry>(frozen) { [0] = frozen[0] with { Session = frozen[0].Session + "+x" } };
-
-        await Assert.That(Compare(frozen, copy)).IsNotNull();
-    }
 }

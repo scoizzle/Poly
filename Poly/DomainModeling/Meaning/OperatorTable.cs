@@ -63,6 +63,5 @@ internal static class OperatorTable {
         ComparisonKind.LessThanOrEqual => OperatorKind.LessThanOrEqual,
         ComparisonKind.GreaterThan => OperatorKind.GreaterThan,
         ComparisonKind.GreaterThanOrEqual => OperatorKind.GreaterThanOrEqual,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Undefined comparison kind.")
     };
 }

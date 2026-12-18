@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
 
@@ -17,7 +18,7 @@ public sealed class EveryConceptHasTreeTests {
     private static readonly string[] InvalidProbes = ["nested-invoke-type-mismatch.poly", "restaurant.poly"];
 
     public static IEnumerable<string> SampleDomains() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         var live = new[] { "docs/probes", "demo/live" }
             .Select(r => Path.Combine(root, r))
             .Where(Directory.Exists)
@@ -46,7 +47,7 @@ public sealed class EveryConceptHasTreeTests {
     [MethodDataSource(nameof(SampleDomains))]
     public async Task Lower_EveryConcept_HasItsTreeByName(string relativePath) {
         var (session, domain, analysis) = EmitGoldenTests.AnalyzeSampleFile(relativePath);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var catalog = session.ArtifactCatalog;
         var gaps = LoadGaps();
         var missing = new List<string>();
@@ -377,7 +378,7 @@ public sealed class EveryConceptHasTreeTests {
     }
 
     private static IReadOnlyList<Gap> LoadGaps() {
-        var path = Path.Combine(FindRepoRoot(), "Poly.Tests", "DomainModeling", "Compile", "h4-known-gaps.txt");
+        var path = Path.Combine(GoldenDomains.RepoRoot, "Poly.Tests", "DomainModeling", "Compile", "h4-known-gaps.txt");
         var gaps = new List<Gap>();
         foreach (var line in File.ReadAllLines(path)) {
             if (line.Length == 0 || line[0] == '#')
@@ -392,15 +393,4 @@ public sealed class EveryConceptHasTreeTests {
     }
 
     private sealed record Gap(string Kind, string Key);
-
-    private static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "Poly.sln"))
-                || File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
-    }
 }

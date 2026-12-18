@@ -47,13 +47,9 @@ public sealed class StageRequireAtCreateTests {
 
         var refused = executor.Create("Case", Values(("Cleared", true)));
 
+        // The refusal itself is Create_StageRequire_IsTheSameRefusalOnBothHosts. The create rolls back like any
+        // other failure: nothing was registered.
         await Assert.That(refused.Succeeded).IsFalse();
-        await Assert.That(refused.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
-        await Assert.That(refused.Failure.Message)
-            .IsEqualTo("'Create' blocked by policy 'NotCleared'. It would leave stage 'Open' invalid.");
-        await Assert.That(refused.Failure.ElementPath).IsEqualTo("Case.Create");
-        await Assert.That(refused.Failure.Guard).IsEqualTo("NotCleared");
-        // The create rolls back like any other failure: nothing was registered.
         await Assert.That(executor.Instances.Count).IsEqualTo(0);
     }
 
@@ -207,24 +203,8 @@ public sealed class StageRequireAtCreateTests {
             ? Convert.ToString(stage, System.Globalization.CultureInfo.InvariantCulture)
             : null;
 
-    private static ModuleInstanceExecutor ExecutorFor(string poly) => new(Lower(poly));
+    private static ModuleInstanceExecutor ExecutorFor(string poly) => new(StorageDomain.Lowered(poly));
 
     /// <summary>Analyzed domain with the product libraries loaded and the module cached.</summary>
-    private static Domain Lower(string poly) {
-        var builder = SessionBuilder.CreateEmpty();
-        builder.LoadCore();
-        foreach (var id in ExtensionCatalog.ProductAuthoring)
-            builder.Load(ExtensionCatalog.Core.Resolve(id));
-        builder.Load(new PersistenceEmitLibrary());
-        var session = builder.Build();
-        var changes = new PolyDslParser(poly, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(changes, session: session);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        _ = RuntimeAnalysisCache.GetOrLower(result.Root!, session, result.Analysis);
-        return result.Root!;
-    }
+
 }

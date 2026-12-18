@@ -114,7 +114,7 @@ public class EffectAnalyzerFailClosedTests {
     private static AnalysisResult AnalyzeDsl(string dsl) {
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
-        return result.Succeeded ? DomainModelAnalyzer.Analyze(result.Root!) : result.Analysis;
+        return result.Analysis;
     }
 
     private static bool UnusedHint(AnalysisResult analysis, string paramName) =>

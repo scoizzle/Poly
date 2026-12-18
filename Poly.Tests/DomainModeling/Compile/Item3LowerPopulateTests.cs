@@ -20,7 +20,7 @@ public class Item3LowerPopulateTests {
               IsAdult: policy { Age >= 18 }
             }
             """);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var exec = new ModuleInstanceExecutor(domain);
         await Assert.That(RuntimeAnalysisCache.TryGetPolicyBody(domain, "Gate", "IsAdult", out var before))
             .IsTrue();
@@ -59,7 +59,7 @@ public class Item3LowerPopulateTests {
               }
             }
             """);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var exec = new ModuleInstanceExecutor(domain);
 
         var pending = domain.Types.OfType<Entity>().First(e => e.Name == "Tracker")
@@ -92,7 +92,7 @@ public class Item3LowerPopulateTests {
               IsAdult: policy { Age >= 18 }
             }
             """);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var exec = new ModuleInstanceExecutor(domain);
         RuntimeAnalysisCache.ClearPolicyBody(domain, "Gate", "IsAdult");
 
@@ -124,7 +124,7 @@ public class Item3LowerPopulateTests {
               }
             }
             """);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var exec = new ModuleInstanceExecutor(domain);
 
         var pending = domain.Types.OfType<Entity>().First(e => e.Name == "Tracker")
@@ -154,9 +154,9 @@ public class Item3LowerPopulateTests {
               IsAdult: policy { Age >= 18 }
             }
             """);
-        var first = session.Lower(domain, analysis);
+        var first = session.Lower(domain, analysis.RequireClean());
         var second = RuntimeAnalysisCache.GetOrLower(
-            domain, RuntimeAnalysisCache.Session(domain), analysis);
+            domain, RuntimeAnalysisCache.Session(domain), analysis.RequireClean());
         await Assert.That(ReferenceEquals(first, second)).IsTrue();
     }
 
@@ -169,7 +169,7 @@ public class Item3LowerPopulateTests {
               IsAdult: policy { Age >= 18 }
             }
             """);
-        var threeArg = RuntimeAnalysisCache.GetOrLower(domain, session, analysis);
+        var threeArg = RuntimeAnalysisCache.GetOrLower(domain, session, analysis.RequireClean());
         var oneArg = RuntimeAnalysisCache.GetOrLower(domain);
         await Assert.That(ReferenceEquals(threeArg, oneArg)).IsTrue();
     }
@@ -266,7 +266,7 @@ public class Item3LowerPopulateTests {
               Done: stage { }
             }
             """);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var exec = new ModuleInstanceExecutor(domain);
 
         var orderE = domain.Types.OfType<Entity>().First(e => e.Name == "Order");

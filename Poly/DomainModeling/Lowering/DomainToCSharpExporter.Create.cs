@@ -193,7 +193,7 @@ public sealed partial class DomainToCSharpExporter {
         // here covers both wired and unwired cases.
         Variable? notifyResult = null;
         if (metadata.GetStructure(targetEntity)?.HasStages == true) {
-            var initialStage = targetEntity.InitialStage()!.Name;
+            var initialStage = targetEntity.InitialStage!.Name;
             if (subscriberSubs is { Count: > 0 }
                 && subscriberSubs.Any(i =>
                     string.Equals(i.Relationship.Name, rel.Name, StringComparison.Ordinal)
@@ -525,7 +525,7 @@ public sealed partial class DomainToCSharpExporter {
 
         MethodDefinitionNode? entryMethod = null;
         if (esm.HasStages) {
-            var initialStage = entity.InitialStage()!;
+            var initialStage = entity.InitialStage!;
             bodyNodes.Add(new Assignment(
                 new Member(new ThisReference(), "CurrentStage"),
                 new Member(

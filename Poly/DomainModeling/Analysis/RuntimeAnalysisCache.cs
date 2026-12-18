@@ -122,7 +122,7 @@ internal static class RuntimeAnalysisCache {
 
     public static IReadOnlyList<TypeDefinitionNode> GetOrLower(Domain domain) {
         var analysis = EnsureAnalysis(domain);
-        return GetOrLower(domain, Session(domain), analysis);
+        return GetOrLower(domain, Session(domain), analysis.RequireClean());
     }
 
     internal static AnalysisResult Analysis(Domain domain) => EnsureAnalysis(domain);
@@ -143,18 +143,18 @@ internal static class RuntimeAnalysisCache {
             if (holder.Index is not null)
                 return holder.Index;
             var session = holder.Session;
-            session.Lower(domain, analysis);
+            session.Lower(domain, analysis.RequireClean());
             holder.Index = new CatalogIndex(session.ArtifactCatalog);
             return holder.Index;
         }
     }
 
     public static IReadOnlyList<TypeDefinitionNode> GetOrLower(
-        Domain domain, DomainSession session, AnalysisResult analysis) {
+        Domain domain, DomainSession session, CleanAnalysis clean) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(session);
-        ArgumentNullException.ThrowIfNull(analysis);
-        DomainModelAnalyzer.ThrowIfHasErrors(analysis);
+        ArgumentNullException.ThrowIfNull(clean);
+        var analysis = clean.Result;
         ContractToleranceGate.ThrowIfAny(domain, analysis);
         Bind(domain, session, analysis);
         var holder = GetHolder(domain);

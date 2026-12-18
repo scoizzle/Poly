@@ -95,7 +95,7 @@ public sealed class UniqueAssignCase {
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary);
         var domain = result.Root;
-        RuntimeAnalysisCache.GetOrLower(domain, session, result.Analysis);
+        RuntimeAnalysisCache.GetOrLower(domain, session, result.Analysis.RequireClean());
         var executor = new ModuleInstanceExecutor(domain);
         var created = executor.Create("Permit", new Dictionary<string, object?> { ["Plate"] = "P0" });
         if (!created.Succeeded || created.Instance is not { } permit)

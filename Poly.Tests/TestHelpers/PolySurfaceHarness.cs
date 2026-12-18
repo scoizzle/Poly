@@ -201,7 +201,7 @@ internal sealed record SimStep(JsonObject Json) {
 /// The v2 MCP surface, in process, with typed results. It wraps the public tool methods of
 /// <see cref="PolySurfaceTools"/> over its own session store and adds no behaviour: each method
 /// serialises the tool's <see cref="PolyResponse"/> and decodes it through
-/// <see cref="HarnessResult.FromEnvelope"/>. The wire contract is <c>PolycProcess.McpAsync</c>'s job.
+/// <see cref="HarnessResult.FromEnvelope"/>. The wire contract is Poly.IntegrationTests' job.
 /// </summary>
 internal sealed class PolySurfaceHarness {
     private readonly PolySurfaceTools _surface;

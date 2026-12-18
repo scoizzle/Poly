@@ -1,5 +1,6 @@
 using System.Reflection;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.Interpretation.CSharp;
 
@@ -11,11 +12,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// singular (#587).
 /// </summary>
 public sealed class CreateInverseWiringTests {
-    private static Assembly Print(string dsl) {
-        var (domain, analysis) = EvolvedDomain.FromDsl(dsl);
-        return ExportedCSharp.CompileAndLoad(
-            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis)));
-    }
+    private static Assembly Print(string dsl) => PrintedModule.For(dsl).Assembly.Value;
 
     [Test]
     public async Task CreateWithASingularArgument_SetsThePeersSingularInverse() {

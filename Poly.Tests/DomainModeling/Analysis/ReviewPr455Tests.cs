@@ -9,15 +9,9 @@ public class ReviewPr455Tests {
     private static IReadOnlyList<string> Errors(string poly) {
         var changes = new PolyDslParser(poly).Parse();
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        var errors = result.Analysis.Diagnostics
+        return [.. result.Analysis.Diagnostics
             .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-            .Select(d => $"{d.Code}: {d.Message}").ToList();
-        if (result.Succeeded && result.Root is not null) {
-            errors.AddRange(DomainModelAnalyzer.Analyze(result.Root).Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => $"{d.Code}: {d.Message}"));
-        }
-        return errors;
+            .Select(d => $"{d.Code}: {d.Message}")];
     }
 
     private static string Domain(string forEffect) => $$"""

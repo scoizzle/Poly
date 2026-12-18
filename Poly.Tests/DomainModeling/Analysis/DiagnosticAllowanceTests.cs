@@ -117,10 +117,10 @@ public class DiagnosticAllowanceTests {
         await Assert.That(DomainElementPath.Resolve(domain, finding.Node)).IsEqualTo(NotesPath);
         await Assert.That(Of(analysis, "DMALW001").Count()).IsEqualTo(0);
 
-        var lower = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        var lower = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
         await Assert.That(lower.Message).IsEqualTo(finding.Message);
         await Assert.That(lower.Message).DoesNotContain("open contradiction");
-        var emit = Assert.Throws<InvalidOperationException>(() => session.Emit(domain, analysis));
+        var emit = Assert.Throws<InvalidOperationException>(() => session.Emit(domain, analysis.RequireClean()));
         await Assert.That(emit.Message).IsEqualTo(finding.Message);
     }
 
@@ -135,7 +135,7 @@ public class DiagnosticAllowanceTests {
         await Assert.That(DomainElementPath.Resolve(domain, finding.Node)).IsEqualTo(NotesPath);
         await Assert.That(Of(analysis, "DMALW001").Count()).IsEqualTo(0);
 
-        await Assert.That(session.Lower(domain, analysis).Count).IsGreaterThan(0);
+        await Assert.That(session.Lower(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
         var report = session.ArtifactCatalog.Artifacts
             .Select(a => a.Payload).OfType<AnalysisReport>()
             .SelectMany(r => r.Findings)
@@ -152,7 +152,7 @@ public class DiagnosticAllowanceTests {
             NotesDomain, [NotesFlow()], [Allow("DMSEM003", NotesPath)]);
         await Assert.That(Of(wrong, "DMEFF008").Single().Severity).IsEqualTo(DiagnosticSeverity.Error);
         await Assert.That(Of(wrong, "DMALW001").Single().Severity).IsEqualTo(DiagnosticSeverity.Error);
-        Assert.Throws<InvalidOperationException>(() => wrongSession.Lower(wrongDomain, wrong));
+        Assert.Throws<InvalidOperationException>(() => wrongSession.Lower(wrongDomain, wrong.RequireClean()));
 
         // Wrong path: same.
         var (_, _, otherPath) = Run(
@@ -165,7 +165,7 @@ public class DiagnosticAllowanceTests {
             EqualWidthDomain, [NotesFlow()], [Allow("DMEFF008", NotesPath)]);
         await Assert.That(Of(stale, "DMEFF008").Count()).IsEqualTo(0);
         await Assert.That(Of(stale, "DMALW001").Single().Severity).IsEqualTo(DiagnosticSeverity.Error);
-        Assert.Throws<InvalidOperationException>(() => staleSession.Lower(staleDomain, stale));
+        Assert.Throws<InvalidOperationException>(() => staleSession.Lower(staleDomain, stale.RequireClean()));
 
         // No provenance is not an acknowledgement: it does not downgrade.
         foreach (var ids in new[] { Array.Empty<string>(), new[] { "" }, new[] { "ok", "  " } }) {
@@ -190,7 +190,7 @@ public class DiagnosticAllowanceTests {
         await Assert.That(allowed.HasErrors).IsFalse();
         await Assert.That(Of(allowed, "DMSEM003").Single().Severity).IsEqualTo(DiagnosticSeverity.Warning);
         await Assert.That(Of(allowed, "DMALW001").Count()).IsEqualTo(0);
-        await Assert.That(session.Lower(allowedDomain, allowed).Count).IsGreaterThan(0);
+        await Assert.That(session.Lower(allowedDomain, allowed.RequireClean()).Count).IsGreaterThan(0);
     }
 
     [Test]
@@ -209,7 +209,7 @@ public class DiagnosticAllowanceTests {
                 NotesDomain, [flow], [Allow("DMSEM005", "Orders"), Allow("DMEFF008", NotesPath)]);
             await Assert.That(Of(allowed, "DMSEM005").Any(d => d.Severity == DiagnosticSeverity.Error)).IsTrue();
             await Assert.That(Of(allowed, "DMALW001").Count()).IsEqualTo(2);
-            Assert.Throws<InvalidOperationException>(() => session.Lower(allowedDomain, allowed));
+            Assert.Throws<InvalidOperationException>(() => session.Lower(allowedDomain, allowed.RequireClean()));
             _ = domain;
         }
     }

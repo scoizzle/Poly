@@ -247,10 +247,23 @@ internal sealed class ConstraintPropagationAnalyzer : INodeAnalyzer {
         };
 
     private static long? GetLiteralValue(DomainExpression expr) {
-        if (expr is Literal { Value: not null } lit) {
-            try { return Convert.ToInt64(lit.Value); }
-            catch { return null; }
-        }
-        return null;
+        // A literal that is not an exact long is not an offset: the same answer Convert.ToInt64
+        // reported by throwing, kept as a value instead of caught control flow.
+        return expr is Literal { Value: not null } lit ? AsInt64(lit.Value) : null;
     }
+
+    private static long? AsInt64(object value) => value switch {
+        long v => v,
+        int v => v,
+        short v => v,
+        sbyte v => v,
+        byte v => v,
+        ushort v => v,
+        uint v => v,
+        ulong v when v <= long.MaxValue => (long)v,
+        double v when double.IsFinite(v) && v >= long.MinValue && v < 9223372036854775808d => (long)Math.Round(v),
+        float v when float.IsFinite(v) && v >= long.MinValue && v < 9223372036854775808d => (long)Math.Round(v),
+        decimal v when v >= long.MinValue && v <= long.MaxValue => (long)Math.Round(v),
+        _ => null,
+    };
 }

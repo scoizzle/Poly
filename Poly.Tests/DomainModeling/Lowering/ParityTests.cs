@@ -161,27 +161,6 @@ public class ParityTests {
         }
         """;
 
-    const string RequiredDsl = """
-        domain Lab
-        Widget: entity {
-          Name: Text
-        }
-        """;
-
-    const string LengthDsl = """
-        domain Lab
-        Widget: entity {
-          Name: Text length(3, 10)
-        }
-        """;
-
-    const string PatternDsl = """
-        domain Lab
-        Widget: entity {
-          Code: Text pattern("^[A-Z]{2}$")
-        }
-        """;
-
     const string UniqueDsl = """
         domain Lab
         uses persistence
@@ -249,7 +228,7 @@ public class ParityTests {
         var outcomes = await ParityScenario.FromDsl(CreateFailDsl, "ParityCreateFail")
             .AssertAgree(side => side.Create("Widget"));
         await Assert.That(outcomes[0].Success).IsFalse();
-        await Assert.That(outcomes[0].Message).Contains("must be <= 10");
+        await Assert.That(outcomes[0].FailureKind).IsEqualTo("Range");
     }
 
     const string SiblingContractDsl = """
@@ -986,7 +965,7 @@ public class ParityTests {
         await Assert.That(first).Contains("Code");
 
         var exportEx = Assert.Throws<InvalidOperationException>(
-            () => DomainProgramProjection.ToSyntax(domain, analysis));
+            () => DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         await Assert.That(exportEx!.Message).IsEqualTo(first);
 
         var createEx = Assert.Throws<InvalidOperationException>(() => ModuleExec.For(domain));
@@ -1022,7 +1001,7 @@ public class ParityTests {
 
     static string PrintedCSharp(Domain domain) {
         var analysis = DomainModelAnalyzer.Analyze(domain);
-        return new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        return new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
     }
 
     [Test]
@@ -1071,7 +1050,8 @@ public class ParityTests {
                 side.Invoke("Go");
             });
         await Assert.That(outcomes[5].Success).IsFalse();
-        await Assert.That(outcomes[5].Message).Contains("blocked by policy 'Ready'");
+        await Assert.That(outcomes[5].FailureKind).IsEqualTo("Policy");
+        await Assert.That(outcomes[5].FailureGuard).IsEqualTo("Ready");
     }
 
     [Test]
@@ -1092,43 +1072,12 @@ public class ParityTests {
                 side.Invoke("Go");
             });
         await Assert.That(outcomes[1].Success).IsFalse();
-        await Assert.That(outcomes[1].Message).Contains("blocked by policy 'Ok'");
+        await Assert.That(outcomes[1].FailureKind).IsEqualTo("Policy");
+        await Assert.That(outcomes[1].FailureGuard).IsEqualTo("Ok");
     }
 
     // Known gaps: the sides differ today. Each row pins the exact differences so a fix turns it red;
     // then replace it with an AssertAgree row.
-
-    [Test]
-    public async Task Create_WhenOutOfRange_FailsWithTheSameMessage() {
-        var outcomes = await ParityScenario.FromDsl(RangeDsl, "ParityCreateRange")
-            .AssertAgree(side => side.Create("Widget", ("Score", 99L)));
-        await Assert.That(outcomes[0].Success).IsFalse();
-        await Assert.That(outcomes[0].Message).IsEqualTo("'Score' must be <= 10.");
-    }
-
-    [Test]
-    public async Task Create_WhenRequiredOmitted_FailsWithTheSameMessage() {
-        var outcomes = await ParityScenario.FromDsl(RequiredDsl, "ParityCreateRequired")
-            .AssertAgree(side => side.Create("Widget"));
-        await Assert.That(outcomes[0].Success).IsFalse();
-        await Assert.That(outcomes[0].Message).IsEqualTo("'Name' is required.");
-    }
-
-    [Test]
-    public async Task Create_WhenLengthTooShort_FailsWithTheSameMessage() {
-        var outcomes = await ParityScenario.FromDsl(LengthDsl, "ParityCreateLength")
-            .AssertAgree(side => side.Create("Widget", ("Name", "ab")));
-        await Assert.That(outcomes[0].Success).IsFalse();
-        await Assert.That(outcomes[0].Message).IsEqualTo("'Name' must be at least 3 characters.");
-    }
-
-    [Test]
-    public async Task Create_WhenPatternMisses_FailsWithTheSameMessage() {
-        var outcomes = await ParityScenario.FromDsl(PatternDsl, "ParityCreatePattern")
-            .AssertAgree(side => side.Create("Widget", ("Code", "a1")));
-        await Assert.That(outcomes[0].Success).IsFalse();
-        await Assert.That(outcomes[0].Message).IsEqualTo("'Code' does not match the required pattern.");
-    }
 
     // Unique is outside CreateFactoryCheckPrefix, so simulate still throws from the store.
     // Printed Create fails with the same message instead of the EnsureUnique Success stub.
@@ -1177,7 +1126,7 @@ public class ParityTests {
 
     [Test]
     public async Task Invoke_FirstStageEntryTransition_SimulateAndPrintedAgree() {
-        var dsl = await File.ReadAllTextAsync(Path.Combine(FindRepoRoot(), "docs/probes/dogfood/entry-transition-in-first-stage.poly"));
+        var dsl = await File.ReadAllTextAsync(Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/entry-transition-in-first-stage.poly"));
         var outcomes = await ParityScenario.FromDsl(dsl, "ParityEntryTransition")
             .AssertAgree(side => side.Create("Z", ("Tag", "t")));
         await Assert.That(outcomes[0].Success).IsTrue();
@@ -1406,7 +1355,7 @@ public class ParityTests {
     static readonly string[] ProbeSeed = [.. ExtensionCatalog.ProductAuthoring, "sqlite"];
 
     public static IEnumerable<string> PrintableProbes() {
-        var root = FindRepoRoot();
+        var root = GoldenDomains.RepoRoot;
         return Directory.EnumerateFiles(Path.Combine(root, "docs/probes"), "*.poly", SearchOption.AllDirectories)
             .Where(path => !InvalidProbes.Contains(Path.GetFileName(path)))
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
@@ -1430,9 +1379,9 @@ public class ParityTests {
 
     // CompileAndLoad throws with the compiler errors when the printed code does not compile.
     static async Task<System.Reflection.Assembly> Print(string relativePath, string assemblyName) {
-        var poly = await File.ReadAllTextAsync(Path.Combine(FindRepoRoot(), relativePath));
+        var poly = await File.ReadAllTextAsync(Path.Combine(GoldenDomains.RepoRoot, relativePath));
         var (domain, analysis) = LoadProbe(poly);
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         return ExportedCSharp.CompileAndLoad(cs, assemblyName);
     }
 
@@ -1448,14 +1397,4 @@ public class ParityTests {
         return (outcome.Root!, outcome.Analysis);
     }
 
-    static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "Poly.sln"))
-                || File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
-    }
 }

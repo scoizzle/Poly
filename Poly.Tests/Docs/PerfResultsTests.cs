@@ -163,10 +163,10 @@ public partial class PerfResultsTests {
     // ── plumbing ─────────────────────────────────────────────────────────────
 
     private static string Document() =>
-        File.ReadAllText(Path.Combine(RepoRoot(), "docs", "perf-comparison", "README.md"));
+        File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, "docs", "perf-comparison", "README.md"));
 
     private static string ResultsDirectory() =>
-        Path.Combine(RepoRoot(), "docs", "perf-comparison", "results");
+        Path.Combine(GoldenDomains.RepoRoot, "docs", "perf-comparison", "results");
 
     /// <summary>`nqueens 8` -> nqueens; keeps only the benchmark name in front of the size.</summary>
     [GeneratedRegex(@"^(nqueens|sieve|mandelbrot|collatz)\b")]
@@ -183,12 +183,4 @@ public partial class PerfResultsTests {
 
     [GeneratedRegex(@"(?:results/)?(results_\d{8}_\d{6})\.csv")]
     private static partial Regex ResultsCsv();
-
-    private static string RepoRoot() {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Poly.slnx")))
-            directory = directory.Parent;
-        return directory?.FullName
-            ?? throw new InvalidOperationException("Poly.slnx not found above the test output directory");
-    }
 }

@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Idempotent Cloud Agent bootstrap for the Poly workspace.
-# Ensures the pinned .NET 10 SDK (see global.json) is present, then restores packages.
+# Ensures the pinned .NET 11 SDK (see global.json) is present, then restores packages.
 set -euo pipefail
 
 DOTNET_INSTALL_DIR=/usr/share/dotnet
 
-if ! command -v dotnet >/dev/null 2>&1; then
+# An SDK from another major cannot satisfy global.json, so check for 11.x, not just for dotnet.
+if ! command -v dotnet >/dev/null 2>&1 || ! dotnet --list-sdks 2>/dev/null | grep -q '^11\.'; then
   installer="$(mktemp)"
   curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$installer"
-  sudo bash "$installer" --channel 10.0 --version latest --install-dir "$DOTNET_INSTALL_DIR"
+  sudo bash "$installer" --channel 11.0 --version latest --install-dir "$DOTNET_INSTALL_DIR"
   sudo ln -sf "$DOTNET_INSTALL_DIR/dotnet" /usr/local/bin/dotnet
   rm -f "$installer"
 fi

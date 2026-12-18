@@ -8,22 +8,7 @@ using Poly.Interpretation.CSharp;
 namespace Poly.Tests.DomainModeling.Lowering;
 
 public class SumEvalTests {
-    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ",
-                result.Analysis.Diagnostics
-                    .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                    .Select(d => d.Message)));
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
-        if (analysis.HasErrors)
-            throw new InvalidOperationException(string.Join("; ",
-                analysis.Diagnostics
-                    .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                    .Select(d => d.Message)));
-        return (result.Root!, analysis);
-    }
+    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) => EvolvedDomain.FromDsl(poly);
 
     private const string BasketDsl = """
         domain Basket
@@ -63,7 +48,7 @@ public class SumEvalTests {
     [Test]
     public async Task Sum_PrintsAddition() {
         var (domain, analysis) = Evolve(BasketDsl);
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         var method = ExportedCSharp.ExtractMethod(cs, "bool Total(");
         await Assert.That(method).Contains("foreach");
         await Assert.That(method).Contains("Price");

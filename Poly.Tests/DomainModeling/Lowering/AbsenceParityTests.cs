@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
@@ -238,7 +239,7 @@ public class AbsenceParityTests {
         var gate = GateParity.Check(dsl, SimStep.Create("AbxScn", """{"Flag":false,"Opt":4,"Opt2":5}""", "o"), SimStep.Invoke("o", "Run"));
         await Assert.That(gate.Analysis).IsTrue().Because(gate.ToString());
         await Assert.That(gate.Holds).IsTrue().Because(gate.ToString());
-        var outcomes = await ParityScenario.FromDsl(dsl, "AbsenceScn_" + id).AssertAgree(side => {
+        var outcomes = await gate.Scenario!.AssertAgree(side => {
             foreach (var qty in qtys ?? [3L])
                 foreach (var (flag, present) in Scenarios) {
                     if (present)
@@ -567,7 +568,7 @@ public class AbsenceParityTests {
         // The printed call is the proof the holes survived: two typed nulls, then the
         // written value. A dropped trailing run would carry only the value.
         var (domain, analysis) = EvolvedDomain.FromDsl(OptionalScalarHolesDsl);
-        var printed = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var printed = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         var add = ExportedCSharp.ExtractMethod(printed, "internal DomainResult Add(");
         await Assert.That(add).Contains("(decimal?)null");
         await Assert.That(add).Contains("(long?)null");
@@ -663,7 +664,7 @@ public class AbsenceParityTests {
             }
             """);
 
-        var printed = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var printed = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
 
         // The function body compares the bound argument to the text literal: no
         // enum type is known inside the nested pass, so nothing is qualified.
@@ -686,7 +687,7 @@ public class AbsenceParityTests {
             }
             """);
 
-        var types = DomainProgramProjection.ToSyntax(domain, analysis);
+        var types = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
         var status = types.Single(t => t.Name == "PatronStatus");
         var member = status.Fields!.Single(f => f.Name == "Active");
 

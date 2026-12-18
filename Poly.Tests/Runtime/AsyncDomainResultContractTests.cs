@@ -1,5 +1,3 @@
-using System.Reflection;
-
 using RuntimeAsyncDomainResult = Poly.Runtime.AsyncDomainResult;
 using RuntimeDomainFailure = Poly.Runtime.DomainFailure;
 using RuntimeDomainFailureKind = Poly.Runtime.DomainFailureKind;
@@ -19,8 +17,6 @@ namespace Poly.Tests.Runtime;
 /// </summary>
 public class AsyncDomainResultContractTests {
     /// <summary>The contract lives on the type itself, not inherited from <see cref="object"/>.</summary>
-    const BindingFlags DeclaredStatics =
-        BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
     [Test]
     public async Task Success_IsCompletedAndSuccess() {
@@ -80,30 +76,6 @@ public class AsyncDomainResultContractTests {
         await Assert.That(() => { _ = RuntimeAsyncDomainResult.Failure<int>(null!); })
             .Throws<ArgumentNullException>()
             .Because("D5: null throws at the call site, never as a faulted task");
-    }
-
-    [Test]
-    public async Task NoFactoryTakesAMessageString() {
-        var methods = typeof(RuntimeAsyncDomainResult).GetMethods(DeclaredStatics);
-
-        await Assert.That(methods.Length).IsEqualTo(4)
-            .Because("D1: exactly four factories, no other member");
-        foreach (var method in methods) {
-            await Assert.That(method.GetParameters().Any(p => p.ParameterType == typeof(string)))
-                .IsFalse()
-                .Because($"g.3: no async message-string shim; {method.Name} must not take a string");
-        }
-    }
-
-    [Test]
-    public async Task Namespace_AndAssembly_AreTheRuntimePackage() {
-        var type = typeof(RuntimeAsyncDomainResult);
-
-        await Assert.That(type.Namespace).IsEqualTo("Poly.Runtime")
-            .Because("R-09 lock A1: namespace Poly.Runtime, written by hand");
-        await Assert.That(type.IsAbstract && type.IsSealed).IsTrue()
-            .Because("D1: AsyncDomainResult is a static factory class");
-        await Assert.That(type.Assembly.GetName().Name).IsEqualTo("Poly.Runtime");
     }
 
     [Test]

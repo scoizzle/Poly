@@ -60,7 +60,7 @@ public class SliceCProducerLoopCatalogTests {
 
         await Assert.That(session.ArtifactCatalog.Artifacts.Count).IsEqualTo(0);
 
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         await Assert.That(module.Count).IsGreaterThan(0);
         await Assert.That(session.ArtifactCatalog.Artifacts.Count).IsGreaterThan(0);
         await Assert.That(session.ArtifactCatalog.ToText())
@@ -75,15 +75,15 @@ public class SliceCProducerLoopCatalogTests {
         var (domain, analysis, session) = Evolve(SampleDomain);
         var (otherDomain, otherAnalysis, otherSession) = Evolve(SampleDomain);
 
-        session.Lower(domain, analysis);
-        otherSession.Lower(otherDomain, otherAnalysis);
+        session.Lower(domain, analysis.RequireClean());
+        otherSession.Lower(otherDomain, otherAnalysis.RequireClean());
         await Assert.That(session.ArtifactCatalog).IsNotSameReferenceAs(otherSession.ArtifactCatalog);
 
         var first = session.ArtifactCatalog;
         first.DeclareType("type", mayPointAt: []);
         first.Register(new Artifact(
             new ArtifactDescriptor(ArtifactId.Create(["Extra"], "type"), "Test"), Payload: null));
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
 
         await Assert.That(session.ArtifactCatalog).IsNotSameReferenceAs(first);
         const string libraryTrees =
@@ -166,7 +166,7 @@ public class SliceCProducerLoopCatalogTests {
         // NoOp is both-null only: SampleDomain (ProductAuthoring seed) has neither
         // HttpSurfaceMetadata nor StorageMappingMetadata.
         var (domain, analysis, session) = Evolve(SampleDomain);
-        _ = session.Lower(domain, analysis);
+        _ = session.Lower(domain, analysis.RequireClean());
         var files = new MinimalApiHostArtifactContributor().Contribute(domain, analysis, session.ArtifactCatalog);
         await Assert.That(files.Count).IsEqualTo(0);
     }
@@ -190,7 +190,7 @@ public class SliceCProducerLoopCatalogTests {
         var (domain, analysis, session) = Evolve(storageOnly);
         await Assert.That(analysis.GetMetadata<HttpSurfaceMetadata>(domain)).IsNull();
         await Assert.That(analysis.GetMetadata<StorageMappingMetadata>(domain)).IsNotNull();
-        _ = session.Lower(domain, analysis);
+        _ = session.Lower(domain, analysis.RequireClean());
         var files = new MinimalApiHostArtifactContributor().Contribute(domain, analysis, session.ArtifactCatalog);
         await Assert.That(TextFiles(files).Select(ContributedFile.FileName).ToList())
             .IsEquivalentTo(["Program.cs", "demo.http"]);

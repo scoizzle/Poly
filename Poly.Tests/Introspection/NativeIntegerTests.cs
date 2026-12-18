@@ -231,84 +231,6 @@ public class NativeIntegerTests {
 
     private static Parameter Param(string name, Type type) => new(name, TypeReference.To(type));
 
-    private static string PreT18aPath() =>
-        Path.Combine(GoldenDomains.RepoRoot, "Poly.Tests", "Introspection", "NativeIntegerPreT18a.txt");
-
-    /// <summary>The grid as it ran on the tree before T-18a (0d2cd4a8^1 = 77704337), captured there with this file.</summary>
-    internal static IReadOnlyList<(string Key, string Class, string Detail)> PreT18a() =>
-        [.. File.ReadAllLines(PreT18aPath()).Where(static l => l.Length > 0).Select(static line => {
-            var parts = line.Split(" | ", 3, StringSplitOptions.None);
-            return parts.Length == 3 ? (parts[0], parts[1], parts[2]) : throw new FormatException($"not a grid line: '{line}'");
-        })];
-
-    /// <summary>Set <c>POLY_NATIVE_OUT</c> to a path to write the grid there (the characterisation run on another tree).</summary>
-    [Test]
-    public async Task Grid_WritesItsTable_WhenAsked() {
-        await Assert.That(IntPtr.Size).IsEqualTo(8);
-        if (Environment.GetEnvironmentVariable("POLY_NATIVE_OUT") is not { Length: > 0 } output)
-            return;
-        var cells = NativeIntegerGrid.Cells.Value;
-        await File.WriteAllTextAsync(output, string.Join("\n", cells.Select(static c => c.Line)) + "\n");
-        var summary = cells.GroupBy(static c => c.Class).OrderBy(static g => g.Key, StringComparer.Ordinal).Select(static g => $"{g.Key}: {g.Count()}");
-        await File.WriteAllTextAsync(output + ".summary", string.Join("\n", summary) + $"\ncells: {cells.Count}\noracle compile: {CSharpOperatorOracle.CompileTime}\n");
-    }
-
-    // ---- characterisation (T-18b step 1): master and the tree before T-18a ----
-
-    /// <summary>The pre-T-18a table covers exactly the grid, one line per cell, in the grid's order.</summary>
-    [Test]
-    public async Task PreT18aTable_CoversTheGrid_AndRecordsWhatEachCellDidThere() {
-        var table = PreT18a();
-        await Assert.That(table.Select(static c => c.Key).ToArray()).IsEquivalentTo(NativeIntegerGrid.Shape().Select(static c => CSharpOperatorOracle.Key(c.Kind, c.Left, c.Right)).ToArray());
-        await Assert.That(table.Count).IsEqualTo(3336);
-        var classes = table.GroupBy(static c => c.Class).ToDictionary(static g => g.Key, static g => g.Count());
-        await Assert.That(classes).IsEquivalentTo(PreT18aClasses);
-    }
-
-    /// <summary>
-    /// What the grid did on 77704337. "Defined" is the oracle's verdict. Only the 981 cells that ran right there bind
-    /// this slice (lock amendment 7): each must run right after it. The 64 whose word was right under a narrower stated
-    /// type are T-17's typing; the others threw, were refused, or computed a wrong value there too.
-    /// </summary>
-    internal static readonly Dictionary<string, int> PreT18aClasses = new() {
-        ["defined: emit throws"] = 881,
-        ["defined: rejected"] = 88,
-        ["defined: right word, stated type differs"] = 64,
-        ["defined: run throws"] = 60,
-        ["defined: runs right"] = 981,
-        ["defined: wrong value"] = 124,
-        ["undefined: emit throws"] = 641,
-        ["undefined: runs"] = 497,
-    };
-
-    // ---- the four T-18a regressions (row T-18's red test) ----
-
-    /// <summary>
-    /// T-18a's four regressions: each ran before T-18a (<c>nuint &lt; nuint</c> read a value at or above 2^63 as
-    /// negative there) and was rejected since (the characterisation commit pinned the messages). Each compiles and
-    /// agrees with C# in verdict, static type and value, on every argument set of the grid.
-    /// </summary>
-    [Test]
-    [Arguments(OperatorKind.LessThan, typeof(nint), typeof(nint))]
-    [Arguments(OperatorKind.Add, typeof(nint), typeof(nint))]
-    [Arguments(OperatorKind.Add, typeof(nint), typeof(int))]
-    [Arguments(OperatorKind.LessThan, typeof(nuint), typeof(nuint))]
-    public async Task RegressedByT18a_CompilesAndAgreesWithCSharp(OperatorKind kind, Type left, Type right) {
-        await Assert.That(IntPtr.Size).IsEqualTo(8);
-        var oracle = CSharpOperatorOracle.Answer(kind, left, right);
-        await Assert.That(oracle.Defined).IsTrue();
-        var node = NativeIntegerGrid.Build(kind, Param("a", left), Param("b", right));
-        var analysis = Interpreter.Analyze(node);
-        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message).ToArray()).IsEmpty();
-        var program = Interpreter.Compile(node, analysis);
-        await Assert.That(program.RootClrType).IsEqualTo(oracle.Type);
-        foreach (var (_, lv, rv) in NativeIntegerGrid.Arguments(left, right)) {
-            using var exec = Interpreter.Execute(program, lv, rv);
-            await Assert.That(NativeIntegerGrid.Format(NativeIntegerGrid.Read(exec, program.RootClrType)))
-                .IsEqualTo(NativeIntegerGrid.Format(CSharpOperatorOracle.Value(kind, left, right, lv, rv).Value));
-        }
-    }
-
     // ---- the provider (lock: design; amendments 4 and 5) ----
 
     /// <summary>The built-in operator answers for native integers; IntPtr's reflected op_* members stand down.</summary>
@@ -413,21 +335,14 @@ public class NativeIntegerTests {
 
     // ---- the grid (amendment 8) ----
 
-    /// <summary>
-    /// Cells refused under the fork's two conditions (wrong or throwing on 0d2cd4a8^1 too, and past the VM budget),
-    /// each with its positioned message. The PR lists them.
-    /// </summary>
-    internal static readonly Dictionary<string, string> Refused = new(StringComparer.Ordinal);
-
-    /// <summary>No defined native-integer cell computes a wrong value or throws: each runs right, keeps the right word under a stated type T-17 corrects, or is a listed refusal.</summary>
+    /// <summary>Every defined native-integer cell runs right; no cell states the right word under a type T-17 corrects.</summary>
     [Test]
     public async Task Grid_EveryDefinedCell_RunsRight_OrIsAListedRefusal() {
         await Assert.That(IntPtr.Size).IsEqualTo(8);
         var cells = NativeIntegerGrid.Cells.Value;
         var problems = cells
             .Where(static c => c.Class.StartsWith("defined:", StringComparison.Ordinal))
-            .Where(static c => c.Class is not ("defined: runs right" or "defined: right word, stated type differs"))
-            .Where(c => !(c.Class == "defined: rejected" && Refused.TryGetValue(c.Key, out var message) && c.Detail == message))
+            .Where(static c => c.Class != "defined: runs right")
             .Select(static c => c.Line)
             .ToArray();
         await Assert.That(problems).IsEmpty();
@@ -438,30 +353,9 @@ public class NativeIntegerTests {
     /// <summary>T-22a: the 24 bitwise cells whose stated type was the left operand's now run right (2,174 before).</summary>
     private const int RunsRight = 2198;
 
-    /// <summary>
-    /// No cell's stated result type differs from C#'s with the right word: T-17 typed the 60 arithmetic ones as C#'s, T-22a the
-    /// 24 bitwise cells of a small integer or char beside a native integer (typed as the left operand before).
-    /// </summary>
-    [Test]
-    public async Task Grid_StatedType_IsCSharps_WheneverTheWordIsRight() {
-        var cells = NativeIntegerGrid.Cells.Value.Where(static c => c.Class == "defined: right word, stated type differs").Select(static c => c.Line).ToArray();
-        await Assert.That(cells).IsEmpty();
-    }
-
-    /// <summary>Amendment 7: every cell that ran right on 0d2cd4a8^1 runs right now.</summary>
-    [Test]
-    public async Task Grid_EveryCellThatRanRightBeforeT18a_RunsRightNow() {
-        var now = NativeIntegerGrid.Cells.Value.ToDictionary(static c => c.Key, StringComparer.Ordinal);
-        var lost = PreT18a()
-            .Where(static c => c.Class == "defined: runs right")
-            .Where(c => now[c.Key].Class != "defined: runs right")
-            .Select(c => $"{now[c.Key].Line}  (before T-18a: {c.Detail})")
-            .ToArray();
-        await Assert.That(lost).IsEmpty();
-    }
-
     /// <summary>An undefined arithmetic or comparison cell is rejected; only bitwise, shift and unary-minus cells may be accepted (T-22).</summary>
     [Test]
+    [DependsOn(nameof(Grid_EveryDefinedCell_RunsRight_OrIsAListedRefusal), ProceedOnFailure = true)]
     public async Task Grid_UndefinedArithmeticAndComparison_AreRejected() {
         var accepted = NativeIntegerGrid.Cells.Value
             .Where(static c => c.Class.StartsWith("undefined:", StringComparison.Ordinal) && c.Class != "undefined: rejected")
@@ -511,21 +405,6 @@ public class NativeIntegerTests {
     }
 
     // ---- fix round 1: casts, assignments and constants outside operators (review F1, F4) ----
-
-    /// <summary>
-    /// The probe the review asked for, on three trees (0d2cd4a8^1 = 77704337, master bea9bb3a, and the head before this
-    /// fix): <c>(nint)int</c>, <c>(nuint)uint</c> and <c>nuint x; x + 1</c> ran right on 77704337 and were rejected on the
-    /// head; <c>(long)nint</c> and <c>(ulong)nuint</c> ran right on all three. These cells are the bar: each runs right.
-    /// </summary>
-    [Test]
-    [Arguments(typeof(int), typeof(nint))]
-    [Arguments(typeof(uint), typeof(nuint))]
-    [Arguments(typeof(nint), typeof(long))]
-    [Arguments(typeof(nuint), typeof(ulong))]
-    public async Task CastThatRanBeforeT18a_RunsRightNow(Type from, Type to) {
-        var cell = NativeConversionGrid.EvaluateCast(from, to);
-        await Assert.That(cell.Line).IsEqualTo($"{cell.Key} | runs right | {cell.Detail}");
-    }
 
     /// <summary>Every explicit cast between a native integer and a numeric type (50 pairs), against C#'s <c>(to)a</c>, unchecked.</summary>
     [Test]

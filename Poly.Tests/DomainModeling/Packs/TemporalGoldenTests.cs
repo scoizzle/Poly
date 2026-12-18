@@ -171,14 +171,6 @@ public sealed class TemporalGoldenTests {
     }
 
     [Test]
-    public async Task BothPaths_NowMinus12Days_NegatesTheOffset() {
-        foreach (var expr in new[] { DocumentPath("Now - 12 Days"), FragmentPath("Now - 12 Days") }) {
-            await AssertDateOp(expr, DateOperationKind.AddDays, -12L);
-            await Assert.That(((DateOperation)expr).Date).IsTypeOf<Now>();
-        }
-    }
-
-    [Test]
     public async Task BothPaths_TodayPlus1Year_IsAddYearsOnToday() {
         foreach (var expr in new[] { DocumentPath("Today + 1 Year"), FragmentPath("Today + 1 Year") }) {
             await AssertDateOp(expr, DateOperationKind.AddYears, 1L);

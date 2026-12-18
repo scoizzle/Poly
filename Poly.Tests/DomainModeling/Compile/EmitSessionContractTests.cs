@@ -134,12 +134,12 @@ public sealed class EmitSessionContractTests {
         await Assert.That(session.Extensions.Contains("sqlite")).IsFalse();
         await Assert.That(analysis.GetMetadata<PersistenceSurfaceMetadata>(domain)).IsNull();
 
-        var types = DomainProgramProjection.ToSyntax(domain, analysis);
+        var types = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
         var item = types.Single(t => t.Name == "Item");
         await Assert.That(item.Properties?.Any(p => p.Name == "Name")).IsTrue();
         await Assert.That(item.Properties?.Any(p => p.Name == "Qty")).IsTrue();
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         await Assert.That(files.Any(f => f.FileName == "Item.cs")).IsTrue();
         await Assert.That(files.Any(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal))).IsFalse();
     }
@@ -176,7 +176,7 @@ public sealed class EmitSessionContractTests {
         // runtime the type lives in (R-03b).
         var (session, domain, analysis) = AnalyzePoly(HotelStayDsl);
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
 
         var room = files.Single(f => f.FileName == "Room.cs").Source;
         await Assert.That(room).Contains("using Poly.Runtime;");
@@ -188,12 +188,12 @@ public sealed class EmitSessionContractTests {
         const string poly = HotelStayDsl;
 
         var (session, domain, analysis) = AnalyzePoly(poly);
-        var types = DomainProgramProjection.ToSyntax(domain, analysis);
+        var types = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
 
         var interp = DomainSession.AnalyzeModule(types);
         await Assert.That(interp.Diagnostics.Count(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)).IsEqualTo(0);
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         await Assert.That(files.Any(f => f.FileName == "Room.cs")).IsTrue();
         await Assert.That(files.Any(f => f.FileName == "Stay.cs")).IsTrue();
         await Assert.That(files.Any(f => f.FileName == "Poly.Types.cs")).IsTrue();
@@ -334,8 +334,8 @@ public sealed class EmitSessionContractTests {
     [Test]
     public async Task EntityModuleAst_MatchesProjectedTypes() {
         var (session, domain, analysis) = AnalyzePoly(CatalogLanguageOnly);
-        var types = DomainProgramProjection.ToSyntax(domain, analysis);
-        var files = session.Emit(domain, analysis);
+        var types = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
+        var files = session.Emit(domain, analysis.RequireClean());
         await Assert.That(files.Select(f => f.FileName).Contains("Item.cs")).IsTrue();
         await Assert.That(types.Any(t => t.Name == "Item")).IsTrue();
         var item = types.Single(t => t.Name == "Item");

@@ -384,17 +384,23 @@ public static partial class AbiEmitter {
             IndexAccess n => EmitIndexAccess(n, ctx),
             StridedSetBits ssb => EmitStridedSetBits(ssb, ctx),
             SwitchStatement sw => EmitSwitch(sw, ctx),
-            _ => throw new NotSupportedException(
-                $"AbiEmitter: unsupported node type {node.GetType().Name}")
+            AttributeNode or AttributedNode or BaseConstructorInvocationNode or CollectionTypeReference
+                or CompilationUnitNode or ConstructorDefinitionNode or FieldDefinitionNode
+                or MapTypeReference or MethodDefinitionNode or OptionalTypeReference
+                or PropertyDefinitionNode or PropertyGetterDefinitionNode
+                or PropertyInitializerDefinitionNode or PropertySetterDefinitionNode
+                or ResolvedTypeReference or TypeDefinitionNode or UnionTypeReference
+                or Poly.DomainModeling.Ontology.DomainObject =>
+                throw new NotSupportedException($"AbiEmitter: unsupported node type {node.GetType().Name}")
         };
     }
 
     private static Expression RejectCompile(string message) =>
-        throw new InvalidOperationException($"VM compile rejected: {message}");
+        throw new VmCompileRejectedException(message);
 
     /// <summary>A rejection a nested-frame fallback must propagate, not swallow: the body
     /// it rejected would otherwise compile into a frame no resume can re-enter.</summary>
-    private sealed class UnresumableBodyRejection(string message) : InvalidOperationException(message);
+    private sealed class UnresumableBodyRejection(string reason) : VmCompileRejectedException(reason);
 
     private static Expression EmitConstant(Constant c, Context ctx) {
         if (c.Value is double d)
@@ -437,8 +443,8 @@ public static partial class AbiEmitter {
                     ctorArgs[i] = Constant(ctorParams[i].DefaultValue, paramType);
                 }
                 else {
-                    throw new InvalidOperationException(
-                        $"VM compile rejected: constructor argument {i} has no value.");
+                    throw new VmCompileRejectedException(
+                        $"constructor argument {i} has no value.");
                 }
             }
             var newExpr = New(ctor, ctorArgs);
@@ -455,8 +461,8 @@ public static partial class AbiEmitter {
             return args.Then(Assign(ctx.RingVar(slot), stored));
         }
         var typeName = targetType?.Name ?? n.Type.ToString();
-        throw new InvalidOperationException(
-            $"VM compile rejected: no matching constructor for {typeName} with {n.Arguments.Length} argument(s).");
+        throw new VmCompileRejectedException(
+            $"no matching constructor for {typeName} with {n.Arguments.Length} argument(s).");
     }
 
     /// <summary>
@@ -492,8 +498,8 @@ public static partial class AbiEmitter {
     private static object NewEmptyCollection(int kind) => (CollectionKind)kind switch {
         CollectionKind.Set => new HashSet<object>(),
         CollectionKind.List => new List<object>(),
-        _ => throw new InvalidOperationException(
-            $"VM compile rejected: synthetic {(CollectionKind)kind} has no parameterless constructor.")
+        _ => throw new VmCompileRejectedException(
+            $"synthetic {(CollectionKind)kind} has no parameterless constructor.")
     };
 
     private static object CopyCollection(int kind, object? source) {
@@ -515,8 +521,8 @@ public static partial class AbiEmitter {
                     return list;
                 }
             default:
-                throw new InvalidOperationException(
-                    $"VM compile rejected: synthetic {(CollectionKind)kind} has no copy constructor.");
+                throw new VmCompileRejectedException(
+                    $"synthetic {(CollectionKind)kind} has no copy constructor.");
         }
     }
 
@@ -545,8 +551,8 @@ public static partial class AbiEmitter {
 
         var table = TryCompileAstCallable(
             definition, definition.Body!, parameters, ctx, instanceSlot: true, rejection: out var rejection)
-            ?? throw new InvalidOperationException(
-                "VM compile rejected: AST constructor body could not be compiled. " + rejection);
+            ?? throw new VmCompileRejectedException(
+                "AST constructor body could not be compiled. " + (rejection is null ? "" : VmCompileRejectedException.ReasonOf(rejection)));
         var inits = new List<Expression>(parameters.Count + 1) { ctx.RingVar(slot) };
         inits.AddRange(args);
 
@@ -574,8 +580,8 @@ public static partial class AbiEmitter {
         var elementClr = ArrayElementClrType(n.ElementType, ctx);
         if (n.ElementType is OptionalTypeReference
             || (elementClr is { IsValueType: true } nonSlot && !RingCodec.IsInline(nonSlot))) {
-            throw new InvalidOperationException(
-                $"VM compile rejected: an array of '{elementClr?.Name ?? "?"}' is not supported.");
+            throw new VmCompileRejectedException(
+                $"an array of '{elementClr?.Name ?? "?"}' is not supported.");
         }
         // Always a heap array here. The frame-local small-array encoding was removed: it was
         // not readable through a member access and no caller tracked its base offset.
@@ -595,8 +601,8 @@ public static partial class AbiEmitter {
 
     private static Expression EmitIndexAccess(IndexAccess n, Context ctx) {
         if (ctx.KindOf(n.Value) is ValueRepresentationKind.StackScalar)
-            throw new InvalidOperationException(
-                "VM compile rejected: index access requires an array or indexer.");
+            throw new VmCompileRejectedException(
+                "index access requires an array or indexer.");
         var ring = ctx.OpenRing();
         // A promoted array is the CLR local the definition bound, so the element is the
         // array object indexed — one bounds check, no heap deref, no cast.
@@ -707,8 +713,8 @@ public static partial class AbiEmitter {
         if (rightType is null)
             rightType = leftType;
         if (leftType is null || rightType is null)
-            throw new InvalidOperationException(
-                "VM compile rejected: cannot resolve the width of a nullable arithmetic operand.");
+            throw new VmCompileRejectedException(
+                "cannot resolve the width of a nullable arithmetic operand.");
         // A non-negative int or long constant beside a nuint converts to it (C# 10.2.11; ConstantOperandRule, T-26).
         if (!shift && IsNativeUnsigned(left, ctx) && IsNonNegativeIntegralConstant(right))
             rightType = leftType;
@@ -757,8 +763,8 @@ public static partial class AbiEmitter {
         return RingCodec.IntegerArithmeticWidth(left, right);
     }
 
-    private static InvalidOperationException RejectBinary(Type? left, Type? right) =>
-        new($"VM compile rejected: no operator for '{left?.Name ?? "unresolved"}' and '{right?.Name ?? "unresolved"}'.");
+    private static VmCompileRejectedException RejectBinary(Type? left, Type? right) =>
+        new($"no operator for '{left?.Name ?? "unresolved"}' and '{right?.Name ?? "unresolved"}'.");
 
     /// <summary>A decimal already in hand stays a decimal. A word converts at the
     /// operator, the same conversion an integral-to-decimal comparison uses.</summary>
@@ -900,8 +906,8 @@ public static partial class AbiEmitter {
     /// that names the operand.</summary>
     private static Type ResolvedOperandType(Node node, Context ctx) =>
         ctx.ClrTypeOf(node)
-        ?? throw new InvalidOperationException(
-            "VM compile rejected: cannot resolve the integer width of "
+        ?? throw new VmCompileRejectedException(
+            "cannot resolve the integer width of "
             + $"'{node}' ({node.GetType().Name}).");
 
     /// <summary>The type an IEEE arithmetic result takes: <c>double</c> as soon as
@@ -964,8 +970,8 @@ public static partial class AbiEmitter {
         var mixed = (left.Kind, right.Kind) is (ValueRepresentationKind.StackScalar, ValueRepresentationKind.HeapRef)
             or (ValueRepresentationKind.HeapRef, ValueRepresentationKind.StackScalar);
         if (mixed)
-            throw new InvalidOperationException(
-                $"VM compile rejected: {construct} arms differ in representation: '{first}' ({left.Clr?.Name ?? "?"}) vs "
+            throw new VmCompileRejectedException(
+                $"{construct} arms differ in representation: '{first}' ({left.Clr?.Name ?? "?"}) vs "
                 + $"'{second}' ({right.Clr?.Name ?? "?"}); convert one arm to the other's type.");
     }
 
@@ -1085,8 +1091,8 @@ public static partial class AbiEmitter {
         var clr = ctx.ClrTypeOf(left);
         var underlying = clr is null ? null : Nullable.GetUnderlyingType(clr) ?? clr;
         if (underlying is null)
-            throw new InvalidOperationException(
-                "VM compile rejected: cannot resolve the width of a nullable arithmetic operand.");
+            throw new VmCompileRejectedException(
+                "cannot resolve the width of a nullable arithmetic operand.");
         return underlying == typeof(ulong) ? typeof(ulong)
             : underlying == typeof(uint) ? typeof(uint)
             : RingCodec.IsInt32Width(underlying) ? typeof(int) : typeof(long);

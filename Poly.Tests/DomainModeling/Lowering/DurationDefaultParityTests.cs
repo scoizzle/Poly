@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
@@ -34,21 +35,7 @@ public class DurationDefaultParityTests {
         return (evolved.Root!, evolved.Analysis);
     }
 
-    private static string PrintTemporal(string dsl) {
-        var builder = SessionBuilder.CreateEmpty();
-        builder.LoadCore();
-        builder.Load(ExtensionCatalog.Core.Resolve(ExtensionCatalog.TemporalId));
-        builder.Load(new PersistenceEmitLibrary());
-        var session = builder.Build();
-        var changes = new PolyDslParser(dsl, session).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(changes, session: session);
-        if (!evolved.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
-                .Where(d => d.Severity == DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        return new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
-    }
+    private static string PrintTemporal(string dsl) => PrintedModule.Source(dsl);
 
     [Test]
     public async Task DefaultDuration_OmittedBudget_IsThirtyMinutesOnSimulateAndPrintedCsharp() {

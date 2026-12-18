@@ -39,11 +39,7 @@ public sealed partial class LanguageSurfaceTests {
         }
         """;
 
-    private static (Domain Domain, AnalysisResult Analysis) InitialStageEvolve(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        return (result.Root!, result.Analysis);
-    }
+    private static (Domain Domain, AnalysisResult Analysis) InitialStageEvolve(string poly) => EvolvedDomain.FromDsl(poly);
 
     private static string InitialStagePrint(Domain domain) => new DomainDslPrinter().Print(domain);
 
@@ -213,8 +209,8 @@ public sealed partial class LanguageSurfaceTests {
         await Assert.That(((Entity)finding.Node!).Name).IsEqualTo("Order");
 
         var order = InitialStageEntity(domain, "Order");
-        await Assert.That(order.InitialStage()!.Name).IsEqualTo("Draft").Because("the accessor falls back to the first declared stage");
-        await Assert.That(ReferenceEquals(order.InitialStage(), order.Stages[0])).IsTrue();
+        await Assert.That(order.InitialStage!.Name).IsEqualTo("Draft").Because("the accessor falls back to the first declared stage");
+        await Assert.That(ReferenceEquals(order.InitialStage, order.Stages[0])).IsTrue();
     }
 
     [Test]
@@ -258,7 +254,7 @@ public sealed partial class LanguageSurfaceTests {
         var analysis = DomainModelAnalyzer.Analyze(removed.Root);
         var finding = analysis.Diagnostics.Single(d => d.Code == "DMINI001");
         await Assert.That(finding.Message).Contains("Active");
-        await Assert.That(InitialStageEntity(removed.Root, "Order").InitialStage()!.Name).IsEqualTo("Draft");
+        await Assert.That(InitialStageEntity(removed.Root, "Order").InitialStage!.Name).IsEqualTo("Draft");
     }
 
     [Test]
@@ -291,7 +287,7 @@ public sealed partial class LanguageSurfaceTests {
     [Test]
     public async Task InitialStage_Designated_PrintedCreateAssignsDesignatedStage() {
         var (domain, analysis) = InitialStageEvolve(DesignatedDocument);
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
 
         await Assert.That(cs).Contains("this.CurrentStage = OrderStage.Active;");
         await Assert.That(cs).Contains("entered_active").Because("the designated stage's entry effects run (in __EnterInitialStage, which Create calls)");

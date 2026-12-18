@@ -76,13 +76,22 @@ public class DslCompilerSqliteOracleTests {
     }
 
     [Test]
-    public async Task DslCompiler_SqlitePack_EmitsSqliteColumnTypesInDbContext() {
-        // Host composition proof: compiler + --dbms sqlite path is not test-only.
-        var compiler = new Compiler();
-        var result = compiler.Compile(SampleDomain, CompileMode.Db, DbmsPack.Sqlite);
-        await Assert.That(result.Success).IsTrue();
+    public async Task DslCompiler_SqlitePack_EmitsSqliteColumnTypesInDbContext_ByEveryEntryPoint() {
+        // Host composition proof: compiler + --dbms sqlite path is not test-only. pack-2-5: the pack model is primary,
+        // so compiling with `new SqliteLibrary()` (as an argument or loaded into the compiler's session) must produce
+        // the same DbContext as `--dbms sqlite`.
+        var viaEnum = new Compiler().Compile(SampleDomain, CompileMode.Db, DbmsPack.Sqlite);
+        var viaPack = new Compiler().Compile(SampleDomain, CompileMode.Db, new SqliteLibrary());
+        var viaLoad = new Compiler().Load(new SqliteLibrary()).Compile(SampleDomain, CompileMode.Db);
+        await Assert.That(viaEnum.Success).IsTrue();
+        await Assert.That(viaPack.Success).IsTrue();
+        await Assert.That(viaLoad.Success).IsTrue();
 
-        var db = result.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
+        static string DbContext(Compiler.CompileResult result) =>
+            result.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
+        var db = DbContext(viaEnum);
+        await Assert.That(DbContext(viaPack)).IsEqualTo(db);
+        await Assert.That(DbContext(viaLoad)).IsEqualTo(db);
         await Assert.That(db).Contains(".HasColumnType(\"TEXT\")");
         await Assert.That(db).Contains(".HasColumnType(\"INTEGER\")");
         await Assert.That(db).DoesNotContain(".HasColumnType(\"varchar\")");
@@ -90,7 +99,7 @@ public class DslCompilerSqliteOracleTests {
         await Assert.That(db).DoesNotContain(".HasColumnType(\"timestamp\")");
 
         // Entity files still emit under Db mode (export-time projection).
-        await Assert.That(result.Files!.Select(f => f.FileName)).Contains("Item.cs");
+        await Assert.That(viaEnum.Files!.Select(f => f.FileName)).Contains("Item.cs");
     }
 
     [Test]
@@ -104,39 +113,6 @@ public class DslCompilerSqliteOracleTests {
         await Assert.That(db).Contains(".HasColumnType(\"bigint\")");
         await Assert.That(db).Contains(".HasColumnType(\"boolean\")");
         await Assert.That(db).Contains(".HasColumnType(\"timestamp\")");
-    }
-
-    [Test]
-    public async Task DslCompiler_SameDomain_SqliteVsGeneric_DbContextDiffers() {
-        var compiler = new Compiler();
-        var generic = compiler.Compile(SampleDomain, CompileMode.Db, DbmsPack.Generic);
-        var sqlite = compiler.Compile(SampleDomain, CompileMode.Db, DbmsPack.Sqlite);
-        await Assert.That(generic.Success).IsTrue();
-        await Assert.That(sqlite.Success).IsTrue();
-
-        var genericDb = generic.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
-        var sqliteDb = sqlite.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
-
-        await Assert.That(genericDb).IsNotEqualTo(sqliteDb);
-        await Assert.That(sqliteDb).Contains("HasColumnType(\"TEXT\")");
-        await Assert.That(genericDb).Contains("HasColumnType(\"varchar\")");
-    }
-
-    [Test]
-    public async Task DslCompiler_CompileWithSqlitePack_MatchesDbmsSqliteColumnTypes() {
-        // pack-2-5: the pack model is primary — compiling with `new SqliteLibrary()`
-        // must produce the same DbContext column types as `--dbms sqlite` today.
-        var compiler = new Compiler();
-        var viaEnum = compiler.Compile(SampleDomain, CompileMode.Db, DbmsPack.Sqlite);
-        var viaPack = compiler.Compile(SampleDomain, CompileMode.Db, new SqliteLibrary());
-        await Assert.That(viaEnum.Success).IsTrue();
-        await Assert.That(viaPack.Success).IsTrue();
-
-        var enumDb = viaEnum.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
-        var packDb = viaPack.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
-        await Assert.That(packDb).IsEqualTo(enumDb);
-        await Assert.That(packDb).Contains(".HasColumnType(\"TEXT\")");
-        await Assert.That(packDb).Contains(".HasColumnType(\"INTEGER\")");
     }
 
     [Test]
@@ -160,17 +136,6 @@ public class DslCompilerSqliteOracleTests {
         await Assert.That(session.TypeMaps.ToSqlColumnType("Boolean")).IsEqualTo("INTEGER");
         await Assert.That(session.Annotations.CanAccept("column")).IsTrue();
         await Assert.That(session.Annotations.CanAccept("table")).IsTrue();
-    }
-
-    [Test]
-    public async Task Compile_LoadSqlite_SameSessionMapsLandInDbContext() {
-        var result = new Compiler()
-            .Load(new SqliteLibrary())
-            .Compile(SampleDomain, CompileMode.Db);
-        await Assert.That(result.Success).IsTrue();
-        var db = result.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
-        await Assert.That(db).Contains(".HasColumnType(\"TEXT\")");
-        await Assert.That(db).Contains(".HasColumnType(\"INTEGER\")");
     }
 
     [Test]

@@ -69,7 +69,7 @@ public class PathPrefixRequireFailureTests {
               InHouse: stage { }
             }
             """);
-        var types = DomainProgramProjection.ToSyntax(domain, analysis);
+        var types = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
         var unit = new CompilationUnitNode([], null, types, null);
         var cs = new CSharpGenerator().Generate(unit);
 
@@ -78,7 +78,6 @@ public class PathPrefixRequireFailureTests {
         await Assert.That(cs).DoesNotContain("?? throw new InvalidOperationException");
         await Assert.That(cs).Contains("this.Room!");
     }
-
 
     [Test]
     public async Task Confirm_RequireNot_UnlinkedSection_Runs() {
@@ -118,7 +117,6 @@ public class PathPrefixRequireFailureTests {
         await Assert.That(ModuleReads.Stage(en)).IsEqualTo("Confirmed");
     }
 
-
     [Test]
     public async Task Escalate_MultiHop_UnlinkedReporter_FailsClosed() {
         var (domain, _) = Evolve("""
@@ -143,7 +141,6 @@ public class PathPrefixRequireFailureTests {
         await Assert.That(result.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
         await Assert.That(result.FailedGuards).Contains("FromBlueTeam");
     }
-
 
     [Test]
     public async Task EmptyBody_Require_PolicyFalse_FailsClosed() {
@@ -185,14 +182,5 @@ public class PathPrefixRequireFailureTests {
         await Assert.That(result.Succeeded).IsTrue().Because(result.Error ?? "");
     }
 
-    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ",
-                result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
-                    .Select(d => d.Message)));
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
-        return (result.Root!, analysis);
-    }
+    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) => EvolvedDomain.FromDsl(poly);
 }

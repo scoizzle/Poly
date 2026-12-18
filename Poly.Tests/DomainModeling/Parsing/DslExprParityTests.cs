@@ -19,10 +19,6 @@ public sealed class DslExprParityTests {
     private static DomainExpression V2Parse(string expr) =>
         DslExpressionFragment.ParseExpressionFragment(expr);
 
-    private static async Task AssertCanonical(string expr, string expected) {
-        await Assert.That(Canonical(V2Parse(expr))).IsEqualTo(expected);
-    }
-
     private static async Task AssertRejects(string expr) {
         await Assert.That(() => V2Parse(expr)).Throws<FormatException>();
     }
@@ -78,135 +74,22 @@ public sealed class DslExprParityTests {
     }
 
     [Test]
-    public async Task Parity_AddMul_Precedence_AcceptBoth() {
-        await Assert.That(ProductAccepts("1 + 2 * 3")).IsTrue();
-        await Assert.That(DriverAccepts("1 + 2 * 3")).IsTrue();
+    [Arguments("1 + 2 * 3", true)]
+    [Arguments("a and b or c", true)]
+    [Arguments("Age >= 18", true)]
+    [Arguments("not x", true)]
+    [Arguments("not a > b", false)]
+    [Arguments("1 +", false)]
+    [Arguments("(1 + 2)", true)]
+    [Arguments("(Age + 1) >= 18", true)]
+    [Arguments("not not x", true)]
+    [Arguments("(1 + 2", false)]
+    public async Task Parity_ProductAndDriver_AgreeOnAcceptance(string expr, bool accepted) {
+        await Assert.That(ProductAccepts(expr)).IsEqualTo(accepted);
+        await Assert.That(DriverAccepts(expr)).IsEqualTo(accepted);
     }
 
-    [Test]
-    public async Task Parity_AndOr_Consumes_AcceptBoth() {
-        await Assert.That(ProductAccepts("a and b or c")).IsTrue();
-        await Assert.That(DriverAccepts("a and b or c")).IsTrue();
-    }
-
-    [Test]
-    public async Task Parity_Compare_AcceptBoth() {
-        await Assert.That(ProductAccepts("Age >= 18")).IsTrue();
-        await Assert.That(DriverAccepts("Age >= 18")).IsTrue();
-    }
-
-    [Test]
-    public async Task Parity_Not_AcceptBoth() {
-        await Assert.That(ProductAccepts("not x")).IsTrue();
-        await Assert.That(DriverAccepts("not x")).IsTrue();
-    }
-
-    [Test]
-    public async Task Parity_NotOverCompare_RejectsBoth() {
-        await Assert.That(ProductAccepts("not a > b")).IsFalse();
-        await Assert.That(DriverAccepts("not a > b")).IsFalse();
-    }
-
-    [Test]
-    public async Task Parity_TrailingOp_RejectsBoth() {
-        await Assert.That(ProductAccepts("1 +")).IsFalse();
-        await Assert.That(DriverAccepts("1 +")).IsFalse();
-    }
-
-    [Test]
-    public async Task Parity_Group_AcceptBoth() {
-        await Assert.That(ProductAccepts("(1 + 2)")).IsTrue();
-        await Assert.That(DriverAccepts("(1 + 2)")).IsTrue();
-    }
-
-    [Test]
-    public async Task Parity_NestedGroup_InComparison_AcceptBoth() {
-        await Assert.That(ProductAccepts("(Age + 1) >= 18")).IsTrue();
-        await Assert.That(DriverAccepts("(Age + 1) >= 18")).IsTrue();
-    }
-
-    [Test]
-    public async Task Parity_NotNot_AcceptBoth() {
-        await Assert.That(ProductAccepts("not not x")).IsTrue();
-        await Assert.That(DriverAccepts("not not x")).IsTrue();
-    }
-
-    [Test]
-    public async Task Parity_UnclosedGroup_RejectsBoth() {
-        await Assert.That(ProductAccepts("(1 + 2")).IsFalse();
-        await Assert.That(DriverAccepts("(1 + 2")).IsFalse();
-    }
-
-    // ─── Frozen-IR regression corpus ─────────────────────────────
-
-    [Test]
-    public async Task Ir_Arithmetic() {
-        await AssertCanonical("1 + 2 * 3", "Add(Lit(1),Mul(Lit(2),Lit(3)))");
-        await AssertCanonical("(1 + 2) * 3", "Mul(Add(Lit(1),Lit(2)),Lit(3))");
-        await AssertCanonical("1 + 2 - 3", "Sub(Add(Lit(1),Lit(2)),Lit(3))");
-        await AssertCanonical("x * y / z", "Div(Mul(Prop(x),Prop(y)),Prop(z))");
-        await AssertCanonical("a + not b", "Add(Prop(a),Not(Prop(b)))");
-    }
-
-    [Test]
-    public async Task Fold_NotRightOfAdd_Accepts() {
-        await AssertCanonical("a + not b", "Add(Prop(a),Not(Prop(b)))");
-        await AssertCanonical("a + not b > c", "Cmp(Add(Prop(a),Not(Prop(b))),GreaterThan,Prop(c))");
-    }
-
-    [Test]
-    public async Task Ir_AndOr() {
-        await AssertCanonical("a and b or c", "Or(And(Prop(a),Prop(b)),Prop(c))");
-        await AssertCanonical("a and b", "And(Prop(a),Prop(b))");
-        await AssertCanonical("a or b", "Or(Prop(a),Prop(b))");
-        await AssertCanonical("not (a and b)", "Not(And(Prop(a),Prop(b)))");
-    }
-
-    [Test]
-    public async Task Ir_Compare() {
-        await AssertCanonical("Age >= 18", "Cmp(Prop(Age),GreaterThanOrEqual,Lit(18))");
-        await AssertCanonical("Age == 18", "Cmp(Prop(Age),Equal,Lit(18))");
-        await AssertCanonical("Age != 18", "Cmp(Prop(Age),NotEqual,Lit(18))");
-        await AssertCanonical("Age < 18", "Cmp(Prop(Age),LessThan,Lit(18))");
-        await AssertCanonical("Age <= 18", "Cmp(Prop(Age),LessThanOrEqual,Lit(18))");
-        await AssertCanonical("Age is 18", "Cmp(Prop(Age),Equal,Lit(18))");
-        await AssertCanonical("Age is not 18", "Cmp(Prop(Age),NotEqual,Lit(18))");
-    }
-
-    [Test]
-    public async Task Ir_Not() {
-        await AssertCanonical("not x", "Not(Prop(x))");
-        await AssertCanonical("not a + b", "Not(Add(Prop(a),Prop(b)))");
-        await AssertCanonical("not (a > b)", "Not(Cmp(Prop(a),GreaterThan,Prop(b)))");
-        await AssertCanonical("not not x", "Not(Not(Prop(x)))");
-    }
-
-    [Test]
-    public async Task Ir_Group() {
-        await AssertCanonical("(1 + 2)", "Add(Lit(1),Lit(2))");
-        await AssertCanonical("(Age + 1) >= 18", "Cmp(Add(Prop(Age),Lit(1)),GreaterThanOrEqual,Lit(18))");
-    }
-
-    [Test]
-    public async Task Ir_PathPrefixAndExists() {
-        await AssertCanonical("loan book Title is \"Classic\"",
-            "Nav(loan,Nav(book,Cmp(Prop(Title),Equal,Lit(Classic))))");
-        await AssertCanonical("orders exists", "Exists(Prop(orders))");
-        await AssertCanonical("patron loan Code is \"L1\"",
-            "Nav(patron,Nav(loan,Cmp(Prop(Code),Equal,Lit(L1))))");
-    }
-
-    [Test]
-    public async Task Ir_Quantifiers() {
-        await AssertCanonical("any Line where Total > 0", "Any(Line,Cmp(Prop(Total),GreaterThan,Lit(0)))");
-        await AssertCanonical("all Line where Total > 0", "All(Line,Cmp(Prop(Total),GreaterThan,Lit(0)))");
-        await AssertCanonical("count Line where Total > 0", "Count(Line,Cmp(Prop(Total),GreaterThan,Lit(0)))");
-    }
-
-    [Test]
-    public async Task Ir_Sum() {
-        await AssertCanonical("sum lines Price", "Sum(lines,Price)");
-    }
+    // ─── Frozen-IR regression corpus: the accepted shapes are rows of ExprDifferentialBaseline.txt ───
 
     [Test]
     public async Task Ir_FailClosed_Negatives() {

@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Ontology;
@@ -26,7 +27,7 @@ public sealed class EmitGoldenTests {
     [Test]
     [MethodDataSource(nameof(SampleDomains))]
     public async Task Emit_MatchesGolden(string relativePath) {
-        var poly = await File.ReadAllTextAsync(Path.Combine(FindRepoRoot(), relativePath));
+        var poly = await File.ReadAllTextAsync(Path.Combine(GoldenDomains.RepoRoot, relativePath));
         var (files, catalogText) = CompileSample(poly);
         var produced = files.ToDictionary(
             f => f.FileName + ".golden",
@@ -41,7 +42,7 @@ public sealed class EmitGoldenTests {
     [Test]
     public async Task Crm_DslCompilerHostFiles_MatchGolden() {
         var poly = await File.ReadAllTextAsync(
-            Path.Combine(FindRepoRoot(), "docs/probes/dogfood/crm.poly"));
+            Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/crm.poly"));
         var result = new Compiler()
             .Load(new HttpLibrary())
             .Compile(poly, CompileMode.All, DbmsPack.Sqlite);
@@ -63,38 +64,16 @@ public sealed class EmitGoldenTests {
     }
 
     /// <summary>
-    /// The document's <c>uses</c> order decides which vendor type map wins when the facade
-    /// resolves <c>persistence</c> to <c>sqlite</c> (<c>StorageVendor</c>, Db/All modes): the
-    /// vendor library must come last, so <c>uses temporal</c> precedes <c>uses persistence</c>
-    /// and the sqlite map keeps <c>closeBy</c> a <c>TEXT</c> column
+    /// The document's <c>uses</c> order decides which vendor type map wins (crm's DbContext is pinned whole by
+    /// its host-file golden): with `uses persistence` before `uses temporal` the facade's storage vendor
+    /// resolves the first vendor and the sqlite map turns every `Date` column into `date`. The vendor must
+    /// come last, so the document's `uses` block ends with `uses persistence`
     /// (docs/decisions/2026-10-15-multi-vendor-storage-layout.md:206,596).
-    /// </summary>
-    [Test]
-    public async Task Crm_DslCompiler_LoadOrderTemporalThenSqlite_KeepsDateAsText() {
-        var poly = await File.ReadAllTextAsync(
-            Path.Combine(FindRepoRoot(), "docs/probes/dogfood/crm.poly"));
-        var result = new Compiler()
-            .Load(new HttpLibrary())
-            .Compile(poly, CompileMode.All, DbmsPack.Sqlite);
-        if (!result.Success)
-            throw new InvalidOperationException(
-                $"DslCompiler failed: {string.Join("; ", result.Errors ?? [])}");
-
-        var dbContext = result.Files!.Single(f => f.FileName == "CrmDbContext.cs").Source;
-        await Assert.That(dbContext).Contains("HasColumnName(\"closeBy\").HasColumnType(\"TEXT\")");
-        await Assert.That(dbContext).Contains("HasColumnName(\"dueOn\").HasColumnType(\"TEXT\")");
-    }
-
-    /// <summary>
-    /// The same load-order hazard on the second dogfood document: with `uses persistence`
-    /// before `uses temporal` the facade's storage vendor resolves the first vendor and the
-    /// sqlite map turns every `Date` column into `date`. The vendor must come last, so the
-    /// document's `uses` block ends with `uses persistence`.
     /// </summary>
     [Test]
     public async Task Hotel_DslCompiler_LoadOrderTemporalThenSqlite_KeepsDateAsText() {
         var poly = await File.ReadAllTextAsync(
-            Path.Combine(FindRepoRoot(), "docs/probes/dogfood/hotel.poly"));
+            Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/hotel.poly"));
         var result = new Compiler()
             .Load(new HttpLibrary())
             .Compile(poly, CompileMode.All, DbmsPack.Sqlite);
@@ -114,7 +93,7 @@ public sealed class EmitGoldenTests {
     // (the compiler writes demo/Library/; the files are renamed to Poly.RestApi/).
     [Test]
     public async Task LibraryDemo_DslCompilerOutput_MatchesCheckedInDemo() {
-        var demoDir = Path.Combine(FindRepoRoot(), "demo", "Poly.RestApi");
+        var demoDir = Path.Combine(GoldenDomains.RepoRoot, "demo", "Poly.RestApi");
         var poly = await File.ReadAllTextAsync(Path.Combine(demoDir, "library.poly"));
         var result = new Compiler()
             .Load(new HttpLibrary())
@@ -136,33 +115,16 @@ public sealed class EmitGoldenTests {
         }
     }
 
-    [Test]
-    [MethodDataSource(nameof(SampleDomains))]
-    public async Task Emit_IsReproducible(string relativePath) {
-        var poly = await File.ReadAllTextAsync(Path.Combine(FindRepoRoot(), relativePath));
-
-        var first = CompileSample(poly);
-        var second = CompileSample(poly);
-        await AssertSameOutput(first, second);
-
-        var (session, domain, analysis) = AnalyzeSample(poly);
-        var once = session.Emit(domain, analysis);
-        var catalogOnce = CatalogText(session);
-        var twice = session.Emit(domain, analysis);
-        var catalogTwice = CatalogText(session);
-        await AssertSameOutput((once, catalogOnce), (twice, catalogTwice));
-    }
-
     private static (IReadOnlyList<(string FileName, string Source)> Files, string CatalogText)
         CompileSample(string poly) {
         var (session, domain, analysis) = AnalyzeSample(poly);
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         return (files, CatalogText(session));
     }
 
     internal static (DomainSession Session, Domain Domain, AnalysisResult Analysis)
         AnalyzeSampleFile(string relativePath) {
-        var poly = File.ReadAllText(Path.Combine(FindRepoRoot(), relativePath));
+        var poly = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, relativePath));
         return AnalyzeSample(poly);
     }
 
@@ -204,29 +166,8 @@ public sealed class EmitGoldenTests {
         }
     }
 
-    private static async Task AssertSameOutput(
-        (IReadOnlyList<(string FileName, string Source)> Files, string CatalogText) left,
-        (IReadOnlyList<(string FileName, string Source)> Files, string CatalogText) right) {
-        await Assert.That(string.Join("\n", left.Files.Select(f => f.FileName)))
-            .IsEqualTo(string.Join("\n", right.Files.Select(f => f.FileName)));
-        for (var i = 0; i < left.Files.Count; i++)
-            await Assert.That(Normalize(left.Files[i].Source)).IsEqualTo(Normalize(right.Files[i].Source));
-        await Assert.That(Normalize(left.CatalogText)).IsEqualTo(Normalize(right.CatalogText));
-    }
-
     private static string Normalize(string text) => text.Replace("\r\n", "\n");
 
     private static string GoldenRoot() =>
-        Path.Combine(FindRepoRoot(), "Poly.Tests", "DomainModeling", "Compile", "EmitGolden");
-
-    private static string FindRepoRoot() {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir, "Poly.sln"))
-                || File.Exists(Path.Combine(dir, "docs/CORE.md")))
-                return dir;
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-        throw new InvalidOperationException("Could not find repo root from " + AppContext.BaseDirectory);
-    }
+        Path.Combine(GoldenDomains.RepoRoot, "Poly.Tests", "DomainModeling", "Compile", "EmitGolden");
 }

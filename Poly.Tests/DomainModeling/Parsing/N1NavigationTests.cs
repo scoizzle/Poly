@@ -371,7 +371,7 @@ public class N1NavigationTests {
         }
 
         // Analysis should be clean
-        var analysis = DomainModelAnalyzer.Analyze(result2.Root);
+        var analysis = result2.Analysis;
         await Assert.That(analysis.HasErrors).IsFalse();
     }
 
@@ -437,7 +437,7 @@ public class N1NavigationTests {
             r.Target.TypeName == "PerformanceReview" &&
             r.Cardinality == RelationshipCardinality.OneToMany)).IsTrue();
 
-        var analysis = DomainModelAnalyzer.Analyze(result.Root);
+        var analysis = result.Analysis;
         await Assert.That(analysis.HasErrors).IsFalse();
     }
 
@@ -544,7 +544,7 @@ public class N1NavigationTests {
         await Assert.That(result.Relationships().Any(r => r.Name == "tracks")).IsTrue();
         await Assert.That(result.Relationships().Any(r => r.Name == "Audits")).IsTrue();
 
-        var analysis = DomainModelAnalyzer.Analyze(result.Root);
+        var analysis = result.Analysis;
         await Assert.That(analysis.HasErrors).IsFalse();
     }
 
@@ -574,7 +574,7 @@ public class N1NavigationTests {
         await Assert.That(rel.Cardinality).IsEqualTo(RelationshipCardinality.OneToMany);
         await Assert.That(rel.SourceOwnsTarget).IsFalse();
 
-        var analysis = DomainModelAnalyzer.Analyze(result.Root);
+        var analysis = result.Analysis;
         await Assert.That(analysis.HasErrors).IsFalse();
     }
 
@@ -632,7 +632,7 @@ public class N1NavigationTests {
         await Assert.That(pending.Subscriptions.Count).IsEqualTo(1);
         await Assert.That(pending.Subscriptions[0].RelationshipName).IsEqualTo("Tracks");
 
-        var analysis = DomainModelAnalyzer.Analyze(result2.Root);
+        var analysis = result2.Analysis;
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionContractMismatch)).IsFalse();
     }
@@ -692,7 +692,7 @@ public class N1NavigationTests {
         await Assert.That(pending.Subscriptions.Count).IsEqualTo(1);
         await Assert.That(pending.Subscriptions[0].RelationshipName).IsEqualTo("Tracks");
 
-        var analysis = DomainModelAnalyzer.Analyze(result2.Root);
+        var analysis = result2.Analysis;
         await Assert.That(analysis.HasErrors).IsFalse();
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionContractMismatch)).IsFalse();

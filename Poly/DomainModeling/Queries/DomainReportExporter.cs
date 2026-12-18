@@ -24,7 +24,7 @@ public static class DomainReportExporter {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(context.Domain);
         var domain = context.Domain;
-        var printer = new Lazy<DomainDslPrinter>(context.CreatePrinter);
+        var printer = new Lazy<PrinterOutcome>(context.TryCreatePrinter);
 
         var ordered = DomainExportOrder.Types(domain);
         var entities = ordered.OfType<Entity>().ToList();
@@ -83,7 +83,7 @@ public static class DomainReportExporter {
         return sb.ToString().TrimEnd() + "\n";
     }
 
-    private static void AppendEntity(StringBuilder sb, Entity entity, Lazy<DomainDslPrinter> printer) {
+    private static void AppendEntity(StringBuilder sb, Entity entity, Lazy<PrinterOutcome> printer) {
         sb.AppendLine($"### {entity.Name}");
         sb.AppendLine();
         AppendTerm(sb, entity.Facets);

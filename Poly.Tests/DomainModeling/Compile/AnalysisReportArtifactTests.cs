@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 
 namespace Poly.Tests.DomainModeling.Compile;
@@ -29,7 +30,7 @@ public sealed class AnalysisReportArtifactTests {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(WarningsDomain);
         await Assert.That(analysis.Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Warning)).IsTrue();
 
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
 
         var artifact = session.ArtifactCatalog.Find(ArtifactId.Create(["Warehouse"], "analysis-report"));
         await Assert.That(artifact).IsNotNull();
@@ -53,7 +54,7 @@ public sealed class AnalysisReportArtifactTests {
             }
             """;
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(dsl);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
 
         await Assert.That(session.ArtifactCatalog.Find(ArtifactId.Create(["Spotless"], "vm-analysis-report")))
             .IsNull();
@@ -64,7 +65,7 @@ public sealed class AnalysisReportArtifactTests {
     [Test]
     public async Task Emit_RegistersVmAnalysisReportWithNoErrors() {
         var (session, domain, analysis) = EmitGoldenTests.AnalyzeSampleFile("docs/probes/smoke/smoke.poly");
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
 
         await Assert.That(files.Count).IsGreaterThan(0);
         var artifact = session.ArtifactCatalog.Find(ArtifactId.Create([domain.Name], "vm-analysis-report"));
@@ -92,11 +93,11 @@ public sealed class AnalysisReportArtifactTests {
             """;
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(dsl);
         // Spotless may still carry hints (authoring suggestions); the report lists whatever Analyze produced.
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
 
         var artifact = session.ArtifactCatalog.Find(ArtifactId.Create(["Spotless"], "analysis-report"))!;
         var report = (AnalysisReport)artifact.Payload!;
-        await Assert.That(report.Findings.Count).IsEqualTo(analysis.Diagnostics.Count);
+        await Assert.That(report.Findings.Length).IsEqualTo(analysis.Diagnostics.Count);
         await Assert.That(session.ArtifactCatalog.ToText()).Contains("analysis-report|Spotless|Analyze");
     }
 
@@ -108,14 +109,7 @@ public sealed class AnalysisReportArtifactTests {
         var report = new AnalysisReport(findings);
         findings.Add(new("X", DiagnosticSeverity.Error, "late", "Warehouse"));
 
-        await Assert.That(report.Findings.Count).IsEqualTo(1);
-        var list = (IList<AnalysisFinding>)report.Findings;
-        await Assert.That(list.IsReadOnly).IsTrue();
-        await Assert.That(() => list.Add(new("Y", DiagnosticSeverity.Hint, "no", "Warehouse")))
-            .Throws<NotSupportedException>();
-        await Assert.That(() => list.Clear()).Throws<NotSupportedException>();
-        await Assert.That(() => list[0] = new("Z", DiagnosticSeverity.Hint, "no", "Warehouse"))
-            .Throws<NotSupportedException>();
+        await Assert.That(report.Findings.Length).IsEqualTo(1);
     }
 
     [Test]
@@ -127,7 +121,7 @@ public sealed class AnalysisReportArtifactTests {
     [Test]
     public async Task Finding_ElementPath_IsNearestNamedAncestor() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(WarningsDomain);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var report = (AnalysisReport)session.ArtifactCatalog
             .Find(ArtifactId.Create(["Warehouse"], "analysis-report"))!.Payload!;
 

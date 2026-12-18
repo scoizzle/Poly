@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
@@ -94,48 +95,6 @@ public sealed class ExplicitInversePinsTests {
     }
 
     [Test]
-    public async Task MigratedPair_GrepOwnedChild_SecondOwnerLink_OutcomeIsPinned() {
-        // grep.poly's shape: Query.sources is `many owned Source`. Whether the owned child may gain a
-        // second owner through Link is pinned for the document as shipped and with the plain singular
-        // navigation back stated with via (the legal S-12 pair the guide allows).
-        const string Shipped = """
-            domain G
-            Query: entity {
-              Pat: Text
-              Hits: Number default(0)
-              sources: many owned Source
-              when sources Scanned {
-                assign Hits to Hits + 1
-              }
-            }
-            Source: entity {
-              Path: Text
-              Unscanned: stage { Scan: action { transition to Scanned } }
-              Scanned: stage { }
-            }
-            """;
-        var withBack = Shipped
-            .Replace("sources: many owned Source", "sources: many owned Source via query")
-            .Replace("Path: Text", "Path: Text\n  query: Query via sources optional");
-        var outcomes = new List<string>();
-        foreach (var dsl in new[] { Shipped, withBack }) {
-            var (domain, _, _) = Evolve(dsl);
-            var exec = ModuleExec.For(domain);
-            var source = exec.Create("Source", new Dictionary<string, object?> { ["Path"] = "a.txt" }).Instance!;
-            var first = exec.Create("Query", new Dictionary<string, object?> { ["Pat"] = "x" }).Instance!;
-            var second = exec.Create("Query", new Dictionary<string, object?> { ["Pat"] = "y" }).Instance!;
-            var link1 = exec.Link("sources", first, source);
-            var link2 = exec.Link("sources", second, source);
-            outcomes.Add($"first={link1.Succeeded}/{link1.Change};second={link2.Succeeded}/{link2.Change}");
-        }
-        // As shipped the part names no owner (no navigation back), so nothing records who owns it and a second
-        // owner is still accepted (the guide's Known wrong, #585). With the navigation back, the first link sets
-        // it (#572) and the second owner is refused with a Link failure (#585).
-        await Assert.That(outcomes[0]).IsEqualTo("first=True/Linked;second=True/Linked");
-        await Assert.That(outcomes[1]).IsEqualTo("first=True/Linked;second=False/");
-    }
-
-    [Test]
     public async Task Create_WithNullRequiredNavigation_FailsRequiredOnBothHosts() {
         // L-15a: a bare to-one is required, so a null borrower fails Required from the module.
         const string Dsl = """
@@ -160,7 +119,7 @@ public sealed class ExplicitInversePinsTests {
         await Assert.That(simulated.Failure?.Message).IsEqualTo("'borrower' is required.");
 
         // Printed host: the generated Create with a null borrower.
-        var cs = new CSharpGenerator().Generate(session.Lower(domain, analysis));
+        var cs = new CSharpGenerator().Generate(session.Lower(domain, analysis.RequireClean()));
         var asm = WhenAnySimulatePrintAgreeTests.CompileGenerated(cs, "NullNavPin");
         var printed = PrintedCreateFailure(asm, "Loan", ("code", "L1"));
         await Assert.That(printed?.Kind).IsEqualTo(Poly.Runtime.DomainFailureKind.Required);
@@ -243,7 +202,7 @@ public sealed class ExplicitInversePinsTests {
 
     private static (string Printed, string Simulated) PrintedAndSimulated(string dsl, bool borrowerAtCreate = false) {
         var (domain, analysis, session) = Evolve(dsl);
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         var printed = string.Join("\n// ----\n", files.OrderBy(f => f.FileName, StringComparer.Ordinal)
             .Select(f => $"// {f.FileName}\n{f.Source}"));
         var exec = ModuleExec.For(domain);

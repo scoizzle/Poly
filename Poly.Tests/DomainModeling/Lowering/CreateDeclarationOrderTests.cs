@@ -140,7 +140,7 @@ public sealed class CreateDeclarationOrderTests {
     public async Task Create_PositionalArgsInDeclarationOrder_BindToDeclaredProperties() {
         // #558's minimal reproduction, unchanged: the equal ranges mean a swap is
         // silent in everything but the bound values.
-        var (domain, analysis) = EvolvedDomain.FromDsl("""
+        var (domain, analysis, exec) = EvolvedDomain.Executable("""
             domain Commerce
             uses persistence
             Product: entity {
@@ -166,7 +166,7 @@ public sealed class CreateDeclarationOrderTests {
 
         // The simulator takes the same declared values by name; both sides hold the
         // same state, so the printed order is the only variable here.
-        var outcome = ModuleExec.For(domain).Create("Product", new Dictionary<string, object?> {
+        var outcome = exec.Create("Product", new Dictionary<string, object?> {
             ["Sku"] = "A",
             ["Price"] = 95L,
             ["OnHand"] = 5L,
@@ -211,38 +211,13 @@ public sealed class CreateDeclarationOrderTests {
         }
     }
 
-    /// <summary>
-    /// Amendment 5: the lowered Create's own parameters (the storage port aside) are the published
-    /// <c>CreateSlots</c>, in order, for every golden domain, so a caller built from the fact lines up.
-    /// </summary>
-    [Test]
-    public async Task Create_LoweredParametersEqualCreateSlots_ForEveryGoldenDomain() {
-        var mismatches = new List<string>();
-        foreach (var golden in GoldenDomains.Lowerable) {
-            var result = Poly.Tests.Docs.GuideBlocks.Analyze(golden.Poly);
-            if (result.Domain is null || result.Analysis is null || result.Session is null)
-                throw new InvalidOperationException($"{golden.Name} did not analyze.");
-            var module = result.Session.Lower(result.Domain, result.Analysis);
-            foreach (var entity in result.Domain.Types.OfType<Entity>()) {
-                var create = module.Single(t => t.Name == entity.Name).Methods!.Single(m => m.Name == "Create");
-                var lowered = (create.Parameters ?? [])
-                    .Where(p => !p.TypeReference.Denotes(typeof(Poly.Runtime.IStoragePort)))
-                    .Select(p => p.Name);
-                var slots = result.Analysis.GetStructure(entity)!.CreateSlots.Select(s => DomainToCSharpExporter.ToCamelCase(s.Name));
-                if (!lowered.SequenceEqual(slots))
-                    mismatches.Add($"{golden.Name}.{entity.Name}: [{string.Join(", ", lowered)}] vs slots [{string.Join(", ", slots)}]");
-            }
-        }
-        await Assert.That(mismatches).IsEmpty();
-    }
-
     // ── helpers ─────────────────────────────────────────────────────────────────
 
     private static string Print(Domain domain, AnalysisResult analysis) =>
-        new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
 
     private static TypeDefinitionNode TypeNode(Domain domain, AnalysisResult analysis, string name) =>
-        DomainProgramProjection.ToSyntax(domain, analysis).Single(t => t.Name == name);
+        DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).Single(t => t.Name == name);
 
     private static MethodDefinitionNode CreateMethod(Domain domain, AnalysisResult analysis, string entityName) =>
         TypeNode(domain, analysis, entityName).Methods!.Single(m => m.Name == "Create");

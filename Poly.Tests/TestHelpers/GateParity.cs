@@ -1,5 +1,3 @@
-using Poly.Tests.Polyc;
-
 using Polyc;
 
 namespace Poly.Tests.TestHelpers;
@@ -16,6 +14,11 @@ internal sealed record GateParityResult(
     string? PolycSummary) {
     /// <summary>Accepted by analysis implies accepted by every other door (#679 GateParity).</summary>
     public bool Holds => !Analysis || (Simulate is true && CSharp is true && PolycCheck is true);
+
+    /// <summary>The scenario the generated-C# door built, for a caller that runs more steps on the same compile; null when that door did not compile.</summary>
+    public ParityScenario? Scenario => LazyScenario?.Value;
+
+    internal Lazy<ParityScenario>? LazyScenario { get; init; }
 
     public override string ToString() =>
         $"analysis={Analysis} ({AnalysisSummary}); simulate={Simulate} ({SimulateSummary}); " +
@@ -41,28 +44,32 @@ internal static class GateParity {
         var failed = Enumerable.Range(0, steps.Length).Select(simulate.Step).FirstOrDefault(s => !s.Ok);
         var simulateOk = simulate.Success && failed is null;
 
+        Lazy<ParityScenario>? scenario = null;
         bool csharpOk;
         string csharpSummary;
         try {
-            ParityScenario.FromDsl(dsl, "GateParity");
-            csharpOk = true;
-            csharpSummary = "compiled";
+            var module = PrintedModule.Get(dsl);
+            var errors = module.Errors;
+            csharpOk = errors.Count == 0;
+            csharpSummary = csharpOk ? "compiled" : errors[0].ToString();
+            if (csharpOk)
+                scenario = new Lazy<ParityScenario>(() => ParityScenario.FromDsl(dsl, "GateParity"));
         }
         catch (InvalidOperationException e) {
             csharpOk = false;
             csharpSummary = e.Message.Split('\n')[0];
         }
 
-        var path = Path.Combine(PolycTestSupport.TempDir(), "gate-parity.poly");
-        File.WriteAllText(path, dsl);
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var exit = PolycApp.Run(["check", path], new StringReader(""), false, stdout, stderr);
+        var exit = PolycApp.Run(["check"], new StringReader(dsl), true, stdout, stderr);
 
         return new GateParityResult(
             true, define.Summary,
             simulateOk, failed?.Summary ?? simulate.Summary,
             csharpOk, csharpSummary,
-            exit == 0, exit == 0 ? "exit 0" : $"exit {exit}: {(stdout.ToString() + stderr).Trim()}");
+            exit == 0, exit == 0 ? "exit 0" : $"exit {exit}: {(stdout.ToString() + stderr).Trim()}") {
+            LazyScenario = scenario,
+        };
     }
 }

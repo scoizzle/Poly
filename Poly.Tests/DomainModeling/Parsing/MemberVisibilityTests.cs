@@ -9,9 +9,10 @@ namespace Poly.Tests.DomainModeling.Parsing;
 
 public class MemberVisibilityTests {
     private static Domain Apply(string poly, DomainSession? session = null) {
-        var parser = session is null ? new PolyDslParser(poly) : new PolyDslParser(poly, session);
+        if (session is null)
+            return EvolvedDomain.FromDsl(poly).Domain;
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(parser.Parse());
+            .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse());
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary ?? "evolution failed");
         return result.Root!;

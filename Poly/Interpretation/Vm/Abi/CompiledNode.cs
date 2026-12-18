@@ -17,6 +17,6 @@ internal readonly record struct CompiledNode(Expression Code, SlotLocation? Resu
     /// <summary>The result location, or fail closed: a node that produces a value
     /// must be able to say where it is.</summary>
     public SlotLocation RequireResult(Node node) =>
-        Result ?? throw new InvalidOperationException(
-            $"VM compile rejected: '{node.GetType().Name}' produced no result location.");
+        Result ?? throw new VmCompileRejectedException(
+            $"'{node.GetType().Name}' produced no result location.");
 }

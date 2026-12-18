@@ -88,17 +88,8 @@ public sealed class ExportRoundTripOrderTests {
 
     [Test]
     [MethodDataSource(nameof(CompilableDomains))]
-    public async Task Export_Define_Export_IsByteIdentical_ThroughMcp(GoldenDomain domain) {
-        var text1 = ExportDsl(Apply(domain.Poly));
-        var text2 = ExportDsl(Apply(text1));
-
-        await Assert.That(text2).IsEqualTo(text1).Because(domain.Name);
-    }
-
-    [Test]
-    [MethodDataSource(nameof(CompilableDomains))]
     public async Task ExportRoundTrip_PreservesModel_ForEveryCompilableDomain(GoldenDomain domain) {
-        var (model1, text1) = Generate(domain.Poly);
+        var (model1, text1) = FirstGenerations.Value[domain.Name];
         var (model2, text2) = Generate(text1);
 
         await Assert.That(text2).IsEqualTo(text1).Because(domain.Name);
@@ -134,8 +125,8 @@ public sealed class ExportRoundTripOrderTests {
         await Assert.That(CompilableDomains().Count()).IsEqualTo(10);
         await Assert.That(CompilableDomains()).IsNotEmpty();
 
-        var differs = CompilableDomains()
-            .SelectMany(d => Generate(d.Poly).Model.Types.OfType<Entity>())
+        var differs = FirstGenerations.Value.Values
+            .SelectMany(g => g.Model.Types.OfType<Entity>())
             .Any(e => EntityDeclarationOrder.Members(e).Select(m => m.Node)
                 .SequenceEqual(EntityDeclarationOrder.Members(e with { MemberOrder = [] }).Select(m => m.Node)) == false);
         await Assert.That(differs).IsTrue();
@@ -149,6 +140,10 @@ public sealed class ExportRoundTripOrderTests {
         Policy p => p.Name,
         _ => throw new InvalidOperationException(node.GetType().Name),
     };
+
+    /// <summary>Each golden's first generation, computed once for every test of the class.</summary>
+    private static readonly Lazy<IReadOnlyDictionary<string, (Domain Model, string Text)>> FirstGenerations = new(() =>
+        CompilableDomains().ToDictionary(d => d.Name, d => Generate(d.Poly), StringComparer.Ordinal));
 
     private static (Domain Model, string Text) Generate(string poly) {
         var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, new SessionOptions(ExtensionCatalog.Core, ProductCatalog.ImplicitIds));

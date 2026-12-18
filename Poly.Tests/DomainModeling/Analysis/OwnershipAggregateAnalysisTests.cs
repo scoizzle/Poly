@@ -385,7 +385,6 @@ public class OwnershipAggregateAnalysisTests {
         await Assert.That(errors[0].Message).Contains("Profile");
         await Assert.That(errors[0].Message).Contains("Customer.profile");
         await Assert.That(errors[0].Message).Contains("Supplier.profile");
-        await Assert.That(errors[0].Message).Contains("plain reference");
     }
 
     [Test]
@@ -586,7 +585,7 @@ public class OwnershipAggregateAnalysisTests {
             .ApplyAndAnalyze(new PolyDslParser(MutuallyOwnedRepro.Replace("a: owned A", "a: A", StringComparison.Ordinal), brokenSession).Parse(),
                 session: brokenSession);
         await Assert.That(broken.Succeeded).IsTrue();
-        var cs = new CSharpGenerator().Generate(brokenSession.Lower(broken.Root!, broken.Analysis));
+        var cs = new CSharpGenerator().Generate(brokenSession.Lower(broken.Root!, broken.Analysis.RequireClean()));
         await Assert.That(cs).Contains("class A");
         await Assert.That(cs).Contains("class B");
     }

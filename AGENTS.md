@@ -2,7 +2,7 @@
 
 Authoritative always-on policy. User-wide agent defaults are a baseline; this file wins. Open [`docs/CORE.md`](docs/CORE.md) before changing platform machinery.
 
-**Before you edit, check:** Is this a CORE mechanism change (then update `docs/CORE.md` in the same change)? Is the work an open GitHub issue (the queue is open issues, not a file)? Does a new `Node` need a `NodeFacts` row plus a `CompileNodeInner` arm in lockstep? Does the file already carry edits you did not make — then preserve them; never revert, stage, or clean them up.
+**Before you edit, check:** Is this a CORE mechanism change (then update `docs/CORE.md` in the same change)? Is the work an open GitHub issue (the queue is open issues, not a file)? Does the file already carry edits you did not make — then preserve them; never revert, stage, or clean them up.
 
 ## Core tenets
 
@@ -107,9 +107,9 @@ Exit: every module extracted, the architecture test green, the stream merged to 
 
 ## Ops
 
-- **TFM:** `net10.0`, nullable on.
+- **TFM:** `net11.0`, nullable on.
 - **Build:** `dotnet build Poly.Benchmarks/Poly.Benchmarks.csproj`
-- **Test:** `dotnet run --project Poly.Tests/Poly.Tests.csproj` — not `dotnet test`. While iterating, add `-- --treenode-filter` for the tests you changed. The full suite runs at the pre-ship gate, in the parent session: run it there and record the pass count in the summary — the `verifier` runs the build and changed-area tests and cannot run the full suite. Do not weaken audit in-repo. Exception for stream work (see Integration branch): the unit that produced the slice head runs the full suite and records the command, totals and sha.
+- **Test:** `dotnet run --project Poly.Tests/Poly.Tests.csproj` — not `dotnet test`. While iterating, add `-- --treenode-filter` for the tests you changed. The full suite runs at the pre-ship gate, in the parent session: run it there and record the pass count in the summary — the `verifier` runs the build and changed-area tests and cannot run the full suite. Do not weaken audit in-repo. Exception for stream work (see Integration branch): the unit that produced the slice head runs the full suite and records the command, totals and sha. End-to-end checks run separately: `dotnet run --project Poly.IntegrationTests/Poly.IntegrationTests.csproj` (CI runs it as its own step). Poly.Tests is in-process (`Process` is a banned symbol); a test that starts a process goes to Poly.IntegrationTests.
 - **Commit hook:** the `pre-commit` hook runs `dotnet format` on staged `.cs` files and re-stages them, so a commit can carry formatting your verification run never saw. Formatting is semantically inert — do not re-run the build or suite after a commit that changes only formatting; the green run before the commit still stands.
 - **Workstreams:** one workstream at a time, taken to shippable (every row merged, every interim rule it introduced removed, release notes final); at most one filler stream that shares no files with it; no new row starts while an approved pull request waits for its closing round; the stream's owner questions are asked in one sitting before it starts. Owner ruling, [#677 comment](https://github.com/scoizzle/Poly/issues/677#issuecomment-6855444684).
 - **Integration branch:** a stream's slices are small pull requests against `stream/<name>`, cut from master when the stream starts. A slice merges when its head is up to date with that branch and ONE full local suite is green on exactly that head (the command, totals and sha recorded), with the Benchmarks build at 0 warnings. A draft pull request from the stream branch to master runs GitHub CI and CodeQL in the background; a red run there stops the stream. The stream lands on master as one merge. Owner ruling, [#677 comment](https://github.com/scoizzle/Poly/issues/677#issuecomment-6855770465).
@@ -128,7 +128,7 @@ Exit: every module extracted, the architecture test green, the stream merged to 
 `Poly/Interpretation/CSharp/` is a reader *and* a writer, and everything it accepts must execute on the VM.
 
 - One grammar table drives reader and writer. A pattern-shape change updates the writer's positional fills in the same change.
-- A new `Node` lands in lockstep with its `NodeFacts` row and its `DirectVmAbiEmitter.CompileNodeInner` arm (plus a `CompileValue` arm if it is a value).
+- Closed hierarchies are enforced by the compiler: `Node` (and its AST abstract bases), `Constraint` and `Effect` are `closed`, and every classification switch is exhaustive with no discard arm, so a new case is CS8509. A new `Node` must land in `NodeFacts.FactFor` and `DirectVmAbiEmitter.CompileNodeInner` (plus `CompileValue` if it is a value); a new `Constraint` in `ConstraintKinds.Of` and `ConstraintCheckWriter.CoverageOf`; a new `Effect` in `EffectDispatch`'s abstract methods and `Route`; a new `OperatorKind` in `OperatorShape.ArityOf`, `ClrSpecialNames.OperatorName` and `OperatorTable.KindOf`.
 - Console-only work leaves the DSL parser, the exporter, and the golden corpus untouched.
 - Fail closed: a form that cannot execute soundly throws a positioned error; it never folds to a wrong shape.
 - Tests ship with the feature, `Write(Read(x))` stays idempotent, and every feature gets its fail-closed case.

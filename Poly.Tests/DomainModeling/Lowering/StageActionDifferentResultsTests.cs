@@ -36,8 +36,7 @@ public class StageActionDifferentResultsTests {
 
     [Test]
     public async Task Cancel_FromDraft_YieldsReceipt_FromActive_YieldsNoValue() {
-        var (domain, _) = EvolvedDomain.FromDsl(Dsl);
-        var exec = ModuleExec.For(domain);
+        var (domain, _, exec) = EvolvedDomain.Executable(Dsl);
         var draft = exec.Create("Ticket", new Dictionary<string, object?> { ["Memo"] = "m" });
         await Assert.That(draft.Succeeded).IsTrue();
         var cancelled = exec.Invoke(draft.Instance!, "Cancel");

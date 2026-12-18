@@ -17,10 +17,10 @@ public class ConditionalArmsTests {
         Interpreter.Execute(Interpreter.Compile(body), s => s.SetArgs(args.Length == 0 ? [false] : args));
 
     private static async Task AssertRejected(Node body, string construct, params object?[] args) {
-        var thrown = Assert.Throws<InvalidOperationException>(() => {
+        var thrown = Assert.Throws<VmCompileRejectedException>(() => {
             using var exec = Run(body, args);
         });
-        await Assert.That(thrown.Message).Contains($"VM compile rejected: {construct} arms differ in representation");
+        await Assert.That(thrown.Reason).StartsWith($"{construct} arms");
     }
 
     [Test]

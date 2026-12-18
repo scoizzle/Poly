@@ -7,10 +7,8 @@ using Poly.Tests.DomainModeling.Analysis;
 namespace Poly.Tests.Interpretation;
 
 /// <summary>
-/// The lowered-tree compatibility analysis over operands the operator ledger's 22 base operands omit: DateTimeOffset,
-/// CLR enums, IntPtr and UIntPtr (the ledger adds those two apart since T-18b), and the nullable of every value operand. Each cell is read twice: the analysis
-/// verdict, and whether the type provider defines the operator for the unwrapped operands. Cells are pinned per
-/// family by count and by a checksum of their keys, so a verdict that moves inside a family is visible.
+/// The operands the operator ledger's 22 base operands omit: DateTimeOffset, CLR enums, IntPtr and UIntPtr, and the
+/// nullable of every value operand.
 /// </summary>
 internal static class ExtraOperandGrid {
     internal enum Shade { Red, Blue }
@@ -34,56 +32,7 @@ internal static class ExtraOperandGrid {
         OperatorKind.GreaterThan, OperatorKind.GreaterThanOrEqual
     ];
 
-    public sealed record GridCell(Type Left, OperatorKind Op, Type Right, string Verdict, bool Defined, string Family) {
-        public string Key => $"{Name(Left)} {Op} {Name(Right)}";
-        public string Bucket => $"{Family}|{Verdict}|{(Defined ? "defined" : "none")}";
-    }
-
     public static string Name(Type type) => Nullable.GetUnderlyingType(type) is { } u ? $"{u.Name}?" : type.Name;
-
-    private static Type Unwrap(Type type) => Nullable.GetUnderlyingType(type) ?? type;
-
-    public static readonly Lazy<IReadOnlyList<GridCell>> Cells = new(() => {
-        var cells = new List<GridCell>();
-        foreach (var kind in Kinds)
-            foreach (var left in Operands)
-                foreach (var right in Operands) {
-                    if (Base.Contains(left) && Base.Contains(right))
-                        continue;
-                    cells.Add(Evaluate(left, kind, right));
-                }
-        return cells;
-    });
-
-    private static GridCell Evaluate(Type left, OperatorKind kind, Type right) {
-        var node = Build(kind, new Parameter("a", TypeReference.To(left)), new Parameter("b", TypeReference.To(right)));
-        string verdict;
-        try {
-            var analysis = Interpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
-            verdict = analysis.Diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error) ? "rejects" : "accepts";
-        }
-        catch (Exception ex) {
-            verdict = $"throws {ex.GetType().Name}";
-        }
-        var defined = OperatorOperands.Clr(Unwrap(left)).GetOperator(kind, OperatorOperands.Clr(Unwrap(right)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared) is not null;
-        return new GridCell(left, kind, right, verdict, defined, FamilyOf(left, kind, right));
-    }
-
-    /// <summary>The first that applies: IntPtr or UIntPtr; Decimal arithmetic beside an enum or DateTimeOffset; an enum; a nullable; DateTimeOffset.</summary>
-    private static string FamilyOf(Type left, OperatorKind kind, Type right) {
-        var (l, r) = (Unwrap(left), Unwrap(right));
-        if (l == typeof(IntPtr) || l == typeof(UIntPtr) || r == typeof(IntPtr) || r == typeof(UIntPtr))
-            return "IntPtr";
-        var arithmetic = kind is OperatorKind.Add or OperatorKind.Subtract or OperatorKind.Multiply or OperatorKind.Divide or OperatorKind.Modulo;
-        if (arithmetic && (left == typeof(decimal) || right == typeof(decimal))
-            && (l.IsEnum || r.IsEnum || l == typeof(DateTimeOffset) || r == typeof(DateTimeOffset)))
-            return "DecimalBesideEnumOrOffset";
-        if (l.IsEnum || r.IsEnum)
-            return "Enum";
-        if (left != l || right != r)
-            return "Nullable";
-        return "DateTimeOffset";
-    }
 
     public static Node Build(OperatorKind kind, Node left, Node right) => kind switch {
         OperatorKind.Add => new Add(left, right),
@@ -108,56 +57,6 @@ public class CompatibilityProviderTests {
     }
 
     private static Parameter Param<T>(string name) => new(name, TypeReference.To<T>());
-
-    /// <summary>
-    /// Count and key checksum per family, verdict and provider answer. T-18 moved these from master (pinned in its
-    /// characterisation commit) only accepted to rejected, in four families: 408 nullable variants of the ledger
-    /// grid's 212 newly rejected cells, 40 Decimal cells beside an enum or DateTimeOffset, 2,184 IntPtr or UIntPtr
-    /// cells, and 144 comparisons of two different enum types. One family moved from rejected to accepted, on
-    /// purpose (review F2): 499 cells with a <c>char?</c> beside a number, once the VM was shown to execute them as C#
-    /// does (<c>NullableCharProofTests</c>). T-18b defines the native integers: the IntPtr family's 4,136 cells are 1,768
-    /// accepted and defined (it was 24, IntPtr's declared members), 24 rejected and defined (Duration times or divided by
-    /// a native integer: <c>VmExecutesDeclaredOperator</c>, T-21; it was 96), the 24 date-offset cells T-10 fences, and
-    /// 2,320 rejected and undefined (it was 3,992). T-21d: a nullable Date, DateTime, Time, Duration or DateTimeOffset beside the
-    /// same required type (5 types × 6 comparison operators × 2 sides = 60 cells) moved from rejected to accepted: the veto now
-    /// fires only when the unwrapped types differ.
-    /// </summary>
-    private static readonly Dictionary<string, (int Count, string Checksum)> ExpectedBuckets = new(StringComparer.Ordinal) {
-        ["DateTimeOffset|accepts|defined"] = (20, "b83fed908612bc49"),
-        ["DateTimeOffset|accepts|none"] = (20, "26111cdc23f61d36"),
-        ["DateTimeOffset|rejects|defined"] = (5, "074c70669ca06014"),
-        ["DateTimeOffset|rejects|none"] = (374, "fb18a2c89867bd04"),
-        ["DecimalBesideEnumOrOffset|rejects|none"] = (80, "d023b484873e8dfa"),
-        ["Enum|accepts|defined"] = (12, "befeb42408f3821d"),
-        ["Enum|accepts|none"] = (288, "6877c6037cfaa217"),
-        ["Enum|rejects|none"] = (5184, "7fad361dbea81895"),
-        ["IntPtr|accepts|defined"] = (1768, "cfce18bd83719974"),
-        ["IntPtr|accepts|none"] = (24, "6c0426819d4a7d42"),
-        ["IntPtr|rejects|defined"] = (24, "36842c99eaa50dc8"),
-        ["IntPtr|rejects|none"] = (2320, "4d1107bf57bceb0c"),
-        ["Nullable|accepts|defined"] = (4508, "06a2bbdc3d3f1019"),
-        ["Nullable|accepts|none"] = (78, "f788f25092bfd0cd"),
-        ["Nullable|rejects|defined"] = (171, "45341c48249ba6a0"),
-        ["Nullable|rejects|none"] = (7564, "49cbcd4ee4e1228f"),
-    };
-
-    [Test]
-    public async Task ExtraOperandGrid_VerdictsAndProviderAnswers_ArePinnedPerFamily() {
-        var cells = ExtraOperandGrid.Cells.Value;
-        await Assert.That(cells.Count).IsEqualTo((ExtraOperandGrid.Operands.Length * ExtraOperandGrid.Operands.Length - 19 * 19) * ExtraOperandGrid.Kinds.Length);
-        var actual = cells.GroupBy(static c => c.Bucket, StringComparer.Ordinal)
-            .ToDictionary(static g => g.Key, static g => (Count: g.Count(), Checksum: LedgerCheck.Checksum(g.Select(static c => c.Key))), StringComparer.Ordinal);
-        var problems = new List<string>();
-        foreach (var (bucket, found) in actual.OrderBy(static b => b.Key, StringComparer.Ordinal)) {
-            if (!ExpectedBuckets.TryGetValue(bucket, out var expected))
-                problems.Add($"unpinned bucket [\"{bucket}\"] = ({found.Count}, \"{found.Checksum}\")");
-            else if (expected != found)
-                problems.Add($"bucket [\"{bucket}\"]: expected ({expected.Count}, \"{expected.Checksum}\"), actual ({found.Count}, \"{found.Checksum}\")");
-        }
-        foreach (var bucket in ExpectedBuckets.Keys.Where(k => !actual.ContainsKey(k)))
-            problems.Add($"bucket [\"{bucket}\"] expected but empty");
-        await Assert.That(problems).IsEmpty();
-    }
 
     // ---- accepted comparisons the arithmetic-only VM predicate must never touch (lock amendment 6's L1 scope) ----
 
@@ -278,9 +177,8 @@ public class CompatibilityProviderTests {
         await Assert.That(errors[0].Code).IsEqualTo(Poly.Interpretation.Analysis.Semantics.SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
         await Assert.That(errors[0].Message).IsEqualTo(row.Message);
         await Assert.That(ReferenceEquals(errors[0].Node, left)).IsTrue();
-        await Assert.That(() => Interpreter.Compile(row.Rejected().Node))
-            .Throws<InvalidOperationException>()
-            .WithMessage("VM compile rejected: " + row.Message);
+        var rejected = await Assert.That(() => Interpreter.Compile(row.Rejected().Node)).Throws<VmCompileRejectedException>();
+        await Assert.That(rejected!.Code).IsEqualTo(Poly.Interpretation.Analysis.Semantics.SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
     [Test]

@@ -47,6 +47,7 @@ public class AnalyzerVerdictGridTests {
             .IsEquivalentTo(GridNames().Order(StringComparer.Ordinal).ToArray());
 
     [Test]
+    [Explicit]
     public async Task Regenerate_WritesTheVerdictGrids() {
         if (Environment.GetEnvironmentVariable("POLY_REGEN_VERDICT_GRIDS") is null)
             return;

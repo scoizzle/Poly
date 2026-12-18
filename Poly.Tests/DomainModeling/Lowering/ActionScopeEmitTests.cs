@@ -2,6 +2,7 @@ using System.Collections;
 using System.Reflection;
 using System.Text.RegularExpressions;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
@@ -54,16 +55,8 @@ public class ActionScopeEmitTests {
         BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     private static (string Cs, Assembly Assembly) Print(string dsl, string assemblyName) {
-        var session = ParitySessions.Create(ExtensionCatalog.ProductAuthoring);
-        var changes = new PolyDslParser(dsl, session).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(changes, session: session);
-        if (!evolved.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
-        return (cs, ExportedCSharp.CompileAndLoad(cs, assemblyName));
+        var module = PrintedModule.For(dsl);
+        return (module.Cs, module.Assembly.Value);
     }
 
     private static object Create(Assembly assembly, string type, params (string Name, object? Value)[] named) =>
@@ -134,7 +127,7 @@ public class ActionScopeEmitTests {
         // The lowered module (what the simulator executes) carries the same split: the wrapper opens the
         // scope and calls the private body method, which does not open one.
         var (domain, analysis) = EvolvedDomain.FromDsl(Dsl);
-        var group = DomainProgramProjection.ToSyntax(domain, analysis).Single(t => t.Name == "Group");
+        var group = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).Single(t => t.Name == "Group");
         var wrapper = group.Methods!.Single(m => m.Name == "Bump");
         var body = group.Methods!.Single(m => m.Name == ActionBodies.Prefix + "Bump");
         await Assert.That(new CSharpGenerator().Generate(wrapper.Body!)).Contains("ActionScope.Begin(");
@@ -159,7 +152,7 @@ public class ActionScopeEmitTests {
     public async Task Vm_DecimalMatchWithElse_NeverLeaksTheScopeToken() {
         // #605 is a known simulator bug (the match yields nothing); the wrapper must not change what
         // it yields: the wrapper's own frame values (the scope token) must never reach a member.
-        var (domain, _) = EvolvedDomain.FromDsl("""
+        var (domain, _, exec) = EvolvedDomain.Executable("""
             domain P
 
             Inv: entity {
@@ -170,7 +163,6 @@ public class ActionScopeEmitTests {
               }
             }
             """);
-        var exec = ModuleExec.For(domain);
         var created = exec.Create("Inv", new Dictionary<string, object?>());
         await Assert.That(created.Succeeded).IsTrue();
         _ = exec.Invoke(created.Instance!, "Price");

@@ -41,8 +41,8 @@ public static partial class AbiEmitter {
             throw ShapeRefusal($"the open generic delegate '{delegateType}' is not supported.");
 
         var invokeMethod = delegateType.GetMethod(nameof(Action.Invoke))
-            ?? throw new InvalidOperationException(
-                $"VM compile rejected: delegate '{delegateType}' has no Invoke method.");
+            ?? throw new VmCompileRejectedException(
+                $"delegate '{delegateType}' has no Invoke method.");
         bool isExpression = DelegateShape.IsExpressionOfDelegate(parameterType, out var expressionDelegate)
             && expressionDelegate == delegateType;
 
@@ -68,25 +68,25 @@ public static partial class AbiEmitter {
                 if (!quotable) {
                     bool forwarded = ctx.Analysis is { } bindingAnalysis
                         && StoredLambdaBinding.BindingOf(bindingAnalysis, argument) is Parameter;
-                    throw new InvalidOperationException(forwarded
-                        ? $"VM compile rejected: a lambda forwarded through a parameter cannot be quoted for '{parameterType!.Name}'; pass the lambda at the Expression<> boundary or declare the forwarding parameter as '{parameterType.Name}'."
-                        : $"VM compile rejected: lambda bound to a reassigned or conditional variable cannot be quoted for '{parameterType!.Name}'; pass the lambda at the Expression<> boundary.");
+                    throw new VmCompileRejectedException(forwarded
+                        ? $"a lambda forwarded through a parameter cannot be quoted for '{parameterType!.Name}'; pass the lambda at the Expression<> boundary or declare the forwarding parameter as '{parameterType.Name}'."
+                        : $"lambda bound to a reassigned or conditional variable cannot be quoted for '{parameterType!.Name}'; pass the lambda at the Expression<> boundary.");
                 }
                 if (!CapturesResolve(stored.Lambda, ctx)) {
-                    throw new InvalidOperationException(
-                        $"VM compile rejected: stored lambda '{stored.Lambda}' captures bindings that are not in scope here; pass the lambda at the '{parameterType!.Name}' boundary.");
+                    throw new VmCompileRejectedException(
+                        $"stored lambda '{stored.Lambda}' captures bindings that are not in scope here; pass the lambda at the '{parameterType!.Name}' boundary.");
                 }
                 return BuildExpressionArgument(stored.Lambda, delegateType, invokeMethod, ctx, out prelude, out callArgument);
             }
             if (hasStored) {
-                throw new InvalidOperationException(
-                    $"VM compile rejected: a lambda forwarded through a delegate parameter cannot be quoted for '{parameterType!.Name}'; pass the lambda at the Expression<> boundary or declare the forwarding parameter as '{parameterType.Name}'.");
+                throw new VmCompileRejectedException(
+                    $"a lambda forwarded through a delegate parameter cannot be quoted for '{parameterType!.Name}'; pass the lambda at the Expression<> boundary or declare the forwarding parameter as '{parameterType.Name}'.");
             }
             // A closure produced by a call is not the AST at this position either.
             if (ctx.Analysis is { } producedAnalysis
                 && StoredLambdaBinding.TryGet(producedAnalysis, argument, out _)) {
-                throw new InvalidOperationException(
-                    $"VM compile rejected: a closure produced by an expression cannot be quoted for '{parameterType!.Name}'; pass the lambda at the Expression<> boundary.");
+                throw new VmCompileRejectedException(
+                    $"a closure produced by an expression cannot be quoted for '{parameterType!.Name}'; pass the lambda at the Expression<> boundary.");
             }
             // A real host Expression<D> object — a method or member result, or null —
             // is already the CLR value the parameter wants.
@@ -123,17 +123,17 @@ public static partial class AbiEmitter {
 
     /// <summary>
     /// The bridge's positioned refusal for a raw exception from the body compile (the Expression API's own, or another
-    /// emitter's): it names the body and keeps the raw reason, without a second <c>VM compile rejected:</c>.
+    /// emitter's): it names the body and keeps the raw reason, without restating the raw refusal's prefix.
     /// </summary>
-    internal static InvalidOperationException QuoteBodyRefusal(Node body, Type delegateType, Exception raw) =>
-        new($"VM compile rejected: lambda bridge cannot quote the body '{body.GetType().Name}' of a lambda for '{delegateType.Name}': {Reason(raw.Message)}.", raw);
+    internal static LambdaBridgeRefusalException QuoteBodyRefusal(Node body, Type delegateType, Exception raw) =>
+        new($"lambda bridge cannot quote the body '{body.GetType().Name}' of a lambda for '{delegateType.Name}': {Reason(raw)}.", raw);
 
     /// <summary>
     /// The bridge's refusal of a lambda's shape before it builds the argument: its message and its mark, so a caller never
     /// counts it as the main emitter's.
     /// </summary>
-    private static InvalidOperationException ShapeRefusal(string reason) {
-        var refusal = new InvalidOperationException($"VM compile rejected: lambda bridge refuses the lambda: {reason}");
+    private static LambdaBridgeRefusalException ShapeRefusal(string reason) {
+        var refusal = new LambdaBridgeRefusalException($"lambda bridge refuses the lambda: {reason}");
         refusal.Data[LambdaBridgeExceptionKey] = true;
         return refusal;
     }
@@ -143,8 +143,8 @@ public static partial class AbiEmitter {
     private static void CheckForwardedDelegateShape(MethodInfo invokeMethod) {
         foreach (var parameter in invokeMethod.GetParameters()) {
             if (parameter.ParameterType.IsByRef) {
-                throw new InvalidOperationException(
-                    $"VM compile rejected: delegate parameter '{parameter.Name}' is by-ref; the lambda bridge supports value parameters only.");
+                throw new VmCompileRejectedException(
+                    $"delegate parameter '{parameter.Name}' is by-ref; the lambda bridge supports value parameters only.");
             }
         }
     }
@@ -191,8 +191,8 @@ public static partial class AbiEmitter {
                 }
                 if (TryReadParameter(boundParameter, ctx, out handle))
                     return true;
-                throw new InvalidOperationException(
-                    $"VM compile rejected: bound parameter '{boundParameter.Name}' is not in any scope here.");
+                throw new VmCompileRejectedException(
+                    $"bound parameter '{boundParameter.Name}' is not in any scope here.");
             }
         }
         // A directly built Parameter use resolves through the emitter's parameter
@@ -239,8 +239,8 @@ public static partial class AbiEmitter {
         Parameter p => ctx.TryGetCapture(p, out int capIndex)
             ? EmitCaptureCellValue(ctx, capIndex)
             : ParameterValue(p, ctx),
-        _ => throw new InvalidOperationException(
-            "VM compile rejected: lambda bridge binding is not a variable or parameter."),
+        _ => throw new LambdaBridgeRefusalException(
+            "lambda bridge binding is not a variable or parameter."),
     };
 
     /// <summary>True when a stored lambda's captures are all resolvable in this frame
@@ -321,8 +321,8 @@ public static partial class AbiEmitter {
         var spills = new List<Expression>();
         foreach (var capture in FindBodyCaptures(lambda, ctx.Analysis)) {
             if (!TryCaptureClrType(capture, ctx, out var captureType))
-                throw new InvalidOperationException(
-                    $"VM compile rejected: captured '{CaptureName(capture)}' has no CLR type for the lambda bridge.");
+                throw new VmCompileRejectedException(
+                    $"captured '{CaptureName(capture)}' has no CLR type for the lambda bridge.");
             var local = ctx.DeclareBridgeLocal(captureType, CaptureName(capture));
             var binding = capture.Variable is { } variable ? (Node)variable : capture.Parameter!;
             var read = ReadBindingValue(binding, ctx);
@@ -335,21 +335,21 @@ public static partial class AbiEmitter {
         try {
             body = CompilePureLambdaBody(lambda.Body, pure);
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException
-            && !ex.Message.StartsWith("VM compile rejected: lambda bridge", StringComparison.Ordinal)) {
+        catch (Exception ex) when (ex is (ArgumentException or InvalidOperationException) and not LambdaBridgeRefusalException) {
+            // LOCAL: the pure-body compiler's refusal unwinds to this quote entry, which states it as the bridge's own.
             throw QuoteBodyRefusal(lambda.Body, delegateType, ex);
         }
         var returnType = invokeMethod.ReturnType;
         if (returnType == typeof(void)) {
             if (body.Type != typeof(void)) {
-                throw new InvalidOperationException(
-                    $"VM compile rejected: a value-form lambda body cannot convert to the void delegate '{delegateType.Name}'.");
+                throw new VmCompileRejectedException(
+                    $"a value-form lambda body cannot convert to the void delegate '{delegateType.Name}'.");
             }
         }
         else {
             if (body.Type == typeof(void))
-                throw new InvalidOperationException(
-                    $"VM compile rejected: lambda body is a statement; delegate '{delegateType.Name}' returns '{returnType.Name}'.");
+                throw new VmCompileRejectedException(
+                    $"lambda body is a statement; delegate '{delegateType.Name}' returns '{returnType.Name}'.");
             body = CoercePure(body, returnType, "lambda return", pure);
         }
 
@@ -378,20 +378,20 @@ public static partial class AbiEmitter {
         var returnType = invokeMethod.ReturnType;
         if (returnType == typeof(Task)
             || (returnType.IsGenericType && returnType.GetGenericTypeDefinition() == typeof(Task<>)))
-            throw new InvalidOperationException(
-                "VM compile rejected: async lambda bridge delegates are not supported.");
+            throw new VmCompileRejectedException(
+                "async lambda bridge delegates are not supported.");
 
         if (shape is not null) {
             var bodyType = ctx.Analysis?.GetResolvedType(shape.Body)?.GetRuntimeType();
             if (returnType == typeof(void)) {
                 // A block body is statement-form; its trailing value is discarded.
                 if (shape.Body is not Poly.Ast.Nodes.Block && bodyType is not null && bodyType != typeof(void))
-                    throw new InvalidOperationException(
-                        $"VM compile rejected: a value-form lambda body cannot convert to the void delegate '{delegateType.Name}'.");
+                    throw new VmCompileRejectedException(
+                        $"a value-form lambda body cannot convert to the void delegate '{delegateType.Name}'.");
             }
             else if (bodyType == typeof(void)) {
-                throw new InvalidOperationException(
-                    $"VM compile rejected: lambda body is a statement; delegate '{delegateType.Name}' returns '{returnType.Name}'.");
+                throw new VmCompileRejectedException(
+                    $"lambda body is a statement; delegate '{delegateType.Name}' returns '{returnType.Name}'.");
             }
         }
 
@@ -412,8 +412,8 @@ public static partial class AbiEmitter {
         statements.Add(Assign(targetLocal,
             Call(ctx.HeapLocal, HeapUnsafeGet, Convert(closureLocal, typeof(int)))));
         var table = ctx.FunctionTableExpr
-            ?? throw new InvalidOperationException(
-                "VM compile rejected: lambda bridge has no function table.");
+            ?? throw new LambdaBridgeRefusalException(
+                "lambda bridge has no function table.");
 
         var invokeParameters = invokeMethod.GetParameters();
         var parameters = new ParameterExpression[invokeParameters.Length];
@@ -779,7 +779,7 @@ public static partial class AbiEmitter {
             return build();
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) {
-            throw RejectOperator(node, ex.Message);
+            throw RejectOperator(node, VmCompileRejectedException.ReasonOf(ex));
         }
     }
 
@@ -882,8 +882,8 @@ public static partial class AbiEmitter {
         if (right.Type.IsAssignableFrom(left.Type))
             return (Convert(left, right.Type), right);
 
-        throw new InvalidOperationException(
-            $"VM compile rejected: lambda bridge cannot combine '{left.Type.Name}' and '{right.Type.Name}'.");
+        throw new LambdaBridgeRefusalException(
+            $"lambda bridge cannot combine '{left.Type.Name}' and '{right.Type.Name}'.");
     }
 
     /// <summary>
@@ -895,8 +895,8 @@ public static partial class AbiEmitter {
     private static Expression CoercePure(Expression value, Type target, string context, PureLambdaContext ctx) =>
         TryCoercePure(value, target, ctx, out var converted, out var reason)
             ? converted
-            : throw new InvalidOperationException(
-                $"VM compile rejected: lambda bridge cannot convert '{TypeName(value.Type)}' to '{TypeName(target)}' for {context}{reason}.");
+            : throw new LambdaBridgeRefusalException(
+                $"lambda bridge cannot convert '{TypeName(value.Type)}' to '{TypeName(target)}' for {context}{reason}.");
 
     private static bool TryCoercePure(Expression value, Type target, PureLambdaContext ctx, out Expression converted, out string reason) {
         converted = value;
@@ -930,7 +930,7 @@ public static partial class AbiEmitter {
         }
         catch (InvalidOperationException ex) {
             converted = value;
-            reason = $": {ex.Message}";
+            reason = $": {VmCompileRejectedException.ReasonOf(ex)}";
             return false;
         }
     }
@@ -944,18 +944,18 @@ public static partial class AbiEmitter {
         var (from, to) = (sourceUnderlying ?? source, targetUnderlying ?? target);
         if (from == to)
             return true;
-        var analysis = ctx.Abi.Analysis ?? throw new InvalidOperationException(
-            "VM compile rejected: lambda bridge has no analysis, so no type provider to state the conversion.");
+        var analysis = ctx.Abi.Analysis ?? throw new LambdaBridgeRefusalException(
+            "lambda bridge has no analysis, so no type provider to state the conversion.");
         return analysis.TypeSystem.ClrDefinitionOf(to) is { } toDefinition
             && analysis.TypeSystem.ClrDefinitionOf(from) is { } fromDefinition
             && analysis.TypeSystem.Conversion(fromDefinition, toDefinition) is { Kind: ConversionOperatorKind.Implicit };
     }
 
-    private static InvalidOperationException RejectOperator(Node node, string reason) =>
-        new($"VM compile rejected: lambda bridge cannot state body node '{node.GetType().Name}': {reason}.");
+    private static LambdaBridgeRefusalException RejectOperator(Node node, string reason) =>
+        new($"lambda bridge cannot state body node '{node.GetType().Name}': {reason}.");
 
-    private static InvalidOperationException RejectPure(Node node, string reason) =>
-        new($"VM compile rejected: lambda bridge body node '{node.GetType().Name}' is not a pure CLR expression: {reason}.");
+    private static LambdaBridgeRefusalException RejectPure(Node node, string reason) =>
+        new($"lambda bridge body node '{node.GetType().Name}' is not a pure CLR expression: {reason}.");
 
     /// <summary>
     /// Defensive purity check: the emitted tree may only mention the lambda's own
@@ -970,8 +970,8 @@ public static partial class AbiEmitter {
     private sealed class PurityVisitor(HashSet<ParameterExpression> allowed) : ExpressionVisitor {
         protected override Expression VisitParameter(ParameterExpression node) {
             if (!allowed.Contains(node))
-                throw new InvalidOperationException(
-                    $"VM compile rejected: lambda bridge tree references '{node.Name}', which is not a lambda parameter or typed spill local.");
+                throw new LambdaBridgeRefusalException(
+                    $"lambda bridge tree references '{node.Name}', which is not a lambda parameter or typed spill local.");
             return base.VisitParameter(node);
         }
 
@@ -988,8 +988,8 @@ public static partial class AbiEmitter {
         private static void RejectVmMember(Type? declaringType) {
             if (declaringType == typeof(VmManagedObjectHeap) || declaringType == typeof(VmState)
                 || declaringType == typeof(RingCodec) || declaringType == typeof(VmCall))
-                throw new InvalidOperationException(
-                    $"VM compile rejected: lambda bridge tree references VM state via '{declaringType.Name}'.");
+                throw new LambdaBridgeRefusalException(
+                    $"lambda bridge tree references VM state via '{declaringType.Name}'.");
         }
     }
 

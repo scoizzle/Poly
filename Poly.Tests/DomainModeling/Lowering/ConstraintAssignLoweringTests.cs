@@ -28,7 +28,7 @@ public class ConstraintAssignLoweringTests {
 
         await Assert.That(lowered).IsNotNull();
         var cs = new CSharpGenerator().Generate(lowered!);
-        await Assert.That(cs.Contains("must be >=") || cs.Contains("Failure")).IsTrue();
+        await Assert.That(cs).Contains("must be >=");
         var flat = Flatten(lowered!).ToList();
         await Assert.That(flat.Any(n => n is IfStatement)).IsTrue();
         await Assert.That(flat.Any(n =>
@@ -56,7 +56,7 @@ public class ConstraintAssignLoweringTests {
             DomainExpression.Property("n")));
         var cs = new CSharpGenerator().Generate(lowered!);
 
-        await Assert.That(cs.Contains("must be >=") || cs.Contains("Failure")).IsTrue();
+        await Assert.That(cs).Contains("must be >=");
         await Assert.That(cs).Contains("Score");
     }
 
@@ -225,7 +225,7 @@ public class ConstraintAssignLoweringTests {
               }
             }
             """);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         await Assert.That(ActionBodies.TryGetModuleBody(
             domain, "Widget", "SetScore", out var method)).IsTrue();
         await Assert.That(method?.Body).IsNotNull();
@@ -239,8 +239,7 @@ public class ConstraintAssignLoweringTests {
         var exportLowered = exportPass.LowerActionBody(action.Effects);
         var exportCs = new CSharpGenerator().Generate(exportLowered!);
         await Assert.That(exportCs).Contains("must be >=");
-        await Assert.That(ReferenceEquals(moduleCs, exportCs)
-            || (moduleCs.Contains("must be >=") && exportCs.Contains("must be >="))).IsTrue();
+        await Assert.That(exportCs).Contains("Failure");
     }
 
     [Test]
@@ -452,7 +451,7 @@ public class ConstraintAssignLoweringTests {
               }
             }
             """);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         await Assert.That(ActionBodies.TryGetModuleBody(
             domain, "Widget", "SetStatus", out var method)).IsTrue();
         await Assert.That(method?.Body).IsNotNull();
@@ -541,16 +540,7 @@ public class ConstraintAssignLoweringTests {
             Actions: [relabel], Policies: [], Stages: []);
     }
 
-    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ",
-                result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
-                    .Select(d => d.Message)));
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
-        return (result.Root!, analysis);
-    }
+    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) => EvolvedDomain.FromDsl(poly);
 
     private static (Domain Domain, AnalysisResult Analysis, DomainSession Session) EvolveWithSession(
         string poly) {
@@ -609,7 +599,7 @@ public class ConstraintAssignLoweringTests {
             """, session).Parse();
         var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         await Assert.That(evolved.Succeeded).IsTrue();
-        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
+        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
         var errors = Poly.Tests.TestHelpers.ExportedCSharp.CompileWithWarningsAsErrors("T06aWarn",
             [("T06aWarn.cs", "#nullable enable\n" + Poly.Tests.TestHelpers.ExportedCSharp.MissingPolyRuntimeUsings(cs) + cs)]);
         await Assert.That(string.Join("\n", errors.Select(e => e.ToString()))).IsEqualTo("");

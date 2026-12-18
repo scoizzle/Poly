@@ -1,5 +1,3 @@
-using System.Reflection;
-
 namespace Poly.Tests.Runtime;
 
 /// <summary>
@@ -75,27 +73,5 @@ public class DomainFailureStatusTests {
         await Assert.That(() => DomainFailureStatus.Http((DomainFailureKind)(-1)))
             .ThrowsExactly<ArgumentOutOfRangeException>()
             .WithMessageContaining("-1");
-    }
-
-    [Test]
-    public async Task IVersioned_IsAReadOnlyLongToken() {
-        var versioned = typeof(IVersioned);
-
-        await Assert.That(versioned.IsInterface).IsTrue();
-        await Assert.That(versioned.IsPublic).IsTrue();
-        await Assert.That(versioned.Namespace).IsEqualTo("Poly.Runtime");
-
-        var properties = versioned.GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        await Assert.That(properties.Length).IsEqualTo(1);
-
-        var version = properties[0];
-        await Assert.That(version.Name).IsEqualTo("Version");
-        await Assert.That(version.PropertyType).IsEqualTo(typeof(long));
-        await Assert.That(version.CanRead).IsTrue();
-        await Assert.That(version.CanWrite).IsFalse();
-
-        // No default implementation and no other member: the token is a shape, not behaviour.
-        await Assert.That(versioned.GetMethods(BindingFlags.Public | BindingFlags.Instance).Length)
-            .IsEqualTo(1);
     }
 }

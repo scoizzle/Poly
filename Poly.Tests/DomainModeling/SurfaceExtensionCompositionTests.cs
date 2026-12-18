@@ -20,8 +20,7 @@ public class SurfaceExtensionCompositionTests {
                 .Select(d => d.Message));
             throw new InvalidOperationException($"Evolution failed: {errors}");
         }
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
-        return (result.Root!, analysis);
+        return (result.Root!, result.Analysis);
     }
 
     // ── create in → transition → entity-level peer ─────────────

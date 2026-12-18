@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
@@ -24,7 +25,7 @@ public class C1aRootProgramParamsTests {
             }
             """);
         var exec = ModuleExec.For(domain);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var issue = module.First(t => t.Name == "Lot").Methods.BodyMethod("Issue")!;
         await Assert.That(ContainsNode<Parameter>(issue.Body!, "plate")).IsTrue();
         await Assert.That(ContainsNode<Member>(issue.Body!, "plate")).IsFalse();
@@ -54,7 +55,7 @@ public class C1aRootProgramParamsTests {
             }
             """);
         var exec = ModuleExec.For(domain);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var itemE = domain.Types.OfType<Entity>().First(e => e.Name == "Item");
         var item = exec.Create((itemE).Name, new Dictionary<string, object?> { ["Qty"] = 0L, ["Name"] = "item", ["Flag"] = false }).Instance!;
 
@@ -100,7 +101,7 @@ public class C1aRootProgramParamsTests {
             }
             """);
         var exec = ModuleExec.For(domain);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var itemE = domain.Types.OfType<Entity>().First(e => e.Name == "WorkItem");
         var boardE = domain.Types.OfType<Entity>().First(e => e.Name == "Board");
         var item1 = exec.Create((itemE).Name, new Dictionary<string, object?> { ["Code"] = "T1" }).Instance!;

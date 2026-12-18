@@ -154,7 +154,9 @@ public sealed partial class DomainResolver {
         // necessarily a reserved word (symbols like `,`/`:` fall through to the
         // normal RBrace error; EndOfFile has no text).
         if (Current.Kind is not (TokenKind.RBrace or TokenKind.Comma or TokenKind.EndOfFile)
+#pragma warning disable POLYTOK002 // reviewed unchecked-kind read (G-13c)
             && DslTokenText.Word(Current) is { Length: > 0 } word
+#pragma warning restore POLYTOK002
             && char.IsLetter(word[0])) {
             throw Error(
                 $"Enum member '{word}' is a reserved keyword and cannot be used as an enum member. " +

@@ -29,13 +29,6 @@ public class PrimitiveVocabularyTests {
     }
 
     [Test]
-    public async Task ClrReferenceShorthand_IsAnInternalTool_NotPublicSurface() {
-        // The public ClrTypeReference node was deleted for being public (I8k); its shorthand must not become the
-        // public way to state a type in its place.
-        await Assert.That(typeof(TypeReferenceExtensions).IsPublic).IsFalse();
-    }
-
-    [Test]
     public async Task ClrPrimitive_IsGone() {
         // #998 T10b: the CLR host keeps identity facts only; C#'s rules key on C#'s SimpleType and runtime identity.
         var host = typeof(ClrTypeDefinitionRegistry).Assembly;

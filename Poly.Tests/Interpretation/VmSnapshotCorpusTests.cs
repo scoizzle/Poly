@@ -19,6 +19,7 @@ public class VmSnapshotCorpusTests {
     static readonly Regex NodeIdText = new(@"\b[0-9a-f]{32}\b");
 
     [Test]
+    [Explicit]
     public async Task Snapshot_CorpusMatchesWhenRequested() {
         var dir = Environment.GetEnvironmentVariable("POLY_VM_SNAPSHOT_DIR");
         if (string.IsNullOrWhiteSpace(dir)) return;

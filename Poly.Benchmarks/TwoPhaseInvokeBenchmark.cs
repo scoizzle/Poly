@@ -174,7 +174,7 @@ public class TwoPhaseInvokeBenchmark {
                 $"Invoke corpus document '{relativePath}' does not analyze: {result.FailureSummary}");
 
         var domain = result.Root;
-        RuntimeAnalysisCache.GetOrLower(domain, session, result.Analysis);
+        RuntimeAnalysisCache.GetOrLower(domain, session, result.Analysis.RequireClean());
         var executor = new ModuleInstanceExecutor(domain);
 
         var depot = Create(executor, "Warehouse", new Dictionary<string, object?> {

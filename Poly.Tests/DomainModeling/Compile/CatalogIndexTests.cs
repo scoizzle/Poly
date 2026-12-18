@@ -1,3 +1,5 @@
+using Poly.DomainModeling.Analysis;
+
 using Artifact = Poly.DomainModeling.Compile.Artifact;
 
 namespace Poly.Tests.DomainModeling.Compile;
@@ -37,7 +39,7 @@ public sealed class CatalogIndexTests {
 
     private static (CatalogIndex Index, ArtifactCatalog Catalog) IndexOf(string poly) {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(poly);
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         return (new CatalogIndex(session.ArtifactCatalog), session.ArtifactCatalog);
     }
 

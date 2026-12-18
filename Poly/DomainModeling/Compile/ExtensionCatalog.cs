@@ -7,6 +7,24 @@ using Poly.DomainModeling.Ontology;
 
 namespace Poly.DomainModeling.Compile;
 
+/// <summary>A named seed's extension ids, or why the name is not a seed.</summary>
+public union SeedResult(ExtensionSeed, SeedFailure);
+
+/// <summary>The extension ids a seed name stands for.</summary>
+public sealed record ExtensionSeed(IReadOnlyList<string> Ids);
+
+/// <summary>A blank or unknown seed name.</summary>
+public sealed record SeedFailure(ArgumentException Error);
+
+/// <summary>The library an extension id resolves to, or why it does not.</summary>
+public union LibraryResolveResult(LibraryLookup, LibraryResolveFailure);
+
+/// <summary>A catalog's library for an extension id.</summary>
+public sealed record LibraryLookup(IDomainLibrary Library);
+
+/// <summary>The catalog's refusal for a blank or unknown extension id.</summary>
+public sealed record LibraryResolveFailure(InvalidOperationException Error);
+
 /// <summary>
 /// Resolves extension ids to libraries. The domain stores ids; the catalog is
 /// the door. Unknown id fails closed. Core knows in-assembly libraries only;
@@ -29,7 +47,28 @@ public sealed class ExtensionCatalog {
     /// Looks up a named seed: <c>authoring</c> is <see cref="ProductAuthoring"/>, <c>language</c>
     /// is <see cref="ProductLanguage"/>. Unknown name fails closed.
     /// </summary>
-    public static IReadOnlyList<string> Seed(string name) {
+    public static IReadOnlyList<string> Seed(string name) =>
+        TrySeed(name) switch {
+            ExtensionSeed seed => seed.Ids,
+            SeedFailure failure => throw failure.Error,
+        };
+
+    /// <summary>
+    /// The failure-returning form of <see cref="Seed"/>: the same <see cref="ArgumentException"/>
+    /// for a blank or unknown name instead of throwing it past this entry.
+    /// </summary>
+    public static SeedResult TrySeed(string name) {
+        try {
+            return new ExtensionSeed(SeedCore(name));
+        }
+        // LOCAL: the blank/unknown-name refusals unwind to this entry point, which turns them into the
+        // failure case; they never cross the public API.
+        catch (ArgumentException ex) {
+            return new SeedFailure(ex);
+        }
+    }
+
+    private static IReadOnlyList<string> SeedCore(string name) {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         return name.Trim().ToLowerInvariant() switch {
             "authoring" => ProductAuthoring,
@@ -112,7 +151,29 @@ public sealed class ExtensionCatalog {
     /// <summary>True when the catalog records <paramref name="id"/> as known but not carried (<see cref="WithUnavailable"/>).</summary>
     internal bool IsUnavailable(string id) => id is not null && _unavailable.ContainsKey(id);
 
-    public IDomainLibrary Resolve(string id) {
+    public IDomainLibrary Resolve(string id) =>
+        TryResolve(id) switch {
+            LibraryLookup library => library.Library,
+            LibraryResolveFailure failure => throw failure.Error,
+        };
+
+    /// <summary>
+    /// The failure-returning form of <see cref="Resolve"/>: the same
+    /// <see cref="InvalidOperationException"/> when <paramref name="id"/> is not in the catalog instead
+    /// of throwing it past this entry.
+    /// </summary>
+    public LibraryResolveResult TryResolve(string id) {
+        try {
+            return new LibraryLookup(ResolveCore(id));
+        }
+        // LOCAL: the unknown-id refusal unwinds to this entry point, which turns it into the failure
+        // case; it never crosses the public API.
+        catch (InvalidOperationException ex) {
+            return new LibraryResolveFailure(ex);
+        }
+    }
+
+    private IDomainLibrary ResolveCore(string id) {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         if (!_libraries.TryGetValue(id, out var library))
             throw new InvalidOperationException(ExtensionError(id));

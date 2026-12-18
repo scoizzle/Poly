@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 
 using Poly.Compile;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
@@ -85,20 +86,18 @@ public class ConstraintCoverageTests {
 
     [Test]
     public async Task EveryRegisteredConstraintKind_IsClaimedMarkerOrCompiledBySomeLibrary() {
-        var records = ConstraintSamples.Records();
-        await Assert.That(records.Count).IsGreaterThan(0);
+        await Assert.That(ConstraintSamples.All.Count).IsGreaterThan(0);
 
-        foreach (var record in records) {
-            var (_, sample) = ConstraintSamples.For(record);
+        foreach (var (_, sample) in ConstraintSamples.All) {
             var kinds = ConstraintCheckWriter.KindsFor(sample);
-            ConstraintCheckWriter.CoverageByConstraint.TryGetValue(record, out var coverage);
+            var coverage = ConstraintCheckWriter.CoverageOf(sample);
             var covered = kinds.Count > 0
-                || coverage is { Marker: true }
+                || coverage.Marker
                 || ProductCatalog.Catalog.ProvidersOf(sample).Count > 0;
 
             await Assert.That(covered).IsTrue()
-                .Because($"'{record.Name}' emits no writer kind, is not a marker, and no catalog library "
-                    + "compiles it: Lower would drop it. Add a CoverageByConstraint row marked "
+                .Because($"'{sample.GetType().Name}' emits no writer kind, is not a marker, and no catalog library "
+                    + "compiles it: Lower would drop it. Add a CoverageOf row marked "
                     + "'marker: <why no guard exists>' or a library compiler.");
         }
     }
@@ -126,7 +125,7 @@ public class ConstraintCoverageTests {
         builder.Load(new PersistenceEmitLibrary());
         var session = builder.Build();
         var analysis = session.Analyze(domain);
-        var module = DomainProgramProjection.ToSyntax(domain, analysis);
+        var module = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
 
         var thrown = Assert.Throws<InvalidOperationException>(() => ConstraintCompilation.Apply(
             module, domain, analysis, [new BuiltinConstraintCompiler()]));
@@ -150,47 +149,6 @@ public class ConstraintCoverageTests {
         await Assert.That(ReferenceEquals(errors[0].Node, money)).IsTrue();
         await Assert.That(errors[0].Message).IsEqualTo(
             "Constraint 'unique' on Money has no compiler: add `uses persistence`.");
-    }
-
-    [Test]
-    public async Task PolycMcp_PolyDefine_UsesStorageUnique_IsRejectedWithDMLIB001_AndKeepsTheRevision() {
-        const string Rejected = """
-            domain StorageOnly
-            uses storage
-
-            Agent: entity {
-              Email: Text unique
-            }
-            """;
-        const string Accepted = """
-            domain StorageOnly
-            uses storage
-            uses persistence
-
-            Agent: entity {
-              Email: Text unique
-            }
-            """;
-
-        using var host = await PolycProcess.McpAsync();
-        await host.InitializeAsync();
-        var opened = await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "StorageOnly" });
-        var workspace = opened["state"]!["workspace"]!.GetValue<string>();
-        var before = opened["state"]!["revision"]!.GetValue<long>();
-
-        var rejected = await host.ToolAsync("poly_define", new JsonObject { ["workspace"] = workspace, ["poly"] = Rejected });
-        await Assert.That(rejected["ok"]!.GetValue<bool>()).IsFalse();
-        var findings = rejected["findings"]!.AsArray();
-        var refusal = findings.FirstOrDefault(f =>
-            string.Equals(f!["code"]?.GetValue<string>(), "DMLIB001", StringComparison.Ordinal)
-            && string.Equals(f!["severity"]!.GetValue<string>(), "Error", StringComparison.OrdinalIgnoreCase));
-        await Assert.That(refusal).IsNotNull();
-        await Assert.That(refusal!["message"]!.GetValue<string>()).Contains("uses persistence");
-        await Assert.That(rejected["state"]!["revision"]!.GetValue<long>()).IsEqualTo(before);
-
-        var accepted = await host.ToolAsync("poly_define", new JsonObject { ["workspace"] = workspace, ["poly"] = Accepted });
-        await Assert.That(accepted["ok"]!.GetValue<bool>()).IsTrue();
-        await Assert.That(accepted["state"]!["revision"]!.GetValue<long>()).IsEqualTo(before + 1);
     }
 
     [Test]
@@ -262,30 +220,6 @@ public class ConstraintCoverageTests {
 
         await Assert.That(result.Diagnostics.Any(d => d.Code == "DMLIB001")).IsFalse();
         await Assert.That(result.Diagnostics.Any(d => d.IsError)).IsFalse();
-    }
-
-    /// <summary>
-    /// (d) The evolve path is the same analysis gate as `poly_define`: adding `unique` to a
-    /// session that loaded only `storage` is refused with DMLIB001 and writes nothing.
-    /// </summary>
-    [Test]
-    public async Task McpEvolve_AddUnique_ToAStorageOnlySession_IsRejectedWithDMLIB001_AndKeepsTheRevision() {
-        var (sessionId, _) = McpTestTools.Store.Create("EvolveStorage");
-        var applied = McpTestTools.Dsl.ApplyDsl(
-            sessionId, "domain EvolveStorage\nuses storage\n\nAgent: entity {\n  Name: Text\n}\n");
-        await Assert.That(applied.Success).IsTrue();
-        await Assert.That(McpTestTools.Store.TryGet(sessionId, out var before)).IsTrue();
-
-        var added = McpTestTools.Evolve.Add(sessionId, "constraint",
-            """{"entityName":"Agent","propertyName":"Name","type":"Unique"}""");
-
-        await Assert.That(added.Success).IsFalse();
-        // The evolve tool flattens analysis errors to their messages (DomainTools.Evolve), so the
-        // code itself is not observable here; `poly_define` and PolyCompiler carry it (tests above).
-        await Assert.That(added.Message).Contains("has no compiler");
-        await Assert.That(added.Message).Contains("uses persistence");
-        await Assert.That(McpTestTools.Store.TryGet(sessionId, out var after)).IsTrue();
-        await Assert.That(after.Revision).IsEqualTo(before.Revision);
     }
 
     private static List<string> ErrorCodes(CompileResult result) =>

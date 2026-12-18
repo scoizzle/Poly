@@ -1,0 +1,1 @@
+M:Poly.Compile.PolyCompiler.#ctor(Poly.DomainModeling.Compile.ExtensionCatalog,Poly.DomainModeling.Compile.SessionOptions);polyc builds its compiler through Options.CreateCompiler, the one owner of the implicit set

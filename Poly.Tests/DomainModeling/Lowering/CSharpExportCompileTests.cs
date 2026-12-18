@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Ontology;
@@ -58,7 +59,7 @@ public sealed class CSharpExportCompileTests {
                 .Select(d => d.Message)));
         }
 
-        return Compile(session.Emit(outcome.Root, outcome.Analysis));
+        return Compile(session.Emit(outcome.Root, outcome.Analysis.RequireClean()));
     }
 
     private static Exported ExportHost(string poly) {

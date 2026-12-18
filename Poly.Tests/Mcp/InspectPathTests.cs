@@ -234,7 +234,14 @@ internal sealed class InspectPathTests {
         foreach (var (kind, path) in matches) {
             var each = h.Inspect(ws, path, "full");
             var selects = each.Success && Str(each, "kind") == kind;
-            await Assert.That(selects || r.Summary.Contains("path selects")).IsTrue().Because($"{kind} {path}: {r.Summary}");
+            if (kind == "entityAction") {
+                await Assert.That(selects).IsTrue().Because($"{kind} {path}: {r.Summary}");
+                continue;
+            }
+            // The stage offers no selecting path; the summary names that, rather than the
+            // phrase appearing by accident inside "No path selects ...".
+            await Assert.That(selects).IsFalse().Because($"{kind} {path}: {r.Summary}");
+            await Assert.That(r.Summary).Contains($"No path selects {kind} {path}");
         }
         if (r.Summary.Contains("Pass"))
             foreach (var candidate in Strings(r.Data!["candidates"]))

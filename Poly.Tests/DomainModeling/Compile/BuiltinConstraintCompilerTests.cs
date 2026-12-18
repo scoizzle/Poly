@@ -18,7 +18,7 @@ public class BuiltinConstraintCompilerTests {
             var matches = session.ConstraintCompilers
                 .Where(c => c.Applies(constraint))
                 .ToList();
-            var coverage = ConstraintCheckWriter.CoverageByConstraint[constraint.GetType()];
+            var coverage = ConstraintCheckWriter.CoverageOf(constraint);
 
             if (ConstraintCheckWriter.KindsFor(constraint).Count > 0) {
                 await Assert.That(matches.Count).IsEqualTo(1);

@@ -4,4 +4,4 @@ namespace Poly.Ast.Nodes;
 /// Base type for AST nodes that NEVER push a value onto the eval stack.
 /// Examples: WhileLoop, IfStatement, Return, Break, Continue, Throw.
 /// </summary>
-public abstract record Statement : Node;
+public closed record Statement : Node;

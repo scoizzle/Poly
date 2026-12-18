@@ -6,7 +6,7 @@ namespace Poly.Ast.Nodes;
 /// which operator is chosen) stays with each concrete kind, so a consumer reads operands
 /// through this type but decides meaning per kind.
 /// </summary>
-public abstract record BinaryOperation(Node LeftHandValue, Node RightHandValue) : Expression {
+public closed record BinaryOperation(Node LeftHandValue, Node RightHandValue) : Expression {
     /// <inheritdoc />
     public override IEnumerable<Node> Children => [LeftHandValue, RightHandValue];
 }

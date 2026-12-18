@@ -9,18 +9,38 @@ internal static class ModuleMethodBinding {
 
     internal static (Node Tree, IReadOnlyList<Parameter> RootParameters) BindTypedParameters(
         string entityName,
+        MethodDefinitionNode method) =>
+        TryBindTypedParameters(entityName, method) switch {
+            ModuleParametersBound bound => (bound.Tree, bound.RootParameters),
+            ModuleParametersUnbound unbound => throw new InvalidOperationException(unbound.Error),
+        };
+
+    /// <summary>
+    /// The failure-returning form of <see cref="BindTypedParameters"/>: the bound tree and its root parameters, or
+    /// the reason a body cannot be bound, instead of throwing it past this entry.
+    /// </summary>
+    internal static ModuleMethodBindingResult TryBindTypedParameters(
+        string entityName,
         MethodDefinitionNode method) {
-        var body = method.Body
-            ?? throw new InvalidOperationException(
-                $"Module method '{method.Name}' on '{entityName}' has no body.");
+        var body = method.Body;
+        if (body is null)
+            return new ModuleParametersUnbound($"Module method '{method.Name}' on '{entityName}' has no body.");
         // C1a: action parameters are real VM slots after SetArgs(this, …).
         // Body Parameter nodes are name-only; swap in the method's typed Parameters
         // so analysis resolves them. Still Parameter nodes — not Member(this, name).
-        var rootParameters = method.Parameters ?? [];
-        if (rootParameters.Count == 0)
-            return (body, rootParameters);
-        var typed = rootParameters.ToDictionary(p => p.Name, StringComparer.Ordinal);
+        var parameters = method.Parameters ?? [];
+        if (parameters.Count == 0)
+            return new ModuleParametersBound(body, parameters);
+        var typed = parameters.ToDictionary(p => p.Name, StringComparer.Ordinal);
+        string? problem = null;
+        Node Fail(Node node) {
+            problem ??= $"Cannot bind typed parameters on {node.GetType().Name}.";
+            return node;
+        }
+
         Node BindTyped(Node node) {
+            if (problem is not null)
+                return node;
             Node Recurse(Node n) => BindTyped(n);
             return node switch {
                 Block b => new Block(
@@ -77,10 +97,22 @@ internal static class ModuleMethodBinding {
                 ThisReference or Parameter or Variable or Constant
                     or NamedTypeReference or TypeReference
                     or OptionalTypeReference or CollectionTypeReference or MapTypeReference => node,
-                _ => throw new InvalidOperationException(
-                    $"Cannot bind typed parameters on {node.GetType().Name}.")
+                _ => Fail(node),
             };
         }
-        return (BindTyped(body), rootParameters);
+        var bound = BindTyped(body);
+        if (problem is not null)
+            return new ModuleParametersUnbound(problem);
+        return new ModuleParametersBound(bound, parameters);
     }
 }
+
+/// <summary>The result of <see cref="ModuleMethodBinding.TryBindTypedParameters"/>: the bound body, or the
+/// reason it could not bind.</summary>
+internal union ModuleMethodBindingResult(ModuleParametersBound, ModuleParametersUnbound);
+
+/// <summary>The body with the method's typed parameters swapped in, plus the root parameters analysis declares.</summary>
+internal sealed record ModuleParametersBound(Node Tree, IReadOnlyList<Parameter> RootParameters);
+
+/// <summary>The bind refusal; <paramref name="Error"/> is the message the throwing form carries.</summary>
+internal sealed record ModuleParametersUnbound(string Error);

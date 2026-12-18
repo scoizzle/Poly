@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.Interpretation.CSharp;
 
 using static Poly.Tests.TestHelpers.ContractContributions;
@@ -54,15 +55,15 @@ public sealed class ContractSpliceTests {
     private static string Generated(string poly, ContractLibrary library, out DomainSession session) {
         var (domain, evolvedSession, analysis) = Evolve(poly, library);
         session = evolvedSession;
-        session.Lower(domain, analysis);
-        return new CSharpGenerator().Generate(session.Lower(domain, analysis));
+        session.Lower(domain, analysis.RequireClean());
+        return new CSharpGenerator().Generate(session.Lower(domain, analysis.RequireClean()));
     }
 
     [Test]
     public async Task Bind_SurfaceOnlySibling_ErasesAdapterAndRunsLocalAction() {
         var (domain, session, analysis) = Evolve(SiblingDsl, Billing());
 
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var cs = new CSharpGenerator().Generate(module);
 
         await Assert.That(cs.Contains("BillingAdapters", StringComparison.Ordinal)).IsFalse();
@@ -106,7 +107,7 @@ public sealed class ContractSpliceTests {
             """;
         var (domain, session, analysis) = Evolve(poly);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
         await Assert.That(ex.Message.Contains("Stripe", StringComparison.Ordinal)).IsTrue();
         await Assert.That(ex.Message.Contains("Charge", StringComparison.Ordinal)).IsTrue();
     }
@@ -120,7 +121,7 @@ public sealed class ContractSpliceTests {
         };
         var (domain, session, analysis) = Evolve(ExternalDsl, Stripe(bodies: bodies));
 
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
         await Assert.That(ex.Message.Contains("must end in", StringComparison.Ordinal)).IsTrue();
     }
 
@@ -136,7 +137,7 @@ public sealed class ContractSpliceTests {
         };
         var (domain, session, analysis) = Evolve(ExternalDsl, Stripe(bodies: bodies));
 
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
         await Assert.That(ex.Message.Contains("returns before", StringComparison.Ordinal)).IsTrue();
     }
 
@@ -154,7 +155,7 @@ public sealed class ContractSpliceTests {
         };
         var (domain, session, analysis) = Evolve(ExternalDsl, Stripe(bodies: bodies));
 
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var cs = new CSharpGenerator().Generate(module);
 
         await Assert.That(cs.Contains("amount", StringComparison.Ordinal)).IsTrue();
@@ -183,7 +184,7 @@ public sealed class ContractSpliceTests {
             """;
         var (domain, session, analysis) = Evolve(poly, Stripe(bodies: bodies));
 
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
         await Assert.That(ex.Message.Contains("fresh", StringComparison.OrdinalIgnoreCase)).IsTrue();
     }
 
@@ -203,7 +204,7 @@ public sealed class ContractSpliceTests {
             """;
         var (domain, session, analysis) = Evolve(poly, Stripe());
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         var order = files.Single(f => f.FileName == "Order.cs").Source;
         await Assert.That(order.Split("Contract endpoint 'Stripe.Charge' request:").Length - 1).IsEqualTo(2);
         await Assert.That(order.Contains("StripeAdapters", StringComparison.Ordinal)).IsFalse();
@@ -218,7 +219,7 @@ public sealed class ContractSpliceTests {
     [Test]
     public async Task Bind_KeepsAclValueType() {
         var (domain, session, analysis) = Evolve(SiblingDsl, Billing());
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
 
         await Assert.That(module.Any(t => t.Name == "ChargeRequest")).IsTrue();
     }
@@ -232,7 +233,7 @@ public sealed class ContractSpliceTests {
         };
         var (domain, session, analysis) = Evolve(ExternalDsl, Stripe(bodies: bodies));
 
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
         await Assert.That(ex.Message.Contains("collides", StringComparison.Ordinal)).IsTrue();
     }
 
@@ -243,7 +244,7 @@ public sealed class ContractSpliceTests {
         };
         var (domain, session, analysis) = Evolve(ExternalDsl, Stripe(bodies: bodies));
 
-        Assert.Throws<InvalidOperationException>(() => session.Emit(domain, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Emit(domain, analysis.RequireClean()));
         await Task.CompletedTask;
     }
 
@@ -261,7 +262,7 @@ public sealed class ContractSpliceTests {
             """;
         var (domain, session, analysis) = Evolve(poly, Stripe());
 
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis));
+        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
         await Assert.That(ex.Message.Contains("must name its payload parameter 'request'", StringComparison.Ordinal)).IsTrue();
     }
 

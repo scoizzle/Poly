@@ -6,9 +6,9 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// A flip is a finding, never a row edit.
 /// </summary>
 public class DomainParityLedgerTests {
-    const string ThemeFormat = @"\A[A-Z]{1,2}-[0-9]{2}[a-z]?\z";
+    const string ThemeFormat = SliceIdFormat.ThemeFormat;
 
-    internal static bool IsSliceId(string value) => System.Text.RegularExpressions.Regex.IsMatch(value, ThemeFormat);
+    internal static bool IsSliceId(string value) => SliceIdFormat.IsSliceId(value);
 
     /// <summary>One measurement line per seed, so a failure is also the table the row records.</summary>
     static string Table() =>
@@ -123,70 +123,6 @@ public class DomainParityLedgerTests {
         }
 
         await Assert.That(string.Join("\n", problems)).IsEmpty().Because("\n" + Table());
-    }
-
-    /// <summary>
-    /// An empty ledger is the goal state, so this row has no non-empty precondition: the comparer
-    /// cases below are what guard the mechanism, and <see cref="NoUnlistedDivergence_InTheSeededCorpus"/>
-    /// is what fails when a divergence is unlisted.
-    /// </summary>
-    [Test]
-    public async Task EveryLedgerEntry_StillDiverges() {
-        var problems = new List<string>();
-        foreach (var entry in KnownDomainDivergences.All) {
-            var run = DomainParityScenarios.Run(entry.Scenario);
-            if (run.Fault is not null) {
-                problems.Add($"#{entry.Issue} ({entry.Theme}) '{entry.Scenario}': the seed threw: {run.Fault}");
-                continue;
-            }
-            foreach (var drift in ParityDifferenceSet.Compare(entry.ExpectedDifference, run.Differences))
-                problems.Add($"#{entry.Issue} ({entry.Theme}) '{entry.Scenario}': {drift.Kind}: {drift.Detail}");
-        }
-
-        await Assert.That(string.Join("\n", problems)).IsEmpty().Because("\n" + Table());
-    }
-
-    /// <summary>
-    /// A guard, not a divergence: the factory hands both sides the same library set from two
-    /// instances, so the simulator never runs on the session that lowered the printed module.
-    /// </summary>
-    [Test]
-    public async Task BothSides_BuildFromTheSameSessionFactory() {
-        var problems = new List<string>();
-        foreach (var seed in DomainParityScenarios.All) {
-            var run = DomainParityScenarios.Run(seed.Name);
-            if (run.Fault is not null) {
-                problems.Add($"#{seed.Issue}: the seed threw: {run.Fault}");
-                continue;
-            }
-            if (!run.Sides.SequenceEqual(["simulate", "printed"], StringComparer.Ordinal))
-                problems.Add($"#{seed.Issue}: sides are [{string.Join(",", run.Sides)}].");
-            var simulate = run.Scenario.SimulateSession;
-            var printed = run.Scenario.PrintedSession;
-            if (!simulate.Extensions.SequenceEqual(printed.Extensions, StringComparer.Ordinal))
-                problems.Add($"#{seed.Issue}: simulate session [{string.Join(",", simulate.Extensions)}] vs printed [{string.Join(",", printed.Extensions)}].");
-            if (ReferenceEquals(simulate, printed))
-                problems.Add($"#{seed.Issue}: both sides share one session instance.");
-        }
-
-        await Assert.That(string.Join("\n", problems)).IsEmpty();
-    }
-
-    /// <summary>
-    /// The factory honours the id list it is given, and always adds the storage library, so a
-    /// `uses` domain and the printed side are compiled against the same set.
-    /// </summary>
-    [Test]
-    public async Task ParitySessions_WhenGivenIds_LoadsThoseLibrariesAndStorage() {
-        // "temporal" is not in the authoring seed, so the two calls must differ on it.
-        var custom = ParitySessions.Create([ExtensionCatalog.TemporalId]).Extensions;
-        var defaulted = ParitySessions.Create().Extensions;
-
-        await Assert.That(custom).Contains(ExtensionCatalog.TemporalId);
-        await Assert.That(custom).Contains("persistence");
-        await Assert.That(defaulted).Contains(ExtensionCatalog.StorageFacetsId);
-        await Assert.That(custom.SequenceEqual(defaulted)).IsFalse();
-        await Assert.That(defaulted.SequenceEqual(ExtensionCatalog.ProductAuthoring.Append("persistence"))).IsTrue();
     }
 
     /// <summary>

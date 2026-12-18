@@ -13,8 +13,7 @@ namespace Poly.Tests.Interpretation;
 /// </summary>
 public class SuspendStateTests {
     private static async Task AssertSuspendRejected(Node node) {
-        var error = Assert.Throws<InvalidOperationException>(() => Interpreter.Compile(node));
-        await Assert.That(error.Message).StartsWith("VM compile rejected:");
+        var error = Assert.Throws<VmCompileRejectedException>(() => Interpreter.Compile(node));
         await Assert.That(error.Message).Contains("SuspendNode");
     }
 
@@ -226,7 +225,8 @@ public class SuspendStateTests {
         using var dbg = new VmDebugger(program);
         var start = dbg.Start();
         var r = start.IsSuspend ? start : dbg.Continue();
-        await Assert.That(r.IsSuspend || dbg.State.Status == InterpreterStatus.Suspended).IsTrue();
+        await Assert.That(r.IsSuspend).IsTrue();
+        await Assert.That(dbg.State.Status).IsEqualTo(InterpreterStatus.Suspended);
         var xEntry = r.Locals.FirstOrDefault(l => l.Name == "x");
         await Assert.That(xEntry.Name).IsEqualTo("x");
         await Assert.That(xEntry.Value).IsEqualTo(41L);

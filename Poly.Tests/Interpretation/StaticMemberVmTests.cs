@@ -23,9 +23,9 @@ public class StaticMemberVmTests {
 
     [Test]
     public async Task Compile_TypeNameAsValue_FailsClosed() {
-        await Assert.That(() => Interpreter.Compile(new NamedTypeReference("DateTime")))
-            .Throws<InvalidOperationException>()
-            .WithMessage("VM compile rejected: Type name is not a VM value; use it as a Member/Invoke/New receiver.");
+        var rejected = await Assert.That(() => Interpreter.Compile(new NamedTypeReference("DateTime")))
+            .Throws<VmCompileRejectedException>();
+        await Assert.That(rejected!.Reason).IsEqualTo(NodeFacts.All[typeof(NamedTypeReference)].RejectReason);
     }
 
     [Test]

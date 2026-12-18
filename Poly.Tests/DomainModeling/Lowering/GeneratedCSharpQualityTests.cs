@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Ontology;
@@ -148,7 +149,7 @@ public sealed class GeneratedCSharpQualityTests {
             throw new InvalidOperationException(string.Join("; ", outcome.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        return session.Emit(outcome.Root, outcome.Analysis);
+        return session.Emit(outcome.Root, outcome.Analysis.RequireClean());
     }
 
     private static void AssertCompiles(IReadOnlyList<(string FileName, string Source)> files) {

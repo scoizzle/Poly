@@ -1159,7 +1159,8 @@ publisher's instance widens the stage set, and the `invoke` after the transition
 Require gates reference **named policies** defined on the entity.
 Named policies are predicates — they do **not** automatically gate every action.
 An action is blocked by a policy only when it lists `require PolicyName`.
-`require not PolicyName` negates the policy.
+`require not PolicyName` negates the policy; a `require not P` refusal reports the real policy name `P`
+(not `not_P`) as its guard.
 
 <!-- poly-verify: fragment:entity wrapper:policy-gate -->
 ```poly
@@ -1957,7 +1958,8 @@ Board: entity {
 `json-ld`, or `shacl`. `csharp` prints the compiled module as one or more source files, and
 the success summary names what the project that compiles them needs: a `Poly.Runtime`
 reference for `DomainResult`, `DomainFailure` and `IStoragePort`, and, when the export
-includes a generated `<Domain>DbContext.cs`, `Microsoft.EntityFrameworkCore`. `polyc build`
+includes a generated `<Domain>DbContext.cs`, `Microsoft.EntityFrameworkCore`; the project targets
+`net11.0`, the framework `Poly.Runtime` ships for. `polyc build`
 prints the same requirement after its file count in text output. An export over 4 KB is
 written to a temp file and returned as `{path, bytes, sha256}`; `inline: true` returns the
 text.

@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Reflection;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.Interpretation.CSharp;
@@ -39,29 +40,11 @@ public class ActionScopeNestedFailureTests {
         """;
 
     private static (string Cs, Assembly Assembly) Print(string dsl, string assemblyName) {
-        var session = ParitySessions.Create(ExtensionCatalog.ProductAuthoring);
-        var changes = new PolyDslParser(dsl, session).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(changes, session: session);
-        if (!evolved.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
-        return (cs, ExportedCSharp.CompileAndLoad(cs, assemblyName));
+        var module = PrintedModule.For(dsl);
+        return (module.Cs, module.Assembly.Value);
     }
 
-    private static string PrintOnly(string dsl) {
-        var session = ParitySessions.Create(ExtensionCatalog.ProductAuthoring);
-        var changes = new PolyDslParser(dsl, session).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(changes, session: session);
-        if (!evolved.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        return new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis));
-    }
+    private static string PrintOnly(string dsl) => PrintedModule.Source(dsl);
 
     private static string StrictDiagnostics(string cs, string name) =>
         string.Join("\n", ExportedCSharp.CompileWithWarningsAsErrors(name, [("N.cs", cs)]).Select(d => d.ToString()));
@@ -78,8 +61,7 @@ public class ActionScopeNestedFailureTests {
     // R1
     [Test]
     public async Task OuterAction_WhenAHandlerInvokesAFailingAction_ReturnsTheFailure() {
-        var (domain, _) = EvolvedDomain.FromDsl(Dsl);
-        var exec = ModuleExec.For(domain);
+        var (domain, _, exec) = EvolvedDomain.Executable(Dsl);
         var owner = exec.Create("Owner", new Dictionary<string, object?>()).Instance!;
         await Assert.That(exec.Invoke(owner, "Add").Succeeded).IsTrue();
         var child = ModuleReads.Related(exec, "items", owner).Single();
@@ -163,8 +145,7 @@ public class ActionScopeNestedFailureTests {
 
     [Test]
     public async Task CreateIn_WhenTheChildsInitialStageHandlerFails_TheActionReturnsTheFailure() {
-        var (domain, _) = EvolvedDomain.FromDsl(CreateInDsl);
-        var exec = ModuleExec.For(domain);
+        var (domain, _, exec) = EvolvedDomain.Executable(CreateInDsl);
         var owner = exec.Create("Owner", new Dictionary<string, object?>()).Instance!;
 
         var add = exec.Invoke(owner, "Add");
@@ -471,8 +452,7 @@ public class ActionScopeNestedFailureTests {
     // through the handler and the firing effect, so no commit ever follows a rolled-back frame.
     [Test]
     public async Task Wrapper_AHandlersFailedInvoke_IsReturned_LeavesNoScope_AndTheNextActionCommits() {
-        var (domain, _) = EvolvedDomain.FromDsl(Dsl);
-        var exec = ModuleExec.For(domain);
+        var (domain, _, exec) = EvolvedDomain.Executable(Dsl);
         var owner = exec.Create("Owner", new Dictionary<string, object?>()).Instance!;
         await Assert.That(exec.Invoke(owner, "Add").Succeeded).IsTrue();
 

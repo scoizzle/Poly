@@ -30,7 +30,6 @@ internal static class ClrSpecialNames {
         OperatorKind.ShiftLeft => "op_LeftShift",
         OperatorKind.ShiftRight => "op_RightShift",
         OperatorKind.And or OperatorKind.Or => null,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Operator kind has no name.")
     };
 
     private static readonly Dictionary<string, OperatorKind> OperatorKindsByName = Enum.GetValues<OperatorKind>()

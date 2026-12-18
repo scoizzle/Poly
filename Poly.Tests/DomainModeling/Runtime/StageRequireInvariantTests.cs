@@ -48,8 +48,8 @@ public class StageRequireInvariantTests {
         var blocked = executor.Invoke(instance, "Clear");
 
         await Assert.That(blocked.Succeeded).IsFalse();
-        await Assert.That(blocked.Error).Contains("policy 'NotCleared'");
-        await Assert.That(blocked.Error).Contains("leave stage 'Open' invalid");
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(blocked.Failure.Guard).IsEqualTo("NotCleared");
         await Assert.That(Stage(instance)).IsEqualTo("Open");
         await Assert.That(instance.Bag["Cleared"] is false).IsTrue();
         // Still usable: the stage's own actions were not stranded.
@@ -67,7 +67,8 @@ public class StageRequireInvariantTests {
         var blocked = executor.Invoke(instance, "Bump");
 
         await Assert.That(blocked.Succeeded).IsFalse();
-        await Assert.That(blocked.Error).Contains("policy 'Small'");
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(blocked.Failure.Guard).IsEqualTo("Small");
         await Assert.That(instance.Bag["Points"]).IsEqualTo(0L);
 
         var kept = executor.Invoke(instance, "Ok");
@@ -107,23 +108,6 @@ public class StageRequireInvariantTests {
             : null;
 
     /// <summary>Analyzed domain with the product libraries loaded and the module cached.</summary>
-    private static Domain Lower(string poly) {
-        var builder = SessionBuilder.CreateEmpty();
-        builder.LoadCore();
-        foreach (var id in ExtensionCatalog.ProductAuthoring)
-            builder.Load(ExtensionCatalog.Core.Resolve(id));
-        builder.Load(new PersistenceEmitLibrary());
-        var session = builder.Build();
-        var changes = new PolyDslParser(poly, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(changes, session: session);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        _ = RuntimeAnalysisCache.GetOrLower(result.Root!, session, result.Analysis);
-        return result.Root!;
-    }
 
-    private static ModuleInstanceExecutor ExecutorFor(string poly) => new(Lower(poly));
+    private static ModuleInstanceExecutor ExecutorFor(string poly) => new(StorageDomain.Lowered(poly));
 }

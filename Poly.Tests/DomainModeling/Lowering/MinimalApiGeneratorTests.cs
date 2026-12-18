@@ -47,56 +47,21 @@ public partial class MinimalApiGeneratorTests {
     private static Compiler CompilerWithHttpHost() =>
         new Compiler().Load(new HttpLibrary());
 
-    // ── Structural IR assertions (preferred) ─────────────────
-
+    /// <summary>
+    /// The whole Program.cs for one entity with a natural key and an action, against its golden: the builder and its
+    /// DbContext, the opt-in seed, the list, detail, create and action routes, the create DTO. One expectation instead
+    /// of a test per token. Set <c>POLY_UPDATE_GOLDEN=1</c> to write it.
+    /// </summary>
     [Test]
-    public async Task Endpoints_MapGetAndMapPost() {
-        var d = ParseDomain("domain T\nItem: entity { Name: Text }");
-        var unit = IrUnit(d);
-        var names = unit.TopLevelInvocationNames();
-        await Assert.That(names.Contains("MapGet")).IsTrue();
-        await Assert.That(names.Contains("MapPost")).IsTrue();
-    }
-
-    [Test]
-    public async Task Setup_HasCreateBuilder() {
-        var d = ParseDomain("domain T\nItem: entity { Name: Text }");
-        var unit = IrUnit(d);
-        var names = unit.TopLevelInvocationNames();
-        await Assert.That(names.Contains("CreateBuilder")).IsTrue();
-    }
-
-    [Test]
-    public async Task Setup_HasAddDbContext() {
-        var d = ParseDomain("domain T\nItem: entity { Name: Text }");
-        var unit = IrUnit(d);
-        var names = unit.TopLevelInvocationNames();
-        await Assert.That(names.Contains("AddDbContext")).IsTrue();
-    }
-
-    [Test]
-    public async Task ActionEndpoint_Present() {
-        var d = ParseDomain("domain T\nItem: entity {\n  Name: Text\n  Activate: action { }\n}");
-        var unit = IrUnit(d);
-        var rendered = Render(d);
-        await Assert.That(rendered.Contains("Activate")).IsTrue();
-        await Assert.That(rendered.Contains("MapPost")).IsTrue();
-    }
-
-    [Test]
-    public async Task Child_RouteHasMapGet() {
-        var d = ParseDomain("domain T\nPatron: entity { Name: Text }\nLoan: entity { Amount: Number }");
-        var unit = IrUnit(d);
-        var names = unit.TopLevelInvocationNames();
-        await Assert.That(names.Contains("MapGet")).IsTrue();
-    }
-
-    // ── Rendered-string assertions (where structural is overkill) ──
-
-    [Test]
-    public async Task Seed_IsPresent() {
-        var d = ParseDomain("domain T\nItem: entity { Name: Text }");
-        await Assert.That(Render(d).Contains("SeedAsync")).IsTrue();
+    public async Task Program_ForAKeyedEntityWithAnAction_MatchesTheGolden() {
+        var d = ParseDomain("domain T\nItem: entity {\n  Sku: Text unique\n  Name: Text\n  Freeze: action { }\n}");
+        var program = Render(d).Replace("\r\n", "\n", StringComparison.Ordinal);
+        var golden = Path.Combine(GoldenDomains.RepoRoot, "Poly.Tests", "DomainModeling", "Lowering", "Golden", "MinimalApi", "keyed_item_with_action.program.txt");
+        if (Environment.GetEnvironmentVariable("POLY_UPDATE_GOLDEN") == "1") {
+            Directory.CreateDirectory(Path.GetDirectoryName(golden)!);
+            File.WriteAllText(golden, program);
+        }
+        await Assert.That(program).IsEqualTo(File.ReadAllText(golden).Replace("\r\n", "\n", StringComparison.Ordinal));
     }
 
     [Test]
@@ -106,18 +71,6 @@ public partial class MinimalApiGeneratorTests {
         var d = ParseDomain("domain T\nItem: entity { Name: Text }");
 
         await Assert.That(Render(d)).Contains("if (builder.Configuration.GetValue<bool>(\"SeedDemoData\"))");
-    }
-
-    [Test]
-    public async Task Detail_UsesBindingName() {
-        var d = ParseDomain("domain T\nItem: entity { Sku: Text unique }");
-        await Assert.That(Render(d).Contains("is T.Item item")).IsTrue();
-    }
-
-    [Test]
-    public async Task List_UsesToListAsync() {
-        var d = ParseDomain("domain T\nItem: entity { Name: Text }");
-        await Assert.That(Render(d).Contains("ToListAsync")).IsTrue();
     }
 
     /// <summary>The text of one route registration, from its line to the line that closes it: the handler body alone, so an
@@ -230,26 +183,6 @@ public partial class MinimalApiGeneratorTests {
     }
 
     [Test]
-    public async Task Post_HasCreateCall() {
-        var d = ParseDomain("domain T\nItem: entity { Name: Text }");
-        await Assert.That(Render(d).Contains(".Create(")).IsTrue();
-    }
-
-    [Test]
-    public async Task Post_HasSaveChanges() {
-        var d = ParseDomain("domain T\nItem: entity { Name: Text }");
-        await Assert.That(Render(d).Contains("SaveChangesAsync")).IsTrue();
-    }
-
-    [Test]
-    public async Task Post_HasCreate_NotInSeed() {
-        var d = ParseDomain("domain T\nItem: entity { Name: Text }");
-        var parts = Render(d).Split("System.Threading.Tasks.Task SeedAsync");
-        await Assert.That(parts.Length).IsGreaterThanOrEqualTo(2);
-        await Assert.That(parts[0].Contains(".Create(")).IsTrue();
-    }
-
-    [Test]
     public async Task Post_EntityWithoutNaturalKey_ReturnsCreatedWithTheShadowId() {
         // #589: `Item` has no natural key, so its route key is EF's shadow `Id`. The create publishes it as
         // the Location the client GETs next, instead of a 200 that names no row.
@@ -258,30 +191,6 @@ public partial class MinimalApiGeneratorTests {
 
         await Assert.That(program).Contains("Results.Created(");
         await Assert.That(program).Contains("Property<int>(\"Id\").CurrentValue");
-    }
-
-    [Test]
-    public async Task Post_ChecksIsSuccess() {
-        var d = ParseDomain("domain T\nItem: entity { Name: Text }");
-        await Assert.That(Render(d).Contains("IsSuccess")).IsTrue();
-    }
-
-    [Test]
-    public async Task Setup_HasUsingScope() {
-        var d = ParseDomain("domain T\nItem: entity { Name: Text }");
-        await Assert.That(Render(d).Contains("using (var scope")).IsTrue();
-    }
-
-    [Test]
-    public async Task Setup_HasUseInMemoryDatabase() {
-        var d = ParseDomain("domain T\nItem: entity { Name: Text }");
-        await Assert.That(Render(d).Contains("UseInMemoryDatabase")).IsTrue();
-    }
-
-    [Test]
-    public async Task Dto_RecordPresent() {
-        var d = ParseDomain("domain T\nItem: entity { Name: Text }");
-        await Assert.That(Render(d).Contains("ItemDto")).IsTrue();
     }
 
     /// <summary>#588: the create DTO carries every settable property, not only the Required ones. A
@@ -335,22 +244,6 @@ public partial class MinimalApiGeneratorTests {
         var rendered = Render(d);
         await Assert.That(rendered).DoesNotContain("CartDto");
         await Assert.That(rendered).Contains("app.MapPost(\"/api/carts\", async (TDbCtx db)");
-    }
-
-    [Test]
-    public async Task CreatedKeyAccess_Present() {
-        var d = ParseDomain("domain T\nItem: entity { Sku: Text unique }");
-        var rendered = Render(d);
-        await Assert.That(rendered.Contains("Created")).IsTrue();
-        await Assert.That(rendered.Contains("Value.Sku")).IsTrue();
-    }
-
-    [Test]
-    public async Task ActionEndpoint_HasTryCatch() {
-        var d = ParseDomain("domain T\nItem: entity {\n  Name: Text\n  Freeze: action { }\n}");
-        var rendered = Render(d);
-        await Assert.That(rendered.Contains("try")).IsTrue();
-        await Assert.That(rendered.Contains("catch")).IsTrue();
     }
 
     [Test]
@@ -413,12 +306,6 @@ public partial class MinimalApiGeneratorTests {
 
         // A handler's save count equals the number of action handlers: none escapes a handler.
         await Assert.That(saves.Count).IsEqualTo(actionHandlers.Count);
-    }
-
-    [Test]
-    public async Task ActionEndpoint_HasNotFoundMessage() {
-        var d = ParseDomain("domain T\nItem: entity {\n  Name: Text\n  Freeze: action { }\n}");
-        await Assert.That(Render(d).Contains("Item not found")).IsTrue();
     }
 
     [Test]
@@ -585,7 +472,7 @@ public partial class MinimalApiGeneratorTests {
 
         var analysis = DomainModelAnalyzer.Analyze(filled);
         var session = DomainSession.Open(filled);
-        session.Lower(filled, analysis);
+        session.Lower(filled, analysis.RequireClean());
 
         var contributor = new MinimalApiHostArtifactContributor();
         var files = contributor.Contribute(filled, analysis, session.ArtifactCatalog);
@@ -1333,16 +1220,7 @@ public partial class MinimalApiGeneratorTests {
             .IsLessThan(program.IndexOf("SeedAsync(db)", StringComparison.Ordinal));
     }
 
-    internal static MinimalApiGenerator GeneratorFor(string poly) {
-        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ExtensionCatalog.ProductAuthoring))
-            .Compile(poly, "Counter.poly", CancellationToken.None);
-        var domain = result.Domain!;
-        var analysis = result.Analysis!;
-        var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)!.Storage;
-        var behavior = BehaviorMetadata.From(domain, analysis);
-        var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
-        return new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate);
-    }
+    internal static MinimalApiGenerator GeneratorFor(string poly) => MinimalApiGeneratorFixture.For(poly);
 
     private static string WithoutWhitespace(string text) => new(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
 

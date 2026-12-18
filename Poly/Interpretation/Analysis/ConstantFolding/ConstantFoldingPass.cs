@@ -126,7 +126,22 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             // Lambda invocation with constant arguments
             Invoke invoke => FoldInvocation(context, invoke, parameterValues),
 
-            _ => FoldResult.NotFoldable
+            Assignment or Comment or AttributeNode or AttributedNode => FoldResult.NotFoldable,
+            Await or BaseConstructorInvocationNode or Block or BreakStatement => FoldResult.NotFoldable,
+            CollectionTypeReference or CompilationUnitNode or ConstructorDefinitionNode or ContinueStatement => FoldResult.NotFoldable,
+            Default or DoWhileLoop or FieldDefinitionNode or ForEachLoop => FoldResult.NotFoldable,
+            ForLoop or GotoStatement or IndexAccess or InterpolatedString => FoldResult.NotFoldable,
+            LabelDeclaration or Lambda or MapTypeReference or Member => FoldResult.NotFoldable,
+            MethodDefinitionNode or NamedTypeReference or New or NewArray => FoldResult.NotFoldable,
+            NullForgiving or OptionalTypeReference or ParameterReference or PopCount => FoldResult.NotFoldable,
+            PropertyDefinitionNode or PropertyGetterDefinitionNode or PropertyInitializerDefinitionNode or PropertySetterDefinitionNode => FoldResult.NotFoldable,
+            ResolvedTypeReference or Return or StridedSetBits or SuspendNode => FoldResult.NotFoldable,
+            SwitchStatement or ThisReference or ThrowExpression or ThrowStatement => FoldResult.NotFoldable,
+            TryCatchFinally or TypeAs or TypeCast or TypeDefinitionNode => FoldResult.NotFoldable,
+            TypeDefinitionReference or TypeIs or TypeOf or TypeReference => FoldResult.NotFoldable,
+            UnionTypeReference or UsingStatement or Variable or YieldStatement => FoldResult.NotFoldable,
+            WhileLoop => FoldResult.NotFoldable,
+            Poly.DomainModeling.Ontology.DomainObject => FoldResult.NotFoldable
         };
     }
 

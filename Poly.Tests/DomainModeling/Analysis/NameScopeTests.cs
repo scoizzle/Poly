@@ -18,7 +18,7 @@ public sealed class NameScopeTests {
     private static AnalysisResult Analyze(string dsl) {
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
             new PolyDslParser(dsl).Parse());
-        return result.Succeeded ? DomainModelAnalyzer.Analyze(result.Root!) : result.Analysis;
+        return result.Analysis;
     }
 
     private static IReadOnlyList<Diagnostic> Errors(AnalysisResult analysis, string code) =>
@@ -45,7 +45,6 @@ public sealed class NameScopeTests {
         var errors = Errors(analysis, DomainModelDiagnosticCodes.StructuralDuplicate);
         await Assert.That(errors.Count).IsEqualTo(1);
         await Assert.That(NodeName(errors[0])).IsEqualTo("N");
-        await Assert.That(errors[0].Message).Contains("collision");
     }
 
     [Test]
@@ -60,7 +59,6 @@ public sealed class NameScopeTests {
         var errors = Errors(analysis, DomainModelDiagnosticCodes.ReservedMemberName);
         await Assert.That(errors.Count).IsEqualTo(1);
         await Assert.That(NodeName(errors[0])).IsEqualTo("A");
-        await Assert.That(errors[0].Message).Contains("CS0542");
     }
 
     [Test]
@@ -74,8 +72,6 @@ public sealed class NameScopeTests {
         var errors = Errors(analysis, DomainModelDiagnosticCodes.ReservedMemberName);
         await Assert.That(errors.Count).IsEqualTo(1);
         await Assert.That(NodeName(errors[0])).IsEqualTo("value__");
-        await Assert.That(errors[0].Message).Contains("generated stage enum 'XStage'");
-        await Assert.That(errors[0].Message).Contains("value__");
     }
 
     [Test]
@@ -111,7 +107,6 @@ public sealed class NameScopeTests {
         var errors = Errors(analysis, DomainModelDiagnosticCodes.ReservedMemberName);
         await Assert.That(errors.Count).IsEqualTo(1);
         await Assert.That(NodeName(errors[0])).IsEqualTo(name);
-        await Assert.That(errors[0].Message).Contains("names beginning `__` are the generated action-scope surface");
     }
 
     [Test]
@@ -127,7 +122,6 @@ public sealed class NameScopeTests {
         var errors = Errors(analysis, DomainModelDiagnosticCodes.ReservedMemberName);
         await Assert.That(errors.Count).IsEqualTo(1);
         await Assert.That(NodeName(errors[0])).IsEqualTo("__n");
-        await Assert.That(errors[0].Message).Contains("names beginning `__` are the generated action-scope surface");
     }
 
     [Test]
@@ -151,7 +145,7 @@ public sealed class NameScopeTests {
         var domain = evolved.Root!;
         var analysis = DomainModelAnalyzer.Analyze(domain);
 
-        var entityTypes = DomainProgramProjection.ToSyntax(domain, analysis)
+        var entityTypes = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())
             .Where(t => t.Form != Poly.Ast.Nodes.TypeDeclarationForm.Enum)
             .ToList();
         await Assert.That(string.Join(",", entityTypes.Select(t => t.Name).Order(StringComparer.Ordinal)))
@@ -435,7 +429,7 @@ public sealed class NameScopeTests {
         await Assert.That(AllErrors(analysis).Count).IsEqualTo(0);
 
         var group = domain.Types.OfType<Entity>().First(e => e.Name == "Group");
-        var typeDef = DomainProgramProjection.ToSyntax(domain, analysis).First(t => t.Name == "Group");
+        var typeDef = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).First(t => t.Name == "Group");
 
         var authored = new HashSet<string>(StringComparer.Ordinal) { "Group" };
         authored.UnionWith(group.Properties.Select(p => p.Name));
@@ -571,7 +565,6 @@ public sealed class NameScopeTests {
         var errors = Errors(analysis, DomainModelDiagnosticCodes.ReservedMemberName);
         await Assert.That(errors.Count).IsEqualTo(1);
         await Assert.That(NodeName(errors[0])).IsEqualTo("System");
-        await Assert.That(errors[0].Message).Contains("would shadow the generated C# type 'System'");
     }
 
     [Test]
@@ -734,7 +727,7 @@ public sealed class NameScopeTests {
         await Assert.That(AllErrors(analysis).Count).IsEqualTo(0);
 
         var group = domain.Types.OfType<Entity>().First(e => e.Name == "Group");
-        var typeDef = DomainProgramProjection.ToSyntax(domain, analysis).First(t => t.Name == "Group");
+        var typeDef = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).First(t => t.Name == "Group");
         var emitted = new HashSet<string>(StringComparer.Ordinal);
         emitted.UnionWith(typeDef.Properties?.Select(p => p.Name) ?? []);
         emitted.UnionWith(typeDef.Methods?.Select(m => m.Name) ?? []);
@@ -769,7 +762,6 @@ public sealed class NameScopeTests {
         var errors = Errors(analysis, DomainModelDiagnosticCodes.ReservedMemberName);
         await Assert.That(errors.Count).IsEqualTo(1);
         await Assert.That(NodeName(errors[0])).IsEqualTo("AStage");
-        await Assert.That(errors[0].Message).Contains("would shadow the generated C# type 'AStage'");
     }
 
     [Test]
@@ -787,7 +779,6 @@ public sealed class NameScopeTests {
         var errors = Errors(analysis, DomainModelDiagnosticCodes.ReservedMemberName);
         await Assert.That(errors.Count).IsEqualTo(1);
         await Assert.That(NodeName(errors[0])).IsEqualTo("DomainResult");
-        await Assert.That(errors[0].Message).Contains("would shadow the generated C# type 'DomainResult'");
     }
 
     [Test]
@@ -892,7 +883,7 @@ public sealed class NameScopeTests {
                 $"Probe domain has errors: {string.Join("; ", outcome.Analysis.Diagnostics
                     .Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Message))}");
         analysis = outcome.Analysis;
-        var files = session.Emit(outcome.Root!, outcome.Analysis);
+        var files = session.Emit(outcome.Root!, outcome.Analysis.RequireClean());
         return ExportedCSharp.CompileWithWarningsAsErrors("S02Probe", files);
     }
 

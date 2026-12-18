@@ -25,12 +25,14 @@ public class NumberWordRangeTests {
 
         var rejected = executor.Create("Widget", new Dictionary<string, object?> { ["X"] = outside });
         await Assert.That(rejected.Succeeded).IsFalse().Because($"create: {outside} is outside {word}'s range");
-        await Assert.That(rejected.Error).Contains("must be <= 10");
+        await Assert.That(rejected.Failure!.Kind).IsEqualTo(DomainFailureKind.Range);
+        await Assert.That(rejected.Failure.ElementPath).IsEqualTo("Widget.X");
 
         var widget = executor.Create("Widget", new Dictionary<string, object?> { ["X"] = inside }).Instance!;
         var assigned = executor.Invoke(widget, "Set", new Dictionary<string, object?> { ["v"] = outside });
         await Assert.That(assigned.Succeeded).IsFalse().Because($"assign: {outside} is outside {word}'s range");
-        await Assert.That(assigned.Error).Contains("must be <= 10");
+        await Assert.That(assigned.Failure!.Kind).IsEqualTo(DomainFailureKind.Range);
+        await Assert.That(assigned.Failure.ElementPath).IsEqualTo("Widget.X");
     }
 
     [Test]
@@ -49,7 +51,8 @@ public class NumberWordRangeTests {
 
         var rejected = executor.Create("Widget", new Dictionary<string, object?> { ["X"] = Value(20) });
         await Assert.That(rejected.Succeeded).IsFalse();
-        await Assert.That(rejected.Error).Contains("must be <= 9.5");
+        await Assert.That(rejected.Failure!.Kind).IsEqualTo(DomainFailureKind.Range);
+        await Assert.That(rejected.Failure.ElementPath).IsEqualTo("Widget.X");
     }
 
     private static Domain Lower(string word, object? minimum = null, object? maximum = null) {
@@ -69,7 +72,7 @@ public class NumberWordRangeTests {
             throw new InvalidOperationException(string.Join("; ", analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        _ = RuntimeAnalysisCache.GetOrLower(domain, session, analysis);
+        _ = RuntimeAnalysisCache.GetOrLower(domain, session, analysis.RequireClean());
         return domain;
     }
 }

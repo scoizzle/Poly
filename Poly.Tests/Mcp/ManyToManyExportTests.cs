@@ -1,26 +1,26 @@
+using Poly.DomainModeling.Evolution;
+using Poly.DomainModeling.Ontology;
+
 namespace Poly.Tests.Mcp;
 
 /// <summary>
-/// F33: a ManyToMany relationship (authorable via the incremental add tool) cannot
-/// be expressed in the shipped DSL, so export_dsl fails closed instead of silently
-/// printing `many` and degrading the cardinality on round-trip.
+/// F33: a ManyToMany relationship has no shipped DSL spelling, so export_dsl fails closed
+/// instead of silently printing `many` and degrading the cardinality on round-trip.
 /// </summary>
 public class ManyToManyExportTests {
-    private static string AddEntity(string sessionId, string name) {
-        var result = McpTestTools.Evolve.Add(sessionId, "entity", $$"""{"name":"{{name}}"}""");
-        if (!result.Success)
-            throw new InvalidOperationException(result.Message);
-        return name;
-    }
-
     [Test]
     public async Task ExportDsl_WithManyToMany_FailsClosedNamingRelationship() {
         var (sessionId, _) = McpTestTools.Store.Create("MnM");
-        AddEntity(sessionId, "Order");
-        AddEntity(sessionId, "Item");
-        var rel = McpTestTools.Evolve.Add(sessionId, "relationship",
-            """{"name":"OrderItems","source":"Order","target":"Item","cardinality":"ManyToMany"}""");
-        await Assert.That(rel.Success).IsTrue();
+        await Assert.That(McpTestTools.Surface.Define(sessionId, """
+            domain MnM
+            Order: entity { }
+            Item: entity { }
+            """).Success).IsTrue();
+        var rel = McpTestTools.Store.Evolve(sessionId, (domain, session, _) =>
+            new DomainEvolution(domain).Evolve()
+                .AddRelationship("OrderItems", "Order", "Item", RelationshipCardinality.ManyToMany)
+                .Apply(session: session));
+        await Assert.That(rel?.Succeeded).IsTrue();
 
         var export = McpTestTools.Surface.Export(sessionId, "dsl");
         await Assert.That(export.Success).IsFalse();
@@ -31,11 +31,13 @@ public class ManyToManyExportTests {
     [Test]
     public async Task ExportDsl_WithN1Relationships_StillExports() {
         var (sessionId, _) = McpTestTools.Store.Create("N1");
-        AddEntity(sessionId, "Order");
-        AddEntity(sessionId, "Item");
-        var rel = McpTestTools.Evolve.Add(sessionId, "relationship",
-            """{"name":"OrderItems","source":"Order","target":"Item","cardinality":"OneToMany"}""");
-        await Assert.That(rel.Success).IsTrue();
+        await Assert.That(McpTestTools.Surface.Define(sessionId, """
+            domain N1
+            Item: entity { }
+            Order: entity {
+              OrderItems: many Item
+            }
+            """).Success).IsTrue();
 
         var export = McpTestTools.Surface.Export(sessionId, "dsl");
         await Assert.That(export.Success).IsTrue();

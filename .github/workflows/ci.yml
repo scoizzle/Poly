@@ -28,7 +28,70 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
+
+      # Conventions stated once in production code, checked over tracked files only. Each grep
+      # prints its offenders and fails the step; comments that merely name a form are rare
+      # enough to fix by rewording.
+      #   - the initial stage is Entity.InitialStage, never a direct first-stage read (the one
+      #     allowed read is a merged stage-action group's own tuple field);
+      #   - the policy negation marker "not_" is stated only in PolicyNegation.cs;
+      #   - the generated stage enum name "{Entity}Stage" is stated only in StageEnumName.cs.
+      - name: Conventions
+        run: |
+          set -o pipefail
+          rc=0
+          # The initial-stage read shapes deleted with InitialStageAccessorTests: indexing, the
+          # argument-less first-element LINQ calls, a local alias, a list pattern that binds the
+          # first, and a range that takes only the first. Predicate overloads and Stages[..] do
+          # not match. Scanned over whole files so \s* spans line breaks in fluent chains. The
+          # only exempt read is the exact receiver group.Stages[0] in its one allow-listed file;
+          # (*SKIP)(*F) skips that occurrence so a second read in the file still matches.
+          stage_read='(?:(?<receiver>[A-Za-z_]\w*)\s*)?\??\.\s*Stages\s*(?:;\s*|\[\s*0\s*\]|\[\s*\.\.\s*1\s*\]|is\s*\[|\??\.\s*(?:First(?:OrDefault)?\s*\(\s*\)|Single(?:OrDefault)?(?![ \t]*\((?![ \t]*\)))(?:\s*\(\s*\))?|Last(?:OrDefault)?(?![ \t]*\((?![ \t]*\)))(?:\s*\(\s*\))?|ElementAt\s*\(\s*0\s*\)|Skip\s*\(\s*1\s*\)|Take\s*\(\s*1\s*\)))'
+          export STAGE_READ="$stage_read"
+          export STAGE_READ_SKIP="(?<![A-Za-z0-9_])group\s*\.\s*Stages\s*\[\s*0\s*\](*SKIP)(*F)|$stage_read"
+          scan='if (/$ENV{SCAN_PATTERN}/) { my $line = 1 + (substr($_, 0, $-[0]) =~ tr/\n//); print "$ARGV:$line\n"; }'
+          if ! stage_out=$(git ls-files -z -- '*.cs' ':!Poly.Tests' ':!Poly/DomainModeling/Ontology/Entity.cs' ':!Poly/DomainModeling/Lowering/DomainToCSharpExporter.Actions.cs' | SCAN_PATTERN="$stage_read" xargs -0 -r perl -0777 -ne "$scan"); then
+            echo "::error::initial-stage scan failed"; rc=1
+          elif [ -n "$stage_out" ]; then
+            printf '%s\n' "$stage_out"
+            echo "::error::read the initial stage through Entity.InitialStage"; rc=1
+          fi
+          if ! stage_out=$(SCAN_PATTERN="$STAGE_READ_SKIP" perl -0777 -ne "$scan" 'Poly/DomainModeling/Lowering/DomainToCSharpExporter.Actions.cs'); then
+            echo "::error::initial-stage allow-list scan failed"; rc=1
+          elif [ -n "$stage_out" ]; then
+            printf '%s\n' "$stage_out"
+            echo "::error::read the initial stage through Entity.InitialStage"; rc=1
+          fi
+          if matches=$(git grep -n '"not_' -- 'Poly/*.cs' 'Poly.Mcp/*.cs' 'Poly.Runtime/*.cs' 'src/*.cs' ':!Poly/DomainModeling/Analysis/PolicyNegation.cs'); then
+            if filtered=$(printf '%s\n' "$matches" | grep -vE '^[^:]+:[0-9]+:\s*//'); then
+              printf '%s\n' "$filtered"
+              echo "::error::use PolicyNegation instead of the literal \"not_\""; rc=1
+            else
+              if [ $? -ge 2 ]; then
+                echo "::error::policy negation scan failed"; rc=1
+              fi
+            fi
+          else
+            if [ $? -ge 2 ]; then
+              echo "::error::policy negation scan failed"; rc=1
+            fi
+          fi
+          if matches=$(git grep -nE '\}Stage"|(^|[^=])"Stage"' -- 'Poly/*.cs' 'Poly.Mcp/*.cs' 'Poly.Runtime/*.cs' 'src/*.cs' ':!Poly/DomainModeling/Analysis/StageEnumName.cs'); then
+            if filtered=$(printf '%s\n' "$matches" | grep -vE '^[^:]+:[0-9]+:\s*//'); then
+              printf '%s\n' "$filtered"
+              echo "::error::use StageEnumName instead of a literal stage enum name"; rc=1
+            else
+              if [ $? -ge 2 ]; then
+                echo "::error::stage enum name scan failed"; rc=1
+              fi
+            fi
+          else
+            if [ $? -ge 2 ]; then
+              echo "::error::stage enum name scan failed"; rc=1
+            fi
+          fi
+          exit $rc
 
       - name: Restore
         run: dotnet restore --nologo -p:NuGetAudit=false
@@ -69,9 +132,25 @@ jobs:
           DOTNET_GCConserveMemory: '7'
         run: >
           scripts/run-with-deadline.sh 630
-          dotnet run --project Poly.Tests/Poly.Tests.csproj --no-restore --
+          dotnet run --project Poly.Tests/Poly.Tests.csproj --no-restore --no-build --
           --timeout 10m
           --diagnostic --diagnostic-output-directory "$RUNNER_TEMP/test-diag" --diagnostic-synchronous-write
+
+      # Poly.Tests is in-process (#1133). The end-to-end checks that genuinely need a child process
+      # (a booted pack app over HTTP, polyc over stdio, the child harness) live here, under the same
+      # deadline wrapper, memory watchdog and run-level timeout. No diagnostic log: a start/end record
+      # per booted child would be dominated by the children's own output, and the kernel-messages step
+      # below already covers the starved-runner case for both projects.
+      - name: Run integration tests
+        id: integration-tests
+        timeout-minutes: 12
+        env:
+          MALLOC_ARENA_MAX: '2'
+          DOTNET_GCConserveMemory: '7'
+        run: >
+          scripts/run-with-deadline.sh 630
+          dotnet run --project Poly.IntegrationTests/Poly.IntegrationTests.csproj --no-restore --no-build --
+          --timeout 10m
 
       # Prints nothing on a healthy run and never fails the job: the kernel's own account of an
       # out-of-memory kill, if the runner was starved (#870).
@@ -137,7 +216,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
 
       - name: Audit direct and transitive packages
         # NuGet audit reports as warnings; promote only the audit ids so an unrelated

@@ -6,13 +6,7 @@ using Poly.DomainModeling.Ontology;
 namespace Poly.Tests.DomainModeling;
 
 public class DomainModelingSurfaceCompletionTests {
-    private static Domain Apply(string poly) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(new PolyDslParser(poly).Parse());
-        if (!result.Succeeded)
-            throw new InvalidOperationException(result.FailureSummary ?? "evolution failed");
-        return result.Root!;
-    }
+    private static Domain Apply(string poly) => EvolvedDomain.FromDsl(poly).Domain;
 
     [Test]
     public async Task Parse_DecimalLiteral_IsNumber() {
@@ -61,7 +55,8 @@ public class DomainModelingSurfaceCompletionTests {
             """);
         var analysis = DomainModelAnalyzer.Analyze(domain);
         var warnings = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning).ToList();
-        await Assert.That(warnings.Count).IsGreaterThanOrEqualTo(0);
+        await Assert.That(warnings.Count).IsEqualTo(2)
+            .Because(string.Join(" | ", warnings.Select(w => w.Message)));
         var item = domain.Types.OfType<Entity>().Single();
         var add = item.Actions.Single(a => a.Name == "Add");
         var meta = analysis.GetMetadata<DownstreamConstraintsMetadata>(add.Parameters[0]);

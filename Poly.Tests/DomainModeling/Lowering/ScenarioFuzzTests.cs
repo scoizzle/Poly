@@ -123,52 +123,49 @@ public class ScenarioFuzzTests {
         await Assert.That(actions).IsEquivalentTo(["Annotate", "Approve", "Bump", "Close", "Escalate", "Mark", "Reject", "Reopen"]);
     }
 
+    /// <summary>
+    /// The whole fuzz grid in one test: the default script set runs through the clean, guard-dropped and
+    /// transition-dropped scenarios, so the shared <see cref="CleanRuns"/> is built once here and no sibling waits on it.
+    /// </summary>
     [Test]
     public async Task DefaultSeed_InterpreterAndPrintedCSharp_Agree() {
-        var failures = CleanRuns.Value
-            .Select(r => (r.Script, diffs: ParityScenario.Differences(r.Simulate, r.Printed)))
-            .Where(r => r.diffs.Count > 0)
-            .Select(r => $"{r.Script.Text}\n  " + string.Join("\n  ", r.diffs))
-            .ToList();
+        using (Assert.Multiple()) {
+            var failures = CleanRuns.Value
+                .Select(r => (r.Script, diffs: ParityScenario.Differences(r.Simulate, r.Printed)))
+                .Where(r => r.diffs.Count > 0)
+                .Select(r => $"{r.Script.Text}\n  " + string.Join("\n  ", r.diffs))
+                .ToList();
 
-        await Assert.That(failures).IsEmpty().Because(string.Join("\n", failures.Take(3)));
-    }
+            await Assert.That(failures).IsEmpty().Because(string.Join("\n", failures.Take(3)));
 
-    [Test]
-    public async Task DefaultSeed_Run_IsNotVacuous() {
-        var outcomes = CleanRuns.Value.SelectMany(r => r.Simulate).ToList();
+            var outcomes = CleanRuns.Value.SelectMany(r => r.Simulate).ToList();
 
-        var succeeded = outcomes.Count(o => o.Success);
-        var failed = outcomes.Count(o => !o.Success);
-        var stages = outcomes.Select(o => o.State.TryGetValue("Stage", out var s) ? s : null).Where(s => s is not null).Distinct().ToList();
+            var succeeded = outcomes.Count(o => o.Success);
+            var failed = outcomes.Count(o => !o.Success);
+            var stages = outcomes.Select(o => o.State.TryGetValue("Stage", out var s) ? s : null).Where(s => s is not null).Distinct().ToList();
 
-        // Both legal and illegal steps happen, and the stage graph is actually traversed.
-        await Assert.That(succeeded).IsGreaterThan(30).Because($"{succeeded} steps succeeded");
-        await Assert.That(failed).IsGreaterThan(10).Because($"{failed} steps failed");
-        await Assert.That(stages.Count).IsGreaterThanOrEqualTo(2).Because($"stages seen: {string.Join(",", stages)}");
-    }
+            // Both legal and illegal steps happen, and the stage graph is actually traversed.
+            await Assert.That(succeeded).IsGreaterThan(30).Because($"{succeeded} steps succeeded");
+            await Assert.That(failed).IsGreaterThan(10).Because($"{failed} steps failed");
+            await Assert.That(stages.Count).IsGreaterThanOrEqualTo(2).Because($"stages seen: {string.Join(",", stages)}");
 
-    [Test]
-    public async Task BrokenLoweredGuard_IsCaught_AndNamesTheStep() {
-        var caught = DefaultSet()
-            .Select(script => (script, diffs: Differences(NoGuard.Value, script)))
-            .Where(r => r.diffs.Count > 0)
-            .ToList();
+            var guardCaught = DefaultSet()
+                .Select(script => (script, diffs: Differences(NoGuard.Value, script)))
+                .Where(r => r.diffs.Count > 0)
+                .ToList();
 
-        await Assert.That(caught).IsNotEmpty().Because("a lowered module without the CanClose guard must diverge");
-        // The differing step is named, and it is a Close invocation.
-        await Assert.That(caught.All(r => r.diffs.Any(d => d.StartsWith("invoke Close:", StringComparison.Ordinal)))).IsTrue()
-            .Because(string.Join("\n", caught.Take(2).Select(r => r.script.Text + "\n  " + string.Join("\n  ", r.diffs))));
-    }
+            await Assert.That(guardCaught).IsNotEmpty().Because("a lowered module without the CanClose guard must diverge");
+            // The differing step is named, and it is a Close invocation.
+            await Assert.That(guardCaught.All(r => r.diffs.Any(d => d.StartsWith("invoke Close:", StringComparison.Ordinal)))).IsTrue()
+                .Because(string.Join("\n", guardCaught.Take(2).Select(r => r.script.Text + "\n  " + string.Join("\n  ", r.diffs))));
 
-    [Test]
-    public async Task BrokenLoweredTransition_IsCaught_AsAStateDifference() {
-        var caught = DefaultSet()
-            .Select(script => (script, diffs: Differences(NoTransition.Value, script)))
-            .Where(r => r.diffs.Count > 0)
-            .ToList();
+            var transitionCaught = DefaultSet()
+                .Select(script => (script, diffs: Differences(NoTransition.Value, script)))
+                .Where(r => r.diffs.Count > 0)
+                .ToList();
 
-        await Assert.That(caught).IsNotEmpty().Because("a lowered module without the Close transition must diverge");
-        await Assert.That(caught.Any(r => r.diffs.Any(d => d.Contains("'Stage' differs", StringComparison.Ordinal)))).IsTrue();
+            await Assert.That(transitionCaught).IsNotEmpty().Because("a lowered module without the Close transition must diverge");
+            await Assert.That(transitionCaught.Any(r => r.diffs.Any(d => d.Contains("'Stage' differs", StringComparison.Ordinal)))).IsTrue();
+        }
     }
 }

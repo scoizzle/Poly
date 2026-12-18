@@ -55,11 +55,33 @@ public sealed record Entity(
     /// Authored as the header clause <c>initial(Stage)</c> before <c>key(...)</c> and printed in that
     /// position. With no designation the first declared stage is initial, which is the implicit rule.
     /// A designation is metadata over an existing stage, not a member: nothing is lowered for it, and
-    /// <see cref="EntityStages.InitialStage"/> resolves it, falling back to the first declared stage
+    /// <see cref="InitialStage"/> resolves it, falling back to the first declared stage
     /// when no stage carries the name; analysis reports that as an error. Internal until a consuming
     /// slice widens it (S-14, D-04, Q-12).
     /// </summary>
     internal string? InitialStageName { get; init; }
+
+    /// <summary>
+    /// The one answer to "which stage does a new instance start in": the stage <see cref="InitialStageName"/>
+    /// designates, else the first declared stage, never null when <see cref="Stages"/> is non-empty, and null when
+    /// the entity declares no stages. When the designation names no stage, this falls back to the first declared
+    /// stage; analysis reports the error. It is the stage whose <c>entry</c> effects the generated <c>Create</c> runs
+    /// (in <c>__EnterInitialStage</c>), the stage the generated <c>Create</c> test asserts against, and the stage a
+    /// stage-action merge treats as covered. It returns the declared object, not a copy: later-stage filters compare
+    /// by reference.
+    /// </summary>
+    internal Stage? InitialStage {
+        get {
+            if (Stages.Count == 0)
+                return null;
+            if (InitialStageName is { } name) {
+                foreach (var stage in Stages)
+                    if (string.Equals(stage.Name, name, StringComparison.Ordinal))
+                        return stage;
+            }
+            return Stages[0];
+        }
+    }
 
     /// <summary>
     /// The order in which this entity's members were authored (S-15, Q12): properties,

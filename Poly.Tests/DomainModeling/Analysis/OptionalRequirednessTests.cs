@@ -11,37 +11,16 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// assignment still supply a value, so they are not missing-create errors.
 /// </summary>
 public class OptionalRequirednessTests {
-    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ",
-                result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
-                    .Select(d => d.Message)));
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
-        return (result.Root!, analysis);
-    }
+    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) => EvolvedDomain.FromDsl(poly);
 
     /// <summary>Evolves a domain that is EXPECTED to fail analysis; returns its error diagnostics.</summary>
-    private static IReadOnlyList<Diagnostic> EvolveExpectingErrorDiagnostics(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (result.Succeeded)
-            throw new InvalidOperationException("Expected evolution to fail, but it succeeded.");
-        return result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
-    }
+    private static IReadOnlyList<Diagnostic> EvolveExpectingErrorDiagnostics(string poly) =>
+        EvolvedDomain.ErrorsOf(poly);
 
     /// <summary>Evolves a domain that is EXPECTED to fail analysis; returns the
     /// concatenated error messages.</summary>
-    private static string EvolveExpectingError(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (result.Succeeded)
-            throw new InvalidOperationException("Expected evolution to fail, but it succeeded.");
-        return string.Join("; ",
-            result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
-                .Select(d => d.Message));
-    }
+    private static string EvolveExpectingError(string poly) =>
+        string.Join("; ", EvolvedDomain.ErrorsOf(poly).Select(d => d.Message));
 
     [Test]
     public async Task Create_BareCreate_OmittingRequiredProperty_ReportsDMEFF011() {
@@ -58,7 +37,7 @@ public class OptionalRequirednessTests {
             """);
         await Assert.That(errors.Any(d =>
             d.Code == DomainModelDiagnosticCodes.CreateMissingRequiredProperty
-            && d.Message.Contains("required property 'Lexeme'", StringComparison.Ordinal))).IsTrue();
+            && d.Message.Contains("'Lexeme'", StringComparison.Ordinal))).IsTrue();
     }
 
     [Test]
@@ -102,8 +81,7 @@ public class OptionalRequirednessTests {
         var token = domain.Types.OfType<Entity>().Single(e => e.Name == "Token");
         await Assert.That(analysis.GetStructure(token)!.RequiredPropertyNames.Contains("Lexeme")).IsTrue();
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Severity == DiagnosticSeverity.Error
-            && d.Message.Contains("required property", StringComparison.Ordinal))).IsFalse();
+            d.Code == DomainModelDiagnosticCodes.CreateMissingRequiredProperty)).IsFalse();
     }
 
     [Test]
@@ -127,8 +105,7 @@ public class OptionalRequirednessTests {
         var token = domain.Types.OfType<Entity>().Single(e => e.Name == "Token");
         await Assert.That(analysis.GetStructure(token)!.RequiredPropertyNames.Contains("Frozen")).IsTrue();
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Severity == DiagnosticSeverity.Error
-            && d.Message.Contains("required property", StringComparison.Ordinal))).IsFalse();
+            d.Code == DomainModelDiagnosticCodes.CreateMissingRequiredProperty)).IsFalse();
     }
 
     [Test]
@@ -158,8 +135,7 @@ public class OptionalRequirednessTests {
         await Assert.That(analysis.GetStructure(token)!.RequiredPropertyNames.Contains("Lexeme")).IsFalse();
         await Assert.That(analysis.HasErrors).IsFalse();
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Severity == DiagnosticSeverity.Error
-            && d.Message.Contains("required property", StringComparison.Ordinal))).IsFalse();
+            d.Code == DomainModelDiagnosticCodes.CreateMissingRequiredProperty)).IsFalse();
     }
 
     [Test]
@@ -484,7 +460,6 @@ public class OptionalRequirednessTests {
             """);
         var refused = errors.Where(d => d.Code == DomainModelDiagnosticCodes.InvalidKeyDesignation).ToList();
         await Assert.That(refused.Count).IsEqualTo(1);
-        await Assert.That(refused[0].Message).Contains("key member 'customer' is a navigation");
-        await Assert.That(refused[0].Message).Contains("not supported yet");
+        await Assert.That(refused[0].Message).Contains("'customer'");
     }
 }

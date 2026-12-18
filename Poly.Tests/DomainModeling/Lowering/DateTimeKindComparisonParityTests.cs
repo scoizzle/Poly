@@ -23,8 +23,9 @@ public class DateTimeKindComparisonParityTests {
     /// <summary>A time 30 minutes ahead on the machine's own clock is in the future, whatever zone the machine is in.</summary>
     [Test]
     public async Task LocalFuture_IsInFuture_OnBothSides() {
+        var startsAt = DateTime.Now.AddMinutes(30);
         var outcomes = await ParityScenario.FromDsl(Dsl, "DateTimeKind569LocalFuture").AssertAgree(side => {
-            side.Create("Appointment", ("StartsAt", DateTime.Now.AddMinutes(30)));
+            side.Create("Appointment", ("StartsAt", startsAt));
             side.EvaluatePolicy("InFuture");
         });
 
@@ -35,8 +36,9 @@ public class DateTimeKindComparisonParityTests {
     /// <summary>A local time 30 minutes behind the local clock is in the past: the opposite error, for a zone ahead of UTC.</summary>
     [Test]
     public async Task LocalPast_IsNotInFuture_OnBothSides() {
+        var startsAt = DateTime.Now.AddMinutes(-30);
         var outcomes = await ParityScenario.FromDsl(Dsl, "DateTimeKind569LocalPast").AssertAgree(side => {
-            side.Create("Appointment", ("StartsAt", DateTime.Now.AddMinutes(-30)));
+            side.Create("Appointment", ("StartsAt", startsAt));
             side.EvaluatePolicy("InFuture");
         });
 
@@ -50,10 +52,12 @@ public class DateTimeKindComparisonParityTests {
     /// </summary>
     [Test]
     public async Task Unspecified_IsComparedAsTheUtcClock_OnBothSides() {
+        var future = DateTime.SpecifyKind(DateTime.UtcNow.AddMinutes(30), DateTimeKind.Unspecified);
+        var past = DateTime.SpecifyKind(DateTime.UtcNow.AddMinutes(-90), DateTimeKind.Unspecified);
         var outcomes = await ParityScenario.FromDsl(Dsl, "DateTimeKind569Unspecified").AssertAgree(side => {
-            side.Create("Appointment", ("StartsAt", DateTime.SpecifyKind(DateTime.UtcNow.AddMinutes(30), DateTimeKind.Unspecified)));
+            side.Create("Appointment", ("StartsAt", future));
             side.EvaluatePolicy("InFuture");
-            side.Create("Appointment", ("StartsAt", DateTime.SpecifyKind(DateTime.UtcNow.AddMinutes(-90), DateTimeKind.Unspecified)));
+            side.Create("Appointment", ("StartsAt", past));
             side.EvaluatePolicy("InFuture");
         });
 

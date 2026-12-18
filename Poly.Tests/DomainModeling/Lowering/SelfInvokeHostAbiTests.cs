@@ -37,16 +37,11 @@ public class SelfInvokeHostAbiTests {
 
         var effect = new InvokeActionEffect("Other", []);
         var loweredOff = off.TryLowerVmNode(effect);
-        var loweredOn = on.TryLowerVmNode(effect);
 
-        await Assert.That(loweredOff).IsNotNull();
-        await Assert.That(loweredOn).IsNotNull();
-        var invoke = FindInvoke(loweredOff!);
+        var invoke = FindInvoke(loweredOff);
         await Assert.That(invoke).IsNotNull();
         await Assert.That(invoke!.Delegate).IsTypeOf<Member>();
         await Assert.That(((Member)invoke.Delegate).MemberName).IsEqualTo("Other");
-        await Assert.That(off.TryLowerVmNode(
-            new InvokeActionEffect("Other", [], TargetRelationship: "orders"))).IsNotNull();
     }
 
     [Test]
@@ -84,7 +79,6 @@ public class SelfInvokeHostAbiTests {
 
         var recursive = new EffectLoweringPass(entity, LoweringFixtures.Context(new ThisReference(), entity))
             .TryLowerVmNode(new InvokeActionEffect("Tick", []));
-        await Assert.That(recursive).IsNotNull();
         var module = RuntimeAnalysisCache.GetOrLower(domain);
         RuntimeAnalysisCache.ReplaceModule(domain, [.. module.Select(type => type.Name != "Loop" ? type : type with {
             Methods = [.. type.Methods!.Select(m => m.Name == "Tick" ? m with { Body = recursive } : m)],

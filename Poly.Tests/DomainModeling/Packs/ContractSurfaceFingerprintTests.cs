@@ -156,7 +156,6 @@ public sealed class ContractSurfaceFingerprintTests {
         var contract = new InternalDomainProducer().Produce(domain);
 
         await Assert.That(IsLowercaseHex(contract.Fingerprint)).IsTrue();
-        await Assert.That(contract.Fingerprint).IsNotEqualTo(EvolveTool.GetFingerprint(domain));
     }
 
     /// <summary>

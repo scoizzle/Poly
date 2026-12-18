@@ -212,13 +212,6 @@ public class DomainTypeModelTests {
         await Assert.That(unresolved.Optional).IsFalse();
     }
 
-    [Test]
-    public async Task Resolve_NullOrEmptyName_Throws() {
-        var model = Model();
-        await Assert.That(() => model.Resolve(null!)).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => model.Resolve("")).ThrowsExactly<ArgumentException>();
-    }
-
     private sealed record UnknownDomainType() : DomainType("Odd", [], []);
 
     [Test]
@@ -350,30 +343,9 @@ public class DomainTypeModelTests {
     ];
 
     [Test]
-    public async Task OperatorKind_HasExactlyTheTwentyTwoKnownMembers() {
-        string[] expected = [
-            "Add", "Subtract", "Multiply", "Divide", "Equal", "NotEqual", "LessThan", "LessThanOrEqual",
-            "GreaterThan", "GreaterThanOrEqual", "And", "Or", "Not",
-            "Modulo", "UnaryMinus", "UnaryPlus", "BitwiseAnd", "BitwiseOr", "BitwiseXor", "BitwiseNot", "ShiftLeft", "ShiftRight"
-        ];
-        await Assert.That(Enum.GetNames<OperatorKind>().Order().ToArray()).IsEquivalentTo(expected.Order().ToArray());
-    }
-
-    [Test]
     public async Task OperatorTable_NonOperatorNodes_ReturnFalse() {
         await Assert.That(OperatorTable.TryKindOf(new Literal(1), out _)).IsFalse();
         await Assert.That(OperatorTable.TryKindOf(new PropertyAccess("Total"), out _)).IsFalse();
     }
 
-    [Test]
-    public async Task OperatorTable_UndefinedComparisonKind_FailsClosed() {
-        await Assert.That(() => OperatorTable.KindOf((ComparisonKind)99)).Throws<ArgumentOutOfRangeException>();
-        var malformed = new Comparison(new Literal(1), new Literal(2), (ComparisonKind)99);
-        await Assert.That(() => OperatorTable.TryKindOf(malformed, out _)).Throws<ArgumentOutOfRangeException>();
-    }
-
-    [Test]
-    public async Task OperatorTable_NullSyntax_Throws() {
-        await Assert.That(() => OperatorTable.TryKindOf(null!, out _)).Throws<ArgumentNullException>();
-    }
 }

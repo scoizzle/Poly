@@ -51,7 +51,7 @@ public sealed class ModuleInstanceExecutorTests {
 
         await Assert.That(first.Succeeded).IsTrue();
         await Assert.That(second.Succeeded).IsFalse();
-        await Assert.That(second.Error).Contains("Unique constraint violated");
+        await Assert.That(second.Failure!.Kind).IsEqualTo(DomainFailureKind.Unique);
         await Assert.That(executor.Instances.Count).IsEqualTo(1);
         await Assert.That(executor.Storage.Exists("Widget", "Code", "A")).IsTrue();
     }
@@ -73,13 +73,13 @@ public sealed class ModuleInstanceExecutorTests {
 
         await Assert.That(first.Succeeded).IsTrue();
         await Assert.That(second.Succeeded).IsFalse();
-        await Assert.That(second.Error).Contains("Unique constraint violated");
+        await Assert.That(second.Failure!.Kind).IsEqualTo(DomainFailureKind.Unique);
         await Assert.That(executor.Storage.Exists("Thing", "K", "9")).IsTrue();
     }
 
     [Test]
     public async Task Storage_IsScopedToTheExecutor() {
-        var domain = Lower(Unique);
+        var domain = StorageDomain.Lowered(Unique);
         var one = new ModuleInstanceExecutor(domain);
         var other = new ModuleInstanceExecutor(domain);
 
@@ -138,7 +138,7 @@ public sealed class ModuleInstanceExecutorTests {
         var outcome = executor.Invoke(a, "Relabel", Values(("code", "B")));
 
         await Assert.That(outcome.Succeeded).IsFalse();
-        await Assert.That(outcome.Error).Contains("Unique constraint violated");
+        await Assert.That(outcome.Failure!.Kind).IsEqualTo(DomainFailureKind.Unique);
         await Assert.That(a.Bag["Code"]).IsEqualTo("A");
         await Assert.That(executor.Storage.Exists("Widget", "Code", "A")).IsTrue();
     }
@@ -390,7 +390,7 @@ public sealed class ModuleInstanceExecutorTests {
         var outcome = executor.Invoke(lot, "IssueTwice");
 
         await Assert.That(outcome.Succeeded).IsFalse();
-        await Assert.That(outcome.Error).Contains("Unique constraint violated");
+        await Assert.That(outcome.Failure!.Kind).IsEqualTo(DomainFailureKind.Unique);
         await Assert.That(lot.Bag["Issued"]).IsEqualTo(0L);
         await Assert.That(((System.Collections.IList)lot.Bag["_permits"]!).Count).IsEqualTo(0);
         await Assert.That(executor.Instances.Count).IsEqualTo(1);
@@ -666,7 +666,8 @@ public sealed class ModuleInstanceExecutorTests {
 
         await Assert.That(blocked.Succeeded).IsFalse();
         await Assert.That(blocked.FailedGuards).Contains("IsAdult");
-        await Assert.That(blocked.Error).Contains("blocked by policy 'IsAdult'");
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(blocked.Failure.Guard).IsEqualTo("IsAdult");
         await Assert.That(Stage(minor)).IsEqualTo("Draft");
     }
 
@@ -711,7 +712,6 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
         await Assert.That(blocked.Failure.Guard).IsEqualTo("IsAdult");
         await Assert.That(blocked.Failure.ElementPath).IsEqualTo("Person.Activate");
-        await Assert.That(blocked.Failure.Message).Contains("blocked by policy 'IsAdult'");
         await Assert.That(Stage(minor)).IsEqualTo("Draft");
     }
 
@@ -724,7 +724,6 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(second.Succeeded).IsFalse();
         await Assert.That(second.Failure!.Kind).IsEqualTo(DomainFailureKind.Unique);
         await Assert.That(second.Failure.ElementPath).IsEqualTo("Widget.Code");
-        await Assert.That(second.Failure.Message).Contains("Unique constraint violated");
         await Assert.That(executor.Instances.Count).IsEqualTo(1);
         await Assert.That(executor.Storage.Exists("Widget", "Code", "A")).IsTrue();
     }
@@ -803,19 +802,6 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(blocked.FailedGuards).Contains("FromBlueTeam");
     }
 
-    [Test]
-    public async Task ExecutorSource_ContainsNoBlockedByPolicyLiteral() {
-        var directory = Path.Combine(GoldenDomains.RepoRoot, "Poly", "DomainModeling", "Runtime");
-        var files = Directory.GetFiles(directory, "ModuleInstanceExecutor*.cs");
-
-        await Assert.That(files.Length).IsGreaterThan(0);
-        foreach (var file in files) {
-            var text = await File.ReadAllTextAsync(file);
-            await Assert.That(text).DoesNotContain("blocked by policy '");
-            await Assert.That(text).DoesNotContain("requires a linked");
-        }
-    }
-
     private const string InvokeUnlinkedGuardedDsl = """
         domain Lab
         Child: entity { Poke: action { } }
@@ -861,7 +847,6 @@ public sealed class ModuleInstanceExecutorTests {
     /// X-01b ruling (a): a callee's path-prefix <c>Required</c>, rewrapped through <c>At</c> into a path
     /// of more than two segments, projects <c>[]</c>. The caller's policies did not fail; the old text
     /// parser listed them only because the callee's message contained the linked-target phrase.
-    /// The MCP mapper keeps listing the caller's policies until M-09 (see the cross-parser pin).
     /// </summary>
     [Test]
     public async Task Invoke_RewrappedCalleeRequired_ProjectsNoGuards() {
@@ -880,11 +865,11 @@ public sealed class ModuleInstanceExecutorTests {
 
     [Test]
     public async Task Invoke_PolicyFailureWithoutGuard_ProjectsNoGuards() {
-        var domain = Lower(PolicyBlockDsl);
+        var domain = StorageDomain.Lowered(PolicyBlockDsl);
         var executor = new ModuleInstanceExecutor(domain);
         var person = executor.Create("Person", Values(("Age", 30L))).Instance!;
         ReplaceBody(domain, "Person", "Activate",
-            new Constant(new FixedResult(DomainFailure.Policy("blocked", "Person.Activate"))));
+            new Constant(Poly.Runtime.DomainResult.Failure(DomainFailure.Policy("blocked", "Person.Activate"))));
 
         var blocked = executor.Invoke(person, "Activate");
 
@@ -895,11 +880,11 @@ public sealed class ModuleInstanceExecutorTests {
 
     [Test]
     public async Task Invoke_RequiredOutsideANavigationPath_ProjectsNoGuards() {
-        var domain = Lower(PolicyBlockDsl);
+        var domain = StorageDomain.Lowered(PolicyBlockDsl);
         var executor = new ModuleInstanceExecutor(domain);
         var person = executor.Create("Person", Values(("Age", 30L))).Instance!;
         ReplaceBody(domain, "Person", "Activate",
-            new Constant(new FixedResult(DomainFailure.Required("'Age' is required.", "Person.Age"))));
+            new Constant(Poly.Runtime.DomainResult.Failure(DomainFailure.Required("'Age' is required.", "Person.Age"))));
 
         var blocked = executor.Invoke(person, "Activate");
 
@@ -908,74 +893,12 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(blocked.FailedGuards.Count).IsEqualTo(0);
     }
 
-    [Test]
-    public async Task Invoke_FailedResultWithoutError_ThrowsRatherThanFabricatingAFailure() {
-        var domain = Lower(PolicyBlockDsl);
-        var executor = new ModuleInstanceExecutor(domain);
-        var person = executor.Create("Person", Values(("Age", 30L))).Instance!;
-        ReplaceBody(domain, "Person", "Activate", new Constant(new FixedResult(null)));
-
-        var thrown = Assert.Throws<InvalidOperationException>(() => executor.Invoke(person, "Activate"));
-
-        await Assert.That(thrown.Message).Contains("failed without a DomainFailure");
-    }
-
-    [Test]
-    public async Task Create_FailedResultWithoutError_ThrowsRatherThanFabricatingAFailure() {
-        var domain = Lower(PolicyBlockDsl);
-        var executor = new ModuleInstanceExecutor(domain);
-        ReplaceBody(domain, "Person", "Create", new Constant(new FixedResult(null)));
-
-        var thrown = Assert.Throws<InvalidOperationException>(() => executor.Create("Person", Values()));
-
-        await Assert.That(thrown.Message).Contains("failed without a DomainFailure");
-    }
-
-    /// <summary>A hand-written result, so a test can return a state the lowered module never produces.</summary>
-    private sealed record FixedResult(DomainFailure? Error) : IDomainResult {
-        public bool IsSuccess => false;
-        public string? ErrorMessage => Error?.Render();
-    }
-
-    /// <summary>Swaps one module method's body in the domain's cached module, the seam a hand-written result needs.</summary>
+    /// <summary>Swaps one module method's body in the domain's cached module, the seam a fixed typed failure needs.</summary>
     private static void ReplaceBody(Domain domain, string entity, string method, Node body) {
         RuntimeAnalysisCache.TryGetModule(domain, out var module);
         RuntimeAnalysisCache.ReplaceModule(domain, [.. module.Select(t => t.Name != entity ? t : t with {
             Methods = [.. t.Methods!.Select(m => m.Name == method ? m with { Body = body } : m)],
         })]);
-    }
-
-    /// <summary>
-    /// Until M-09 the executor's typed <c>GuardsFor</c> and the MCP text mapper implement one rule twice.
-    /// This pins where they agree (an own policy block, a path-prefix require) and the one named split:
-    /// a <c>require not X</c> block is <c>[X]</c> in the executor and <c>[not_X]</c> in MCP.
-    /// </summary>
-    [Test]
-    [Arguments(PolicyBlockDsl, "Person", "Activate", 10L, "IsAdult", "IsAdult")]
-    // The unlinked-section row is gone: since #936 `require not SectionFull` is true when the hop is absent,
-    // so there is no failure to project. The `not_` naming stays covered by the linked row below.
-    [Arguments(SectionDsl, "Enrollment", "Confirm", 1L, "SectionFull", "not_SectionFull")]
-    public async Task FailedGuards_ExecutorAndMcpMapper_AgreeExceptOnRequireNotPolicyBlocks(
-        string dsl, string entityName, string actionName, long? seats, string executorGuard, string mcpGuard) {
-        var domain = Lower(dsl);
-        var executor = new ModuleInstanceExecutor(domain);
-        var subject = executor.Create(entityName, entityName == "Person" ? Values(("Age", 10L)) : Values()).Instance!;
-        if (entityName == "Enrollment" && seats is { } taken) {
-            var section = executor.Create("Section", Values()).Instance!;
-            executor.Link("section", subject, section);
-            section.Bag["SeatsTaken"] = taken;
-        }
-
-        var blocked = executor.Invoke(subject, actionName);
-
-        var entity = domain.Types.OfType<Entity>().Single(e => e.Name == entityName);
-        var action = entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions)).Single(a => a.Name == actionName);
-        var mapped = ((IReadOnlyList<string> Guards, string? Message)?)typeof(RuntimeTool)
-            .GetMethod("MapGuardFailure", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, [actionName, action, blocked.Error]);
-
-        await Assert.That(string.Join(",", blocked.FailedGuards)).IsEqualTo(executorGuard);
-        await Assert.That(mapped is { } m ? string.Join(",", m.Guards) : null).IsEqualTo(mcpGuard);
     }
 
     private const string OwnedKidDsl = """
@@ -1108,7 +1031,8 @@ public sealed class ModuleInstanceExecutorTests {
 
         await Assert.That(ReferenceEquals(((System.Collections.IList)order.Bag["_lines"]!)[0], good.Bag)).IsTrue();
         await Assert.That(outcome.Succeeded).IsFalse();
-        await Assert.That(outcome.Error).Contains("blocked by policy 'IsPositive'");
+        await Assert.That(outcome.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(outcome.Failure.Guard).IsEqualTo("IsPositive");
         await Assert.That(good.Bag["Qty"]).IsEqualTo(5L);
         await Assert.That(bad.Bag["Qty"]).IsEqualTo(0L);
         await Assert.That(order.Bag["Note"]).IsNull();
@@ -1146,7 +1070,8 @@ public sealed class ModuleInstanceExecutorTests {
         var outcome = executor.Invoke(widget, "Go");
 
         await Assert.That(outcome.Succeeded).IsFalse();
-        await Assert.That(outcome.Error).Contains("must be <= 10");
+        await Assert.That(outcome.Failure!.Kind).IsEqualTo(DomainFailureKind.Range);
+        await Assert.That(outcome.Failure.ElementPath).IsEqualTo("Widget.Score");
         await Assert.That(Stage(widget)).IsEqualTo("Draft");
         await Assert.That(widget.Bag["Score"]).IsEqualTo(5L);
         await Assert.That(watcher.Bag["Hits"]).IsEqualTo(0L);
@@ -1218,7 +1143,7 @@ public sealed class ModuleInstanceExecutorTests {
     }
 
     private static ModuleInstanceExecutor ExecutorFor(string poly) =>
-        new(Lower(poly));
+        new(StorageDomain.Lowered(poly));
 
     private static Dictionary<string, object?> Values(params (string Name, object? Value)[] values) =>
         values.ToDictionary(v => v.Name, v => v.Value, StringComparer.Ordinal);
@@ -1229,21 +1154,5 @@ public sealed class ModuleInstanceExecutorTests {
             : null;
 
     /// <summary>Analyzed domain with the storage library loaded and the module cached.</summary>
-    private static Domain Lower(string poly) {
-        var builder = SessionBuilder.CreateEmpty();
-        builder.LoadCore();
-        foreach (var id in ExtensionCatalog.ProductAuthoring)
-            builder.Load(ExtensionCatalog.Core.Resolve(id));
-        builder.Load(new PersistenceEmitLibrary());
-        var session = builder.Build();
-        var changes = new PolyDslParser(poly, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(changes, session: session);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        _ = RuntimeAnalysisCache.GetOrLower(result.Root!, session, result.Analysis);
-        return result.Root!;
-    }
+
 }

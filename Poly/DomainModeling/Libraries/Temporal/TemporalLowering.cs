@@ -7,6 +7,15 @@ using Subtract = Poly.DomainModeling.Ontology.Subtract;
 
 namespace Poly.DomainModeling.Libraries.Temporal;
 
+/// <summary>A duration as a <see cref="TimeSpan"/>, or the refusal for a duration that has none.</summary>
+internal union TimeSpanValueResult(TimeSpanValue, TimeSpanFailure);
+
+/// <summary>A fixed-length duration's <see cref="TimeSpan"/> value.</summary>
+internal sealed record TimeSpanValue(TimeSpan Value);
+
+/// <summary>The refusal for months/years or a count outside the <see cref="TimeSpan"/> range.</summary>
+internal sealed record TimeSpanFailure(NotSupportedException Error);
+
 /// <summary>Syntax lowering for temporal IR. Registered on session Meaning; core does not name these types.</summary>
 internal static class TemporalLowering {
     public static void Register(ExpressionMeaning meaning) {
@@ -235,7 +244,9 @@ internal static class TemporalLowering {
                 return false;
             if (propTypeName is not ("Duration" or "TimeSpan"))
                 return false;
-            runtimeValue = ToTimeSpan(duration);
+            if (TryToTimeSpan(duration) is not TimeSpanValue { Value: var timeSpan })
+                return false;
+            runtimeValue = timeSpan;
             exportNode = ToTimeSpanNode(duration);
             return true;
         }
@@ -243,24 +254,45 @@ internal static class TemporalLowering {
 
     /// <summary>False for a fixed-length duration a <c>TimeSpan</c> cannot hold (a host throws on it at define or run time).</summary>
     internal static bool FitsATimeSpan(Duration d) {
-        try {
-            _ = ToTimeSpan(d);
-            return true;
-        }
-        catch (Exception e) when (e is OverflowException or ArgumentOutOfRangeException or NotSupportedException) {
+        // The tick count is the answer; months and years have no fixed length, and a count outside
+        // the TimeSpan range does not fit. Checked directly, not by asking the factory to throw.
+        var ticksPerUnit = d.Unit switch {
+            DurationUnit.Milliseconds => TimeSpan.TicksPerMillisecond,
+            DurationUnit.Seconds => TimeSpan.TicksPerSecond,
+            DurationUnit.Minutes => TimeSpan.TicksPerMinute,
+            DurationUnit.Hours => TimeSpan.TicksPerHour,
+            DurationUnit.Days => TimeSpan.TicksPerDay,
+            DurationUnit.Weeks => TimeSpan.TicksPerDay * 7,
+            _ => 0L,
+        };
+        if (ticksPerUnit == 0)
             return false;
-        }
+        // Integer division keeps the product from overflowing: amount × ticksPerUnit fits exactly
+        // when amount lies inside the TimeSpan tick range divided by the unit's tick count.
+        return d.Amount <= TimeSpan.MaxValue.Ticks / ticksPerUnit
+            && d.Amount >= long.MinValue / ticksPerUnit;
     }
 
-    private static TimeSpan ToTimeSpan(Duration d) => d.Unit switch {
-        DurationUnit.Milliseconds => TimeSpan.FromMilliseconds(d.Amount),
-        DurationUnit.Seconds => TimeSpan.FromSeconds(d.Amount),
-        DurationUnit.Minutes => TimeSpan.FromMinutes(d.Amount),
-        DurationUnit.Hours => TimeSpan.FromHours(d.Amount),
-        DurationUnit.Days => TimeSpan.FromDays(d.Amount),
-        DurationUnit.Weeks => TimeSpan.FromDays(WeeksAsDays(d.Amount, d.Unit)),
-        _ => throw UnsupportedDurationDefault(d),
-    };
+    /// <summary>
+    /// The failure-returning form of the duration-to-<c>TimeSpan</c> construction: false with the refusal's
+    /// error for months and years (no fixed length) or a count outside the <c>TimeSpan</c> range, instead of
+    /// throwing it past this entry. Analysis owns the user-facing diagnostic for that input
+    /// (<see cref="TemporalMeaning"/>); a caller that cannot apply the default reports the same refusal.
+    /// </summary>
+    internal static TimeSpanValueResult TryToTimeSpan(Duration d) {
+        if (!FitsATimeSpan(d))
+            return new TimeSpanFailure(UnsupportedDurationDefault(d));
+        return new TimeSpanValue(d.Unit switch {
+            DurationUnit.Milliseconds => TimeSpan.FromMilliseconds(d.Amount),
+            DurationUnit.Seconds => TimeSpan.FromSeconds(d.Amount),
+            DurationUnit.Minutes => TimeSpan.FromMinutes(d.Amount),
+            DurationUnit.Hours => TimeSpan.FromHours(d.Amount),
+            DurationUnit.Days => TimeSpan.FromDays(d.Amount),
+            DurationUnit.Weeks => TimeSpan.FromDays(d.Amount * 7),
+            // Unreachable: FitsATimeSpan is false for every other unit.
+            _ => default,
+        });
+    }
 
     private static Node ToTimeSpanNode(Duration d) {
         var (factory, amount) = d.Unit switch {
@@ -278,12 +310,9 @@ internal static class TemporalLowering {
     }
 
     private static long WeeksAsDays(long weeks, DurationUnit unit) {
-        try {
-            return checked(weeks * 7);
-        }
-        catch (OverflowException) {
+        if (weeks > long.MaxValue / 7 || weeks < long.MinValue / 7)
             throw UnsupportedDurationDefault(new Duration(weeks, unit));
-        }
+        return weeks * 7;
     }
 
     private static NotSupportedException UnsupportedDurationDefault(Duration d) =>

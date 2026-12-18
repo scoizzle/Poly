@@ -1,5 +1,6 @@
 using System.Globalization;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
@@ -43,7 +44,7 @@ public class InvariantCultureTests {
         using var german = new GermanCultureScope();
         var (domain, analysis, session) = Evolve(Poly);
 
-        var cs = new CSharpGenerator().Generate(session.Lower(domain, analysis));
+        var cs = new CSharpGenerator().Generate(session.Lower(domain, analysis.RequireClean()));
 
         await Assert.That(cs).Contains("0.01m");
         await Assert.That(cs).Contains("0.5m");

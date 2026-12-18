@@ -145,20 +145,11 @@ public sealed class SelfContainingValuePayloadTests {
     private static AnalysisResult Analyze(string dsl) {
         var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
             new PolyDslParser(dsl).Parse());
-        return result.Succeeded ? DomainModelAnalyzer.Analyze(result.Root!) : result.Analysis;
+        return result.Analysis;
     }
 
     private static IReadOnlyList<Node> Lower(string dsl) {
-        var builder = SessionBuilder.CreateEmpty();
-        builder.LoadCore();
-        builder.Load(new PersistenceEmitLibrary());
-        var session = builder.Build();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(new PolyDslParser(dsl, session).Parse(), session: session);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
-                .Where(d => d.Severity == DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        return session.Lower(result.Root!, result.Analysis);
+        var (domain, analysis, session) = StorageDomain.FromDsl(dsl);
+        return session.Lower(domain, analysis.RequireClean());
     }
 }

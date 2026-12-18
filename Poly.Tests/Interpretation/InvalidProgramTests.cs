@@ -78,13 +78,6 @@ public class InvalidProgramTests {
     }
 
     [Test]
-    public async Task Goto_UnknownLabel_AlsoReportsCF0001Sibling() {
-        var analysis = Interpreter.Analyze(new GotoStatement("nowhere"));
-        await Assert.That(analysis.Diagnostics.Any(d => d.Code == "JT0005")).IsTrue();
-        await Assert.That(analysis.Diagnostics.Any(d => d.Code == "CF0001")).IsTrue();
-    }
-
-    [Test]
     public async Task LabeledContinue_UnknownLabel_ReportsJT0003AndCompileRejects() {
         await AssertAnalysisThenCompileRejects(
             new WhileLoop(new Constant(true), new ContinueStatement("nope")),
@@ -205,14 +198,14 @@ public class InvalidProgramTests {
     public async Task ForEach_OnInteger_CompileOrExecuteRejects() {
         var item = new Variable("item");
         var node = new ForEachLoop(item, new Constant(1L), new Constant(0L));
-        await AssertCompileOrExecuteRejectsReadable(node, "foreach");
+        await AssertExecuteRejectsReadable(node, "foreach");
     }
 
     [Test]
     public async Task IndexAccess_OnInteger_CompileOrExecuteRejects() {
-        await AssertCompileOrExecuteRejectsReadable(
+        await AssertCompileRejectsReadable(
             new IndexAccess(new Constant(1L), new Constant(0L)),
-            "index");
+            "index access requires an array or indexer");
     }
 
     [Test]
@@ -414,12 +407,6 @@ public class InvalidProgramTests {
             node,
             "incompatible",
             SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
-    }
-
-    [Test]
-    public async Task CompilationUnit_AsProgram_CompileRejects() {
-        await Assert.That(() => Interpreter.Compile(new CompilationUnitNode([], null, [], null)))
-            .Throws<Exception>();
     }
 
     [Test]
@@ -755,8 +742,7 @@ public class InvalidProgramTests {
             await Assert.That(errors.Any(d => d.Code == expectedCode)).IsTrue();
 
         await Assert.That(() => Interpreter.Compile(node))
-            .Throws<InvalidOperationException>()
-            .WithMessageContaining("VM compile rejected");
+            .Throws<VmCompileRejectedException>();
     }
 
     private static async Task AssertCompileRejectsReadable(Node node, string messageNeedle) {
@@ -765,16 +751,10 @@ public class InvalidProgramTests {
             .WithMessageContaining(messageNeedle);
     }
 
-    private static async Task AssertCompileOrExecuteRejectsReadable(Node node, string messageNeedle) {
-        try {
-            var program = Interpreter.Compile(node);
-            await Assert.That(() => {
-                using var exec = Interpreter.Execute(program);
-            }).Throws<Exception>().WithMessageContaining(messageNeedle);
-        }
-        catch (InvalidOperationException ex) {
-            await Assert.That(ex.Message.Contains(messageNeedle, StringComparison.OrdinalIgnoreCase)
-                || ex.Message.Contains("VM compile rejected", StringComparison.Ordinal)).IsTrue();
-        }
+    private static async Task AssertExecuteRejectsReadable(Node node, string messageNeedle) {
+        var program = Interpreter.Compile(node);
+        await Assert.That(() => {
+            using var exec = Interpreter.Execute(program);
+        }).Throws<Exception>().WithMessageContaining(messageNeedle);
     }
 }

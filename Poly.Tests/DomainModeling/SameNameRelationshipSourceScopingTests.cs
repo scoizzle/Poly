@@ -36,13 +36,7 @@ public class SameNameRelationshipSourceScopingTests {
         }
         """;
 
-    private static Domain ParseAndBuild() {
-        var changes = new PolyDslParser(Dsl).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (!result.Succeeded || result.Root is null)
-            throw new InvalidOperationException($"Evolution failed: {result.FailureSummary}");
-        return result.Root;
-    }
+    private static Domain ParseAndBuild() => EvolvedDomain.FromDsl(Dsl).Domain;
 
     [Test]
     public async Task Parse_SameNavNameOnDifferentSources_ProducesTwoRelationships() {
@@ -228,7 +222,7 @@ public class SameNameRelationshipSourceScopingTests {
     public async Task Export_EachSourceEmitsOwnCreateNavMethod() {
         var domain = ParseAndBuild();
         var analysis = DomainModelAnalyzer.Analyze(domain);
-        var types = DomainProgramProjection.ToSyntax(domain, analysis);
+        var types = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
 
         var machine = types.Single(t => t.Name == "Machine");
         var book = types.Single(t => t.Name == "Book");

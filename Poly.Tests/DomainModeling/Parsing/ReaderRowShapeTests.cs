@@ -1,7 +1,4 @@
-using System.Text.RegularExpressions;
-
 using Poly.Grammar;
-using Poly.Tests.Docs;
 
 namespace Poly.Tests.DomainModeling.Parsing;
 
@@ -11,8 +8,8 @@ namespace Poly.Tests.DomainModeling.Parsing;
 /// captures (<c>Name()</c> for words, the span for <c>amount</c>), and the fold table reads the first token
 /// of its <c>string</c>/<c>ident</c>/<c>number</c> patterns. The row is the kind proof, so a row edit that moves
 /// an index or retypes a capture must fail here, loudly, and not as an unpositioned
-/// <see cref="InvalidOperationException"/> from <c>Name()</c> at parse time. Each table is checked against a
-/// source scan of its reader, so a new read site that is not in the table fails too.
+/// <see cref="InvalidOperationException"/> from <c>Name()</c> at parse time. A read site missing from a table is
+/// held by that runtime kind guard, not by a scan of its source.
 /// </summary>
 public sealed class ReaderRowShapeTests {
     /// <summary>(rule, pattern, token index) the effect handlers in <c>DomainResolver.Effects.cs</c> read with <c>Name()</c>.</summary>
@@ -88,8 +85,6 @@ public sealed class ReaderRowShapeTests {
     private static bool IsSingleToken(IPatternElement<DslToken, DslTokenKind> element) =>
         element is Value<DslToken, DslTokenKind> or MatchKind<DslToken, DslTokenKind> or MatchPredicate<DslToken, DslTokenKind>;
 
-    private static string Source(string relative) => File.ReadAllText(Path.Combine(GuideBlocks.RepoRoot(), relative));
-
     [Test]
     public async Task IndexReads_AreIdentifierValues_AtTheirTokenIndex() {
         var failures = new List<string>();
@@ -111,15 +106,6 @@ public sealed class ReaderRowShapeTests {
     }
 
     [Test]
-    public async Task EffectIndexReads_TableCoversEverySourceRead() {
-        var reads = Regex.Matches(Source("Poly/DomainModeling/Language/DomainResolver.Effects.cs"), @"match\.Tokens\[(\d+)\]")
-            .Select(m => int.Parse(m.Groups[1].Value)).ToList();
-
-        await Assert.That(reads.Count).IsEqualTo(EffectIndexReads.Length);
-        await Assert.That(reads.Order()).IsEquivalentTo(EffectIndexReads.Select(r => r.Index).Order());
-    }
-
-    [Test]
     public async Task CaptureReads_EveryElementWithTheNameAdmitsOnlyItsKind() {
         var failures = new List<string>();
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -138,17 +124,6 @@ public sealed class ReaderRowShapeTests {
         await Assert.That(failures).IsEmpty();
         // Not vacuous: every capture read by name occurs in the table.
         await Assert.That(seen.Keys.Order(StringComparer.Ordinal)).IsEquivalentTo(CaptureReads.Keys.Order(StringComparer.Ordinal));
-    }
-
-    [Test]
-    public async Task CaptureReads_TableCoversEverySourceRead() {
-        var parser = Regex.Matches(Source("Poly/DomainModeling/Language/DslExpressionParser.cs"), @"Capture(?:Text|Token)\(\w+, ""(\w+)""\)")
-            .Select(m => m.Groups[1].Value);
-        var temporal = Regex.Matches(Source("Poly/DomainModeling/Libraries/Temporal/TemporalExpressionPrintBinders.cs"), @"Captures\.TryGetValue\(""(\w+)""")
-            .Select(m => m.Groups[1].Value);
-        var read = parser.Concat(temporal).ToHashSet(StringComparer.Ordinal);
-
-        await Assert.That(read.Order(StringComparer.Ordinal)).IsEquivalentTo(CaptureReads.Keys.Order(StringComparer.Ordinal));
     }
 
     [Test]
@@ -178,14 +153,8 @@ public sealed class ReaderRowShapeTests {
             }
         }
 
-        var registered = Regex.Matches(Source("Poly/DomainModeling/Meaning/ExpressionFoldTable.cs"), @"table\.Register\(""(\w+)""")
-            .Select(m => m.Groups[1].Value).ToList();
-
         await Assert.That(failures).IsEmpty();
         await Assert.That(seen.Order(StringComparer.Ordinal)).IsEquivalentTo(FoldFirstTokenReads.Keys.Order(StringComparer.Ordinal));
-        // The folds that read text are the registered ones minus the constant folds (true, false, null).
-        await Assert.That(registered.Except(["true", "false", "null"]).Order(StringComparer.Ordinal))
-            .IsEquivalentTo(FoldFirstTokenReads.Keys.Order(StringComparer.Ordinal));
     }
 
     [Test]

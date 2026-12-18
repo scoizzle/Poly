@@ -13,15 +13,6 @@ namespace Poly.Tests.Runtime;
 /// </summary>
 public class PolyRuntimePackageTests {
     [Test]
-    public async Task StoragePortAndFailureException_LiveInPolyRuntimeAssembly() {
-        var portAssembly = typeof(IStoragePort).Assembly.GetName().Name;
-        await Assert.That(portAssembly).IsEqualTo("Poly.Runtime");
-
-        var failureAssembly = typeof(ConstraintFailureException).Assembly.GetName().Name;
-        await Assert.That(failureAssembly).IsEqualTo("Poly.Runtime");
-    }
-
-    [Test]
     public async Task PolyRuntime_ReferencesNothingBeyondTheBcl() {
         var runtime = typeof(IStoragePort).Assembly;
 
@@ -41,8 +32,10 @@ public class PolyRuntimePackageTests {
 
         // The reference set above only proves what the compiler emitted. The project file
         // is what stops a package or project edge from being added and silently followed.
-        var project = XDocument.Load(Path.Combine(RepoRoot(), "Poly.Runtime", "Poly.Runtime.csproj"));
-        await Assert.That(project.Descendants("PackageReference").Any()).IsFalse();
+        // A build-only analyzer (PrivateAssets="all") is not an edge: it never reaches the package.
+        var project = XDocument.Load(Path.Combine(GoldenDomains.RepoRoot, "Poly.Runtime", "Poly.Runtime.csproj"));
+        await Assert.That(project.Descendants("PackageReference")
+            .Any(reference => (string?)reference.Attribute("PrivateAssets") != "all")).IsFalse();
         await Assert.That(project.Descendants("ProjectReference").Any()).IsFalse();
     }
 
@@ -76,7 +69,7 @@ public class PolyRuntimePackageTests {
 
     [Test]
     public async Task PolyRuntime_IsPackable_WhilePolyDependsOnIt() {
-        var root = RepoRoot();
+        var root = GoldenDomains.RepoRoot;
         var poly = XDocument.Load(Path.Combine(root, "Poly", "Poly.csproj"));
         var runtime = XDocument.Load(Path.Combine(root, "Poly.Runtime", "Poly.Runtime.csproj"));
 
@@ -97,15 +90,19 @@ public class PolyRuntimePackageTests {
         await Assert.That(ProjectProperty(runtime, "Version")).IsEqualTo(ProjectProperty(poly, "Version"));
     }
 
+    /// <summary>The export summary tells a consumer what its project needs, so it names the target framework
+    /// Poly.Runtime actually ships: a project on an older one cannot reference it (NU1201).</summary>
+    [Test]
+    public async Task ExportRequirement_NamesTheTargetFrameworkPolyRuntimeShips() {
+        var runtime = XDocument.Load(Path.Combine(GoldenDomains.RepoRoot, "Poly.Runtime", "Poly.Runtime.csproj"));
+        var framework = ProjectProperty(runtime, "TargetFramework");
+
+        await Assert.That(Poly.Compile.CSharpHostDependencies.Requirement(["Widget.cs"]))
+            .IsEqualTo($"Poly.Runtime, on a {framework} project");
+        await Assert.That(Poly.Compile.CSharpHostDependencies.Requirement(["src/ShopDbContext.cs", "Widget.cs"]))
+            .IsEqualTo($"Poly.Runtime (and Microsoft.EntityFrameworkCore for ShopDbContext.cs), on a {framework} project");
+    }
+
     private static string? ProjectProperty(XDocument project, string name) =>
         project.Descendants(name).Select(element => element.Value.Trim()).FirstOrDefault();
-
-    private static string RepoRoot() {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Poly.slnx")))
-            directory = directory.Parent;
-
-        return directory?.FullName
-            ?? throw new InvalidOperationException("Repository root with Poly.slnx not found.");
-    }
 }

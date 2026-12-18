@@ -33,7 +33,7 @@ internal static class DomainPresentation {
             OptionalConstraint => "optional",
             RequiredConstraint => "required",
             EqualityConstraint equality => $"equals({LiteralValue(equality.ExpectedValue)})",
-            _ => constraint.GetType().Name,
+            RelationalConstraint => nameof(RelationalConstraint),
         }));
     }
 

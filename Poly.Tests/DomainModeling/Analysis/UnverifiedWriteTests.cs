@@ -123,7 +123,6 @@ public class UnverifiedWriteTests {
         await Assert.That(findings.Count).IsEqualTo(1);
         await Assert.That(findings[0].Code).IsEqualTo(DomainModelDiagnosticCodes.EffectConstraintViolation);
         await Assert.That(findings[0].Severity).IsEqualTo(DiagnosticSeverity.Warning);
-        await Assert.That(findings[0].Message).Contains("can fall outside");
         await Assert.That(Facts(result).Unverified.Single().Reason).IsEqualTo(UnverifiedReason.PossibleViolation);
     }
 
@@ -206,36 +205,6 @@ public class UnverifiedWriteTests {
         await Assert.That(findings[0].Severity).IsEqualTo(DiagnosticSeverity.Warning);
         await Assert.That(findings[0].Message).Contains("[0, 50] can fall outside");
         await Assert.That(Facts(result).Unverified.Single().Reason).IsEqualTo(UnverifiedReason.PossibleViolation);
-    }
-
-    // ── the fail-closed kind default, end to end ─────────────────────────
-
-    private sealed record UnmodelledConstraint : Constraint;
-
-    [Test]
-    public async Task NonFlowCheckedKind_Undecided_WarnsDMCS003() {
-        // The DSL cannot author a kind outside the registry, so this is a programmatic domain: a
-        // non-literal write into a property whose constraint kind has no flow decision.
-        var entity = new Entity("Item",
-            [
-                new Property("Total", new DomainTypeReference("Number"), [new UnmodelledConstraint()]),
-                new Property("Other", new DomainTypeReference("Number"), []),
-            ],
-            [new DmAction("Copy", InvocationResult.Void, [],
-                [new AssignEffect(DomainExpression.Property("Total"), DomainExpression.Property("Other"))],
-                [])],
-            [],
-            []);
-        var domain = DomainTestFactory.Create("Test", [Number, entity], []);
-
-        var analysis = DomainModelAnalyzer.Analyze(domain);
-
-        var findings = Findings(analysis, "Total");
-        await Assert.That(findings.Count).IsEqualTo(1);
-        await Assert.That(findings[0].Code).IsEqualTo(DomainModelDiagnosticCodes.ConstraintUndecided);
-        await Assert.That(findings[0].Severity).IsEqualTo(DiagnosticSeverity.Warning);
-        await Assert.That(analysis.GetMetadata<WriteVerificationFacts>(domain)!.Unverified.Single().Reason)
-            .IsEqualTo(UnverifiedReason.NonFlowCheckedKind);
     }
 
     // ── A2: exactly one verdict per effect across stage contexts ─────────
@@ -371,24 +340,6 @@ public class UnverifiedWriteTests {
         await Assert.That(Findings(analysis, "Reserved").Count).IsEqualTo(1);
     }
 
-    [Test]
-    public async Task LiteralWrite_ToUnmodelledKind_IsOneUnverifiedWrite() {
-        // The literal path already warned DMCS003 but recorded nothing: V-04 must not report Proven.
-        var entity = new Entity("Item",
-            [new Property("Total", new DomainTypeReference("Number"), [new UnmodelledConstraint()])],
-            [new DmAction("SetTotal", InvocationResult.Void, [],
-                [new AssignEffect(DomainExpression.Property("Total"), DomainExpression.Literal(200))],
-                [])],
-            [],
-            []);
-        var domain = DomainTestFactory.Create("Test", [Number, entity], []);
-
-        var analysis = DomainModelAnalyzer.Analyze(domain);
-
-        await Assert.That(Findings(analysis, "Total").Count).IsEqualTo(1);
-        var facts = analysis.GetMetadata<WriteVerificationFacts>(domain)!;
-        await Assert.That(facts.Unverified.Single().Reason).IsEqualTo(UnverifiedReason.NonFlowCheckedKind);
-    }
 
     // ── S4: create initializers on the same channel ──────────────────────
 

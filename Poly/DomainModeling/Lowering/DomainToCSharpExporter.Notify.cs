@@ -105,6 +105,7 @@ public sealed partial class DomainToCSharpExporter {
         EffectLabel(subscription.Effects.FirstOrDefault()) ?? "Effect";
 
     private static string? EffectLabel(Effect? effect) => effect switch {
+        null => null,
         AssignEffect { Target: PropertyAccess property } => $"Set{property.Name}",
         InvokeActionEffect invoke => $"Call{invoke.ActionName}",
         StageTransitionEffect transition => $"To{transition.TargetStage.StageName}",
@@ -113,7 +114,11 @@ public sealed partial class DomainToCSharpExporter {
         CompositeEffect composite => composite.Effects.Select(EffectLabel).FirstOrDefault(l => l is not null),
         ConditionalEffect conditional => EffectLabel(conditional.ThenEffects.FirstOrDefault())
             ?? (conditional.ElseEffects is null ? null : EffectLabel(conditional.ElseEffects.FirstOrDefault())),
-        _ => null,
+        AssignEffect => null,
+        ForEachInvokeEffect => null,
+        ForEachEffect => null,
+        LinkEffect => null,
+        UnlinkEffect => null,
     };
 
     private static string QuantifierName(StageSubscriptionQuantifier quantifier) => quantifier switch {

@@ -373,34 +373,4 @@ public class PolycCompileTests {
         await Assert.That(omitted.Session!.Extensions.SequenceEqual(["storage", "persistence"])).IsTrue();
         await Assert.That(language.Session!.Extensions).IsEmpty();
     }
-
-    /// <summary>
-    /// C-03 R11 (B4): one owner for the implicit set. No host constructs the compiler or
-    /// names the authoring seed itself; <c>src/polyc/Options.cs</c> is the only
-    /// <c>new PolyCompiler(</c> in polyc.
-    /// </summary>
-    [Test]
-    public async Task ImplicitSetLiteral_HasOneOwner() {
-        var root = PolycTestSupport.RepoRoot();
-
-        foreach (var relative in new[] { "src/polyc", "Poly.Mcp", "src/Poly.Compile" }) {
-            var offenders = SourceFiles(Path.Combine(root, relative))
-                .Where(path => File.ReadAllText(path).Contains("ProductAuthoring", StringComparison.Ordinal))
-                .Select(path => Path.GetFileName(path))
-                .ToList();
-            await Assert.That(offenders).IsEmpty()
-                .Because($"{relative} must read ProductCatalog.ImplicitIds, not the authoring seed");
-        }
-
-        var constructions = SourceFiles(Path.Combine(root, "src/polyc"))
-            .Where(path => File.ReadAllText(path).Contains("new PolyCompiler(", StringComparison.Ordinal))
-            .Select(path => Path.GetFileName(path))
-            .ToList();
-        await Assert.That(constructions).IsEquivalentTo(new[] { "Options.cs" });
-    }
-
-    private static IEnumerable<string> SourceFiles(string dir) =>
-        Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories)
-            .Where(path => !path.Replace('\\', '/').Contains("/obj/", StringComparison.Ordinal))
-            .Where(path => !path.Replace('\\', '/').Contains("/bin/", StringComparison.Ordinal));
 }

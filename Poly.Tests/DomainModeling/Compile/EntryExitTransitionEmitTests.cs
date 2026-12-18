@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 
@@ -74,7 +75,7 @@ public class EntryExitTransitionEmitTests {
         var domain = outcome.Root;
         session = session.WithDomain(domain);
         var analysis = session.Analyze(domain);
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         return (domain, analysis, ExportedCSharp.CompileAndLoad(files, assemblyName));
     }
 }

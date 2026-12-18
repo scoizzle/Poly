@@ -20,16 +20,11 @@ public class OptionalPropertyLoweringTests {
             throw new InvalidOperationException(string.Join("; ",
                 result.Analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
                     .Select(d => d.Message)));
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
-        if (analysis.HasErrors)
-            throw new InvalidOperationException(string.Join("; ",
-                analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                    .Select(d => d.Message)));
-        return (result.Root!, analysis);
+        return (result.Root!, result.Analysis);
     }
 
     private static TypeDefinitionNode EntityType(Domain domain, AnalysisResult analysis, string name) =>
-        DomainProgramProjection.ToSyntax(domain, analysis).Single(t => t.Name == name);
+        DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).Single(t => t.Name == name);
 
     private static PropertyDefinitionNode Property(TypeDefinitionNode type, string name) =>
         type.Properties!.Single(p => p.Name == name);
@@ -75,7 +70,7 @@ public class OptionalPropertyLoweringTests {
 
         var note = Property(token, "Note");
         await Assert.That(note.MemberType).IsTypeOf<OptionalTypeReference>();
-        await Assert.That(note.Constraints is null || note.Constraints.Count == 0).IsTrue();
+        await Assert.That(note.Constraints).IsNull();
 
         var noteParam = CtorParameter(token, "note");
         await Assert.That(noteParam.TypeReference).IsTypeOf<OptionalTypeReference>();
@@ -182,7 +177,7 @@ public class OptionalPropertyLoweringTests {
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
         await Assert.That(outcome.Succeeded).IsTrue();
 
-        var files = session.Emit(outcome.Root!, outcome.Analysis);
+        var files = session.Emit(outcome.Root!, outcome.Analysis.RequireClean());
 
         var token = files.Single(f => f.FileName == "Token.cs").Source;
         await Assert.That(token).Contains("string? note = default");

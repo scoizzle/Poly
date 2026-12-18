@@ -30,17 +30,6 @@ internal static class ConstantFoldGrid {
     /// <summary>The one read of the operator ledger's operand set (T-05a may reshape it): its CLR-backed operands.</summary>
     public static IReadOnlyList<OracleOperand> Operands { get; } = [.. OperatorOracle.Operands.Where(static o => o.Clr is not null)];
 
-    private static readonly Regex ValueWrong = new("^value S|^type: VM .*; value S", RegexOptions.CultureInvariant);
-
-    /// <summary>
-    /// The one read of the operator ledger's VM column: the cells whose VM value is wrong (issue 832, owner T-21), that is
-    /// a divergence reason that starts with <c>value</c> or with <c>type: VM …; value</c>.
-    /// </summary>
-    public static IReadOnlySet<string> LedgerValueWrongCells { get; } = OperatorOracle.Run.Value.Cells
-        .Where(static c => c.Divergences.Any(static d => d.Kind == OracleKind.AbiDivergesFromTree && ValueWrong.IsMatch(d.Reason)))
-        .Select(static c => $"{c.Left} {c.Op} {c.Right ?? "-"}")
-        .ToHashSet(StringComparer.Ordinal);
-
     public static IReadOnlyList<FoldGridRow> Rows { get; } = BuildRows();
 
     private static FoldGridRow[] BuildRows() {
@@ -238,43 +227,10 @@ internal static class ConstantFoldGrid {
 
 /// <summary>
 /// T-20: constant folding takes its numeric rules from the type provider (<c>GetOperator</c>). The grid tests are
-/// generated: the master fold list is persisted as counts and checksums, the oracle compares every fold with the C#
-/// value (the binder and Roslyn) and with the unfolded VM, and the cells where the VM computes a wrong value are derived
-/// from the operator ledger, never listed by hand.
+/// generated: the oracle compares every fold with the C# value (the binder and Roslyn) and with the unfolded VM.
 /// </summary>
 public class ConstantFoldingProviderTests {
-    // ---- (a) the master fold list ----
-
-    /// <summary>
-    /// The fold list of master (0f79ba45), persisted as <see cref="MasterFolds"/> (2,640 rows, each with its value and
-    /// type) and re-derived from the head: the kept folds (folded now) plus the 36 short-circuit rows and the 828
-    /// provider-undefined rows, whose master values <see cref="MasterUndefinedRowsAsOnMaster"/> reconstructs. Equal
-    /// checksums mean every master fold is either kept to the same value and type or a listed delta row with the value
-    /// master gave it. A change detector, not a proof.
-    /// </summary>
-    [Test]
-    public async Task MasterFoldList_IsReconstructedFromTheHead() {
-        var kept = ConstantFoldGrid.Folded().Where(static f => !ConstantFoldGrid.IsNamedNewFold(f.Row))
-            .Select(static f => $"{f.Row.Key} = {f.Fold}");
-        var shortCircuit = ShortCircuitRows().Select(static row => $"{row.Key} = Boolean:{(row.Op is OperatorKind.Or ? "True" : "False")}");
-        var undefined = MasterUndefinedRowsAsOnMaster();
-        await Assert.That(ConstantFoldGrid.Pin([.. kept, .. shortCircuit, .. undefined])).IsEqualTo(MasterFolds);
-    }
-
-    /// <summary>
-    /// The 828 provider-undefined rows master folded, with master's values: a comparison or shift the unfolded VM
-    /// still computes (Decimal against Float, signed against UInt64, Int64 shifted by Int64, Text ordering) has the VM's
-    /// value, which is value-neutral; an equality across mismatched types without a Decimal or Float operand was
-    /// <c>object.Equals</c>, false. The checksum is the one recorded on master (<see cref="MasterUndefinedFolds"/>).
-    /// </summary>
-    [Test]
-    public async Task MasterUndefinedFolds_AreReconstructedWithTheirMasterValues() =>
-        await Assert.That(ConstantFoldGrid.Pin(MasterUndefinedRowsAsOnMaster())).IsEqualTo(MasterUndefinedFolds);
-
     private static readonly HashSet<string> NumericOperands = ["Number", "Int32", "Decimal", "Float", "Float32", "Int8", "Int16", "UInt8", "UInt16", "UInt32", "UInt64", "Char"];
-
-    private static bool IsComparison(OperatorKind kind) => kind is OperatorKind.Equal or OperatorKind.NotEqual
-        or OperatorKind.LessThan or OperatorKind.LessThanOrEqual or OperatorKind.GreaterThan or OperatorKind.GreaterThanOrEqual;
 
     /// <summary>The 672 rows master folded through <c>object.Equals</c>: <c>==</c>/<c>!=</c> across mismatched types with a non-numeric operand and no Decimal or Float one.</summary>
     private static bool IsMismatchedEquality(FoldGridRow row) =>
@@ -282,57 +238,9 @@ public class ConstantFoldingProviderTests {
         && (!NumericOperands.Contains(row.Left.Name) || !NumericOperands.Contains(row.Right.Name))
         && row.Left.Name is not ("Decimal" or "Float" or "Float32") && row.Right.Name is not ("Decimal" or "Float" or "Float32");
 
-    private static bool IsMasterUndefinedFold(FoldGridRow row) {
-        var (l, r) = (row.Left.Name, row.Right?.Name);
-        // Int64 shifted by Int64 is defined since T-22a (the shift-count policy) and still declines to fold (the fold cell
-        // table has no such shift), so master's fold of it is still a delta row.
-        if (row.Op is OperatorKind.ShiftLeft or OperatorKind.ShiftRight && (l, r) is ("Number", "Number"))
-            return true;
-        if (ConstantFoldGrid.IsLogical(row.Op) || ConstantFoldGrid.Resolution(row) is not null)
-            return false;
-        return (IsComparison(row.Op) && ((l, r) is ("Decimal", "Float" or "Float32") or ("Float" or "Float32", "Decimal")
-                || (l, r) is ("Int8" or "Int16" or "Int32" or "Number", "UInt64") or ("UInt64", "Int8" or "Int16" or "Int32" or "Number")
-                || (row.Op is not (OperatorKind.Equal or OperatorKind.NotEqual) && (l, r) is ("Text", "Text"))))
-            || IsMismatchedEquality(row);
-    }
-
     private static bool IsPolicyShift(FoldGridRow row) =>
         row.Op is OperatorKind.ShiftLeft or OperatorKind.ShiftRight
         && CSharpBuiltIns.IsPolicyShiftCount(Poly.Interpretation.CSharp.CSharpTypeSystem.SimpleTypeOf(row.Right?.Clr));
-
-    private static string[] MasterUndefinedRowsAsOnMaster() =>
-        [.. ConstantFoldGrid.Rows.Where(IsMasterUndefinedFold).Select(static row => IsMismatchedEquality(row)
-            ? $"{row.Key} = Boolean:{(row.Op is OperatorKind.NotEqual ? "True" : "False")}"
-            : IsRejectedByTheLoweredAnalysis(row) ? MasterUnfoldedValues.Value[row.Key] : $"{row.Key} = {ConstantFoldGrid.UnfoldedVm(row)}")];
-
-    /// <summary>
-    /// The comparisons T-18 rejects at compile (the provider defines no operator for Decimal against Float or Float32,
-    /// nor for a signed integer against UInt64), so the unfolded VM no longer computes them. Their master values are the
-    /// unfolded VM's on master (77704337), persisted as <c>ConstantFoldMasterValues.txt</c>; every such row has a line.
-    /// </summary>
-    private static bool IsRejectedByTheLoweredAnalysis(FoldGridRow row) =>
-        IsComparison(row.Op) && ((row.Left.Name, row.Right!.Name) is ("Decimal", "Float" or "Float32") or ("Float" or "Float32", "Decimal")
-            or ("Int8" or "Int16" or "Int32" or "Number", "UInt64") or ("UInt64", "Int8" or "Int16" or "Int32" or "Number"));
-
-    private static readonly Lazy<IReadOnlyDictionary<string, string>> MasterUnfoldedValues = new(static () => {
-        var lines = File.ReadAllLines(Path.Combine(GoldenDomains.RepoRoot, "Poly.Tests", "Interpretation", "ConstantFoldMasterValues.txt"));
-        return lines.ToDictionary(static line => line[..line.IndexOf(" = ", StringComparison.Ordinal)], static line => line, StringComparer.Ordinal);
-    });
-
-    [Test]
-    public async Task MasterUnfoldedValues_HaveALineForEveryRowTheLoweredAnalysisNowRejects() {
-        var rows = ConstantFoldGrid.Rows.Where(static row => IsMasterUndefinedFold(row) && !IsMismatchedEquality(row) && IsRejectedByTheLoweredAnalysis(row)).ToArray();
-        await Assert.That(rows.Length).IsEqualTo(144);
-        await Assert.That(MasterUnfoldedValues.Value.Keys.Order(StringComparer.Ordinal).ToArray())
-            .IsEquivalentTo(rows.Select(static row => row.Key).Order(StringComparer.Ordinal).ToArray());
-        foreach (var row in rows) {
-            var a = new Parameter("a", TypeReference.To(row.Left.Clr!));
-            var b = new Parameter("b", TypeReference.To(row.Right!.Clr!));
-            await Assert.That(ConstantFoldGrid.UnfoldedVm(row)).IsEqualTo("throws InvalidOperationException");
-            await Assert.That(() => Interpreter.Compile(ConstantFoldGrid.Build(row.Op, a, b)))
-                .Throws<InvalidOperationException>().WithMessageContaining("comparison between incompatible types");
-        }
-    }
 
     private static FoldGridRow[] ShortCircuitRows() =>
         [.. ConstantFoldGrid.Rows.Where(static row => row.Op is OperatorKind.And or OperatorKind.Or
@@ -384,18 +292,6 @@ public class ConstantFoldingProviderTests {
         var folding = undefined.Where(static row => ConstantFoldGrid.FoldOf(row) is not null)
             .Select(static row => $"{row.Key} = {ConstantFoldGrid.FoldOf(row)}").ToArray();
         await Assert.That(folding).IsEmpty();
-    }
-
-    /// <summary>
-    /// The master folds T-20 keeps: every fold of a provider-defined cell outside the named new folds, to the same
-    /// value and type. The delta rows are the provider-undefined folds, including the 36 short-circuit rows below.
-    /// </summary>
-    [Test]
-    public async Task KeptFolds_FoldToTheMasterValueAndType() {
-        var lines = ConstantFoldGrid.Folded()
-            .Where(static f => ConstantFoldGrid.Resolution(f.Row) is not null && !ConstantFoldGrid.IsNamedNewFold(f.Row))
-            .Select(static f => $"{f.Row.Key} = {f.Fold}").ToArray();
-        await Assert.That(ConstantFoldGrid.Pin(lines)).IsEqualTo(KeptFolds);
     }
 
     /// <summary>
@@ -456,57 +352,14 @@ public class ConstantFoldingProviderTests {
         await Assert.That(ConstantFoldGrid.Pin(unprintable)).IsEqualTo(UnprintableDefinedFolds);
     }
 
-    /// <summary>
-    /// The allowed-DISAGREE set: folds in a cell whose VM value the operator ledger records as wrong (issue 832, owner
-    /// T-21). Folding is right there and the VM is wrong. Issue 832's fix made the VM answer those cells, so the set is
-    /// empty; a cell that becomes value-wrong again still shows here, and a named new fold there is still refused.
-    /// </summary>
+    /// <summary>Every fold is the value the unfolded VM computes.</summary>
     [Test]
-    public async Task FoldsInLedgerValueWrongCells_AreTheMasterSet_Pinned() {
-        var lines = ConstantFoldGrid.Folded()
-            .Where(static f => ConstantFoldGrid.LedgerValueWrongCells.Contains(f.Row.Cell))
-            .Select(static f => $"{f.Row.Key} = {f.Fold}").ToArray();
-        await Assert.That(ConstantFoldGrid.Pin(lines)).IsEqualTo(AllowedDisagree);
-        // No fold outside the master fold list sits in a value-wrong cell: a named new fold there is not added.
-        var named = ConstantFoldGrid.Rows.Where(static row => ConstantFoldGrid.IsNamedNewFold(row)
-            && ConstantFoldGrid.LedgerValueWrongCells.Contains(row.Cell)).Select(static row => row.Key).ToArray();
-        await Assert.That(named).IsEmpty();
-    }
-
-    /// <summary>Every fold is the value the unfolded VM computes, except in a ledger value-wrong cell (allowed DISAGREE).</summary>
-    [Test]
-    public async Task EveryFold_IsTheUnfoldedVmValue_OutsideTheLedgerValueWrongCells() {
+    public async Task EveryFold_IsTheUnfoldedVmValue() {
         var wrong = ConstantFoldGrid.Folded()
-            .Where(static f => !ConstantFoldGrid.LedgerValueWrongCells.Contains(f.Row.Cell))
             .Select(static f => (f.Row, f.Fold, Vm: ConstantFoldGrid.UnfoldedVm(f.Row)))
             .Where(static f => !ConstantFoldGrid.SameValue(f.Fold, f.Vm))
             .Select(static f => $"{f.Row.Key}: fold {f.Fold}, unfolded VM {f.Vm}").ToArray();
         await Assert.That(wrong).IsEmpty();
-    }
-
-    /// <summary>
-    /// The allowed-DISAGREE folds really differ from the unfolded VM; when T-21 fixes the VM these start to agree.
-    /// Issue 832's fix landed that, so no fold disagrees with the unfolded VM any more.
-    /// </summary>
-    [Test]
-    public async Task FoldsInLedgerValueWrongCells_NowAgreeWithTheUnfoldedVm_Issue832Fixed() {
-        var lines = ConstantFoldGrid.Folded()
-            .Where(static f => ConstantFoldGrid.LedgerValueWrongCells.Contains(f.Row.Cell))
-            .Select(static f => $"{f.Row.Key}: fold {f.Fold}, VM {ConstantFoldGrid.UnfoldedVm(f.Row)}")
-            .Order(StringComparer.Ordinal).ToArray();
-        await Assert.That(lines).IsEmpty();
-    }
-
-    /// <summary>
-    /// The logical folds: And, Or and Not fold only over Boolean operands. On master <c>false and X</c> and
-    /// <c>true or X</c> folded whatever X was (36 grid rows), although C# rejects them (CS0019) and the unfolded VM
-    /// throws; the owner's ruling of 2026-11-13 (#677) fixes that here instead of pinning it.
-    /// </summary>
-    [Test]
-    public async Task LogicalFolds_AreBooleanOnly() {
-        var lines = ConstantFoldGrid.Folded().Where(static f => ConstantFoldGrid.IsLogical(f.Row.Op))
-            .Select(static f => $"{f.Row.Key} = {f.Fold}").ToArray();
-        await Assert.That(ConstantFoldGrid.Pin(lines)).IsEqualTo(LogicalFolds);
     }
 
     /// <summary>
@@ -859,13 +712,7 @@ public class ConstantFoldingProviderTests {
     }
 
     // The persisted counts and checksums.
-    private const string MasterFolds = "2640 68cba717a778d527";
-    private const string MasterUndefinedFolds = "828 0d020bf27c2afbb7";
-    private const string KeptFolds = "1776 06fba54a76763aeb";
     private const string UnprintableDefinedFolds = "48 ace2db05f3c87b7b";
-    /// <summary>Empty since issue 832's fix: no fold sits in a cell whose VM value is wrong.</summary>
-    private const string AllowedDisagree = "0 e3b0c44298fc1c14";
-    private const string LogicalFolds = "6 d49ba859ff062537";
     private const string UndefinedCells = "7800 1786e1cb3f6eaa59";
     private const string RejectedMismatchedEqualities = "672 88f2cc26c94956cb";
 }

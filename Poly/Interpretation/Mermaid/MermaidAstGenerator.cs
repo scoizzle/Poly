@@ -235,10 +235,7 @@ public sealed class MermaidAstGenerator {
         return node.Id.Value;
     }
 
-    private static NodeFact FactFor(Node node) =>
-        NodeFacts.All.TryGetValue(node.GetType(), out var fact)
-            ? fact
-            : throw new InvalidOperationException($"{node.GetType().Name} has no NodeFacts row.");
+    private static NodeFact FactFor(Node node) => NodeFacts.FactFor(node);
 
     private NodeShape GetNodeShape(Node node) {
         return node switch {

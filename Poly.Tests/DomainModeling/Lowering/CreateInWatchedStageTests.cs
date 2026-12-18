@@ -52,7 +52,7 @@ public class CreateInWatchedStageTests {
         await Assert.That(exec.Invoke(user, "Start").Succeeded).IsTrue();
         await Assert.That(user.Bag["OpenCount"]).IsEqualTo(1L);
 
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         var createJobs = ExportedCSharp.ExtractMethod(cs, "DomainResult<Job> CreateJobs(");
         await Assert.That(CountOccurrences(createJobs, "job.NotifyOpenSubscribers()")).IsEqualTo(1);
     }
@@ -65,7 +65,7 @@ public class CreateInWatchedStageTests {
         await Assert.That(exec.Invoke(user, "Start").Succeeded).IsTrue();
         await Assert.That(user.Bag["OpenCount"]).IsEqualTo(0L);
 
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         var createJobs = ExportedCSharp.ExtractMethod(cs, "DomainResult<Job> CreateJobs(");
         await Assert.That(CountOccurrences(createJobs, "job.NotifyOpenSubscribers()")).IsEqualTo(0);
     }
@@ -75,7 +75,7 @@ public class CreateInWatchedStageTests {
         // A when-each notifier has no previous-stage parameter; create-in passes no
         // argument (D12). The when-all path keeps the nullable parameter.
         var (domain, analysis) = Evolve(Positive);
-        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis));
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         await Assert.That(cs).Contains("NotifyOpenSubscribers()");
         await Assert.That(cs).DoesNotContain("NotifyOpenSubscribers(JobStage?");
     }
@@ -88,18 +88,5 @@ public class CreateInWatchedStageTests {
     private static int CountOccurrences(string text, string value) =>
         text.Split(value, StringSplitOptions.None).Length - 1;
 
-    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) {
-        var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ",
-                result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
-                    .Select(d => d.Message)));
-        var analysis = DomainModelAnalyzer.Analyze(result.Root!);
-        if (analysis.HasErrors)
-            throw new InvalidOperationException(string.Join("; ",
-                analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
-                    .Select(d => d.Message)));
-        return (result.Root!, analysis);
-    }
+    private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) => EvolvedDomain.FromDsl(poly);
 }

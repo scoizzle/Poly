@@ -25,7 +25,7 @@ static class ModuleExec {
                 throw new InvalidOperationException(string.Join("; ", boundAnalysis.Diagnostics
                     .Where(d => d.Severity == DiagnosticSeverity.Error)
                     .Select(d => d.Message)));
-            _ = RuntimeAnalysisCache.GetOrLower(domain, bound, boundAnalysis);
+            _ = RuntimeAnalysisCache.GetOrLower(domain, bound, boundAnalysis.RequireClean());
             return new ModuleInstanceExecutor(domain);
         }
         var builder = SessionBuilder.CreateEmpty();
@@ -45,7 +45,7 @@ static class ModuleExec {
             throw new InvalidOperationException(string.Join("; ", analysis.Diagnostics
                 .Where(d => d.Severity == DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
-        _ = RuntimeAnalysisCache.GetOrLower(domain, session, analysis);
+        _ = RuntimeAnalysisCache.GetOrLower(domain, session, analysis.RequireClean());
         return new ModuleInstanceExecutor(domain);
     }
 }

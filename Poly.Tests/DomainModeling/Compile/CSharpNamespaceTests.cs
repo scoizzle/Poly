@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Poly.DomainModeling.Analysis;
 
 namespace Poly.Tests.DomainModeling.Compile;
 
@@ -59,7 +60,7 @@ public sealed class CSharpNamespaceTests {
     public async Task Emit_RefusedNamespace_LeavesNoCatalogOnTheSession() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Shop);
 
-        Assert.Throws<InvalidOperationException>(() => session.Emit(domain with { Name = "class" }, analysis));
+        Assert.Throws<InvalidOperationException>(() => session.Emit(domain with { Name = "class" }, analysis.RequireClean()));
 
         await Assert.That(session.ArtifactCatalog.Artifacts.Count).IsEqualTo(0);
     }
@@ -68,7 +69,7 @@ public sealed class CSharpNamespaceTests {
     public async Task EveryEmittedFile_IsInDomainNamespace_AndCompilesTogether() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Shop);
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
 
         foreach (var (name, source) in files.Where(f => f.FileName != "Poly.Types.cs" || f.Source != "#nullable enable"))
             await Assert.That(source).Contains("namespace Shop;").Because(name);
@@ -82,7 +83,7 @@ public sealed class CSharpNamespaceTests {
     public async Task EveryEmittedTypeIsInsideTheDomainNamespace() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Shop);
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
 
         var checkedFiles = 0;
         foreach (var (name, source) in files) {
@@ -102,7 +103,7 @@ public sealed class CSharpNamespaceTests {
     public async Task Emit_Output_BeginsWithBannerAndNullable_ExceptTheEmptyScaffoldingFile() {
         var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(Shop);
 
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
 
         foreach (var (name, source) in files) {
             if (name == "Poly.Types.cs" && source == "#nullable enable")
@@ -116,9 +117,9 @@ public sealed class CSharpNamespaceTests {
     public async Task TwoDomains_OneAssembly_NoCollision() {
         var (shop, shopAnalysis, shopSession) = SliceCProducerLoopCatalogTests.Evolve(Shop);
         var (tracker, trackerAnalysis, trackerSession) = SliceCProducerLoopCatalogTests.Evolve(Tracker);
-        var files = shopSession.Emit(shop, shopAnalysis)
+        var files = shopSession.Emit(shop, shopAnalysis.RequireClean())
             .Select(f => ("Shop." + f.FileName, f.Source))
-            .Concat(trackerSession.Emit(tracker, trackerAnalysis).Select(f => ("Tracker." + f.FileName, f.Source)))
+            .Concat(trackerSession.Emit(tracker, trackerAnalysis.RequireClean()).Select(f => ("Tracker." + f.FileName, f.Source)))
             .ToList();
 
         var asm = ExportedCSharp.CompileAndLoad(files, "TwoDomains");

@@ -107,7 +107,7 @@ public sealed class DomainResultErasureTests {
         return resolved.Properties.Single(p => p.Name == "Slot").MemberTypeDefinition;
     }
 
-    private static Domain Lower(string poly) => LowerWithSession(poly).Domain;
+    private static Domain Lower(string poly) => StorageDomain.FromDsl(poly).Domain;
 
     /// <summary>The sample catalog's mcp-library domain: the only entity golden that threw
     /// <c>ConstraintFailureException</c> from a void body, a handler's failed create, until L-04a returned it.</summary>
@@ -121,8 +121,8 @@ public sealed class DomainResultErasureTests {
     /// </summary>
     private static (int Errors, int Warnings, IReadOnlyList<TypeDefinitionNode> Module)
         ModuleReport(string poly) {
-        var (domain, analysis, session) = LowerWithSession(poly);
-        var module = RuntimeAnalysisCache.GetOrLower(domain, session, analysis);
+        var (domain, analysis, session) = StorageDomain.FromDsl(poly);
+        var module = RuntimeAnalysisCache.GetOrLower(domain, session, analysis.RequireClean());
         var vm = DomainSession.AnalyzeModule(module);
 
         return (
@@ -172,8 +172,8 @@ public sealed class DomainResultErasureTests {
     public async Task AnalyzeModule_ModuleWithoutResultTwins_ResolvesPolyRuntime() {
         // Seam pin: the seam registers DomainResultTypeProvider as the analysis' own source, so the
         // lowered module, which declares none of the result family, analyzes clean.
-        var (domain, analysis, session) = LowerWithSession(McpLibraryPoly());
-        var module = RuntimeAnalysisCache.GetOrLower(domain, session, analysis);
+        var (domain, analysis, session) = StorageDomain.FromDsl(McpLibraryPoly());
+        var module = RuntimeAnalysisCache.GetOrLower(domain, session, analysis.RequireClean());
         var withoutTwins = module
             .Where(t => t.Name is not ("DomainResult" or "ConstraintFailureException"))
             .ToList();
@@ -183,24 +183,5 @@ public sealed class DomainResultErasureTests {
 
         await Assert.That(vm.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Error)).IsEqualTo(0);
         await Assert.That(vm.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Warning)).IsEqualTo(0);
-    }
-
-    private static (Domain Domain, AnalysisResult Analysis, DomainSession Session)
-        LowerWithSession(string poly) {
-        var builder = SessionBuilder.CreateEmpty();
-        builder.LoadCore();
-        foreach (var id in ExtensionCatalog.ProductAuthoring)
-            builder.Load(ExtensionCatalog.Core.Resolve(id));
-        builder.Load(new PersistenceEmitLibrary());
-        var session = builder.Build();
-        var changes = new PolyDslParser(poly, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
-            .ApplyAndAnalyze(changes, session: session);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
-                .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
-                .Select(d => d.Message)));
-        _ = RuntimeAnalysisCache.GetOrLower(result.Root!, session, result.Analysis);
-        return (result.Root!, result.Analysis, session);
     }
 }

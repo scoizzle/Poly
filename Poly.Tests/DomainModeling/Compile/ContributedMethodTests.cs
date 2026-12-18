@@ -100,7 +100,7 @@ public class ContributedMethodTests {
     [Test]
     public async Task CreateIn_ContributedParameter_ThreadsThroughCallersOnly() {
         var (domain, analysis, session) = Compile(Poly, new ProbeLibrary());
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
 
         var widget = Method(module, "Widget", "ExistsWithCode");
         await Assert.That(widget.IsStatic).IsTrue();
@@ -178,7 +178,7 @@ public class ContributedMethodTests {
         var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)!.Storage;
         var behavior = BehaviorMetadata.From(domain, analysis);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var source = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate,
                 catalog: new CatalogIndex(session.ArtifactCatalog))
             .Generate("LabDbContext");
@@ -196,7 +196,7 @@ public class ContributedMethodTests {
         var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)!.Storage;
         var behavior = BehaviorMetadata.From(domain, analysis);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var source = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate,
                 catalog: new CatalogIndex(session.ArtifactCatalog))
             .Generate("LabDbContext");
@@ -220,7 +220,7 @@ public class ContributedMethodTests {
         // #934: __Restore calls `this._items.Add(item)` on the List field; the field's declared type is not a module
         // type, so the list's Add is not the threaded action Add.
         var (domain, analysis, session) = Compile(PolyActionNamedAdd, new ProbeLibrary());
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
 
         await Assert.That(Names(Method(module, "Cart", "Add"))).Contains("db");
     }
@@ -230,7 +230,7 @@ public class ContributedMethodTests {
         // #934's sibling: __Restore clears the list as `((IList)this._items).Clear()`; the cast names the receiver's
         // type, and IList is not a module type.
         var (domain, analysis, session) = Compile(PolyActionNamedAdd.Replace("Add: action", "Clear: action", StringComparison.Ordinal), new ProbeLibrary());
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
 
         await Assert.That(Names(Method(module, "Cart", "Clear"))).Contains("db");
     }
@@ -259,7 +259,7 @@ public class ContributedMethodTests {
         var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)!.Storage;
         var behavior = BehaviorMetadata.From(domain, analysis);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
-        session.Lower(domain, analysis);
+        session.Lower(domain, analysis.RequireClean());
         var source = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate,
                 catalog: new CatalogIndex(session.ArtifactCatalog))
             .Generate("LabDbContext");
@@ -274,7 +274,7 @@ public class ContributedMethodTests {
     [Test]
     public async Task EntityWithoutStorageMapping_ThrowsNamedError() {
         var (domain, analysis, session) = Compile(Poly, new StorageRequiringLibrary(), withPersistence: false);
-        await Assert.That(() => session.Lower(domain, analysis))
+        await Assert.That(() => session.Lower(domain, analysis.RequireClean()))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("has no storage mapping");
     }
@@ -320,7 +320,7 @@ public class ContributedMethodTests {
     [Test]
     public async Task PersistenceLibrary_RegistersTheProductUniqueCompiler() {
         var (domain, analysis, session) = Compile(Poly, new NoOpLibrary(), withPersistence: true);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
 
         var create = Method(module, "Widget", "Create");
         await Assert.That(Names(create)).Contains("db");
@@ -334,7 +334,7 @@ public class ContributedMethodTests {
     [Test]
     public async Task CreateWithOptionalParameters_InsertsDependencyBeforeTheFirstDefault() {
         var (domain, analysis, session) = Compile(PolyWithDefaults, new ProbeLibrary());
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
 
         var create = Wrapper(module, "Widget", "Create");
         var parameters = (create.Parameters ?? []).ToList();
@@ -358,7 +358,7 @@ public class ContributedMethodTests {
     [Test]
     public async Task NamedAnchor_ResolvesTheMethod() {
         var (domain, analysis, session) = Compile(Poly, new NamedCreateLibrary(), withPersistence: false);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var create = Method(module, "Widget", "Create");
         await Assert.That(Names(create)).IsEqualTo("code,db");
     }
@@ -366,13 +366,13 @@ public class ContributedMethodTests {
     [Test]
     public async Task AnchorWithNoMatchingMethod_Throws() {
         var (domain, analysis, session) = Compile(Poly, new BadAnchorLibrary(), withPersistence: false);
-        await Assert.That(() => session.Lower(domain, analysis)).Throws<InvalidOperationException>();
+        await Assert.That(() => session.Lower(domain, analysis.RequireClean())).Throws<InvalidOperationException>();
     }
 
     [Test]
     public async Task TwoTypesForOneDependency_Throws() {
         var (domain, analysis, session) = Compile(PolyTwoUnique, new SplitDbLibrary(), withPersistence: false);
-        await Assert.That(() => session.Lower(domain, analysis))
+        await Assert.That(() => session.Lower(domain, analysis.RequireClean()))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("Widget.Sku (UniqueConstraint)");
     }
@@ -380,13 +380,13 @@ public class ContributedMethodTests {
     [Test]
     public async Task DuplicateSupportingMethod_Throws() {
         var (domain, analysis, session) = Compile(Poly, new DuplicateSupportLibrary(), withPersistence: false);
-        await Assert.That(() => session.Lower(domain, analysis)).Throws<InvalidOperationException>();
+        await Assert.That(() => session.Lower(domain, analysis.RequireClean())).Throws<InvalidOperationException>();
     }
 
     [Test]
     public async Task Constraints_FollowDeclarationOrder_NotNameOrder() {
         var (domain, analysis, session) = Compile(PolyZedAlpha, new ProbeUniqueLibrary(), withPersistence: false);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
 
         await Assert.That(ExistsGuards(Method(module, "Widget", "Create")))
             .IsEqualTo("ExistsWithZed,ExistsWithAlpha");
@@ -397,7 +397,7 @@ public class ContributedMethodTests {
     [Test]
     public async Task PrintedConstraints_FollowDeclarationOrder_ThroughStorageCompiler() {
         var (domain, analysis, session) = Compile(PolyZedAlpha, new NoOpLibrary());
-        var widget = session.Emit(domain, analysis).Single(f => f.FileName == "Widget.cs").Source;
+        var widget = session.Emit(domain, analysis.RequireClean()).Single(f => f.FileName == "Widget.cs").Source;
 
         var zedAt = widget.IndexOf("ExistsWithZed", StringComparison.Ordinal);
         var alphaAt = widget.IndexOf("ExistsWithAlpha", StringComparison.Ordinal);
@@ -409,7 +409,7 @@ public class ContributedMethodTests {
     [Test]
     public async Task EntityOrder_FirstFailureNamesFirstDeclaredEntity() {
         var (domain, analysis, session) = Compile(PolyZebraApple, new StorageRequiringLibrary(), withPersistence: false);
-        await Assert.That(() => session.Lower(domain, analysis))
+        await Assert.That(() => session.Lower(domain, analysis.RequireClean()))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("Zebra.Code");
     }
@@ -422,7 +422,7 @@ public class ContributedMethodTests {
                 new EntityMemberRef(EntityMemberKind.Property, "Zed"),
                 new EntityMemberRef(EntityMemberKind.Property, "Alpha"),
             ]));
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
 
         await Assert.That(ExistsGuards(Method(module, "Widget", "Create")))
             .IsEqualTo("ExistsWithZed,ExistsWithAlpha");

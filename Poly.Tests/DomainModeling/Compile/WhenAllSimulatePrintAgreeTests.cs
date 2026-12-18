@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
@@ -36,7 +37,7 @@ public class WhenAllSimulatePrintAgreeTests {
             """;
         var (domain, analysis, session) = Evolve(poly);
         var exec = ModuleExec.For(domain);
-        var module = session.Lower(domain, analysis);
+        var module = session.Lower(domain, analysis.RequireClean());
         var boardType = module.First(t => t.Name == "Board");
         var handler = boardType.Methods?.FirstOrDefault(m => m.Name == "WhenAllWorkItemReady");
         await Assert.That(handler).IsNotNull();
@@ -47,7 +48,7 @@ public class WhenAllSimulatePrintAgreeTests {
         var printed = new CSharpGenerator().Generate(handler.Body!);
         await Assert.That(printed.Contains("__linkedMatched", StringComparison.Ordinal)).IsTrue();
         await Assert.That(printed.Contains("previousStage", StringComparison.Ordinal)).IsTrue();
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         var boardCs = files.First(f => f.FileName == "Board.cs").Source;
         await Assert.That(boardCs.Contains("WhenAllWorkItemReady", StringComparison.Ordinal)).IsTrue();
         await Assert.That(boardCs.Contains("previousStage", StringComparison.Ordinal)).IsTrue();
@@ -98,7 +99,7 @@ public class WhenAllSimulatePrintAgreeTests {
             """;
         var (domain, analysis, session) = Evolve(poly);
         var exec = ModuleExec.For(domain);
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         var itemCs = files.First(f => f.FileName == "WorkItem.cs").Source;
         await Assert.That(itemCs.Contains("__previousStage0", StringComparison.Ordinal)).IsTrue();
         await Assert.That(itemCs.Contains("__previousStage1", StringComparison.Ordinal)).IsTrue();
@@ -146,7 +147,7 @@ public class WhenAllSimulatePrintAgreeTests {
             """;
         var (domain, analysis, session) = Evolve(poly);
         var exec = ModuleExec.For(domain);
-        var files = session.Emit(domain, analysis);
+        var files = session.Emit(domain, analysis.RequireClean());
         var itemCs = files.First(f => f.FileName == "WorkItem.cs").Source;
         await Assert.That(itemCs.Contains("__previousStage0", StringComparison.Ordinal)).IsTrue();
         await Assert.That(itemCs.Contains("__previousStage2", StringComparison.Ordinal)).IsTrue();
@@ -172,7 +173,7 @@ public class WhenAllSimulatePrintAgreeTests {
 
     private static long[] RunPrintedStageAndEntityAction(
         DomainSession session, Domain domain, AnalysisResult analysis) {
-        var types = session.Lower(domain, analysis);
+        var types = session.Lower(domain, analysis.RequireClean());
         var cs = new CSharpGenerator().Generate(types);
         var asm = WhenAnySimulatePrintAgreeTests.CompileGenerated(cs, "WhenAllStageEntityPrintAgree");
         var board = WhenAnySimulatePrintAgreeTests.CreateEntity(asm, "Board");
@@ -191,7 +192,7 @@ public class WhenAllSimulatePrintAgreeTests {
 
     private static long[] RunPrintedOnEntryChain(
         DomainSession session, Domain domain, AnalysisResult analysis) {
-        var types = session.Lower(domain, analysis);
+        var types = session.Lower(domain, analysis.RequireClean());
         var cs = new CSharpGenerator().Generate(types);
         var asm = WhenAnySimulatePrintAgreeTests.CompileGenerated(cs, "WhenAllOnEntryPrintAgree");
         var board = WhenAnySimulatePrintAgreeTests.CreateEntity(asm, "Board");
@@ -210,7 +211,7 @@ public class WhenAllSimulatePrintAgreeTests {
 
     private static long[] RunPrintedAllScenario(
         DomainSession session, Domain domain, AnalysisResult analysis) {
-        var types = session.Lower(domain, analysis);
+        var types = session.Lower(domain, analysis.RequireClean());
         var cs = new CSharpGenerator().Generate(types);
         var asm = WhenAnySimulatePrintAgreeTests.CompileGenerated(cs, "WhenAllPrintAgree");
         var board = WhenAnySimulatePrintAgreeTests.CreateEntity(asm, "Board");

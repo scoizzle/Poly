@@ -97,25 +97,9 @@ public class CalleeFrameIsolationTests {
         await Assert.That(outcomes[1].State["Dec"]).IsEqualTo("2");
     }
 
-    /// <summary>The same VM-level check L-03b needs: the action stores the else value and no scope token or
-    /// other object reaches the member.</summary>
-    [Test]
-    public async Task DecimalMatchWithElse_StoresTheElseValue_NeverAScopeToken() {
-        var (domain, _) = EvolvedDomain.FromDsl(Stage("match { Qty > 1 -> 1.5, else -> 2.0 }"));
-        var exec = ModuleExec.For(domain);
-        var created = exec.Create("Inv", new Dictionary<string, object?>());
-        await Assert.That(created.Succeeded).IsTrue();
-        var invoked = exec.Invoke(created.Instance!, "Price");
-        await Assert.That(invoked.Succeeded).IsTrue();
-        await Assert.That(created.Instance!.Bag["Dec"] is ActionScopeToken).IsFalse();
-        await Assert.That(created.Instance!.Bag["Dec"]).IsEqualTo(2m);
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
-    }
-
     [Test]
     public async Task CalleeDecimalMatch_NeverYieldsACallerHeapValue() {
-        var (domain, _) = EvolvedDomain.FromDsl(Dsl);
-        var exec = ModuleExec.For(domain);
+        var (domain, _, exec) = EvolvedDomain.Executable(Dsl);
         var created = exec.Create("Inv", new Dictionary<string, object?>());
         await Assert.That(created.Succeeded).IsTrue();
         _ = exec.Invoke(created.Instance!, "Run");
@@ -236,7 +220,7 @@ public class CalleeFrameIsolationTests {
         await Assert.That(gate.Holds).IsTrue().Because(gate.ToString());
 
         var block = isPolicy ? 4 : 3;
-        var outcomes = await ParityScenario.FromDsl(dsl, "MatchPosition" + position.Name.Replace(' ', '_').Replace('-', '_'))
+        var outcomes = await gate.Scenario!
             .AssertAgree(side => {
                 foreach (var flag in new[] { true, false }) {
                     var line = side.Create("MxLine", ("Qty", 3L), ("Flag", flag));

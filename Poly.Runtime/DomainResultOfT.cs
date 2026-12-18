@@ -17,7 +17,7 @@ namespace Poly.Runtime;
 /// </remarks>
 public sealed record DomainResult<T> : IDomainResult {
     /// <summary>True when the action succeeded; false when it carries a <see cref="Error"/>.</summary>
-    public bool IsSuccess { get; }
+    public bool IsSuccess => Error is null;
 
     /// <summary>The failure of a failed result; null on success.</summary>
     public DomainFailure? Error { get; }
@@ -33,24 +33,23 @@ public sealed record DomainResult<T> : IDomainResult {
         ? _value
         : throw new InvalidOperationException("A failed DomainResult has no Value.");
 
-    private DomainResult(bool isSuccess, T value, DomainFailure? error) {
-        IsSuccess = isSuccess;
+    private DomainResult(T value, DomainFailure? error) {
         _value = value;
         Error = error;
     }
 
     /// <summary>Creates a successful result carrying <paramref name="value"/>.</summary>
-    public static DomainResult<T> Success(T value) => new(true, value, null);
+    public static DomainResult<T> Success(T value) => new(value, null);
 
     /// <summary>Creates a failed result carrying <paramref name="error"/>.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="error"/> is null.</exception>
     public static DomainResult<T> Failure(DomainFailure error) =>
-        new(false, default!, error ?? throw new ArgumentNullException(nameof(error)));
+        new(default!, error ?? throw new ArgumentNullException(nameof(error)));
 
     /// <summary>The g.3 text-compatible shim; removed at R-07. Produces <see cref="DomainFailureKind.Constraint"/>.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="message"/> is null.</exception>
     public static DomainResult<T> Failure(string message) =>
-        new(false, default!, DomainFailure.Constraint(message ?? throw new ArgumentNullException(nameof(message))));
+        new(default!, DomainFailure.Constraint(message ?? throw new ArgumentNullException(nameof(message))));
 
     /// <summary>
     /// Takes the action's value; returns false on a failed result and leaves

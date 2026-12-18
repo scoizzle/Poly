@@ -1,6 +1,7 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Runtime;
+using Poly.Ast.Nodes;
 
 namespace Poly.DomainModeling.Runtime;
 

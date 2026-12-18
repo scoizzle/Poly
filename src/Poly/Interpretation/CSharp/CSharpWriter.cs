@@ -3,6 +3,9 @@ using System.Globalization;
 using Poly.Grammar;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection.CommonLanguageRuntime;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.Ast.Nodes;
 
 namespace Poly.Interpretation.CSharp;
 

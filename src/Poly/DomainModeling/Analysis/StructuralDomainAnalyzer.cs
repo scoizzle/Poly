@@ -2,6 +2,10 @@ using Poly.DomainModeling.Ontology;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.DomainModeling.Ontology.Effects;
+using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Analysis;
 

@@ -5,6 +5,8 @@ using And = Poly.DomainModeling.Ontology.And;
 using Not = Poly.DomainModeling.Ontology.Not;
 using Or = Poly.DomainModeling.Ontology.Or;
 using SN = Poly.Ast.Nodes;
+using Poly.Ast;
+using Poly.Ast.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
 

@@ -1,6 +1,8 @@
 using System.Globalization;
 
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.Queries;
 

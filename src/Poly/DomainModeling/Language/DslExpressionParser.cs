@@ -1,6 +1,7 @@
 using Poly.DomainModeling.Libraries.Temporal;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
+using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Language;
 

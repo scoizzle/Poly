@@ -4,6 +4,8 @@ using Poly.DomainModeling.Ontology.Bootstrap;
 using Poly.Grammar;
 
 using TokenKind = Poly.DomainModeling.Language.DslTokenKind;
+using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Language;
 

@@ -4,6 +4,8 @@ using Poly.DomainModeling.Ontology.Contract;
 using Action = Poly.DomainModeling.Ontology.Action;
 using PrimitiveType = Poly.DomainModeling.Ontology.PrimitiveType;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
+using Poly.DomainModeling.Ontology.Effects;
+using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Evolution;
 

@@ -4,6 +4,9 @@ using Poly.Runtime;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using Syntactic = Poly.Ast.Nodes;
+using Poly.Analysis;
+using Poly.Ast.Nodes;
+using Poly.Ast;
 
 namespace Poly.DomainModeling.Lowering;
 

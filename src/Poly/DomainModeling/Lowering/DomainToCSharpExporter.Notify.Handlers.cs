@@ -1,5 +1,9 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.Ast.Nodes;
+using Poly.DomainModeling.Ontology.Effects;
 
 namespace Poly.DomainModeling.Lowering;
 

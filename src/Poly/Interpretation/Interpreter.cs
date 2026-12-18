@@ -6,6 +6,9 @@ using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
 using PrimValueKind = Poly.Interpretation.Vm.Abi.ValueRepresentationKind;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.Ast.Nodes;
 
 namespace Poly.Interpretation;
 

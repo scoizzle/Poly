@@ -1,4 +1,5 @@
 using Poly.Interpretation.Vm.Abi;
+using Poly.Ast;
 
 namespace Poly.Interpretation.Vm;
 

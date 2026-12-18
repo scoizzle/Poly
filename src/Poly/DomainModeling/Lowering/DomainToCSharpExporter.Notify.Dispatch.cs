@@ -3,6 +3,8 @@ using Poly.Interpretation.CSharp;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using Syntactic = Poly.Ast.Nodes;
+using Poly.Ast;
+using Poly.Ast.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
 

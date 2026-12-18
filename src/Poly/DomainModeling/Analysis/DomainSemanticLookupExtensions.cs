@@ -1,6 +1,7 @@
 using Poly.DomainModeling.Ontology;
 
 using Action = Poly.DomainModeling.Ontology.Action;
+using Poly.Analysis;
 
 namespace Poly.DomainModeling.Analysis;
 

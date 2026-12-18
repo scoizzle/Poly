@@ -1,3 +1,5 @@
+using Poly.Ast;
+
 namespace Poly.DomainModeling.Ontology;
 
 public sealed record StageReference(string StageName) : DomainObject;

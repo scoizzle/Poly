@@ -1,3 +1,5 @@
+using Poly.Ast.Nodes;
+
 namespace Poly.DomainModeling.Lowering;
 
 /// <summary>

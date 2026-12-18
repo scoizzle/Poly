@@ -1,4 +1,7 @@
 using Poly.DomainModeling.Ontology.Contract;
+using Poly.Ast;
+using Poly.Ast.Nodes;
+using Poly.DomainModeling.Compile;
 
 namespace Poly.DomainModeling.Lowering;
 

@@ -1,3 +1,6 @@
+using Poly.Ast;
+using Poly.Extensions;
+
 namespace Poly.DomainModeling.Ontology;
 
 public abstract record DomainExpression : DomainObject {

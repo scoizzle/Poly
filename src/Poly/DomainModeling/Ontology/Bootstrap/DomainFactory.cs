@@ -1,4 +1,5 @@
 using Poly.DomainModeling.Evolution;
+using Poly.DomainModeling.Compile;
 
 namespace Poly.DomainModeling.Ontology.Bootstrap;
 

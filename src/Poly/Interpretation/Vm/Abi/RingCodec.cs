@@ -5,6 +5,8 @@ using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using static System.Linq.Expressions.Expression;
+using Poly.Analysis;
+using Poly.Ast;
 
 namespace Poly.Interpretation.Vm.Abi;
 

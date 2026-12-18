@@ -2,6 +2,8 @@ using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
+using Poly.DomainModeling.Language;
+using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Analysis;
 

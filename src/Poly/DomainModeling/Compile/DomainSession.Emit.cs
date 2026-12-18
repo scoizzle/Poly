@@ -2,6 +2,8 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
+using Poly.Analysis;
+using Poly.Ast.Nodes;
 
 namespace Poly.DomainModeling.Compile;
 

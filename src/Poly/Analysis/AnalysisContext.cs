@@ -1,3 +1,6 @@
+using Poly.Ast;
+using Poly.Ast.Nodes;
+
 namespace Poly.Analysis;
 
 using Poly.Introspection;

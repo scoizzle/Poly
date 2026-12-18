@@ -1,3 +1,5 @@
+using Poly.Ast;
+
 namespace Poly.Analysis;
 
 public sealed record NodeChange(

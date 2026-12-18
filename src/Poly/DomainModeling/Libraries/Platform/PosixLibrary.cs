@@ -2,6 +2,7 @@ using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
+using Poly.DomainModeling.Compile;
 
 namespace Poly.DomainModeling.Libraries.Platform;
 

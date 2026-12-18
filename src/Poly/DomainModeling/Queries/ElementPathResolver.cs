@@ -3,6 +3,8 @@ using Poly.DomainModeling.Ontology;
 
 using EnumType = Poly.DomainModeling.Ontology.EnumType;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
+using Poly.Ast;
+using Poly.DomainModeling.Compile;
 
 namespace Poly.DomainModeling.Queries;
 

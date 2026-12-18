@@ -1,6 +1,8 @@
 ﻿using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
+using Poly.Analysis;
+using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.Queries;
 

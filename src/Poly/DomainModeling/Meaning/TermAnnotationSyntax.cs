@@ -1,3 +1,5 @@
+using Poly.DomainModeling.Language;
+
 namespace Poly.DomainModeling.Meaning;
 
 using Poly.DomainModeling.Ontology;

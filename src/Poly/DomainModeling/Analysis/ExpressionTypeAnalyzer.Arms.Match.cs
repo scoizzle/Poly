@@ -8,6 +8,9 @@ using Multiply = Poly.DomainModeling.Ontology.Multiply;
 using Not = Poly.DomainModeling.Ontology.Not;
 using Or = Poly.DomainModeling.Ontology.Or;
 using Subtract = Poly.DomainModeling.Ontology.Subtract;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Analysis;
 

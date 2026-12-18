@@ -2,6 +2,12 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 
 using Syntactic = Poly.Ast.Nodes;
+using Poly.Ast;
+using Poly.DomainModeling.Ontology.Effects;
+using Poly.Ast.Nodes;
+using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Lowering;
 

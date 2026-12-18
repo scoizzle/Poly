@@ -8,6 +8,7 @@ using Entity = Poly.DomainModeling.Ontology.Entity;
 using EnumType = Poly.DomainModeling.Ontology.EnumType;
 using PrimitiveType = Poly.DomainModeling.Ontology.PrimitiveType;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
+using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Queries;
 

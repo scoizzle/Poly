@@ -1,3 +1,6 @@
+using Poly.Ast;
+using Poly.DomainModeling.Ontology.Effects;
+
 namespace Poly.DomainModeling.Ontology;
 
 /// <summary>

@@ -1,6 +1,8 @@
 using Poly.Ast;
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Analysis;
+using Poly.Ast.Nodes;
 
 namespace Poly.Interpretation.Analysis.ControlFlow;
 

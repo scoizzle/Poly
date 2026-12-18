@@ -1,6 +1,8 @@
 using Poly.DomainModeling.Ontology;
 
 using SN = Poly.Ast.Nodes;
+using Poly.Ast;
+using Poly.Ast.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
 

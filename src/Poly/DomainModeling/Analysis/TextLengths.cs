@@ -2,6 +2,8 @@ using Poly.DomainModeling.Ontology;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using Add = Poly.DomainModeling.Ontology.Add;
+using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Analysis;
 

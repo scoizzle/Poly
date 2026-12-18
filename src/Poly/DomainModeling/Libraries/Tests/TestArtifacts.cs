@@ -1,4 +1,6 @@
 using Poly.DomainModeling.Ontology;
+using Poly.Ast.Nodes;
+using Poly.DomainModeling.Compile;
 
 namespace Poly.DomainModeling.Libraries.Tests;
 

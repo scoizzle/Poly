@@ -1,3 +1,7 @@
+using Poly.Ast;
+using Poly.DomainModeling.Ontology.Effects;
+using Poly.Ast.Nodes;
+
 namespace Poly.DomainModeling.Lowering;
 
 // ForEachEffect.

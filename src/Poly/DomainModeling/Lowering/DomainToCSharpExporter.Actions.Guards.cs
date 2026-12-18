@@ -4,6 +4,9 @@ using Poly.Runtime;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using Syntactic = Poly.Ast.Nodes;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.Ast.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
 

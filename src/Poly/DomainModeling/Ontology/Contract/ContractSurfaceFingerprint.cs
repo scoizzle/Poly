@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.Ontology.Contract;
 

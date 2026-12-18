@@ -3,6 +3,9 @@ using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
 
 using SN = Poly.Ast.Nodes;
+using Poly.Ast;
+using Poly.DomainModeling.Meaning;
+using Poly.Ast.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
 

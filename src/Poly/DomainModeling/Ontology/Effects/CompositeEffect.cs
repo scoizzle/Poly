@@ -1,3 +1,5 @@
+using Poly.Ast;
+
 namespace Poly.DomainModeling.Ontology.Effects;
 
 public sealed record CompositeEffect(

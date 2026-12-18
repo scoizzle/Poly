@@ -4,6 +4,10 @@ using Poly.DomainModeling.Ontology;
 using AccessModifier = Poly.Introspection.AccessModifier;
 using Syntactic = Poly.Ast.Nodes;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.DomainModeling.Ontology.Constraints;
+using Poly.Ast.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
 

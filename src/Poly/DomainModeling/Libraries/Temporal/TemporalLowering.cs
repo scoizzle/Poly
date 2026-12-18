@@ -4,6 +4,9 @@ using Poly.Interpretation.CSharp;
 using Add = Poly.DomainModeling.Ontology.Add;
 using SN = Poly.Ast.Nodes;
 using Subtract = Poly.DomainModeling.Ontology.Subtract;
+using Poly.Ast;
+using Poly.DomainModeling.Meaning;
+using Poly.Ast.Nodes;
 
 namespace Poly.DomainModeling.Libraries.Temporal;
 

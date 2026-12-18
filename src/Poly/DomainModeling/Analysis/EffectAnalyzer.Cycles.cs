@@ -1,5 +1,8 @@
 // EffectAnalyzer partial: unconditional automatic stage-transition cycle detection.
 using Poly.DomainModeling.Ontology;
+using Poly.Analysis;
+using Poly.DomainModeling.Ontology.Effects;
+using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Analysis;
 

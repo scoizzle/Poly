@@ -90,7 +90,7 @@ public sealed class EmitGoldenTests {
     }
 
     // Regenerate: polyc build src/Poly.RestApi/library.poly --out src
-    // (the compiler writes demo/Library/; the files are renamed to Poly.RestApi/).
+    // (the compiler writes src/Library/; the files are renamed to src/Poly.RestApi/).
     [Test]
     public async Task LibraryDemo_DslCompilerOutput_MatchesCheckedInDemo() {
         var demoDir = Path.Combine(GoldenDomains.RepoRoot, "src", "Poly.RestApi");

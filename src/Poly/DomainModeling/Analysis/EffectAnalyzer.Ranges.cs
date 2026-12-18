@@ -7,6 +7,11 @@ using Divide = Poly.DomainModeling.Ontology.Divide;
 using Multiply = Poly.DomainModeling.Ontology.Multiply;
 using Negate = Poly.DomainModeling.Ontology.Negate;
 using Subtract = Poly.DomainModeling.Ontology.Subtract;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.DomainModeling.Language;
+using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Ontology.Effects;
 
 namespace Poly.DomainModeling.Analysis;
 

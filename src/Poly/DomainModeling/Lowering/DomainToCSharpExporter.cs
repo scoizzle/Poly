@@ -3,6 +3,11 @@ using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.CSharp;
 
 using Syntactic = Poly.Ast.Nodes;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.Ast.Nodes;
+using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Lowering;
 

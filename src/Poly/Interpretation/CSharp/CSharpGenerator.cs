@@ -1,3 +1,7 @@
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.Ast.Nodes;
+
 namespace Poly.Interpretation.CSharp;
 
 /// <summary>C# source code generator. Produces readable C# code from analyzed

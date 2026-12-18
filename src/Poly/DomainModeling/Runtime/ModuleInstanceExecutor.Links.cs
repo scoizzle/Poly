@@ -2,6 +2,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Runtime;
+using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Runtime;
 

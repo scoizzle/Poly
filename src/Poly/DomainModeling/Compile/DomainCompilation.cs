@@ -1,5 +1,6 @@
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.Compile;
 

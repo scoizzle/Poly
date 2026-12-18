@@ -1,6 +1,9 @@
 using Poly.DomainModeling.Ontology;
 
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Analysis;
 

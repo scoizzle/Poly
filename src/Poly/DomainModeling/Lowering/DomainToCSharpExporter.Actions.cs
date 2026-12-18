@@ -5,6 +5,10 @@ using Poly.Runtime;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using Action = Poly.DomainModeling.Ontology.Action;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.Ast.Nodes;
+using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.Lowering;
 

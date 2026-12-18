@@ -1,6 +1,9 @@
 using System.Reflection;
 
 using Poly.Introspection.CommonLanguageRuntime;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.Ast.Nodes;
 
 namespace Poly.Interpretation.Analysis.Semantics;
 

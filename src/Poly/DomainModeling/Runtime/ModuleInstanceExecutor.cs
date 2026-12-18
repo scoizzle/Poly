@@ -10,6 +10,10 @@ using Poly.Interpretation.Vm;
 using Poly.Runtime;
 
 using Action = Poly.DomainModeling.Ontology.Action;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.Ast.Nodes;
+using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Runtime;
 

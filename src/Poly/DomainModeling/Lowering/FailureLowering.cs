@@ -1,5 +1,7 @@
 using Poly.Interpretation.CSharp;
 using Poly.Runtime;
+using Poly.Ast;
+using Poly.Ast.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
 

@@ -1,6 +1,9 @@
 using System.Globalization;
 
 using Poly.Interpretation.Vm;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.Ast.Nodes;
 
 namespace Poly.Interpretation.CSharp;
 

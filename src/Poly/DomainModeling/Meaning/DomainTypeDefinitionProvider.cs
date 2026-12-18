@@ -4,6 +4,7 @@ using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Interpretation.CSharp;
 using Poly.Introspection.CommonLanguageRuntime;
+using Poly.Ast.Nodes;
 
 namespace Poly.DomainModeling.Meaning;
 

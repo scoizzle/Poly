@@ -2,6 +2,7 @@ using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 
 using TokenKind = Poly.DomainModeling.Language.DslTokenKind;
+using Poly.DomainModeling.Ontology.Effects;
 
 namespace Poly.DomainModeling.Language;
 

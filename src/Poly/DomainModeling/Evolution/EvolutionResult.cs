@@ -1,6 +1,7 @@
 using Poly.DomainModeling.Ontology;
 
 using AnalysisResult = Poly.Analysis.AnalysisResult;
+using Poly.Analysis;
 
 namespace Poly.DomainModeling.Evolution;
 

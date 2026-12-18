@@ -2,6 +2,7 @@ using Poly.DomainModeling.Ontology;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using Entity = Poly.DomainModeling.Ontology.Entity;
+using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.Queries;
 

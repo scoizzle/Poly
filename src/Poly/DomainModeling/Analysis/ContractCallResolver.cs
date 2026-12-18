@@ -1,5 +1,6 @@
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
+using Poly.Analysis;
 
 namespace Poly.DomainModeling.Analysis;
 

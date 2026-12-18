@@ -3,6 +3,10 @@ using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Ontology.Effects;
 
 namespace Poly.DomainModeling.Evolution;
 

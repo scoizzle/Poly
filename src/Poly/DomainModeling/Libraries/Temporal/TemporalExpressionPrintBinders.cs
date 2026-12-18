@@ -2,6 +2,8 @@ using System.Globalization;
 
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
+using Poly.DomainModeling.Language;
+using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Libraries.Temporal;
 

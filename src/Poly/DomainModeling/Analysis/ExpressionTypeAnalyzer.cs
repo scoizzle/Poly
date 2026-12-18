@@ -10,6 +10,12 @@ using Not = Poly.DomainModeling.Ontology.Not;
 using OperatorKind = Poly.Introspection.OperatorKind;
 using Or = Poly.DomainModeling.Ontology.Or;
 using Subtract = Poly.DomainModeling.Ontology.Subtract;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.DomainModeling.Meaning;
+using Poly.DomainModeling.Ontology.Effects;
+using Poly.DomainModeling.Language;
+using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Analysis;
 

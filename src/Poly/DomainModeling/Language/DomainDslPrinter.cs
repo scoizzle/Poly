@@ -5,6 +5,9 @@ using Poly.Grammar;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
+using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Meaning;
+using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Language;
 

@@ -4,6 +4,8 @@ using Poly.Grammar;
 
 using Add = Poly.DomainModeling.Ontology.Add;
 using Subtract = Poly.DomainModeling.Ontology.Subtract;
+using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Language;
 

@@ -5,6 +5,9 @@ using Divide = Poly.DomainModeling.Ontology.Divide;
 using Modulo = Poly.DomainModeling.Ontology.Modulo;
 using Multiply = Poly.DomainModeling.Ontology.Multiply;
 using Subtract = Poly.DomainModeling.Ontology.Subtract;
+using Poly.Analysis;
+using Poly.Ast;
+using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Analysis;
 

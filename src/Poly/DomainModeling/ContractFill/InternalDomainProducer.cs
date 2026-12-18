@@ -4,6 +4,7 @@ using Poly.DomainModeling.Ontology.Contract;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
+using Poly.DomainModeling.Language;
 
 namespace Poly.DomainModeling.ContractFill;
 

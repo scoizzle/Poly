@@ -4,6 +4,10 @@ using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
 using Poly.Grammar;
 using Poly.Interpretation;
+using Poly.Analysis;
+using Poly.Ast.Nodes;
+using Poly.DomainModeling.Language;
+using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Compile;
 

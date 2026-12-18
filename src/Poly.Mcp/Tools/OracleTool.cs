@@ -76,7 +76,7 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         catch (Exception ex) {
             return ExportFailure(state, sessionId, ex.Message);
         }
-        // The shared produce gate (the one polyc build runs), on the compilation the executor
+        // The shared produce gate (the one poly build runs), on the compilation the executor
         // runs. A refusal is a diagnostic, not an exception.
         var produced = Poly.Compilation.PolyCompiler.Produce(
             execution.Session, state.Domain, execution.Analysis, "<workspace>");

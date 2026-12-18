@@ -35,7 +35,7 @@ public enum DbmsPack {
 
 /// <summary>
 /// Compiles .poly DSL text into C# files. A thin facade over <see cref="PolyCompiler"/> for
-/// hosts that still pick a <see cref="CompileMode"/> and a <see cref="DbmsPack"/>; polyc does not.
+/// hosts that still pick a <see cref="CompileMode"/> and a <see cref="DbmsPack"/>; poly does not.
 /// The composition root supplies the catalog factory and implicit ids; this library composes no
 /// fixed catalog of its own.
 /// </summary>

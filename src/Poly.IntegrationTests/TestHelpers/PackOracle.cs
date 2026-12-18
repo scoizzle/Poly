@@ -58,14 +58,14 @@ public sealed record CompiledApp(string Directory, string AppDll, string DomainN
 
 /// <summary>
 /// The shared executable oracle for the persistence packs (#687, slice P-01). It compiles a fixture
-/// exactly as polyc does (<see cref="PolyCompiler"/> over <see cref="ProductCatalog.Catalog"/>), emits
+/// exactly as poly does (<see cref="PolyCompiler"/> over <see cref="ProductCatalog.Catalog"/>), emits
 /// the generated host with Roslyn, and boots it as a bounded child process on a file SQLite database in a
 /// fresh run directory. A child process, because the generated Program.cs hardcodes
 /// <c>UseSqlite("Data Source=&lt;domain&gt;.db")</c> and ends in <c>app.Run()</c>: in-process, every app
 /// would share one file and none could be stopped.
 ///
 /// Bounds, all of them because a spawn-heavy harness froze the machine once:
-/// at most two live children; one gated polyc compile (30 s) and one gated Roslyn emit (30 s); a 25 s slot
+/// at most two live children; one gated poly compile (30 s) and one gated Roslyn emit (30 s); a 25 s slot
 /// wait, 30 s readiness, 10 s kill wait and 10 s per-request HTTP budget. A worst-case boot is
 /// 30 + 30 + 25 + 30 + 10 + 10 = 135 s. That number bounds one boot, not one test: it excludes the compile
 /// gate wait (compiles serialise in-process), a cache-hit rebuild, child runtime startup and JIT, and the
@@ -86,7 +86,7 @@ public sealed class PackOracle : IAsyncDisposable {
 
     // Compile+emit is Roslyn-heavy: one at a time per process; the temp+move cache makes it safe across processes.
     private static readonly SemaphoreSlim _compileGate = new(1, 1);
-    // At most two live children, for the whole test process: the gate PolycProcess shares.
+    // At most two live children, for the whole test process: the gate PolyProcess shares.
     private static readonly SemaphoreSlim _childSlots = ChildProcessGate.Slots;
     private static readonly ConcurrentDictionary<string, Lazy<Task<CompiledApp>>> _apps = new();
     private static readonly ConcurrentDictionary<PackOracle, byte> _live = new();
@@ -317,7 +317,7 @@ public sealed class PackOracle : IAsyncDisposable {
         return info;
     }
 
-    /// <summary>The same scrub as <see cref="PolycProcess.Children"/>: nothing that steers the runtime or the
+    /// <summary>The same scrub as <see cref="PolyProcess.Children"/>: nothing that steers the runtime or the
     /// harness crosses into the app, so an ambient GC knob cannot change its behaviour.
     /// The oracle sets its own <c>POLY_ORACLE_*</c> after the scrub.</summary>
     private static bool IsRuntimeSteering(string key) =>
@@ -724,8 +724,8 @@ public sealed class PackOracle : IAsyncDisposable {
 
     // ───────────────────────────── compile + emit + cache ─────────────────────────────
 
-    /// <summary>Compiles <paramref name="fixture"/> exactly as polyc does and returns the cached app directory.
-    /// polyc always runs; the cache key is the hash of the emitted sources, the dependency identities and the runtime.</summary>
+    /// <summary>Compiles <paramref name="fixture"/> exactly as poly does and returns the cached app directory.
+    /// poly always runs; the cache key is the hash of the emitted sources, the dependency identities and the runtime.</summary>
     public static async Task<CompiledApp> CompileAsync(PackOracleDomain fixture) {
         ArgumentNullException.ThrowIfNull(fixture);
         _ = _initialised.Value;
@@ -781,7 +781,7 @@ public sealed class PackOracle : IAsyncDisposable {
             .Compile(fixture.Poly, fixture.Name + ".poly", cancel);
         if (!result.Succeeded) {
             throw new InvalidOperationException(
-                $"polyc refused fixture '{fixture.Name}': "
+                $"poly refused fixture '{fixture.Name}': "
                 + string.Join("; ", result.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
         }
         var sources = result.Files

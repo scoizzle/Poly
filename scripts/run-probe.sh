@@ -19,7 +19,7 @@ PROBE="${1:?usage: scripts/run-probe.sh docs/probes/<name>.poly}"
 TMP="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT
 
-# polyc seeds only the doors a document lists, so the http branch supplies the
+# poly seeds only the doors a document lists, so the http branch supplies the
 # storage and sqlite doors the old --mode all --dbms sqlite flags seeded.
 prepare_http_probe() {
   local src="$1" dst="$2" need_storage=0 need_vendor=0
@@ -84,7 +84,7 @@ else
   [ -n "$(find "$OUTDIR" -name '*.cs' -print -quit)" ] || { echo "no .cs files produced" >&2; exit 1; }
 
   # The printed module needs Poly.Runtime (DomainResult, DomainFailure, IStoragePort) and
-  # polyc also prints the domain's EF DbContext, so the export is compiled as a library
+  # poly also prints the domain's EF DbContext, so the export is compiled as a library
   # that references both, the way a consumer of the export would (#1011).
   cat > "$OUTDIR/ProbeModule.csproj" <<EOF
 <Project Sdk="Microsoft.NET.Sdk">

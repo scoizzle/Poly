@@ -392,7 +392,7 @@ public sealed class PublicSurfaceClosureTests {
     }
 
     [Test]
-    public async Task Polyc_ReportsDmcon003PlacedAtTheAction() {
+    public async Task Poly_ReportsDmcon003PlacedAtTheAction() {
         const string Dsl = """
             domain Test
 
@@ -448,7 +448,7 @@ public sealed class PublicSurfaceClosureTests {
     }
 
     [Test]
-    public async Task Polyc_ReportsDmcon002PlacedAtTheMember() {
+    public async Task Poly_ReportsDmcon002PlacedAtTheMember() {
         var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed));
         var result = compiler.Compile(InternalParameterDsl, "closed.poly");
 

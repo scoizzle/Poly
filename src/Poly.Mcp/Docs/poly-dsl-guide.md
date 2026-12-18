@@ -222,15 +222,15 @@ Suspended: stage {
 ---
 
 Every valid `.poly` document starts with a domain name. Optional `uses` lines list
-**library ids** this compilation unit depends on. `polyc build` loads the implicit set
+**library ids** this compilation unit depends on. `poly build` loads the implicit set
 `[storage, persistence]` when none are listed; a non-empty list replaces it, so a `unique`
 property needs `persistence` or a vendor library there — nothing adds it for you, and any other list is
-`DMLIB001` at define time (`polyc`, `poly_define`, `apply_dsl`). Temporal stays implicit; unknown or duplicate ids fail closed.
+`DMLIB001` at define time (`poly`, `poly_define`, `apply_dsl`). Temporal stays implicit; unknown or duplicate ids fail closed.
 `uses <id>` loads the library's export package, never a sibling `.poly`. `sqlite` and `sqlserver` are the vendor libraries the catalog resolves; `uses mysql` is `DSL0002` with the reason, not an unknown id (`Poly.Extensions.Storage.MySql` ships, but no host provider arm loads it). A package boundary
 pins the surface with `uses billing 2024-11-20`; a `contract` block covers what no library contributes.
 
 A package may declare the host targets it is for (target ids such as `posix`); the host passes
-its target on the compile (`polyc --target`). `uses posix` names the package, never the OS, and
+its target on the compile (`poly build --target`). `uses posix` names the package, never the OS, and
 a package whose targets omit the host target (or a host with no target) is `DMCON004`.
 
 
@@ -545,7 +545,7 @@ reference onto the element IRI.
 
 `export_dsl` prints declarations in the order they were authored. Top-level declarations are grouped by kind (enums, value types, entities, functions, contracts, bindings), each kind in model order. Entity members (properties, navigations, stages, actions, policies) print in authored order, with subscriptions last. Members added through incremental MCP tools print after the authored ones. A `uses` line is printed only when the domain's library list differs from the implicit set (`storage`, `persistence`, in that order) or a `uses <id> <version>` pin is present, so a document that listed no `uses` exports without one. Export drops `uses temporal`; reading re-supplies it.
 
-Two consequences of the `uses` rule. First, a document that spells exactly the implicit set (`uses storage` then `uses persistence`) exports without those lines: the model is equal, the text is not. Second, an export without `uses` is not self-describing: applying it into a session that already holds other libraries keeps them (for example `uses http`), and `polyc --seed language` loads no libraries (`--seed authoring` is an alias for the implicit set). Write the `uses` lines you need into the document. This is an interim rule until the implicit set stops being recorded in the library list.
+Two consequences of the `uses` rule. First, a document that spells exactly the implicit set (`uses storage` then `uses persistence`) exports without those lines: the model is equal, the text is not. Second, an export without `uses` is not self-describing: applying it into a session that already holds other libraries keeps them (for example `uses http`), and `poly build --seed language` loads no libraries (`--seed authoring` is an alias for the implicit set). Write the `uses` lines you need into the document. This is an interim rule until the implicit set stops being recorded in the library list.
 
 ## 4. Navigation Properties (N1 Relationships Only)
 
@@ -1680,11 +1680,11 @@ diverging:
   `uses persistence` prints. `poly_export csharp` returns the whole module as **one**
   compilation unit (one banner, one `#nullable enable`, the merged `using` set, one file-scoped
   `namespace`), so saving it as a single `.cs` file compiles; `fileCount`/`files` name the
-  per-entity files `polyc build` writes instead. A non-empty `uses` list replaces the implicit set
+  per-entity files `poly build` writes instead. A non-empty `uses` list replaces the implicit set
   `[storage, persistence]`, so a `unique` property needs `persistence` or a vendor library in
   that list. A vendor library is persistence for its database: listing `persistence` beside one
   (`uses persistence` with `uses sqlite`) loads the vendor only. Authoring is where the rule bites: a document that lists `uses storage` or
-  `uses http` and nothing else is `DMLIB001` at define time, in `polyc` and in every MCP
+  `uses http` and nothing else is `DMLIB001` at define time, in `poly` and in every MCP
   authoring call, instead of silently losing the constraint. The MCP execution overlay
   (`McpSessionStore.EnsureExecution`) still adds `persistence`; with the rule in place it adds
   no `unique` guard the document did not ask for, and its removal is C-08's. The module declares
@@ -1959,7 +1959,7 @@ Board: entity {
 the success summary names what the project that compiles them needs: a `Poly.Runtime`
 reference for `DomainResult`, `DomainFailure` and `IStoragePort`, and, when the export
 includes a generated `<Domain>DbContext.cs`, `Microsoft.EntityFrameworkCore`; the project targets
-`net11.0`, the framework `Poly.Runtime` ships for. `polyc build`
+`net11.0`, the framework `Poly.Runtime` ships for. `poly build`
 prints the same requirement after its file count in text output. An export over 4 KB is
 written to a temp file and returned as `{path, bytes, sha256}`; `inline: true` returns the
 text.
@@ -2108,7 +2108,7 @@ interval analysis knows `Abs` is never negative and takes the hull of `Min`/`Max
 `Round`'s result range is not modelled.
 
 - Each call lowers to one `System.Math` call (`Round`, `Abs`, `Min`, `Max`, `Floor`,
-  `Ceiling`), so the simulator, the printed C#, `polyc check` and the generated host agree.
+  `Ceiling`), so the simulator, the printed C#, `poly check` and the generated host agree.
 - `digits` is a whole `Number` from `0` to `28`. `2` and `2.0` are both whole; `2.5` is refused.
 - Every argument is a present numeric value: `Number`, `Int32`, `Float` or `Decimal`. `Min` and
   `Max` need two operands with a common type (`Decimal` with `Float` has none).
@@ -2188,7 +2188,7 @@ an interval, not a guess, and an unproven writer drops the whole CHECK (fail clo
 domain could legitimately trip is worse than no CHECK). On `Capacity: Number range(0, 100000)`,
 `assign Capacity to 5` is the point `[5, 5]` and `assign Capacity to Capacity * 1` is
 `[0, 100000]` — both inside, so `CK_capacity` is emitted. `assign Capacity to Capacity + 1` is
-`[1, 100001]`, one past the declared maximum; `polyc` warns `DMEFF008: Assigned expression value
+`[1, 100001]`, one past the declared maximum; `poly` warns `DMEFF008: Assigned expression value
 range [1, 100001] can fall outside constraint range(0, 100000) on property 'Capacity'.` and the
 column gets no CHECK at all. Two consequences: the assign is still guarded when it runs
 (`'Capacity' must be <= 100000.` refuses the write), so the domain itself never stores an
@@ -2290,7 +2290,7 @@ An entity with no natural key has a shadow key EF assigns on save: its create an
 same shape of `Location` (`/api/orders/1`), read back from the tracked entry (#589), so the per-id routes are
 reachable from the response even though that `id` is not in the JSON body (see *Known wrong*).
 A `Binary` property cannot be the route key (the first `unique` property): the route cannot bind it
-from a path segment, so the host **refuses the domain when the app is generated** (`polyc` exits non-zero, naming
+from a path segment, so the host **refuses the domain when the app is generated** (`poly` exits non-zero, naming
 the entity and the property). Give the entity a Text, Number, Uuid or Date `unique` property to be its key.
 
 ### HTTP actions: what the host loads (`uses http`)
@@ -2307,7 +2307,7 @@ and the loads may include more than the action reads (an over-load never changes
 Limits. A handler that watches a **stored** entity's later transition does not fire over HTTP (#560), though it does in the
 simulator: the host never wires an entity's subscribers after loading it, so an action's `when` effects on another entity
 run in a generated app only for subscribers registered in the same request. An action the generator cannot follow is
-**refused when the app is generated** (`polyc` exits non-zero, naming the action), never served with less than it reads: an action the generator cannot follow, for example a `when` handler chain that keeps registering subscribers (a handler that creates a child which registers the same owner again). Create routes (the POST of a root) read no stored link.
+**refused when the app is generated** (`poly` exits non-zero, naming the action), never served with less than it reads: an action the generator cannot follow, for example a `when` handler chain that keeps registering subscribers (a handler that creates a child which registers the same owner again). Create routes (the POST of a root) read no stored link.
 
 ### HTTP reads: what a `GET` returns (`uses http`)
 

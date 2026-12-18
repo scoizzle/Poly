@@ -51,7 +51,7 @@ internal static class EntityShapes {
             var result = GateParity.Check(dsl, SimStep.Create("Order", alias: "o"), SimStep.Invoke("o", "Go", s.ArgsJson));
             var doors = !result.Analysis
                 ? $"analysis rejects ({StrictGateCensus.Verdict(dsl)}: {result.AnalysisSummary.Split('\n')[0]})"
-                : $"analysis ok | simulate={Door(result.Simulate, result.SimulateSummary)} csharp={Door(result.CSharp, result.CSharpSummary)} polyc={Door(result.PolycCheck, result.PolycSummary)}";
+                : $"analysis ok | simulate={Door(result.Simulate, result.SimulateSummary)} csharp={Door(result.CSharp, result.CSharpSummary)} poly={Door(result.PolyCheck, result.PolySummary)}";
             lines.Add($"{s.Shape} = {doors}");
         }
         return string.Join('\n', lines);

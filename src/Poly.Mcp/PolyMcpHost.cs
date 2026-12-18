@@ -12,7 +12,7 @@ using Poly.Mcp.Surface;
 namespace Poly.Mcp;
 
 /// <summary>
-/// The one MCP host entry. <c>polyc mcp</c> calls it. Stdio transport, logs to stderr, the two
+/// The one MCP host entry. <c>poly mcp</c> calls it. Stdio transport, logs to stderr, the two
 /// call filters, and the seven outcome tools. The composition root supplies the model catalog and
 /// implicit library ids; this host library composes no fixed catalog of its own.
 /// </summary>

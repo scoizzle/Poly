@@ -80,7 +80,7 @@ public sealed class DslRoundTripCorpusTests {
 
     /// <summary>
     /// Parses, analyses and prints one generation of the document. The seed is the same
-    /// implicit set <c>polyc</c> gives a document that lists no <c>uses</c>
+    /// implicit set <c>poly</c> gives a document that lists no <c>uses</c>
     /// (<see cref="ProductCatalog.ImplicitIds"/>), taken from its one source of truth rather
     /// than restated here: a bare <c>unique</c> is <c>DMLIB001</c> (C-05), and the fleet-eval
     /// documents in the corpus carry one without a <c>uses</c> line.

@@ -205,7 +205,7 @@ public class CalleeFrameIsolationTests {
 
     /// <summary>
     /// T-09a, amendment 3: a <c>match</c> whose arms are Decimal and a non-literal Number means the same in every position
-    /// it is written in, on the simulator, the generated C# and <c>polyc check</c>; the observed member is the arm
+    /// it is written in, on the simulator, the generated C# and <c>poly check</c>; the observed member is the arm
     /// the condition picks, converted to Decimal.
     /// </summary>
     [Test]

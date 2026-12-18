@@ -10,7 +10,7 @@ namespace Poly.Tests.DomainModeling.Parsing;
 /// <summary>
 /// Row G-25 (#835): statement nesting. Depth is the number of enclosing <c>if</c> and <c>for</c> statements, the
 /// statement itself included, and each <c>else if</c> rung is one more level (its then-body sits one level below the
-/// previous rung's). The shapes are shared with <see cref="Poly.Tests.Polyc.RecursivePassDepthTests"/>.
+/// previous rung's). The shapes are shared with <see cref="Poly.Tests.Hosting.RecursivePassDepthTests"/>.
 /// </summary>
 public partial class StatementLimitsTests {
     /// <summary>The nesting depth of an effect: 1 per <c>if</c> or <c>for</c>, plus the deepest body under it.</summary>

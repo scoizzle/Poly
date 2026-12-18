@@ -5,7 +5,7 @@ using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
 using Poly.Extensions.CSharp;
-using Poly.Tests.Polyc;
+using Poly.Tests.Hosting;
 
 namespace Poly.Tests.DomainModeling.Language;
 
@@ -132,7 +132,7 @@ public sealed partial class LanguageSurfaceTests {
 
     [Test]
     public async Task InitialStage_GuideExample_ParsesAndRoundTrips() {
-        var guide = await File.ReadAllTextAsync(Path.Combine(PolycTestSupport.RepoRoot(), "src", "Poly.Mcp", "Docs", "poly-dsl-guide.md"));
+        var guide = await File.ReadAllTextAsync(Path.Combine(HostingTestSupport.RepoRoot(), "src", "Poly.Mcp", "Docs", "poly-dsl-guide.md"));
         await Assert.That(guide).Contains("```poly\n" + DesignatedDocument + "\n```").Because("§5's example is the same text this document prints");
 
         var (domain, analysis) = InitialStageEvolve(DesignatedDocument);

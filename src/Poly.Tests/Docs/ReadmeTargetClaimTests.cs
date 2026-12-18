@@ -8,7 +8,7 @@ namespace Poly.Tests.Docs;
 /// <summary>
 /// C-07: the README's host-target claims are the one hand-kept copy of the catalog's target
 /// list. These tests read the real README and <see cref="ProductCatalog.Catalog"/>, the catalog
-/// <c>polyc</c> compiles against, so the prose cannot drift from it.
+/// <c>poly</c> compiles against, so the prose cannot drift from it.
 /// </summary>
 public sealed class ReadmeTargetClaimTests {
     private static readonly Regex Whitespace = new(@"\s+", RegexOptions.Compiled);

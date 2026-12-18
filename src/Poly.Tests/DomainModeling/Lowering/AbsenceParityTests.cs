@@ -234,7 +234,7 @@ public class AbsenceParityTests {
 
     /// <summary>One row, four scenarios in order: (Flag true, Opt absent), (true, present), (false, absent), (false, present).
     /// Present means Opt is 4 and Opt2 is 5. The observed member of each is joined with <c>|</c>, <c>-</c> for absent. Both hosts
-    /// must agree, <c>polyc check</c> must accept, and the values are the ones written in the row, worked out by hand.</summary>
+    /// must agree, <c>poly check</c> must accept, and the values are the ones written in the row, worked out by hand.</summary>
     private static async Task AssertScenarios(string id, string dsl, string observed, string expected, long[]? qtys = null) {
         var gate = GateParity.Check(dsl, SimStep.Create("AbxScn", """{"Flag":false,"Opt":4,"Opt2":5}""", "o"), SimStep.Invoke("o", "Run"));
         await Assert.That(gate.Analysis).IsTrue().Because(gate.ToString());
@@ -261,7 +261,7 @@ public class AbsenceParityTests {
     /// <summary>
     /// T-09a fix round (F1): an enum member beside a Text string literal unifies where the slot is the enum: a comparison operand
     /// against an enum property (either side, <c>==</c> and <c>!=</c>) and a match nested in a match assigned to the enum. The base
-    /// lowered both with the enum as target and ran them on the simulator, the generated C# and <c>polyc</c>.
+    /// lowered both with the enum as target and ran them on the simulator, the generated C# and <c>poly</c>.
     /// </summary>
     [Test]
     [Arguments("F1a", "T: Number default(0)", "if (Mood == (match { Flag -> Happy, else -> \"Sad\" })) { assign T to 1 }", "T", "1|1|0|0")]

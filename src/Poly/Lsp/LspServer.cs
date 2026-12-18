@@ -3,11 +3,11 @@ using System.Text.Json.Nodes;
 using Poly.Compilation;
 using Poly.Extensions.Dsl;
 
-namespace Polyc.Lsp;
+namespace Poly.Hosting.Lsp;
 
 /// <summary>
 /// Hand-rolled stdio language server. Diagnostics come from <see cref="PolyCompiler"/>, the same
-/// core <c>polyc check</c> drives; hover, definition and symbols read <see cref="DslOutline"/>.
+/// core <c>poly check</c> drives; hover, definition and symbols read <see cref="DslOutline"/>.
 /// </summary>
 public sealed class LspServer {
     private readonly LspTransport _transport;
@@ -46,12 +46,12 @@ public sealed class LspServer {
                     Respond(id, error: new JsonObject { ["code"] = -32603, ["message"] = ex.Message });
                 }
                 catch (Exception ex) {
-                    _stderr.WriteLine($"polyc lsp: {ex.Message}");
+                    _stderr.WriteLine($"poly lsp: {ex.Message}");
                 }
             }
         }
         catch (Exception ex) {
-            _stderr.WriteLine($"polyc lsp: protocol failure: {ex.Message}");
+            _stderr.WriteLine($"poly lsp: protocol failure: {ex.Message}");
             return 2;
         }
         WaitForChecks();
@@ -68,7 +68,7 @@ public sealed class LspServer {
                         ["definitionProvider"] = true,
                         ["documentSymbolProvider"] = true,
                     },
-                    ["serverInfo"] = new JsonObject { ["name"] = "polyc" },
+                    ["serverInfo"] = new JsonObject { ["name"] = "poly" },
                 });
                 break;
             case "initialized":

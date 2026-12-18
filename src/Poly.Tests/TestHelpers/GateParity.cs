@@ -1,4 +1,4 @@
-using Polyc;
+using Poly.Hosting;
 
 namespace Poly.Tests.TestHelpers;
 
@@ -10,10 +10,10 @@ internal sealed record GateParityResult(
     string? SimulateSummary,
     bool? CSharp,
     string? CSharpSummary,
-    bool? PolycCheck,
-    string? PolycSummary) {
+    bool? PolyCheck,
+    string? PolySummary) {
     /// <summary>Accepted by analysis implies accepted by every other door (#679 GateParity).</summary>
-    public bool Holds => !Analysis || (Simulate is true && CSharp is true && PolycCheck is true);
+    public bool Holds => !Analysis || (Simulate is true && CSharp is true && PolyCheck is true);
 
     /// <summary>The scenario the generated-C# door built, for a caller that runs more steps on the same compile; null when that door did not compile.</summary>
     public ParityScenario? Scenario => LazyScenario?.Value;
@@ -22,14 +22,14 @@ internal sealed record GateParityResult(
 
     public override string ToString() =>
         $"analysis={Analysis} ({AnalysisSummary}); simulate={Simulate} ({SimulateSummary}); " +
-        $"csharp={CSharp} ({CSharpSummary}); polyc check={PolycCheck} ({PolycSummary})";
+        $"csharp={CSharp} ({CSharpSummary}); poly check={PolyCheck} ({PolySummary})";
 }
 
 /// <summary>
 /// GateParity (#679, provider T-05): one document through every door. Domain analysis (<c>poly_define</c>);
 /// if it accepts, the VM (<c>poly_simulate</c> over the given steps, every step must succeed), the generated C#
 /// (the session's lowered module printed by <c>CSharpGenerator</c> and compiled with Roslyn, as
-/// <see cref="ParityScenario"/> does) and <c>polyc check</c> (analysis, Lower and the VM compile).
+/// <see cref="ParityScenario"/> does) and <c>poly check</c> (analysis, Lower and the VM compile).
 /// The rule it states is "accepted by analysis implies accepted by every door".
 /// </summary>
 internal static class GateParity {
@@ -62,7 +62,7 @@ internal static class GateParity {
 
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var exit = PolycApp.Run(["check"], new StringReader(dsl), true, stdout, stderr);
+        var exit = PolyApp.Run(["check"], new StringReader(dsl), true, stdout, stderr);
 
         return new GateParityResult(
             true, define.Summary,

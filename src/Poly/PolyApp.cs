@@ -1,43 +1,77 @@
+using System.CommandLine;
+using System.CommandLine.Help;
 using System.Diagnostics;
 
 using Poly.Compilation;
 using Poly.DomainModeling.Compile;
 
-namespace Polyc;
+namespace Poly.Hosting;
 
 /// <summary>The <c>build</c> and <c>check</c> commands. Testable: all I/O is passed in.</summary>
-internal static class PolycApp {
+internal static class PolyApp {
     public static int Run(
         string[] args,
         TextReader stdin,
         bool stdinRedirected,
         TextWriter stdout,
         TextWriter stderr) {
+        var root = PolyCommand.CreateRoot(new PolyIo(stdin, stdinRedirected));
         try {
-            return RunCore(args, stdin, stdinRedirected, stdout, stderr);
+            if (args.Length == 0) {
+                WriteHelp(root, command: null, stderr);
+                return 1;
+            }
+            var parseResult = root.Parse(args);
+            if (parseResult.Errors.Count > 0 && parseResult.Action is not HelpAction) {
+                foreach (var error in parseResult.Errors)
+                    stderr.WriteLine($"poly: {error.Message}");
+                var command = parseResult.CommandResult.Command;
+                WriteHelp(root, ReferenceEquals(command, root) ? null : command.Name, stderr);
+                return 1;
+            }
+            var configuration = new InvocationConfiguration {
+                Output = stdout,
+                Error = stderr,
+                EnableDefaultExceptionHandler = false,
+            };
+            return parseResult.Invoke(configuration);
         }
         catch (Exception ex) {
-            stderr.WriteLine($"polyc: unexpected failure: {ex}");
+            stderr.WriteLine($"poly: unexpected failure: {ex}");
             return 2;
         }
     }
 
-    private static int RunCore(string[] args, TextReader stdin, bool stdinRedirected, TextWriter stdout, TextWriter stderr) {
-        if (args.Length == 0 || args[0] is not ("build" or "check")) {
-            stderr.WriteLine(Options.Usage);
-            return 1;
-        }
-        var options = Options.Parse(args, out var error);
-        if (options is null) {
-            stderr.WriteLine($"polyc: {error}");
-            stderr.WriteLine(Options.Usage);
-            return 1;
-        }
+    private static void WriteHelp(Command root, string? command, TextWriter writer) {
+        string[] args = command is null ? ["--help"] : [command, "--help"];
+        var configuration = new InvocationConfiguration {
+            Output = writer,
+            Error = writer,
+            EnableDefaultExceptionHandler = false,
+        };
+        root.Parse(args).Invoke(configuration);
+    }
 
+    internal static int RunOptions(
+        Options options,
+        TextReader stdin,
+        bool stdinRedirected,
+        TextWriter stdout,
+        TextWriter stderr) {
+        try {
+            return RunCore(options, stdin, stdinRedirected, stdout, stderr);
+        }
+        catch (Exception ex) {
+            stderr.WriteLine($"poly: unexpected failure: {ex}");
+            return 2;
+        }
+    }
+
+    private static int RunCore(Options options, TextReader stdin, bool stdinRedirected, TextWriter stdout, TextWriter stderr) {
         var inputs = new List<(string File, string Text)>();
         if (options.Paths.Count == 0) {
             if (!stdinRedirected) {
-                stderr.WriteLine(Options.Usage);
+                WriteHelp(PolyCommand.CreateRoot(new PolyIo(stdin, stdinRedirected)), options.Command, stderr);
                 return 1;
             }
             inputs.Add(("<stdin>", stdin.ReadToEnd()));
@@ -53,12 +87,12 @@ internal static class PolycApp {
                     inputs.Add((path, File.ReadAllText(path)));
                 }
                 else {
-                    stderr.WriteLine($"polyc: no such file or directory: {path}");
+                    stderr.WriteLine($"poly: no such file or directory: {path}");
                     return 1;
                 }
             }
             if (inputs.Count == 0) {
-                stderr.WriteLine("polyc: no .poly files found.");
+                stderr.WriteLine("poly: no .poly files found.");
                 return 1;
             }
         }
@@ -104,7 +138,7 @@ internal static class PolycApp {
             foreach (var line in DiagnosticFormat.TextLines(all, options.Verbosity))
                 stdout.WriteLine(line);
             if (options.Command == "build" && errors == 0)
-                stdout.WriteLine($"polyc: wrote {written.Count} file(s).{CompileDependencies(written)}");
+                stdout.WriteLine($"poly: wrote {written.Count} file(s).{CompileDependencies(written)}");
         }
         return errors > 0 || (options.WarnAsError && warnings > 0) ? 1 : 0;
     }
@@ -185,7 +219,7 @@ internal static class PolycApp {
                         System.Text.Json.JsonSerializer.Serialize(findings, new System.Text.Json.JsonSerializerOptions { WriteIndented = true })));
                 }
                 else {
-                    return new PlanFailure($"Artifact type '{type}' is not a file or a report, so polyc cannot write it.");
+                    return new PlanFailure($"Artifact type '{type}' is not a file or a report, so poly cannot write it.");
                 }
             }
         }

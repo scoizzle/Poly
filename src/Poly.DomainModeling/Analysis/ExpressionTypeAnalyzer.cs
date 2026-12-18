@@ -746,7 +746,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     /// <summary>
     /// The first operand, down the <c>+ - * / %</c> or unary-minus spine of <paramref name="value"/>, that is a
     /// <c>match</c> that may be absent (T-09a). Over an optional target the sum is absent when it is, on every host;
-    /// into a required target the C# compiler rejects a <c>long?</c> (CS0266) and the VM and <c>polyc</c> refuse it,
+    /// into a required target the C# compiler rejects a <c>long?</c> (CS0266) and the VM and <c>poly</c> refuse it,
     /// so analysis refuses it at the match.
     /// </summary>
     private MatchExpr? AbsentMatchOperand(

@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
 
-using Poly.Tests.Polyc;
+using Poly.Tests.Hosting;
 
 namespace Poly.IntegrationTests.TestHelpers;
 
@@ -22,22 +22,22 @@ internal sealed record ChildSpec(string Dll, IReadOnlyList<string> Args) {
 internal sealed record ProcessResult(
     int ExitCode, string Stdout, string Stderr, TimeSpan Duration, long StdoutDroppedChars, long StderrDroppedChars) {
     public bool Succeeded => ExitCode == 0;
-    public bool IsAborted => ExitCode == PolycProcess.AbortExitCode;
+    public bool IsAborted => ExitCode == PolyProcess.AbortExitCode;
 }
 
-internal class PolycChildException(string message, int processId, bool killed, Exception? inner = null) : Exception(message, inner) {
+internal class PolyChildException(string message, int processId, bool killed, Exception? inner = null) : Exception(message, inner) {
     public int ProcessId { get; } = processId;
     public bool Killed { get; } = killed;
 }
 
-internal sealed class PolycTimeoutException(string message, int processId) : PolycChildException(message, processId, killed: true);
+internal sealed class PolyTimeoutException(string message, int processId) : PolyChildException(message, processId, killed: true);
 
 /// <summary>A write to an MCP host's stdin failed; the message carries the host's stderr tail at that moment.</summary>
 internal sealed class McpWriteException(string message, Exception inner) : IOException(message, inner);
 
-/// <summary>The one place under Poly.IntegrationTests that starts a polyc or MCP child. Every path is
+/// <summary>The one place under Poly.IntegrationTests that starts a poly or MCP child. Every path is
 /// acquire slot -> start -> drain (bounded, chunked) -> kill tree -> bounded wait -> release.</summary>
-internal static class PolycProcess {
+internal static class PolyProcess {
     /// <summary>128 + SIGABRT(6): what .NET's Unix <see cref="Process.ExitCode"/> reports for an aborted child (measured).</summary>
     public const int AbortExitCode = 134;
     public const int StdoutCapBytes = 1 << 20;
@@ -79,17 +79,17 @@ internal static class PolycProcess {
             await StopDrains(drainCts, drains);
             if (linked.IsCancellationRequested)
                 throw new OperationCanceledException("Child run cancelled; the process tree was killed.", linked.Token);
-            throw new PolycTimeoutException($"Child {child.Pid} exceeded {timeout.TotalSeconds:0.###} s and was killed.", child.Pid);
+            throw new PolyTimeoutException($"Child {child.Pid} exceeded {timeout.TotalSeconds:0.###} s and was killed.", child.Pid);
         }
         await StopDrains(drainCts, drains);
         return new ProcessResult(process.ExitCode, stdout.Text, stderr.Text, started.Elapsed, stdout.Dropped, stderr.Dropped);
     }
 
     public static Task<ProcessResult> CheckAsync(string path, string? seed = null, CancellationToken ct = default) =>
-        RunAsync(PolycSpec(["check", path], seed, null, null), ct);
+        RunAsync(PolySpec(["check", path], seed, null, null), ct);
 
     public static Task<ProcessResult> CheckTextAsync(string poly, string? seed = null, CancellationToken ct = default) {
-        var spec = PolycSpec(["check"], seed, null, null);
+        var spec = PolySpec(["check"], seed, null, null);
         var env = new Dictionary<string, string?>(spec.Env!) { ["POLY_CHILD_STDIN_CLOSED_BY_PARENT"] = "1" };
         return RunAsync(spec with { StdinText = poly, Env = env }, ct);
     }
@@ -102,10 +102,10 @@ internal static class PolycProcess {
                 args.Add("--artifact");
                 args.Add(artifact);
             }
-        return RunAsync(PolycSpec(args, seed, target, null), ct);
+        return RunAsync(PolySpec(args, seed, target, null), ct);
     }
 
-    /// <summary>The one MCP host: <c>polyc mcp</c>. It holds a gate slot and is killed as a tree on dispose.</summary>
+    /// <summary>The one MCP host: <c>poly mcp</c>. It holds a gate slot and is killed as a tree on dispose.</summary>
     public static async Task<McpClient> McpAsync(TimeSpan? readTimeout = null, CancellationToken ct = default) {
         var (dll, _) = HostFiles("Poly");
         using var linked = Link(ct);
@@ -129,7 +129,7 @@ internal static class PolycProcess {
         var configuration = baseDirectory.Parent!.Name;
         var framework = baseDirectory.Name;
         var project = name == "Poly" ? "src/Poly" : name;
-        var output = Path.Combine(PolycTestSupport.RepoRoot(), project, "bin", configuration, framework);
+        var output = Path.Combine(HostingTestSupport.RepoRoot(), project, "bin", configuration, framework);
         var fallback = (Dll: Path.Combine(output, name + ".dll"), Config: Path.Combine(output, name + ".runtimeconfig.json"));
         if (File.Exists(fallback.Dll) && File.Exists(fallback.Config))
             return fallback;
@@ -137,7 +137,7 @@ internal static class PolycProcess {
             $"Host '{name}' not found. Expected {beside.Dll} + {beside.Config}, or {fallback.Dll} + {fallback.Config}. Build the solution first; the tests never build.");
     }
 
-    private static ChildSpec PolycSpec(List<string> args, string? seed, string? target, IReadOnlyDictionary<string, string?>? env) {
+    private static ChildSpec PolySpec(List<string> args, string? seed, string? target, IReadOnlyDictionary<string, string?>? env) {
         if (seed is not null) {
             args.Add("--seed");
             args.Add(seed);
@@ -289,7 +289,7 @@ internal static class PolycProcess {
         /// <see cref="AggregateException"/> (one descendant already gone), a disposed <see cref="Process"/> throws
         /// <see cref="ObjectDisposedException"/>, and a signal can raise Win32 or InvalidOperation. None of those may
         /// escape <see cref="Dispose"/>, RunAsync's cancel/timeout catch (StopDrains must still run and the original
-        /// OCE/<see cref="PolycTimeoutException"/> must surface), or the MCP lifetime timer callback.</summary>
+        /// OCE/<see cref="PolyTimeoutException"/> must surface), or the MCP lifetime timer callback.</summary>
         public void KillAndWait() {
             try {
                 if (!Process.HasExited)
@@ -407,15 +407,15 @@ internal static class PolycProcess {
 /// Every read has a total deadline and the client has an absolute lifetime.</summary>
 internal sealed class McpClient : IDisposable {
     public const int MaxLineChars = 1 << 20;
-    private readonly PolycProcess.ManagedChild _child;
+    private readonly PolyProcess.ManagedChild _child;
     private readonly TimeSpan _readTimeout;
     private readonly CancellationTokenSource _life;
-    private readonly PolycProcess.BoundedText _stderr = new(0, PolycProcess.StderrTailChars);
+    private readonly PolyProcess.BoundedText _stderr = new(0, PolyProcess.StderrTailChars);
     private readonly char[] _buffer = new char[8192];
     private readonly StringBuilder _line = new();
     private int _pos, _len, _id;
 
-    internal McpClient(PolycProcess.ManagedChild child, TimeSpan readTimeout) {
+    internal McpClient(PolyProcess.ManagedChild child, TimeSpan readTimeout) {
         _child = child;
         _readTimeout = readTimeout;
         Lifetime = TimeSpan.FromSeconds(150);
@@ -424,7 +424,7 @@ internal sealed class McpClient : IDisposable {
         _life = CancellationTokenSource.CreateLinkedTokenSource(testToken);
         _life.CancelAfter(Lifetime);
         _life.Token.Register(() => child.KillAndWait());
-        _ = PolycProcess.Drain(child.Process.StandardError, _stderr, CancellationToken.None);
+        _ = PolyProcess.Drain(child.Process.StandardError, _stderr, CancellationToken.None);
     }
 
     public string? Instructions { get; private set; }
@@ -435,7 +435,7 @@ internal sealed class McpClient : IDisposable {
         var response = await CallAsync("initialize", new JsonObject {
             ["protocolVersion"] = protocolVersion,
             ["capabilities"] = new JsonObject(),
-            ["clientInfo"] = new JsonObject { ["name"] = "polyc-test", ["version"] = "1" },
+            ["clientInfo"] = new JsonObject { ["name"] = "poly-test", ["version"] = "1" },
         });
         using (var deadline = NewDeadline(_readTimeout))
             await SendAsync(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" }, deadline.Token, _readTimeout);

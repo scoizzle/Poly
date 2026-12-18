@@ -1,12 +1,12 @@
 using Poly.Compilation;
 using Poly.Extensions.Product;
 
-namespace Poly.Tests.Polyc;
+namespace Poly.Tests.Hosting;
 
 /// <summary>
 /// #552: <c>Poly.Extensions.Storage.MySql</c> ships, but the product catalog does not load it (no host
 /// provider arm), so <c>uses mysql</c> is refused. The refusal names the pack and the reason
-/// instead of reporting it as an unknown id, on both catalogs polyc and MCP share.
+/// instead of reporting it as an unknown id, on both catalogs poly and MCP share.
 /// </summary>
 public sealed class MySqlPackSelectionTests {
     private const string Doc = "domain L\nuses mysql\n\nJob: entity {\n  N: Number\n}\n";
@@ -30,7 +30,7 @@ public sealed class MySqlPackSelectionTests {
     }
 
     /// <summary>
-    /// The MCP harness simulates from <see cref="ProductCatalog.Model"/> and polyc from
+    /// The MCP harness simulates from <see cref="ProductCatalog.Model"/> and poly from
     /// <see cref="ProductCatalog.Catalog"/>: one catalog constructor, so one refusal.
     /// </summary>
     [Test]

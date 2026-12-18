@@ -34,7 +34,7 @@ src/Poly.DomainModeling/       Domain AST, ontology, analysis and lowering
 src/Poly.Extensions.Dsl/       The built-in .poly text front end (tokens, grammar, parser, printer, outline/edit)
 src/Poly.Extensions.Storage/   Generic storage facet/analyzer/model/libraries and SQL type maps
 src/Poly.Tests/                Test suite (TUnit)
-src/Poly.Mcp/                  MCP tool surface (class library; the host is `polyc mcp`)
+src/Poly.Mcp/                  MCP tool surface (class library; the host is `poly mcp`)
 src/Poly.Benchmarks/           BenchmarkDotNet benchmarks
 src/Poly.Runtime/              BCL-only contract the emitted C# names (storage port, constraint failure)
 
@@ -77,14 +77,14 @@ Order: entity {
 }
 ```
 
-### Check and build with polyc
+### Check and build with poly
 
 ```bash
 dotnet run --project src/Poly/Poly.csproj -- check Orders.poly
-dotnet run --project src/Poly/Poly.csproj -- build Orders.poly --out ./polyc-out
+dotnet run --project src/Poly/Poly.csproj -- build Orders.poly --out ./poly-out
 ```
 
-`polyc check` runs the same pipeline as `build` (load, parse, evolve, analyze, lower) and writes
+`poly check` runs the same pipeline as `build` (load, parse, evolve, analyze, lower) and writes
 nothing. `build` writes `<out>/<DomainName>/`. A directory means every `*.poly` directly in it,
 each its own compilation unit; with no path and piped stdin, stdin is one document.
 
@@ -100,23 +100,23 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   `[storage, persistence]`; `--seed authoring` is an alias for the same set (CLI only) and
   `--seed language` loads no ids. A document's non-empty `uses` list replaces the seed, so a `unique` property
   needs `persistence` or a vendor library (`sqlite`, `sqlserver`) in that list: a loaded library
-  that compiles no `unique` is `DMLIB001` at define time in `polyc`, `poly_define`,
+  that compiles no `unique` is `DMLIB001` at define time in `poly`, `poly_define`,
   `validate_dsl` and the DslCompiler facade, rather than a silently dropped constraint.
   An unknown id is `DSL0002` on its header token.
-- **`polyc build` output:** a domain that lists no `uses` writes `<Domain>DbContext.cs`
+- **`poly build` output:** a domain that lists no `uses` writes `<Domain>DbContext.cs`
   (persistence is implicit), and a `unique` entity's `Create` gains a `db` parameter.
 - **`--target <id>`** is the host target forwarded to the compile. Known targets: `posix`. Any
   other id, including a wrong-case spelling, is `DSL0005` and the message lists the known
   targets. It is a host fact, never read from a `uses` line. A package that declares targets
   (for example `uses posix`) is `DMCON004` when the host target is absent or not one the package
-  declares; the target does not change the surface fingerprint. `polyc build` and `polyc check`
-  are the only doors that carry a target in this slice; `polyc lsp` and the MCP tools name none,
+  declares; the target does not change the surface fingerprint. `poly build` and `poly check`
+  are the only doors that carry a target in this slice; `poly lsp` and the MCP tools name none,
   so `uses posix` is refused there until they forward one.
-- **`polyc lsp`** serves diagnostics, hover, go-to-definition and document symbols over stdio;
+- **`poly lsp`** serves diagnostics, hover, go-to-definition and document symbols over stdio;
   its diagnostics are the `check --format json` records. A malformed notification is reported and
-  the server keeps serving; a broken frame exits 2. **`polyc mcp`** serves the seven tools below.
+  the server keeps serving; a broken frame exits 2. **`poly mcp`** serves the seven tools below.
 - **Install:** `dotnet pack src/Poly/Poly.csproj` then
-  `dotnet tool install --tool-path .tools --add-source <nupkg-dir> Poly.Polyc`, or
+  `dotnet tool install --tool-path .tools --add-source <nupkg-dir> Poly`, or
   `dotnet publish src/Poly/Poly.csproj -c Release -p:PublishSingleFile=true` for a single file.
   Framework-dependent is enough; there is no native AOT build.
 
@@ -124,7 +124,7 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
 
 ```bash
 # Build
-dotnet build src/Poly.Benchmarks/Poly.Benchmarks.csproj
+dotnet build Poly.slnx
 
 # Run tests (TUnit)
 dotnet run --project src/Poly.Tests/Poly.Tests.csproj
@@ -146,7 +146,7 @@ For the full DSL syntax reference, see [`src/Poly.Mcp/Docs/poly-dsl-guide.md`](s
 
 ## MCP Tools
 
-The MCP server (`polyc mcp`, stdio) provides **seven outcome tools** for agents to describe the domain they are working in, prove it, and produce what the task needs:
+The MCP server (`poly mcp`, stdio) provides **seven outcome tools** for agents to describe the domain they are working in, prove it, and produce what the task needs:
 
 - **Describe:** `poly_guide`, `poly_workspace`, `poly_define`.
 - **Prove:** `poly_check` (`proven` / `violated` / `unknown`): `proven` only when every write is verified against its range, length, pattern and equals constraints, `unknown` while any is not.

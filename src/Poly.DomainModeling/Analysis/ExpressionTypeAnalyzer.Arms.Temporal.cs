@@ -8,7 +8,7 @@ namespace Poly.DomainModeling.Analysis;
 
 // Temporal arms (T-10a): a date offset by a count or a duration, the optional-date refusal, and the site stamp a
 // pack-owned bare duration reads. Every shape here either means the same on the simulator, the generated C# and
-// `polyc check`, or is a positioned error.
+// `poly check`, or is a positioned error.
 
 internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     /// <summary>Where an expression sits (assign value, create initializer, comparison operand); keyed per node, so equal records never share one.</summary>

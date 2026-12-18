@@ -17,7 +17,7 @@ namespace Poly.Tests.DomainModeling.Compile;
 /// C-05 (#684): a constraint no loaded library compiles is a positioned analysis error
 /// (<c>DMLIB001</c>), not a silent drop. <c>unique</c> is the one shipped record: its
 /// guard is the storage port, so a document that lists <c>uses</c> without
-/// <c>persistence</c> or a vendor library is refused at define time in <c>polyc</c>,
+/// <c>persistence</c> or a vendor library is refused at define time in <c>poly</c>,
 /// <c>poly_define</c> and the <c>DslCompiler</c> facade.
 /// </summary>
 public class ConstraintCoverageTests {
@@ -153,7 +153,7 @@ public class ConstraintCoverageTests {
     }
 
     [Test]
-    public async Task Polyc_UsesHttpAlone_Unique_IsPlacedDMLIB001() {
+    public async Task Poly_UsesHttpAlone_Unique_IsPlacedDMLIB001() {
         const string Text = "domain HttpOnly\nuses http\n\nAccount: entity {\n  Email: Text unique\n}\n";
 
         var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)).Compile(Text, "http-only.poly");
@@ -175,7 +175,7 @@ public class ConstraintCoverageTests {
         await Assert.That(rejected.Success).IsFalse();
         await Assert.That(rejected.Errors).IsNotNull();
         // The facade reports messages, not codes (it never has); the code is DMLIB001 at the
-        // PolyCompiler seam, which test Polyc_UsesHttpAlone_Unique_IsPlacedDMLIB001 pins.
+        // PolyCompiler seam, which test Poly_UsesHttpAlone_Unique_IsPlacedDMLIB001 pins.
         await Assert.That(rejected.Errors!.Any(e => e.Contains("has no compiler", StringComparison.Ordinal))).IsTrue();
         await Assert.That(rejected.Errors.Any(e => e.Contains("uses persistence", StringComparison.Ordinal))).IsTrue();
 

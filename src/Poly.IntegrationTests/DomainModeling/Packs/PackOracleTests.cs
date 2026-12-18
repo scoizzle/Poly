@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 namespace Poly.IntegrationTests.DomainModeling.Packs;
 
 /// <summary>
-/// The PackOracle harness (theme #687, slice P-01): a fixture compiled exactly as polyc does,
+/// The PackOracle harness (theme #687, slice P-01): a fixture compiled exactly as poly does,
 /// Roslyn-emitted, booted as a bounded child process on file SQLite. Boot tests carry
 /// <c>OracleSubset</c> (the two PR-tier domains, OQ-10) or <c>OracleFull</c>. The harness's own
 /// mechanics (cache, timeout, orphan hook, sweep) carry no oracle category.

@@ -1,9 +1,9 @@
 using Poly.Compilation;
 using Poly.Extensions.Product;
 
-namespace Poly.Tests.Polyc;
+namespace Poly.Tests.Hosting;
 
-public class PolycCompileTests {
+public class PolyCompileTests {
     private static PolyCompiler Compiler(string seed = "authoring") =>
         new(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.Catalog.Seed(seed)));
 
@@ -34,7 +34,7 @@ public class PolycCompileTests {
 
     [Test]
     public async Task Compile_WarningsOnly_SucceedsAndReportsWarning() {
-        var result = Compiler().Compile(PolycTestSupport.Hotel(), "hotel.poly");
+        var result = Compiler().Compile(HostingTestSupport.Hotel(), "hotel.poly");
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Files.Count).IsGreaterThan(0);
         // hotel.poly also carries unverified-write warnings (DMCS003, Q4) that sort before DMREL002.
@@ -46,7 +46,7 @@ public class PolycCompileTests {
 
     [Test]
     public async Task Compile_ManyErrors_ReportsEveryOne() {
-        var result = Compiler().Compile(PolycTestSupport.ManyErrors(12), "broken.poly");
+        var result = Compiler().Compile(HostingTestSupport.ManyErrors(12), "broken.poly");
         var errors = result.Diagnostics.Where(d => d.IsError).ToList();
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(errors.Count).IsGreaterThanOrEqualTo(12);
@@ -129,10 +129,10 @@ public class PolycCompileTests {
     public async Task Compile_AuthoringSeed_IsDefaultWhenNoUses() {
         // A uniqueless document: a bare seed would be DMLIB001 for `unique` (C-05), and this test
         // pins seed selection, not the constraint-compiler rule.
-        var result = Compiler().Compile(PolycTestSupport.UniquelessOrders, "orders.poly");
+        var result = Compiler().Compile(HostingTestSupport.UniquelessOrders, "orders.poly");
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Domain!.Extensions).Contains("storage");
-        var language = Compiler("language").Compile(PolycTestSupport.UniquelessOrders, "orders.poly");
+        var language = Compiler("language").Compile(HostingTestSupport.UniquelessOrders, "orders.poly");
         await Assert.That(language.Succeeded).IsTrue();
         await Assert.That(language.Domain!.Extensions).DoesNotContain("storage");
     }
@@ -331,7 +331,7 @@ public class PolycCompileTests {
     /// </summary>
     [Test]
     public async Task NoUses_ExtensionsAreTheProductImplicitSet() {
-        var result = global::Polyc.Options.CreateCompiler(null)
+        var result = global::Poly.Hosting.Options.CreateCompiler(null)
             .Compile("domain D\nA: entity {\n  X: Text\n}\n", "x.poly");
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Domain!.Extensions).IsEquivalentTo(new[] { "storage", "persistence" });
@@ -370,9 +370,9 @@ public class PolycCompileTests {
     [Test]
     public async Task SeedAuthoring_FoldsIntoTheImplicitSet() {
         const string text = "domain D\nA: entity {\n  X: Text\n}\n";
-        var explicitAuthoring = global::Polyc.Options.CreateCompiler("authoring").Compile(text, "x.poly");
-        var omitted = global::Polyc.Options.CreateCompiler(null).Compile(text, "x.poly");
-        var language = global::Polyc.Options.CreateCompiler("language").Compile(text, "x.poly");
+        var explicitAuthoring = global::Poly.Hosting.Options.CreateCompiler("authoring").Compile(text, "x.poly");
+        var omitted = global::Poly.Hosting.Options.CreateCompiler(null).Compile(text, "x.poly");
+        var language = global::Poly.Hosting.Options.CreateCompiler("language").Compile(text, "x.poly");
 
         await Assert.That(explicitAuthoring.Session!.Extensions.SequenceEqual(["storage", "persistence"])).IsTrue();
         await Assert.That(omitted.Session!.Extensions.SequenceEqual(["storage", "persistence"])).IsTrue();

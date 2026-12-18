@@ -6,11 +6,11 @@ using System.Threading.Channels;
 using Poly.Compilation;
 using Poly.Extensions.Product;
 
-using Polyc.Lsp;
+using Poly.Hosting.Lsp;
 
-namespace Poly.Tests.Polyc;
+namespace Poly.Tests.Hosting;
 
-public class PolycLspTests {
+public class PolyLspTests {
     private sealed class Client : IDisposable {
         private readonly AnonymousPipeServerStream _toServer = new(PipeDirection.Out);
         private readonly AnonymousPipeServerStream _fromServer = new(PipeDirection.In);
@@ -42,8 +42,8 @@ public class PolycLspTests {
                 catch (Exception ex) {
                     _exit.TrySetException(ex);
                 }
-            }) { IsBackground = true, Name = "polyc-lsp-test-server" };
-            _readerThread = new Thread(ReadMessages) { IsBackground = true, Name = "polyc-lsp-test-reader" };
+            }) { IsBackground = true, Name = "poly-lsp-test-server" };
+            _readerThread = new Thread(ReadMessages) { IsBackground = true, Name = "poly-lsp-test-reader" };
             _serverThread.Start();
             _readerThread.Start();
         }
@@ -181,7 +181,7 @@ public class PolycLspTests {
             .Because("the server or the reader is still blocked 5s after Dispose");
     }
 
-    private const string Uri = "file:///tmp/polyc-lsp/orders.poly";
+    private const string Uri = "file:///tmp/poly-lsp/orders.poly";
     private static readonly string File = LspServer.FileOf(Uri);
 
     private static JsonObject Doc(string uri) => new() { ["uri"] = uri };
@@ -207,14 +207,14 @@ public class PolycLspTests {
         await Assert.That(init["result"]!["capabilities"]!["hoverProvider"]!.GetValue<bool>()).IsTrue();
         client.Notify("initialized", []);
 
-        var broken = PolycTestSupport.ManyErrors(2);
+        var broken = HostingTestSupport.ManyErrors(2);
         Open(client, broken);
         var first = Published(client.NextPublish());
         var expected = CheckJson(broken);
         await Assert.That(first.Count).IsGreaterThanOrEqualTo(2);
         await Assert.That(first.SequenceEqual(expected)).IsTrue();
 
-        var fixedText = PolycTestSupport.Orders;
+        var fixedText = HostingTestSupport.Orders;
         client.Notify("textDocument/didChange", new JsonObject {
             ["textDocument"] = new JsonObject { ["uri"] = Uri, ["version"] = 2 },
             ["contentChanges"] = new JsonArray(new JsonObject { ["text"] = fixedText }),
@@ -228,7 +228,7 @@ public class PolycLspTests {
     /// <summary>
     /// C-03 carry (pin, green on master): the language server's default seed is the one
     /// <c>Options.CreateCompiler(null)</c> builds, so a no-<c>uses</c> document with a
-    /// <c>unique</c> property is judged the same as in <c>polyc check</c>.
+    /// <c>unique</c> property is judged the same as in <c>poly check</c>.
     /// </summary>
     [Test]
     public async Task LspServer_DefaultSeed_MatchesCreateCompilerNull() {
@@ -238,7 +238,7 @@ public class PolycLspTests {
         Open(client, text);
         var published = Published(client.NextPublish());
 
-        var viaOptions = global::Polyc.Options.CreateCompiler(null).Compile(text, File);
+        var viaOptions = global::Poly.Hosting.Options.CreateCompiler(null).Compile(text, File);
         var expected = JsonNode.Parse(DiagnosticFormat.Report([viaOptions], []))!.AsArray()
             .Select(n => DiagnosticFormat.FromJson(n!)).ToList();
         await Assert.That(published.Select(d => d.Code).SequenceEqual(expected.Select(d => d.Code))).IsTrue();
@@ -306,7 +306,7 @@ public class PolycLspTests {
     public async Task MalformedNotification_KeepsServing() {
         using var client = new Client();
         client.Request("initialize", new JsonObject());
-        Open(client, PolycTestSupport.Orders);
+        Open(client, HostingTestSupport.Orders);
         client.NextPublish();
         client.Notify("textDocument/didChange", new JsonObject {
             ["textDocument"] = new JsonObject { ["uri"] = Uri, ["version"] = 2 },

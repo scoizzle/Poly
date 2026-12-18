@@ -20,7 +20,7 @@ public class McpProtocolTests {
 
     [Test]
     public async Task CallerErrors_ReturnTypedErrors_AtTheWire() {
-        using var host = await PolycProcess.McpAsync(TimeSpan.FromSeconds(20));
+        using var host = await PolyProcess.McpAsync(TimeSpan.FromSeconds(20));
         await host.InitializeAsync();
         var workspace = await OpenWorkspaceAsync(host);
 
@@ -94,7 +94,7 @@ public class McpProtocolTests {
     /// </summary>
     [Test]
     public async Task Simulate_StepsAsArray_RunsTheSameScenarioAsItsJsonText() {
-        using var host = await PolycProcess.McpAsync(TimeSpan.FromSeconds(20));
+        using var host = await PolyProcess.McpAsync(TimeSpan.FromSeconds(20));
         await host.InitializeAsync();
         var workspace = await OpenWorkspaceAsync(host);
         await host.ToolAsync("poly_define", new JsonObject { ["workspace"] = workspace, ["poly"] = Valid });

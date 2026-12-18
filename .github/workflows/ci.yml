@@ -137,7 +137,7 @@ jobs:
           --diagnostic --diagnostic-output-directory "$RUNNER_TEMP/test-diag" --diagnostic-synchronous-write
 
       # Poly.Tests is in-process (#1133). The end-to-end checks that genuinely need a child process
-      # (a booted pack app over HTTP, polyc over stdio, the child harness) live here, under the same
+      # (a booted pack app over HTTP, poly mcp over stdio, the child harness) live here, under the same
       # deadline wrapper, memory watchdog and run-level timeout. No diagnostic log: a start/end record
       # per booted child would be dominated by the children's own output, and the kernel-messages step
       # below already covers the starved-runner case for both projects.

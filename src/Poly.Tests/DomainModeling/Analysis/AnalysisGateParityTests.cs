@@ -15,7 +15,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 
 /// <summary>
 /// GateParity (#679, T-05): a document analysis accepts is accepted by every door, the VM, the generated C# and
-/// <c>polyc check</c>. <see cref="GateParity"/> runs them; each row here is a document and the steps it simulates.
+/// <c>poly check</c>. <see cref="GateParity"/> runs them; each row here is a document and the steps it simulates.
 /// </summary>
 public class AnalysisGateParityTests {
     private static bool Evaluated(HarnessStep step) =>
@@ -129,7 +129,7 @@ public class AnalysisGateParityTests {
         await Assert.That(result.Analysis).IsTrue().Because($"{shape}: {result}");
         await Assert.That(result.Simulate is true).IsTrue().Because($"{shape}: {result}");
         await Assert.That(result.CSharp is true).IsTrue().Because($"{shape}: {result}");
-        await Assert.That(result.PolycCheck is true).IsTrue().Because($"{shape}: {result}");
+        await Assert.That(result.PolyCheck is true).IsTrue().Because($"{shape}: {result}");
     }
 
     private const string OrderingDomain = """
@@ -336,7 +336,7 @@ public class AnalysisGateParityTests {
     /// rewrites to <c>left.Subtract(right)</c> (<c>TemporalLowering.DateAddDaysLowering</c>). Any other shape lowers
     /// to a raw subtraction, and the VM refuses it. With the analyzer's exemption widened to every date-typed operand
     /// (this round, then reverted), GateParity recorded these rows: <c>part Stamp - Stamp</c> and
-    /// <c>(Stamp + A) - Stamp</c> failed <c>polyc check</c> ("arithmetic operand is not numeric (got 'DateTime' and
+    /// <c>(Stamp + A) - Stamp</c> failed <c>poly check</c> ("arithmetic operand is not numeric (got 'DateTime' and
     /// 'DateTime')"), and <c>part Due - Due</c> also failed the generated C# (CS0019 on <c>DateOnly - DateOnly</c>).
     /// So analysis rejects them, and the two-property DateTime control passes every door. T-10b owns deciding a date
     /// difference on types, in analysis and lowering together (removing row of the two-property shape rule).
@@ -410,7 +410,7 @@ public class AnalysisGateParityTests {
 
     /// <summary>
     /// T-10a: every temporal expression a DSL author can write means the same on the simulator, the generated C# and
-    /// <c>polyc check</c>, or is a positioned analysis error. An empty <c>refusal</c> row is a GateParity pass (analysis
+    /// <c>poly check</c>, or is a positioned analysis error. An empty <c>refusal</c> row is a GateParity pass (analysis
     /// accepts, every door runs it); any other row is refused at analysis and its message contains the text. Probed on
     /// the base, <c>origin/stream/types</c> @ 0235f244: the refused rows failed on at least one door or the doors
     /// disagreed (the C# did not compile where the simulator ran).
@@ -614,7 +614,7 @@ public class AnalysisGateParityTests {
     /// comparison on every door: an absent operand makes <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c>, <c>&gt;=</c> and <c>==</c>
     /// false and <c>!=</c> true. Each row is one document of twelve policies (six operators, the optional on either side) run
     /// with the optional present and absent; the simulator and the printed C# must agree (<c>AssertAgree</c>) AND equal the
-    /// answer C#'s own lambdas give (<c>Cmp</c>), and <c>polyc check</c> accepts the document.
+    /// answer C#'s own lambdas give (<c>Cmp</c>), and <c>poly check</c> accepts the document.
     /// </summary>
     [Test]
     [Arguments("Date", "OptDue", "Due")]

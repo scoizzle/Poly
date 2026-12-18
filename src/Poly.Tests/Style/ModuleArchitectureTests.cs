@@ -689,6 +689,7 @@ public class ModuleArchitectureTests {
         "Poly" => "DomainModeling",
         "Poly.Runtime" => "Runtime",
         "Poly.Grammar" => "Grammar",
+        "Poly.Introspection" => "Introspection",
         "Poly.Extensions.CSharp" => "CSharp",
         "Poly.Extensions.TestGeneration" => "TestGeneration",
         "Poly.Mcp" => "Mcp",
@@ -734,6 +735,7 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly/Interpretation/", StringComparison.Ordinal)) return "Interpretation";
         if (logicalPath.StartsWith("Poly/DomainModeling/", StringComparison.Ordinal)) return "DomainModeling";
         if (logicalPath.StartsWith("Poly.Grammar/", StringComparison.Ordinal)) return "Grammar";
+        if (logicalPath.StartsWith("Poly.Introspection/", StringComparison.Ordinal)) return "Introspection";
         if (logicalPath.StartsWith("Poly.Runtime/", StringComparison.Ordinal)) return "Runtime";
         if (logicalPath.StartsWith("Poly.Mcp/", StringComparison.Ordinal)) return "Mcp";
         if (logicalPath.StartsWith("Poly.Compile/", StringComparison.Ordinal)) return "Compile";

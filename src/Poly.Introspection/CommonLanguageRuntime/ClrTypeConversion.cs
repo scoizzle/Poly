@@ -6,7 +6,7 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// and safe for concurrent reads.
 /// </summary>
 [DebuggerDisplay("{ToString()}")]
-internal sealed class ClrTypeConversion : ITypeConversion {
+public sealed class ClrTypeConversion : ITypeConversion {
     private ClrTypeConversion(
         ConversionOperatorKind kind, ITypeDefinition source, ITypeDefinition result, ITypeMethod? method) {
         Kind = kind;

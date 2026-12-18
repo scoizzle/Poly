@@ -6,7 +6,7 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// <see cref="OperatorKind.And"/> and <see cref="OperatorKind.Or"/> have no member form: <c>op_BitwiseAnd</c> and
 /// <c>op_BitwiseOr</c> are <see cref="OperatorKind.BitwiseAnd"/> and <see cref="OperatorKind.BitwiseOr"/>.
 /// </summary>
-internal static class ClrSpecialNames {
+public static class ClrSpecialNames {
     /// <summary>The member name for <paramref name="kind"/>, or null when the kind has no member form.</summary>
     public static string? OperatorName(OperatorKind kind) => kind switch {
         OperatorKind.Add => "op_Addition",

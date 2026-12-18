@@ -7,7 +7,7 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// fields, properties, and methods, with immutable frozen collections for fast lookups.
 /// Thread-safe for concurrent reads after construction.
 /// </summary>
-internal sealed class ClrTypeDefinition : IClrTypeDefinition {
+public sealed class ClrTypeDefinition : IClrTypeDefinition {
     private readonly Lazy<IReadOnlyList<ClrTypeField>> _fields;
     private readonly Lazy<IReadOnlyList<ClrPropertyMember>> _properties;
     private readonly Lazy<IReadOnlyList<ClrMethod>> _methods;
@@ -19,7 +19,7 @@ internal sealed class ClrTypeDefinition : IClrTypeDefinition {
     private readonly Lazy<IReadOnlyList<ClrTypeOperator>> _operators;
     private readonly Lazy<IReadOnlyList<ITypeConversion>> _conversions;
 
-    public ClrTypeDefinition(Type type, ClrTypeDefinitionRegistry provider, ITypeSystem owner) {
+    internal ClrTypeDefinition(Type type, ClrTypeDefinitionRegistry provider, ITypeSystem owner) {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(owner);
@@ -95,7 +95,7 @@ internal sealed class ClrTypeDefinition : IClrTypeDefinition {
     /// A CLR sequence shape: an array or a closed <c>IEnumerable&lt;&gt;</c>, and not itself a primitive (so
     /// <c>byte[]</c> stays binary).
     /// </summary>
-    internal bool IsCollectionShape =>
+    public bool IsCollectionShape =>
         RuntimeType != typeof(string) && RuntimeType != typeof(byte[])
         && (RuntimeType.IsArray
             || RuntimeType.GetInterfaces().Any(static i =>
@@ -103,7 +103,7 @@ internal sealed class ClrTypeDefinition : IClrTypeDefinition {
 
     /// <summary>The element a CLR sequence yields: the array's element, the closed <c>IEnumerable&lt;&gt;</c>'s argument,
     /// or <c>object</c> for a non-generic sequence.</summary>
-    internal ITypeDefinition? SequenceElementType {
+    public ITypeDefinition? SequenceElementType {
         get {
             var enumerableType = RuntimeType.IsArray
                 ? null
@@ -134,12 +134,12 @@ internal sealed class ClrTypeDefinition : IClrTypeDefinition {
 
     /// <summary>A CLR nullable form is <c>Nullable&lt;T&gt;</c>; every other definition wraps nothing. C#'s system asks
     /// it (#998 T9: the CLR host's own relation, not a member of the contract).</summary>
-    internal ITypeDefinition? NullableOf =>
+    public ITypeDefinition? NullableOf =>
         Nullable.GetUnderlyingType(RuntimeType) is { } underlying
             ? _provider.GetTypeDefinition(underlying)
             : null;
     /// <summary>The registry that built this definition (C#'s built-in rules make their operators from it).</summary>
-    internal ClrTypeDefinitionRegistry Provider => _provider;
+    public ClrTypeDefinitionRegistry Provider => _provider;
 
     public override string ToString() => FullName;
 
@@ -148,7 +148,7 @@ internal sealed class ClrTypeDefinition : IClrTypeDefinition {
     /// definition's <see cref="Conversions"/> and matched on the ends the item names. A modeled source declares its
     /// own, so this answers it without naming a spelling.
     /// </summary>
-    internal ITypeConversion? FindDeclaredConversion(ITypeDefinition source, ConversionOperatorKind kind) {
+    public ITypeConversion? FindDeclaredConversion(ITypeDefinition source, ConversionOperatorKind kind) {
         foreach (var candidate in new[] { source, (ITypeDefinition)this }) {
             foreach (var conversion in candidate.Conversions) {
                 if (conversion.Kind != kind || conversion.Method is null)
@@ -172,7 +172,7 @@ internal sealed class ClrTypeDefinition : IClrTypeDefinition {
     /// every CLR definition (<c>ObjectAcceptsEveryClrDefinition_IsAssignableFromAndResolveConversionFromAgree</c>).
     /// </summary>
     /// <remarks>The CLR host's own assignability body; C#'s system asks it (#998 T9).</remarks>
-    internal bool AssignsWithoutConversion(ITypeDefinition source) {
+    public bool AssignsWithoutConversion(ITypeDefinition source) {
         ArgumentNullException.ThrowIfNull(source);
         if (RuntimeType == typeof(object))
             return true;

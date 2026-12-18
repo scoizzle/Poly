@@ -7,7 +7,7 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// indexer properties (with parameters). Instances are immutable and safe for concurrent reads.
 /// </summary>
 [DebuggerDisplay("{MemberType} {DeclaringType}.{Name}")]
-internal sealed class ClrTypeProperty : ClrPropertyMember {
+public sealed class ClrTypeProperty : ClrPropertyMember {
     private readonly Lazy<ClrTypeDefinition> _memberType;
     private readonly ClrTypeDefinition _declaringType;
     private readonly PropertyInfo _propertyInfo;
@@ -19,7 +19,7 @@ internal sealed class ClrTypeProperty : ClrPropertyMember {
     private readonly bool _isReadOnly;
     private readonly bool _hasInitSetter;
 
-    public ClrTypeProperty(Lazy<ClrTypeDefinition> memberType, ClrTypeDefinition declaringType, IEnumerable<ClrParameter>? parameters, PropertyInfo propertyInfo) {
+    internal ClrTypeProperty(Lazy<ClrTypeDefinition> memberType, ClrTypeDefinition declaringType, IEnumerable<ClrParameter>? parameters, PropertyInfo propertyInfo) {
         ArgumentNullException.ThrowIfNull(memberType);
         ArgumentNullException.ThrowIfNull(declaringType);
         ArgumentNullException.ThrowIfNull(propertyInfo);

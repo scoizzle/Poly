@@ -7,11 +7,11 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// Exposes the constructed type, declaring type, and ordered constructor parameters.
 /// </summary>
 [DebuggerDisplay("{ToString(),nq}")]
-internal sealed class ClrConstructor : ClrTypeMember, ITypeConstructor {
+public sealed class ClrConstructor : ClrTypeMember, ITypeConstructor {
     private readonly ClrTypeDefinition _declaringType;
     private readonly IReadOnlyList<ClrParameter> _parameters;
 
-    public ClrConstructor(ClrTypeDefinition declaringType, IEnumerable<ClrParameter> parameters, ConstructorInfo constructorInfo) {
+    internal ClrConstructor(ClrTypeDefinition declaringType, IEnumerable<ClrParameter> parameters, ConstructorInfo constructorInfo) {
         ArgumentNullException.ThrowIfNull(declaringType);
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(constructorInfo);

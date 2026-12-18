@@ -7,7 +7,7 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// (<c>Poly.Extensions.CSharp/CSharpBuiltIns</c>, #998 T10b). A fact of the CLR host, not vocabulary: the
 /// neutral contract names no ground type, and another platform states its own or none.
 /// </summary>
-internal static class ClrBuiltInRules {
+public static class ClrBuiltInRules {
     /// <summary>The native-sized integers <c>nint</c> and <c>nuint</c> (C# 11 gives their definitions the built-in numeric
     /// behavior and ignores IntPtr's and UIntPtr's own <c>op_*</c> members; #998 T10).</summary>
     public static bool IsNativeInteger(Type type) => type == typeof(nint) || type == typeof(nuint);

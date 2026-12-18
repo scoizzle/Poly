@@ -7,7 +7,7 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// Thread-safe registry and provider for CLR-backed <see cref="ClrTypeDefinition"/> instances.
 /// Caches definitions by fully-qualified name and supports deferred resolution.
 /// </summary>
-internal sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNameLookup {
+public sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNameLookup {
     public static ClrTypeDefinitionRegistry Shared => ClrTypeSystem.Shared.Registry;
 
     internal ITypeSystem Owner { get; }
@@ -35,7 +35,7 @@ internal sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNam
     /// Gets a thread-safe lazy resolver for a runtime <see cref="Type"/>.
     /// If the type is already cached, returns a pre-initialized lazy wrapper.
     /// </summary>
-    public Lazy<ClrTypeDefinition> GetDeferredTypeDefinitionResolver(Type type) {
+    internal Lazy<ClrTypeDefinition> GetDeferredTypeDefinitionResolver(Type type) {
         ArgumentNullException.ThrowIfNull(type);
         var name = type.FullName ?? type.Name;
 
@@ -72,7 +72,7 @@ internal sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNam
     /// <summary>
     /// Adds an existing definition instance to the cache.
     /// </summary>
-    public void AddType(ClrTypeDefinition type) {
+    internal void AddType(ClrTypeDefinition type) {
         ArgumentNullException.ThrowIfNull(type);
         if (_types.ContainsKey(type.FullName)) throw new ArgumentException($"Type with name '{type.FullName}' already exists.", nameof(type));
         _types.TryAdd(type.FullName, type);
@@ -81,7 +81,7 @@ internal sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNam
     /// <summary>
     /// Removes an existing definition instance from the cache.
     /// </summary>
-    public void RemoveType(ClrTypeDefinition type) {
+    internal void RemoveType(ClrTypeDefinition type) {
         ArgumentNullException.ThrowIfNull(type);
         if (!_types.ContainsKey(type.FullName)) throw new ArgumentException($"Type with name '{type.FullName}' does not exist.", nameof(type));
         _types.TryRemove(type.FullName, out _);

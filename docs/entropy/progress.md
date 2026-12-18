@@ -11,7 +11,7 @@ Trial run, 2026-11-30, base `754d8bedc` (master). Owner: Scot. One batch only.
 | `Poly/Ast` | 94 / 2.2k | Immutable `Node` records (symbolic IR) |
 | `Poly/Analysis` | 18 / 1.2k | Analysis framework: bags, `AnalysisResult`, node replacement |
 | `Poly/Interpretation` | 77 / 25.7k | Semantic passes (`Analysis/`), VM + `AbiEmitter` (`Vm/`), C# reader/writer (`CSharp/`) |
-| `Poly/Introspection` | 47 / 2.4k | CLR/type-system abstraction |
+| `Poly.Introspection` | 47 / 2.4k | CLR/type-system abstraction |
 | `Poly/Grammar` | 20 / 2.6k | Grammar engine shared by DSL and C# |
 | `Poly/DomainModeling` | 338 / 52.7k | The domain library: `Language` (DSL parse/print/resolve), `Ontology` (model), `Meaning` (type/operator tables), `Analysis` (21.7k, 89 files), `Lowering` (domain → Syntax module + C# exporter), `Compile` (session), `Runtime` (module executor), `Queries`/exporters, `Libraries/*` (`uses` doors), `Evolution` |
 | `Poly.Runtime` | 17 / 1.1k | Runtime contract package (`DomainResult`, ports) |

@@ -294,7 +294,7 @@ The VM README's examples are built from that expression.
 | `VmValueStack.cs` | Pooled `long[]` stack backed by `ArrayPool<long>.Shared` |
 | `VmManagedObjectHeap.cs` | Pooled object heap for reference-type values with free-list recycling |
 | `CompilationMode.cs` | `Normal` (debug hook + resume) vs `NoDebug` |
-| `Ref.cs` (in `src/Poly/Introspection/CommonLanguageRuntime`) | Compile-time `MemberInfo` lookups (`Ref.Method`, `Ref<T>.Property`, …). Use these; do not add `typeof(T).GetMethod(...)` |
+| `Ref.cs` (in `src/Poly.Introspection/CommonLanguageRuntime`) | Compile-time `MemberInfo` lookups (`Ref.Method`, `Ref<T>.Property`, …). Use these; do not add `typeof(T).GetMethod(...)` |
 | `VmCall.cs` | The one call-frame protocol (2-word header, frame pointer, result slot) |
 
 ## Runtime Types

@@ -17,7 +17,7 @@ public class DomainEvolutionApplicatorTests {
 
         var change = new AddEntityChange("Order", []);
 
-        var evolution = new DomainEvolution(start);
+        var evolution = new DomainEvolution(TestCatalogs.Core, start);
         var result = evolution.ApplyAndAnalyze([change]);
 
         await Assert.That(result.Succeeded).IsTrue();
@@ -37,7 +37,7 @@ public class DomainEvolutionApplicatorTests {
 
         var change = new RemoveEntityChange("Customer");
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
 
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Root.Types.OfType<Entity>()).IsEmpty();
@@ -54,7 +54,7 @@ public class DomainEvolutionApplicatorTests {
         var newProp = new Property("Status", new DomainTypeReference("Text"), []);
         var change = new AddPropertyToEntityChange("Order", newProp);
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
 
         var updated = result.Root.Types.OfType<Entity>().Single(e => e.Name == "Order");
         await Assert.That(updated.Properties.Count).IsEqualTo(1);
@@ -74,7 +74,7 @@ public class DomainEvolutionApplicatorTests {
             new AddPropertyToEntityChange("Order", new Property("Total", new DomainTypeReference("Int"), []))
         };
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze(changes);
 
         var entities = result.Root.Types.OfType<Entity>().ToList();
         await Assert.That(entities.Count).IsEqualTo(2);
@@ -88,7 +88,7 @@ public class DomainEvolutionApplicatorTests {
         var start = DomainTestFactory.Create("Test", [], []);
         var change = new AddEntityChange("Order", []);
 
-        _ = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        _ = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
 
         // The original reference must be completely untouched
         await Assert.That(start.Types).IsEmpty();
@@ -108,7 +108,7 @@ public class DomainEvolutionApplicatorTests {
         var change = new AddPropertyToEntityChange("Order",
             new Property("Total", new DomainTypeReference("Int"), []));
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
 
         var customerInResult = result.Root.Types.OfType<Entity>().Single(e => e.Name == "Customer");
 
@@ -126,7 +126,7 @@ public class DomainEvolutionApplicatorTests {
 
         var change = new AddStageChange("Person", "Alive");
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
 
         var updated = result.Root.Types.OfType<Entity>().Single(e => e.Name == "Person");
         await Assert.That(updated.Stages.Count).IsEqualTo(1);
@@ -142,7 +142,7 @@ public class DomainEvolutionApplicatorTests {
 
         var change = new RemoveStageChange("Person", "Alive");
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
 
         var updated = result.Root.Types.OfType<Entity>().Single(e => e.Name == "Person");
         await Assert.That(updated.Stages).IsEmpty();
@@ -155,7 +155,7 @@ public class DomainEvolutionApplicatorTests {
 
         var change = new AddActionChange("Person", "Die");
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
 
         var updated = result.Root.Types.OfType<Entity>().Single(e => e.Name == "Person");
         await Assert.That(updated.Actions.Count).IsEqualTo(1);
@@ -170,7 +170,7 @@ public class DomainEvolutionApplicatorTests {
 
         var change = new RemoveActionChange("Person", "Die");
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
 
         var updated = result.Root.Types.OfType<Entity>().Single(e => e.Name == "Person");
         await Assert.That(updated.Actions).IsEmpty();
@@ -190,7 +190,7 @@ public class DomainEvolutionApplicatorTests {
             new AddActionChange("Person", "Die")
         };
 
-        var afterFirst = new DomainEvolution(start).ApplyAndAnalyze(changes1);
+        var afterFirst = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze(changes1);
         await Assert.That(afterFirst.Succeeded).IsTrue();
 
         var person = afterFirst.Root.Types.OfType<Entity>().Single(e => e.Name == "Person");
@@ -201,7 +201,7 @@ public class DomainEvolutionApplicatorTests {
         // Second evolution: realistic *incremental* evolution on the existing structure from step 1.
         // We enhance (attach policies/effects) rather than re-adding duplicate stages/actions.
         // Seed primitives and owned doc ValueTypes first (required for the analysis gate)
-        var result2 = new DomainEvolution(afterFirst.Root)
+        var result2 = new DomainEvolution(TestCatalogs.Core, afterFirst.Root)
             .Evolve()
             .AddPrimitiveType("Text", PrimitiveSemantics.Text)
             .AddPrimitiveType("Timestamp", PrimitiveSemantics.DateTime)
@@ -292,7 +292,7 @@ public class DomainEvolutionApplicatorTests {
         var createDeathCert = new CreateEntityInstance(new DomainTypeReference("DeathCertificate"));
         var change = new AddEffectToActionChange("Person", "Die", createDeathCert);
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
 
         var updatedAction = result.Root.Types
             .OfType<Entity>().Single(e => e.Name == "Person")
@@ -312,7 +312,7 @@ public class DomainEvolutionApplicatorTests {
         var transition = new StageTransitionEffect(new StageReference("Dead"));
         var change = new AddEffectToActionChange("Person", "Die", transition);
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
 
         var effects = result.Root.Types
             .OfType<Entity>().Single(e => e.Name == "Person")
@@ -329,7 +329,7 @@ public class DomainEvolutionApplicatorTests {
         // lifecycle domain from nothing using the analysis-gated evolution layer.
         var start = DomainTestFactory.Create("PersonLifecycle", [], []);
 
-        var evolution = new DomainEvolution(start);
+        var evolution = new DomainEvolution(TestCatalogs.Core, start);
 
         // Step 1: Core structure + the ValueType target for the Create effect (MVP coverage)
         var step1 = evolution.ApplyAndAnalyze(new DomainChange[]
@@ -346,7 +346,7 @@ public class DomainEvolutionApplicatorTests {
         var dieCreate = new CreateEntityInstance(new DomainTypeReference("DeathCertificate"));
         var dieTransition = new StageTransitionEffect(new StageReference("Dead"));
 
-        var step2 = new DomainEvolution(step1.Root).ApplyAndAnalyze(new DomainChange[]
+        var step2 = new DomainEvolution(TestCatalogs.Core, step1.Root).ApplyAndAnalyze(new DomainChange[]
         {
             new AddEffectToActionChange("Person", "Die", dieCreate),
             new AddEffectToActionChange("Person", "Die", dieTransition)
@@ -380,7 +380,7 @@ public class DomainEvolutionApplicatorTests {
         var policy = new Policy("HasBirthCert", DomainExpression.Exists(
             DomainExpression.Property("BirthCertificate")));
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new AddPolicyToEntityChange("Person", policy)]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new AddPolicyToEntityChange("Person", policy)]);
         await Assert.That(result.Succeeded).IsTrue();
 
         var updated = result.Root.Types.OfType<Entity>().Single(e => e.Name == "Person");
@@ -392,7 +392,7 @@ public class DomainEvolutionApplicatorTests {
     public async Task AddRemovePrimitiveType_Works() {
         var start = DomainTestFactory.Create("Test", [], []);
 
-        var result1 = new DomainEvolution(start).ApplyAndAnalyze([
+        var result1 = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([
             new AddPrimitiveTypeChange("MyText", PrimitiveSemantics.Text, [])
         ]);
 
@@ -401,7 +401,7 @@ public class DomainEvolutionApplicatorTests {
         await Assert.That(primitive).IsNotNull();
         await Assert.That(primitive!.Semantics).IsEqualTo(PrimitiveSemantics.Text);
 
-        var result2 = new DomainEvolution(result1.Root).ApplyAndAnalyze([
+        var result2 = new DomainEvolution(TestCatalogs.Core, result1.Root).ApplyAndAnalyze([
             new RemovePrimitiveTypeChange("MyText")
         ]);
 
@@ -418,7 +418,7 @@ public class DomainEvolutionApplicatorTests {
             [new PropertyBinding("Time", DomainExpression.Parameter("TimeOfBirth"))]
         );
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([
             new AddPrimitiveTypeChange("Timestamp", PrimitiveSemantics.DateTime, []),
             new AddValueTypeChange("BirthCertificate", [new Property("Time", new DomainTypeReference("Timestamp"), [])]),
             new AddEntityChange("Person", []),
@@ -443,7 +443,7 @@ public class DomainEvolutionApplicatorTests {
     public async Task AddActionWithPublishAndTransitionEffects_Works() {
         var start = DomainTestFactory.Create("Test", [], []);
 
-        var result = new DomainEvolution(start)
+        var result = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddPrimitiveType("Timestamp", PrimitiveSemantics.DateTime)
             .AddEntity("Person")
@@ -466,7 +466,7 @@ public class DomainEvolutionApplicatorTests {
     public async Task Fluent_AddPolicyToStage_Works() {
         var start = DomainTestFactory.Create("Test", [], []);
 
-        var result = new DomainEvolution(start)
+        var result = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddPrimitiveType("Timestamp", PrimitiveSemantics.DateTime)
             .AddValueType("BirthCertificate", new Property("Time", new DomainTypeReference("Timestamp"), []))
@@ -509,7 +509,7 @@ public class DomainEvolutionApplicatorTests {
         var transition = new StageTransitionEffect(new StageReference("Dead"));
         var change = new AddEffectToActionChange("Person", "Die", transition);
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
         await Assert.That(result.Succeeded).IsTrue();
 
         var evolvedPerson = result.Root.Types.OfType<Entity>().Single(e => e.Name == "Person");
@@ -533,7 +533,7 @@ public class DomainEvolutionApplicatorTests {
 
         var prior = result.Analysis;
         var addPolicyChange = new AddPolicyToEntityChange("Person", new Policy("TestPolicy", DomainExpression.Literal(true)));
-        var next = new DomainEvolution(result.Root).ApplyAndAnalyze([addPolicyChange], prior);
+        var next = new DomainEvolution(TestCatalogs.Core, result.Root).ApplyAndAnalyze([addPolicyChange], prior);
         await Assert.That(next.Succeeded).IsTrue();
         await Assert.That(next.Trace.ErrorCount).IsEqualTo(0);
     }
@@ -543,7 +543,7 @@ public class DomainEvolutionApplicatorTests {
         var start = DomainTestFactory.Create("Test", [], []);
 
         // First add the parent stage
-        var afterParent = new DomainEvolution(start).ApplyAndAnalyze([
+        var afterParent = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([
             new AddEntityChange("Order", []),
             new AddStageChange("Order", "Pending")
         ]);
@@ -553,7 +553,7 @@ public class DomainEvolutionApplicatorTests {
             .Stages.Single(s => s.Name == "Pending").Id;
 
         // Stage hierarchy not supported — add flat stage instead
-        var result = new DomainEvolution(afterParent.Root).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, afterParent.Root).ApplyAndAnalyze([
             new AddStageChange("Order", "Approved")
         ]);
 
@@ -576,7 +576,7 @@ public class DomainEvolutionApplicatorTests {
     public async Task AddActionToStage_Works() {
         var start = DomainTestFactory.Create("Test", [], []);
 
-        var result = new DomainEvolution(start)
+        var result = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddEntity("Order")
             .AddStage("Order", "Pending")
@@ -599,7 +599,7 @@ public class DomainEvolutionApplicatorTests {
         var entity = new Entity("Order", [], [], [], [stage]);
         var start = DomainTestFactory.Create("Test", [entity], []);
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([
             new RemoveActionFromStageChange("Order", "Pending", "Approve")
         ]);
 
@@ -616,7 +616,7 @@ public class DomainEvolutionApplicatorTests {
         var start = DomainTestFactory.Create("Test", [], []);
 
         // Valid first batch
-        var step1 = new DomainEvolution(start).ApplyAndAnalyze([
+        var step1 = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([
             new AddEntityChange("Person", []),
             new AddStageChange("Person", "Alive")
         ]);
@@ -629,7 +629,7 @@ public class DomainEvolutionApplicatorTests {
             new AddStageChange("Person", "Dead") // would have been valid alone
         };
 
-        var result = new DomainEvolution(step1.Root).ApplyAndAnalyze(badBatch);
+        var result = new DomainEvolution(TestCatalogs.Core, step1.Root).ApplyAndAnalyze(badBatch);
 
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(result.WasRolledBack).IsTrue();
@@ -670,7 +670,7 @@ public class DomainEvolutionApplicatorTests {
 
         // === Evolution 1: Core structure + primitives + owned documents + events ===
         // This mirrors the "manual" construction order in PersonLifecycleExample.Create()
-        var step1 = new DomainEvolution(start)
+        var step1 = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             // Primitives required by the documented example
             .AddPrimitiveType("Text", PrimitiveSemantics.Text)
@@ -695,7 +695,7 @@ public class DomainEvolutionApplicatorTests {
 
         // === Evolution 2: Stages + complex stage policies (Exists/NotExists + Owned) ===
         // This is the heart of the documented lifecycle guards.
-        var step2 = new DomainEvolution(step1.Root)
+        var step2 = new DomainEvolution(TestCatalogs.Core, step1.Root)
             .Evolve()
             // Alive stage with the two documented policy guards
             .AddStage("Person", "Alive")
@@ -739,7 +739,7 @@ public class DomainEvolutionApplicatorTests {
 
         var dieTransition = new StageTransitionEffect(new StageReference("Dead"));
 
-        var step3 = new DomainEvolution(step2.Root)
+        var step3 = new DomainEvolution(TestCatalogs.Core, step2.Root)
             .Evolve()
             // Action defined directly on the Alive stage (the documented intent)
             .AddActionToStage("Person", "Alive", "Die")
@@ -812,7 +812,7 @@ public class DomainEvolutionApplicatorTests {
         var start = DomainTestFactory.Create("Library", [], []);
 
         // === Evolution 1: Core structure — primitives + entities + events ===
-        var step1 = new DomainEvolution(start)
+        var step1 = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             // Primitives
             .AddPrimitiveType("Text", PrimitiveSemantics.Text)
@@ -852,7 +852,7 @@ public class DomainEvolutionApplicatorTests {
         await Assert.That(step1.Analysis.HasErrors).IsFalse();
 
         // === Evolution 2: Stages with parent hierarchies + relationships ===
-        var step2 = new DomainEvolution(step1.Root)
+        var step2 = new DomainEvolution(TestCatalogs.Core, step1.Root)
             .Evolve()
             // Loan stages (with simple parent hierarchy for Overdue/Renewed/Lost under Active)
             .AddStage("Loan", "Active")
@@ -893,7 +893,7 @@ public class DomainEvolutionApplicatorTests {
         // GAP: Cannot increment Book.AvailableCopies (same cross-entity mutation gap as CheckoutBook).
         var returnTransition = new StageTransitionEffect(new StageReference("Returned"));
 
-        var step3 = new DomainEvolution(step2.Root)
+        var step3 = new DomainEvolution(TestCatalogs.Core, step2.Root)
             .Evolve()
             // === Book actions ===
             // AddBook: Creates Book in Available stage, publishes BookAdded.
@@ -1048,7 +1048,7 @@ public class DomainEvolutionApplicatorTests {
                 new Property("Value", new DomainTypeReference("Int"), [])
             ], [], [], [])
         ], []);
-        var result = new DomainEvolution(start)
+        var result = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddAction("Counter", "Increment")
             .AddEffectToAction("Counter", "Increment",
@@ -1066,7 +1066,7 @@ public class DomainEvolutionApplicatorTests {
 
     [Test]
     public async Task DomainExpression_Multiply_CanBeStoredInAssignEffect() {
-        var result = new DomainEvolution(DomainTestFactory.Create("Test", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("Test", [], []))
             .Evolve()
             .AddPrimitiveType("Int", PrimitiveSemantics.Number)
             .AddEntity("Cart")
@@ -1086,7 +1086,7 @@ public class DomainEvolutionApplicatorTests {
 
     [Test]
     public async Task DomainExpression_Divide_CanBeStoredInAssignEffect() {
-        var result = new DomainEvolution(DomainTestFactory.Create("Test", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("Test", [], []))
             .Evolve()
             .AddPrimitiveType("Int", PrimitiveSemantics.Number)
             .AddEntity("Splitter")
@@ -1106,7 +1106,7 @@ public class DomainEvolutionApplicatorTests {
 
     [Test]
     public async Task DomainExpression_DateOperation_CanBeStoredInAssignEffect() {
-        var result = new DomainEvolution(DomainTestFactory.Create("Test", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("Test", [], []))
             .Evolve()
             .AddPrimitiveType("Date", PrimitiveSemantics.DateTime)
             .AddEntity("Schedule")
@@ -1142,7 +1142,7 @@ public class DomainEvolutionApplicatorTests {
             new Relationship("ProjectTasks", new DomainTypeReference("Project"), new DomainTypeReference("Task"),
                 RelationshipCardinality.OneToOne, [])
         ]);
-        var result = new DomainEvolution(start)
+        var result = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddAction("Project", "SyncDeadline")
             .AddEffectToAction("Project", "SyncDeadline",
@@ -1166,7 +1166,7 @@ public class DomainEvolutionApplicatorTests {
             new DomainTypeReference("Person"), new DomainTypeReference("Person"),
             RelationshipCardinality.ManyToMany, []);
         var start = DomainTestFactory.Create("Test", [entity], [rel]);
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new AddStageToRelationshipChange("Person", "Friends", new Stage("Active", [], [], [], []))]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new AddStageToRelationshipChange("Person", "Friends", new Stage("Active", [], [], [], []))]);
         await Assert.That(result.Succeeded).IsTrue();
         var updatedRel = result.Relationships().Single(r => r.Name == "Friends");
         await Assert.That(updatedRel.Stages.Count).IsEqualTo(1);
@@ -1181,7 +1181,7 @@ public class DomainEvolutionApplicatorTests {
             new DomainTypeReference("Person"), new DomainTypeReference("Person"),
             RelationshipCardinality.ManyToMany, []) { Stages = [stage] };
         var start = DomainTestFactory.Create("Test", [entity], [rel]);
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new RemoveStageFromRelationshipChange("Person", "Friends", "Active")]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new RemoveStageFromRelationshipChange("Person", "Friends", "Active")]);
         await Assert.That(result.Succeeded).IsTrue();
         var updatedRel = result.Relationships().Single(r => r.Name == "Friends");
         await Assert.That(updatedRel.Stages).IsEmpty();
@@ -1194,7 +1194,7 @@ public class DomainEvolutionApplicatorTests {
             new DomainTypeReference("Person"), new DomainTypeReference("Person"),
             RelationshipCardinality.ManyToMany, []);
         var start = DomainTestFactory.Create("Test", [entity], [rel]);
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new AddPolicyToRelationshipChange("Person", "Friends", new Policy("MaxFriends", DomainExpression.Literal(10)))]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new AddPolicyToRelationshipChange("Person", "Friends", new Policy("MaxFriends", DomainExpression.Literal(10)))]);
         await Assert.That(result.Succeeded).IsTrue();
         var updatedRel = result.Relationships().Single(r => r.Name == "Friends");
         await Assert.That(updatedRel.Policies.Count).IsEqualTo(1);
@@ -1209,7 +1209,7 @@ public class DomainEvolutionApplicatorTests {
             new DomainTypeReference("Person"), new DomainTypeReference("Person"),
             RelationshipCardinality.ManyToMany, []) { Policies = [policy] };
         var start = DomainTestFactory.Create("Test", [entity], [rel]);
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new RemovePolicyFromRelationshipChange("Person", "Friends", "MaxFriends")]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new RemovePolicyFromRelationshipChange("Person", "Friends", "MaxFriends")]);
         await Assert.That(result.Succeeded).IsTrue();
         var updatedRel = result.Relationships().Single(r => r.Name == "Friends");
         await Assert.That(updatedRel.Policies).IsEmpty();
@@ -1219,7 +1219,7 @@ public class DomainEvolutionApplicatorTests {
     public async Task CompositeEffect_CanBeStoredInAction() {
         var entity = new Entity("Workflow", [], [], [], []);
         var start = DomainTestFactory.Create("Test", [entity], []);
-        var result = new DomainEvolution(start)
+        var result = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddStage("Workflow", "Active")
             .AddStage("Workflow", "Completed")
@@ -1243,7 +1243,7 @@ public class DomainEvolutionApplicatorTests {
     public async Task InvokeActionEffect_CanBeStoredInAction() {
         var entity = new Entity("Orchestrator", [], [new Poly.DomainModeling.Ontology.Action("Step1", InvocationResult.Void, [], [], [])], [], []);
         var start = DomainTestFactory.Create("Test", [entity], []);
-        var result = new DomainEvolution(start)
+        var result = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddAction("Orchestrator", "RunAll")
             .AddEffectToAction("Orchestrator", "RunAll",
@@ -1262,7 +1262,7 @@ public class DomainEvolutionApplicatorTests {
     public async Task ConditionalEffect_CanBeStoredInAction() {
         var entity = new Entity("Task", [], [], [], []);
         var start = DomainTestFactory.Create("Test", [entity], []);
-        var result = new DomainEvolution(start)
+        var result = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddStage("Task", "Approved")
             .AddStage("Task", "Rejected")
@@ -1289,7 +1289,7 @@ public class DomainEvolutionApplicatorTests {
         var entity = new Entity("Task", [new Property("IsReady", new DomainTypeReference("Boolean"), [])], [], [], []);
         var start = DomainTestFactory.Create("Test",
             [new Poly.DomainModeling.Ontology.PrimitiveType("Boolean", PrimitiveSemantics.Boolean, []), entity], []);
-        var result = new DomainEvolution(start)
+        var result = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddStage("Task", "Completed")
             .AddAction("Task", "TryComplete")
@@ -1313,7 +1313,7 @@ public class DomainEvolutionApplicatorTests {
             new DomainTypeReference("Person"), new DomainTypeReference("Person"),
             RelationshipCardinality.ManyToMany, []);
         var start = DomainTestFactory.Create("Test", [entity], [rel]);
-        var result = new DomainEvolution(start)
+        var result = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddStageToRelationship("Person", "Friends", "Active")
             .AddPolicyToRelationship("Person", "Friends", "Limit", DomainExpression.Literal(5))
@@ -1327,7 +1327,7 @@ public class DomainEvolutionApplicatorTests {
     [Test]
     public async Task Apply_SetDomainNameChange_UpdatesDomainName() {
         var start = DomainTestFactory.Create("OriginalName", [], []);
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new SetDomainNameChange("Renamed")]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new SetDomainNameChange("Renamed")]);
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Root.Name).IsEqualTo("Renamed");
         await Assert.That(start.Name).IsEqualTo("OriginalName");
@@ -1336,7 +1336,7 @@ public class DomainEvolutionApplicatorTests {
     [Test]
     public async Task Apply_Builder_SetDomainName_Works() {
         var start = DomainTestFactory.Create("OriginalName", [], []);
-        var result = new DomainEvolution(start)
+        var result = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .SetDomainName("Renamed")
             .Apply();
@@ -1353,7 +1353,7 @@ public class DomainEvolutionApplicatorTests {
             RelationshipCardinality.ManyToMany, []);
         var start = DomainTestFactory.Create("Test", [entity, textPrimitive], [rel]);
         var prop = new Property("Since", new DomainTypeReference("Text"), []);
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new AddPropertyToRelationshipChange("Person", "Friends", prop)]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new AddPropertyToRelationshipChange("Person", "Friends", prop)]);
         await Assert.That(result.Succeeded).IsTrue();
         var updatedRel = result.Relationships().Single(r => r.Name == "Friends");
         await Assert.That(updatedRel.Properties.Count).IsEqualTo(1);
@@ -1369,7 +1369,7 @@ public class DomainEvolutionApplicatorTests {
             new DomainTypeReference("Person"), new DomainTypeReference("Person"),
             RelationshipCardinality.ManyToMany, [prop]);
         var start = DomainTestFactory.Create("Test", [entity, textPrimitive], [rel]);
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new RemovePropertyFromRelationshipChange("Person", "Friends", "Since")]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new RemovePropertyFromRelationshipChange("Person", "Friends", "Since")]);
         await Assert.That(result.Succeeded).IsTrue();
         var updatedRel = result.Relationships().Single(r => r.Name == "Friends");
         await Assert.That(updatedRel.Properties).IsEmpty();
@@ -1383,7 +1383,7 @@ public class DomainEvolutionApplicatorTests {
         ], [], [], []);
         var start = DomainTestFactory.Create("Test", [entity, textPrimitive], []);
         var constraint = new RequiredConstraint();
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new AddConstraintToPropertyChange("Customer", "Email", constraint)]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new AddConstraintToPropertyChange("Customer", "Email", constraint)]);
         await Assert.That(result.Succeeded).IsTrue();
         var updatedEntity = result.Root.Types.OfType<Entity>().Single(e => e.Name == "Customer");
         var emailProp = updatedEntity.Properties.Single(p => p.Name == "Email");
@@ -1399,7 +1399,7 @@ public class DomainEvolutionApplicatorTests {
             new Property("Email", new DomainTypeReference("Text"), [constraint])
         ], [], [], []);
         var start = DomainTestFactory.Create("Test", [entity, textPrimitive], []);
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new RemoveConstraintFromPropertyChange("Customer", "Email", constraint)]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new RemoveConstraintFromPropertyChange("Customer", "Email", constraint)]);
         await Assert.That(result.Succeeded).IsTrue();
         var updatedEntity = result.Root.Types.OfType<Entity>().Single(e => e.Name == "Customer");
         var emailProp = updatedEntity.Properties.Single(p => p.Name == "Email");
@@ -1411,7 +1411,7 @@ public class DomainEvolutionApplicatorTests {
         var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
         var start = DomainTestFactory.Create("Test", [textPrimitive], []);
         var constraint = new RequiredConstraint();
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new AddConstraintToDomainTypeChange("Text", constraint)]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new AddConstraintToDomainTypeChange("Text", constraint)]);
         await Assert.That(result.Succeeded).IsTrue();
         var updated = result.Root.Types.Single(t => t.Name == "Text");
         await Assert.That(updated.Constraints.Count).IsEqualTo(1);
@@ -1422,7 +1422,7 @@ public class DomainEvolutionApplicatorTests {
         var constraint = new RequiredConstraint();
         var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, [constraint]);
         var start = DomainTestFactory.Create("Test", [textPrimitive], []);
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new RemoveConstraintFromDomainTypeChange("Text", constraint)]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new RemoveConstraintFromDomainTypeChange("Text", constraint)]);
         await Assert.That(result.Succeeded).IsTrue();
         var updated = result.Root.Types.Single(t => t.Name == "Text");
         await Assert.That(updated.Constraints).IsEmpty();
@@ -1436,7 +1436,7 @@ public class DomainEvolutionApplicatorTests {
             new Property("Count", new DomainTypeReference("Text"), [])
         ], [], [], []);
         var start = DomainTestFactory.Create("Test", [entity, textPrimitive, intPrimitive], []);
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new ChangePropertyTypeChange("Product", "Count", new DomainTypeReference("Integer"))]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new ChangePropertyTypeChange("Product", "Count", new DomainTypeReference("Integer"))]);
         await Assert.That(result.Succeeded).IsTrue();
         var updatedEntity = result.Root.Types.OfType<Entity>().Single(e => e.Name == "Product");
         var countProp = updatedEntity.Properties.Single(p => p.Name == "Count");
@@ -1450,7 +1450,7 @@ public class DomainEvolutionApplicatorTests {
             new DomainTypeReference("Person"), new DomainTypeReference("Person"),
             RelationshipCardinality.ManyToMany, []);
         var start = DomainTestFactory.Create("Test", [entity], [rel]);
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new SetRelationshipShapeChange("Person", "Friends",
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new SetRelationshipShapeChange("Person", "Friends",
             NewCardinality: RelationshipCardinality.OneToOne, NewIsOptional: true)]);
         await Assert.That(result.Succeeded).IsTrue();
         var updatedRel = result.Relationships().Single(r => r.Name == "Friends");
@@ -1462,7 +1462,7 @@ public class DomainEvolutionApplicatorTests {
     public async Task Apply_SetPrimitiveSemantics_UpdatesSemantics() {
         var textPrimitive = new PrimitiveType("MyText", PrimitiveSemantics.Text, []);
         var start = DomainTestFactory.Create("Test", [textPrimitive], []);
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new SetPrimitiveSemanticsChange("MyText", PrimitiveSemantics.Number)]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new SetPrimitiveSemanticsChange("MyText", PrimitiveSemantics.Number)]);
         await Assert.That(result.Succeeded).IsTrue();
         var updated = result.Root.Types.OfType<PrimitiveType>().Single(t => t.Name == "MyText");
         await Assert.That(updated.Semantics).IsEqualTo(PrimitiveSemantics.Number);
@@ -1474,7 +1474,7 @@ public class DomainEvolutionApplicatorTests {
     public async Task Apply_AddImportedContractChange_AddsContractToDomain() {
         var start = DomainTestFactory.Create("TestDomain", [], []);
         var change = new AddImportedContractChange("CrmContract", ContractSourceKind.ExternalProvider, "crm://api/ticket", "v1");
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Root.ImportedContracts.Count).IsEqualTo(1);
         await Assert.That(result.Root.ImportedContracts[0].Name).IsEqualTo("CrmContract");
@@ -1489,7 +1489,7 @@ public class DomainEvolutionApplicatorTests {
             ImportedContracts = [contract],
             ContractBindings = [binding]
         };
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new RemoveImportedContractChange("CrmContract")]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new RemoveImportedContractChange("CrmContract")]);
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Root.ImportedContracts).IsEmpty();
         await Assert.That(result.Root.ContractBindings).IsEmpty();
@@ -1500,7 +1500,7 @@ public class DomainEvolutionApplicatorTests {
         var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api/ticket", "v1", []);
         var start = DomainTestFactory.Create("Test", [], []) with { ImportedContracts = [contract] };
         var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Operation, ContractEndpointDirection.Inbound, new DomainTypeReference("Number"));
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new AddContractEndpointChange("CrmContract", endpoint)]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new AddContractEndpointChange("CrmContract", endpoint)]);
         await Assert.That(result.Succeeded).IsTrue();
         var updated = result.Root.ImportedContracts.Single(c => c.Name == "CrmContract");
         await Assert.That(updated.Endpoints.Count).IsEqualTo(1);
@@ -1512,7 +1512,7 @@ public class DomainEvolutionApplicatorTests {
         var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Operation, ContractEndpointDirection.Inbound, new DomainTypeReference("Number"));
         var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api/ticket", "v1", [endpoint]);
         var start = DomainTestFactory.Create("Test", [], []) with { ImportedContracts = [contract] };
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new RemoveContractEndpointChange("CrmContract", "GetTicket")]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new RemoveContractEndpointChange("CrmContract", "GetTicket")]);
         await Assert.That(result.Succeeded).IsTrue();
         var updated = result.Root.ImportedContracts.Single(c => c.Name == "CrmContract");
         await Assert.That(updated.Endpoints).IsEmpty();
@@ -1531,7 +1531,7 @@ public class DomainEvolutionApplicatorTests {
             ContractBindings = []
         };
         var change = new AddContractBindingChange("MyBinding", "CrmContract", "GetTicket", "SomeAction", "input");
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Root.ContractBindings.Count).IsEqualTo(1);
         await Assert.That(result.Root.ContractBindings[0].ContractName).IsEqualTo("CrmContract");
@@ -1541,7 +1541,7 @@ public class DomainEvolutionApplicatorTests {
     public async Task Apply_RemoveContractBindingChange_RemovesBinding() {
         var binding = new ContractBinding("MyBinding", "CrmContract", "GetTicket", "SomeAction", "input", []);
         var start = DomainTestFactory.Create("Test", [], []) with { ContractBindings = [binding] };
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new RemoveContractBindingChange("MyBinding")]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new RemoveContractBindingChange("MyBinding")]);
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Root.ContractBindings).IsEmpty();
     }
@@ -1560,7 +1560,7 @@ public class DomainEvolutionApplicatorTests {
             ContractBindings = [binding]
         };
         var fieldMap = new ContractFieldMap("remoteId", "localId");
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new AddContractFieldMapChange("MyBinding", fieldMap)]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new AddContractFieldMapChange("MyBinding", fieldMap)]);
         await Assert.That(result.Succeeded).IsTrue();
         var updated = result.Root.ContractBindings.Single(b => b.Name == "MyBinding");
         await Assert.That(updated.FieldMaps.Count).IsEqualTo(1);
@@ -1581,7 +1581,7 @@ public class DomainEvolutionApplicatorTests {
             ImportedContracts = [contract],
             ContractBindings = [binding]
         };
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new RemoveContractFieldMapChange("MyBinding", "remoteId")]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new RemoveContractFieldMapChange("MyBinding", "remoteId")]);
         await Assert.That(result.Succeeded).IsTrue();
         var updated = result.Root.ContractBindings.Single(b => b.Name == "MyBinding");
         await Assert.That(updated.FieldMaps).IsEmpty();
@@ -1592,7 +1592,7 @@ public class DomainEvolutionApplicatorTests {
         var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
         var contract = new ImportedContract("BadContract", ContractSourceKind.ExternalProvider, "", "v1", []);
         var start = DomainTestFactory.Create("Test", [textPrimitive], []) with { ImportedContracts = [contract] };
-        var result = new DomainEvolution(start).ApplyAndAnalyze([]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([]);
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(result.FailureSummary).Contains("source identifier");
     }
@@ -1602,7 +1602,7 @@ public class DomainEvolutionApplicatorTests {
         var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
         var contract = new ImportedContract("BadContract", ContractSourceKind.ExternalProvider, "crm://api", "", []);
         var start = DomainTestFactory.Create("Test", [textPrimitive], []) with { ImportedContracts = [contract] };
-        var result = new DomainEvolution(start).ApplyAndAnalyze([]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([]);
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(result.FailureSummary).Contains("missing a version");
     }
@@ -1612,7 +1612,7 @@ public class DomainEvolutionApplicatorTests {
         var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
         var binding = new ContractBinding("MyBinding", "NonExistentContract", "GetTicket", "SomeAction", "input", []);
         var start = DomainTestFactory.Create("Test", [textPrimitive], []) with { ContractBindings = [binding] };
-        var result = new DomainEvolution(start).ApplyAndAnalyze([]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([]);
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(result.FailureSummary).Contains("not registered");
     }
@@ -1626,7 +1626,7 @@ public class DomainEvolutionApplicatorTests {
             ImportedContracts = [contract],
             ContractBindings = [binding]
         };
-        var result = new DomainEvolution(start).ApplyAndAnalyze([]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([]);
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(result.FailureSummary).Contains("does not belong");
     }
@@ -1641,7 +1641,7 @@ public class DomainEvolutionApplicatorTests {
             ImportedContracts = [contract],
             ContractBindings = [binding]
         };
-        var result = new DomainEvolution(start).ApplyAndAnalyze([]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([]);
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(result.FailureSummary).Contains("not found");
     }
@@ -1659,7 +1659,7 @@ public class DomainEvolutionApplicatorTests {
             ImportedContracts = [contract],
             ContractBindings = [binding]
         };
-        var result = new DomainEvolution(start).ApplyAndAnalyze([]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([]);
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(result.FailureSummary).Contains("missingParam");
     }
@@ -1678,7 +1678,7 @@ public class DomainEvolutionApplicatorTests {
             ImportedContracts = [contract],
             ContractBindings = [binding]
         };
-        var result = new DomainEvolution(start).ApplyAndAnalyze([]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([]);
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(result.FailureSummary).Contains("incompatible");
     }
@@ -1720,7 +1720,7 @@ public class DomainEvolutionApplicatorTests {
             ContractBindings = [binding]
         };
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([]);
         await Assert.That(result.Succeeded).IsTrue();
     }
 
@@ -1739,7 +1739,7 @@ public class DomainEvolutionApplicatorTests {
         // Then/Else branches use AssignEffect to avoid requiring valid stage references.
 
         // Equal
-        var eqResult = new DomainEvolution(start)
+        var eqResult = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddAction("Stock", "CheckEqual")
             .AddEffectToAction("Stock", "CheckEqual",
@@ -1751,7 +1751,7 @@ public class DomainEvolutionApplicatorTests {
         await Assert.That(eqResult.Succeeded).IsTrue();
 
         // NotEqual
-        var neqResult = new DomainEvolution(start)
+        var neqResult = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddAction("Stock", "CheckNotEqual")
             .AddEffectToAction("Stock", "CheckNotEqual",
@@ -1763,7 +1763,7 @@ public class DomainEvolutionApplicatorTests {
         await Assert.That(neqResult.Succeeded).IsTrue();
 
         // LessThan
-        var ltResult = new DomainEvolution(start)
+        var ltResult = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddAction("Stock", "CheckLow")
             .AddEffectToAction("Stock", "CheckLow",
@@ -1775,7 +1775,7 @@ public class DomainEvolutionApplicatorTests {
         await Assert.That(ltResult.Succeeded).IsTrue();
 
         // LessThanOrEqual
-        var lteResult = new DomainEvolution(start)
+        var lteResult = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddAction("Stock", "CheckAtOrBelowMin")
             .AddEffectToAction("Stock", "CheckAtOrBelowMin",
@@ -1787,7 +1787,7 @@ public class DomainEvolutionApplicatorTests {
         await Assert.That(lteResult.Succeeded).IsTrue();
 
         // GreaterThan
-        var gtResult = new DomainEvolution(start)
+        var gtResult = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddAction("Stock", "CheckOverstock")
             .AddEffectToAction("Stock", "CheckOverstock",
@@ -1799,7 +1799,7 @@ public class DomainEvolutionApplicatorTests {
         await Assert.That(gtResult.Succeeded).IsTrue();
 
         // GreaterThanOrEqual
-        var gteResult = new DomainEvolution(start)
+        var gteResult = new DomainEvolution(TestCatalogs.Core, start)
             .Evolve()
             .AddAction("Stock", "CheckAtOrAboveMax")
             .AddEffectToAction("Stock", "CheckAtOrAboveMax",
@@ -1832,7 +1832,7 @@ public class DomainEvolutionApplicatorTests {
             new PrimitiveType("Int", PrimitiveSemantics.Number, []),
         ], []);
 
-        var evolution = new DomainEvolution(start);
+        var evolution = new DomainEvolution(TestCatalogs.Core, start);
         var changes = new DomainChange[] {
             new AddEntityChange("Order", []),
             new AddPropertyToEntityChange("Order", new Property("Total", new DomainTypeReference("Int"), []))
@@ -1852,7 +1852,7 @@ public class DomainEvolutionApplicatorTests {
         var start = DomainTestFactory.Create("Test", [entity, text], []);
 
         var change = new RemovePropertyFromEntityChange("Order", "Status");
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
 
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Root.Types.OfType<Entity>().Single().Properties).IsEmpty();
@@ -1864,7 +1864,7 @@ public class DomainEvolutionApplicatorTests {
         var start = DomainTestFactory.Create("Test", [entity], []);
 
         var change = new RemoveStageChange("Order", "Draft");
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
 
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Root.Types.OfType<Entity>().Single().Stages).IsEmpty();
@@ -1901,7 +1901,7 @@ public class DomainEvolutionApplicatorTests {
         var body = DomainExpression.Add(DomainExpression.Parameter("a"), DomainExpression.Parameter("b"));
         var change = new AddFunctionChange("Add", [a, b], number, body);
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
 
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Root).IsNotSameReferenceAs(start);
@@ -1923,7 +1923,7 @@ public class DomainEvolutionApplicatorTests {
         var fn = new DomainFunction("Pi", [], number, DomainExpression.Literal(3L));
         var start = DomainFactory.Create("T") with { Functions = [fn] };
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([new AddEntityChange("Order", [])]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new AddEntityChange("Order", [])]);
 
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Root.Functions.Count).IsEqualTo(1);
@@ -1939,7 +1939,7 @@ public class DomainEvolutionApplicatorTests {
         var body = DomainExpression.Parameter("a");
         var change = new AddFunctionChange("Id", [a], new DomainTypeReference("Number"), body);
 
-        var result = new DomainEvolution(start).ApplyAndAnalyze([change]);
+        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
 
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Root.Functions.Single().Parameters[0].Type.TypeName).IsEqualTo("Number");

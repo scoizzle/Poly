@@ -36,7 +36,7 @@ public class ConstraintCoverageTests {
     }
 
     private static DomainSession BareSession() {
-        var builder = SessionBuilder.CreateEmpty();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared);
         builder.LoadCore();
         return builder.Build();
     }
@@ -58,7 +58,7 @@ public class ConstraintCoverageTests {
     public async Task NoProviderInCatalog_ReportsNoLibraryHint() {
         var domain = Domain(out _);
         // A catalog with no library at all: no probe can name a fix, so the message says so.
-        var session = LibrarySelection.Load([], SessionOptions.Bare(new LibraryCatalog()));
+        var session = LibrarySelection.Load([], SessionOptions.Bare(TestCatalogs.Blank));
 
         var analysis = session.Analyze(domain);
 
@@ -72,7 +72,7 @@ public class ConstraintCoverageTests {
     [Test]
     public async Task ThrowingProbeCatalog_ReportsHintlessDMLIB001() {
         var domain = Domain(out _);
-        var catalog = new LibraryCatalog().With(new ThrowingRegisterLibrary("boom"));
+        var catalog = TestCatalogs.Blank.With(new ThrowingRegisterLibrary("boom"));
         var session = LibrarySelection.Load([], SessionOptions.Bare(catalog));
 
         AnalysisResult analysis = null!;
@@ -105,7 +105,7 @@ public class ConstraintCoverageTests {
     [Test]
     public async Task SameDocument_IsCleanUnderImplicitIds_AndDMLIB001InABareSession() {
         var withImplicit = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)).Analyze(Document);
-        var bare = new PolyCompiler(LibraryCatalog.Core, SessionOptions.Bare(LibraryCatalog.Core)).Analyze(Document);
+        var bare = new PolyCompiler(TestCatalogs.Core, SessionOptions.Bare(TestCatalogs.Core)).Analyze(Document);
 
         await Assert.That(ErrorCodes(withImplicit)).IsEmpty();
 
@@ -119,9 +119,9 @@ public class ConstraintCoverageTests {
         var property = new Property("Email", new DomainTypeReference("Text"), [new UniqueConstraint()]);
         var entity = new Entity("Holder", [property], [], [], []);
         var domain = ValidDomain.Create("Holder", [entity], extensions: ["storage", "persistence"]);
-        var builder = SessionBuilder.CreateEmpty();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared);
         builder.LoadCore();
-        builder.Load(LibraryCatalog.Core.Resolve("storage"));
+        builder.Load(TestCatalogs.Core.Resolve("storage"));
         builder.Load(new PersistenceEmitLibrary());
         var session = builder.Build();
         var analysis = session.Analyze(domain);

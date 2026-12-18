@@ -1,5 +1,6 @@
 using Poly.Interpretation.Vm.Abi;
 using Poly.Ast;
+using Poly.Introspection;
 
 namespace Poly.Interpretation.Vm;
 
@@ -25,6 +26,8 @@ namespace Poly.Interpretation.Vm;
 /// <param name="RootParameterClrTypes">The CLR types of the root parameters, in
 /// slot order, used by <see cref="VmState.SetArgs"/> to decide nullable and
 /// scalar representation.</param>
+/// <param name="TypeSystem">The type system the analysis decided by, used by <see cref="VmState.SetArgs"/>
+/// for implicit argument conversion; a program built without one fails closed there.</param>
 public sealed record VmProgram(
     Action<VmState> Delegate,
     int MaxRingDepth,
@@ -32,5 +35,6 @@ public sealed record VmProgram(
     Type? RootClrType = null,
     IReadOnlyList<Node>? StepNodes = null,
     object? DebugInfo = null,
-    IReadOnlyList<Type?>? RootParameterClrTypes = null
+    IReadOnlyList<Type?>? RootParameterClrTypes = null,
+    ITypeSystem? TypeSystem = null
 );

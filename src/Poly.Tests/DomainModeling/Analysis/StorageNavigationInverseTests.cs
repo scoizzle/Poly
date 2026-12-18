@@ -12,7 +12,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// </summary>
 public sealed class StorageNavigationInverseTests {
     private static StorageEntity Storage(string dsl, string entity) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         return new StorageAnalyzer(result.Root, result.Analysis).Analyze().Entities.Single(e => e.Name == entity);
     }
@@ -104,7 +104,7 @@ public sealed class StorageNavigationInverseTests {
             Nav("lines", "Order", "Line", Poly.DomainModeling.Ontology.RelationshipCardinality.OneToMany),
             Nav("a", "Line", "Order", Poly.DomainModeling.Ontology.RelationshipCardinality.ManyToOne),
             Nav("b", "Line", "Order", Poly.DomainModeling.Ontology.RelationshipCardinality.ManyToOne)]);
-        var storage = new StorageAnalyzer(domain, DomainModelAnalyzer.Analyze(domain)).Analyze().Entities.Single(e => e.Name == "Order");
+        var storage = new StorageAnalyzer(domain, TestCatalogs.Analyze(domain)).Analyze().Entities.Single(e => e.Name == "Order");
 
         await Assert.That(InverseOf(storage, "Lines")).IsNull();
     }
@@ -181,7 +181,7 @@ public sealed class StorageNavigationInverseTests {
 
         await Assert.That(InverseOf(Storage(Dsl, "Order"), "Lines")).IsNull();
 
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(Dsl).Parse());
         var line = result.Root.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Single(e => e.Name == "Line");
         var order = result.Root.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Single(e => e.Name == "Order");

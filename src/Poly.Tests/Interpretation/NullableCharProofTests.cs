@@ -3,7 +3,7 @@ using System.Globalization;
 using Microsoft.CSharp.RuntimeBinder;
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
@@ -64,7 +64,7 @@ internal static class NullableCharGrid {
                     foreach (var right in ExtraOperandGrid.Operands) {
                         if (!RuleApplies(kind, left, right))
                             continue;
-                        var resolution = Clr(Unwrap(left)).GetOperator(kind, Clr(Unwrap(right)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+                        var resolution = Clr(Unwrap(left)).GetOperator(kind, Clr(Unwrap(right)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
                         if (resolution is null)
                             continue;
                         // String concatenation and enum comparisons were judged before the rule, and still are.
@@ -73,7 +73,7 @@ internal static class NullableCharGrid {
                         if (!Arithmetic(kind) && (Unwrap(left).IsEnum || Unwrap(right).IsEnum))
                             continue;
                         var node = ExtraOperandGrid.Build(kind, new Parameter("a", TypeReference.To(left)), new Parameter("b", TypeReference.To(right)));
-                        var analysis = Interpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
+                        var analysis = CSharpInterpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
                         cells.Add(new Cell(left, kind, right, Classify(kind, left, right, node, analysis, resolution)));
                     }
             return cells;
@@ -96,7 +96,7 @@ internal static class NullableCharGrid {
         }
         VmProgram program;
         try {
-            program = Interpreter.Compile(node, analysis);
+            program = CSharpInterpreter.Compile(node, analysis);
         }
         catch (Exception ex) {
             return $"VM refuses: {ex.GetType().Name}";
@@ -112,7 +112,7 @@ internal static class NullableCharGrid {
                 return expected;
             string actual;
             try {
-                using var exec = Interpreter.Execute(program, s => s.SetArgs(l, r));
+                using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(l, r));
                 actual = kind is OperatorKind.Equal or OperatorKind.NotEqual or OperatorKind.LessThan or OperatorKind.LessThanOrEqual
                     or OperatorKind.GreaterThan or OperatorKind.GreaterThanOrEqual
                     ? Format(exec.RawValue != 0)
@@ -189,7 +189,7 @@ public class NullableCharProofTests {
     private static Parameter Param<T>(string name) => new(name, TypeReference.To<T>());
 
     private static ExecutionResult Execute(Node node, params object?[] args) =>
-        Interpreter.Execute(Interpreter.Compile(node), s => s.SetArgs(args));
+        CSharpInterpreter.Execute(CSharpInterpreter.Compile(node), s => s.SetArgs(args));
 
     // The five probes the review asked for: accepted at compile now, and right on the VM.
 
@@ -226,7 +226,7 @@ public class NullableCharProofTests {
     /// <summary>A nullable char is still not concatenated with a number, nor compared with Text: those stay rejected.</summary>
     [Test]
     public async Task NullableChar_BesideText_IsStillRejected() {
-        var rejected = await Assert.That(() => Interpreter.Compile(new Equal(Param<char?>("c"), Param<string>("s"))))
+        var rejected = await Assert.That(() => CSharpInterpreter.Compile(new Equal(Param<char?>("c"), Param<string>("s"))))
             .Throws<VmCompileRejectedException>();
         await Assert.That(rejected!.Code).IsEqualTo(Poly.Interpretation.Analysis.Semantics.SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }

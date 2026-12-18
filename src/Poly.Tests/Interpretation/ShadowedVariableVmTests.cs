@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -15,7 +15,7 @@ public class ShadowedVariableVmTests {
             .Types[0].Members.OfType<MethodDefinitionNode>().Single().Body!;
 
     private static long Run(string body) {
-        using var exec = Interpreter.Execute(Interpreter.Compile(ReadBody(body)));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(ReadBody(body)));
         return exec.GetValue<long>();
     }
 
@@ -46,7 +46,7 @@ public class ShadowedVariableVmTests {
         // n's slot was established as a long by `var n = 0`; storing the string
         // heap handle there must be rejected, not silently reinterpreted.
         var body = ReadBody("""var n = 0; n = "hi"; n;""");
-        await Assert.That(() => Interpreter.Compile(body))
+        await Assert.That(() => CSharpInterpreter.Compile(body))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("cannot assign 'String' to variable 'n'");
     }
@@ -94,7 +94,7 @@ public class ShadowedVariableVmTests {
             new Assignment(outer, new Constant(100L)),
             new Invoke(Probe(nameof(ShadowProbe.Apply)), lambda, new Constant(5L))
         ], [outer]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(6L)
             .Because("the quoted parameter shadows the outer local; binding the fresh use to the capture would return 101");
     }
@@ -109,7 +109,7 @@ public class ShadowedVariableVmTests {
             new Assignment(outer, new Constant(3L)),
             new Invoke(Probe(nameof(ShadowProbe.Apply)), lambda, new Constant(10L))
         ], [outer]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(16L)
             .Because("both fresh uses of the captured local read 3");
     }
@@ -118,7 +118,7 @@ public class ShadowedVariableVmTests {
     public async Task InlineParameterUse_FreshVariable_ReadsTheParameter() {
         var n = new Parameter("n", TypeReference.To<long>());
         var lambda = new Lambda([n], new Add(new Variable("n"), new Constant(1L)));
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Invoke(lambda, new Constant(9L))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Invoke(lambda, new Constant(9L))));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(10L)
             .Because("a fresh Variable named n is that lambda parameter");
     }

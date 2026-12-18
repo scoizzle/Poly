@@ -1,5 +1,5 @@
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -95,7 +95,7 @@ public class TypeSystemOwnershipTests {
     [Test]
     public async Task Identity_AFreshClrRegistrysDefinition_IsItsOwn() {
         // CLR definitions compare by reference: a definition from another registry instance is not the shared one's.
-        var fresh = new ClrTypeDefinitionRegistry().GetTypeDefinition(typeof(int));
+        var fresh = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared).GetTypeDefinition(typeof(int));
 
         await Assert.That(TypeDefinitionExtensions.IsSameType(fresh, Clr(typeof(int)))).IsFalse();
         await Assert.That(TypeDefinitionExtensions.IsSameType(Clr(typeof(int)), Clr(typeof(int)))).IsTrue();

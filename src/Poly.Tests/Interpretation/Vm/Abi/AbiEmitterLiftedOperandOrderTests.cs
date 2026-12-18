@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
 namespace Poly.Tests.Interpretation.Vm.Abi;
@@ -14,7 +14,7 @@ namespace Poly.Tests.Interpretation.Vm.Abi;
 public class AbiEmitterLiftedOperandOrderTests {
     private static ITypeSource Analyze(TypeDefinitionNode typeNode) {
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(context, typeNode);
         return context.Declarations();
     }
@@ -50,7 +50,7 @@ public class AbiEmitterLiftedOperandOrderTests {
         new Invoke(new Member(new New(new TypeReference("Branch.CountLot")), method), []);
 
     private static ExecutionResult Execute(Node body, ITypeSource types) =>
-        Interpreter.Execute(Interpreter.Compile(body, types));
+        CSharpInterpreter.Execute(CSharpInterpreter.Compile(body, types));
 
     [Test, Timeout(10_000)]
     public async Task Add_NullableCallOperand_EvaluatesOnce(CancellationToken ct) {

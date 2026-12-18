@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -25,7 +25,7 @@ public class LambdaBridgeVmTests {
             new Invoke(Probe(nameof(LambdaBridgeProbe.Fire)), new Constant(5))
         ], [threshold]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // C# closure semantics: the delegate reads the live captured variable,
         // so 5 > 10 is false. A snapshot taken at Capture time returns true.
@@ -43,7 +43,7 @@ public class LambdaBridgeVmTests {
             threshold
         ], [threshold]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
     }
@@ -60,7 +60,7 @@ public class LambdaBridgeVmTests {
             threshold
         ], [threshold]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // The bridge does not police the execution window: the delegate closes over
         // the live VmState, so it still sees the captured value (5 > 1).
@@ -72,7 +72,7 @@ public class LambdaBridgeVmTests {
         var x = new Parameter("x", TypeReference.To<int>());
         var predicate = new Lambda([x], new GreaterThan(x, new Constant(0L)));
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(
             new Invoke(Probe(nameof(LambdaBridgeProbe.CountIf)), predicate, new Constant(5))));
 
         await Assert.That(exec.GetValue<int>()).IsEqualTo(1);
@@ -88,7 +88,7 @@ public class LambdaBridgeVmTests {
             new Invoke(Probe(nameof(LambdaBridgeProbe.CountIf)), predicate, new Constant(1))
         ], [threshold]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<int>()).IsEqualTo(0);
     }
@@ -99,7 +99,7 @@ public class LambdaBridgeVmTests {
         var predicate = new Lambda([x], new GreaterThan(x, new Constant(1L)));
         var query = new Invoke(Probe(nameof(LambdaBridgeProbe.InMemoryQuery)));
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(
             new Invoke(Probe(nameof(LambdaBridgeProbe.Any)), query, predicate)));
 
         await Assert.That(exec.GetValue<bool>()).IsTrue();
@@ -116,7 +116,7 @@ public class LambdaBridgeVmTests {
             new Invoke(Probe(nameof(LambdaBridgeProbe.Any)), query, predicate)
         ], [threshold]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<bool>()).IsTrue();
     }
@@ -137,7 +137,7 @@ public class LambdaBridgeVmTests {
             sink
         ], [source, sink]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<List<int>>()).IsEquivalentTo([1, 2, 3]);
     }
@@ -152,7 +152,7 @@ public class LambdaBridgeVmTests {
             new Invoke(new Member(list, nameof(List<int>.ForEach)), body)
         ], [list]);
 
-        await Assert.That(() => Interpreter.Compile(node))
+        await Assert.That(() => CSharpInterpreter.Compile(node))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("value-form lambda body cannot convert to the void delegate");
     }
@@ -164,7 +164,7 @@ public class LambdaBridgeVmTests {
         var body = new Lambda([x], new Equal(new Member(created, nameof(List<int>.Count)), x));
         var query = new Invoke(Probe(nameof(LambdaBridgeProbe.InMemoryQuery)));
 
-        await Assert.That(() => Interpreter.Compile(
+        await Assert.That(() => CSharpInterpreter.Compile(
             new Invoke(Probe(nameof(LambdaBridgeProbe.Any)), query, body)))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("not a pure CLR expression");
@@ -184,7 +184,7 @@ public class LambdaBridgeVmTests {
             new Invoke(Probe(nameof(LambdaBridgeProbe.CountIf)), new Variable("pred"), new Constant(1))
         ], [threshold, declaration]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<int>()).IsEqualTo(0);
     }
@@ -202,7 +202,7 @@ public class LambdaBridgeVmTests {
             new Invoke(Probe(nameof(LambdaBridgeProbe.Any)), query, new Variable("pred"))
         ], [threshold, declaration]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<bool>()).IsTrue();
     }
@@ -212,7 +212,7 @@ public class LambdaBridgeVmTests {
         var query = new Invoke(Probe(nameof(LambdaBridgeProbe.InMemoryQuery)));
         var host = new Invoke(Probe(nameof(LambdaBridgeProbe.HostExpression)));
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(
             new Invoke(Probe(nameof(LambdaBridgeProbe.Any)), query, host)));
 
         await Assert.That(exec.GetValue<bool>()).IsTrue();
@@ -222,7 +222,7 @@ public class LambdaBridgeVmTests {
     public async Task NullExpressionArgument_Compiles() {
         var query = new Invoke(Probe(nameof(LambdaBridgeProbe.InMemoryQuery)));
 
-        await Assert.That(() => Interpreter.Compile(
+        await Assert.That(() => CSharpInterpreter.Compile(
             new Invoke(Probe(nameof(LambdaBridgeProbe.Any)), query, new Constant(null))))
             .ThrowsNothing();
     }
@@ -240,7 +240,7 @@ public class LambdaBridgeVmTests {
             new Invoke(Probe(nameof(LambdaBridgeProbe.Any)), query, new Variable("pred"))
         ], [declaration]);
 
-        await Assert.That(() => Interpreter.Compile(node))
+        await Assert.That(() => CSharpInterpreter.Compile(node))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("reassigned or conditional");
     }
@@ -256,7 +256,7 @@ public class LambdaBridgeVmTests {
             new Invoke(Probe(nameof(LambdaBridgeProbe.Any)), query, new Variable("pred"))
         ], [declaration]);
 
-        await Assert.That(() => Interpreter.Compile(node))
+        await Assert.That(() => CSharpInterpreter.Compile(node))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("reassigned or conditional");
     }
@@ -271,7 +271,7 @@ public class LambdaBridgeVmTests {
             new Invoke(Probe(nameof(LambdaBridgeProbe.CountIf)), new Variable("pred"), new Constant(5))
         ], [declaration]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<int>()).IsEqualTo(1);
     }
@@ -290,7 +290,7 @@ public class LambdaBridgeVmTests {
             new Invoke(Probe(nameof(LambdaBridgeProbe.Any)), query, new Variable("pred"))
         ], [declaration]);
 
-        await Assert.That(() => Interpreter.Compile(node))
+        await Assert.That(() => CSharpInterpreter.Compile(node))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("reassigned or conditional");
     }
@@ -307,7 +307,7 @@ public class LambdaBridgeVmTests {
             new Invoke(Probe(nameof(LambdaBridgeProbe.CountIf)), new Variable("pred"), new Constant(5))
         ], [declaration]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<int>()).IsEqualTo(1);
     }
@@ -321,7 +321,7 @@ public class LambdaBridgeVmTests {
             new Constant(5)));
         var host = new Invoke(Probe(nameof(LambdaBridgeProbe.HostPredicate)));
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Invoke(body, host)));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Invoke(body, host)));
 
         await Assert.That(exec.GetValue<int>()).IsEqualTo(1);
     }
@@ -331,7 +331,7 @@ public class LambdaBridgeVmTests {
         var x = new Parameter("x", TypeReference.To<int>());
         // A computed double body (not a constant) exercises the body metadata path.
         var body = new Lambda([x], new Add(new Constant(1.5), new Constant(0.5)));
-        using var exec = Interpreter.Execute(Interpreter.Compile(
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(
             new Invoke(Probe(nameof(LambdaBridgeProbe.ApplyDouble)), body, new Constant(3))));
 
         await Assert.That(exec.GetValue<double>()).IsEqualTo(2.0);
@@ -350,7 +350,7 @@ public class LambdaBridgeVmTests {
             new Invoke(outer)
         ], [threshold]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<bool>()).IsTrue();
     }
@@ -366,7 +366,7 @@ public class LambdaBridgeVmTests {
             new Invoke(new Variable("fn"), new Constant(6L))
         ], [declaration]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
     }
@@ -389,7 +389,7 @@ public class LambdaBridgeVmTests {
             ]),
             DeclaredVariables: [declaration]);
 
-        await Assert.That(() => Interpreter.Compile(loop))
+        await Assert.That(() => CSharpInterpreter.Compile(loop))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("reassigned or conditional");
     }
@@ -415,7 +415,7 @@ public class LambdaBridgeVmTests {
 
         // A sole for-init lambda is the AST value at that position, so it quotes and
         // the query provider runs the tree (not a closure handle).
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<bool>()).IsTrue();
     }
@@ -437,7 +437,7 @@ public class LambdaBridgeVmTests {
             ]),
             DeclaredVariables: [declaration]);
 
-        await Assert.That(() => Interpreter.Compile(loop))
+        await Assert.That(() => CSharpInterpreter.Compile(loop))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("reassigned or conditional");
     }
@@ -448,7 +448,7 @@ public class LambdaBridgeVmTests {
         var x = new Parameter("x", TypeReference.To<int>());
         var predicate = new Lambda([x], new GreaterThan(x, new Constant(1L)));
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(
             new Invoke(Probe(nameof(LambdaBridgeProbe.Which)), predicate)));
 
         await Assert.That(exec.GetValue<int>()).IsEqualTo(1);
@@ -462,7 +462,7 @@ public class LambdaBridgeVmTests {
         var node = new Invoke(
             Probe(nameof(LambdaBridgeProbe.Any)), query, new Invoke(producer));
 
-        await Assert.That(() => Interpreter.Compile(node))
+        await Assert.That(() => CSharpInterpreter.Compile(node))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("produced by an expression");
     }
@@ -477,7 +477,7 @@ public class LambdaBridgeVmTests {
         var x = new Parameter("x", TypeReference.To<int>());
         var argument = new Lambda([x], new GreaterThan(x, new Constant(1L)));
 
-        await Assert.That(() => Interpreter.Compile(new Invoke(body, argument)))
+        await Assert.That(() => CSharpInterpreter.Compile(new Invoke(body, argument)))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("cannot be quoted");
     }
@@ -497,8 +497,8 @@ public class LambdaBridgeVmTests {
 
         // 3 > threshold is false only when the quote reads the captured parameter;
         // a dropped capture compares against 0 and would return true.
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(new Invoke(outer, new Constant(3L))));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(new Invoke(outer, new Constant(3L))));
 
         await Assert.That(exec.GetValue<bool>()).IsFalse();
     }

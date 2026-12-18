@@ -11,7 +11,7 @@ public class LambdaReturnTypeAnalyzerTests {
             .UseTypeAndMemberResolver()
             .UseLambdaReturnTypeResolution()
             .Build()
-            .Analyze(node);
+            .Analyze(node, settings: CSharpAnalysisSettings.Settings);
 
     [Test]
     public async Task Invoke_InlineLambda_ResolvedTypeIsBodyType() {

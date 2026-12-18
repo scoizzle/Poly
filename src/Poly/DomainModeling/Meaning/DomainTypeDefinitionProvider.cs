@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Interpretation;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Ast.Nodes;
 

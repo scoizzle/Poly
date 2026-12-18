@@ -70,7 +70,7 @@ public class DslExpressionFragmentTests {
     public async Task Fragment_Resolve_WithTemporal_IsDateOperation() {
         var expr = DslExpressionFragment.Resolve(
             DslExpressionFragment.ParseExpressionFragment("Now - 12 Days"),
-            LibraryCatalog.Core.Language);
+            TestCatalogs.Core.Language);
 
         await Assert.That(expr).IsTypeOf<DateOperation>();
         var dateOp = (DateOperation)expr;
@@ -81,7 +81,7 @@ public class DslExpressionFragmentTests {
 
     [Test]
     public async Task Fragment_Resolve_WithoutTemporal_Throws() {
-        var raw = SessionBuilder.CreateEmpty().LoadCore().Build();
+        var raw = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build();
         await Assert.That(() => DslExpressionFragment.Resolve(
                 DslExpressionFragment.ParseExpressionFragment("Now - 12 Days"), raw))
             .Throws<FormatException>()
@@ -90,7 +90,7 @@ public class DslExpressionFragmentTests {
 
     [Test]
     public async Task Fragment_OpenForm_Registry_Honored() {
-        var builder = SessionBuilder.CreateEmpty();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared);
         foreach (var rule in new[] { "expr-primary" })
             builder.ExpressionForms.RegisterFold(rule, "magic", _ => DomainExpression.Literal(42L));
         builder.ExpressionForms.RegisterGrammarContributor(g => {

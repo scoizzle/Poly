@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -78,17 +78,17 @@ public class CSharpCommentTests {
             variable,
         ], [variable]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(block));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
 
-        using var alone = Interpreter.Execute(Interpreter.Compile(new Comment("note")));
+        using var alone = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Comment("note")));
         await Assert.That(alone.Result.IsVoid).IsTrue();
     }
 
     /// <summary>Fail closed: a comment is not a value.</summary>
     [Test]
     public async Task Analysis_RejectsACommentAsAValue() {
-        await Assert.That(() => Interpreter.Compile(new Add(new Comment("x"), new Constant(1L))))
+        await Assert.That(() => CSharpInterpreter.Compile(new Add(new Comment("x"), new Constant(1L))))
             .Throws<InvalidOperationException>();
     }
 

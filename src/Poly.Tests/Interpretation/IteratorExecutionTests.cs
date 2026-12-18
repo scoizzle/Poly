@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 
 namespace Poly.Tests.Interpretation;
@@ -21,10 +21,10 @@ public class IteratorExecutionTests {
     /// it evaluates to to the host, which drives it with plain C#.</summary>
     private static async Task<T> Host<T>(string script, Func<IEnumerable<long>, T> drive) {
         var unit = CSharpScript.ReadUnit(script);
-        var analysis = Interpreter.Analyze(unit);
+        var analysis = CSharpInterpreter.Analyze(unit);
         await Assert.That(CSharpScript.Errors(analysis)).IsEmpty();
-        var program = Interpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
+        using var exec = CSharpInterpreter.Execute(program);
         var sequence = exec.Result.Value as IEnumerable<long>;
         await Assert.That(sequence).IsNotNull();
         return drive(sequence!);
@@ -113,10 +113,10 @@ public class IteratorExecutionTests {
     public async Task Iterator_DoubleElements_RoundTrip() {
         var unit = CSharpScript.ReadUnit(
             "class C { C() { } IEnumerable<double> M() { yield return 1.5; yield return 2.25; } } new C().M();");
-        var analysis = Interpreter.Analyze(unit);
+        var analysis = CSharpInterpreter.Analyze(unit);
         await Assert.That(CSharpScript.Errors(analysis)).IsEmpty();
-        var program = Interpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
+        using var exec = CSharpInterpreter.Execute(program);
         var seen = ((IEnumerable<double>)exec.Result.Value!).ToList();
         await Assert.That(seen).IsEquivalentTo(new double[] { 1.5, 2.25 });
     }
@@ -192,7 +192,7 @@ public class IteratorExecutionTests {
 
     private static async Task<string> FirstError(string script) {
         var unit = CSharpScript.ReadUnit(script);
-        var analysis = Interpreter.Analyze(unit);
+        var analysis = CSharpInterpreter.Analyze(unit);
         var errors = CSharpScript.Errors(analysis);
         await Assert.That(errors).IsNotEmpty();
         return errors.First();
@@ -219,9 +219,9 @@ public class IteratorExecutionTests {
     public async Task Iterator_MoveNextAfterExecDispose_Throws() {
         var unit = CSharpScript.ReadUnit(
             "class C { C() { } IEnumerable<long> M() { yield return 1L; yield return 2L; } } new C().M();");
-        var analysis = Interpreter.Analyze(unit);
-        var program = Interpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
-        var exec = Interpreter.Execute(program);
+        var analysis = CSharpInterpreter.Analyze(unit);
+        var program = CSharpInterpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
+        var exec = CSharpInterpreter.Execute(program);
         var sequence = (IEnumerable<long>)exec.Result.Value!;
         var en = sequence.GetEnumerator();
         await Assert.That(en.MoveNext()).IsTrue();
@@ -256,10 +256,10 @@ public class IteratorExecutionTests {
     public async Task Iterator_ThrowMidBody_ThenMoveNext_FalseNoHang() {
         var unit = CSharpScript.ReadUnit(
             "class C { C() { } IEnumerable<long> M() { yield return 1L; throw new System.InvalidOperationException(); yield return 2L; } } new C().M();");
-        var analysis = Interpreter.Analyze(unit);
+        var analysis = CSharpInterpreter.Analyze(unit);
         await Assert.That(CSharpScript.Errors(analysis)).IsEmpty();
-        var program = Interpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
+        using var exec = CSharpInterpreter.Execute(program);
         using var en = ((IEnumerable<long>)exec.Result.Value!).GetEnumerator();
         await Assert.That(en.MoveNext()).IsTrue();
         var threw = false;
@@ -451,10 +451,10 @@ public class IteratorExecutionTests {
     /// iterator under test, the second reads the counter its finally increments.</summary>
     private static async Task<(IEnumerable<long> Sequence, IEnumerable<long> Probe)> HostPair(string script) {
         var unit = CSharpScript.ReadUnit(script);
-        var analysis = Interpreter.Analyze(unit);
+        var analysis = CSharpInterpreter.Analyze(unit);
         await Assert.That(CSharpScript.Errors(analysis)).IsEmpty();
-        var program = Interpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
-        var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
+        var exec = CSharpInterpreter.Execute(program);
         var items = (System.Collections.IList)exec.Result.Value!;
         return ((IEnumerable<long>)items[0]!, (IEnumerable<long>)items[1]!);
     }

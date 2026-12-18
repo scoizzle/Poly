@@ -69,7 +69,7 @@ public class SurfaceExtensionDogfoodTests {
 
         McpTestTools.Store.TryGet(sessionId, out var state);
         await Assert.That(state).IsNotNull();
-        var analysis = DomainModelAnalyzer.Analyze(state!.Domain);
+        var analysis = TestCatalogs.Analyze(state!.Domain);
         await Assert.That(analysis.HasErrors).IsFalse();
 
         var customer = state.Domain.Types.OfType<Entity>().Single(e => e.Name == "Customer");
@@ -442,7 +442,7 @@ public class SurfaceExtensionDogfoodTests {
         // Product: SubscriptionAnalyzer fails closed on unbound peer-like root.
         if (apply.Success) {
             McpTestTools.Store.TryGet(sessionId, out var state);
-            var analysis = DomainModelAnalyzer.Analyze(state!.Domain);
+            var analysis = TestCatalogs.Analyze(state!.Domain);
             await Assert.That(analysis.HasErrors).IsTrue();
         }
         else {
@@ -510,7 +510,7 @@ public class SurfaceExtensionDogfoodTests {
         var apply = McpTestTools.Dsl.ApplyDsl(sessionId, bad);
         if (apply.Success) {
             McpTestTools.Store.TryGet(sessionId, out var state);
-            var analysis = DomainModelAnalyzer.Analyze(state!.Domain);
+            var analysis = TestCatalogs.Analyze(state!.Domain);
             await Assert.That(analysis.HasErrors).IsTrue();
         }
         else {
@@ -523,7 +523,7 @@ public class SurfaceExtensionDogfoodTests {
         var (sessionId, _) = McpTestTools.Store.Create("ExportErrorAnalysis");
         var broken = ValidDomain.Create("Broken",
             [new Entity("Order", [new Property("Name", new DomainTypeReference("Nope"), [])], [], [], [])]);
-        var analysis = DomainModelAnalyzer.Analyze(broken);
+        var analysis = TestCatalogs.Analyze(broken);
         var errors = analysis.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .Select(d => d.Message)

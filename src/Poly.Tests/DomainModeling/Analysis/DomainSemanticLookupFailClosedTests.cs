@@ -380,7 +380,7 @@ public class DomainSemanticLookupFailClosedTests {
         var (sessionId, _) = McpTestTools.Store.Create("W2Effective");
 
         var outcome = McpTestTools.Store.Evolve(sessionId, (domain, session, _) =>
-            new DomainEvolution(domain).Evolve()
+            new DomainEvolution(TestCatalogs.Core, domain).Evolve()
                 .AddEntity("Order")
                 .AddPropertyToEntity("Order", new Property("Age", new DomainTypeReference("Number"), []))
                 .AddPropertyToEntity("Order", new Property("Status", new DomainTypeReference("Text"), []))

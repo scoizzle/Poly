@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
 namespace Poly.Tests.Interpretation;
@@ -11,7 +11,7 @@ namespace Poly.Tests.Interpretation;
 public class ResolvedTypeVmTests {
     [Test]
     public async Task Default_QualifiedInt64_IsZero() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(
             new Default(new TypeReference("System.Int64"))));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
@@ -23,7 +23,7 @@ public class ResolvedTypeVmTests {
             new TypeReference("System.DateTime"),
             new Constant(2020), new Constant(1), new Constant(2));
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<DateTime>()).IsEqualTo(new DateTime(2020, 1, 2));
     }
@@ -39,7 +39,7 @@ public class ResolvedTypeVmTests {
             ],
             [arr]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(body));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(body));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
     }
@@ -61,7 +61,7 @@ public class ResolvedTypeVmTests {
             ]);
         var tda = Analyze(typeNode);
 
-        var analysis = Interpreter.Analyze(
+        var analysis = CSharpInterpreter.Analyze(
             new Invoke(new Member(new TypeReference("Sample.Caster"), "Cast")), tda);
 
         await Assert.That(analysis.GetResolvedType(cast)).IsNotNull();
@@ -82,10 +82,10 @@ public class ResolvedTypeVmTests {
                     IsStatic: true)
             ]);
         var tda = Analyze(typeNode);
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new Invoke(new Member(new TypeReference("Sample.Caster"), "Cast")), tda);
 
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
     }
@@ -104,9 +104,9 @@ public class ResolvedTypeVmTests {
             ],
             Properties: [new PropertyDefinitionNode("Value", TypeReference.To(typeof(int?)))]);
         var tda = Analyze(typeNode);
-        var program = Interpreter.Compile(new New(new TypeReference("Sample.Box"), new Constant(42)), tda);
+        var program = CSharpInterpreter.Compile(new New(new TypeReference("Sample.Box"), new Constant(42)), tda);
 
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         var bag = exec.GetValue<Dictionary<string, object?>>();
 
         await Assert.That(bag!["Value"]).IsEqualTo(42);
@@ -126,9 +126,9 @@ public class ResolvedTypeVmTests {
             ],
             Properties: [new PropertyDefinitionNode("Value", TypeReference.To(typeof(object)))]);
         var tda = Analyze(typeNode);
-        var program = Interpreter.Compile(new New(new TypeReference("Sample.Holder")), tda);
+        var program = CSharpInterpreter.Compile(new New(new TypeReference("Sample.Holder")), tda);
 
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         var bag = exec.GetValue<Dictionary<string, object?>>();
 
         await Assert.That(bag!["Value"]).IsEqualTo(5L);
@@ -141,14 +141,14 @@ public class ResolvedTypeVmTests {
                 new Constant("bad"), new Constant("p")),
             "ParamName");
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<string>()).IsEqualTo("p");
     }
 
     private static ITypeSource Analyze(TypeDefinitionNode typeNode) {
         var tda = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         tda.Analyze(ctx, typeNode);
         return ctx.Declarations();
     }

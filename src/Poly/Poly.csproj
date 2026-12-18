@@ -44,6 +44,8 @@
         <InternalsVisibleTo Include="Poly.Mcp" />
         <InternalsVisibleTo Include="Poly.Packs.Product" />
         <InternalsVisibleTo Include="Poly.Compile" />
+        <InternalsVisibleTo Include="Poly.Extensions.CSharp" />
+        <InternalsVisibleTo Include="Poly.Extensions.TestGeneration" />
     </ItemGroup>
 
     <ItemGroup>

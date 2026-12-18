@@ -14,7 +14,7 @@ namespace Poly.Tests.Interpretation;
 /// </summary>
 public class IeeeRingSlotTests {
     private static AbiEmitter.BuiltVmProgram Build(Node program) =>
-        AbiEmitter.Build(program, Interpreter.Analyze(program), CompilationMode.NoDebug);
+        AbiEmitter.Build(program, CSharpInterpreter.Analyze(program), CompilationMode.NoDebug);
 
     private static VmTree.Scan Scan(Node program) => VmTree.Read(Build(program).Expression);
 
@@ -158,7 +158,7 @@ public class IeeeRingSlotTests {
         VmTree.IsBitcastCall(expression);
 
     private static object? ResultOf(Node program) {
-        using var execution = Interpreter.Execute(Interpreter.Compile(program));
+        using var execution = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program));
         return execution.Result.Value;
     }
 }

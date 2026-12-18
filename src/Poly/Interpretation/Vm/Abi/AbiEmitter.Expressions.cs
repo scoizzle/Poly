@@ -135,7 +135,7 @@ public static partial class AbiEmitter {
                 : typeof(decimal);
         }
         else {
-            promoted = CSharpBinaryNumericType(leftType, rightType, shift: false);
+            promoted = BinaryNumericType(leftType, rightType, shift: false);
         }
         var nullable = typeof(Nullable<>).MakeGenericType(promoted);
         return cf(

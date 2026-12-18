@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 
 namespace Poly.Tests.Interpretation;
@@ -17,11 +17,11 @@ public class IteratorDebuggerTests {
     public async Task DebugHook_FiresOnEachYieldStatement_AsTheConsumerDrivesTheIterator() {
         var unit = CSharpScript.ReadUnit(
             "class C { C() { } IEnumerable<long> M() { yield return 2L; yield return 4L; yield break; } } new C().M();");
-        var analysis = Interpreter.Analyze(unit);
-        var program = Interpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
+        var analysis = CSharpInterpreter.Analyze(unit);
+        var program = CSharpInterpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
 
         var yields = new List<Node>();
-        using var exec = Interpreter.Execute(program, state => state.DebugHook = (node, _, _) => {
+        using var exec = CSharpInterpreter.Execute(program, state => state.DebugHook = (node, _, _) => {
             if (node is YieldStatement)
                 yields.Add(node);
         });
@@ -46,10 +46,10 @@ public class IteratorDebuggerTests {
     public async Task NoDebug_EmitsNoHookOnAYield() {
         var unit = CSharpScript.ReadUnit(
             "class C { C() { } IEnumerable<long> M() { yield return 2L; } } new C().M();");
-        var analysis = Interpreter.Analyze(unit);
-        var program = Interpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.NoDebug);
+        var analysis = CSharpInterpreter.Analyze(unit);
+        var program = CSharpInterpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.NoDebug);
         var fired = 0;
-        using var exec = Interpreter.Execute(program, state => state.DebugHook = (_, _, _) => fired++);
+        using var exec = CSharpInterpreter.Execute(program, state => state.DebugHook = (_, _, _) => fired++);
         _ = ((IEnumerable<long>)exec.Result.Value!).ToList();
         await Assert.That(fired).IsEqualTo(0);
     }

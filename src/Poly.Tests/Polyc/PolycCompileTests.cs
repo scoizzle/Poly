@@ -268,7 +268,7 @@ public class PolycCompileTests {
 
     [Test]
     public async Task Compile_UnknownTarget_EmptyCatalog_SaysNoHostTargets() {
-        var catalog = LibraryCatalog.Core;
+        var catalog = TestCatalogs.Core;
         var compiler = new PolyCompiler(catalog, SessionOptions.Bare(catalog));
 
         var result = compiler.Compile(Valid, "shop.poly", target: "x");

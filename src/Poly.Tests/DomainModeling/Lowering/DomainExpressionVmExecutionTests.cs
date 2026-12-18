@@ -11,7 +11,7 @@ public record PersonRecord(string Name, int Age);
 
 /// <summary>
 /// End-to-end tests: DomainExpression → lowering pass → Syntax AST
-/// → VM analysis pipeline → µops → Interpreter.Execute.
+/// → VM analysis pipeline → µops → CSharpInterpreter.Execute.
 /// </summary>
 public class DomainExpressionVmExecutionTests {
     // Instance fields: TUnit creates a fresh class instance per test, and
@@ -22,16 +22,16 @@ public class DomainExpressionVmExecutionTests {
     private readonly ParameterReference Subject = new();
 
     private static AnalysisResult Analyze(Node node) =>
-        Interpreter.Analyzer.Analyze(node);
+        CSharpInterpreter.Analyzer.Analyze(node);
 
     private static InterpreterResult Execute(Node node) {
-        using var exec = Interpreter.Execute(Interpreter.Compile(node, CompilationMode.Normal));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node, CompilationMode.Normal));
         return exec.Result;
     }
 
     private static (InterpreterResult Result, VmState State) ExecuteWithState(Node node) {
-        var program = Interpreter.Compile(node, CompilationMode.Normal);
-        var exec = Interpreter.Execute(program, s => s.MaxLoopIterations = 100_000_000);
+        var program = CSharpInterpreter.Compile(node, CompilationMode.Normal);
+        var exec = CSharpInterpreter.Execute(program, s => s.MaxLoopIterations = 100_000_000);
         return (exec.Result, exec.State);
     }
 
@@ -320,7 +320,7 @@ public class DomainExpressionVmExecutionTests {
 
         await Assert.That(result.HasValue).IsTrue();
 
-        // Interpreter.Execute auto-dereferences heap handles.  If the result was
+        // CSharpInterpreter.Execute auto-dereferences heap handles.  If the result was
         // already dereferenced, compare the string directly.
         object? obj;
         if (result.Value is long handle)

@@ -602,7 +602,7 @@ public class AtomicityParityTests {
 
     private static IReadOnlyList<string> ErrorCodes(string dsl) {
         var changes = new PolyDslParser(dsl).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         return [.. result.Analysis.Diagnostics
             .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
             .Select(d => d.Code ?? "")];

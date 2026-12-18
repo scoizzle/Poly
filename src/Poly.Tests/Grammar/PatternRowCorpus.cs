@@ -2,7 +2,7 @@ using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.Grammar;
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Packs.Product;
 using Poly.Tests.Interpretation;
 
@@ -140,7 +140,7 @@ internal static class PatternRowCorpus {
             // An analysis-less writer cannot name a lambda callee's delegate type; the same unit is
             // printed once through its analysis, so the refused input is checked, not just refused.
             if (refusals.Count > refusedBefore)
-                Refusing(refusals, $"analysed unit {source}", () => new CSharpWriter(Interpreter.Analyze(unit)).Write(unit));
+                Refusing(refusals, $"analysed unit {source}", () => new CSharpWriter(CSharpInterpreter.Analyze(unit)).Write(unit));
         }
         foreach (var program in programs)
             Refusing(refusals, $"parity {program.Label}", () => AstParity.Print(program.Program));
@@ -166,8 +166,8 @@ internal static class PatternRowCorpus {
 
     /// <summary>Parses, analyses and prints one document, as the round-trip corpus does.</summary>
     private static void PrintDsl(string name, string poly) {
-        var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, new SessionOptions(LibraryCatalog.Core, ProductCatalog.ImplicitIds));
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, new SessionOptions(TestCatalogs.Core, ProductCatalog.ImplicitIds));
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException($"Drive document '{name}' does not analyse: {result.FailureSummary}");
@@ -187,8 +187,8 @@ internal static class PatternRowCorpus {
               Total: Number
             }
             """;
-        var session = DomainSession.Create([], new SessionOptions(LibraryCatalog.Core, ProductCatalog.ImplicitIds));
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var session = DomainSession.Create([], new SessionOptions(TestCatalogs.Core, ProductCatalog.ImplicitIds));
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException($"Pinned-uses document does not analyse: {result.FailureSummary}");

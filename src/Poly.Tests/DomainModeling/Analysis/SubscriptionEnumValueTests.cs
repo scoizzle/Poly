@@ -45,7 +45,7 @@ public class SubscriptionEnumValueTests {
 
     private static (Domain Domain, AnalysisResult Analysis) ParseAndAnalyze(string poly) {
         var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException("Evolution failed: " + string.Join("; ",
                 result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Message)));
@@ -53,7 +53,7 @@ public class SubscriptionEnumValueTests {
     }
 
     private static List<Diagnostic> BindingWarnings(Domain domain) =>
-        DomainModelAnalyzer.Analyze(domain).Diagnostics
+        TestCatalogs.Analyze(domain).Diagnostics
             .Where(d => d.Code == DomainModelDiagnosticCodes.SubscriptionEffectBinding
                 && d.Message.Contains("on subscriber entity", StringComparison.Ordinal))
             .ToList();

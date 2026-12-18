@@ -12,7 +12,7 @@ public class JumpTargetAnalysisTests {
             .UseTypeAndMemberResolver()
             .UseJumpTargetResolution()
             .Build()
-            .Analyze(node);
+            .Analyze(node, settings: CSharpAnalysisSettings.Settings);
 
     [Test]
     public async Task Break_InsideWhile_StampsResolvedJumpTarget() {

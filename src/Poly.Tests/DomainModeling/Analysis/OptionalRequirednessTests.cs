@@ -157,7 +157,7 @@ public class OptionalRequirednessTests {
     /// <summary>Every analysis diagnostic of <paramref name="poly"/>, whether or not evolution succeeded.</summary>
     private static IReadOnlyList<Diagnostic> Diagnose(string poly) {
         var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         return result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
     }
 

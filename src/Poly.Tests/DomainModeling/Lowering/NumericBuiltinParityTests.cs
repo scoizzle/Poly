@@ -2,7 +2,7 @@ using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
@@ -167,7 +167,7 @@ public class NumericBuiltinParityTests {
     }
 
     private static IReadOnlyList<Diagnostic> Diagnostics(string dsl) =>
-        new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse()).Analysis.Diagnostics;
 
     private static string Print(string dsl) => PrintedModule.Source(dsl);

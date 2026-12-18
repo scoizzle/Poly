@@ -17,7 +17,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// persistence pack, which materializes rows with it.
 /// </summary>
 public sealed class GeneratedCSharpQualityTests {
-    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
+    private static readonly LibraryCatalog Catalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
@@ -138,13 +138,13 @@ public sealed class GeneratedCSharpQualityTests {
     private static IReadOnlyList<(string FileName, string Source)> Export(string poly, bool persistence = true) {
         var catalog = persistence
             ? Catalog
-            : LibraryCatalog.Core.With(new HttpLibrary());
+            : TestCatalogs.Core.With(new HttpLibrary());
         string[] seed = persistence
             ? Seed
             : [.. LibraryCatalog.ProductAuthoring];
         var session = DomainSession.ForSource(poly, seed, catalog);
         var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), seed);
-        var outcome = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
+        var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         if (!outcome.Succeeded)
             throw new InvalidOperationException(string.Join("; ", outcome.Analysis.Diagnostics
                 .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)

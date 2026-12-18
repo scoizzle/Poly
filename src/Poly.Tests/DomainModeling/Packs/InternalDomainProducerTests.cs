@@ -18,14 +18,14 @@ public sealed class InternalDomainProducerTests {
     private static Domain Parse(string dsl, bool analyze = true) {
         var changes = new PolyDslParser(dsl).Parse();
         if (analyze) {
-            var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+            var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
                 .ApplyAndAnalyze(changes);
             if (!result.Succeeded)
                 throw new InvalidOperationException(result.FailureSummary ?? "analysis failed");
             return result.Root!;
         }
 
-        var applied = new DomainEvolution(DomainTestFactory.Create("_", [], [])).Apply(changes);
+        var applied = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).Apply(changes);
         if (!applied.Succeeded)
             throw new InvalidOperationException(applied.FailureSummary ?? "mutation failed");
         return applied.Root;

@@ -331,7 +331,7 @@ public partial class AnalyzerClosingRoundPinTests {
               {{body}}
             }
             """;
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         return Verdict(result.Analysis);
     }
 
@@ -402,7 +402,7 @@ public partial class AnalyzerClosingRoundPinTests {
               {{body}}
             }
             """;
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         return Verdict(result.Analysis);
     }
 
@@ -531,10 +531,10 @@ public partial class AnalyzerClosingRoundPinTests {
         string[] positions = ["policy sum > 0", "assign Number", "assign Decimal"];
         foreach (var type in SumPropertyTypesF3)
             foreach (var position in positions)
-                lines.Add($"{type} | {position} = {SumVerdict(DomainModelAnalyzer.Analyze(SumDomain(type, position)))}");
+                lines.Add($"{type} | {position} = {SumVerdict(TestCatalogs.Analyze(SumDomain(type, position)))}");
         foreach (var (label, name, clr) in SumOverrides)
             foreach (var position in positions) {
-                var builder = SessionBuilder.CreateEmpty().LoadCore();
+                var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore();
                 builder.TypeMaps.OverrideClrTypeName(name, clr);
                 lines.Add($"{name} [{label}] | {position} = {SumVerdict(builder.Build().Analyze(SumDomain(name, position)))}");
             }

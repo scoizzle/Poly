@@ -4,7 +4,7 @@ using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Tests.Polyc;
 
 namespace Poly.Tests.DomainModeling.Language;
@@ -124,10 +124,10 @@ public sealed partial class LanguageSurfaceTests {
     /// </summary>
     private static (Domain Domain, AnalysisResult Analysis) InitialStageAnalyze(string poly) {
         var changes = new PolyDslParser(poly).Parse();
-        var mutation = new DomainEvolution(DomainTestFactory.Create("_", [], [])).Apply(changes);
+        var mutation = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).Apply(changes);
         if (!mutation.Succeeded)
             throw new InvalidOperationException(string.Join("; ", mutation.MutationErrors));
-        return (mutation.Root, DomainModelAnalyzer.Analyze(mutation.Root));
+        return (mutation.Root, TestCatalogs.Analyze(mutation.Root));
     }
 
     [Test]
@@ -248,10 +248,10 @@ public sealed partial class LanguageSurfaceTests {
     [Test]
     public async Task InitialStage_RemovedStage_IsAnalysisError() {
         var (domain, _) = InitialStageEvolve(DesignatedDocument);
-        var removed = new DomainEvolution(domain).Apply([new RemoveStageChange("Order", "Active")]);
+        var removed = new DomainEvolution(TestCatalogs.Core, domain).Apply([new RemoveStageChange("Order", "Active")]);
         await Assert.That(removed.Succeeded).IsTrue();
 
-        var analysis = DomainModelAnalyzer.Analyze(removed.Root);
+        var analysis = TestCatalogs.Analyze(removed.Root);
         var finding = analysis.Diagnostics.Single(d => d.Code == "DMINI001");
         await Assert.That(finding.Message).Contains("Active");
         await Assert.That(InitialStageEntity(removed.Root, "Order").InitialStage!.Name).IsEqualTo("Draft");

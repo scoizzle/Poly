@@ -3,7 +3,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.DomainModeling.Analysis;
 
@@ -12,14 +12,14 @@ public class DateDifferenceDurationTests {
         var parser = new PolyDslParser(dsl);
         var changes = parser.Parse();
         var empty = DomainTestFactory.Create("_", [], []);
-        return new DomainEvolution(empty).ApplyAndAnalyze(changes);
+        return new DomainEvolution(TestCatalogs.Core, empty).ApplyAndAnalyze(changes);
     }
 
     /// <summary>Duration literals (<c>1 Days</c>) need the temporal pack at parse time.</summary>
     private static EvolutionResult ParseTemporal(string dsl) {
-        var session = DomainSession.ForExtensions([LibraryCatalog.TemporalId]);
+        var session = DomainSession.ForExtensions([LibraryCatalog.TemporalId], TestCatalogs.Core);
         var changes = new PolyDslParser(dsl, session).Parse();
-        return new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);
     }
 

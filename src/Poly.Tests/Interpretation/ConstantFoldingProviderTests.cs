@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Tests.DomainModeling.Analysis;
@@ -145,7 +145,7 @@ internal static class ConstantFoldGrid {
         var node = ConstantTree(row);
         AnalysisResult analysis;
         try {
-            analysis = Interpreter.Analyze(node);
+            analysis = CSharpInterpreter.Analyze(node);
         }
         catch (Exception ex) {
             return $"analysis throws {ex.GetType().Name}";
@@ -162,10 +162,10 @@ internal static class ConstantFoldGrid {
         var b = row.Right is null ? null : new Parameter("b", TypeReference.To(row.Right.Clr!));
         var node = Build(row.Op, a, b);
         try {
-            var analysis = Interpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
-            var program = Interpreter.Compile(node, analysis);
+            var analysis = CSharpInterpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
+            var program = CSharpInterpreter.Compile(node, analysis);
             var args = row.Right is null ? new[] { row.LeftValue } : [row.LeftValue, row.RightValue];
-            using var exec = Interpreter.Execute(program, args);
+            using var exec = CSharpInterpreter.Execute(program, args);
             return program.RootClrType == typeof(bool) ? Typed(exec.GetValue<bool>()) : Typed(exec.Result.Value);
         }
         catch (Exception ex) {
@@ -174,7 +174,7 @@ internal static class ConstantFoldGrid {
     }
 
     public static ITypeOperator? Resolution(FoldGridRow row) =>
-        ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(row.Left.Clr!).GetOperator(row.Op, row.Right is null ? null : ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(row.Right.Clr!), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(row.Left.Clr!).GetOperator(row.Op, row.Right is null ? null : ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(row.Right.Clr!), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
 
     /// <summary>
     /// The C# value through the runtime binder: each operand converted to the parameter type of the operator the provider
@@ -240,7 +240,7 @@ public class ConstantFoldingProviderTests {
 
     private static bool IsPolicyShift(FoldGridRow row) =>
         row.Op is OperatorKind.ShiftLeft or OperatorKind.ShiftRight
-        && CSharpBuiltIns.IsPolicyShiftCount(Poly.Interpretation.CSharp.CSharpTypeSystem.SimpleTypeOf(row.Right?.Clr));
+        && CSharpBuiltIns.IsPolicyShiftCount(Poly.Extensions.CSharp.CSharpTypeSystem.SimpleTypeOf(row.Right?.Clr));
 
     private static FoldGridRow[] ShortCircuitRows() =>
         [.. ConstantFoldGrid.Rows.Where(static row => row.Op is OperatorKind.And or OperatorKind.Or
@@ -265,7 +265,7 @@ public class ConstantFoldingProviderTests {
                 continue;
             }
             try {
-                Interpreter.Compile(ConstantFoldGrid.ConstantTree(row));
+                CSharpInterpreter.Compile(ConstantFoldGrid.ConstantTree(row));
                 notRejected.Add($"{row.Key}: compiles");
             }
             catch (InvalidOperationException ex) when (ex.Message.Contains("incompatible types", StringComparison.Ordinal)) {
@@ -375,7 +375,7 @@ public class ConstantFoldingProviderTests {
         var accepted = new List<string>();
         foreach (var row in rows) {
             try {
-                Interpreter.Compile(ConstantFoldGrid.ConstantTree(row));
+                CSharpInterpreter.Compile(ConstantFoldGrid.ConstantTree(row));
                 accepted.Add(row.Key);
             }
             catch (InvalidOperationException ex) when (ex.Message.Contains("'and'/'or' requires Boolean operands", StringComparison.Ordinal)) {
@@ -398,11 +398,11 @@ public class ConstantFoldingProviderTests {
             new And(new Constant(false), new Parameter("m", TypeReference.To<long>()))
         ];
         foreach (var node in rejected) {
-            var analysis = Interpreter.Analyze(node);
+            var analysis = CSharpInterpreter.Analyze(node);
             await Assert.That(analysis.IsConstant(node)).IsFalse();
             await Assert.That(analysis.Diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error
                 && d.Code == SyntaxTypeCompatibilityAnalyzer.DiagnosticCode)).IsTrue();
-            await Assert.That(() => Interpreter.Compile(node)).Throws<InvalidOperationException>()
+            await Assert.That(() => CSharpInterpreter.Compile(node)).Throws<InvalidOperationException>()
                 .WithMessageContaining("'and'/'or' requires Boolean operands");
         }
         await AssertFolds(new And(new Constant(false), new Constant(true)), false);
@@ -411,12 +411,12 @@ public class ConstantFoldingProviderTests {
         await AssertFolds(new Or(new Constant(true), new Parameter("q", TypeReference.To<bool>())), true);
         var flag = new Parameter("r", TypeReference.To<bool>());
         var andTrue = new And(new Constant(true), flag);
-        await Assert.That(ReferenceEquals(Interpreter.Analyze(andTrue).GetNodeReplacement(andTrue), flag)).IsTrue();
+        await Assert.That(ReferenceEquals(CSharpInterpreter.Analyze(andTrue).GetNodeReplacement(andTrue), flag)).IsTrue();
     }
 
     // ---- (c) keep-folding pins ----
 
-    private static INodeMetadataProvider Fold(Node ast) => Interpreter.Analyze(ast);
+    private static INodeMetadataProvider Fold(Node ast) => CSharpInterpreter.Analyze(ast);
 
     private static async Task AssertFolds(Node ast, object expected) {
         var value = Fold(ast).GetConstantValue(ast);
@@ -539,7 +539,7 @@ public class ConstantFoldingProviderTests {
     // ---- the delta: folds that stop (provider-undefined) and the named new folds ----
 
     private static ITypeOperator? Operator<TLeft, TRight>(OperatorKind kind) =>
-        ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(typeof(TLeft)).GetOperator(kind, ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(typeof(TRight)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(typeof(TLeft)).GetOperator(kind, ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(typeof(TRight)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
 
     [Test]
     public async Task DecimalWithInt32OrInt64_Folds() {
@@ -587,12 +587,12 @@ public class ConstantFoldingProviderTests {
     [Test]
     public async Task ConstantPairFolding_FoldsToTheDecimal_AndTheReplacementIsStillTheCompatibilityRewrite() {
         var pair = new Add(new Constant(1.5m), new Constant(2L));
-        var analysis = Interpreter.Analyze(pair);
+        var analysis = CSharpInterpreter.Analyze(pair);
         await Assert.That(ConstantFoldGrid.Typed(analysis.GetConstantValue(pair))).IsEqualTo("Decimal:3.5");
         await Assert.That(analysis.GetNodeReplacement(pair) is Invoke { Delegate: Member { MemberName: "Add" } }).IsTrue();
 
         var twin = new Add(new Parameter("d", TypeReference.To<decimal>()), new Parameter("n", TypeReference.To<long>()));
-        var twinAnalysis = Interpreter.Analyze(twin);
+        var twinAnalysis = CSharpInterpreter.Analyze(twin);
         await Assert.That(twinAnalysis.IsConstant(twin)).IsFalse();
         await Assert.That(twinAnalysis.GetNodeReplacement(twin) is Invoke { Delegate: Member { MemberName: "Add" } }).IsTrue();
     }
@@ -705,7 +705,7 @@ public class ConstantFoldingProviderTests {
     public async Task ParameterWithoutAStamp_Declines_AndAStampedOneFolds() {
         var x = new Parameter("x");
         var unstamped = new Invoke(new Lambda([x], new Add(x, new Constant(1))), new Constant(5));
-        await Assert.That(Interpreter.Analyze(unstamped).GetResolvedType(x)).IsNull();
+        await Assert.That(CSharpInterpreter.Analyze(unstamped).GetResolvedType(x)).IsNull();
         await AssertDoesNotFold(unstamped);
         var y = new Parameter("y", TypeReference.To<int>());
         await AssertFolds(new Invoke(new Lambda([y], new Add(y, new Constant(1))), new Constant(5)), 6);

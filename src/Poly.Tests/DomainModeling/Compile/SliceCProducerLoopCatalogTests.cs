@@ -234,9 +234,9 @@ public class SliceCProducerLoopCatalogTests {
         result.Files!.Single(f => f.FileName == fileName).Source;
 
     internal static (Domain Domain, AnalysisResult Analysis, DomainSession Session) Evolve(string poly) {
-        var session = DomainSession.ForSource(poly, LibraryCatalog.ProductAuthoring);
+        var session = DomainSession.ForSource(poly, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
         var changes = new PolyDslParser(poly, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join("; ",
                 result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)

@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.DomainModeling.Compile;
 
@@ -23,7 +23,7 @@ public sealed class EmitRefusesVmErrorsTests {
                     Body: new Not(new Constant(42)))
             ]);
 
-        var analysis = Interpreter.Analyzer.Analyze(new CompilationUnitNode([], null, [type], null));
+        var analysis = CSharpInterpreter.Analyzer.Analyze(new CompilationUnitNode([], null, [type], null));
         await Assert.That(analysis.HasErrors).IsTrue();
         var first = analysis.Diagnostics.First(d => d.Severity == DiagnosticSeverity.Error).Message;
 
@@ -42,7 +42,7 @@ public sealed class EmitRefusesVmErrorsTests {
                     Body: new Not(new Constant(false)))
             ]);
 
-        var analysis = Interpreter.Analyzer.Analyze(new CompilationUnitNode([], null, [type], null));
+        var analysis = CSharpInterpreter.Analyzer.Analyze(new CompilationUnitNode([], null, [type], null));
         await Assert.That(analysis.HasErrors).IsFalse();
 
         DomainSession.ThrowIfVmHasErrors(analysis);
@@ -69,7 +69,7 @@ public sealed class EmitRefusesVmErrorsTests {
             ]);
         RuntimeAnalysisCache.ReplaceModule(domain, [broken]);
 
-        var firstVmError = Interpreter.Analyzer.Analyze(
+        var firstVmError = CSharpInterpreter.Analyzer.Analyze(
                 new CompilationUnitNode([], null, [broken], null))
             .Diagnostics.First(d => d.Severity == DiagnosticSeverity.Error).Message;
 

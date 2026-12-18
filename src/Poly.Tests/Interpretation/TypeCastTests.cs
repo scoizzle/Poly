@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Tests.Introspection;
 
@@ -13,7 +13,7 @@ public class TypeCastTests {
         var node = new TypeCast(Wrap(42), TypeReference.To<double>());
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<double>()).IsEqualTo(42.0);
@@ -25,7 +25,7 @@ public class TypeCastTests {
         var node = new TypeCast(Wrap(3.14), TypeReference.To<int>());
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<int>()).IsEqualTo(3);
@@ -37,7 +37,7 @@ public class TypeCastTests {
         var node = new TypeCast(Wrap(9999L), TypeReference.To<int>());
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<int>()).IsEqualTo(9999);
@@ -50,8 +50,8 @@ public class TypeCastTests {
         var node = new TypeCast(param, TypeReference.To<double>());
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(42));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(42));
 
         // Assert
         await Assert.That(exec.GetValue<double>()).IsEqualTo(42.0);
@@ -63,7 +63,7 @@ public class TypeCastTests {
         var node = new TypeCast(Wrap("hello"), TypeReference.To<object>());
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<object>()).IsEqualTo("hello");
@@ -76,7 +76,7 @@ public class TypeCastTests {
         var node = new TypeCast(Wrap(obj), TypeReference.To<string>());
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<string>()).IsEqualTo("world");
@@ -88,7 +88,7 @@ public class TypeCastTests {
         var node = new TypeCast(Wrap(42 as int?), TypeReference.To<int>());
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<int>()).IsEqualTo(42);
@@ -100,7 +100,7 @@ public class TypeCastTests {
         var node = new TypeCast(Wrap(42), TypeReference.To<int?>());
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<int>()).IsEqualTo(42);
@@ -109,7 +109,7 @@ public class TypeCastTests {
     [Test]
     public async Task TypeCast_GetTypeDefinition_ReturnsTargetType() {
         var node = new TypeCast(Wrap(42), TypeReference.To<double>());
-        var analysis = Interpreter.Analyze(node);
+        var analysis = CSharpInterpreter.Analyze(node);
         var resolved = analysis.GetResolvedType(node);
         await Assert.That(resolved).IsNotNull();
         await Assert.That(resolved!.GetRuntimeType()).IsEqualTo(typeof(double));
@@ -140,7 +140,7 @@ public class TypeCastTests {
         var node = new TypeIs(value, TypeReference.To<string>());
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<bool>()).IsTrue();
@@ -153,7 +153,7 @@ public class TypeCastTests {
         var node = new TypeIs(value, TypeReference.To<int>());
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<bool>()).IsFalse();
@@ -166,7 +166,7 @@ public class TypeCastTests {
         var node = new TypeAs(value, TypeReference.To<string>());
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<string>()).IsEqualTo("hello");
@@ -179,7 +179,7 @@ public class TypeCastTests {
         var node = new TypeAs(value, TypeReference.To<string>());
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<object>()).IsNull();
@@ -188,9 +188,9 @@ public class TypeCastTests {
     [Test]
     public async Task TypeCast_ImplicitOperator_DoubleToMeters() {
         var node = new TypeCast(Wrap(2.5), TypeReference.To<TypeCompatibilityTests.Meters>());
-        var analysis = Interpreter.Analyze(node);
+        var analysis = CSharpInterpreter.Analyze(node);
         await Assert.That(analysis.GetNodeReplacement(node)).IsTypeOf<Invoke>();
-        using var exec = Interpreter.Execute(Interpreter.Compile(node, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node, analysis));
         await Assert.That(exec.GetValue<TypeCompatibilityTests.Meters>().Value).IsEqualTo(2.5);
     }
 
@@ -199,9 +199,9 @@ public class TypeCastTests {
         var node = new TypeCast(
             Wrap(new TypeCompatibilityTests.Meters(2.5)),
             TypeReference.To<double>());
-        var analysis = Interpreter.Analyze(node);
+        var analysis = CSharpInterpreter.Analyze(node);
         await Assert.That(analysis.GetNodeReplacement(node)).IsTypeOf<Invoke>();
-        using var exec = Interpreter.Execute(Interpreter.Compile(node, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node, analysis));
         await Assert.That(exec.GetValue<double>()).IsEqualTo(2.5);
     }
 
@@ -209,7 +209,7 @@ public class TypeCastTests {
     public async Task TypeCast_ImplicitOperator_DateTimeToDateTimeOffset() {
         var stamp = new DateTime(2026, 8, 26, 12, 0, 0, DateTimeKind.Utc);
         var node = new TypeCast(Wrap(stamp), TypeReference.To<DateTimeOffset>());
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<DateTimeOffset>()).IsEqualTo(new DateTimeOffset(stamp));
     }
 
@@ -220,7 +220,7 @@ public class TypeCastTests {
         var node = new TypeAs(value, TypeReference.To<int>());
 
         // Act & Assert - a lifted `as` to a non-nullable value type cannot be represented, so the VM refuses it
-        await Assert.That(() => Interpreter.Compile(node)).Throws<InvalidOperationException>();
+        await Assert.That(() => CSharpInterpreter.Compile(node)).Throws<InvalidOperationException>();
     }
 
     [Test]

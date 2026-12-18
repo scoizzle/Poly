@@ -46,7 +46,7 @@ public class DomainAuthoringHappyPathTests {
         var domain = DomainFactory.Create("Orders");
 
         // First evolution: add entity
-        var result1 = new DomainEvolution(domain).Evolve()
+        var result1 = new DomainEvolution(TestCatalogs.Core, domain).Evolve()
             .AddEntity("Order")
             .Apply();
 
@@ -55,7 +55,7 @@ public class DomainAuthoringHappyPathTests {
         await Assert.That(order.Name).IsEqualTo("Order");
 
         // Second evolution: add properties + stages
-        var result2 = new DomainEvolution(result1.Root).Evolve()
+        var result2 = new DomainEvolution(TestCatalogs.Core, result1.Root).Evolve()
             .AddPropertyToEntity("Order", new Property("Status", new DomainTypeReference("Text"), []))
             .AddStage("Order", "Draft")
             .AddStage("Order", "Submitted")
@@ -146,7 +146,7 @@ public class DomainAuthoringHappyPathTests {
             builder.AddEntity("Order")
                    .AddPropertyToEntity("Order", new Property("Status", new DomainTypeReference("Text"), [])));
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var summary = DomainQueries.GetAnalysisSummary(analysis);
 
         await Assert.That(summary.ErrorCount).IsEqualTo(0);
@@ -163,7 +163,7 @@ public class DomainAuthoringHappyPathTests {
             text,
         ], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var summary = DomainQueries.GetAnalysisSummary(analysis);
 
         await Assert.That(summary.ErrorCount).IsGreaterThan(0);
@@ -173,7 +173,7 @@ public class DomainAuthoringHappyPathTests {
     public async Task Evolve_AddStage_Succeeds() {
         var domain = DomainFactory.Create("Test");
 
-        var result = new DomainEvolution(domain).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, domain).Evolve()
             .AddEntity("Order")
             .AddStage("Order", "Draft")
             .Apply();
@@ -186,7 +186,7 @@ public class DomainAuthoringHappyPathTests {
         var domain = DomainFactory.Create("Test");
 
         // Invalid evolution: duplicate entity name
-        var result = new DomainEvolution(domain).Evolve()
+        var result = new DomainEvolution(TestCatalogs.Core, domain).Evolve()
             .AddEntity("Order")
             .AddEntity("Order") // duplicate
             .Apply();

@@ -2,9 +2,10 @@ using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Packs.Product;
 
+using Poly.Interpretation;
 namespace Poly.Tests.DomainModeling.Compile;
 
 /// <summary>
@@ -313,7 +314,7 @@ public class ContributedMethodTests {
         await Assert.That(Invokes(record.Body!).Any(i =>
             i.Delegate is Member { MemberName: "Add" })).IsTrue();
 
-        var source = new Poly.Interpretation.CSharp.CSharpWriter().Write(unit);
+        var source = new Poly.Extensions.CSharp.CSharpWriter().Write(unit);
         CompileGenerated(source + "\npublic class Widget { public int Id { get; set; } public string Code { get; set; } = \"\"; }\n");
     }
 
@@ -524,10 +525,10 @@ public class ContributedMethodTests {
 
     private static (Domain Domain, AnalysisResult Analysis, DomainSession Session) Compile(
         string poly, IDomainLibrary library, bool withPersistence = true, params DomainChange[] afterParse) {
-        var builder = SessionBuilder.CreateEmpty();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared);
         builder.LoadCore();
         foreach (var id in LibraryCatalog.ProductAuthoring)
-            builder.Load(LibraryCatalog.Core.Resolve(id));
+            builder.Load(TestCatalogs.Core.Resolve(id));
         // The storage request facts need the persistence pass. A proof that the
         // fail-closed error works opts out explicitly.
         if (withPersistence)
@@ -535,7 +536,7 @@ public class ContributedMethodTests {
         builder.Load(library);
         var session = builder.Build();
         var changes = new PolyDslParser(poly, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze([.. changes, .. afterParse], session: session);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze([.. changes, .. afterParse], session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join("; ",
                 result.Analysis.Diagnostics

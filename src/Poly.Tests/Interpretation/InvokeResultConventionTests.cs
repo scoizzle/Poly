@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
 namespace Poly.Tests.Interpretation;
@@ -30,7 +30,7 @@ public class InvokeResultConventionTests {
                     Body: new Block([]))
             ]);
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(ctx, typeDef);
         return ctx.Declarations();
     }
@@ -39,8 +39,8 @@ public class InvokeResultConventionTests {
     public async Task NameDispatchedDoubleReturn_KeepsItsIeeeBits() {
         var invoke = new Invoke(
             new Member(new Parameter("entity", new TypeReference("Sample.Fraction")), "Half"));
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(invoke, HalfTypeDef()),
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(invoke, HalfTypeDef()),
             s => s.SetArgs(new object?[] { new FractionSource() }));
 
         // 2.5 has a fractional part, so truncation is visible: the pre-fix inline arm
@@ -68,8 +68,8 @@ public class InvokeResultConventionTests {
             new Invoke(f, new Constant(5L))
         ], [f]);
 
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(node), s => s.SetArgs(new object?[] { 999L }));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(node), s => s.SetArgs(new object?[] { 999L }));
 
         // 5 * 10 + (7 + 5). With the root sentinel restored into _fp, both the late read of
         // x and the callee's own result flush use slot 0 as their base, so the invoke

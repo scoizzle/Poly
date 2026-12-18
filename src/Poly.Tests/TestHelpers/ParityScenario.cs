@@ -10,7 +10,7 @@ using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Language;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 using RoslynDiagnostic = Microsoft.CodeAnalysis.Diagnostic;
 using StepResult = (bool Success, string? Message, object? Value);
@@ -64,11 +64,11 @@ public static class ParitySessions {
     /// the authoring seed, the same default <see cref="ModuleExec.For"/> uses.
     /// </summary>
     public static DomainSession Create(IReadOnlyList<string>? extensionIds = null) {
-        var builder = SessionBuilder.CreateEmpty();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared);
         builder.LoadCore();
         foreach (var id in extensionIds is { Count: > 0 } ? extensionIds : LibraryCatalog.ProductAuthoring)
             if (!string.Equals(id, "persistence", StringComparison.Ordinal))
-                builder.Load(LibraryCatalog.Core.Resolve(id));
+                builder.Load(TestCatalogs.Core.Resolve(id));
         builder.Load(new PersistenceEmitLibrary());
         return builder.Build();
     }
@@ -150,7 +150,7 @@ public sealed class ParityScenario {
 
     /// <summary>For domains built or edited through the API, which the DSL cannot always express. No storage library: such a domain holds no unique key.</summary>
     public static ParityScenario FromDomain(Domain domain, string assemblyName) {
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         return new(domain, domain, PrintedModule.CompileForTest(cs), new HashSet<string>(StringComparer.Ordinal), false);
     }
@@ -439,7 +439,7 @@ static class PrintedModule {
     static Module Build(string dsl, IReadOnlyList<string> ids) {
         var session = ParitySessions.Create(ids);
         var changes = new PolyDslParser(dsl, session).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics

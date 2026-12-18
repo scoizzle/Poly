@@ -88,7 +88,7 @@ public class StrictGateCensusTests {
     [Arguments("Time", PrimitiveSemantics.Time)]
     [Arguments("Duration", PrimitiveSemantics.Duration)]
     public async Task DeclaredTemporalPrimitive_WithoutTheTemporalMap_IsTypedByItsMeaning(string name, PrimitiveSemantics semantics) {
-        var analysis = DomainModelAnalyzer.Analyze(Hand(name, [
+        var analysis = TestCatalogs.Analyze(Hand(name, [
             new DmPrimitive("Number", PrimitiveSemantics.Number, []), new DmPrimitive(name, semantics, [])]));
         var errors = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         // Copy (same type) is clean; Wrong (into Number) is the typed mismatch, never DMSEM006 and never silent.
@@ -99,7 +99,7 @@ public class StrictGateCensusTests {
     /// <summary>A8: a pack override onto a CLR type the model has no primitive for leaves the type untyped: DMSEM006 names it.</summary>
     [Test]
     public async Task PackOverrideToShort_IsDMSEM006_NamingTheMapping() {
-        var builder = SessionBuilder.CreateEmpty().LoadCore();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore();
         builder.TypeMaps.OverrideClrTypeName("Number", "short");
         var analysis = builder.Build().Analyze(Hand("Number", [new DmPrimitive("Number", PrimitiveSemantics.Number, [])]));
         var errors = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();

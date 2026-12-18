@@ -10,7 +10,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -116,7 +116,7 @@ internal static class OperatorOracle {
 
     private static OracleCell Evaluate(OracleOperand left, OperatorKind kind, OracleOperand? right) {
         var divergences = new List<OracleDivergence>();
-        var resolution = Def(left).GetOperator(kind, right is null ? null : Def(right), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var resolution = Def(left).GetOperator(kind, right is null ? null : Def(right), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         var tree = DescribeTree(left, right, resolution);
 
         // Poly's shift-count policy (CSharpBuiltIns.IsPolicyShiftCount): the tree defines the cell, and C# (Roslyn for a
@@ -141,7 +141,7 @@ internal static class OperatorOracle {
     /// <summary>A shift whose count is one of the policy's wider integer types: long, uint, ulong, nint, nuint.</summary>
     private static bool IsPolicyShiftCell(OperatorKind kind, OracleOperand? right) =>
         kind is OperatorKind.ShiftLeft or OperatorKind.ShiftRight
-        && CSharpBuiltIns.IsPolicyShiftCount(Poly.Interpretation.CSharp.CSharpTypeSystem.SimpleTypeOf(right?.Clr));
+        && CSharpBuiltIns.IsPolicyShiftCount(Poly.Extensions.CSharp.CSharpTypeSystem.SimpleTypeOf(right?.Clr));
 
     /// <summary>C#'s verdict on the shift, from Roslyn for a native operand and from the runtime binder otherwise.</summary>
     private static bool CSharpRejectsShift(OperatorKind kind, Type left, Type count) {
@@ -177,7 +177,7 @@ internal static class OperatorOracle {
             var parameter = parameters[i];
             conversions.Add(ReferenceEquals(parameter, operand)
                 ? "id"
-                : Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(operand, parameter) is { } c ? $"{c.Kind}{(c.Method is null ? "/intrinsic" : "/declared")}" : "?");
+                : Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(operand, parameter) is { } c ? $"{c.Kind}{(c.Method is null ? "/intrinsic" : "/declared")}" : "?");
         }
         return $"{found.ResultTypeDefinition.Name}{(found.Method is null ? " [platform]" : " [declared]")} conv({string.Join(",", conversions)})";
     }
@@ -221,7 +221,7 @@ internal static class OperatorOracle {
             """;
         try {
             var changes = new PolyDslParser(dsl).Parse();
-            var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+            var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
             // A value type is not a storable property (DMSTR006): the oracle's Money cell has no DSL path, so it is n/a.
             return result.Succeeded ? "accepts"
                 : result.Analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
@@ -279,7 +279,7 @@ internal static class OperatorOracle {
         // Lowered-tree analysis, read once.
         AnalysisResult analysis;
         try {
-            analysis = Interpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
+            analysis = CSharpInterpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
         }
         catch (Exception ex) {
             divergences.Add(new(OracleKind.LoweredAnalysisDisagrees, $"analysis throws {ex.GetType().Name}"));
@@ -304,7 +304,7 @@ internal static class OperatorOracle {
         // The ABI: compile with that analysis, then run.
         VmProgramLike program;
         try {
-            program = new VmProgramLike(Interpreter.Compile(node, analysis));
+            program = new VmProgramLike(CSharpInterpreter.Compile(node, analysis));
         }
         catch (Exception ex) {
             if (resolution is not null)
@@ -324,7 +324,7 @@ internal static class OperatorOracle {
         foreach (var (name, leftValue, rightValue) in ArgumentSets(left, right)) {
             try {
                 var args = right is null ? new[] { leftValue } : [leftValue, rightValue];
-                using var exec = Interpreter.Execute(program.Program, args);
+                using var exec = CSharpInterpreter.Execute(program.Program, args);
                 var actual = native ? Poly.Tests.Introspection.NativeIntegerGrid.Read(exec, vmType)
                     : vmType == typeof(bool) ? (object?)exec.GetValue<bool>() : exec.Result.Value;
                 runs.Add($"{name}={Format(actual)}");
@@ -391,7 +391,7 @@ internal static class OperatorOracle {
             // Poly's shift-count policy: C#'s shift by the count converted to int unchecked (Roslyn's int-count cell for a
             // native left operand, the runtime binder otherwise).
             if (kind is OperatorKind.ShiftLeft or OperatorKind.ShiftRight
-                && CSharpBuiltIns.IsPolicyShiftCount(Poly.Interpretation.CSharp.CSharpTypeSystem.SimpleTypeOf(rightType))) {
+                && CSharpBuiltIns.IsPolicyShiftCount(Poly.Extensions.CSharp.CSharpTypeSystem.SimpleTypeOf(rightType))) {
                 var count = PolicyCount(rightValue!);
                 if (CSharpOperatorOracle.IsNativeForm(leftType)) {
                     var answer = CSharpOperatorOracle.Value(kind, leftType, typeof(int), leftValue, count);

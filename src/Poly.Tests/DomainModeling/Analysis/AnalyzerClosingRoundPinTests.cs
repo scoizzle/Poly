@@ -52,7 +52,7 @@ public partial class AnalyzerClosingRoundPinTests {
         return domain with { Functions = functions ?? [] };
     }
 
-    private static string Run(Domain domain) => Verdict(DomainModelAnalyzer.Analyze(domain));
+    private static string Run(Domain domain) => Verdict(TestCatalogs.Analyze(domain));
 
     private static DomainExpression P(string name) => DomainExpression.Property(name);
 

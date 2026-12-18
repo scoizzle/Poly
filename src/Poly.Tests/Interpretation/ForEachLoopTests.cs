@@ -35,8 +35,8 @@ public class ForEachLoopTests {
             [sum]
         );
 
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.Result.GetValue<long>()).IsEqualTo(10L);
     }
 
@@ -56,8 +56,8 @@ public class ForEachLoopTests {
             [sum]
         );
 
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.Result.GetValue<long>()).IsEqualTo(5L);
     }
 
@@ -79,8 +79,8 @@ public class ForEachLoopTests {
             [outerItem, lastSeen]
         );
 
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.Result.GetValue<long>()).IsEqualTo(103L);
     }
 
@@ -92,7 +92,7 @@ public class ForEachLoopTests {
             loopItem
         );
 
-        await Assert.That(() => Interpreter.Compile(node)).Throws<InvalidOperationException>();
+        await Assert.That(() => CSharpInterpreter.Compile(node)).Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -115,8 +115,8 @@ public class ForEachLoopTests {
             [sum]
         );
 
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.Result.GetValue<long>()).IsEqualTo(4L);
     }
 
@@ -140,8 +140,8 @@ public class ForEachLoopTests {
             [sum]
         );
 
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.Result.GetValue<long>()).IsEqualTo(6L);
     }
 }

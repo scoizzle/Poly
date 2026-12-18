@@ -102,10 +102,10 @@ internal static class ActionParameterEnvelopeFixtures {
     internal static Domain ParseDomain(string poly) {
         var nl = poly.IndexOf('\n');
         poly = poly[..(nl + 1)] + "uses persistence\n" + poly[(nl + 1)..];
-        var ctx = LibraryCatalog.Core.Authoring;
+        var ctx = TestCatalogs.Core.Authoring;
         var changes = new PolyDslParser(poly, ctx).Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException("Domain evolution failed: " + string.Join("; ",
                 result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Message)));

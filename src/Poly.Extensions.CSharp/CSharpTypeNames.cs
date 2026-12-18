@@ -1,14 +1,15 @@
 using System.Collections.Frozen;
 
+using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
-namespace Poly.Interpretation.CSharp;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>
 /// The C# spelling of the CLR's ground types: the keyword the language writes for a type (<c>int</c> for
 /// <c>System.Int32</c>), or the short name it writes for one it has no keyword for (<c>DateTime</c>). A fact about C#,
 /// so it lives with the reader and writer that use it; the keyword is a name the C# surface binds to a definition, not
-/// an id shared with any other platform.
+/// an id shared with any other platform. The neutral CLR system spells and binds no C# keyword.
 /// </summary>
 public static class CSharpTypeNames {
     private static readonly FrozenDictionary<Type, string> Spellings = new Dictionary<Type, string> {

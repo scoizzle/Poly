@@ -3,8 +3,9 @@ using Poly.Ast.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
+using Poly.Interpretation;
 namespace Poly.Packs.Product;
 
 // DbContextGenerator (Constraints) — column fluent chain (type, required, length, default) and CHECK SQL.

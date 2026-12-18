@@ -174,7 +174,7 @@ public class ArithmeticParserEvaluatorTests {
     /// </summary>
     private static T Evaluate<T>(string expression) {
         var ast = ParseAst(expression);
-        using var exec = Interpreter.Execute(Interpreter.Compile(ast));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(ast));
         return exec.GetValue<T>()!;
     }
 

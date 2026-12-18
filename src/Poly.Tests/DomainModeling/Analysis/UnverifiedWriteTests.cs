@@ -19,7 +19,7 @@ public class UnverifiedWriteTests {
 
     private static EvolutionResult Parse(string dsl) {
         var changes = new PolyDslParser(dsl).Parse();
-        return new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
     }
 
     /// <summary>The write findings (DMEFF008 or DMCS003) that name <paramref name="property"/>.</summary>
@@ -159,7 +159,7 @@ public class UnverifiedWriteTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var findings = Findings(analysis, "A");
         await Assert.That(findings.Count).IsEqualTo(1);
@@ -228,7 +228,7 @@ public class UnverifiedWriteTests {
         var entity = new Entity("Item", [qty, total], [copy], [], [a, b]);
         var domain = DomainTestFactory.Create("Test", [Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.GetActionInvariants(copy)!.StageContexts().Count).IsEqualTo(2);
         var findings = Findings(analysis, "Total");
@@ -255,7 +255,7 @@ public class UnverifiedWriteTests {
         var entity = new Entity("Item", [qty, total], [copy], [], [a, b]);
         var domain = DomainTestFactory.Create("Test", [Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(Findings(analysis, "Total").Count).IsEqualTo(1);
         var facts = analysis.GetMetadata<WriteVerificationFacts>(domain)!;
@@ -295,7 +295,7 @@ public class UnverifiedWriteTests {
             [],
             []);
         var domain = DomainTestFactory.Create("Test", [Number, entity], []);
-        return (domain, DomainModelAnalyzer.Analyze(domain));
+        return (domain, TestCatalogs.Analyze(domain));
     }
 
     [Test]
@@ -331,7 +331,7 @@ public class UnverifiedWriteTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var facts = analysis.GetMetadata<WriteVerificationFacts>(domain)!;
         await Assert.That(facts.Verified).IsEqualTo(1);
@@ -416,7 +416,7 @@ public class UnverifiedWriteTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Number, creator, item], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(Findings(analysis, "Qty")).IsEmpty();
         var facts = analysis.GetMetadata<WriteVerificationFacts>(domain);
@@ -449,7 +449,7 @@ public class UnverifiedWriteTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Number, creator, item], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var findings = Findings(analysis, "Qty");
         await Assert.That(findings.Count).IsEqualTo(1);
@@ -475,7 +475,7 @@ public class UnverifiedWriteTests {
         var entity = new Entity("Item", [a, b], [], [], [stage]);
         var domain = DomainTestFactory.Create("Test", [Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(Findings(analysis, "A").Count).IsEqualTo(1);
         await Assert.That(analysis.GetMetadata<WriteVerificationFacts>(domain)!.Unverified.Count).IsEqualTo(1);
@@ -733,7 +733,7 @@ public class UnverifiedWriteTests {
         var entity = new Entity("Item", [qty, total], [copy], [], stages);
         var domain = DomainTestFactory.Create("Test", [Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         return Findings(analysis, "Total").Single().Code!;
     }
@@ -805,7 +805,7 @@ public class UnverifiedWriteTests {
             []);
         var domain = DomainTestFactory.Create("Test", [Number, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         var findings = Findings(analysis, "Reserved");
         await Assert.That(findings.Count).IsEqualTo(1);

@@ -5,7 +5,7 @@ using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.DomainModeling.Runtime;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.DomainModeling.Analysis;
 
@@ -17,7 +17,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 public class InvokeCycleTests {
     private static EvolutionResult Analyze(string dsl) {
         var changes = new PolyDslParser(dsl).Parse();
-        return new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
     }
 
     private static bool ReportsCycle(EvolutionResult result, string path) =>
@@ -593,7 +593,7 @@ public class InvokeCycleTests {
               Close: action { }
             }
             """).Parse();
-        var domain = new DomainEvolution(DomainTestFactory.Create("_", [], [])).Apply(changes).Root;
+        var domain = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).Apply(changes).Root;
         var exec = ModuleExec.For(domain);
 
         var a = domain.Types.OfType<Entity>().Single(e => e.Name == "A");

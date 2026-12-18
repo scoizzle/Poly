@@ -21,7 +21,7 @@ public class VerificationSummaryTests {
     private static readonly DateTime D2 = new(2021, 1, 1);
 
     private static EvolutionResult Parse(string dsl) =>
-        new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
+        new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
 
     private static Property NumProp(string name, params Constraint[] constraints) =>
         new(name, new DomainTypeReference("Number"), constraints);
@@ -106,7 +106,7 @@ public class VerificationSummaryTests {
 
         var model = Domain(entity);
 
-        var summary = DomainModelAnalyzer.Analyze(model).GetVerification(model);
+        var summary = TestCatalogs.Analyze(model).GetVerification(model);
 
         await Assert.That(summary.Verdict).IsEqualTo(CheckVerdict.Violated);
         await Assert.That(summary.Violations).IsEqualTo(1);
@@ -131,7 +131,7 @@ public class VerificationSummaryTests {
         var entity = new Entity("Item",
             [NumProp("Total", new RequiredConstraint(), new RangeConstraint(D1, D2))], [a, b], [], []);
         var model = Domain(entity);
-        return (model, DomainModelAnalyzer.Analyze(model));
+        return (model, TestCatalogs.Analyze(model));
     }
 
     [Test]
@@ -163,7 +163,7 @@ public class VerificationSummaryTests {
             [], []);
         var model = Domain(entity);
 
-        var analysis = new AnalyzerBuilder().AddAnalyzer(new EffectAnalyzer()).Build().Analyze(model);
+        var analysis = new AnalyzerBuilder().AddAnalyzer(new EffectAnalyzer()).Build().Analyze(model, settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Error
@@ -274,7 +274,7 @@ public class VerificationSummaryTests {
             [Act("Run", [], new AssignEffect(DomainExpression.Property("A"), DomainExpression.Literal(5)))],
             [], []);
         var model = Domain(entity);
-        var analysis = new AnalyzerBuilder().AddAnalyzer(new EffectAnalyzer()).Build().Analyze(model);
+        var analysis = new AnalyzerBuilder().AddAnalyzer(new EffectAnalyzer()).Build().Analyze(model, settings: CSharpAnalysisSettings.Settings);
 
         var scoped = analysis.GetVerification(model, "Item");
 
@@ -295,7 +295,7 @@ public class VerificationSummaryTests {
             .AddAnalyzer(new StructuralDomainAnalyzer())
             .AddAnalyzer(new DomainCatalogPass())
             .Build()
-            .Analyze(domain);
+            .Analyze(domain, settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(analysis.GetMetadata<WriteVerificationFacts>(domain)).IsNull();
         var summary = analysis.GetVerification(domain);
@@ -324,11 +324,11 @@ public class VerificationSummaryTests {
 
     private static (Domain Domain, AnalysisResult Analysis) RunFlowed(
         string poly, IReadOnlyList<ObservedFlow> flows, IReadOnlyList<DiagnosticAllowance>? allowances = null) {
-        var session = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal()
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal()
             .WithObservedFlows(flows)
             .WithDiagnosticAllowances(allowances)
             .Build();
-        var domain = new DomainEvolution(new Domain("_", []))
+        var domain = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
             .Apply(new PolyDslParser(poly, session).Parse(), session: session).Root;
         return (domain, session.Analyze(domain));
     }
@@ -598,7 +598,7 @@ public class VerificationSummaryTests {
             [], []);
         var model = DomainTestFactory.Create("Test", [text, entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(model);
+        var analysis = TestCatalogs.Analyze(model);
 
         var finding = WithCode(analysis, DomainModelDiagnosticCodes.EffectConstraintViolation).Single();
         await Assert.That(finding.Severity).IsEqualTo(DiagnosticSeverity.Warning);
@@ -743,7 +743,7 @@ public class VerificationSummaryTests {
             [], []);
         var model = Domain(entity);
 
-        var analysis = DomainModelAnalyzer.Analyze(model);
+        var analysis = TestCatalogs.Analyze(model);
 
         var summary = analysis.GetVerification(model);
         await Assert.That(summary.Verdict).IsEqualTo(CheckVerdict.Unknown);

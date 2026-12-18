@@ -1,7 +1,7 @@
 using System.Linq.Expressions;
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
@@ -17,7 +17,7 @@ namespace Poly.Tests.Interpretation;
 /// </summary>
 public class RingLivenessTests {
     private static AbiEmitter.BuiltVmProgram Build(Node node) =>
-        AbiEmitter.Build(node, Interpreter.Analyze(node), CompilationMode.NoDebug);
+        AbiEmitter.Build(node, CSharpInterpreter.Analyze(node), CompilationMode.NoDebug);
 
     /// <summary>Ring locals (<c>_rN</c>) the compiled delegate declares: the pool
     /// high-water, not the number of statements.</summary>
@@ -78,7 +78,7 @@ public class RingLivenessTests {
             new Assignment(a, new Add(a, b)),
         ], [a, b]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(3L);
     }
 
@@ -91,7 +91,7 @@ public class RingLivenessTests {
             new Block([]),
         ])));
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
     }
 }

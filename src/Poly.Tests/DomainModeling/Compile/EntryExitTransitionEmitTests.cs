@@ -68,8 +68,8 @@ public class EntryExitTransitionEmitTests {
     }
 
     static (Domain Domain, AnalysisResult Analysis, System.Reflection.Assembly Assembly) EmitAndCompile(string poly, string assemblyName) {
-        var session = DomainSession.ForSource(poly, seed: [], catalog: LibraryCatalog.Core);
-        var outcome = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
+        var session = DomainSession.ForSource(poly, seed: [], catalog: TestCatalogs.Core);
+        var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(new PolyDslParser(poly, session).Parse(), session: session);
         if (!outcome.Succeeded)
             throw new InvalidOperationException(string.Join("; ", outcome.Analysis.Diagnostics.Select(d => d.Message)));
         var domain = outcome.Root;

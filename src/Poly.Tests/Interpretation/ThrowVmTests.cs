@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -8,7 +8,7 @@ public class ThrowVmTests {
     public async Task Throw_Unprotected_PropagatesClrException() {
         var throwStmt = new ThrowStatement(
             new New(TypeReference.To<Exception>()));
-        await Assert.That(() => { Interpreter.Execute(throwStmt); }).ThrowsExactly<Exception>();
+        await Assert.That(() => { CSharpInterpreter.Execute(throwStmt); }).ThrowsExactly<Exception>();
     }
 
     [Test]
@@ -16,7 +16,7 @@ public class ThrowVmTests {
         var throwStmt = new ThrowStatement(
             new New(TypeReference.To<InvalidOperationException>(), new Constant("test message")));
         bool caught = false;
-        try { Interpreter.Execute(throwStmt); }
+        try { CSharpInterpreter.Execute(throwStmt); }
         catch (InvalidOperationException ioex) { caught = ioex.Message == "test message"; }
         await Assert.That(caught).IsTrue();
     }
@@ -24,7 +24,7 @@ public class ThrowVmTests {
     [Test]
     public async Task Throw_InVoidContext_Propagates() {
         var block = new Block(new ThrowStatement(new New(TypeReference.To<Exception>())));
-        await Assert.That(() => { Interpreter.Execute(block); }).ThrowsExactly<Exception>();
+        await Assert.That(() => { CSharpInterpreter.Execute(block); }).ThrowsExactly<Exception>();
     }
 
     [Test]
@@ -35,7 +35,7 @@ public class ThrowVmTests {
             new ThrowStatement(new New(TypeReference.To<Exception>())),
             new Return(varX)
         ], [varX]);
-        await Assert.That(() => { Interpreter.Execute(block); }).ThrowsExactly<Exception>();
+        await Assert.That(() => { CSharpInterpreter.Execute(block); }).ThrowsExactly<Exception>();
     }
 
     /// <summary>F1: non-New Throw operand must propagate that same exception instance.</summary>
@@ -44,7 +44,7 @@ public class ThrowVmTests {
         var expected = new InvalidOperationException("constant-ex");
         var throwStmt = new ThrowStatement(new Constant(expected));
         Exception? caught = null;
-        try { Interpreter.Execute(throwStmt); }
+        try { CSharpInterpreter.Execute(throwStmt); }
         catch (Exception ex) { caught = ex; }
         await Assert.That(caught).IsSameReferenceAs(expected);
     }
@@ -54,7 +54,7 @@ public class ThrowVmTests {
         var expected = new InvalidOperationException("expr-ex");
         var node = new ThrowExpression(new Constant(expected));
         Exception? caught = null;
-        try { Interpreter.Execute(Interpreter.Compile(node)); }
+        try { CSharpInterpreter.Execute(CSharpInterpreter.Compile(node)); }
         catch (Exception ex) { caught = ex; }
         await Assert.That(caught).IsSameReferenceAs(expected);
     }
@@ -68,7 +68,7 @@ public class ThrowVmTests {
             new ThrowStatement(e)
         ], [e]);
         Exception? caught = null;
-        try { Interpreter.Execute(Interpreter.Compile(block)); }
+        try { CSharpInterpreter.Execute(CSharpInterpreter.Compile(block)); }
         catch (Exception ex) { caught = ex; }
         await Assert.That(caught).IsSameReferenceAs(expected);
     }

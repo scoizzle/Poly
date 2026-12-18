@@ -30,7 +30,7 @@ namespace Poly.Tests.Introspection;
 /// Set <c>POLY_SWEEP_OUT</c> to a path to write the current sweep there instead of comparing.
 /// </summary>
 public class OverloadSweepTests {
-    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
+    private static readonly LibraryCatalog Catalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
@@ -853,7 +853,7 @@ public class OverloadSweepTests {
         try {
             var session = DomainSession.ForSource(source, Seed, Catalog);
             var changes = DomainCompilation.WithSeed(new PolyDslParser(source, session).Parse(), Seed);
-            var outcome = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
+            var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
             if (!outcome.Succeeded) {
                 var codes = outcome.Analysis.Diagnostics
                     .Where(static d => d.Severity == DiagnosticSeverity.Error)
@@ -874,7 +874,7 @@ public class OverloadSweepTests {
     private static string SweepCSharp(Node unit) {
         var text = new StringBuilder();
         try {
-            AppendIdentities(text, Interpreter.Analyze(unit));
+            AppendIdentities(text, CSharpInterpreter.Analyze(unit));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) {
             text.Append("  status: exception ").Append(ex.GetType().Name).Append('\n');

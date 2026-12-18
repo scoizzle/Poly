@@ -259,7 +259,7 @@ public class PolySurfaceV2Tests {
                 [new Property("Missing", new DomainTypeReference("NoSuchType"), [])],
                 [], [], [])
         ]);
-        var analysis = DomainModelAnalyzer.Analyze(broken);
+        var analysis = TestCatalogs.Analyze(broken);
         await Assert.That(analysis.HasErrors).IsTrue();
         McpTestTools.Store.Replace(sessionId, broken, analysis, state.Modeling.WithDomain(broken));
 
@@ -352,7 +352,7 @@ public class PolySurfaceV2Tests {
                 [new Property("Missing", new DomainTypeReference("NoSuchType"), [])],
                 [], [], [])
         ]);
-        var analysis = DomainModelAnalyzer.Analyze(broken);
+        var analysis = TestCatalogs.Analyze(broken);
         await Assert.That(analysis.HasErrors).IsTrue();
         McpTestTools.Store.Replace(sessionId, broken, analysis, state.Modeling.WithDomain(broken));
 

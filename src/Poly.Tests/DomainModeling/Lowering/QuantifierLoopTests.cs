@@ -3,7 +3,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
@@ -346,7 +346,7 @@ public class QuantifierLoopTests {
             Bin: entity { N: Number default(0)  P: policy { N } }
             """).Parse();
 
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes);
 
         await Assert.That(result.Succeeded).IsFalse();

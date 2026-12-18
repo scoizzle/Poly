@@ -36,7 +36,7 @@ public static class NodeTestHelpers {
     /// Analyzes a node using the standard test analyzer pipeline.
     /// </summary>
     public static AnalysisResult AnalyzeNode(this Node node) {
-        return _analyzer.Analyze(node);
+        return _analyzer.Analyze(node, settings: CSharpAnalysisSettings.Settings);
     }
 
     // ── New primitive pipeline helpers ──────────────────────────────
@@ -45,14 +45,14 @@ public static class NodeTestHelpers {
     /// Compile a node using the standard VM interpretation pipeline.
     /// </summary>
     public static VmProgram CompileWithPrimitives(this Node node, CompilationMode mode = CompilationMode.Normal) =>
-        Interpreter.Compile(node, mode);
+        CSharpInterpreter.Compile(node, mode);
 
     /// <summary>
     /// Execute a node via the standard VM interpretation pipeline end-to-end,
     /// returning the result.
     /// </summary>
     public static InterpreterResult ExecWithPrimitives(this Node node) {
-        using var exec = Interpreter.Execute(node.CompileWithPrimitives());
+        using var exec = CSharpInterpreter.Execute(node.CompileWithPrimitives());
         return exec.Result;
     }
 }

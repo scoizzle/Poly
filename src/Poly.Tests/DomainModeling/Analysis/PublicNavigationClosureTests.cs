@@ -14,7 +14,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// </summary>
 public sealed class PublicNavigationClosureTests {
     private static IReadOnlyList<Diagnostic> AllErrors(string dsl) =>
-        new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse())
             .Analysis.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -113,7 +113,7 @@ public sealed class PublicNavigationClosureTests {
     [Arguments("Money: value {")]
     [Arguments("public value Money {")]
     public async Task Analyze_WhenPublicEntityPropertyIsValueType_IsRejectedAsDMSTR006(string valueHeader) {
-        var diagnostics = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var diagnostics = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser($$"""
                 domain Test
 
@@ -137,7 +137,7 @@ public sealed class PublicNavigationClosureTests {
         var owner = new Entity("Owner", [], [], [], []);
         var pet = new Entity("Pet", [new Property("Owner", new DomainTypeReference("Owner"), [])], [], [], [])
             with { Visibility = Visibility.Public };
-        var errors = DomainModelAnalyzer.Analyze(new Domain("T", [owner, pet])).Diagnostics
+        var errors = TestCatalogs.Analyze(new Domain("T", [owner, pet])).Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error && d.Code == "DMCON019")
             .ToList();
 
@@ -231,7 +231,7 @@ public sealed class PublicNavigationClosureTests {
             RelationshipCardinality.ManyToMany, []);
         var domain = DomainTestFactory.Create("T", [item, order], [navigation]);
 
-        await Assert.That(DomainModelAnalyzer.Analyze(domain).Diagnostics
+        await Assert.That(TestCatalogs.Analyze(domain).Diagnostics
             .Count(d => d.Code == "DMCON019")).IsEqualTo(0);
     }
 
@@ -248,7 +248,7 @@ public sealed class PublicNavigationClosureTests {
             RelationshipCardinality.ManyToMany, []);
         var domain = DomainTestFactory.Create("T", [item, order], [navigation]);
 
-        await Assert.That(DomainModelAnalyzer.Analyze(domain).Diagnostics
+        await Assert.That(TestCatalogs.Analyze(domain).Diagnostics
             .Count(d => d.Code == "DMCON019")).IsEqualTo(0);
     }
 
@@ -263,7 +263,7 @@ public sealed class PublicNavigationClosureTests {
             RelationshipCardinality.ManyToMany, []);
         var domain = DomainTestFactory.Create("T", [item, order], [navigation]);
 
-        await Assert.That(DomainModelAnalyzer.Analyze(domain).Diagnostics
+        await Assert.That(TestCatalogs.Analyze(domain).Diagnostics
             .Count(d => d.Code == "DMCON019")).IsEqualTo(0);
     }
 

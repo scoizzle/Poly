@@ -1,3 +1,4 @@
+using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
 namespace Poly.Tests.Introspection;
@@ -5,7 +6,7 @@ namespace Poly.Tests.Introspection;
 public class ClrTypeDefinitionRegistryTests {
     [Test]
     public async Task GetTypeDefinition_ReturnsCorrectType() {
-        var registry = new ClrTypeDefinitionRegistry();
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
 
         var intType = registry.GetTypeDefinition<int>();
 
@@ -14,7 +15,7 @@ public class ClrTypeDefinitionRegistryTests {
 
     [Test]
     public async Task GetTypeDefinition_ByName_ReturnsCorrectType() {
-        var registry = new ClrTypeDefinitionRegistry();
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
 
         var intType = registry.GetTypeDefinition("System.Int32");
 
@@ -24,7 +25,7 @@ public class ClrTypeDefinitionRegistryTests {
 
     [Test]
     public async Task GetDeferredTypeDefinitionResolver_ReturnsLazy() {
-        var registry = new ClrTypeDefinitionRegistry();
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
 
         var lazyInt = registry.GetDeferredTypeDefinitionResolver(typeof(int));
 
@@ -43,7 +44,7 @@ public class ClrTypeDefinitionRegistryTests {
 
     [Test]
     public async Task AddType_AddsTypeToRegistry() {
-        var registry = new ClrTypeDefinitionRegistry();
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
         var stringType = registry.GetTypeDefinition<string>();
 
         // Remove and re-add
@@ -57,7 +58,7 @@ public class ClrTypeDefinitionRegistryTests {
 
     [Test]
     public async Task AddType_ThrowsOnDuplicate() {
-        var registry = new ClrTypeDefinitionRegistry();
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
         var stringType = registry.GetTypeDefinition<string>();
 
         await Assert.That(() => registry.AddType(stringType)).Throws<ArgumentException>();
@@ -65,7 +66,7 @@ public class ClrTypeDefinitionRegistryTests {
 
     [Test]
     public async Task RemoveType_RemovesTypeFromRegistry() {
-        var registry = new ClrTypeDefinitionRegistry();
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
         var stringType = registry.GetTypeDefinition<string>();
 
         registry.RemoveType(stringType);
@@ -79,7 +80,7 @@ public class ClrTypeDefinitionRegistryTests {
 
     [Test]
     public async Task RemoveType_ThrowsOnNonExistent() {
-        var registry = new ClrTypeDefinitionRegistry();
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
         var stringType = registry.GetTypeDefinition<string>();
 
         registry.RemoveType(stringType);
@@ -89,7 +90,7 @@ public class ClrTypeDefinitionRegistryTests {
 
     [Test]
     public async Task GetTypeDefinition_ByName_ReturnsNullOnInvalidType() {
-        var registry = new ClrTypeDefinitionRegistry();
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
 
         var result = registry.GetTypeDefinition("NonExistent.InvalidType");
         await Assert.That(result).IsNull();
@@ -97,7 +98,7 @@ public class ClrTypeDefinitionRegistryTests {
 
     [Test]
     public async Task GetTypeDefinition_UnqualifiedCollectionName_ReturnsNull() {
-        var registry = new ClrTypeDefinitionRegistry();
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
 
         await Assert.That(registry.GetTypeDefinition("IEnumerable")).IsNull();
         await Assert.That(registry.GetTypeDefinition("List")).IsNull();
@@ -106,7 +107,7 @@ public class ClrTypeDefinitionRegistryTests {
 
     [Test]
     public async Task GetTypeDefinition_ByFullyQualifiedName_ResolvesGenericCollection() {
-        var registry = new ClrTypeDefinitionRegistry();
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
 
         var list = registry.GetTypeDefinition("System.Collections.Generic.List`1");
         await Assert.That(list).IsNotNull();

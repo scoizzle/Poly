@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -17,8 +17,8 @@ public class ClosureVmTests {
         // (() => 42)()
         var lambda = new Lambda([], new Constant(42));
         var invoke = new Invoke(lambda);
-        var program = Interpreter.Compile(invoke);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(invoke);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.RawValue).IsEqualTo(42L);
     }
 
@@ -31,8 +31,8 @@ public class ClosureVmTests {
         var p = new Parameter("x", TypeReference.To<long>());
         var lambda = new Lambda([p], p);
         var invoke = new Invoke(lambda, new Constant(99L));
-        var program = Interpreter.Compile(invoke);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs());
+        var program = CSharpInterpreter.Compile(invoke);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs());
         await Assert.That(exec.RawValue).IsEqualTo(99L);
     }
 
@@ -54,8 +54,8 @@ public class ClosureVmTests {
         var g = new Lambda([pG], gBody);
 
         var invoke = new Invoke(g, new Constant(42L));
-        var program = Interpreter.Compile(invoke);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(invoke);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.RawValue).IsEqualTo(42L);
     }
 
@@ -71,8 +71,8 @@ public class ClosureVmTests {
         var g = new Lambda([pG], new Invoke(f, pG));
 
         var invoke = new Invoke(g, new Constant(41L));
-        var program = Interpreter.Compile(invoke);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(invoke);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.RawValue).IsEqualTo(42L);
     }
 
@@ -88,8 +88,8 @@ public class ClosureVmTests {
         var g = new Lambda([pG], new Invoke(f, new Multiply(pG, new Constant(2L))));
 
         var invoke = new Invoke(g, new Constant(20L));
-        var program = Interpreter.Compile(invoke);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(invoke);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.RawValue).IsEqualTo(40L);
     }
 
@@ -109,8 +109,8 @@ public class ClosureVmTests {
         var g = new Lambda([pG], gBody);
 
         var invoke = new Invoke(g, new Constant(20L));
-        var program = Interpreter.Compile(invoke);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(invoke);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.RawValue).IsEqualTo(41L);
     }
 
@@ -121,8 +121,8 @@ public class ClosureVmTests {
         var body = new Add(p, new Constant(1L));
         var lambda = new Lambda([p], body);
         var invoke = new Invoke(lambda, new Constant(41L));
-        var program = Interpreter.Compile(invoke);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(invoke);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.RawValue).IsEqualTo(42L);
     }
 }

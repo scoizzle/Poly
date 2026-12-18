@@ -4,7 +4,7 @@ using System.Reflection;
 using Microsoft.CSharp.RuntimeBinder;
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Tests.DomainModeling.Analysis;
@@ -394,19 +394,19 @@ internal static class BridgeGrid {
             var right = c.Right is null ? null : registry.GetTypeDefinition(c.Right.Underlying);
             if (c.Right is not null && right is null)
                 return null;
-            return left.GetOperator(kind, right, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared) is { } resolution && resolution.ResultTypeDefinition.TryGetRuntimeType(out var result) ? result : null;
+            return left.GetOperator(kind, right, Poly.Extensions.CSharp.CSharpTypeSystem.Shared) is { } resolution && resolution.ResultTypeDefinition.TryGetRuntimeType(out var result) ? result : null;
         }
         if (c.Right is { } armType) {
             if (armType.Clr == c.Left.Clr)
                 return c.Left.Clr;
             return registry.GetTypeDefinition(armType.Underlying) is { } arm
-                && new[] { left, arm }.GetCommonType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared) is { } common && common.TryGetRuntimeType(out var commonType) ? commonType : null;
+                && new[] { left, arm }.GetCommonType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared) is { } common && common.TryGetRuntimeType(out var commonType) ? commonType : null;
         }
         if (c.Return == c.Left.Clr)
             return c.Return;
         ITypeDefinition? target = registry.GetTypeDefinition(c.Return);
         return target is not null
-            && Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(left, target) is { Kind: ConversionOperatorKind.Implicit } ? c.Return : null;
+            && Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(left, target) is { Kind: ConversionOperatorKind.Implicit } ? c.Return : null;
     }
 
     /// <summary>Every cell's outcome, run once under the invariant culture (values are formatted as the ledger formats them).</summary>
@@ -460,7 +460,7 @@ internal static class BridgeGrid {
 
         AnalysisResult analysis;
         try {
-            analysis = Interpreter.Analyze(call, ClrTypeDefinitionRegistry.Shared);
+            analysis = CSharpInterpreter.Analyze(call, ClrTypeDefinitionRegistry.Shared);
         }
         catch (Exception ex) {
             return new("harness-error", false, null, [], $"analysis throws {ex.GetType().Name}: {ex.Message}");
@@ -475,7 +475,7 @@ internal static class BridgeGrid {
 
         Poly.Interpretation.Vm.VmProgram program;
         try {
-            program = Interpreter.Compile(call, analysis);
+            program = CSharpInterpreter.Compile(call, analysis);
         }
         catch (Poly.Interpretation.Vm.Abi.LambdaBridgeRefusalException ex) {
             return new("bridge-rejected", replaced, null, [], ex.Message, replacement?.GetType().Name, RewrappedRaw: ex.InnerException is not null);
@@ -493,7 +493,7 @@ internal static class BridgeGrid {
             BridgeProbeLog.Take();
             try {
                 var args = b is null ? new[] { set.Left } : [set.Left, set.Right];
-                using var exec = Interpreter.Execute(program, args);
+                using var exec = CSharpInterpreter.Execute(program, args);
             }
             catch (Exception ex) {
                 runs.Add($"{set.Name}=throws {Unwrap(ex).GetType().Name}");
@@ -818,8 +818,8 @@ internal static class BridgeGrid {
     /// <summary>A shift whose count is a wider integer type: Poly's shift-count policy (C# rejects it, Poly defines it).</summary>
     public static bool IsPolicyShift(BridgeCase c) =>
         c.Op is OperatorKind.ShiftLeft or OperatorKind.ShiftRight
-        && Poly.Interpretation.CSharp.CSharpBuiltIns.IsPolicyShiftCount(
-            Poly.Interpretation.CSharp.CSharpTypeSystem.SimpleTypeOf(c.Right?.Underlying));
+        && Poly.Extensions.CSharp.CSharpBuiltIns.IsPolicyShiftCount(
+            Poly.Extensions.CSharp.CSharpTypeSystem.SimpleTypeOf(c.Right?.Underlying));
 
     /// <summary>Every cell of the shift-count policy: a policy shift, or an int constant shifted by a uint <c>x</c>.</summary>
     public static bool IsPolicyCell(BridgeCase c) =>
@@ -858,7 +858,7 @@ internal static class BridgeGrid {
         var registry = ClrTypeDefinitionRegistry.Shared;
         var left = registry.GetTypeDefinition(c.Left.Underlying)!;
         var right = c.Right is null ? null : registry.GetTypeDefinition(c.Right.Underlying)!;
-        return left.GetOperator(c.Op!.Value, right, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared) is { } resolution && resolution.ResultTypeDefinition.TryGetRuntimeType(out var type) ? type : null;
+        return left.GetOperator(c.Op!.Value, right, Poly.Extensions.CSharp.CSharpTypeSystem.Shared) is { } resolution && resolution.ResultTypeDefinition.TryGetRuntimeType(out var type) ? type : null;
     }
 
     /// <summary>

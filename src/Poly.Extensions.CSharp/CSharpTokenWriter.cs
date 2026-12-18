@@ -1,6 +1,6 @@
 using Poly.Grammar;
 
-namespace Poly.Interpretation.CSharp;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>
 /// C# token writer — the inverse of <see cref="CSharpTokenizer"/>'s trivia skip.

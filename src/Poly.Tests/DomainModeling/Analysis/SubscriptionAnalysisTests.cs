@@ -21,11 +21,11 @@ public class SubscriptionAnalysisTests {
     /// must flow through the same analysis path as IR fixtures).
     /// </summary>
     private static Domain ParseDomain(string poly) {
-        var ctx = LibraryCatalog.Core.Authoring;
+        var ctx = TestCatalogs.Core.Authoring;
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException("Domain evolution failed: " +
                 string.Join("; ", result.Analysis.Diagnostics.Where(d =>
@@ -46,7 +46,7 @@ public class SubscriptionAnalysisTests {
         var customer = MakeEntity("Customer");
         var domain = ValidDomain.Create("Test", [entity, customer], [rel]);
 
-        var result = new DomainEvolution(domain).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, domain).ApplyAndAnalyze([
             new RemoveStageSubscriptionChange("Order", "Pending",
                 new StageSubscription("Notifies", ["Active"], StageSubscriptionQuantifier.Each, []))
         ]);
@@ -64,7 +64,7 @@ public class SubscriptionAnalysisTests {
         var domain = ValidDomain.Create("Test", [entity], []);
 
         // Remove a subscription that doesn't exist — should fail-loud per fail-loud convention
-        var result = new DomainEvolution(domain).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, domain).ApplyAndAnalyze([
             new RemoveStageSubscriptionChange("Order", "Pending",
                 new StageSubscription("NonExistentRel", ["Active"], StageSubscriptionQuantifier.Each, []))
         ]);
@@ -84,7 +84,7 @@ public class SubscriptionAnalysisTests {
         // No relationship at all
         var domain = ValidDomain.Create("Test", [entity], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionContractMismatch)).IsTrue();
@@ -104,7 +104,7 @@ public class SubscriptionAnalysisTests {
         var entity = MakeEntity("Order", stage);
         var domain = ValidDomain.Create("Test", [entity, target], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionContractMismatch)).IsTrue();
@@ -124,7 +124,7 @@ public class SubscriptionAnalysisTests {
         var entity = MakeEntity("Order", stage);
         var domain = ValidDomain.Create("Test", [entity, target], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionContractMismatch)).IsFalse();
@@ -144,7 +144,7 @@ public class SubscriptionAnalysisTests {
         var entity = MakeEntity("Order", stage);
         var domain = ValidDomain.Create("Test", [entity, target], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionContractMismatch)).IsTrue();
@@ -195,7 +195,7 @@ public class SubscriptionAnalysisTests {
 
         // Add a subscription via evolution
         var sub = new StageSubscription("Notifies", ["Active"], StageSubscriptionQuantifier.Each, []);
-        var result = new DomainEvolution(domain).ApplyAndAnalyze([
+        var result = new DomainEvolution(TestCatalogs.Core, domain).ApplyAndAnalyze([
             new AddStageSubscriptionChange("Order", "Pending", sub)
         ]);
 
@@ -241,7 +241,7 @@ public class SubscriptionAnalysisTests {
 
         var domain = ValidDomain.Create("Test", [entityA, entityB], [relAB, relBA]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionCausalityCycle)).IsTrue();
@@ -288,7 +288,7 @@ public class SubscriptionAnalysisTests {
         var entity = MakeEntity("Order", stage);
         var domain = ValidDomain.Create("Test", [entity, target], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionDuplicateHandler)).IsTrue();
@@ -313,7 +313,7 @@ public class SubscriptionAnalysisTests {
         var entity = MakeEntity("Order", stage);
         var domain = ValidDomain.Create("Test", [entity, target], [rel]);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionContractMismatch &&
@@ -365,7 +365,7 @@ public class SubscriptionAnalysisTests {
             }
             """);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionContractMismatch &&
@@ -391,7 +391,7 @@ public class SubscriptionAnalysisTests {
             }
             """);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionContractMismatch &&
@@ -438,7 +438,7 @@ public class SubscriptionAnalysisTests {
         var exec = ModuleExec.For(domain);
 
         // Verify analysis is clean
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionContractMismatch)).IsFalse();
 
@@ -509,7 +509,7 @@ public class SubscriptionAnalysisTests {
         // Round-5 F4: `when all Rel Stage` where the target has NO stages must be
         // rejected at analysis (the watched stage cannot exist) — otherwise the export
         // gate would emit a nonexistent CurrentStage/stage-enum reference (CS1061).
-        var ctx = LibraryCatalog.Core.Authoring;
+        var ctx = TestCatalogs.Core.Authoring;
         var parser = new PolyDslParser("""
             domain Test
             Task: entity { Flag: Text }
@@ -519,7 +519,7 @@ public class SubscriptionAnalysisTests {
             }
             """, ctx);
         var changes = parser.Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
 
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(result.Analysis.Diagnostics.Any(d =>
@@ -571,7 +571,7 @@ public class SubscriptionAnalysisTests {
     [Test]
     public async Task DuplicateWhen_EntityAndStageLevel_WarnsBothRunAndNeverSaysRemoveAll() {
         var stageDomain = ParseDomain(DupStageScoped);
-        var stageDiags = DomainModelAnalyzer.Analyze(stageDomain).Diagnostics
+        var stageDiags = TestCatalogs.Analyze(stageDomain).Diagnostics
             .Where(d => d.Code == DomainModelDiagnosticCodes.SubscriptionDuplicateHandler).ToList();
         var watching = EntityOf(stageDomain, "Hub2").Stages.Single(s => s.Name == "Watching");
 
@@ -583,11 +583,11 @@ public class SubscriptionAnalysisTests {
         await Assert.That(stageDiags[0].Message).Contains("both run", StringComparison.OrdinalIgnoreCase);
         await Assert.That(stageDiags[0].Message).DoesNotContain("Remove-all");
         await Assert.That(stageDiags[0].Message).DoesNotContain("RemoveAll");
-        await Assert.That(DomainModelAnalyzer.Analyze(stageDomain).Diagnostics
+        await Assert.That(TestCatalogs.Analyze(stageDomain).Diagnostics
             .Count(d => d.Severity == DiagnosticSeverity.Error)).IsEqualTo(0);
 
         var entityDomain = ParseDomain(DupEntityLevel);
-        var entityDiags = DomainModelAnalyzer.Analyze(entityDomain).Diagnostics
+        var entityDiags = TestCatalogs.Analyze(entityDomain).Diagnostics
             .Where(d => d.Code == DomainModelDiagnosticCodes.SubscriptionDuplicateHandler).ToList();
         var customer = EntityOf(entityDomain, "Customer");
 
@@ -599,7 +599,7 @@ public class SubscriptionAnalysisTests {
         await Assert.That(entityDiags[0].Message).Contains("both run", StringComparison.OrdinalIgnoreCase);
         await Assert.That(entityDiags[0].Message).DoesNotContain("Remove-all");
         await Assert.That(entityDiags[0].Message).DoesNotContain("RemoveAll");
-        await Assert.That(DomainModelAnalyzer.Analyze(entityDomain).Diagnostics
+        await Assert.That(TestCatalogs.Analyze(entityDomain).Diagnostics
             .Count(d => d.Severity == DiagnosticSeverity.Error)).IsEqualTo(0);
     }
 
@@ -624,7 +624,7 @@ public class SubscriptionAnalysisTests {
               }
             }
             """);
-        var diags = DomainModelAnalyzer.Analyze(domain).Diagnostics
+        var diags = TestCatalogs.Analyze(domain).Diagnostics
             .Where(d => d.Code == DomainModelDiagnosticCodes.SubscriptionDuplicateHandler).ToList();
 
         await Assert.That(diags.Count).IsEqualTo(1);
@@ -652,7 +652,7 @@ public class SubscriptionAnalysisTests {
               }
             }
             """);
-        var diags = DomainModelAnalyzer.Analyze(domain).Diagnostics
+        var diags = TestCatalogs.Analyze(domain).Diagnostics
             .Where(d => d.Code == DomainModelDiagnosticCodes.SubscriptionDuplicateHandler).ToList();
 
         await Assert.That(diags.Count).IsEqualTo(1);
@@ -681,7 +681,7 @@ public class SubscriptionAnalysisTests {
             }
             """);
 
-        await Assert.That(DomainModelAnalyzer.Analyze(domain).Diagnostics.Any(d =>
+        await Assert.That(TestCatalogs.Analyze(domain).Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionDuplicateHandler)).IsFalse();
     }
 
@@ -708,7 +708,7 @@ public class SubscriptionAnalysisTests {
             }
             """);
 
-        await Assert.That(DomainModelAnalyzer.Analyze(domain).Diagnostics.Any(d =>
+        await Assert.That(TestCatalogs.Analyze(domain).Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionDuplicateHandler)).IsFalse();
     }
 
@@ -767,7 +767,7 @@ public class SubscriptionAnalysisTests {
     // ── S-05: DMSS007 never-entered stages ──────────────────────
 
     private static IReadOnlyList<Diagnostic> NeverEntered(Domain domain) =>
-        DomainModelAnalyzer.Analyze(domain).Diagnostics
+        TestCatalogs.Analyze(domain).Diagnostics
             .Where(d => d.Code == DomainModelDiagnosticCodes.SubscriptionToNeverEnteredStage).ToList();
 
     private static string ShipmentWatch(string shipmentBody, string orderBody, string shipmentHeader = "") => $$"""
@@ -802,7 +802,7 @@ public class SubscriptionAnalysisTests {
         foreach (var part in new[] { "Phantom", "never", "Shipment" })
             await Assert.That(diags[0].Message).Contains(part);
         await Assert.That(diags[0].Message).DoesNotContain("nreachable");
-        await Assert.That(DomainModelAnalyzer.Analyze(domain).Diagnostics
+        await Assert.That(TestCatalogs.Analyze(domain).Diagnostics
             .Count(d => d.Severity == DiagnosticSeverity.Error)).IsEqualTo(0);
     }
 
@@ -929,7 +929,7 @@ public class SubscriptionAnalysisTests {
         """;
 
     private static int DuplicateCount(string firstWhen, string secondWhen) =>
-        DomainModelAnalyzer.Analyze(ParseDomain(DuplicatePair(firstWhen, secondWhen))).Diagnostics
+        TestCatalogs.Analyze(ParseDomain(DuplicatePair(firstWhen, secondWhen))).Diagnostics
             .Count(d => d.Code == DomainModelDiagnosticCodes.SubscriptionDuplicateHandler);
 
     [Test]
@@ -938,7 +938,7 @@ public class SubscriptionAnalysisTests {
         var sub2 = new StageSubscription("Ghost", ["Active"], StageSubscriptionQuantifier.Each, []);
         var order = new Entity("Order", [], [], [], [new Stage("Open", [], [], [], [])]) { Subscriptions = [sub1, sub2] };
         var domain = ValidDomain.Create("Test", [order], []);
-        var diags = DomainModelAnalyzer.Analyze(domain).Diagnostics;
+        var diags = TestCatalogs.Analyze(domain).Diagnostics;
 
         await Assert.That(diags.Any(d => d.Code == DomainModelDiagnosticCodes.SubscriptionContractMismatch
             && d.Severity == DiagnosticSeverity.Error)).IsTrue();
@@ -961,7 +961,7 @@ public class SubscriptionAnalysisTests {
             : new Entity("Parcel", [], [], [], [new Stage(targetStage, [], [], [], [])]);
         var relationship = new Relationship(
             relationshipName, new DomainTypeReference("Hub"), new DomainTypeReference("Parcel"), cardinality, []);
-        return DomainModelAnalyzer.Analyze(ValidDomain.Create("Test", [hub, target], [relationship])).Diagnostics;
+        return TestCatalogs.Analyze(ValidDomain.Create("Test", [hub, target], [relationship])).Diagnostics;
     }
 
     private static async Task AssertSkippedNotWarned(IReadOnlyList<Diagnostic> diags) {
@@ -1160,7 +1160,7 @@ public class SubscriptionAnalysisTests {
             MakeEntity("Customer", new Stage("Active", [], [], [], []))
         ], [new Relationship("Notifies", new DomainTypeReference("Order"), new DomainTypeReference("Customer"),
             RelationshipCardinality.OneToOne, [])]);
-        var diags = DomainModelAnalyzer.Analyze(domain).Diagnostics;
+        var diags = TestCatalogs.Analyze(domain).Diagnostics;
 
         await Assert.That(diags.Any(d => d.Code == DomainModelDiagnosticCodes.SubscriptionContractMismatch)).IsTrue();
         await Assert.That(diags.Any(d => d.Code == DomainModelDiagnosticCodes.SubscriptionToNeverEnteredStage)).IsFalse();
@@ -1173,7 +1173,7 @@ public class SubscriptionAnalysisTests {
             MakeEntity("Customer")
         ], [new Relationship("Notifies", new DomainTypeReference("Order"), new DomainTypeReference("Customer"),
             RelationshipCardinality.OneToOne, [])]);
-        var diags = DomainModelAnalyzer.Analyze(domain).Diagnostics;
+        var diags = TestCatalogs.Analyze(domain).Diagnostics;
 
         await Assert.That(diags.Any(d => d.Code == DomainModelDiagnosticCodes.SubscriptionContractMismatch)).IsTrue();
         await Assert.That(diags.Any(d => d.Code == DomainModelDiagnosticCodes.SubscriptionToNeverEnteredStage)).IsFalse();

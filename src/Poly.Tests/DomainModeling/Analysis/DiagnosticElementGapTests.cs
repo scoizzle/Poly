@@ -20,7 +20,7 @@ public sealed class DiagnosticElementGapTests {
         // Empty on purpose: every fixture diagnostic today points at a DomainObject.
     };
 
-    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
+    private static readonly LibraryCatalog Catalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
@@ -68,7 +68,7 @@ public sealed class DiagnosticElementGapTests {
         var seen = 0;
 
         foreach (var domain in FixtureDomains()) {
-            var analysis = DomainModelAnalyzer.Analyze(domain);
+            var analysis = TestCatalogs.Analyze(domain);
             foreach (var d in analysis.Diagnostics) {
                 seen++;
                 if (d.Code is not null && CodesAllowedWithoutDomainElement.Contains(d.Code))
@@ -113,7 +113,7 @@ public sealed class DiagnosticElementGapTests {
         try {
             var session = DomainSession.ForSource(poly, Seed, Catalog);
             var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), Seed);
-            var outcome = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
+            var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
             // Even when evolution reports Errors, the analysis (and its diagnostics) is what we check.
             if (outcome.Root is null)
                 return false;

@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -10,7 +10,7 @@ public class UnaryMinusTests {
         var node = new UnaryMinus(Wrap(42));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(-42L);
@@ -22,7 +22,7 @@ public class UnaryMinusTests {
         var node = new UnaryMinus(Wrap(-99));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(99L);
@@ -34,7 +34,7 @@ public class UnaryMinusTests {
         var node = new UnaryMinus(Wrap(0));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
@@ -46,7 +46,7 @@ public class UnaryMinusTests {
         var node = new UnaryMinus(Wrap(3.14));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<double>()).IsEqualTo(-3.14);
@@ -59,10 +59,10 @@ public class UnaryMinusTests {
         var node = new UnaryMinus(param);
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var exec10 = Interpreter.Execute(program, s => s.SetArgs(10));
-        using var execNeg = Interpreter.Execute(program, s => s.SetArgs(-5));
-        using var exec0 = Interpreter.Execute(program, s => s.SetArgs(0));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec10 = CSharpInterpreter.Execute(program, s => s.SetArgs(10));
+        using var execNeg = CSharpInterpreter.Execute(program, s => s.SetArgs(-5));
+        using var exec0 = CSharpInterpreter.Execute(program, s => s.SetArgs(0));
 
         // Assert
         await Assert.That(exec10.GetValue<long>()).IsEqualTo(-10L);
@@ -77,9 +77,9 @@ public class UnaryMinusTests {
         var node = new UnaryMinus(new UnaryMinus(param));
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var exec42 = Interpreter.Execute(program, s => s.SetArgs(42));
-        using var execNeg = Interpreter.Execute(program, s => s.SetArgs(-7));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec42 = CSharpInterpreter.Execute(program, s => s.SetArgs(42));
+        using var execNeg = CSharpInterpreter.Execute(program, s => s.SetArgs(-7));
 
         // Assert
         await Assert.That(exec42.GetValue<long>()).IsEqualTo(42L);
@@ -93,9 +93,9 @@ public class UnaryMinusTests {
         var node = new UnaryMinus(new Add(param, Wrap(5)));
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var exec10 = Interpreter.Execute(program, s => s.SetArgs(10));
-        using var execNeg = Interpreter.Execute(program, s => s.SetArgs(-3));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec10 = CSharpInterpreter.Execute(program, s => s.SetArgs(10));
+        using var execNeg = CSharpInterpreter.Execute(program, s => s.SetArgs(-3));
 
         // Assert
         await Assert.That(exec10.GetValue<long>()).IsEqualTo(-15L);
@@ -104,7 +104,7 @@ public class UnaryMinusTests {
 
     [Test]
     public async Task UnaryMinus_NestedInAddition_EvaluatesCorrectly() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Add(Wrap(10), new UnaryMinus(Wrap(5)))));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Add(Wrap(10), new UnaryMinus(Wrap(5)))));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(5L);
     }

@@ -12,15 +12,15 @@ public class HttpFileGeneratorTests {
             var nl = poly.IndexOf('\n');
             poly = nl < 0 ? poly : poly[..(nl + 1)] + "uses persistence\n" + poly[(nl + 1)..];
         }
-        var parser = new PolyDslParser(poly, LibraryCatalog.Core.Authoring);
+        var parser = new PolyDslParser(poly, TestCatalogs.Core.Authoring);
         var changes = parser.Parse();
-        var result = new DomainEvolution(Poly.DomainModeling.DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, Poly.DomainModeling.DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         if (!result.Succeeded) throw new InvalidOperationException("Domain evolution failed");
         return result.Root!;
     }
 
     private static string Render(Domain domain) {
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)?.Storage
             ?? throw new InvalidOperationException("Domain analysis did not produce StorageMappingMetadata.");
         var behavior = BehaviorMetadata.From(domain, analysis);

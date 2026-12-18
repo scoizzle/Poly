@@ -3,7 +3,7 @@ using BenchmarkDotNet.Attributes;
 using Poly.Ast;
 using Poly.Ast.Nodes;
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 
 namespace Poly.Benchmarks;
@@ -43,9 +43,9 @@ public class PrimeSieveBenchmark {
 
     [GlobalSetup]
     public void Setup() {
-        _polyVm1M = Interpreter.Compile(BuildSieveFlat(SieveLimit1M), CompilationMode.NoDebug);
-        _polyVm10M = Interpreter.Compile(BuildSieveFlat(SieveLimit10M), CompilationMode.NoDebug);
-        _polyVm1B = Interpreter.Compile(BuildSegmentedSieve(SieveLimit1B, SegmentSizeSegmented), CompilationMode.NoDebug);
+        _polyVm1M = CSharpInterpreter.Compile(BuildSieveFlat(SieveLimit1M), CompilationMode.NoDebug);
+        _polyVm10M = CSharpInterpreter.Compile(BuildSieveFlat(SieveLimit10M), CompilationMode.NoDebug);
+        _polyVm1B = CSharpInterpreter.Compile(BuildSegmentedSieve(SieveLimit1B, SegmentSizeSegmented), CompilationMode.NoDebug);
 
         _nativeBits1M = new long[(SieveLimit1M + 64) / 64];
         _nativeBits10M = new long[(SieveLimit10M + 64) / 64];
@@ -78,7 +78,7 @@ public class PrimeSieveBenchmark {
     // ═════════════════════════════════════════════════════════════
 
     private static long RunVm(VmProgram program, long maxLoops = 200_000_000) {
-        using var exec = Interpreter.Execute(program, s => s.MaxLoopIterations = maxLoops);
+        using var exec = CSharpInterpreter.Execute(program, s => s.MaxLoopIterations = maxLoops);
         return exec.RawValue;
     }
 

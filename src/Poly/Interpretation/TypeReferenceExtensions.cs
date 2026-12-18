@@ -1,17 +1,17 @@
-using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Ast;
 using Poly.Ast.Nodes;
+using Poly.Introspection;
+using Poly.Introspection.CommonLanguageRuntime;
 
-
-namespace Poly.Interpretation.CSharp;
+namespace Poly.Interpretation;
 
 /// <summary>
-/// C#'s view of a CLR type in a tree, whose checks ask C#'s system, so it lives on the C# surface rather than in
-/// Introspection, which names no AST (#998 T13), or in the AST, which names no <c>typeof</c> (I8d). A reference states
-/// the platform's definition (<see cref="TypeDefinitionReference"/>), never a spelling of the type's name: two types
-/// that share a full name are still different types, and an implementer is assignable to the interface it implements.
-/// A nullable is an <see cref="OptionalTypeReference"/> over its underlying reference. No node carries a
-/// <c>System.Type</c>. The text a reference prints is unchanged, which <c>ClrReferencePrintTests</c> pins.
+/// The platform's view of a CLR type in a tree, below DomainModeling and the C# extension so any lower layer states one:
+/// Introspection names no AST (#998 T13) and the AST names no <c>typeof</c> (I8d). A reference states the platform's
+/// definition (<see cref="TypeDefinitionReference"/>), never a spelling of the type's name: two types that share a full
+/// name are still different types, and an implementer is assignable to the interface it implements. A nullable is an
+/// <see cref="OptionalTypeReference"/> over its underlying reference. No node carries a <c>System.Type</c>. The text a
+/// reference prints is unchanged, which <c>ClrReferencePrintTests</c> pins.
 /// </summary>
 internal static class TypeReferenceExtensions {
     extension(TypeReference) {
@@ -30,12 +30,12 @@ internal static class TypeReferenceExtensions {
 
     extension(Node? reference) {
         /// <summary>True when the reference states a definition the platform's <paramref name="type"/> accepts
-        /// without a conversion: the type itself, a subtype or an implementer. A name is not a type, so a reference
-        /// that only spells one denotes nothing.</summary>
+        /// without a conversion: the type itself, a subtype or an implementer, by the neutral CLR assignability rule
+        /// (<see cref="ClrTypeSystem"/>). A name is not a type, so a reference that only spells one denotes nothing.</summary>
         public bool Denotes(Type type) {
             ArgumentNullException.ThrowIfNull(type);
             return reference is TypeDefinitionReference { TypeDefinition: var stated }
-                && CSharpTypeSystem.Shared.IsAssignableWithoutConversion(ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(type), stated);
+                && ClrTypeSystem.Shared.IsAssignableWithoutConversion(ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(type), stated);
         }
 
         /// <summary>True when the reference states exactly the platform's definition of <paramref name="type"/>:

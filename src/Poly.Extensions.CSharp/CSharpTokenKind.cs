@@ -1,4 +1,4 @@
-namespace Poly.Interpretation.CSharp;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>
 /// Token kinds for the C# language surface. Keywords are individual kinds (the

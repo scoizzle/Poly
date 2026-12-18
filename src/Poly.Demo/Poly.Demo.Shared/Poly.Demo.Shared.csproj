@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Poly.DslCompiler\Poly.DslCompiler.csproj" />
+    <ProjectReference Include="..\..\Poly.Extensions.CSharp\Poly.Extensions.CSharp.csproj" />
   </ItemGroup>
 
 </Project>

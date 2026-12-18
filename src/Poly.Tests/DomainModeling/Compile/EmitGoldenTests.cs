@@ -15,7 +15,7 @@ namespace Poly.Tests.DomainModeling.Compile;
 /// after Emit) for every sample domain, plus DslCompiler host files for CRM.
 /// </summary>
 public sealed class EmitGoldenTests {
-    private static readonly LibraryCatalog Catalog = LibraryCatalog.Core
+    private static readonly LibraryCatalog Catalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
 
@@ -132,7 +132,7 @@ public sealed class EmitGoldenTests {
         AnalyzeSample(string poly) {
         var session = DomainSession.ForSource(poly, Seed, Catalog);
         var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), Seed);
-        var outcome = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
+        var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         if (!outcome.Succeeded) {
             var errors = string.Join("; ", outcome.Analysis.Diagnostics
                 .Where(d => d.Severity == DiagnosticSeverity.Error)

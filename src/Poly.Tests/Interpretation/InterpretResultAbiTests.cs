@@ -1,12 +1,12 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
 public class InterpretResultAbiTests {
     [Test]
     public async Task ScalarReturn_ReturnsValue() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Constant(42L)));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Constant(42L)));
         await Assert.That(exec.Result.Kind).IsEqualTo(InterpreterResult.ResultKind.Value);
         await Assert.That(exec.Result.HasValue).IsTrue();
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
@@ -14,22 +14,22 @@ public class InterpretResultAbiTests {
 
     [Test]
     public async Task BoolReturn_ReturnsZeroOrOne() {
-        using var t = Interpreter.Execute(Interpreter.Compile(new Constant(true)));
+        using var t = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Constant(true)));
         await Assert.That(t.GetValue<long>()).IsEqualTo(1L);
-        using var f = Interpreter.Execute(Interpreter.Compile(new Constant(false)));
+        using var f = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Constant(false)));
         await Assert.That(f.GetValue<long>()).IsEqualTo(0L);
     }
 
     [Test]
     public async Task HeapStringReturn_DereferencesObject() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Constant("hello")));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Constant("hello")));
         await Assert.That(exec.Result.Kind).IsEqualTo(InterpreterResult.ResultKind.Value);
         await Assert.That(exec.GetValue<string>()).IsEqualTo("hello");
     }
 
     [Test]
     public async Task VoidProgram_HasNoValue() {
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Block([])));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Block([])));
         await Assert.That(exec.Result.IsVoid).IsTrue();
         await Assert.That(exec.Result.HasValue).IsFalse();
         await Assert.That(exec.Result.GetValue<long>()).IsEqualTo(0L);
@@ -38,7 +38,7 @@ public class InterpretResultAbiTests {
     [Test]
     public async Task GetValue_LongBits_AsDouble_RoundTripsIeee() {
         var bits = BitConverter.DoubleToInt64Bits(1.5);
-        using var exec = Interpreter.Execute(Interpreter.Compile(new Constant(1.5)));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Constant(1.5)));
         await Assert.That(exec.RawValue).IsEqualTo(bits);
         await Assert.That(exec.GetValue<double>()).IsEqualTo(1.5);
     }
@@ -53,7 +53,7 @@ public class InterpretResultAbiTests {
     [Test]
     public async Task BreakStatement_ResultKind_IsNotBreak() {
         var node = new WhileLoop(new Constant(true), new BreakStatement());
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.Result.Kind).IsNotEqualTo(InterpreterResult.ResultKind.Break);
         await Assert.That(exec.Result.Kind is InterpreterResult.ResultKind.Void or InterpreterResult.ResultKind.Value).IsTrue();
     }
@@ -71,7 +71,7 @@ public class InterpretResultAbiTests {
                 ])),
             i
         ], [i]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.Result.Kind).IsNotEqualTo(InterpreterResult.ResultKind.Continue);
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
@@ -80,7 +80,7 @@ public class InterpretResultAbiTests {
     public async Task ThrowStatement_PropagatesClrException_NotResultKindThrow() {
         var node = new ThrowStatement(new New(TypeReference.To<InvalidOperationException>(), new Constant("x")));
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(Interpreter.Compile(node));
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
             _ = exec.Result.Kind; // would be Throw if dead API were used
         }).Throws<InvalidOperationException>();
     }

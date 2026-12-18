@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
@@ -12,8 +12,8 @@ namespace Poly.Tests.Interpretation;
 public class DirectVmAbiEmitterTests {
     /// <summary>Execute a node via the direct ABI emitter.</summary>
     internal static long ExecDirect(Node node) {
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program, s => s.MaxLoopIterations = 10_000);
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program, s => s.MaxLoopIterations = 10_000);
         if (!exec.Result.HasValue)
             throw new InvalidOperationException(
                 $"Direct VM returned void, kind={exec.Result.Kind}, status={exec.State.Status}");
@@ -132,7 +132,7 @@ public class DirectVmAbiEmitterTests {
 
     [Test, Timeout(10_000)]
     public async Task RingDepth_SimpleConstant_StaysLow(CancellationToken ct) {
-        var program = Interpreter.Compile(new Constant(42));
+        var program = CSharpInterpreter.Compile(new Constant(42));
         // Single constant: ringDepth = 1
         await Assert.That(program.MaxRingDepth).IsEqualTo(1);
     }
@@ -147,7 +147,7 @@ public class DirectVmAbiEmitterTests {
                     new Constant(3)),
                 new Constant(4)),
             new Constant(5));
-        var program = Interpreter.Compile(expr);
+        var program = CSharpInterpreter.Compile(expr);
         // Constant folding collapses the whole tree to Constant(15), ring depth 1.
         await Assert.That(program.MaxRingDepth).IsEqualTo(1);
     }
@@ -160,7 +160,7 @@ public class DirectVmAbiEmitterTests {
         var expr = add(
             add(add(leaf(1), leaf(2)), add(leaf(3), leaf(4))),
             add(add(leaf(5), leaf(6)), add(leaf(7), leaf(8))));
-        var program = Interpreter.Compile(expr);
+        var program = CSharpInterpreter.Compile(expr);
         // With ring-based dispatch, balanced tree uses more ring slots.
         await Assert.That(program.MaxRingDepth).IsLessThanOrEqualTo(5);
     }
@@ -169,7 +169,7 @@ public class DirectVmAbiEmitterTests {
     public async Task RingDepth_BlockWithVars_StaysLow(CancellationToken ct) {
         var x = new Variable("x");
         var y = new Variable("y");
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new Block([
                 new Assignment(x, new Constant(10)),
                 new Assignment(y, new Constant(20)),
@@ -205,7 +205,7 @@ public class DirectVmAbiEmitterTests {
         // Verify the SuspendNode still suspends execution even though hooks
         // are now limited to SuspendNode boundaries.
         var sn = new SuspendNode(new Constant(99), "test");
-        using var exec = Interpreter.Execute(Interpreter.Compile(sn));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(sn));
         await Assert.That(exec.IsSuspended).IsTrue();
         await Assert.That(exec.State.Status).IsEqualTo(InterpreterStatus.Suspended);
     }
@@ -248,9 +248,9 @@ public class DirectVmAbiEmitterTests {
     public async Task SuspendNode_SuspendsAndCapturesNodeInfo(CancellationToken ct) {
         // Simple SuspendNode test: verify it suspends and sets CurrentAstNode/CurrentNodeId.
         var sn = new SuspendNode(new Constant(77), "demo");
-        var program = Interpreter.Compile(sn);
+        var program = CSharpInterpreter.Compile(sn);
 
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.IsSuspended).IsTrue();
         await Assert.That(exec.State.CurrentAstNode).IsNotNull();
         await Assert.That(exec.State.CurrentNodeId).IsNotNull();
@@ -279,7 +279,7 @@ public class DirectVmAbiEmitterTests {
             new Add(x, i)
         ], [x, i]);
 
-        var program = Interpreter.Compile(code);
+        var program = CSharpInterpreter.Compile(code);
         await Assert.That(program).IsNotNull();
     }
 
@@ -492,7 +492,7 @@ public class DirectVmAbiEmitterTests {
     [Test, Timeout(10_000)]
     public async Task VoidClrInvoke_AssignsItsReservedSlot(CancellationToken ct) {
         var node = new Invoke(new Member(new New(TypeReference.To<List<long>>()), "Clear"));
-        var built = AbiEmitter.Build(node, Interpreter.Analyze(node), CompilationMode.NoDebug);
+        var built = AbiEmitter.Build(node, CSharpInterpreter.Analyze(node), CompilationMode.NoDebug);
         var scan = VmTree.Read(built.Expression);
 
         await Assert.That(scan.RingIndexes).IsEquivalentTo([0, 1]);

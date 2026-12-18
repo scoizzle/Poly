@@ -1,7 +1,7 @@
 using System.Collections;
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -18,7 +18,7 @@ public class ForEachEnumeratorDisposeTests {
                 new Assignment(sum, new Add(sum, item))),
             sum
         ], [sum, item]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(6L);
         await Assert.That(coll.EnumeratorDisposed).IsTrue();
     }
@@ -28,7 +28,7 @@ public class ForEachEnumeratorDisposeTests {
         var coll = new DisposableEnumerable();
         var item = new Variable("item");
         var node = new ForEachLoop(item, new Constant(coll), new BreakStatement());
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(coll.EnumeratorDisposed).IsTrue();
     }
 
@@ -41,7 +41,7 @@ public class ForEachEnumeratorDisposeTests {
             new Constant(coll),
             new ThrowStatement(new New(TypeReference.To<InvalidOperationException>(), new Constant("x"))));
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(Interpreter.Compile(node));
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         }).Throws<InvalidOperationException>();
         await Assert.That(coll.EnumeratorDisposed).IsTrue();
     }

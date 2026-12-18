@@ -32,7 +32,7 @@ public class AnalyzerDependencyScheduleTests {
             .AddAnalyzer(new StampPass("first", "a"))
             .AddAnalyzer(new StampPass("second", "b"))
             .Build();
-        var result = analyzer.Analyze(node);
+        var result = analyzer.Analyze(node, settings: CSharpAnalysisSettings.Settings);
         await Assert.That(result.GetMetadata<StampMetadata>(node)?.From).IsEqualTo("b");
     }
 

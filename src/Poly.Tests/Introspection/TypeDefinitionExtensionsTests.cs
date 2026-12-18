@@ -53,7 +53,7 @@ public class TypeDefinitionExtensionsTests {
         var registry = ClrTypeDefinitionRegistry.Shared;
         var arrayType = registry.GetTypeDefinition<int[]>();
 
-        var elementType = arrayType.GetElementType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var elementType = arrayType.GetElementType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
 
         await Assert.That(elementType).IsNotNull();
         await Assert.That(elementType!.GetRuntimeType()).IsEqualTo(typeof(int));
@@ -64,7 +64,7 @@ public class TypeDefinitionExtensionsTests {
         var registry = ClrTypeDefinitionRegistry.Shared;
         var listType = registry.GetTypeDefinition<List<int>>();
 
-        var elementType = listType.GetElementType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var elementType = listType.GetElementType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
 
         await Assert.That(elementType).IsNotNull();
         await Assert.That(elementType!.GetRuntimeType()).IsEqualTo(typeof(int));
@@ -77,7 +77,7 @@ public class TypeDefinitionExtensionsTests {
         var stringType = registry.GetTypeDefinition<string>();
         ITypeDefinition[] keyTypes = [stringType];
 
-        var elementType = dictionaryType.GetElementType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared, keyTypes);
+        var elementType = dictionaryType.GetElementType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared, keyTypes);
 
         await Assert.That(elementType).IsNotNull();
         await Assert.That(elementType!.GetRuntimeType()).IsEqualTo(typeof(int));
@@ -90,7 +90,7 @@ public class TypeDefinitionExtensionsTests {
         var intType = registry.GetTypeDefinition<int>();
         ITypeDefinition[] indexTypes = [intType, intType];
 
-        var elementType = indexerType.GetElementType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared, indexTypes);
+        var elementType = indexerType.GetElementType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared, indexTypes);
 
         await Assert.That(elementType).IsNotNull();
         await Assert.That(elementType!.GetRuntimeType()).IsEqualTo(typeof(int));
@@ -101,7 +101,7 @@ public class TypeDefinitionExtensionsTests {
         var registry = ClrTypeDefinitionRegistry.Shared;
         var objectType = registry.GetTypeDefinition<object>();
 
-        var elementType = objectType.GetElementType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var elementType = objectType.GetElementType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
 
         await Assert.That(elementType).IsNull();
     }

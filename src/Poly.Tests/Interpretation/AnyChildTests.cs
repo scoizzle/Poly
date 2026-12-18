@@ -1,5 +1,6 @@
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
+using Poly.Interpretation;
 namespace Poly.Tests.Interpretation;
 
 public class AnyChildTests {
@@ -68,7 +69,7 @@ public class AnyChildTests {
 
     private static bool Finds<TNode>(Node root) where TNode : Node =>
         new NoOpAnalyzer().AnyChild<AnyChildTestMetadata>(
-            AnalysisContext.CreateDefault(),
+            AnalysisContext.CreateDefault(CSharpTypeSystem.Shared),
             root,
             static (_, node) => node is TNode);
 }

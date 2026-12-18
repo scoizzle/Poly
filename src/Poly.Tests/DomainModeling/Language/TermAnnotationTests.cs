@@ -78,7 +78,7 @@ public class TermAnnotationTests {
             })],
         };
 
-        await Assert.That(() => new DomainEvolution(new Domain("T", []))
+        await Assert.That(() => new DomainEvolution(TestCatalogs.Core, new Domain("T", []))
                 .Apply([new AddEntityChange("A", [bad])]))
             .Throws<InvalidOperationException>();
     }
@@ -91,7 +91,7 @@ public class TermAnnotationTests {
             })],
         });
 
-        await Assert.That(() => new DomainEvolution(new Domain("T", [])).Apply([malformed]))
+        await Assert.That(() => new DomainEvolution(TestCatalogs.Core, new Domain("T", [])).Apply([malformed]))
             .Throws<InvalidOperationException>()
             .Because("the DSL is not the only way into the model; the change surface validates too");
     }
@@ -104,7 +104,7 @@ public class TermAnnotationTests {
             })],
         });
 
-        await Assert.That(() => new DomainEvolution(new Domain("T", [])).Apply([stray]))
+        await Assert.That(() => new DomainEvolution(TestCatalogs.Core, new Domain("T", [])).Apply([stray]))
             .Throws<InvalidOperationException>();
     }
 

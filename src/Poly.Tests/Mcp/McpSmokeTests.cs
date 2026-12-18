@@ -785,7 +785,7 @@ public class McpSmokeTests {
         await Assert.That(pending.Subscriptions[0].RelationshipName).IsEqualTo("Tracks");
 
         // Analysis should be clean
-        var analysis = DomainModelAnalyzer.Analyze(state.Domain);
+        var analysis = TestCatalogs.Analyze(state.Domain);
         await Assert.That(analysis.HasErrors).IsFalse();
 
         // BR.4.2: Subscription visibility via MCP get_entity_detail
@@ -835,7 +835,7 @@ public class McpSmokeTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Relationships().Count).IsEqualTo(1);
         await Assert.That(result.Relationships()[0].Name).IsEqualTo("Tracks");
@@ -897,7 +897,7 @@ public class McpSmokeTests {
         await Assert.That(pending.Subscriptions[0].RelationshipName).IsEqualTo("orders");
 
         // Analysis should be clean
-        var analysis = DomainModelAnalyzer.Analyze(state.Domain);
+        var analysis = TestCatalogs.Analyze(state.Domain);
         await Assert.That(analysis.HasErrors).IsFalse();
 
         // Export DSL should still be honest
@@ -1008,7 +1008,7 @@ public class McpSmokeTests {
         var state = McpTestTools.Store.TryGet(sessionId, out var s) ? s : null;
         await Assert.That(state).IsNotNull();
 
-        var analysis = DomainModelAnalyzer.Analyze(state!.Domain);
+        var analysis = TestCatalogs.Analyze(state!.Domain);
         await Assert.That(analysis.HasErrors).IsFalse();
 
         // G′′.3: export_dsl round-trip assertion
@@ -1444,7 +1444,7 @@ public class McpSmokeTests {
     public async Task Parser_PathPrefix_RelBoolProp_CreatesRelationshipNav() {
         // Q1.2: `Rel BoolProp` should parse to RelationshipNavigation
         var poly = "domain Test\nItem: entity {\n  Flag: Boolean\n}\n";
-        var domain = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
+        var domain = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
             new PolyDslParser(poly).Parse()).Root;
         // Build a policy expression via DSL that uses a hypothetical relationship
         // We test parser directly via PolyDslParser on a policy expression

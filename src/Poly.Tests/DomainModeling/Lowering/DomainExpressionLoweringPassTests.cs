@@ -2,11 +2,12 @@ using System.Collections.Concurrent;
 
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 using Parameter = Poly.Ast.Nodes.Parameter;
 using SN = Poly.Ast.Nodes;
 
+using Poly.Interpretation;
 namespace Poly.Tests.DomainModeling.Lowering;
 
 public class DomainExpressionLoweringPassTests {

@@ -22,7 +22,7 @@ public class ConstraintFailClosedAuditTests {
     private static Domain Dom(params DomainType[] types) => DomainTestFactory.Create("T", [Num, .. types], []);
     private static EvolutionResult Analyze(string dsl) {
         var changes = new PolyDslParser(dsl).Parse();
-        return new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
     }
     private static Property NumProp(string name, params Constraint[] constraints) =>
         new(name, new DomainTypeReference("Number"), constraints);
@@ -30,7 +30,7 @@ public class ConstraintFailClosedAuditTests {
         new(name, InvocationResult.Void, parameters, effects, []);
 
     private static StorageColumn QtyColumn(Domain domain) {
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var topology = EffectTopologyPass.Scan(domain);
         var aggregate = OwnershipAggregatePass.BuildAggregate(domain, null, topology);
         var storage = new StorageAnalyzer(domain, analysis).Analyze(aggregate, topology);
@@ -93,7 +93,7 @@ public class ConstraintFailClosedAuditTests {
                 DomainExpression.Add(DomainExpression.Literal(5L), DomainExpression.Literal(5L))))],
             [], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(Dom(entity));
+        var analysis = TestCatalogs.Analyze(Dom(entity));
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Error
@@ -109,7 +109,7 @@ public class ConstraintFailClosedAuditTests {
                 DomainExpression.Add(DomainExpression.Literal(5L), DomainExpression.Literal(5L))))],
             [], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(Dom(entity));
+        var analysis = TestCatalogs.Analyze(Dom(entity));
 
         await Assert.That(analysis.Diagnostics.Any(d => d.Severity != DiagnosticSeverity.Hint)).IsFalse();
     }
@@ -124,7 +124,7 @@ public class ConstraintFailClosedAuditTests {
             [NumProp("Total", new RequiredConstraint(), new RangeConstraint(D1, D2))], [a, b], [], []);
         var domain = Dom(entity);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Error && d.Message.Contains("Call-chain postcondition (A → B)"))).IsTrue();
@@ -168,7 +168,7 @@ public class ConstraintFailClosedAuditTests {
                 new AssignEffect(DomainExpression.Property("Qty"), DomainExpression.Parameter("amount")))],
             [], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(Dom(entity));
+        var analysis = TestCatalogs.Analyze(Dom(entity));
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Warning && d.Message.Contains("allows values outside property"))).IsTrue();
@@ -184,7 +184,7 @@ public class ConstraintFailClosedAuditTests {
                 DomainExpression.Add(DomainExpression.Parameter("amount"), DomainExpression.Literal(5L))))],
             [], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(Dom(entity));
+        var analysis = TestCatalogs.Analyze(Dom(entity));
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Warning && d.Message.Contains("Cannot derive a bound on parameter 'amount'"))).IsTrue();
@@ -198,7 +198,7 @@ public class ConstraintFailClosedAuditTests {
                 DomainExpression.Add(DomainExpression.Parameter("amount"), DomainExpression.Literal(ulong.MaxValue))))],
             [], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(Dom(entity));
+        var analysis = TestCatalogs.Analyze(Dom(entity));
 
         await Assert.That(analysis.Diagnostics.Any(d =>
             d.Severity == DiagnosticSeverity.Warning && d.Message.Contains("Cannot derive a bound on parameter 'amount'"))).IsTrue();
@@ -211,7 +211,7 @@ public class ConstraintFailClosedAuditTests {
         var entity = new Entity("Item",
             [NumProp("Qty", new RequiredConstraint(), new RangeConstraint(0d, 100d))], [set], [], []);
 
-        var analysis = DomainModelAnalyzer.Analyze(Dom(entity));
+        var analysis = TestCatalogs.Analyze(Dom(entity));
         var meta = analysis.GetMetadata<DownstreamConstraintsMetadata>(set.Parameters[0]);
 
         await Assert.That(meta).IsNotNull();

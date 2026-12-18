@@ -41,7 +41,7 @@ public class SyntaxDiffUtilTests {
         var afterSnapshot = NodeDiffUtil.CaptureSnapshot(after, GetNodeName, BuildFingerprint);
 
         var analysis = new AnalyzerBuilder().Build().Analyze(after, setup: ctx =>
-            ctx.ReportWarning(afterLeaf, "changed leaf", "DIFF001"));
+            ctx.ReportWarning(afterLeaf, "changed leaf", "DIFF001"), settings: CSharpAnalysisSettings.Settings);
 
         var diff = NodeDiffUtil.CompareSnapshots(beforeSnapshot, afterSnapshot, analysis);
         var changed = diff.Changed.Single(entry => entry.NodeId == changedId);

@@ -100,7 +100,7 @@ public sealed partial class DomainSession {
     /// contributors that are not on the session, after Emit returns. The next Lower
     /// or Emit drops anything registered after that, including those files.
     /// </summary>
-    public ArtifactCatalog ArtifactCatalog { get; private set; } = new();
+    public ArtifactCatalog ArtifactCatalog { get; internal set; } = new();
 
     /// <summary>
     /// Times this session has run VM analysis of a lowered module.
@@ -112,7 +112,7 @@ public sealed partial class DomainSession {
     private readonly object _vmAnalysisGate = new();
     private CompiledDomain? _compiled;
 
-    private const string ScaffoldingType = "scaffolding";
+    internal const string ScaffoldingType = "scaffolding";
     internal const string EntityType = "entity";
     private const string AnalysisReportType = "analysis-report";
     private const string CatalogReferenceReportType = "catalog-reference-report";
@@ -130,7 +130,7 @@ public sealed partial class DomainSession {
         return new Analyzer(Analyzers);
     }
 
-    private void RequireCoreLoaded() {
+    internal void RequireCoreLoaded() {
         if (!Contributions.Any(contribution =>
                 contribution.Stage == PipelineStage.Load && contribution.LibraryId == CoreLibrary.CoreId))
             throw new InvalidOperationException("The compilation pipeline requires the core library loaded at Load.");
@@ -158,7 +158,14 @@ public sealed partial class DomainSession {
         Poly.Introspection.ITypeSystem? targetTypeSystem = null) {
         Domain = domain;
         _explicitTargetTypeSystem = targetTypeSystem;
-        TargetTypeSystem = targetTypeSystem ?? new DomainTypeSystem(typeMaps, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        if (targetTypeSystem is not null) {
+            TargetTypeSystem = targetTypeSystem;
+        }
+        else {
+            // No C# default: the session layers the domain language on the host's explicit target, else on the
+            // neutral CLR type system (owner ruling 2026-12-17). A host that wants C# rules supplies CSharpTypeSystem.
+            TargetTypeSystem = new DomainTypeSystem(typeMaps, options.TargetTypeSystem ?? Poly.Introspection.ClrTypeSystem.Shared);
+        }
         Extensions = extensions;
         Language = language;
         Annotations = annotations;
@@ -249,9 +256,13 @@ public sealed partial class DomainSession {
         return new DomainSession(domain, reloaded.Extensions, Options, reloaded.Language, reloaded.Annotations, reloaded.ExpressionForms, reloaded.TypeMaps, reloaded.StorageConventions, reloaded.Folds, reloaded.Meaning, reloaded.Artifacts, reloaded.Analyzers, reloaded.Contributions, reloaded.PrimitiveSeeds, reloaded.ConstraintCompilers, ObservedFlows, DiagnosticAllowances, reloaded.ContractContributions, _explicitTargetTypeSystem);
     }
 
-    /// <summary>The type system the session's analysis decides by (<see cref="SessionBuilder.WithTargetTypeSystem"/>),
-    /// else the domain language layered on C# over the CLR (#998 T4d, T5).</summary>
+    /// <summary>The type system the session's analysis decides by: the builder's explicit target, or the domain language
+    /// layered on the host catalog's target, else on the neutral CLR system (#998 T4d, T5).</summary>
     public Poly.Introspection.ITypeSystem TargetTypeSystem { get; }
+
+    /// <summary>The type system the lowered operation module is analyzed in: the host target beneath the domain
+    /// language layer (the module holds CLR types and lowered Syntax, not domain words).</summary>
+    internal Poly.Introspection.ITypeSystem ModuleTypeSystem => TargetTypeSystem.Target ?? TargetTypeSystem;
 
     // The builder's target, if it named one. A session copy carries this, never the default: the default domain system
     // binds the copy's own words (a reload for other `uses` has other type maps).
@@ -302,7 +313,7 @@ public sealed partial class DomainSession {
 
     // Emit uses the catalog returned here, not the ArtifactCatalog property, which another
     // Lower or Emit on this session may replace at any time.
-    private (IReadOnlyList<TypeDefinitionNode> Module, ArtifactCatalog Catalog) LowerToCatalog(
+    internal (IReadOnlyList<TypeDefinitionNode> Module, ArtifactCatalog Catalog) LowerToCatalog(
         Domain domain, CleanAnalysis analysis) {
         var module = RuntimeAnalysisCache.GetOrLower(domain, this, analysis);
         var catalog = new ArtifactCatalog();
@@ -406,7 +417,7 @@ public sealed partial class DomainSession {
                 && ReferenceEquals(cached.Module, module))
                 return cached;
 
-            var vm = AnalyzeModule(module);
+            var vm = AnalyzeModule(module, ModuleTypeSystem);
             VmAnalysisCount++;
             _compiled = new CompiledDomain(domain, analysis, module, vm);
             return _compiled;
@@ -418,11 +429,13 @@ public sealed partial class DomainSession {
     /// <c>Poly.Runtime</c> result family is registered as the analysis' own source through
     /// <see cref="DomainResultTypeProvider"/>, and a module's own declarations still win over it.
     /// </summary>
-    public static AnalysisResult AnalyzeModule(IReadOnlyList<TypeDefinitionNode> module) {
+    public static AnalysisResult AnalyzeModule(IReadOnlyList<TypeDefinitionNode> module, Poly.Introspection.ITypeSystem typeSystem) {
         ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(typeSystem);
         return Interpreter.Analyzer.Analyze(
             new CompilationUnitNode([], null, module, null),
-            setup: ctx => ctx.AddSource(DomainResultTypeProvider.Instance));
+            setup: ctx => ctx.AddSource(DomainResultTypeProvider.Instance),
+            settings: AnalysisSettings.Default.With(typeSystem));
     }
 
     /// <summary>
@@ -465,7 +478,7 @@ public sealed partial class DomainSession {
     /// after Lower or Emit has filled the catalog (empty when every reference
     /// resolves).
     /// </summary>
-    private static void RegisterCatalogReferenceReport(ArtifactCatalog catalog, Domain domain, string producer) {
+    internal static void RegisterCatalogReferenceReport(ArtifactCatalog catalog, Domain domain, string producer) {
         catalog.DeclareType(CatalogReferenceReportType, mayPointAt: []);
         catalog.Register(new Artifact(
             new ArtifactDescriptor(ArtifactId.Create([domain.Name], CatalogReferenceReportType), producer),

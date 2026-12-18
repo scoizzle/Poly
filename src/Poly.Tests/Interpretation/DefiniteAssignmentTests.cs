@@ -17,7 +17,7 @@ public class DefiniteAssignmentTests {
             .UseControlFlowAnalysis()
             .UseDefiniteAssignmentAnalysis()
             .Build()
-            .Analyze(node);
+            .Analyze(node, settings: CSharpAnalysisSettings.Settings);
 
     /// <summary>The pass's published result at a program point: the set of variables
     /// assigned on every path reaching it.</summary>

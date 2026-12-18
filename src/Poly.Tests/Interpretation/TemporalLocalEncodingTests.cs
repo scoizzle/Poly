@@ -53,7 +53,7 @@ public class TemporalLocalEncodingTests {
             d,
         ], [d]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(program));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program));
         var back = exec.GetValue<DateTime>();
         await Assert.That(back).IsEqualTo(stamp);
         await Assert.That(back.Kind).IsEqualTo(DateTimeKind.Utc);

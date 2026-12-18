@@ -3,7 +3,7 @@ using System.Text;
 
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Tests.DomainModeling.Analysis;
@@ -98,7 +98,7 @@ public class OverloadScoringTests {
     ];
 
     private static string Accepts(string parameter, Type argument) =>
-        Clr(typeof(Lone)).FindMatchingMethodOverloads(parameter, [Clr(argument)], Poly.Interpretation.CSharp.CSharpTypeSystem.Shared).Any() ? "A" : ".";
+        Clr(typeof(Lone)).FindMatchingMethodOverloads(parameter, [Clr(argument)], Poly.Extensions.CSharp.CSharpTypeSystem.Shared).Any() ? "A" : ".";
 
     private static string Row(string parameter, IEnumerable<Type> arguments) =>
         string.Concat(arguments.Select(argument => Accepts(parameter, argument)));
@@ -163,7 +163,7 @@ public class OverloadScoringTests {
         $"{method.DeclaringTypeDefinition.Name}.{method.Name}({string.Join(',', method.Parameters.Select(static p => p.ParameterTypeDefinition.Name))})";
 
     internal static string Winners(Type type, string name, params Type[] arguments) {
-        var winners = Clr(type).FindMatchingMethodOverloads(name, arguments.Select(Clr), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared).Select(Signature).Order(StringComparer.Ordinal);
+        var winners = Clr(type).FindMatchingMethodOverloads(name, arguments.Select(Clr), Poly.Extensions.CSharp.CSharpTypeSystem.Shared).Select(Signature).Order(StringComparer.Ordinal);
         var rendered = string.Join(" | ", winners);
         return $"{type.Name}.{name}({string.Join(',', arguments.Select(static a => a.Name))}) = {(rendered.Length == 0 ? "none" : rendered)}";
     }
@@ -321,7 +321,7 @@ public class OverloadScoringTests {
     /// <summary>The analyzer's own plausibility check (<c>ArgumentMatches</c>) for the same lone methods.</summary>
     private static string AnalyzerAccepts(string parameterMethod, Type argument) {
         var parameter = Clr(typeof(Lone)).Methods.WithName(parameterMethod).Single().Parameters.Single();
-        return (bool)ArgumentMatchesMethod.Invoke(null, [AnalysisContext.CreateDefault(), parameter, Clr(argument), Wrap(1)])! ? "A" : ".";
+        return (bool)ArgumentMatchesMethod.Invoke(null, [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), parameter, Clr(argument), Wrap(1)])! ? "A" : ".";
     }
 
     internal static string AnalyzerMatrix() {
@@ -334,7 +334,7 @@ public class OverloadScoringTests {
     }
 
     private static string TryConversion(ITypeDefinition destination, ITypeDefinition source, bool implicitOnly) {
-        var result = TryConversionInvokeMethod.Invoke(null, [AnalysisContext.CreateDefault(), Wrap(1), destination, source, implicitOnly]);
+        var result = TryConversionInvokeMethod.Invoke(null, [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), Wrap(1), destination, source, implicitOnly]);
         return result is Invoke { Delegate: Member member } ? $"Invoke({member.MemberName})" : result is null ? "null" : result.GetType().Name;
     }
 
@@ -494,7 +494,7 @@ public class OverloadScoringTests {
     public async Task AnalyzerArgumentMatches_StringIntoEnumParameter_StaysAccepted() {
         var enumParameter = Clr(typeof(Lone)).Methods.WithName("Color").Single().Parameters.Single();
         await Assert.That((bool)ArgumentMatchesMethod.Invoke(null,
-            [AnalysisContext.CreateDefault(), enumParameter, Clr(typeof(string)), Wrap("Red")])!).IsTrue();
+            [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), enumParameter, Clr(typeof(string)), Wrap("Red")])!).IsTrue();
         await Assert.That(AnalyzerAccepts("Color", typeof(bool))).IsEqualTo(".");
     }
 
@@ -531,12 +531,12 @@ public class OverloadScoringTests {
         // decimal <- int goes through the declared op_Implicit (tier 1); long <- int is applied by the platform (tier 2).
         await Assert.That(Winners(typeof(Overloads), "LongVsDecimal", typeof(int)))
             .IsEqualTo("Overloads.LongVsDecimal(Int32) = Overloads.LongVsDecimal(Decimal)");
-        var decimalFromInt = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), Clr(typeof(decimal)));
-        var longFromInt = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), Clr(typeof(long)));
+        var decimalFromInt = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), Clr(typeof(decimal)));
+        var longFromInt = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), Clr(typeof(long)));
         await Assert.That(decimalFromInt!.Method).IsNotNull();
         await Assert.That(longFromInt!.Method).IsNull();
-        await Assert.That(Clr(typeof(decimal)).IsAssignableFrom(Clr(typeof(int)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsTrue();
-        await Assert.That(Clr(typeof(long)).IsAssignableFrom(Clr(typeof(int)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsFalse();
+        await Assert.That(Clr(typeof(decimal)).IsAssignableFrom(Clr(typeof(int)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsTrue();
+        await Assert.That(Clr(typeof(long)).IsAssignableFrom(Clr(typeof(int)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsFalse();
     }
 
     [Test]
@@ -544,10 +544,10 @@ public class OverloadScoringTests {
         var mismatches = new List<string>();
         foreach (var to in Primitives.Concat(Natives).Where(static t => t != typeof(object))) {
             foreach (var from in Primitives.Concat(Natives)) {
-                var conversion = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(from), Clr(to));
+                var conversion = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(from), Clr(to));
                 if (conversion is not { Kind: ConversionOperatorKind.Implicit } implicitConversion)
                     continue;
-                var assignable = Clr(to).IsAssignableFrom(Clr(from), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+                var assignable = Clr(to).IsAssignableFrom(Clr(from), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
                 if (assignable != (implicitConversion.Method is not null))
                     mismatches.Add($"{from.Name} -> {to.Name}: method={implicitConversion.Method is not null} assignable={assignable}");
             }
@@ -569,15 +569,15 @@ public class OverloadScoringTests {
         var disagreements = new List<string>();
         foreach (var type in types) {
             var definition = Clr(type);
-            var assignable = objectType.IsAssignableFrom(definition, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
-            var converts = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(definition, objectType) is { Kind: ConversionOperatorKind.Implicit };
+            var assignable = objectType.IsAssignableFrom(definition, Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
+            var converts = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(definition, objectType) is { Kind: ConversionOperatorKind.Implicit };
             if (!assignable || !converts)
                 disagreements.Add($"{type.FullName}: IsAssignableFrom={assignable} ResolveConversionFrom(implicit)={converts}");
         }
         await Assert.That(types.Length).IsGreaterThan(500);
         await Assert.That(disagreements).IsEmpty();
-        await Assert.That(objectType.IsAssignableFrom(objectType, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsTrue();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(objectType, objectType)).IsNull();
+        await Assert.That(objectType.IsAssignableFrom(objectType, Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsTrue();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(objectType, objectType)).IsNull();
     }
 
     [Test]
@@ -586,8 +586,8 @@ public class OverloadScoringTests {
         // answer stays none, so the two statements of the boxing rule agree on every CLR definition and differ here by design.
         var objectType = Clr(typeof(object));
         ITypeDefinition modeled = new ModeledTypeSet().Add("Bag");
-        await Assert.That(objectType.IsAssignableFrom(modeled, Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsTrue();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(modeled, objectType)).IsNull();
+        await Assert.That(objectType.IsAssignableFrom(modeled, Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsTrue();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(modeled, objectType)).IsNull();
     }
 
     // ---- a declared operator is tier 1, and one step only ----
@@ -616,7 +616,7 @@ public class OverloadScoringTests {
 
     private static string[] ErrorsOf(string method, object argument) {
         var invoke = new Invoke(new Member(Wrap(new Receiver()), method), Wrap(argument));
-        return [.. Interpreter.Analyze(invoke).Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).Select(static d => d.Message)];
+        return [.. CSharpInterpreter.Analyze(invoke).Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).Select(static d => d.Message)];
     }
 
     [Test]
@@ -652,13 +652,13 @@ public class OverloadScoringTests {
             new MethodDefinitionNode("Take", new NamedTypeReference("Bag"), [new Parameter("a", list)]),
             new MethodDefinitionNode("Take", new NamedTypeReference("Bag"), [new Parameter("a", new NamedTypeReference("Bag"))]));
         ITypeDefinition fresh = new AstCollectionTypeDefinition((ITypeDefinition)set.GetTypeDefinition("Bag")!, CollectionKind.List);
-        var winners = host.FindMatchingMethodOverloads("Take", [fresh], Poly.Interpretation.CSharp.CSharpTypeSystem.Shared).ToArray();
+        var winners = host.FindMatchingMethodOverloads("Take", [fresh], Poly.Extensions.CSharp.CSharpTypeSystem.Shared).ToArray();
         await Assert.That(winners.Length).IsEqualTo(1);
         await Assert.That(winners[0].Parameters.Single().ParameterTypeDefinition).IsTypeOf<AstCollectionTypeDefinition>();
         // The sibling: the single-element parameter alone still binds through the declared conversion.
         var bagOnly = (ITypeDefinition)set.Add("BagHost",
             new MethodDefinitionNode("Take", new NamedTypeReference("Bag"), [new Parameter("a", new NamedTypeReference("Bag"))]));
-        await Assert.That(bagOnly.FindMatchingMethodOverloads("Take", [fresh], Poly.Interpretation.CSharp.CSharpTypeSystem.Shared).Count()).IsEqualTo(1);
+        await Assert.That(bagOnly.FindMatchingMethodOverloads("Take", [fresh], Poly.Extensions.CSharp.CSharpTypeSystem.Shared).Count()).IsEqualTo(1);
     }
 
     // ---- the one C# reader delta the sweep found ----
@@ -682,19 +682,19 @@ public class OverloadScoringTests {
     [Test]
     public async Task IsAssignableWithoutConversion_ExcludesDeclaredOperators_AndBuiltInConversions() {
         // A declared operator is assignment (IsAssignableFrom) but not "without conversion".
-        await Assert.That(Clr(typeof(Meters)).IsAssignableFrom(Clr(typeof(double)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsTrue();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(Meters)), Clr(typeof(double)))).IsFalse();
-        await Assert.That(Clr(typeof(decimal)).IsAssignableFrom(Clr(typeof(long)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsTrue();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(decimal)), Clr(typeof(long)))).IsFalse();
+        await Assert.That(Clr(typeof(Meters)).IsAssignableFrom(Clr(typeof(double)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsTrue();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(Meters)), Clr(typeof(double)))).IsFalse();
+        await Assert.That(Clr(typeof(decimal)).IsAssignableFrom(Clr(typeof(long)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsTrue();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(decimal)), Clr(typeof(long)))).IsFalse();
         // A built-in numeric conversion is neither.
-        await Assert.That(Clr(typeof(long)).IsAssignableFrom(Clr(typeof(int)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsFalse();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(long)), Clr(typeof(int)))).IsFalse();
+        await Assert.That(Clr(typeof(long)).IsAssignableFrom(Clr(typeof(int)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsFalse();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(long)), Clr(typeof(int)))).IsFalse();
         // The siblings: identity, inheritance, interfaces, the T -> T? lift and the box into object need none.
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(long)), Clr(typeof(long)))).IsTrue();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(IEnumerable<int>)), Clr(typeof(List<int>)))).IsTrue();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(int?)), Clr(typeof(int)))).IsTrue();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(int)), Clr(typeof(int?)))).IsFalse();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(object)), Clr(typeof(decimal)))).IsTrue();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(long)), Clr(typeof(long)))).IsTrue();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(IEnumerable<int>)), Clr(typeof(List<int>)))).IsTrue();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(int?)), Clr(typeof(int)))).IsTrue();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(int)), Clr(typeof(int?)))).IsFalse();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(object)), Clr(typeof(decimal)))).IsTrue();
     }
 
     [Test]
@@ -702,7 +702,7 @@ public class OverloadScoringTests {
         var escapes = new List<string>();
         foreach (var to in Primitives)
             foreach (var from in Primitives)
-                if (Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(to), Clr(from)) && !Clr(to).IsAssignableFrom(Clr(from), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared))
+                if (Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(to), Clr(from)) && !Clr(to).IsAssignableFrom(Clr(from), Poly.Extensions.CSharp.CSharpTypeSystem.Shared))
                     escapes.Add($"{from.Name} -> {to.Name}");
         await Assert.That(escapes).IsEmpty();
     }
@@ -714,10 +714,10 @@ public class OverloadScoringTests {
         ITypeDefinition crate = set.Add("Crate");
         ITypeDefinition bags = new AstCollectionTypeDefinition(bag, CollectionKind.List);
         ITypeDefinition freshBags = new AstCollectionTypeDefinition(bag, CollectionKind.List);
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(bag, bag)).IsTrue();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(bag, crate)).IsFalse();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(bags, freshBags)).IsTrue();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(object)), bag)).IsTrue();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(bag, bag)).IsTrue();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(bag, crate)).IsFalse();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(bags, freshBags)).IsTrue();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(typeof(object)), bag)).IsTrue();
     }
 
     // ---- T-21c: C#'s implicit nullable conversion (10.6.1) is stated by the provider, with no method ----
@@ -760,27 +760,27 @@ public class OverloadScoringTests {
             (typeof(long), typeof(decimal?)), (typeof(int), typeof(long?)), (typeof(int), typeof(decimal?)),
             (typeof(int?), typeof(long?)), (typeof(long?), typeof(decimal?)), (typeof(int?), typeof(decimal?)),
         }) {
-            var conversion = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(from), Clr(to));
+            var conversion = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(from), Clr(to));
             await Assert.That(conversion is { Kind: ConversionOperatorKind.Implicit, Method: null }).IsTrue().Because($"{from.Name} -> {to.Name}");
             // Assignment, casts and type tests are not loosened: a method-less conversion is never assignability.
-            await Assert.That(Clr(to).IsAssignableFrom(Clr(from), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsFalse().Because($"{from.Name} -> {to.Name}");
-            await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(to), Clr(from))).IsFalse().Because($"{from.Name} -> {to.Name}");
+            await Assert.That(Clr(to).IsAssignableFrom(Clr(from), Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsFalse().Because($"{from.Name} -> {to.Name}");
+            await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsAssignableWithoutConversion(Clr(to), Clr(from))).IsFalse().Because($"{from.Name} -> {to.Name}");
         }
-        await Assert.That(Clr(typeof(decimal?)).IsAssignableFrom(Clr(typeof(long)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsFalse();
+        await Assert.That(Clr(typeof(decimal?)).IsAssignableFrom(Clr(typeof(long)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsFalse();
     }
 
     [Test]
     public async Task LiftedImplicit_IsOnlyForANullableTarget_AndOnlyWhereTheUnderlyingConversionIsImplicit() {
         // A non-nullable target never takes the lifted arm; a nullable source into a non-nullable target stays refused.
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(long?)), Clr(typeof(decimal)))).IsNull();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int?)), Clr(typeof(long)))).IsNull();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(long?)), Clr(typeof(decimal)))).IsNull();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int?)), Clr(typeof(long)))).IsNull();
         // An explicit or absent underlying conversion lifts to nothing implicit.
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(double)), Clr(typeof(decimal?)))?.Kind).IsNotEqualTo(ConversionOperatorKind.Implicit);
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(long)), Clr(typeof(int?)))?.Kind).IsNotEqualTo(ConversionOperatorKind.Implicit);
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(ulong)), Clr(typeof(long?)))?.Kind).IsNotEqualTo(ConversionOperatorKind.Implicit);
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(double)), Clr(typeof(decimal?)))?.Kind).IsNotEqualTo(ConversionOperatorKind.Implicit);
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(long)), Clr(typeof(int?)))?.Kind).IsNotEqualTo(ConversionOperatorKind.Implicit);
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(ulong)), Clr(typeof(long?)))?.Kind).IsNotEqualTo(ConversionOperatorKind.Implicit);
         // T -> T? keeps the method Nullable<T> declares (op_Implicit(T)): the lifted arm never replaces a declared conversion.
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(decimal)), Clr(typeof(decimal?)))?.Method).IsNotNull();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(decimal?)), Clr(typeof(decimal?)))).IsNull();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(decimal)), Clr(typeof(decimal?)))?.Method).IsNotNull();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(decimal?)), Clr(typeof(decimal?)))).IsNull();
     }
 
     [Test]
@@ -830,7 +830,7 @@ public class OverloadScoringTests {
             (typeof(decimal?), typeof(double), "none", null),
             (typeof(int?), typeof(long), "none", null),
         }) {
-            var common = new[] { Clr(left), Clr(right) }.GetCommonType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)?.GetRuntimeType();
+            var common = new[] { Clr(left), Clr(right) }.GetCommonType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared)?.GetRuntimeType();
             await Assert.That(CSharpCallOracle.ConditionalType(left, right)).IsEqualTo(csharp).Because($"{left.Name} : {right.Name}");
             await Assert.That(common).IsEqualTo(expected).Because($"{left.Name} : {right.Name}");
         }
@@ -851,7 +851,7 @@ public class OverloadScoringTests {
         // resolution pass takes the first by declaration order. Overload tie-breaking is row #847 (owner ruling); the deviation is pinned.
         // This proves the TIE (both returned); the bound overload is measured end to end in ValueRepresentationEmitTests.OverloadTie_*.
         await Assert.That(CSharpCallOracle.Chosen([typeof(decimal?), typeof(long?)], typeof(int))).IsEqualTo("long?");
-        var winners = Clr(typeof(NullableOverloads)).FindMatchingMethodOverloads("LongVsDecimal", [Clr(typeof(int))], Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)
+        var winners = Clr(typeof(NullableOverloads)).FindMatchingMethodOverloads("LongVsDecimal", [Clr(typeof(int))], Poly.Extensions.CSharp.CSharpTypeSystem.Shared)
             .Select(static method => method.Parameters.Single().ParameterTypeDefinition.GetRuntimeType()!).ToArray();
         await Assert.That(winners).IsEquivalentTo(new[] { typeof(decimal?), typeof(long?) });
     }

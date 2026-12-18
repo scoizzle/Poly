@@ -261,9 +261,8 @@ public sealed class SessionBuilder {
         return this;
     }
 
-    /// <summary>The type system the session's analysis decides operators and conversions by (#998 T4d); with none, the
-    /// domain language layered on C#
-    /// over the CLR.</summary>
+    /// <summary>The type system the session's analysis decides operators and conversions by (#998 T4d). A session needs
+    /// an explicit target: the builder's or the options' catalog's; with neither, building fails closed.</summary>
     public SessionBuilder WithTargetTypeSystem(Poly.Introspection.ITypeSystem system) {
         ArgumentNullException.ThrowIfNull(system);
         _targetTypeSystem = system;
@@ -271,6 +270,14 @@ public sealed class SessionBuilder {
     }
 
     private Poly.Introspection.ITypeSystem? _targetTypeSystem;
+    private Poly.Introspection.ITypeSystem? _hostTargetTypeSystem;
+
+    /// <summary>Supplies the host language target the domain language layers on when no explicit full target was set.</summary>
+    internal SessionBuilder WithHostTargetTypeSystem(Poly.Introspection.ITypeSystem system) {
+        ArgumentNullException.ThrowIfNull(system);
+        _hostTargetTypeSystem = system;
+        return this;
+    }
 
     /// <summary>Freezes the loaded libraries into a session.</summary>
     public DomainSession Build(Domain? domain = null) =>
@@ -279,6 +286,8 @@ public sealed class SessionBuilder {
     /// <summary>Freezes the loaded libraries into a session that remembers <paramref name="options"/>.</summary>
     internal DomainSession Build(SessionOptions options, Domain? domain = null) {
         ArgumentNullException.ThrowIfNull(options);
+        if (_hostTargetTypeSystem is not null)
+            options = options with { TargetTypeSystem = _hostTargetTypeSystem };
         var annotations = new AnnotationRegistry(Annotations);
         var expressionForms = new ExpressionFormRegistry(ExpressionForms);
         var language = DslGrammar.LanguageFor(annotations, expressionForms);

@@ -30,7 +30,7 @@ public sealed class FunctionCallExpressionTests {
         """;
 
     private static EvolutionResult Apply(string poly) =>
-        new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(poly).Parse());
 
     private static string Diagnostic(string poly, string code) {

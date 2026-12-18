@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -19,8 +19,8 @@ public class ExceptionHandlingVmTests {
                 ]),
             caught
         ], [caught]);
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.Result.GetValue<long>()).IsEqualTo(1L);
     }
 
@@ -34,9 +34,9 @@ public class ExceptionHandlingVmTests {
                     null,
                     new Constant(1L))
             ]);
-        var program = Interpreter.Compile(node);
+        var program = CSharpInterpreter.Compile(node);
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(program);
+            using var exec = CSharpInterpreter.Execute(program);
         }).Throws<InvalidOperationException>();
     }
 
@@ -51,8 +51,8 @@ public class ExceptionHandlingVmTests {
                 FinallyBlock: new Assignment(flag, new Constant(2L))),
             flag
         ], [flag]);
-        var program = Interpreter.Compile(node);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(node);
+        using var exec = CSharpInterpreter.Execute(program);
         await Assert.That(exec.Result.GetValue<long>()).IsEqualTo(2L);
     }
 
@@ -72,7 +72,7 @@ public class ExceptionHandlingVmTests {
                 FinallyBlock: new Assignment(steps, new Add(steps, new Constant(10L)))),
             steps
         ], [steps]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.Result.GetValue<long>()).IsEqualTo(11L);
     }
 
@@ -96,7 +96,7 @@ public class ExceptionHandlingVmTests {
                 FinallyBlock: new Assignment(steps, new Add(steps, new Constant(10L)))),
             steps
         ], [steps]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.Result.GetValue<long>()).IsEqualTo(10L);
     }
 
@@ -115,7 +115,7 @@ public class ExceptionHandlingVmTests {
                 ]),
             caught
         ], [caught]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.Result.GetValue<long>()).IsEqualTo(7L);
     }
 
@@ -137,7 +137,7 @@ public class ExceptionHandlingVmTests {
                 ]),
             msg
         ], [msg]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.Result.GetValue<string>()).IsEqualTo("boom-msg");
     }
 
@@ -164,7 +164,7 @@ public class ExceptionHandlingVmTests {
                 ]),
             steps
         ], [steps]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.Result.GetValue<long>()).IsEqualTo(1L);
     }
 
@@ -193,7 +193,7 @@ public class ExceptionHandlingVmTests {
                 ]),
             steps
         ], [steps]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.Result.GetValue<long>()).IsEqualTo(7L);
     }
 }

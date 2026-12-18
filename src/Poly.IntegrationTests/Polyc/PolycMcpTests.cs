@@ -131,6 +131,22 @@ public class PolycMcpTests {
         await Assert.That(finding["path"]!.GetValue<string>()).IsEqualTo(expected.Path);
     }
 
+    [Test]
+    public async Task PolyCheck_NumberComparison_ReturnsProven() {
+        using var host = await PolycProcess.McpAsync();
+        await host.InitializeAsync();
+        var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "People" }))
+            ["state"]!["workspace"]!.GetValue<string>();
+
+        var check = await host.ToolAsync("poly_check", new JsonObject {
+            ["workspace"] = workspace,
+            ["expression"] = "Age >= 18",
+            ["bindings"] = """{"Age":25}""",
+        });
+
+        await Assert.That(check["data"]!["verdict"]!.GetValue<string>()).IsEqualTo("proven");
+    }
+
     /// <summary>
     /// G-10 (#527): 500 nested parentheses are the positioned parse error DSL0001 through the one MCP host, and the
     /// host keeps serving afterwards. New in G-10: G-09 pinned the same document through <c>polyc check</c> only.

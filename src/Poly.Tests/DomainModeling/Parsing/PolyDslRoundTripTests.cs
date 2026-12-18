@@ -34,7 +34,7 @@ public class PolyDslRoundTripTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         var tracker = result.Root.Types.OfType<Entity>().Single(e => e.Name == "Tracker");
@@ -49,7 +49,7 @@ public class PolyDslRoundTripTests {
         var printed = new DomainDslPrinter().Print(result.Root);
         await Assert.That(printed.Contains("as order", StringComparison.Ordinal)).IsTrue();
 
-        var reparsed = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(printed).Parse());
+        var reparsed = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(new PolyDslParser(printed).Parse());
         await Assert.That(reparsed.Succeeded).IsTrue();
         var sub2 = reparsed.Root.Types.OfType<Entity>().Single(e => e.Name == "Tracker")
             .Stages.Single(s => s.Name == "Pending").Subscriptions[0];
@@ -88,7 +88,7 @@ public class PolyDslRoundTripTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         var person = result.Root!.Types.OfType<Entity>().Single(e => e.Name == "Person");
@@ -129,7 +129,7 @@ public class PolyDslRoundTripTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         var prop = result.Root!.Types.OfType<Entity>().Single().Properties[0];
@@ -154,7 +154,7 @@ public class PolyDslRoundTripTests {
         var changes = parser.Parse();
 
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         var primitives = result.Root!.Types.OfType<Poly.DomainModeling.Ontology.PrimitiveType>().ToList();
@@ -194,7 +194,7 @@ public class PolyDslRoundTripTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         // S-13a: Order.trackers (via Tracks) is the subscription's explicit inverse, so the pair is two relationships.
@@ -214,7 +214,7 @@ public class PolyDslRoundTripTests {
         var parser2 = new PolyDslParser(printed);
         var changes2 = parser2.Parse();
         var emptyDomain2 = DomainTestFactory.Create("_", [], []);
-        var result2 = new DomainEvolution(emptyDomain2).ApplyAndAnalyze(changes2);
+        var result2 = new DomainEvolution(TestCatalogs.Core, emptyDomain2).ApplyAndAnalyze(changes2);
         await Assert.That(result2.Succeeded).IsTrue();
         // S-13a: the printed form keeps the pair, so it still re-parses to two relationships.
         await Assert.That(result2.Relationships().Count).IsEqualTo(2);
@@ -243,7 +243,7 @@ public class PolyDslRoundTripTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         var entity = result.Root!.Types.OfType<Entity>().Single();
@@ -308,7 +308,7 @@ public class PolyDslRoundTripTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         var entity2 = result.Root!.Types.OfType<Entity>().Single();
@@ -341,7 +341,7 @@ public class PolyDslRoundTripTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         var entity3 = result.Root!.Types.OfType<Entity>().Single();
@@ -428,7 +428,7 @@ public class PolyDslRoundTripTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         // Verify the create-in effect parsed as CreateEntityInRelationshipEffect
@@ -447,7 +447,7 @@ public class PolyDslRoundTripTests {
         var parser2 = new PolyDslParser(printed);
         var changes2 = parser2.Parse();
         var emptyDomain2 = DomainTestFactory.Create("_", [], []);
-        var result2 = new DomainEvolution(emptyDomain2).ApplyAndAnalyze(changes2);
+        var result2 = new DomainEvolution(TestCatalogs.Core, emptyDomain2).ApplyAndAnalyze(changes2);
         await Assert.That(result2.Succeeded).IsTrue();
 
         var customer2 = result2.Root.Types.OfType<Entity>().Single(e => e.Name == "Customer");
@@ -495,7 +495,7 @@ public class PolyDslRoundTripTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         var entity = result.Root!.Types.OfType<Entity>().Single();
@@ -575,7 +575,7 @@ public class PolyDslRoundTripTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
         // Verify the relationship exists and has SourceOwnsTarget=true
         var rel = result.Relationships().FirstOrDefault(r => r.Name == "passport");
@@ -595,7 +595,7 @@ public class PolyDslRoundTripTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         var prop = result.Root!.Types.OfType<Entity>().Single().Properties.Single();
@@ -606,7 +606,7 @@ public class PolyDslRoundTripTests {
         var printed = new DomainDslPrinter().Print(result.Root);
         await Assert.That(printed.Contains("\\\"")).IsTrue();
 
-        var result2 = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result2 = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(printed).Parse());
         await Assert.That(result2.Succeeded).IsTrue();
         var dv2 = result2.Root!.Types.OfType<Entity>().Single().Properties.Single()

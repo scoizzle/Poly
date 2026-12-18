@@ -20,7 +20,7 @@ public class PatternDefinitionTests {
 
     private static EvolutionResult Parse(string dsl) {
         var changes = new PolyDslParser(dsl).Parse();
-        return new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        return new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
     }
 
     private static List<Poly.Analysis.Diagnostic> Errors(EvolutionResult r) => r.Analysis.Diagnostics

@@ -11,7 +11,7 @@ public class MemberVisibilityTests {
     private static Domain Apply(string poly, DomainSession? session = null) {
         if (session is null)
             return EvolvedDomain.FromDsl(poly).Domain;
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(poly, session).Parse());
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary ?? "evolution failed");
@@ -234,11 +234,11 @@ public class MemberVisibilityTests {
             }
             """;
 
-        var session = LibraryCatalog.Core.Authoring;
+        var session = TestCatalogs.Core.Authoring;
         var domain = Apply(poly, session);
         await Assert.That(EntityOf(domain, "Item").Visibility).IsEqualTo(Visibility.Public);
 
-        var printed = new DomainDslPrinter(LibraryCatalog.Core.Authoring.Annotations).Print(domain);
+        var printed = new DomainDslPrinter(TestCatalogs.Core.Authoring.Annotations).Print(domain);
         await Assert.That(printed.Contains("public entity Item table(\"INVENTORY\") {", StringComparison.Ordinal)).IsTrue();
 
         var again = Apply(printed, session);

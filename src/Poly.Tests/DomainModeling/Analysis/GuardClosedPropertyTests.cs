@@ -25,7 +25,9 @@ public class GuardClosedPropertyTests {
     private static (Entity Entity, Domain Domain) Build(
         IReadOnlyList<Property> properties, IReadOnlyList<Action>? actions = null, IReadOnlyList<Stage>? stages = null) {
         var entity = new Entity("Item", properties, actions ?? [], [], stages ?? []);
-        return (entity, DomainTestFactory.Create("Test", [entity]));
+        var domain = DomainTestFactory.Create("Test", [entity]);
+        RuntimeAnalysisCache.Bind(domain, DomainSession.ForExtensions(domain.Extensions, TestCatalogs.Core));
+        return (entity, domain);
     }
 
     private static GuardClosedProperties.Result Compute(
@@ -253,7 +255,7 @@ public class GuardClosedPropertyTests {
               Reset: action { assign Score to Qty }
             }
             """).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         var item = result.Root.Types.OfType<Entity>().Single();
@@ -270,7 +272,7 @@ public class GuardClosedPropertyTests {
         var accepted = Prop("Name", "Text", new LengthConstraint(1, 5), new PatternConstraint("^[a-z]+$"), new EqualityConstraint("abc"));
         var number = Prop("Qty", "Int", Range(0, 10));
         var (entity, domain) = Build([accepted, number]);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         IReadOnlyList<ConstraintCheckWriter.Kind> KindsOf(Property property) =>
             ConstraintCheckWriter.ChecksFor(

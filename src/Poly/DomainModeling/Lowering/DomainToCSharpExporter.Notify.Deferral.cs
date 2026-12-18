@@ -1,5 +1,5 @@
 using Poly.DomainModeling.Analysis;
-using Poly.Interpretation.CSharp;
+using Poly.Interpretation;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using Syntactic = Poly.Ast.Nodes;

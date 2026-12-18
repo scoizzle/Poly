@@ -1,12 +1,12 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Introspection;
 
 namespace Poly.Tests.Interpretation;
 
-/// <summary>F14: Member/Assignment on dict-backed AST property/field via Interpreter.Compile.</summary>
+/// <summary>F14: Member/Assignment on dict-backed AST property/field via CSharpInterpreter.Compile.</summary>
 public class AstMemberVmTests {
     private static ITypeSource BuildItemType(bool field = false) {
         TypeDefinitionNode typeNode = field
@@ -17,7 +17,7 @@ public class AstMemberVmTests {
                 "Item", "Sample",
                 Properties: [new PropertyDefinitionNode("Count", TypeReference.To(typeof(long)))]);
         var tda = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         tda.Analyze(ctx, typeNode);
         return ctx.Declarations();
     }
@@ -27,8 +27,8 @@ public class AstMemberVmTests {
         var tda = BuildItemType();
         var bag = new Dictionary<string, object?> { ["Count"] = 42L };
         var entity = new Parameter("entity", new TypeReference("Sample.Item"));
-        var program = Interpreter.Compile(new Member(entity, "Count"), tda);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
+        var program = CSharpInterpreter.Compile(new Member(entity, "Count"), tda);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
     }
 
@@ -38,8 +38,8 @@ public class AstMemberVmTests {
         var bag = new Dictionary<string, object?>();
         var entity = new Parameter("entity", new TypeReference("Sample.Item"));
         var node = new Assignment(new Member(entity, "Count"), new Constant(99L));
-        var program = Interpreter.Compile(node, tda);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
+        var program = CSharpInterpreter.Compile(node, tda);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
         await Assert.That(bag["Count"]).IsEqualTo(99L);
     }
 
@@ -48,8 +48,8 @@ public class AstMemberVmTests {
         var tda = BuildItemType(field: true);
         var bag = new Dictionary<string, object?> { ["Count"] = 3L };
         var entity = new Parameter("entity", new TypeReference("Sample.Item"));
-        var program = Interpreter.Compile(new Member(entity, "Count"), tda);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
+        var program = CSharpInterpreter.Compile(new Member(entity, "Count"), tda);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(3L);
     }
 
@@ -67,8 +67,8 @@ public class AstMemberVmTests {
             ],
             Properties: [new PropertyDefinitionNode("Count", TypeReference.To(typeof(long)))]);
         var tda = Analyze(typeNode);
-        var program = Interpreter.Compile(new New(new TypeReference("Sample.Item"), new Constant(7L)), tda);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(new New(new TypeReference("Sample.Item"), new Constant(7L)), tda);
+        using var exec = CSharpInterpreter.Execute(program);
         var bag = exec.GetValue<Dictionary<string, object?>>();
         await Assert.That(bag).IsNotNull();
         await Assert.That(bag!["Count"]).IsEqualTo(7L);
@@ -90,8 +90,8 @@ public class AstMemberVmTests {
             Properties: [new PropertyDefinitionNode("Child", new TypeReference("Sample.Item"))]);
         var tda = Analyze(typeNode);
         var typeRef = new TypeReference("Sample.Item");
-        var program = Interpreter.Compile(new New(typeRef, new New(typeRef)), tda);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(new New(typeRef, new New(typeRef)), tda);
+        using var exec = CSharpInterpreter.Execute(program);
         var bag = exec.GetValue<Dictionary<string, object?>>();
         await Assert.That(bag).IsNotNull();
         var nested = bag!["Child"] as Dictionary<string, object?>;
@@ -115,8 +115,8 @@ public class AstMemberVmTests {
         var tda = Analyze(typeNode);
         var bag = new Dictionary<string, object?> { ["Count"] = 7L };
         var entity = new Parameter("entity", new TypeReference("Sample.Item"));
-        var program = Interpreter.Compile(new Invoke(new Member(entity, "Inc")), tda);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
+        var program = CSharpInterpreter.Compile(new Invoke(new Member(entity, "Inc")), tda);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(8L);
         await Assert.That(bag["Count"]).IsEqualTo(8L);
     }
@@ -138,11 +138,11 @@ public class AstMemberVmTests {
                     IsStatic: true)
             ]);
         var tda = Analyze(typeNode);
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new Invoke(new Member(new TypeReference("Sample.Counter"), "Inc"), new Constant(41L)),
             tda);
 
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
     }
@@ -161,9 +161,9 @@ public class AstMemberVmTests {
             ],
             Properties: [new PropertyDefinitionNode("Count", TypeReference.To(typeof(long)))]);
         var tda = Analyze(typeNode);
-        var program = Interpreter.Compile(new New(new TypeReference("Sample.Item"), new Constant(41L)), tda);
+        var program = CSharpInterpreter.Compile(new New(new TypeReference("Sample.Item"), new Constant(41L)), tda);
 
-        using var exec = Interpreter.Execute(program);
+        using var exec = CSharpInterpreter.Execute(program);
         var bag = exec.GetValue<Dictionary<string, object?>>();
 
         await Assert.That(bag).IsNotNull();
@@ -172,7 +172,7 @@ public class AstMemberVmTests {
 
     private static ITypeSource Analyze(TypeDefinitionNode typeNode) {
         var tda = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         tda.Analyze(ctx, typeNode);
         return ctx.Declarations();
     }
@@ -199,8 +199,8 @@ public class AstMemberVmTests {
     [Test]
     public async Task CompileExecute_New_AstConstructor_ScalarToObjectParam_KeepsValue() {
         var tda = Analyze(BoxType());
-        var program = Interpreter.Compile(new New(new TypeReference("Sample.Box"), new Constant(42L)), tda);
-        using var exec = Interpreter.Execute(program);
+        var program = CSharpInterpreter.Compile(new New(new TypeReference("Sample.Box"), new Constant(42L)), tda);
+        using var exec = CSharpInterpreter.Execute(program);
         var bag = exec.GetValue<Dictionary<string, object?>>();
         await Assert.That(bag!["V"]).IsEqualTo(42L);
     }
@@ -210,8 +210,8 @@ public class AstMemberVmTests {
         var tda = Analyze(BoxType());
         var bag = new Dictionary<string, object?>();
         var box = new Parameter("box", new TypeReference("Sample.Box"));
-        var program = Interpreter.Compile(new Invoke(new Member(box, "Set"), new Constant(42L)), tda);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
+        var program = CSharpInterpreter.Compile(new Invoke(new Member(box, "Set"), new Constant(42L)), tda);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
         await Assert.That(bag["V"]).IsEqualTo(42L);
     }
 
@@ -220,9 +220,9 @@ public class AstMemberVmTests {
         var tda = Analyze(BoxType());
         var bag = new Dictionary<string, object?>();
         var box = new Parameter("box", new TypeReference("Sample.Box"));
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new Invoke(new Member(box, "Set"), new Add(new Constant("a"), new Constant("b"))), tda);
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
         await Assert.That(bag["V"]).IsEqualTo("ab");
     }
 
@@ -245,12 +245,12 @@ public class AstMemberVmTests {
         var call = new Invoke(new Member(spinner, "Spin"));
 
         // The first compile has no loop guard; the second must not reuse that body.
-        Interpreter.Compile(call, tda, CompilationMode.NoDebug);
-        var guarded = Interpreter.Compile(call, tda, CompilationMode.Normal);
+        CSharpInterpreter.Compile(call, tda, CompilationMode.NoDebug);
+        var guarded = CSharpInterpreter.Compile(call, tda, CompilationMode.Normal);
         var bag = new Dictionary<string, object?> { ["Count"] = 0L };
 
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(guarded, s => {
+            using var exec = CSharpInterpreter.Execute(guarded, s => {
                 s.MaxLoopIterations = 10;
                 s.SetArgs(new object?[] { bag });
             });
@@ -273,7 +273,7 @@ public class AstMemberVmTests {
             ]));
         var shop = new Parameter("shop", new TypeReference("Sample.Shop"));
 
-        await Assert.That(() => Interpreter.Compile(new Invoke(new Member(shop, "Create")), tda))
+        await Assert.That(() => CSharpInterpreter.Compile(new Invoke(new Member(shop, "Create")), tda))
             .ThrowsNothing();
     }
 
@@ -300,7 +300,7 @@ public class AstMemberVmTests {
             ]);
         var tda = Analyze(typeNode);
 
-        await Assert.That(() => Interpreter.Compile(
+        await Assert.That(() => CSharpInterpreter.Compile(
                 new Invoke(new Member(new TypeReference("Sample.Shop"), "Clean")), tda))
             .Throws<InvalidOperationException>();
     }
@@ -320,7 +320,7 @@ public class AstMemberVmTests {
             ]));
         var shop = new Parameter("shop", new TypeReference("Sample.Shop"));
 
-        await Assert.That(() => Interpreter.Compile(new Invoke(new Member(shop, "Run")), tda))
+        await Assert.That(() => CSharpInterpreter.Compile(new Invoke(new Member(shop, "Run")), tda))
             .Throws<InvalidOperationException>().WithMessageContaining("AST method 'Run' forwards to a CLR static method");
     }
 

@@ -30,7 +30,7 @@ public sealed class UnaryMinusExpressionTests {
         """;
 
     private static EvolutionResult Apply(string poly) =>
-        new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(poly).Parse());
 
     /// <summary>Errors and warnings only: the analyser's authoring hints are not this file's subject.</summary>

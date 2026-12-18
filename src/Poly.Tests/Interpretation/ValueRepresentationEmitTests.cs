@@ -2,7 +2,7 @@ using Poly.Interpretation;
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.ControlFlow;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm.Abi;
 
 using CSharpCallOracle = Poly.Tests.Introspection.CSharpCallOracle;
@@ -52,7 +52,7 @@ public class ValueRepresentationEmitTests {
         .Build();
 
     private static AnalysisResult Analyze(Node node) =>
-        AnalyzerWithoutRepresentationPass.Analyze(node);
+        AnalyzerWithoutRepresentationPass.Analyze(node, settings: CSharpAnalysisSettings.Settings);
 
     private static Member Probe(string name) =>
         new(TypeReference.To(typeof(RepresentationProbe)), name);
@@ -65,8 +65,8 @@ public class ValueRepresentationEmitTests {
         var node = new Invoke(Probe(nameof(RepresentationProbe.SeenAsObject)), x);
         var result = Analyze(node);
 
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(node, result), s => s.SetArgs(5));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(node, result), s => s.SetArgs(5));
 
         await Assert.That(exec.GetValue<int>()).IsEqualTo(5);
     }
@@ -87,8 +87,8 @@ public class ValueRepresentationEmitTests {
         ], [a, b, c]);
         var result = Analyze(node);
 
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(node, result), s => s.SetArgs(1L));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(node, result), s => s.SetArgs(1L));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(2L);
     }
@@ -101,7 +101,7 @@ public class ValueRepresentationEmitTests {
         ]);
         var result = Analyze(node);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node, result));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node, result));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
     }
@@ -114,7 +114,7 @@ public class ValueRepresentationEmitTests {
         ]);
         var result = Analyze(node);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node, result));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node, result));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
@@ -130,8 +130,8 @@ public class ValueRepresentationEmitTests {
         ]);
         var result = Analyze(node);
 
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(node, result), s => s.SetArgs(false));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(node, result), s => s.SetArgs(false));
 
         await Assert.That(exec.GetValue<int>()).IsEqualTo(1);
     }
@@ -145,7 +145,7 @@ public class ValueRepresentationEmitTests {
         ]);
         var result = Analyze(node);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node, result));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node, result));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
@@ -161,8 +161,8 @@ public class ValueRepresentationEmitTests {
         ]);
         var result = Analyze(node);
 
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(node, result), s => s.SetArgs(false));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(node, result), s => s.SetArgs(false));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(2L);
     }
@@ -180,8 +180,8 @@ public class ValueRepresentationEmitTests {
         ], [a]);
         var result = Analyze(node);
 
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(node, result), s => s.SetArgs(false));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(node, result), s => s.SetArgs(false));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
@@ -198,8 +198,8 @@ public class ValueRepresentationEmitTests {
         ], [a]);
         var result = Analyze(node);
 
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(node, result), s => s.SetArgs(false));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(node, result), s => s.SetArgs(false));
 
         await Assert.That(exec.GetValue<string>()).IsEqualTo("no");
     }
@@ -211,7 +211,7 @@ public class ValueRepresentationEmitTests {
             new Constant(EnumProbe.Value.A));
         var result = Analyze(node);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node, result));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node, result));
 
         await Assert.That(exec.GetValue<int>()).IsEqualTo(40);
     }
@@ -224,8 +224,8 @@ public class ValueRepresentationEmitTests {
             new Member(arg, nameof(NullableProbe.Box.N)));
         var result = Analyze(node);
 
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(node, result), s => s.SetArgs(new NullableProbe.Box { N = 5 }));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(node, result), s => s.SetArgs(new NullableProbe.Box { N = 5 }));
 
         await Assert.That(exec.GetValue<int>()).IsEqualTo(5);
     }
@@ -235,7 +235,7 @@ public class ValueRepresentationEmitTests {
         var node = new Block([new Constant(1), new Block([])]);
         var result = Analyze(node);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node, result));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node, result));
 
         await Assert.That(exec.Result.IsVoid).IsTrue();
     }
@@ -262,7 +262,7 @@ public class ValueRepresentationEmitTests {
         var node = new Add(new Constant(1), new Constant("a"));
         var result = Analyze(node);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node, result));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node, result));
 
         await Assert.That(exec.GetValue<string>()).IsEqualTo("1a");
     }
@@ -274,8 +274,8 @@ public class ValueRepresentationEmitTests {
         var node = new Add(p, new Constant(1L));
         var result = Analyze(node);
 
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(node, result), s => s.SetArgs(date));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(node, result), s => s.SetArgs(date));
 
         await Assert.That(exec.GetValue<DateOnly>()).IsEqualTo(date.AddDays(1));
     }
@@ -286,15 +286,15 @@ public class ValueRepresentationEmitTests {
         var node = new Add(p, new Constant(1m));
         var result = Analyze(node);
 
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(node, result), s => s.SetArgs(1.5m));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(node, result), s => s.SetArgs(1.5m));
 
         await Assert.That(exec.GetValue<decimal>()).IsEqualTo(2.5m);
     }
 
     private static string Answer(Node node, params object?[] args) {
         try {
-            using var exec = Interpreter.Execute(Interpreter.Compile(node), args);
+            using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node), args);
             return exec.Result.Value is { } value ? $"{value.GetType().Name} {value}" : "null";
         }
         catch (InvalidOperationException ex) {
@@ -390,7 +390,7 @@ public class ValueRepresentationEmitTests {
     [Test]
     public async Task UnaryOnAStructWithNoOperator_PastAnAnalysisWithoutOperandChecks_IsRefusedAtEmit() {
         var node = new UnaryMinus(P<Guid>("g"));
-        await Assert.That(() => Interpreter.Compile(node, AnalyzerWithoutOperandChecks.Analyze(node)))
+        await Assert.That(() => CSharpInterpreter.Compile(node, AnalyzerWithoutOperandChecks.Analyze(node, settings: CSharpAnalysisSettings.Settings)))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("no unary '-' operator for 'Guid'");
     }
@@ -400,7 +400,7 @@ public class ValueRepresentationEmitTests {
             new Assignment(new IndexAccess(P<T[]>("arr"), new Constant(0)), new Constant(null)),
             new Constant(0)
         ]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node), (object)host);
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node), (object)host);
         return Shown(host[0]);
     }
 
@@ -457,7 +457,7 @@ public class ValueRepresentationEmitTests {
     private static string HostArrayAfter(Node stored) {
         var host = new object?[] { null };
         var node = new Block([new Assignment(new IndexAccess(P<object[]>("arr"), new Constant(0)), stored), new Constant(0)]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node), (object)host);
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node), (object)host);
         return host[0] is { } value ? $"{value.GetType().Name}:{value}" : "null";
     }
 
@@ -465,12 +465,12 @@ public class ValueRepresentationEmitTests {
         var typeDef = new TypeDefinitionNode(Name: "BoundaryPerson", Methods: [
             new MethodDefinitionNode("Take", new TypeReference("void"),
                 Parameters: [new Parameter("x", TypeReference.To(type))], Body: new Block([]))]);
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         new TypeDefinitionNodeAnalyzer().Analyze(context, typeDef);
         var taker = new BoundaryProbe.Taker();
         var node = new Invoke(new Member(new Parameter("e", new TypeReference("BoundaryPerson")), "Take"),
             new Parameter("v", TypeReference.To(type)));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node, context.Declarations()), taker, argument);
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node, context.Declarations()), taker, argument);
         return taker.Seen;
     }
 
@@ -634,7 +634,7 @@ public class ValueRepresentationEmitTests {
                     })),
                 ])),
             ]);
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         new TypeDefinitionNodeAnalyzer().Analyze(context, typeDef);
         var root = new Invoke(new Member(new New(new TypeReference("ArgumentBoundaryBox")), "Run"),
             new Parameter("v", TypeReference.To(row.Argument)));
@@ -643,7 +643,7 @@ public class ValueRepresentationEmitTests {
 
     private static object? ModuleCall(Row row) {
         var (context, root) = ModuleCallTree(row);
-        using var exec = Interpreter.Execute(Interpreter.Compile(root, context.Declarations()), s => s.SetArgs(new object?[] { row.Value }));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(root, context.Declarations()), s => s.SetArgs(new object?[] { row.Value }));
         return exec.Result.Value;
     }
 
@@ -674,10 +674,10 @@ public class ValueRepresentationEmitTests {
         var typeDef = new TypeDefinitionNode(Name: "CtorBoundaryBox",
             Constructors: [new ConstructorDefinitionNode([date], new Block([new Assignment(new Member(new ThisReference(), "Held"), date)]))],
             Properties: [new PropertyDefinitionNode("Held", TypeReference.To(typeof(DateOnly?)))]);
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         new TypeDefinitionNodeAnalyzer().Analyze(context, typeDef);
         var root = new Member(new New(new TypeReference("CtorBoundaryBox"), new Parameter("v", TypeReference.To(typeof(DateOnly)))), "Held");
-        using var exec = Interpreter.Execute(Interpreter.Compile(root, context.Declarations()), s => s.SetArgs(new object?[] { Day }));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(root, context.Declarations()), s => s.SetArgs(new object?[] { Day }));
         await Assert.That(exec.Result.Value).IsEqualTo(Day);
     }
 
@@ -689,7 +689,7 @@ public class ValueRepresentationEmitTests {
 
     private static object? ClrCall(string method, Type argument, object value) {
         var root = new Invoke(new Member(TypeReference.To(typeof(ClrNullableProbe)), method), new Parameter("v", TypeReference.To(argument)));
-        using var exec = Interpreter.Execute(Interpreter.Compile(root), s => s.SetArgs(new object?[] { value }));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(root), s => s.SetArgs(new object?[] { value }));
         return exec.Result.Value;
     }
 
@@ -722,10 +722,10 @@ public class ValueRepresentationEmitTests {
                 new MethodDefinitionNode("Run", asObject, Parameters: [v],
                     Body: new Return(new Invoke(new Member(new ThisReference(), "Take"), v))),
             ]);
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         new TypeDefinitionNodeAnalyzer().Analyze(context, typeDef);
         var root = new Invoke(new Member(new New(new TypeReference("TieBox")), "Run"), new Parameter("v", TypeReference.To(typeof(int))));
-        using var exec = Interpreter.Execute(Interpreter.Compile(root, context.Declarations()), s => s.SetArgs(new object?[] { 7 }));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(root, context.Declarations()), s => s.SetArgs(new object?[] { 7 }));
         await Assert.That(CSharpCallOracle.Chosen([typeof(decimal?), typeof(long?)], typeof(int))).IsEqualTo("long?");
         await Assert.That(exec.Result.Value).IsEqualTo("decimal?");
     }
@@ -741,7 +741,7 @@ public class ValueRepresentationEmitTests {
     public async Task ModuleArgument_CSharpRefuses_StaysAnAnalysisError(Type argument, Type parameter) {
         await Assert.That(CSharpCallOracle.Binds(argument, parameter)).IsFalse();
         var (context, root) = ModuleCallTree(R(argument, parameter, null, null));
-        await Assert.That(() => Interpreter.Compile(root, context.Declarations()))
+        await Assert.That(() => CSharpInterpreter.Compile(root, context.Declarations()))
             .Throws<InvalidOperationException>().WithMessageContaining("no matching member 'Take'");
     }
 
@@ -752,7 +752,7 @@ public class ValueRepresentationEmitTests {
         await Assert.That(CSharpCallOracle.BindsExpression("0", typeof(IntMark))).IsTrue();
         await Assert.That(CSharpCallOracle.BindsExpression("0", typeof(IntMark?))).IsTrue();
         var (context, root) = ModuleCallTree(R(typeof(int), typeof(IntMark?), 0, null, Shape.ZeroLiteral));
-        await Assert.That(() => Interpreter.Compile(root, context.Declarations())).Throws<InvalidOperationException>();
+        await Assert.That(() => CSharpInterpreter.Compile(root, context.Declarations())).Throws<InvalidOperationException>();
     }
 }
 

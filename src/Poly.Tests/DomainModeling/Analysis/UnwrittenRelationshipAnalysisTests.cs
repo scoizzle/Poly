@@ -12,14 +12,14 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// </summary>
 public class UnwrittenRelationshipAnalysisTests {
     private static (Domain Domain, AnalysisResult Analysis) Analyze(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join("; ", result.Analysis.Diagnostics
                 .Where(d => d.Severity == DiagnosticSeverity.Error)
                 .Select(d => d.Message)));
         var domain = result.Root!;
-        return (domain, DomainModelAnalyzer.Analyze(domain));
+        return (domain, TestCatalogs.Analyze(domain));
     }
 
     private static IReadOnlyList<Diagnostic> DeadEdges(AnalysisResult analysis) =>

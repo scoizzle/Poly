@@ -27,7 +27,7 @@ public class BlockYieldTypeTests {
         var total = new Variable("total");
         Node node = Program(iter, iter, total, total);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
@@ -47,7 +47,7 @@ public class BlockYieldTypeTests {
             x
         ], [x]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<double>()).IsEqualTo(2.0);
     }
@@ -68,7 +68,7 @@ public class BlockYieldTypeTests {
             new Variable("total")
         ], [iter, total]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }
@@ -92,7 +92,7 @@ public class BlockYieldTypeTests {
             totalTail
         ], [iter, total]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
     }

@@ -1,5 +1,5 @@
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -14,8 +14,8 @@ namespace Poly.Tests.Introspection;
 public class TypeKindProviderAgreementTests {
     /// <summary>The shape facts C#'s rule states for a definition, as one comparable line.</summary>
     private static string Shape(ITypeDefinition definition) => string.Join("+", new[] {
-        Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsEnumType(definition) ? "enumeration" : null,
-        Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.HasValueSemantics(definition) ? "value" : null,
+        Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsEnumType(definition) ? "enumeration" : null,
+        Poly.Extensions.CSharp.CSharpTypeSystem.Shared.HasValueSemantics(definition) ? "value" : null,
     }.Where(static fact => fact is not null));
 
     private static ITypeDefinition Clr(Type type) => ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(type);
@@ -43,7 +43,7 @@ public class TypeKindProviderAgreementTests {
 
             await Assert.That(definition.GetRuntimeTypeOrThrow()).IsEqualTo(type)
                 .Because($"'{type}' must be its own definition");
-            await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsEnumType(definition)).IsFalse();
+            await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsEnumType(definition)).IsFalse();
             await Assert.That(ClrBuiltInRules.IsPrimitive(definition)).IsTrue().Because($"'{type}' is one of the CLR host's primitives");
         }
     }
@@ -100,11 +100,11 @@ public class TypeKindProviderAgreementTests {
     public async Task GetElementType_NoArguments_OnNonCollectionIndexer_ReturnsNull() {
         var indexerClass = ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(typeof(ClrTypeIndexerTests.MultiParamIndexerClass));
 
-        await Assert.That(indexerClass.GetElementType(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)).IsNull();
+        await Assert.That(indexerClass.GetElementType(Poly.Extensions.CSharp.CSharpTypeSystem.Shared)).IsNull();
     }
 
     private static ITypeDefinition Resolve(TypeDefinitionNode node) {
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         new TypeDefinitionNodeAnalyzer().Analyze(context, node);
         return context.TypeSystem.Resolve(node.Name)!;
     }

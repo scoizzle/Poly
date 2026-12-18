@@ -2,7 +2,7 @@ using System.Collections;
 
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
 namespace Poly.Tests.Interpretation;
@@ -65,7 +65,7 @@ public class InvokeMemberInstanceTests {
                     Body: new Block([]))
             ]);
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(ctx, typeDef);
         return ctx.Declarations();
     }
@@ -86,8 +86,8 @@ public class InvokeMemberInstanceTests {
     [Test]
     public async Task Execute_HeapInstanceWithNotify_InvokesMethod() {
         var instance = new RecordingInstance();
-        var program = Interpreter.Compile(NotifyInvoke(), BuildNotifyTypeDef());
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { instance }));
+        var program = CSharpInterpreter.Compile(NotifyInvoke(), BuildNotifyTypeDef());
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { instance }));
         await Assert.That(instance.Calls).IsEqualTo(1);
         await Assert.That(instance.LastNotified).IsEqualTo("Active");
     }
@@ -95,9 +95,9 @@ public class InvokeMemberInstanceTests {
     [Test]
     public async Task Execute_InstanceMissingMethod_Throws() {
         var bag = new Dictionary<string, object?>(StringComparer.Ordinal);
-        var program = Interpreter.Compile(NotifyInvoke(), BuildNotifyTypeDef());
+        var program = CSharpInterpreter.Compile(NotifyInvoke(), BuildNotifyTypeDef());
         var ex = Assert.Throws<InvalidOperationException>(() => {
-            using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
+            using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
         });
         await Assert.That(ex!.Message).Contains("does not define method 'Notify'");
     }
@@ -117,8 +117,8 @@ public class InvokeMemberInstanceTests {
         var instance = new NamedDispatchInstance();
         var invoke = new Invoke(
             new Member(new Parameter("entity", new TypeReference("Person")), "Bounce"));
-        var program = Interpreter.Compile(invoke, BuildNotifyTypeDef());
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { instance }));
+        var program = CSharpInterpreter.Compile(invoke, BuildNotifyTypeDef());
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { instance }));
         await Assert.That(instance.Names).IsEquivalentTo(["Bounce"]);
     }
 
@@ -127,10 +127,10 @@ public class InvokeMemberInstanceTests {
         var instance = new NamedDispatchInstance();
         var bounce = new Invoke(
             new Member(new Parameter("entity", new TypeReference("Person")), "Bounce"));
-        var program = Interpreter.Compile(
+        var program = CSharpInterpreter.Compile(
             new Block([bounce, bounce, bounce]), BuildNotifyTypeDef());
         await Assert.That(() => {
-            using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { instance }));
+            using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { instance }));
         }).Throws<InvalidOperationException>()
             .WithMessageContaining("depth exceeded");
     }
@@ -147,13 +147,13 @@ public class InvokeMemberInstanceTests {
                     Body: new Constant(7L))
             ]);
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(ctx, typeDef);
         var bag = new Dictionary<string, object?>();
         var invoke = new Invoke(
             new Member(new Parameter("entity", new TypeReference("Sample.Widget")), "Ping"));
-        var program = Interpreter.Compile(invoke, ctx.Declarations());
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
+        var program = CSharpInterpreter.Compile(invoke, ctx.Declarations());
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { bag }));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
     }
 
@@ -169,12 +169,12 @@ public class InvokeMemberInstanceTests {
                     Body: new Constant(7L))
             ]);
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(ctx, typeDef);
         var invoke = new Invoke(
             new Member(new Parameter("entity", new TypeReference("Sample.Widget")), "Ping"));
-        var program = Interpreter.Compile(invoke, ctx.Declarations());
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { new Dictionary<string, object?>() }));
+        var program = CSharpInterpreter.Compile(invoke, ctx.Declarations());
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { new Dictionary<string, object?>() }));
         // The callee writes its result word at slots[FramePos]; the caller moves it.
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
     }
@@ -184,8 +184,8 @@ public class InvokeMemberInstanceTests {
         var list = new List<string> { "a" };
         var invoke = new Invoke(
             new Member(new Parameter("list", TypeReference.To<List<string>>()), "Clear"));
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(invoke), s => s.SetArgs(new object?[] { list }));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(invoke), s => s.SetArgs(new object?[] { list }));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
         await Assert.That(list).IsEmpty();
     }
@@ -204,12 +204,12 @@ public class InvokeMemberInstanceTests {
                     Body: new Block([new Block([])]))
             ]);
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(ctx, typeDef);
         var invoke = new Invoke(
             new Member(new Parameter("entity", new TypeReference("Sample.Widget")), "Reset"));
-        var program = Interpreter.Compile(invoke, ctx.Declarations());
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(new object?[] { new Dictionary<string, object?>() }));
+        var program = CSharpInterpreter.Compile(invoke, ctx.Declarations());
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(new object?[] { new Dictionary<string, object?>() }));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 }

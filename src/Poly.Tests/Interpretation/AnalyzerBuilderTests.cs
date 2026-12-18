@@ -12,7 +12,7 @@ public class AnalyzerBuilderTests {
         var node = new TypeReference("Custom");
         var result = new AnalyzerBuilder().UseThisReferenceContext()
             .UseTypeAndMemberResolver().Build()
-            .Analyze(node, setup: context => context.AddSource(source));
+            .Analyze(node, setup: context => context.AddSource(source), settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(result.GetResolvedType(node)).IsSameReferenceAs(definition);
     }
@@ -23,7 +23,7 @@ public class AnalyzerBuilderTests {
         var node = new Constant(123);
         var result = new AnalyzerBuilder().UseThisReferenceContext()
             .UseTypeAndMemberResolver().Build()
-            .Analyze(node, setup: context => context.AddSource(new NamedSource("Unused", definition: null)));
+            .Analyze(node, setup: context => context.AddSource(new NamedSource("Unused", definition: null)), settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(result.GetResolvedType(node)).IsNotNull();
         await Assert.That(result.GetResolvedType(node)!.FullName).IsEqualTo("System.Int32");

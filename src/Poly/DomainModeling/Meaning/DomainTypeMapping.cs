@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -44,13 +45,27 @@ public static class DomainTypeMapping {
         "int" or "long" or "double" or "decimal" or "float" or "bool"
         or "DateTime" or "DateOnly" or "TimeOnly" or "TimeSpan" or "Guid";
 
-    /// <summary>Maps a C# type spelling (after <see cref="ToClrTypeName"/>) to the CLR type it names, when that type
-    /// is one the domain prelude holds (<see cref="DomainTypeSystem.Ground"/>): C# states each one's spelling, so no
-    /// table here can drift from the names above.</summary>
-    public static bool TryClrType(string clrTypeName, out Type type) {
-        type = DomainTypeSystem.Ground(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared, clrTypeName)?.GetRuntimeType()!;
-        return type is not null;
-    }
+    /// <summary>Maps a type spelling (after <see cref="ToClrTypeName"/>) to the CLR type it names, when that type is one
+    /// the domain prelude holds. The prelude's own ground vocabulary, not a language's keywords: a name C# could resolve
+    /// but the prelude does not hold (<c>short</c>, <c>Uri</c>) maps to nothing.</summary>
+    public static bool TryClrType(string clrTypeName, out Type type) =>
+        ClrTypes.TryGetValue(clrTypeName, out type!);
+
+    private static readonly FrozenDictionary<string, Type> ClrTypes = new Dictionary<string, Type>(StringComparer.Ordinal) {
+        ["string"] = typeof(string),
+        ["long"] = typeof(long),
+        ["int"] = typeof(int),
+        ["bool"] = typeof(bool),
+        ["decimal"] = typeof(decimal),
+        ["float"] = typeof(float),
+        ["double"] = typeof(double),
+        ["Guid"] = typeof(Guid),
+        ["byte[]"] = typeof(byte[]),
+        ["DateOnly"] = typeof(DateOnly),
+        ["DateTime"] = typeof(DateTime),
+        ["TimeOnly"] = typeof(TimeOnly),
+        ["TimeSpan"] = typeof(TimeSpan),
+    }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>Static default member on a CLR value type (MinValue / Empty / Zero).</summary>
     public static bool TryDefaultMember(string clrTypeName, out string typeName, out string memberName) {

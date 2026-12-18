@@ -1,7 +1,8 @@
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
+using Poly.Interpretation;
 namespace Poly.Tests.DomainModeling.Parsing;
 
 /// <summary>
@@ -12,7 +13,7 @@ namespace Poly.Tests.DomainModeling.Parsing;
 /// </summary>
 public class NowExpressionFormTests {
     private static DomainSession NowFormInputs() =>
-        LibraryCatalog.Core.Language;
+        TestCatalogs.Core.Language;
 
     private static DomainExpression Resolve(string text, DomainSession session) =>
         DslExpressionFragment.Resolve(DslExpressionFragment.ParseExpressionFragment(text), session);
@@ -35,7 +36,7 @@ public class NowExpressionFormTests {
 
     [Test]
     public async Task Now_WithoutForm_IsPropertyAccess() {
-        var raw = SessionBuilder.CreateEmpty().LoadCore().Build();
+        var raw = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build();
         var expr = Resolve("Now", raw);
 
         await Assert.That(expr).IsTypeOf<PropertyAccess>();
@@ -54,7 +55,7 @@ public class NowExpressionFormTests {
 
     [Test]
     public async Task Today_WithoutForm_IsPropertyAccess() {
-        var raw = SessionBuilder.CreateEmpty().LoadCore().Build();
+        var raw = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build();
         var expr = Resolve("Today", raw);
 
         await Assert.That(expr).IsTypeOf<PropertyAccess>();

@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 using Poly.Introspection;
@@ -15,7 +15,7 @@ namespace Poly.Tests.Interpretation.Vm.Abi;
 /// </summary>
 public class NullableCSharpTests {
     private static ExecutionResult Execute(Node body, params object?[] args) =>
-        Interpreter.Execute(Interpreter.Compile(body), s => s.SetArgs(args));
+        CSharpInterpreter.Execute(CSharpInterpreter.Compile(body), s => s.SetArgs(args));
 
     private static long Run(Node body, params object?[] args) {
         using var exec = Execute(body, args);
@@ -24,7 +24,7 @@ public class NullableCSharpTests {
 
     private static ITypeSource Analyze(TypeDefinitionNode typeNode) {
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(context, typeNode);
         return context.Declarations();
     }
@@ -45,7 +45,7 @@ public class NullableCSharpTests {
     public async Task RequiredLong_NotEqualNull_EmitsNoHeapDeref() {
         var age = new Parameter("age", TypeReference.To<long>());
         var node = new NotEqual(age, new Constant(null));
-        var built = AbiEmitter.Build(node, Interpreter.Analyze(node), CompilationMode.NoDebug);
+        var built = AbiEmitter.Build(node, CSharpInterpreter.Analyze(node), CompilationMode.NoDebug);
         var scan = VmTree.Read(built.Expression);
         await Assert.That(scan.HeapDerefs.Count).IsEqualTo(0);
     }
@@ -62,7 +62,7 @@ public class NullableCSharpTests {
     public async Task RequiredDecimal_NotEqualNull_EmitsNoHeapDeref() {
         var amount = new Parameter("amount", TypeReference.To<decimal>());
         var node = new NotEqual(amount, new Constant(null));
-        var built = AbiEmitter.Build(node, Interpreter.Analyze(node), CompilationMode.NoDebug);
+        var built = AbiEmitter.Build(node, CSharpInterpreter.Analyze(node), CompilationMode.NoDebug);
         var scan = VmTree.Read(built.Expression);
         await Assert.That(scan.HeapDerefs.Count).IsEqualTo(0);
     }
@@ -108,8 +108,8 @@ public class NullableCSharpTests {
             Properties: [
                 new PropertyDefinitionNode("Limit", new OptionalTypeReference(TypeReference.To<long>()))
             ]));
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(new New(new TypeReference("Branch.ZeroLot")), types));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(new New(new TypeReference("Branch.ZeroLot")), types));
         var bag = exec.GetValue<Dictionary<string, object?>>();
         await Assert.That(bag!["Limit"]).IsEqualTo(0L);
     }
@@ -129,7 +129,7 @@ public class NullableCSharpTests {
                     Body: new Return(new Equal(
                         new Member(new ThisReference(), "Limit"), new Constant(null))))
             ]));
-        using var exec = Interpreter.Execute(Interpreter.Compile(
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(
             new Invoke(new Member(new New(new TypeReference("Branch.BagLot")), "Probe")),
             types));
         await Assert.That(exec.GetValue<bool>()).IsTrue();
@@ -262,8 +262,8 @@ public class NullableCSharpTests {
     [Test]
     [MethodDataSource(nameof(LiftCases))]
     public async Task NullableLift_IsCSharpsLiftedOperator(LiftCase lift) {
-        var program = Interpreter.Compile(lift.Body());
-        using var exec = Interpreter.Execute(program, s => s.SetArgs(lift.Args));
+        var program = CSharpInterpreter.Compile(lift.Body());
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(lift.Args));
         // A Boolean result is the 0/1 word; its type is the program's root type.
         object? actual = lift.Expected is bool && program.RootClrType == typeof(bool) ? exec.RawValue != 0 : exec.Result.Value;
         await Assert.That(actual).IsEqualTo(lift.Expected).Because(lift.Name);
@@ -273,21 +273,21 @@ public class NullableCSharpTests {
     [Test]
     public async Task Bool_Ordering_IsRejected() {
         var flag = new Parameter("flag", TypeReference.To<bool>());
-        await Assert.That(() => Interpreter.Compile(new GreaterThan(flag, new Constant(true))))
+        await Assert.That(() => CSharpInterpreter.Compile(new GreaterThan(flag, new Constant(true))))
             .Throws<InvalidOperationException>();
     }
 
     [Test]
     public async Task RequiredLong_OrderingAgainstNull_IsRejected() {
         var age = new Parameter("age", TypeReference.To<long>());
-        await Assert.That(() => Interpreter.Compile(new GreaterThan(age, new Constant(null))))
+        await Assert.That(() => CSharpInterpreter.Compile(new GreaterThan(age, new Constant(null))))
             .Throws<InvalidOperationException>();
     }
 
     [Test]
     public async Task OptionalDecimal_PlusDouble_IsRejected() {
         var amount = new Parameter("amount", new OptionalTypeReference(TypeReference.To<decimal>()));
-        await Assert.That(() => Interpreter.Compile(new Add(amount, new Constant(1.0d))))
+        await Assert.That(() => CSharpInterpreter.Compile(new Add(amount, new Constant(1.0d))))
             .Throws<InvalidOperationException>();
     }
 
@@ -295,7 +295,7 @@ public class NullableCSharpTests {
     public async Task OptionalULong_PlusSigned_IsRejected() {
         var wide = new Parameter("wide", new OptionalTypeReference(TypeReference.To<ulong>()));
         var narrow = new Parameter("narrow", TypeReference.To<int>());
-        await Assert.That(() => Interpreter.Compile(new Add(wide, narrow)))
+        await Assert.That(() => CSharpInterpreter.Compile(new Add(wide, narrow)))
             .Throws<InvalidOperationException>();
     }
 }

@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Introspection;
 
@@ -21,7 +21,7 @@ public class AsyncMethodVmTests {
 
     private static ITypeSource Analyze(TypeDefinitionNode typeNode) {
         var tda = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         tda.Analyze(ctx, typeNode);
         return ctx.Declarations();
     }
@@ -33,10 +33,10 @@ public class AsyncMethodVmTests {
         new("Item", "Sample", Methods: methods);
 
     private static VmProgram Compile(ITypeSource tda, Node root) =>
-        Interpreter.Compile(root, tda);
+        CSharpInterpreter.Compile(root, tda);
 
     private static ExecutionResult Execute(VmProgram program) =>
-        Interpreter.Execute(program, s => s.SetArgs([.. Receiver]));
+        CSharpInterpreter.Execute(program, s => s.SetArgs([.. Receiver]));
 
     private static object? RunLong(ITypeSource tda, Node root) {
         using var exec = Execute(Compile(tda, root));

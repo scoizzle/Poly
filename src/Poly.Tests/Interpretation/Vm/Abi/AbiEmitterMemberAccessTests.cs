@@ -1,8 +1,9 @@
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm.Abi;
 using Poly.Introspection;
 
+using Poly.Interpretation;
 namespace Poly.Tests.Interpretation.Vm.Abi;
 
 /// <summary>
@@ -20,7 +21,7 @@ public class AbiEmitterMemberAccessTests {
             Properties: [new PropertyDefinitionNode("Count", TypeReference.To(typeof(long)))]);
 
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(ctx, typeNode);
 
         var prop = ctx.TypeSystem.Resolve("Sample.Item")!.Properties.Single();
@@ -41,7 +42,7 @@ public class AbiEmitterMemberAccessTests {
                 DefaultValue: new Constant(10L))]);
 
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(ctx, typeNode);
 
         var prop = ctx.TypeSystem.Resolve("Sample.Item")!.Properties.Single();
@@ -61,7 +62,7 @@ public class AbiEmitterMemberAccessTests {
             Properties: [new PropertyDefinitionNode("Count", TypeReference.To(typeof(long)))]);
 
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(ctx, typeNode);
 
         var prop = ctx.TypeSystem.Resolve("Sample.Item")!.Properties.Single();
@@ -80,7 +81,7 @@ public class AbiEmitterMemberAccessTests {
             Fields: [new FieldDefinitionNode("Tag", TypeReference.To(typeof(long)))]);
 
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(ctx, typeNode);
 
         var field = ctx.TypeSystem.Resolve("Sample.Item")!.Fields.Single();
@@ -100,7 +101,7 @@ public class AbiEmitterMemberAccessTests {
             Fields: [new FieldDefinitionNode("Tag", TypeReference.To(typeof(long)))]);
 
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(ctx, typeNode);
 
         var field = ctx.TypeSystem.Resolve("Sample.Item")!.Fields.Single();
@@ -120,7 +121,7 @@ public class AbiEmitterMemberAccessTests {
             Fields: [new FieldDefinitionNode("Score", TypeReference.To(typeof(long)))]);
 
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(ctx, typeNode);
 
         var field = ctx.TypeSystem.Resolve("Sample.Item")!.Fields.Single();
@@ -162,7 +163,7 @@ public class AbiEmitterMemberAccessTests {
             Form: TypeDeclarationForm.Enum);
 
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(ctx, typeNode);
 
         var field = ctx.TypeSystem.Resolve("PatronStatus")!.Fields.Single();
@@ -173,6 +174,6 @@ public class AbiEmitterMemberAccessTests {
         await Assert.That(result).IsEqualTo("Active");
         await Assert.That(field.IsStatic).IsTrue();
         await Assert.That(field.Mutability.HasFlag(Mutability.CompileTimeConst)).IsTrue();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.IsEnumType(ctx.TypeSystem.Resolve("PatronStatus")!)).IsTrue();
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.IsEnumType(ctx.TypeSystem.Resolve("PatronStatus")!)).IsTrue();
     }
 }

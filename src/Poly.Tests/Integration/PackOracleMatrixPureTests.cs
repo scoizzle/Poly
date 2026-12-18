@@ -84,8 +84,8 @@ public class PackOracleMatrixTests {
             var nl = poly.IndexOf('\n');
             poly = poly[..(nl + 1)] + "uses persistence\n" + poly[(nl + 1)..];
         }
-        var changes = new PolyDslParser(poly, LibraryCatalog.Core.Authoring).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var changes = new PolyDslParser(poly, TestCatalogs.Core.Authoring).Parse();
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException("Domain evolution failed: " + string.Join("; ",
                 result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Message)));

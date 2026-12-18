@@ -13,7 +13,7 @@ static class LoweringFixtures {
     /// <summary>A domain holding <paramref name="entities"/> and its analysis.</summary>
     public static (Domain Domain, AnalysisResult Analysis) Analyze(params Entity[] entities) {
         var domain = ValidDomain.Create("Fixture", entities);
-        return (domain, DomainModelAnalyzer.Analyze(domain));
+        return (domain, TestCatalogs.Analyze(domain));
     }
 
     /// <summary>

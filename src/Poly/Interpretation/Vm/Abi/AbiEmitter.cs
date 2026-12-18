@@ -94,7 +94,8 @@ public static partial class AbiEmitter {
             RootValueKind: built.RootValueKind,
             RootClrType: built.RootClrType,
             StepNodes: built.StepNodes, DebugInfo: built.DebugInfo,
-            RootParameterClrTypes: built.RootParameterClrTypes);
+            RootParameterClrTypes: built.RootParameterClrTypes,
+            TypeSystem: analysis.TypeSystem);
     }
 
     /// <summary>Build the program's <see cref="LambdaExpression"/> and metadata
@@ -703,9 +704,11 @@ public static partial class AbiEmitter {
             RingCodec.AsRepresentation(rightVal, width));
     }
 
-    /// <summary>C# binary numeric promotion of the underlying types. A null constant
-    /// takes the other operand's type. A shift's width is its left operand, and
-    /// <c>ulong</c> stays <c>ulong</c> so the right shift is logical.</summary>
+    /// <summary>Binary numeric promotion of the underlying types, kept in the Syntax
+    /// module as a fixed rule (not pluggable): the one C# generator keeps VM arithmetic
+    /// equal to compiled C#. A null constant takes the other operand's type. A shift's
+    /// width is its left operand, and <c>ulong</c> stays <c>ulong</c> so the right shift
+    /// is logical.</summary>
     private static Type PromoteUnderlying(
         Node left, Node right, Expression leftVal, Expression rightVal, Context ctx, bool shift) {
         var leftType = UnderlyingOf(left, leftVal, ctx);
@@ -722,7 +725,7 @@ public static partial class AbiEmitter {
             rightType = leftType;
         if (!shift && IsNativeUnsigned(right, ctx) && IsNonNegativeIntegralConstant(left))
             leftType = rightType;
-        return CSharpBinaryNumericType(leftType, rightType, shift);
+        return BinaryNumericType(leftType, rightType, shift);
     }
 
     private static bool IsNativeUnsigned(Node node, Context ctx) =>
@@ -734,7 +737,7 @@ public static partial class AbiEmitter {
     /// <summary>The type a binary operator on these underlying types takes.
     /// <c>decimal</c> with <c>float</c> or <c>double</c>, and <c>ulong</c> with a
     /// signed operand, have no operator and fail closed.</summary>
-    private static Type CSharpBinaryNumericType(Type left, Type right, bool shift) {
+    private static Type BinaryNumericType(Type left, Type right, bool shift) {
         if (shift)
             return left == typeof(ulong) ? typeof(ulong)
                 : left == typeof(uint) ? typeof(uint)
@@ -1024,7 +1027,7 @@ public static partial class AbiEmitter {
             if (IsNumericArm(leftUnderlying) && IsNumericArm(rightUnderlying)) {
                 try {
                     return typeof(Nullable<>).MakeGenericType(
-                        CSharpBinaryNumericType(leftUnderlying, rightUnderlying, shift: false));
+                        BinaryNumericType(leftUnderlying, rightUnderlying, shift: false));
                 }
                 catch (InvalidOperationException) {
                     // No lifted operator (decimal beside double): the non-nullable rule

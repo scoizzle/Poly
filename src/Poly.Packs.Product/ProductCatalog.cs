@@ -59,5 +59,6 @@ public static class ProductCatalog {
         .With(new SqlServerLibrary(wired ? new DbContextArtifactContributor() : null))
         .With(new HttpLibrary(wired ? new MinimalApiHostArtifactContributor(vendor: hostVendor) : null))
         .With(new PosixLibrary())
-        .WithUnavailable("mysql", MySqlRefusal);
+        .WithUnavailable("mysql", MySqlRefusal)
+        .WithTargetTypeSystem(Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
 }

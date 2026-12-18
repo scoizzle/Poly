@@ -13,11 +13,11 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// </summary>
 public class SqlServerPackTests {
     private static Domain ParseDomain(string poly) {
-        var ctx = LibraryCatalog.Core.Authoring;
+        var ctx = TestCatalogs.Core.Authoring;
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException("Domain evolution failed: " +
                 string.Join("; ", result.Analysis.Diagnostics
@@ -29,7 +29,7 @@ public class SqlServerPackTests {
     private static StorageModel AnalyzeStorage(
         Domain domain,
         DomainSession? authoring = null) {
-        var ctx = authoring ?? LibraryCatalog.Core.Authoring;
+        var ctx = authoring ?? TestCatalogs.Core.Authoring;
         return new StorageAnalyzer(domain, typeMaps: ctx.TypeMaps, conventions: ctx.StorageConventions).Analyze();
     }
 
@@ -45,7 +45,7 @@ public class SqlServerPackTests {
               IsActive: Boolean
             }
             """);
-        var ctx = SessionBuilder.CreateEmpty().Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
+        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
             .Load(new SqlServerLibrary())
             .Build();
         var storage = AnalyzeStorage(domain, ctx);
@@ -69,7 +69,7 @@ public class SqlServerPackTests {
               Kind: Kind
             }
             """);
-        var ctx = SessionBuilder.CreateEmpty().Load(new StorageFacetLibrary()).Load(new SqlServerLibrary()).Build();
+        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new StorageFacetLibrary()).Load(new SqlServerLibrary()).Build();
         var storage = AnalyzeStorage(domain, ctx);
         var col = storage.Entities.Single().Columns.Single(c => c.Name == "Kind");
         await Assert.That(col.IsEnum).IsTrue();
@@ -93,7 +93,7 @@ public class SqlServerPackTests {
         };
         var faceted = domain with { Types = [item with { Properties = [prop] }] };
 
-        var ctx = SessionBuilder.CreateEmpty().Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
+        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
             .Load(new SqlServerLibrary())
             .Build();
         var ex = Assert.Throws<InvalidOperationException>(() =>
@@ -110,7 +110,7 @@ public class SqlServerPackTests {
               Description: Text
             }
             """);
-        var ctx = SessionBuilder.CreateEmpty().Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
+        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
             .Load(new SqlServerLibrary())
             .Build();
         var storage = AnalyzeStorage(domain, ctx);
@@ -127,7 +127,7 @@ public class SqlServerPackTests {
               Flag: Boolean
             }
             """);
-        var ctx = SessionBuilder.CreateEmpty().Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
+        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
             .Load(new SqlServerLibrary())
             .Build();
         var storage = AnalyzeStorage(domain, ctx);
@@ -144,7 +144,7 @@ public class SqlServerPackTests {
               UpdatedAt: DateTime
             }
             """);
-        var ctx = SessionBuilder.CreateEmpty().Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
+        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
             .Load(new SqlServerLibrary())
             .Build();
         var storage = AnalyzeStorage(domain, ctx);
@@ -182,13 +182,13 @@ public class SqlServerPackTests {
             """);
 
         // Generic SQL defaults (no SqlServer pack)
-        var genericCtx = LibraryCatalog.Core.Authoring;
+        var genericCtx = TestCatalogs.Core.Authoring;
         var genericInfra = AnalyzeStorage(domain, genericCtx);
         var genericCols = genericInfra.Entities.Single().Columns
             .ToDictionary(c => c.Name, StringComparer.Ordinal);
 
         // SQL Server defaults
-        var ssCtx = SessionBuilder.CreateEmpty().Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
+        var ssCtx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
             .Load(new SqlServerLibrary())
             .Build();
         var ssInfra = AnalyzeStorage(domain, ssCtx);
@@ -220,12 +220,12 @@ public class SqlServerPackTests {
             }
             """);
 
-        var genericCtx = LibraryCatalog.Core.Authoring;
+        var genericCtx = TestCatalogs.Core.Authoring;
         var genericInfra = AnalyzeStorage(domain, genericCtx);
         var genericCol = genericInfra.Entities.Single().Columns.Single();
         await Assert.That(genericCol.ColumnType).IsEqualTo("VARCHAR2(20)");
 
-        var ssCtx = SessionBuilder.CreateEmpty().Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
+        var ssCtx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
             .Load(new SqlServerLibrary())
             .Build();
         var ssInfra = AnalyzeStorage(domain, ssCtx);
@@ -255,7 +255,7 @@ public class SqlServerPackTests {
         };
         var faceted = domain with { Types = [item with { Properties = [prop] }] };
 
-        var ctx = SessionBuilder.CreateEmpty().Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
+        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
             .Load(new SqlServerLibrary())
             .Build();
         var ex = Assert.Throws<InvalidOperationException>(() =>
@@ -281,7 +281,7 @@ public class SqlServerPackTests {
         };
         var faceted = domain with { Types = [item with { Properties = [prop] }] };
 
-        var ctx = SessionBuilder.CreateEmpty().Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
+        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
             .Load(new SqlServerLibrary())
             .Build();
         var infra = AnalyzeStorage(faceted, ctx);
@@ -305,7 +305,7 @@ public class SqlServerPackTests {
         };
         var faceted = domain with { Types = [item with { Facets = item.Facets }] };
 
-        var ctx = SessionBuilder.CreateEmpty().Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
+        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
             .Load(new SqlServerLibrary())
             .Build();
         var ex = Assert.Throws<InvalidOperationException>(() =>
@@ -324,7 +324,7 @@ public class SqlServerPackTests {
             Item: entity { Name: Text }
             """);
 
-        var ctx = SessionBuilder.CreateEmpty().Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
+        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
             .Load(new SqlServerLibrary())
             .AddStorageConvention(new PrefixConvention("tbl_"))
             .Build();

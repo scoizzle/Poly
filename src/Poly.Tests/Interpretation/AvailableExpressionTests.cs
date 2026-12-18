@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -17,9 +17,9 @@ public class AvailableExpressionTests {
             sum,
         ], [x, y]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<Multiply>(analysis.GetEffectiveNode(sum), analysis)).IsEqualTo(1);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(24L);
     }
 
@@ -40,9 +40,9 @@ public class AvailableExpressionTests {
             new Add(a, b),
         ], [x, y, a, b]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<Multiply>(analysis.GetEffectiveNode(block), analysis)).IsEqualTo(2);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(16L);
     }
 
@@ -60,9 +60,9 @@ public class AvailableExpressionTests {
             ], [inner]),
         ], [outer]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<Multiply>(analysis.GetEffectiveNode(innerSum), analysis)).IsEqualTo(1);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(18L);
     }
 
@@ -80,9 +80,9 @@ public class AvailableExpressionTests {
             n,
         ], [n, f]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<Invoke>(analysis.GetEffectiveNode(block), analysis)).IsEqualTo(2);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(2L);
     }
 
@@ -100,12 +100,12 @@ public class AvailableExpressionTests {
             and,
         ], [flag, x, y]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(analysis.GetEffectiveNode(and)).IsTypeOf<And>();
         var effectiveRight = analysis.GetEffectiveNode(right);
         await Assert.That(effectiveRight).IsTypeOf<Block>();
         await Assert.That(Count<Multiply>(effectiveRight, analysis)).IsEqualTo(1);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
@@ -124,7 +124,7 @@ public class AvailableExpressionTests {
             seen,
         ], [n, seen]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(block));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(3L);
     }
 
@@ -158,9 +158,9 @@ public class AvailableExpressionTests {
             acc,
         ], [iter, n, zx, zy, acc]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<Multiply>(analysis.GetEffectiveNode(loop), analysis)).IsEqualTo(2);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(10L);
     }
 
@@ -181,7 +181,7 @@ public class AvailableExpressionTests {
             flag,
         ], [iter, flag, x]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(block));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
@@ -204,9 +204,9 @@ public class AvailableExpressionTests {
             flag,
         ], [p, flag, x]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(analysis.GetEffectiveNode(bodyUse)).IsTypeOf<Multiply>();
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(9L);
     }
 
@@ -230,12 +230,12 @@ public class AvailableExpressionTests {
             acc,
         ], [p, x, acc]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(analysis.GetEffectiveNode(elseUse)).IsTypeOf<Multiply>();
         var effectiveIf = (IfStatement)analysis.GetEffectiveNode(ifStatement);
         await Assert.That(CountVariables(effectiveIf.ThenBranch, analysis, "te")).IsGreaterThan(0);
         await Assert.That(Count<Multiply>(effectiveIf.ThenBranch, analysis)).IsEqualTo(0);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(9L);
     }
 
@@ -256,9 +256,9 @@ public class AvailableExpressionTests {
             acc,
         ], [x, acc]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<Multiply>(analysis.GetEffectiveNode(loop), analysis)).IsEqualTo(2);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(9L);
     }
 
@@ -279,10 +279,10 @@ public class AvailableExpressionTests {
             acc,
         ], [q, x, acc]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(analysis.GetEffectiveNode(bodyUse)).IsTypeOf<Multiply>();
         await Assert.That(Count<Multiply>(analysis.GetEffectiveNode(ifStatement), analysis)).IsEqualTo(2);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(9L);
     }
 
@@ -306,9 +306,9 @@ public class AvailableExpressionTests {
             acc,
         ], [i, x, acc]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<Multiply>(analysis.GetEffectiveNode(loop), analysis)).IsEqualTo(2);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(25L);
     }
 
@@ -325,12 +325,12 @@ public class AvailableExpressionTests {
             new IndexAccess(arr, row),
         ], [row, arr]);
 
-        var analysis = Interpreter.Analyze(body);
+        var analysis = CSharpInterpreter.Analyze(body);
         await Assert.That(Count<Subtract>(body, analysis)).IsEqualTo(3);
         await Assert.That(CountVariables(body, analysis, "av")).IsEqualTo(0);
         await Assert.That(CountVariables(body, analysis, "te")).IsEqualTo(0);
         await Assert.That(CountVariables(body, analysis, "li")).IsEqualTo(0);
-        using var exec = Interpreter.Execute(Interpreter.Compile(body, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(body, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(4L);
     }
 
@@ -355,12 +355,12 @@ public class AvailableExpressionTests {
             acc,
         ], [i, bound, flag, acc]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<Multiply>(analysis.GetEffectiveNode(loop), analysis)).IsEqualTo(2);
         await Assert.That(CountVariables(block, analysis, "av")).IsEqualTo(0);
         await Assert.That(CountVariables(block, analysis, "te")).IsEqualTo(0);
         await Assert.That(CountVariables(block, analysis, "li")).IsEqualTo(0);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(1L);
     }
 
@@ -376,9 +376,9 @@ public class AvailableExpressionTests {
             sum,
         ], [a, i]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<IndexAccess>(sum, analysis)).IsEqualTo(1);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(6L);
     }
 
@@ -401,9 +401,9 @@ public class AvailableExpressionTests {
             acc,
         ], [a, i, j, acc]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<IndexAccess>(first, analysis) + Count<IndexAccess>(second, analysis)).IsEqualTo(2);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(4L);
     }
 
@@ -422,9 +422,9 @@ public class AvailableExpressionTests {
             acc,
         ], [a, acc]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<IndexAccess>(first, analysis) + Count<IndexAccess>(second, analysis)).IsEqualTo(1);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(6L);
     }
 
@@ -446,9 +446,9 @@ public class AvailableExpressionTests {
             acc,
         ], [a, i, acc]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<IndexAccess>(first, analysis) + Count<IndexAccess>(second, analysis)).IsEqualTo(2);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(14L);
     }
 
@@ -469,7 +469,7 @@ public class AvailableExpressionTests {
             y,
         ], [x, y]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(block));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block));
         await Assert.That(exec.RawValue).IsEqualTo(18L);
     }
 
@@ -492,7 +492,7 @@ public class AvailableExpressionTests {
             acc,
         ], [flag, x, acc]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(block));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(9L);
     }
 
@@ -504,7 +504,7 @@ public class AvailableExpressionTests {
         var loop = new WhileLoop(
             new And(new LessThan(iter, new Constant(1L)), new LessThan(new Multiply(x, x), new Constant(100L))),
             new Assignment(acc, new Multiply(x, x)));
-        var analysis = Interpreter.Analyze(loop);
+        var analysis = CSharpInterpreter.Analyze(loop);
         await Assert.That(CountVariables(analysis.GetEffectiveNode(loop), analysis, "te")).IsGreaterThan(0);
     }
 
@@ -531,9 +531,9 @@ public class AvailableExpressionTests {
             acc,
         ], [a, i, acc, flag]);
 
-        var analysis = Interpreter.Analyze(block);
+        var analysis = CSharpInterpreter.Analyze(block);
         await Assert.That(Count<IndexAccess>(first, analysis) + Count<IndexAccess>(second, analysis)).IsEqualTo(2);
-        using var exec = Interpreter.Execute(Interpreter.Compile(block, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(block, analysis));
         await Assert.That(exec.RawValue).IsEqualTo(4L);
     }
 

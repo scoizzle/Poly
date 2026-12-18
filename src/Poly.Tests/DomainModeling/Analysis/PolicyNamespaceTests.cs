@@ -38,7 +38,7 @@ public sealed class PolicyNamespaceTests {
 
     [Test]
     public async Task ActionLocalPolicies_SameNameDifferentBodies_IsRedefinition() {
-        var errors = Duplicates(DomainModelAnalyzer.Analyze(TwoLocalOks()));
+        var errors = Duplicates(TestCatalogs.Analyze(TwoLocalOks()));
 
         await Assert.That(errors.Count).IsEqualTo(1);
         await Assert.That(errors[0].Message).IsEqualTo("Policy 'Ok' is already defined on entity 'Item'.");
@@ -47,7 +47,7 @@ public sealed class PolicyNamespaceTests {
     [Test]
     public async Task ActionLocalPolicies_SameNameDifferentBodies_ExportThrows() {
         var domain = TwoLocalOks();
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(() => DomainProgramProjection.ToSyntax(domain, (INodeMetadataProvider)analysis))
             .Throws<InvalidOperationException>()
@@ -56,7 +56,7 @@ public sealed class PolicyNamespaceTests {
 
     [Test]
     public async Task ActionLocalPolicy_NamedLikeAction_IsCollision() {
-        var errors = Duplicates(DomainModelAnalyzer.Analyze(LocalPolicyNamedLikeAction()));
+        var errors = Duplicates(TestCatalogs.Analyze(LocalPolicyNamedLikeAction()));
 
         await Assert.That(errors.Count).IsEqualTo(1);
         await Assert.That(errors[0].Message)
@@ -66,7 +66,7 @@ public sealed class PolicyNamespaceTests {
     [Test]
     public async Task ActionLocalPolicy_NamedLikeAction_ExportThrows() {
         var domain = LocalPolicyNamedLikeAction();
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(() => DomainProgramProjection.ToSyntax(domain, (INodeMetadataProvider)analysis))
             .Throws<InvalidOperationException>()
@@ -77,7 +77,7 @@ public sealed class PolicyNamespaceTests {
     public async Task SamePolicyInstance_OnTwoActions_IsOneMethod() {
         var ok = new Policy("Ok", DomainExpression.Literal(true));
         var domain = ItemWith(Act("A", ok), Act("B", ok));
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
 
         await Assert.That(Duplicates(analysis).Count).IsEqualTo(0);
         var item = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()).Single(t => t.Name == "Item");

@@ -1,8 +1,9 @@
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.ControlFlow;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
+using Poly.Interpretation;
 namespace Poly.Tests.Interpretation;
 
 /// <summary>One author per analysis fact: the elision reasons, the purity predicate, the
@@ -18,7 +19,7 @@ public class AnalysisFactOwnershipTests {
             .UseConstantFolding()
             .UseControlFlowAnalysis()
             .Build()
-            .Analyze(ast);
+            .Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
     /// <summary>Characterisation, green before and after the de-duplication: the control
     /// flow pass decides "is this condition constant?" through exactly <c>!HasSideEffects</c>.

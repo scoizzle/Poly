@@ -14,10 +14,11 @@ public sealed record AnalysisResult(
     bool HasErrors = false
 ) : INodeMetadataProvider {
     /// <summary>The type system the analysis decided by, which emit asks too: this analysis' own layer over its target
-    /// (#998 T12a, T4c). It is the same instance the analysis used, never recomputed from settings. Its
+    /// (#998 T12a, T4c). It is the same instance the analysis used, never recomputed from settings, and is required
+    /// (an analysis with no explicit type system fails closed). Its
     /// <see cref="ITypeSystem.Resolve"/> answers the analysis' names, and its own sources hold what the analysis
     /// declared (#998 T12b).</summary>
-    public ITypeSystem TypeSystem { get; init; } = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared;
+    public required ITypeSystem TypeSystem { get; init; }
 
     /// <summary>
     /// Gets metadata of the specified type for the given node.

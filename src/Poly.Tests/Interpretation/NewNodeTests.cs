@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -38,7 +38,7 @@ public class NewNodeTests {
     public async Task New_ParameterlessConstructor_CompilesAndCreatesInstance() {
         var node = new New(TypeReference.To<Widget>());
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         var vmResult = exec.GetValue<Widget>();
         await Assert.That(vmResult).IsNotNull();
         await Assert.That(vmResult!.Name).IsEqualTo("default");
@@ -49,7 +49,7 @@ public class NewNodeTests {
     public async Task New_WithOptionalParameter_UsesDefaultValueWhenOmitted() {
         var node = new New(TypeReference.To<Widget>(), Wrap("alpha"));
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         var vmResult = exec.GetValue<Widget>();
         await Assert.That(vmResult).IsNotNull();
         await Assert.That(vmResult!.Name).IsEqualTo("alpha");
@@ -60,7 +60,7 @@ public class NewNodeTests {
     public async Task New_WithExplicitArguments_BindsAllConstructorParameters() {
         var node = new New(TypeReference.To<Widget>(), Wrap("beta"), Wrap(42));
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         var vmResult = exec.GetValue<Widget>();
         await Assert.That(vmResult).IsNotNull();
         await Assert.That(vmResult!.Name).IsEqualTo("beta");
@@ -70,7 +70,7 @@ public class NewNodeTests {
     [Test]
     public async Task New_AllOptionalCtor_ZeroArgs_AppliesDefaults() {
         var node = new New(TypeReference.To<AllOptional>());
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         var vmResult = exec.GetValue<AllOptional>();
         await Assert.That(vmResult).IsNotNull();
         await Assert.That(vmResult!.N).IsEqualTo(5);
@@ -78,7 +78,7 @@ public class NewNodeTests {
 
     [Test]
     public async Task New_NoMatchingConstructor_CompileRejected() {
-        await Assert.That(() => Interpreter.Compile(new New(TypeReference.To<NeedsArg>())))
+        await Assert.That(() => CSharpInterpreter.Compile(new New(TypeReference.To<NeedsArg>())))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("constructor");
     }

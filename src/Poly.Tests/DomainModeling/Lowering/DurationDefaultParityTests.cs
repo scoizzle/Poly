@@ -2,7 +2,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
@@ -24,9 +24,9 @@ public class DurationDefaultParityTests {
     private static readonly TimeSpan ThirtyMinutes = TimeSpan.FromMinutes(30);
 
     private static (Domain Domain, AnalysisResult Analysis) ParseTemporal(string dsl) {
-        var session = DomainSession.ForExtensions([LibraryCatalog.TemporalId]);
+        var session = DomainSession.ForExtensions([LibraryCatalog.TemporalId], TestCatalogs.Core);
         var changes = new PolyDslParser(dsl, session).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);
         if (!evolved.Succeeded)
             throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics

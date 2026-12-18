@@ -27,6 +27,9 @@ public sealed record SessionOptions(
     public IReadOnlyList<string> ImplicitIds { get; init; } =
         ValidateIds(ImplicitIds, nameof(ImplicitIds));
 
+    /// <summary>The host target type system the domain language layers on for this session; absent, it layers on the neutral CLR system.</summary>
+    public Poly.Introspection.ITypeSystem? TargetTypeSystem { get; init; } = Catalog?.TargetTypeSystem;
+
     /// <summary>
     /// The facet pack (<c>column</c>/<c>table</c>) as a session fact rather than a
     /// factory: the compile pipeline's pack, set by <c>PolyCompiler</c>. It never becomes an

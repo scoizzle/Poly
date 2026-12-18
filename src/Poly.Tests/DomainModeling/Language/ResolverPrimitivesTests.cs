@@ -44,7 +44,7 @@ public sealed class ResolverPrimitivesTests {
         """;
 
     private static (bool Succeeded, Domain Root, AnalysisResult Analysis) ApplyAndAnalyze(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         return (result.Succeeded, result.Root, result.Analysis);
     }
@@ -128,7 +128,7 @@ public sealed class ResolverPrimitivesTests {
             new Entity("E", [new Property("Q", new DomainTypeReference("Money"), [])], [], [], []),
         ]);
 
-        var errors = DomainModelAnalyzer.Analyze(domain).Diagnostics
+        var errors = TestCatalogs.Analyze(domain).Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error
                 && d.Code == DomainModelDiagnosticCodes.SemanticReferenceResolution)
             .ToList();
@@ -144,7 +144,7 @@ public sealed class ResolverPrimitivesTests {
     /// </summary>
     [Test]
     public async Task FunctionOnlyDocumentWithTemporalUse_CarriesExactlyOneDate() {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser("""
                 domain P
                 uses temporal

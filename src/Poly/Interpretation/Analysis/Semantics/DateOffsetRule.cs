@@ -15,9 +15,9 @@ internal static class DateOffsetRule {
     public static bool Applies(ITypeSystem system, OperatorKind kind, ITypeDefinition left, ITypeDefinition right) =>
         kind is OperatorKind.Add or OperatorKind.Subtract
         && SyntaxTypeCompatibilityAnalyzer.IsDateCategory(system, left) && SyntaxTypeCompatibilityAnalyzer.IsNumberCategory(system, right)
-        && system.Rule<Poly.Interpretation.CSharp.ICSharpTypeRules>() is { } csharp
-        // Fail closed (#998 T6a): the number is one the target's C# rule knows, nullable or not. A target with no C# rule,
-        // or a foreign definition that answers "number", decides no offset.
-        && csharp.SimpleTypeOf(system.NullableOf(right) ?? right) is not null
-        && !(system.NullableOf(left) is null && csharp.SimpleTypeOf(right) is Poly.Interpretation.CSharp.SimpleType.Decimal);
+        && system.Rule<ITypeShapeRules>() is { } rules
+        // Fail closed (#998 T6a): the number is one the target's shape rule knows, nullable or not. A target with no shape
+        // rule, or a foreign definition that answers "number", decides no offset.
+        && rules.ShapeOf(system.NullableOf(right) ?? right) is not null
+        && !(system.NullableOf(left) is null && rules.ShapeOf(right) is PrimitiveShape.Decimal);
 }

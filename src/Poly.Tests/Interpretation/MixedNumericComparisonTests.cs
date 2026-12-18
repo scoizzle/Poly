@@ -9,7 +9,7 @@ namespace Poly.Tests.Interpretation;
 /// </summary>
 public class MixedNumericComparisonTests {
     private static long Run(Node node) {
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         return exec.RawValue;
     }
 
@@ -105,8 +105,8 @@ public class MixedNumericComparisonTests {
         ], [i, count]);
         // Normal mode enforces MaxLoopIterations, so a bad guard fails the test
         // instead of hanging the suite.
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(node), s => s.MaxLoopIterations = 10_000);
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(node), s => s.MaxLoopIterations = 10_000);
         await Assert.That(exec.GetValue<long>()).IsEqualTo(4L);
     }
 }

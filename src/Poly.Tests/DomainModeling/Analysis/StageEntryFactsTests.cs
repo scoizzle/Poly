@@ -18,7 +18,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 public class StageEntryFactsTests {
     private static Domain Apply(string dsl) {
         var changes = new PolyDslParser(dsl).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).Apply(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).Apply(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary);
         return result.Root;
@@ -259,7 +259,7 @@ public class StageEntryFactsTests {
             var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
             MutationResult applied;
             try {
-                applied = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+                applied = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
                     .Apply(new PolyDslParser(File.ReadAllText(path)).Parse());
             }
             catch (Exception ex) {
@@ -484,12 +484,12 @@ public class StageEntryFactsTests {
             Domain domain;
             AnalysisResult analysis;
             try {
-                var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+                var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
                     .ApplyAndAnalyze(new PolyDslParser(File.ReadAllText(path)).Parse());
                 if (!evolved.Succeeded)
                     continue;
                 domain = evolved.Root!;
-                analysis = DomainModelAnalyzer.Analyze(domain);
+                analysis = TestCatalogs.Analyze(domain);
             }
             catch (Exception) {
                 continue;

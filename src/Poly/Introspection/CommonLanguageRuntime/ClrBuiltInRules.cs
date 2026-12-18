@@ -4,10 +4,14 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 /// The CLR host's identity facts about its own built-in types: which definitions are its calendar types, its timestamp,
 /// its Guid, its <c>byte[]</c>, and the ground types its table names. Each is stated by runtime-type identity on the
 /// CLR's own definitions; C#'s conversions and operators over those types are the C# type system's
-/// (<see cref="Poly.Interpretation.CSharp.CSharpBuiltIns"/>, #998 T10b). A fact of the CLR host, not vocabulary: the
+/// (<c>Poly.Extensions.CSharp/CSharpBuiltIns</c>, #998 T10b). A fact of the CLR host, not vocabulary: the
 /// neutral contract names no ground type, and another platform states its own or none.
 /// </summary>
 internal static class ClrBuiltInRules {
+    /// <summary>The native-sized integers <c>nint</c> and <c>nuint</c> (C# 11 gives their definitions the built-in numeric
+    /// behavior and ignores IntPtr's and UIntPtr's own <c>op_*</c> members; #998 T10).</summary>
+    public static bool IsNativeInteger(Type type) => type == typeof(nint) || type == typeof(nuint);
+
     /// <summary>The CLR host's own table of ground types: the types it treats as built in and defines no member for.</summary>
     private static readonly HashSet<Type> PrimitiveTypes = [
         typeof(bool), typeof(sbyte), typeof(short), typeof(int), typeof(long), typeof(byte), typeof(ushort), typeof(uint),

@@ -26,7 +26,7 @@ public class EffectAnalyzerFailClosedTests {
     }
 
     private static AnalysisContext CatalogContext(Domain domain) {
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         new DomainCatalogPass().Analyze(context, domain);
         return context;
     }
@@ -67,7 +67,7 @@ public class EffectAnalyzerFailClosedTests {
     [Test]
     public async Task EffectAnalyzer_WithoutAnyLookupBags_FailsClosedWithStructuralFailure() {
         var domain = BuildCreateInDomain();
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
 
         new EffectAnalyzer().Analyze(context, domain);
 
@@ -99,7 +99,7 @@ public class EffectAnalyzerFailClosedTests {
     [Test]
     public async Task EffectFactsPass_WithoutAnyLookupBags_PublishesNothingWithoutError() {
         var domain = BuildCreateInDomain();
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
 
         new EffectFactsPass().Analyze(context, domain);
 
@@ -112,7 +112,7 @@ public class EffectAnalyzerFailClosedTests {
     // ── D1: create-in initializers are parameter uses ──────────
 
     private static AnalysisResult AnalyzeDsl(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         return result.Analysis;
     }

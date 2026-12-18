@@ -12,7 +12,7 @@ public class ConstraintQualityAnalyzerTests {
         var domain = DomainTestFactory.Create("D", [
             new ValueType("V", [new Property("Value", new DomainTypeReference("Number"),
                 [new RangeConstraint(minimum, maximum)])], [])]);
-        return DomainModelAnalyzer.Analyze(domain).Diagnostics
+        return TestCatalogs.Analyze(domain).Diagnostics
             .Count(d => d.Code == DomainModelDiagnosticCodes.ConstraintSatisfiability);
     }
 
@@ -22,7 +22,7 @@ public class ConstraintQualityAnalyzerTests {
             new ValueType("V", [new Property("Value", new DomainTypeReference("Number"),
                 [new RangeConstraint(0L, ulong.MaxValue)])], [])]);
         Exception? thrown = null;
-        try { DomainModelAnalyzer.Analyze(domain); } catch (Exception e) { thrown = e; }
+        try { TestCatalogs.Analyze(domain); } catch (Exception e) { thrown = e; }
         await Assert.That(thrown?.ToString()).IsNull();
     }
 

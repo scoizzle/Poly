@@ -82,7 +82,7 @@ public class CacheSessionGuardTests {
     private static (Domain Domain, DomainSession Session, AnalysisResult Analysis) Build(bool withPersistence) {
         var session = Session(withPersistence);
         var changes = new PolyDslParser(Dsl, session).Parse();
-        var seeded = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var seeded = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);
         if (!seeded.Succeeded)
             throw new InvalidOperationException(string.Join("; ", seeded.Analysis.Diagnostics
@@ -110,8 +110,31 @@ public class CacheSessionGuardTests {
 
         // No session argument: the gate must reuse the bound one, not open a fresh session over a
         // domain that already has a module (which Bind refuses).
-        var outcome = new DomainEvolution(domain).ApplyAndAnalyze(Array.Empty<DomainChange>());
+        var outcome = new DomainEvolution(TestCatalogs.Core, domain).ApplyAndAnalyze(Array.Empty<DomainChange>());
         await Assert.That(outcome.Succeeded).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ConcurrentFirstTouchSessionAndBind_DoesNotThrow(bool withCatalog) {
+        var session = DomainSession.ForExtensions([], ProductCatalog.Model);
+        const int rounds = 200;
+        for (var round = 0; round < rounds; round++) {
+            var domain = DomainTestFactory.Create("_", [], []);
+            using var barrier = new Barrier(2);
+            var read = Task.Run(() => {
+                barrier.SignalAndWait();
+                return withCatalog
+                    ? RuntimeAnalysisCache.Session(domain, ProductCatalog.Model)
+                    : RuntimeAnalysisCache.Session(domain);
+            });
+            var bind = Task.Run(() => {
+                barrier.SignalAndWait();
+                RuntimeAnalysisCache.Bind(domain, session);
+            });
+            await Task.WhenAll(read, bind);
+        }
     }
 
     private static DomainSession Session(bool withPersistence) =>

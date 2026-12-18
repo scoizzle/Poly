@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
@@ -16,15 +16,15 @@ namespace Poly.Tests.Interpretation;
 public class CallFrameArgumentTests {
     private static AbiEmitter.BuiltVmProgram Build(string source) {
         var unit = CSharpLanguage.Read(source);
-        return AbiEmitter.Build(unit.TopLevelStatements![0], Interpreter.Analyze(unit), CompilationMode.NoDebug);
+        return AbiEmitter.Build(unit.TopLevelStatements![0], CSharpInterpreter.Analyze(unit), CompilationMode.NoDebug);
     }
 
     private static VmTree.Scan Scan(string source) => VmTree.Read(Build(source).Expression);
 
     private static long Run(string source) {
         var unit = CSharpLanguage.Read(source);
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(unit.TopLevelStatements![0], Interpreter.Analyze(unit), CompilationMode.NoDebug));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(unit.TopLevelStatements![0], CSharpInterpreter.Analyze(unit), CompilationMode.NoDebug));
         return exec.RawValue;
     }
 
@@ -70,9 +70,9 @@ public class CallFrameArgumentTests {
             ]);
         var newNode = new New(new TypeReference("Sample.Widget"), new Constant("alpha"), new Constant(2L));
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(context, typeNode);
-        var analysis = Interpreter.Analyze(newNode, context.Declarations());
+        var analysis = CSharpInterpreter.Analyze(newNode, context.Declarations());
 
         var scan = VmTree.Read(AbiEmitter.Build(newNode, analysis, CompilationMode.NoDebug).Expression);
 
@@ -145,7 +145,7 @@ public class CallFrameArgumentTests {
                     IsStatic: false),
             ]);
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(context, typeNode);
 
         var boom = new Variable("boom");
@@ -164,7 +164,7 @@ public class CallFrameArgumentTests {
             caught
         ], [boom, caught]);
 
-        using var exec = Interpreter.Execute(Interpreter.Compile(node, context.Declarations()));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node, context.Declarations()));
 
         await Assert.That(exec.RawValue).IsEqualTo(1L)
             .Because("the throw reached the caller's catch, so the callee frame was unwound and "

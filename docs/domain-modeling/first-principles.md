@@ -224,7 +224,7 @@ There is a second analyze, on the *syntax* tree, immediately before the interpre
 
 - Interpret: `Interpreter.Compile` then `Interpreter.Execute` (`Poly/Interpretation/Interpreter.cs`). Domain-bound simulate of a named action or policy: `ModuleInstanceExecutor.Invoke` / `EvaluatePolicy` in `Poly/DomainModeling/Runtime/ModuleInstanceExecutor.cs`, which compile cached trees with a type-definition provider and pass the instance dictionary as `This` (`SetArgs`). The instance is that dictionary. Host metadata (id, entity name) stays on `ModuleInstance`, beside the bag.
 - There is no scratch instance store and no instance runtime type. Link, unlink, and the owned-child count are host mutations of the relationship fields the module owns (`ModuleInstanceExecutor.Links.cs`). Unique checks are the module's `IStoragePort` calls. Success/failure object the trees return: the shared `Poly.Runtime.DomainResult` / `DomainResult<T>` (`Poly.Runtime/DomainResult.cs`, `DomainResultOfT.cs`); the VM binds the generic name erased to `DomainResult<object>`. Subscription fan-out is the module's `Notify{Stage}Subscribers` body walking the registry the host maintains on link and unlink.
-- Print of the lowered types: `DomainSession.Emit` runs `Lower`, optionally runs interpreter analysis on a `CompilationUnitNode` of those types, then `Poly/Interpretation/CSharp/CSharpGenerator.cs` per entity (`Entity.cs`, `Poly.Types.cs`).
+- Print of the lowered types: `CSharpEmit`'s `Emit` extension (`src/Poly.Extensions.CSharp`) runs `Lower`, optionally runs interpreter analysis on a `CompilationUnitNode` of those types, then `CSharpGenerator.cs` per entity (`Entity.cs`, `Poly.Types.cs`).
 - MCP harness tools that ask interpret to run a named operation on a store instance: `Poly.Mcp/Tools/RuntimeTool.cs` (`invoke_action`, `create_instance`, `link_instances`), `Poly.Mcp/Tools/DomainTools.cs` (`evaluate_policy`). A DSL-fragment probe that is *not* named-policy simulate: `Poly.Mcp/Tools/OracleTool.cs`.
 
 **Roadmap phase.** **Earning its place for phase 1.** Simulation is how you verify business behavior before you sell the printed C#. Print is how that behavior becomes working software.
@@ -297,7 +297,7 @@ There is a second analyze, on the *syntax* tree, immediately before the interpre
 **Where it lives in code.**
 
 - Contributor contract: `Poly/DomainModeling/Compile/IArtifactContributor.cs`. Registration: `SessionBuilder.AddArtifactContributor`. Session list: `DomainSession.Artifacts`.
-- Entity C# from the lowered types: `DomainSession.Emit` (not an `IArtifactContributor`; it *is* print of the syntax trees).
+- Entity C# from the lowered types: `CSharpEmit.Emit` (in `Poly.Extensions.CSharp`; not an `IArtifactContributor`; it *is* print of the syntax trees).
 - Compiler consume step after `session.Lower` / `session.Emit`: `src/Poly.Compile/PolyCompiler.cs` drives the session and returns its files. HTTP host contributor: `MinimalApiHostArtifactContributor` in `src/Poly.Packs.Product/MinimalApiGenerator.cs` (`Program.cs` via `CSharpGenerator` on a compilation unit, plus `demo.http` from `src/Poly.Packs.Product/HttpFileGenerator.cs`).
 - Persistence file today is built when a persistence library is loaded with its contributor: `src/Poly.Packs.Product/DbContextGenerator.cs` produces a syntax-tree compilation unit, then `CSharpGenerator` prints it.
 

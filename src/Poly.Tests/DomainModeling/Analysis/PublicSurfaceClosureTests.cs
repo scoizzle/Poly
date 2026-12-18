@@ -25,7 +25,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// </summary>
 public sealed class PublicSurfaceClosureTests {
     private static AnalysisResult Analyze(string dsl) =>
-        new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse())
             .Analysis;
 
@@ -35,8 +35,8 @@ public sealed class PublicSurfaceClosureTests {
             .ToList();
 
     private static (Domain Domain, AnalysisResult Analysis, DomainSession Session) Evolve(string dsl) {
-        var session = LibraryCatalog.Core.Authoring;
-        var applied = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var session = TestCatalogs.Core.Authoring;
+        var applied = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .Apply(new PolyDslParser(dsl, session).Parse(), session: session);
         if (!applied.Succeeded)
             throw new InvalidOperationException(applied.FailureSummary ?? "mutation failed");

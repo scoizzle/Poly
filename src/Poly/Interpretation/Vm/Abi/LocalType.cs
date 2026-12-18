@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Reflection;
 
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using static System.Linq.Expressions.Expression;
@@ -54,7 +55,8 @@ internal abstract record LocalType(Type Clr) {
     /// implicitly at a call site (the type system's answer, <c>ITypeSystem.Conversion</c>); any other value is refused, and
     /// so is null for a non-nullable value type. A reference-typed declaration takes the reference as its handle (a
     /// host object passed for an AST type is dispatched by name); null is the absent sentinel.</summary>
-    public static long Write(object? value, Type declared, VmManagedObjectHeap heap) {
+    public static long Write(object? value, Type declared, VmManagedObjectHeap heap, ITypeSystem typeSystem) {
+        ArgumentNullException.ThrowIfNull(typeSystem);
         if (declared.IsByRef)
             throw new InvalidOperationException($"VM rejected: by-ref type '{declared}' has no frame word.");
         var target = Nullable.GetUnderlyingType(declared) ?? declared;
@@ -63,17 +65,17 @@ internal abstract record LocalType(Type Clr) {
                 ? throw new InvalidOperationException($"VM rejected: null is not a '{declared.Name}'.")
                 : 0L;
         if (target.IsValueType && !target.IsInstanceOfType(value))
-            value = ConvertImplicitly(value, target);
+            value = ConvertImplicitly(value, target, typeSystem);
         var form = Of(declared);
         return form.Kind == ValueRepresentationKind.HeapRef ? heap.Allocate(value) : form.ToRing(value, heap);
     }
 
-    /// <summary><paramref name="value"/> as <paramref name="target"/> by C#'s implicit conversion: a declared
+    /// <summary><paramref name="value"/> as <paramref name="target"/> by the caller's implicit conversion: a declared
     /// <c>op_Implicit</c> runs, a built-in numeric widening converts. There is no other conversion. The VM runs CLR
-    /// values, so the rule is the C# system's (#998 T4c): a run-time store has no analysis to name another.</summary>
-    private static object ConvertImplicitly(object value, Type target) {
+    /// values and asks the type system the analysis supplied (#998 T4c).</summary>
+    private static object ConvertImplicitly(object value, Type target, ITypeSystem typeSystem) {
         var registry = ClrTypeDefinitionRegistry.Shared;
-        var conversion = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(
+        var conversion = typeSystem.Conversion(
             registry.GetTypeDefinition(value.GetType()), registry.GetTypeDefinition(target));
         if (conversion is { Kind: ConversionOperatorKind.Implicit }) {
             if (conversion.Method is ClrMethod declaredMethod)

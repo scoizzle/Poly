@@ -4,8 +4,9 @@ using System.Text;
 
 using Poly.Ast;
 using Poly.Ast.Nodes;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
+using Poly.Interpretation;
 namespace Poly.Packs.Product;
 
 // MinimalApiGenerator (SchemaId) — the startup check that refuses a SQLite file made by a different schema.

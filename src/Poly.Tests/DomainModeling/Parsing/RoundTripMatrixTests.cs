@@ -61,9 +61,9 @@ public sealed class RoundTripMatrixTests {
     // ── running one cell ─────────────────────────────────────────────────────────────
 
     private static DomainSession SessionFor(CellSession session) => session switch {
-        CellSession.Bare => DomainSession.ForExtensions([]),
-        CellSession.Authoring => LibraryCatalog.Core.Authoring,
-        CellSession.Temporal => DomainSession.ForExtensions([LibraryCatalog.TemporalId]),
+        CellSession.Bare => DomainSession.ForExtensions([], TestCatalogs.Core),
+        CellSession.Authoring => TestCatalogs.Core.Authoring,
+        CellSession.Temporal => DomainSession.ForExtensions([LibraryCatalog.TemporalId], TestCatalogs.Core),
         _ => throw new ArgumentOutOfRangeException(nameof(session)),
     };
 
@@ -89,7 +89,7 @@ public sealed class RoundTripMatrixTests {
         Domain reparsed;
         try {
             var changes = new PolyDslParser(first, session).Parse();
-            var result = new DomainEvolution(new Domain("_", [])).Apply(changes, session: session);
+            var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).Apply(changes, session: session);
             if (!result.Succeeded)
                 return new CellOutcome("parse", "MutationRejected");
             reparsed = result.Root;

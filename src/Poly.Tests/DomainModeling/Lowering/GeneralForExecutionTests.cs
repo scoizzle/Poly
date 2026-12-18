@@ -3,7 +3,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
@@ -175,7 +175,7 @@ public class GeneralForExecutionTests {
     [Test]
     public async Task GeneralFor_CrossEntityWrite_StillRejected_DMEFF012() {
         var changes = new PolyDslParser(Dsl).Parse();
-        var domain = new DomainEvolution(DomainTestFactory.Create("_", [], [])).Apply(changes).Root;
+        var domain = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).Apply(changes).Root;
         var planted = new AssignEffect(
             new RelationshipNavigation("line", DomainExpression.Property("Qty")),
             DomainExpression.Literal(0L));
@@ -189,7 +189,7 @@ public class GeneralForExecutionTests {
             }
             : t).ToList();
 
-        var errors = DomainModelAnalyzer.Analyze(domain with { Types = types }).Diagnostics
+        var errors = TestCatalogs.Analyze(domain with { Types = types }).Diagnostics
             .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).ToList();
 
         await Assert.That(errors.Any(d => d.Code == DomainModelDiagnosticCodes.EffectCrossEntityMutation)).IsTrue();

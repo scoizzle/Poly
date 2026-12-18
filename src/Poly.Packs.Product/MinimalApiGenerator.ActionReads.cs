@@ -2,12 +2,13 @@ using Poly.Ast;
 using Poly.Ast.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Runtime;
 
 
+using Poly.Interpretation;
 namespace Poly.Packs.Product;
 
 // MinimalApiGenerator (ActionReads) — the stored navigation state an action route reads, from the final lowered module.
@@ -180,7 +181,7 @@ internal sealed class ActionReadsWalker {
     };
 
     // The product pack emits C# for ASP.NET: its target type system is C#'s by construction (#998 T6c).
-    private static readonly ITypeSystem Target = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared;
+    private static readonly ITypeSystem Target = Poly.Extensions.CSharp.CSharpTypeSystem.Shared;
 
     private readonly CatalogIndex _catalog;
     private readonly IReadOnlyDictionary<string, StorageEntity> _storage;
@@ -406,11 +407,11 @@ internal sealed class ActionReadsWalker {
     internal static bool IsTopDefinition(ITypeSystem system, ITypeDefinition definition) =>
         system.Bind("object") is { } top && system.IsSame(top, definition);
 
-    /// <summary>A value a request carries as one field: a C# simple type, string, or the CLR's calendar types, Guid and
-    /// byte[] (owner rulings 2026-11-19). Asked of the target's C# rules and words; a foreign definition is no scalar.</summary>
+    /// <summary>A value a request carries as one field: a primitive shape, string, or the CLR's calendar types, Guid and
+    /// byte[] (owner rulings 2026-11-19). Asked of the target's shape rule and words; a foreign definition is no scalar.</summary>
     internal static bool IsScalarDefinition(ITypeSystem system, ITypeDefinition definition) =>
-        system.Rule<Poly.Interpretation.CSharp.ICSharpTypeRules>() is { } csharp
-        && (csharp.SimpleTypeOf(definition) is not null
+        system.Rule<Poly.Interpretation.Analysis.Semantics.ITypeShapeRules>() is { } shape
+        && (shape.ShapeOf(definition) is not null
             || (system.Bind("string") is { } text && system.IsSame(text, definition))
             || ClrBuiltInRules.IsCalendarType(definition) || ClrBuiltInRules.IsGuid(definition)
             || ClrBuiltInRules.IsByteArray(definition));

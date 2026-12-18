@@ -17,7 +17,7 @@ public class ManyToManyExportTests {
             Item: entity { }
             """).Success).IsTrue();
         var rel = McpTestTools.Store.Evolve(sessionId, (domain, session, _) =>
-            new DomainEvolution(domain).Evolve()
+            new DomainEvolution(TestCatalogs.Core, domain).Evolve()
                 .AddRelationship("OrderItems", "Order", "Item", RelationshipCardinality.ManyToMany)
                 .Apply(session: session));
         await Assert.That(rel?.Succeeded).IsTrue();

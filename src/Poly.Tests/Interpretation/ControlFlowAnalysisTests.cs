@@ -1,8 +1,9 @@
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.ControlFlow;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
+using Poly.Interpretation;
 namespace Poly.Tests.Interpretation;
 
 public class ControlFlowAnalysisTests {
@@ -16,7 +17,7 @@ public class ControlFlowAnalysisTests {
         );
 
         // Act
-        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast);
+        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         var cfg = result.GetControlFlowGraph(ast);
@@ -35,7 +36,7 @@ public class ControlFlowAnalysisTests {
 
         var ast = new IfStatement(condition, thenBranch, elseBranch);
 
-        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast);
+        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         var cfg = result.GetControlFlowGraph(ast);
@@ -53,7 +54,7 @@ public class ControlFlowAnalysisTests {
             Wrap(3) // This should be dead code
         );
 
-        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast);
+        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         var cfg = result.GetControlFlowGraph(ast);
@@ -72,7 +73,7 @@ public class ControlFlowAnalysisTests {
 
         var ast = new WhileLoop(condition, body);
 
-        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast);
+        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         var cfg = result.GetControlFlowGraph(ast);
@@ -93,7 +94,7 @@ public class ControlFlowAnalysisTests {
 
         var ast = new WhileLoop(condition, body);
 
-        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast);
+        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         var cfg = result.GetControlFlowGraph(ast);
@@ -114,7 +115,7 @@ public class ControlFlowAnalysisTests {
             new LabelDeclaration("end", Wrap(3))
         );
 
-        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast);
+        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         var cfg = result.GetControlFlowGraph(ast);
@@ -135,7 +136,7 @@ public class ControlFlowAnalysisTests {
 
         var ast = new ForLoop(init, condition, increment, body);
 
-        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast);
+        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         var cfg = result.GetControlFlowGraph(ast);
@@ -152,7 +153,7 @@ public class ControlFlowAnalysisTests {
 
         var ast = new ForEachLoop(new Variable("item"), collection, body);
 
-        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast);
+        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         var cfg = result.GetControlFlowGraph(ast);
@@ -176,7 +177,7 @@ public class ControlFlowAnalysisTests {
             Wrap(3)
         );
 
-        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast);
+        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         var cfg = result.GetControlFlowGraph(ast);
@@ -195,7 +196,7 @@ public class ControlFlowAnalysisTests {
 
         var ast = new DoWhileLoop(body, condition);
 
-        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast);
+        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         var cfg = result.GetControlFlowGraph(ast);
@@ -219,7 +220,7 @@ public class ControlFlowAnalysisTests {
             Wrap(3)
         );
 
-        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast);
+        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         var cfg = result.GetControlFlowGraph(ast);
@@ -241,7 +242,7 @@ public class ControlFlowAnalysisTests {
 
         var ast = new WhileLoop(condition, body);
 
-        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast);
+        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         var cfg = result.GetControlFlowGraph(ast);
@@ -262,7 +263,7 @@ public class ControlFlowAnalysisTests {
 
         var ast = new ForEachLoop(new Variable("item"), new Variable("items"), body);
 
-        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast);
+        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         var cfg = result.GetControlFlowGraph(ast);
@@ -283,7 +284,7 @@ public class ControlFlowAnalysisTests {
 
         var ast = new ForEachLoop(new Variable("item"), new Variable("items"), body);
 
-        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast);
+        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         var cfg = result.GetControlFlowGraph(ast);
@@ -302,7 +303,7 @@ public class ControlFlowAnalysisTests {
             Wrap(3) // Dead code
         );
 
-        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast);
+        var result = new AnalyzerBuilder().UseThisReferenceContext().UseVariableScopeValidator().UseTypeAndMemberResolver().UseSideEffectAnalysis().UseJumpTargetResolution().UseConstantFolding().UseControlFlowAnalysis().Build().Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // Assert
         var cfg = result.GetControlFlowGraph(ast);
@@ -333,7 +334,7 @@ public class ControlFlowAnalysisTests {
             .UseConstantFolding()
             .UseControlFlowAnalysis()
             .Build()
-            .Analyze(ast);
+            .Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // The loop has no exit edge, so the statement after it cannot execute: it is
         // elided on the unreachable reason alone.
@@ -367,7 +368,7 @@ public class ControlFlowAnalysisTests {
             .UseConstantFolding()
             .UseControlFlowAnalysis()
             .Build()
-            .Analyze(ast);
+            .Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // then branch is dead for const false; else is live
         await Assert.That(result.CanElide(thenB)).IsTrue();
@@ -394,7 +395,7 @@ public class ControlFlowAnalysisTests {
             .UseConstantFolding()
             .UseControlFlowAnalysis()
             .Build()
-            .Analyze(ast);
+            .Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
         // case0 body should be elidable (const 1 doesn't match 0)
         await Assert.That(result.CanElide(case0.Body)).IsTrue();
@@ -549,5 +550,5 @@ public class ControlFlowAnalysisTests {
             .UseConstantFolding()
             .UseControlFlowAnalysis()
             .Build()
-            .Analyze(ast);
+            .Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 }

@@ -4,7 +4,7 @@ using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -96,9 +96,9 @@ public class PrintedSubsetVmTests {
     [Test]
     public async Task Yield_OutsideAnIterator_RejectionNamesYieldAtEveryDoor() {
         var node = new YieldStatement(new Constant(1L));
-        var analysis = Interpreter.Analyze(node);
+        var analysis = CSharpInterpreter.Analyze(node);
         var diagnostic = analysis.Diagnostics.Single(d => d.Code == "IT0001");
-        var compiled = await Assert.That(() => Interpreter.Compile(node)).Throws<InvalidOperationException>();
+        var compiled = await Assert.That(() => CSharpInterpreter.Compile(node)).Throws<InvalidOperationException>();
         await Assert.That(compiled!.Message).Contains(diagnostic.Message);
         var emitted = await Assert.That(() => Poly.Interpretation.Vm.Abi.AbiEmitter.Build(node, analysis, Poly.Interpretation.Vm.CompilationMode.NoDebug))
             .Throws<InvalidOperationException>();
@@ -140,12 +140,12 @@ public class PrintedSubsetVmTests {
             // A statement form (`_ = …;`) is not readable back; the value form is a return.
             var printed = CSharpLanguage.Write(new Return(sample));
             var unit = CSharpLanguage.Read("{ " + printed + " }");
-            var analysis = Interpreter.Analyze(unit);
+            var analysis = CSharpInterpreter.Analyze(unit);
             await Assert.That(analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error))
                 .IsEmpty().Because($"{kind.Name} prints text that must analyze cleanly: {printed}");
 
-            using var reread = Interpreter.Execute(Interpreter.Compile(CSharpScript.ProgramBlock(unit), analysis));
-            using var original = Interpreter.Execute(Interpreter.Compile(sample));
+            using var reread = CSharpInterpreter.Execute(CSharpInterpreter.Compile(CSharpScript.ProgramBlock(unit), analysis));
+            using var original = CSharpInterpreter.Execute(CSharpInterpreter.Compile(sample));
             await Assert.That(reread.Result.Value).IsEqualTo(original.Result.Value)
                 .Because($"an Expanded kind's print re-reads to an executable equivalent ({kind.Name})");
         }
@@ -186,7 +186,7 @@ public class PrintedSubsetVmTests {
 
     private static (Domain Domain, AnalysisResult Analysis) ParseAndAnalyze(string poly) {
         var changes = new PolyDslParser(poly).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         if (!result.Succeeded) {
             var errors = string.Join("; ", result.Analysis.Diagnostics
                 .Where(d => d.Severity == DiagnosticSeverity.Error)

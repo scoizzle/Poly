@@ -12,7 +12,7 @@ internal enum CellSession {
     /// <summary>No extensions: <c>DomainSession.ForExtensions([])</c>.</summary>
     Bare,
 
-    /// <summary>The authoring session (<c>LibraryCatalog.Core.Authoring</c>): the SQL <c>column</c>/<c>table</c> annotations are registered.</summary>
+    /// <summary>The authoring session (<c>TestCatalogs.Core.Authoring</c>): the SQL <c>column</c>/<c>table</c> annotations are registered.</summary>
     Authoring,
 
     /// <summary>The temporal extension: durations (<c>12 days</c>) print and parse.</summary>

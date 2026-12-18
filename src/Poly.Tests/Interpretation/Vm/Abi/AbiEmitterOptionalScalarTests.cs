@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
 namespace Poly.Tests.Interpretation.Vm.Abi;
@@ -13,7 +13,7 @@ namespace Poly.Tests.Interpretation.Vm.Abi;
 public class AbiEmitterOptionalScalarTests {
     private static ITypeSource Analyze(TypeDefinitionNode typeNode) {
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(context, typeNode);
         return context.Declarations();
     }
@@ -34,7 +34,7 @@ public class AbiEmitterOptionalScalarTests {
         new Invoke(new Member(new TypeReference("Branch.ProbeLot"), "Probe"), arguments);
 
     private static bool Run(ITypeSource types, params Node[] arguments) {
-        using var exec = Interpreter.Execute(Interpreter.Compile(Call(arguments), types));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(Call(arguments), types));
         return exec.GetValue<bool>();
     }
 
@@ -79,8 +79,8 @@ public class AbiEmitterOptionalScalarTests {
             Properties: [
                 new PropertyDefinitionNode("Limit", new OptionalTypeReference(TypeReference.To<long>()))
             ]));
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(new New(new TypeReference("Branch.CopyLot"), new Constant(41L)), types));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(new New(new TypeReference("Branch.CopyLot"), new Constant(41L)), types));
         var bag = exec.GetValue<Dictionary<string, object?>>();
         await Assert.That(bag!["Limit"]).IsEqualTo(41L);
     }
@@ -100,8 +100,8 @@ public class AbiEmitterOptionalScalarTests {
             Properties: [
                 new PropertyDefinitionNode("Limit", new OptionalTypeReference(TypeReference.To<long>()))
             ]));
-        using var exec = Interpreter.Execute(
-            Interpreter.Compile(new New(new TypeReference("Branch.OmitLot")), types));
+        using var exec = CSharpInterpreter.Execute(
+            CSharpInterpreter.Compile(new New(new TypeReference("Branch.OmitLot")), types));
         var bag = exec.GetValue<Dictionary<string, object?>>();
         await Assert.That(bag!["Limit"]).IsNull();
     }
@@ -117,7 +117,7 @@ public class AbiEmitterOptionalScalarTests {
                     [new Parameter("count", TypeReference.To<long>())],
                     new Block([]))
             ]));
-        await Assert.That(() => Interpreter.Compile(new New(new TypeReference("Branch.RequiredLot")), types))
+        await Assert.That(() => CSharpInterpreter.Compile(new New(new TypeReference("Branch.RequiredLot")), types))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("no matching constructor");
     }
@@ -126,7 +126,7 @@ public class AbiEmitterOptionalScalarTests {
     public async Task AstMethod_RequiredScalar_Omitted_IsAnalysisError() {
         var age = new Parameter("age", TypeReference.To<long>());
         var types = ProbeType(age, new NotEqual(age, new Constant(null)));
-        await Assert.That(() => Interpreter.Compile(Call(), types))
+        await Assert.That(() => CSharpInterpreter.Compile(Call(), types))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("no matching member");
     }

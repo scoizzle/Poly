@@ -25,7 +25,7 @@ public sealed class ParseAllocationTests {
 
     internal static long MeasureHotelParse() {
         var text = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/hotel.poly"));
-        var session = DomainSession.ForSource(text, LibraryCatalog.ProductAuthoring);
+        var session = DomainSession.ForSource(text, LibraryCatalog.ProductAuthoring, TestCatalogs.Core);
         return DslLimits.RunOnParseStack(() => {
             for (var i = 0; i < 30; i++)
                 _ = new PolyDslParser(text, session).Parse();

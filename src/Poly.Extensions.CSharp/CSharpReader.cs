@@ -5,7 +5,8 @@ using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Ast;
 using Poly.Ast.Nodes;
 
-namespace Poly.Interpretation.CSharp;
+using Poly.Interpretation;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>
 /// Reads C# source back into Poly Syntax AST nodes — the read half of the C#

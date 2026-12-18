@@ -1,6 +1,7 @@
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
+using Poly.Interpretation;
 namespace Poly.Tests.Interpretation;
 
 public class ThisReferenceTests {
@@ -26,7 +27,7 @@ public class ThisReferenceTests {
             .UseThisReferenceContext()
             .UseTypeAndMemberResolver()
             .Build()
-            .Analyze(typeNode);
+            .Analyze(typeNode, settings: CSharpAnalysisSettings.Settings);
         var resolvedType = analysis.GetResolvedType(thisReference);
         var resolvedMember = analysis.GetResolvedMember(memberAccess);
 
@@ -52,7 +53,7 @@ public class ThisReferenceTests {
             .UseThisReferenceContext()
             .UseTypeAndMemberResolver()
             .Build()
-            .Analyze(typeNode);
+            .Analyze(typeNode, settings: CSharpAnalysisSettings.Settings);
         var resolvedType = analysis.GetResolvedType(thisReference);
 
         await Assert.That(resolvedType).IsNotNull();
@@ -78,7 +79,7 @@ public class ThisReferenceTests {
             .UseThisReferenceContext()
             .UseTypeAndMemberResolver()
             .Build()
-            .Analyze(typeNode);
+            .Analyze(typeNode, settings: CSharpAnalysisSettings.Settings);
         var diagnostics = analysis.Diagnostics.Where(static diagnostic => diagnostic.Code == "TH0001").ToArray();
         var resolvedType = analysis.GetResolvedType(thisReference);
 
@@ -107,7 +108,7 @@ public class ThisReferenceTests {
             .UseThisReferenceContext()
             .UseTypeAndMemberResolver()
             .Build()
-            .Analyze(typeNode);
+            .Analyze(typeNode, settings: CSharpAnalysisSettings.Settings);
         var diagnostics = analysis.Diagnostics.Where(static diagnostic => diagnostic.Code == "TH0001").ToArray();
         var resolvedType = analysis.GetResolvedType(thisReference);
         var resolvedMember = analysis.GetResolvedMember(memberAccess);
@@ -137,7 +138,7 @@ public class ThisReferenceTests {
             .UseThisReferenceContext()
             .UseTypeAndMemberResolver()
             .Build()
-            .Analyze(typeNode);
+            .Analyze(typeNode, settings: CSharpAnalysisSettings.Settings);
         var diagnostics = analysis.Diagnostics.Where(static diagnostic => diagnostic.Code == "TH0001").ToArray();
         var resolvedType = analysis.GetResolvedType(thisReference);
 
@@ -154,7 +155,7 @@ public class ThisReferenceTests {
             .UseThisReferenceContext()
             .UseTypeAndMemberResolver()
             .Build()
-            .Analyze(thisReference);
+            .Analyze(thisReference, settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(analysis.Diagnostics.Any(static d => d.Code == "TH0001")).IsFalse();
         await Assert.That(analysis.GetResolvedType(thisReference)).IsNull();

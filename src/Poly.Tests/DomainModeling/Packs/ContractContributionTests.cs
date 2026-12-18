@@ -41,7 +41,7 @@ public sealed class ContractContributionTests {
         };
 
     private static LibraryCatalog Catalog(params IDomainLibrary[] libraries) {
-        var catalog = new LibraryCatalog();
+        var catalog = TestCatalogs.Blank;
         foreach (var library in libraries)
             catalog = catalog.With(library);
         return catalog;
@@ -51,7 +51,7 @@ public sealed class ContractContributionTests {
         var tree = DslSyntaxTree.Parse(poly);
         var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(catalog));
         var changes = new DomainResolver(tree, session).Resolve();
-        var result = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
+        var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         if (!result.Succeeded) {
             throw new InvalidOperationException(
                 "Test domain failed to apply: " +
@@ -62,7 +62,7 @@ public sealed class ContractContributionTests {
 
     [Test]
     public async Task AddContract_OutsideRegister_FailsClosed() {
-        await Assert.That(() => SessionBuilder.CreateEmpty().AddContract(BillingSurface()))
+        await Assert.That(() => SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).AddContract(BillingSurface()))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("Register");
     }
@@ -118,7 +118,7 @@ public sealed class ContractContributionTests {
             ["billing"],
             session);
 
-        var result = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
+        var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
 
         await Assert.That(result.Succeeded).IsTrue();
         var contract = result.Root!.ImportedContracts.Single();
@@ -239,7 +239,7 @@ public sealed class ContractContributionTests {
         var tree = DslSyntaxTree.Parse(printed);
         var session = DomainSession.Create(tree.Uses, new SessionOptions(catalog, ["billing"]));
         var changes = DomainCompilation.WithSeed(new DomainResolver(tree, session).Resolve(), ["billing"], session);
-        var result = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
+        var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         await Assert.That(result.Succeeded).IsTrue();
         var seeded = result.Root.ImportedContracts.Single();
         var original = domain.ImportedContracts.Single();
@@ -281,7 +281,7 @@ public sealed class ContractContributionTests {
 
     [Test]
     public async Task Uses_PinOnIdWithoutContribution_FailsClosed() {
-        var session = DomainSession.ForExtensions([LibraryCatalog.TemporalId]);
+        var session = DomainSession.ForExtensions([LibraryCatalog.TemporalId], TestCatalogs.Core);
 
         var ex = Assert.Throws<GrammarException>(() =>
             new PolyDslParser("domain Shop\nuses temporal 2024-11-20\n", session).Parse());

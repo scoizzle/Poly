@@ -22,7 +22,7 @@ public sealed class DomainPackTests {
     [Test]
     public async Task Load_DuplicateId_Throws() {
         var library = new TestLibrary("dup", _ => { });
-        var host = SessionBuilder.CreateEmpty().Load(new TemporalLibrary());
+        var host = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary());
 
         host.Load(library);
 
@@ -32,7 +32,7 @@ public sealed class DomainPackTests {
 
     [Test]
     public async Task Load_RegistersAnnotationsAndTypeMaps() {
-        var host = SessionBuilder.CreateEmpty().Load(new TemporalLibrary());
+        var host = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary());
 
         host.Load(new TestLibrary("maps", builder => {
             builder.Annotations.Register(new ColumnAnnotationSyntax());

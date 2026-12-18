@@ -2,7 +2,7 @@ using Poly.Interpretation;
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.ControlFlow;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -23,7 +23,7 @@ public class CatchBodyElisionTests {
         .UseConstantFolding()
         .UseControlFlowAnalysis()
         .Build()
-        .Analyze(ast);
+        .Analyze(ast, settings: CSharpAnalysisSettings.Settings);
 
     static (TryCatchFinally Program, Block CatchBody) Build(Node tryBlock) {
         var caught = new Variable("caught");

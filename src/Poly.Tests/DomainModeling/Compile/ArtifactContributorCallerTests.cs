@@ -55,9 +55,9 @@ public sealed class ArtifactContributorCallerTests {
             }
             """;
         var contributor = new HostFileContributor();
-        var catalog = LibraryCatalog.Core.With(new UsesHostLibrary(contributor));
+        var catalog = TestCatalogs.Core.With(new UsesHostLibrary(contributor));
         var session = DomainSession.ForSource(uses, LibraryCatalog.ProductAuthoring, catalog);
-        var result = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(
+        var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(
             new PolyDslParser(uses, session).Parse(), session: session);
         await Assert.That(result.Succeeded).IsTrue();
         var domain = result.Root!;
@@ -147,10 +147,10 @@ public sealed class ArtifactContributorCallerTests {
 
     private static (Domain Domain, AnalysisResult Analysis, DomainSession Session) Evolve(
         string poly, HostFileContributor contributor) {
-        var catalog = LibraryCatalog.Core.With(new HostLibrary(contributor));
+        var catalog = TestCatalogs.Core.With(new HostLibrary(contributor));
         var seed = LibraryCatalog.ProductAuthoring.Append("host-file").ToArray();
         var session = DomainSession.ForSource(poly, seed, catalog);
-        var result = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(
+        var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(
             new PolyDslParser(poly, session).Parse(), session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException(result.FailureSummary ?? "evolution rejected the domain");

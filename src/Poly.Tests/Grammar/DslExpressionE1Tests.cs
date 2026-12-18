@@ -76,7 +76,7 @@ public class DslExpressionE1Tests {
     }
 
     private static DomainSession BuildMagicPackInputs() {
-        var builder = SessionBuilder.CreateEmpty().LoadCore();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore();
         builder.Meaning.Inference.Register(new NumberTyped<MagicLiteral>());
         foreach (var rule in new[] { "expr-primary" })
             builder.ExpressionForms.RegisterFold(rule, "magic", _ => new MagicLiteral(42));
@@ -93,7 +93,7 @@ public class DslExpressionE1Tests {
     }
 
     private static DomainSession BuildDurationPackInputs() {
-        var builder = SessionBuilder.CreateEmpty().LoadCore();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore();
         builder.Meaning.Inference.Register(new NumberTyped<DurationLiteral>());
         foreach (var rule in new[] { "expr-primary" }) {
             builder.ExpressionForms.RegisterFold(rule, "duration", match => {
@@ -118,7 +118,7 @@ public class DslExpressionE1Tests {
             """;
 
         var changes = new PolyDslParser(poly, inputs).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: inputs);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: inputs);
         await Assert.That(result.Succeeded).IsTrue();
 
         var cmp = (Comparison)result.Root!.Types.OfType<Entity>().Single().Policies.Single().Expression;
@@ -128,7 +128,7 @@ public class DslExpressionE1Tests {
         var printed = new DomainDslPrinter(inputs).Print(result.Root!);
         await Assert.That(printed.Contains("MAGIC is 42", StringComparison.Ordinal)).IsTrue();
 
-        var reparsed = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var reparsed = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(printed, inputs).Parse(), session: inputs);
         await Assert.That(reparsed.Succeeded).IsTrue();
         var cmp2 = (Comparison)reparsed.Root!.Types.OfType<Entity>().Single().Policies.Single().Expression;
@@ -148,7 +148,7 @@ public class DslExpressionE1Tests {
             """;
 
         var changes = new PolyDslParser(poly, inputs).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: inputs);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: inputs);
         await Assert.That(result.Succeeded).IsTrue();
 
         var cmp = (Comparison)result.Root!.Types.OfType<Entity>().Single().Policies.Single().Expression;
@@ -159,7 +159,7 @@ public class DslExpressionE1Tests {
         var printed = new DomainDslPrinter(inputs).Print(result.Root!);
         await Assert.That(printed.Contains("12 Days is 12 Days", StringComparison.Ordinal)).IsTrue();
 
-        var reparsed = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var reparsed = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(printed, inputs).Parse(), session: inputs);
         await Assert.That(reparsed.Succeeded).IsTrue();
         var cmp2 = (Comparison)reparsed.Root!.Types.OfType<Entity>().Single().Policies.Single().Expression;

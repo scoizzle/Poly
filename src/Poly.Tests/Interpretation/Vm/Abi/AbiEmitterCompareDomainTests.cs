@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.CSharp;
 
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 using Poly.Introspection;
@@ -26,7 +26,7 @@ namespace Poly.Tests.Interpretation.Vm.Abi;
 /// </summary>
 public class AbiEmitterCompareDomainTests {
     private static long Run(Node body, params object?[] args) {
-        using var exec = Interpreter.Execute(Interpreter.Compile(body), s => s.SetArgs(args));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(body), s => s.SetArgs(args));
         return exec.RawValue;
     }
 
@@ -47,7 +47,7 @@ public class AbiEmitterCompareDomainTests {
     public async Task RequiredDecimal_EqualNull_EmitsNoHeapDeref() {
         var amount = Param<decimal>("amount");
         var body = new Equal(amount, new Constant(null));
-        var built = AbiEmitter.Build(body, Interpreter.Analyze(body), CompilationMode.NoDebug);
+        var built = AbiEmitter.Build(body, CSharpInterpreter.Analyze(body), CompilationMode.NoDebug);
         var scan = VmTree.Read(built.Expression);
         await Assert.That(scan.HeapDerefs.Count).IsEqualTo(0);
     }
@@ -70,21 +70,21 @@ public class AbiEmitterCompareDomainTests {
     /// <summary>The platform defines no <c>decimal == double</c> (C# CS0019; issue 815), so the lowered analysis rejects it (T-18).</summary>
     [Test]
     public async Task DecimalParameter_Equal_DoubleParameter_IsCompileRejected() {
-        var rejected = await Assert.That(() => Interpreter.Compile(new Equal(Param<decimal>("amount"), Param<double>("width")))).Throws<VmCompileRejectedException>();
+        var rejected = await Assert.That(() => CSharpInterpreter.Compile(new Equal(Param<decimal>("amount"), Param<double>("width")))).Throws<VmCompileRejectedException>();
         await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
     /// <summary>The platform defines no <c>decimal == float</c> (C# CS0019; issue 815), so the lowered analysis rejects it (T-18).</summary>
     [Test]
     public async Task DecimalParameter_Equal_FloatParameter_IsCompileRejected() {
-        var rejected = await Assert.That(() => Interpreter.Compile(new Equal(Param<decimal>("amount"), Param<float>("width")))).Throws<VmCompileRejectedException>();
+        var rejected = await Assert.That(() => CSharpInterpreter.Compile(new Equal(Param<decimal>("amount"), Param<float>("width")))).Throws<VmCompileRejectedException>();
         await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
     /// <summary>Was a value test of the same pair with different values; the pair is rejected before any value is read (T-18).</summary>
     [Test]
     public async Task DecimalParameter_Equal_DoubleParameter_DifferentValues_IsCompileRejected() {
-        var rejected = await Assert.That(() => Interpreter.Compile(new Equal(Param<decimal>("amount"), Param<double>("width")))).Throws<VmCompileRejectedException>();
+        var rejected = await Assert.That(() => CSharpInterpreter.Compile(new Equal(Param<decimal>("amount"), Param<double>("width")))).Throws<VmCompileRejectedException>();
         await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
@@ -118,7 +118,7 @@ public class AbiEmitterCompareDomainTests {
     /// </summary>
     [Test]
     public async Task ULongParameter_Equal_SignedMinusOne_IsCompileRejected() {
-        var rejected = await Assert.That(() => Interpreter.Compile(new Equal(new Constant(-1), Param<ulong>("count")))).Throws<VmCompileRejectedException>();
+        var rejected = await Assert.That(() => CSharpInterpreter.Compile(new Equal(new Constant(-1), Param<ulong>("count")))).Throws<VmCompileRejectedException>();
         await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
@@ -155,7 +155,7 @@ public class AbiEmitterCompareDomainTests {
     [Test]
     public async Task DecimalParameter_Equal_DoubleConstant_IsCompileRejected() {
         const decimal exact = 9007199254740993m;
-        var rejected = await Assert.That(() => Interpreter.Compile(new Equal(Param<decimal>("amount"), new Constant((double)exact)))).Throws<VmCompileRejectedException>();
+        var rejected = await Assert.That(() => CSharpInterpreter.Compile(new Equal(Param<decimal>("amount"), new Constant((double)exact)))).Throws<VmCompileRejectedException>();
         await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
@@ -190,7 +190,7 @@ public class AbiEmitterCompareDomainTests {
     public async Task Bool_Ordering_IsCompileRejected() {
         var left = Param<bool>("left");
         var right = Param<bool>("right");
-        await Assert.That(() => Interpreter.Compile(new GreaterThan(left, right)))
+        await Assert.That(() => CSharpInterpreter.Compile(new GreaterThan(left, right)))
             .Throws<VmCompileRejectedException>()
             .WithMessageContaining("\'Boolean\'");
     }
@@ -199,7 +199,7 @@ public class AbiEmitterCompareDomainTests {
     /// <c>bool</c> ordering operator.</summary>
     [Test]
     public async Task BoolConstants_Ordering_IsCompileRejected() {
-        await Assert.That(() => Interpreter.Compile(new GreaterThan(new Constant(true), new Constant(false))))
+        await Assert.That(() => CSharpInterpreter.Compile(new GreaterThan(new Constant(true), new Constant(false))))
             .Throws<VmCompileRejectedException>()
             .WithMessageContaining("\'Boolean\'");
     }
@@ -371,7 +371,7 @@ public class AbiEmitterCompareDomainTests {
 
     private static VmCompileRejectedException? Refusal(Node body) {
         try {
-            Interpreter.Compile(body);
+            CSharpInterpreter.Compile(body);
         }
         catch (VmCompileRejectedException e) {
             return e;
@@ -442,8 +442,8 @@ public class AbiEmitterCompareDomainTests {
 
     [Test]
     public async Task RequiredDecimal_Unseeded_Equality_Throws() {
-        var program = Interpreter.Compile(new Equal(Param<decimal>("left"), Param<decimal>("right")));
-        await Assert.That(() => Interpreter.Execute(program).Dispose())
+        var program = CSharpInterpreter.Compile(new Equal(Param<decimal>("left"), Param<decimal>("right")));
+        await Assert.That(() => CSharpInterpreter.Execute(program).Dispose())
             .Throws<InvalidOperationException>()
             .WithMessage("VM: required Decimal value is absent");
     }
@@ -452,8 +452,8 @@ public class AbiEmitterCompareDomainTests {
     /// not only decimal.</summary>
     [Test]
     public async Task RequiredGuid_Unseeded_Equality_Throws() {
-        var program = Interpreter.Compile(new Equal(Param<Guid>("left"), Param<Guid>("right")));
-        await Assert.That(() => Interpreter.Execute(program).Dispose())
+        var program = CSharpInterpreter.Compile(new Equal(Param<Guid>("left"), Param<Guid>("right")));
+        await Assert.That(() => CSharpInterpreter.Execute(program).Dispose())
             .Throws<InvalidOperationException>()
             .WithMessage("VM: required Guid value is absent");
     }
@@ -470,13 +470,13 @@ public class AbiEmitterCompareDomainTests {
                 new Invoke(new Member(lot, "Right"), [])),
             new Member(lot, "mark"),
         ], [lot]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(body, types));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(body, types));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(2L);
     }
 
     private static ITypeSource StampType() {
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(context, new TypeDefinitionNode(
             "StampLot", "Branch",
             Fields: [
@@ -620,7 +620,7 @@ internal static class EnumComparisonOracle {
             var node = NativeIntegerGrid.Build(kind, Side(type, sides[0], "p0"), Side(type, sides[1], "p1"));
             VmProgram program;
             try {
-                program = Interpreter.Compile(node);
+                program = CSharpInterpreter.Compile(node);
             }
             catch (Exception ex) {
                 mismatches.Add($"{type.Name} {shape} {kind}: VM compile {ex.GetType().Name}: {ex.Message.ReplaceLineEndings(" ")}");
@@ -638,7 +638,7 @@ internal static class EnumComparisonOracle {
                     var expected = (bool)oracle.Invoke(null, [.. arguments])!;
                     string actual;
                     try {
-                        using var exec = Interpreter.Execute(program, [.. arguments]);
+                        using var exec = CSharpInterpreter.Execute(program, [.. arguments]);
                         actual = (exec.RawValue != 0).ToString();
                     }
                     catch (Exception ex) {

@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation.Vm.Abi;
 
@@ -13,8 +13,8 @@ namespace Poly.Tests.Interpretation.Vm.Abi;
 /// </summary>
 public class AbiEmitterNullScalarTests {
     private static ExecutionResult Execute(Node body, params object?[] args) {
-        var program = Interpreter.Compile(body);
-        return Interpreter.Execute(program, s => s.SetArgs(args));
+        var program = CSharpInterpreter.Compile(body);
+        return CSharpInterpreter.Execute(program, s => s.SetArgs(args));
     }
 
     private static long Run(Node body, params object?[] args) {
@@ -108,7 +108,7 @@ public class AbiEmitterNullScalarTests {
     [Test]
     public async Task OptionalScalar_LogicalNot_IsCompileRejected() {
         var flag = new Parameter("flag", new OptionalTypeReference(TypeReference.To<bool>()));
-        await Assert.That(() => Interpreter.Compile(new Not(flag)))
+        await Assert.That(() => CSharpInterpreter.Compile(new Not(flag)))
             .Throws<InvalidOperationException>();
     }
 

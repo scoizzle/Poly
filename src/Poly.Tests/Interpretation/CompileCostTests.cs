@@ -3,7 +3,7 @@ using System.Diagnostics;
 using Poly.Compile;
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.ConstantFolding;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Packs.Product;
 
 namespace Poly.Tests.Interpretation;
@@ -67,7 +67,7 @@ public class CompileCostTests {
     [Arguments("comparison")]
     public async Task Analyze_LeftNestedChainOnBareAst_FinishesWithinTheBound(string shape, CancellationToken cancellationToken) {
         var node = BuildAst(shape, ChainLength);
-        await AssertFinishesWithinBound("analyze " + shape, () => Elapsed(() => Interpreter.Analyze(node)), cancellationToken);
+        await AssertFinishesWithinBound("analyze " + shape, () => Elapsed(() => CSharpInterpreter.Analyze(node)), cancellationToken);
     }
 
     [Test, Timeout(120_000)]
@@ -77,7 +77,7 @@ public class CompileCostTests {
     [Arguments("comparison")]
     public async Task Compile_LeftNestedChainOnBareAst_FinishesWithinTheBound(string shape, CancellationToken cancellationToken) {
         var node = BuildAst(shape, ChainLength);
-        await AssertFinishesWithinBound("compile " + shape, () => Elapsed(() => Interpreter.Compile(node, Interpreter.Analyze(node))), cancellationToken);
+        await AssertFinishesWithinBound("compile " + shape, () => Elapsed(() => CSharpInterpreter.Compile(node, CSharpInterpreter.Analyze(node))), cancellationToken);
     }
 
     private static string PolicyDsl(string expression) => $$"""
@@ -116,7 +116,7 @@ public class CompileCostTests {
         }, cancellationToken);
     }
 
-    private static AnalysisResult Fold(Node ast) => Interpreter.Analyze(ast);
+    private static AnalysisResult Fold(Node ast) => CSharpInterpreter.Analyze(ast);
 
     private static Node Flag(string name = "x") => new Parameter(name, TypeReference.To<bool>());
 

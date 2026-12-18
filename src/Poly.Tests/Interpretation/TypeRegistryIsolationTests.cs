@@ -14,8 +14,8 @@ public class TypeRegistryIsolationTests {
     [Test]
     public async Task TwoAnalyses_DoNotShareTypeRegistries() {
         var pipeline = SharedPipeline();
-        var first = pipeline.Analyze(new TypeDefinitionNode("Alpha"));
-        var second = pipeline.Analyze(new TypeDefinitionNode("Beta"));
+        var first = pipeline.Analyze(new TypeDefinitionNode("Alpha"), settings: CSharpAnalysisSettings.Settings);
+        var second = pipeline.Analyze(new TypeDefinitionNode("Beta"), settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(first.TypeSystem.Resolve("Alpha")).IsNotNull();
         await Assert.That(first.TypeSystem.Resolve("Beta")).IsNull();
@@ -30,7 +30,7 @@ public class TypeRegistryIsolationTests {
         var results = new AnalysisResult[count];
 
         Parallel.For(0, count, index =>
-            results[index] = pipeline.Analyze(new TypeDefinitionNode($"Type{index}")));
+            results[index] = pipeline.Analyze(new TypeDefinitionNode($"Type{index}"), settings: CSharpAnalysisSettings.Settings));
 
         for (var index = 0; index < count; index++) {
             var own = results[index].TypeSystem;
@@ -41,7 +41,7 @@ public class TypeRegistryIsolationTests {
 
     [Test]
     public async Task TypeSystemAnswersAreStableWithinOneAnalysis() {
-        var analysis = SharedPipeline().Analyze(new TypeDefinitionNode("Stable"));
+        var analysis = SharedPipeline().Analyze(new TypeDefinitionNode("Stable"), settings: CSharpAnalysisSettings.Settings);
         var provider = analysis.TypeSystem;
 
         var first = provider.Resolve("Stable");

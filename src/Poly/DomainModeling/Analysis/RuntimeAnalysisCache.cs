@@ -45,6 +45,12 @@ internal static class RuntimeAnalysisCache {
         return GetHolder(domain).Session;
     }
 
+    /// <summary>The domain's bound session, or a fresh session over <paramref name="catalog"/> for its extensions.</summary>
+    internal static DomainSession Session(Domain domain, LibraryCatalog? catalog) {
+        ArgumentNullException.ThrowIfNull(domain);
+        return GetHolder(domain, catalog).Session;
+    }
+
     internal static ExpressionMeaning MeaningFor(Domain? domain) =>
         domain is null ? ExpressionMeaning.Empty : Session(domain).Meaning;
 
@@ -403,7 +409,9 @@ internal static class RuntimeAnalysisCache {
         }
     }
 
-    private static Holder GetHolder(Domain domain) =>
-        Cache.GetValue(domain, static d =>
-            new Holder { Session = DomainSession.ForExtensions(d.Extensions) });
+    // Atomic with Bind's GetValue, so concurrent first-touch Session and Bind on one domain agree on one holder.
+    // The first holder a domain gets wins; a later call with a different catalog does not replace it.
+    private static Holder GetHolder(Domain domain, LibraryCatalog? catalog = null) =>
+        Cache.GetValue(domain, d =>
+            new Holder { Session = DomainSession.ForExtensions(d.Extensions, catalog ?? LibraryCatalog.Core) });
 }

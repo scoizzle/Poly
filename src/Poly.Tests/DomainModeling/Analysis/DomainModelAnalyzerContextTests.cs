@@ -7,10 +7,10 @@ namespace Poly.Tests.DomainModeling.Analysis;
 
 public class DomainModelAnalyzerContextTests {
     private static Domain ParseDomain(string poly) {
-        var ctx = LibraryCatalog.Core.Authoring;
+        var ctx = TestCatalogs.Core.Authoring;
         var parser = new PolyDslParser(poly, ctx);
         var changes = parser.Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException("Domain evolution failed: " +
                 string.Join("; ", result.Analysis.Diagnostics.Where(d =>
@@ -26,7 +26,7 @@ public class DomainModelAnalyzerContextTests {
         var entity = new Entity("Widget", [NameProp], [], [], []);
         var domain = DomainTestFactory.Create("Test", [entity], []);
 
-        var result = DomainModelAnalyzer.Analyze(domain);
+        var result = TestCatalogs.Analyze(domain);
 
         await Assert.That(result).IsNotNull();
     }
@@ -38,7 +38,7 @@ public class DomainModelAnalyzerContextTests {
             Item: entity { Name: Text }
             """);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(analysis.GetMetadata<StorageMappingMetadata>(domain)).IsNull();
     }
 
@@ -50,7 +50,7 @@ public class DomainModelAnalyzerContextTests {
             Item: entity { Name: Text }
             """);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var storage = analysis.GetMetadata<StorageMappingMetadata>(domain);
 
         await Assert.That(storage).IsNotNull();
@@ -65,8 +65,8 @@ public class DomainModelAnalyzerContextTests {
             Item: entity { Name: Text }
             """);
 
-        var resultFirst = DomainModelAnalyzer.Analyze(domain);
-        var resultSecond = DomainModelAnalyzer.Analyze(domain);
+        var resultFirst = TestCatalogs.Analyze(domain);
+        var resultSecond = TestCatalogs.Analyze(domain);
 
         var storageFirst = resultFirst.GetMetadata<StorageMappingMetadata>(domain);
         var storageSecond = resultSecond.GetMetadata<StorageMappingMetadata>(domain);
@@ -97,7 +97,7 @@ public class DomainModelAnalyzerContextTests {
             }
             """);
 
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var storage = analysis.GetMetadata<StorageMappingMetadata>(domain);
 
         await Assert.That(storage).IsNotNull();

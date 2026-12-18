@@ -36,7 +36,7 @@ public sealed class PlatformTargetTests {
         """;
 
     private static LibraryCatalog PlatformCatalog(params IDomainLibrary[] extra) {
-        var catalog = LibraryCatalog.Core.With(new PosixLibrary());
+        var catalog = TestCatalogs.Core.With(new PosixLibrary());
         foreach (var library in extra)
             catalog = catalog.With(library);
         return catalog;
@@ -46,7 +46,7 @@ public sealed class PlatformTargetTests {
         string poly, LibraryCatalog catalog, string? target) {
         var tree = DslSyntaxTree.Parse(poly);
         var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(catalog)).WithTarget(target);
-        var applied = new DomainEvolution(new Domain("_", []))
+        var applied = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
             .ApplyAndAnalyze(new DomainResolver(tree, session).Resolve(), session: session);
         return (applied.Root ?? new Domain("_", []), applied.Analysis, session);
     }
@@ -188,7 +188,7 @@ public sealed class PlatformTargetTests {
     }
 
     private static DomainSession SessionFor(IDomainLibrary library) =>
-        DomainSession.ForExtensions([library.Id], new LibraryCatalog().With(library));
+        DomainSession.ForExtensions([library.Id], TestCatalogs.Blank.With(library));
 
     private static Dictionary<string, Func<Poly.Ast.Nodes.Block>> Bodies(int value) =>
         new(StringComparer.Ordinal) {

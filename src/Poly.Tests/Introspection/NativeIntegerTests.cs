@@ -4,7 +4,7 @@ using System.Reflection;
 using Microsoft.CodeAnalysis;
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
@@ -165,7 +165,7 @@ internal static class NativeIntegerGrid {
         var node = Build(kind, a, b);
         AnalysisResult analysis;
         try {
-            analysis = Interpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
+            analysis = CSharpInterpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
         }
         catch (Exception ex) {
             return new(kind, left, right, oracle.Defined ? "defined: analysis throws" : "undefined: analysis throws", ex.GetType().Name);
@@ -175,7 +175,7 @@ internal static class NativeIntegerGrid {
             return new(kind, left, right, oracle.Defined ? "defined: rejected" : "undefined: rejected", Short(error.Message));
         VmProgram program;
         try {
-            program = Interpreter.Compile(node, analysis);
+            program = CSharpInterpreter.Compile(node, analysis);
         }
         catch (Exception ex) {
             return new(kind, left, right, oracle.Defined ? "defined: emit throws" : "undefined: emit throws", $"{ex.GetType().Name}: {Short(ex.Message)}");
@@ -189,7 +189,7 @@ internal static class NativeIntegerGrid {
             string actual;
             string? asCSharpType = null;
             try {
-                using var exec = Interpreter.Execute(program, right is null ? new object?[] { lv } : new object?[] { lv, rv });
+                using var exec = CSharpInterpreter.Execute(program, right is null ? new object?[] { lv } : new object?[] { lv, rv });
                 actual = Format(Read(exec, root));
                 if (oracle.Defined && oracle.Type != root)
                     asCSharpType = Format(Read(exec, oracle.Type));
@@ -237,15 +237,15 @@ public class NativeIntegerTests {
     [Test]
     public async Task Provider_NintPlusInt_IsTheBuiltInOperator_AndNintIsAPrimitive() {
         var nint = Clr(typeof(nint));
-        var resolution = nint.GetOperator(OperatorKind.Add, Clr(typeof(int)), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+        var resolution = nint.GetOperator(OperatorKind.Add, Clr(typeof(int)), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
         await Assert.That(resolution is { Method: null }).IsTrue();
         await Assert.That(resolution!.ResultTypeDefinition).IsSameReferenceAs(nint);
         await Assert.That(resolution.Parameters.All(p => ReferenceEquals(p.ParameterTypeDefinition, nint))).IsTrue();
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeNames.SpellingOf(nint)).IsEqualTo("nint");
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeNames.SpellingOf(Clr(typeof(nuint)))).IsEqualTo("nuint");
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeNames.SpellingOf(nint)).IsEqualTo("nint");
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeNames.SpellingOf(Clr(typeof(nuint)))).IsEqualTo("nuint");
         await Assert.That(nint.GetRuntimeTypeOrThrow()).IsEqualTo(typeof(nint));
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.SimpleTypeOf(nint))
-            .IsEqualTo(Poly.Interpretation.CSharp.SimpleType.NInt);
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.SimpleTypeOf(nint))
+            .IsEqualTo(Poly.Extensions.CSharp.SimpleType.NInt);
         foreach (var kind in Enum.GetValues<OperatorKind>())
             await Assert.That(nint.Operators.Where(o => o.Kind == kind).Any(static o => o.Method is not null)).IsFalse().Because($"IntPtr's reflected {kind} stands down");
     }
@@ -256,13 +256,13 @@ public class NativeIntegerTests {
     /// </summary>
     [Test]
     public async Task Provider_NintToLongIsImplicitBuiltIn_IntFromNintKeepsTheDeclaredExplicit() {
-        var toLong = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(nint)), Clr(typeof(long)));
+        var toLong = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(nint)), Clr(typeof(long)));
         await Assert.That(toLong?.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
         await Assert.That(toLong!.Method).IsNull();
-        var toInt = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(nint)), Clr(typeof(int)));
+        var toInt = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(nint)), Clr(typeof(int)));
         await Assert.That(toInt?.Kind).IsEqualTo(ConversionOperatorKind.Explicit);
         await Assert.That(toInt!.Method?.Name).IsEqualTo("op_Explicit");
-        var toDecimal = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(nuint)), Clr(typeof(decimal)));
+        var toDecimal = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(nuint)), Clr(typeof(decimal)));
         await Assert.That(toDecimal?.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
     }
 
@@ -276,7 +276,7 @@ public class NativeIntegerTests {
             var expected = CSharpOperatorOracle.Conversion(from, to);
             implicitCount += expected is ConversionOperatorKind.Implicit ? 1 : 0;
             explicitCount += expected is ConversionOperatorKind.Explicit ? 1 : 0;
-            var actual = Poly.Interpretation.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(from), Clr(to));
+            var actual = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(from), Clr(to));
             if (actual?.Kind != expected)
                 mismatches.Add($"{CSharpOperatorOracle.Keyword(from)} -> {CSharpOperatorOracle.Keyword(to)}: C# {expected?.ToString() ?? "none"}, provider {actual?.Kind.ToString() ?? "none"}");
             else if (actual is { Kind: ConversionOperatorKind.Implicit, Method: not null })
@@ -302,16 +302,16 @@ public class NativeIntegerTests {
             // Poly's shift-count policy (C# rejects, Poly defines): Roslyn rejects the cell, and the provider types it as C#
             // types the shift by an int count.
             if (kind is OperatorKind.ShiftLeft or OperatorKind.ShiftRight
-                && CSharpBuiltIns.IsPolicyShiftCount(Poly.Interpretation.CSharp.CSharpTypeSystem.SimpleTypeOf(right))
+                && CSharpBuiltIns.IsPolicyShiftCount(Poly.Extensions.CSharp.CSharpTypeSystem.SimpleTypeOf(right))
                 && IntCountShift(kind, left) is { } shifted) {
                 policy++;
-                var typed = Clr(left).GetOperator(kind, Clr(right!), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)?.ResultTypeDefinition.GetRuntimeType();
+                var typed = Clr(left).GetOperator(kind, Clr(right!), Poly.Extensions.CSharp.CSharpTypeSystem.Shared)?.ResultTypeDefinition.GetRuntimeType();
                 if (oracle.Defined || typed != shifted)
                     mismatches.Add($"{CSharpOperatorOracle.Key(kind, left, right)}: policy, C# {(oracle.Defined ? "defines it" : oracle.Errors)}, provider {(typed is null ? "none" : CSharpOperatorOracle.Keyword(typed))}, int count {CSharpOperatorOracle.Keyword(shifted)}");
                 continue;
             }
             defined += oracle.Defined ? 1 : 0;
-            var resolution = Clr(left).GetOperator(kind, right is null ? null : Clr(right), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+            var resolution = Clr(left).GetOperator(kind, right is null ? null : Clr(right), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
             var actual = resolution?.ResultTypeDefinition.GetRuntimeType();
             if (actual != oracle.Type)
                 mismatches.Add($"{CSharpOperatorOracle.Key(kind, left, right)}: C# {(oracle.Defined ? CSharpOperatorOracle.Keyword(oracle.Type!) : oracle.Errors)}, provider {(actual is null ? "none" : CSharpOperatorOracle.Keyword(actual))}");
@@ -382,11 +382,11 @@ public class NativeIntegerTests {
                 object left = native == typeof(nint) ? (nint)13 : (nuint)13;
                 object right = shift ? 2 : native == typeof(nint) ? (nint)4 : (nuint)4;
                 var node = NativeIntegerGrid.Build(kind, new Constant(left), new Constant(right));
-                var analysis = Interpreter.Analyze(node);
+                var analysis = CSharpInterpreter.Analyze(node);
                 await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message).ToArray()).IsEmpty().Because(kind.ToString());
                 await Assert.That(analysis.GetNodeReplacement(node)).IsNull().Because($"{native.Name} {kind} is not folded");
-                var program = Interpreter.Compile(node, analysis);
-                using var exec = Interpreter.Execute(program);
+                var program = CSharpInterpreter.Compile(node, analysis);
+                using var exec = CSharpInterpreter.Execute(program);
                 var expected = CSharpOperatorOracle.Value(kind, native, shift ? typeof(int) : native, left, right).Value;
                 await Assert.That(NativeIntegerGrid.Format(NativeIntegerGrid.Read(exec, program.RootClrType))).IsEqualTo(NativeIntegerGrid.Format(expected)).Because($"{native.Name} {kind}");
                 swept++;
@@ -398,10 +398,10 @@ public class NativeIntegerTests {
     /// <summary>The writer prints the C# keyword for a native-integer type reference, never the enum member name.</summary>
     [Test]
     public async Task Writer_PrintsTheNativeKeyword() {
-        var printed = new Poly.Interpretation.CSharp.CSharpWriter().Write(new TypeCast(new Variable("x"), TypeReference.To(typeof(nint))));
+        var printed = new Poly.Extensions.CSharp.CSharpWriter().Write(new TypeCast(new Variable("x"), TypeReference.To(typeof(nint))));
         await Assert.That(printed).Contains("(nint)");
         await Assert.That(printed).DoesNotContain("NInt");
-        await Assert.That(Poly.Interpretation.CSharp.CSharpTypeNames.SpellingOf(typeof(nuint))).IsEqualTo("nuint");
+        await Assert.That(Poly.Extensions.CSharp.CSharpTypeNames.SpellingOf(typeof(nuint))).IsEqualTo("nuint");
     }
 
     // ---- fix round 1: casts, assignments and constants outside operators (review F1, F4) ----
@@ -438,11 +438,11 @@ public class NativeIntegerTests {
         var body = new Block([new Assignment(new Variable("p"), Param("i", from)), new Variable("p")], []);
         var seed = Activator.CreateInstance(to)!;
         var node = new Invoke(new Lambda([Param("p", to)], body), new Constant(seed));
-        var analysis = Interpreter.Analyze(node);
+        var analysis = CSharpInterpreter.Analyze(node);
         await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message).ToArray()).IsEmpty();
-        var program = Interpreter.Compile(node, analysis);
+        var program = CSharpInterpreter.Compile(node, analysis);
         foreach (var value in new[] { NativeIntegerGrid.Values[from].Stress, NativeIntegerGrid.Values[from].Plain }) {
-            using var exec = Interpreter.Execute(program, value);
+            using var exec = CSharpInterpreter.Execute(program, value);
             await Assert.That(NativeIntegerGrid.Format(NativeIntegerGrid.Read(exec, program.RootClrType)))
                 .IsEqualTo(NativeIntegerGrid.Format(CSharpOperatorOracle.ConversionValue(from, to, value, implicitOnly: true).Value));
         }
@@ -489,7 +489,7 @@ public class NativeIntegerTests {
                 new PropertyDefinitionNode("Signed", TypeReference.To(typeof(nint)), Getter: new PropertyGetterDefinitionNode()),
                 new PropertyDefinitionNode("Unsigned", TypeReference.To(typeof(nuint)), Getter: new PropertyGetterDefinitionNode())
             ]);
-        var context = Poly.Analysis.AnalysisContext.CreateDefault();
+        var context = Poly.Analysis.AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         new Poly.Interpretation.Analysis.Semantics.TypeDefinitionNodeAnalyzer().Analyze(context, holder);
         var properties = context.TypeSystem.Resolve("NativeHolder")!.Properties.ToDictionary(static p => p.Name, static p => p.MemberTypeDefinition.GetRuntimeType());
         await Assert.That(properties["Signed"]).IsEqualTo(typeof(nint));
@@ -499,10 +499,10 @@ public class NativeIntegerTests {
     /// <summary>A native-integer result reads through GetValue as the native type.</summary>
     [Test]
     public async Task GetValue_OfANativeResult_IsTheNativeValue() {
-        using (var signed = Interpreter.Execute(Interpreter.Compile(new Add(Param("a", typeof(nint)), Param("b", typeof(nint)))), (nint)(-7), (nint)2))
+        using (var signed = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Add(Param("a", typeof(nint)), Param("b", typeof(nint)))), (nint)(-7), (nint)2))
             await Assert.That(signed.GetValue<nint>()).IsEqualTo((nint)(-5));
         var high = unchecked((nuint)0x8000_0000_0000_0005UL);
-        using (var unsigned = Interpreter.Execute(Interpreter.Compile(new Add(Param("a", typeof(nuint)), Param("b", typeof(nuint)))), high, (nuint)2))
+        using (var unsigned = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Add(Param("a", typeof(nuint)), Param("b", typeof(nuint)))), high, (nuint)2))
             await Assert.That(unsigned.GetValue<nuint>()).IsEqualTo(high + 2);
     }
 
@@ -536,10 +536,10 @@ public class NativeIntegerTests {
         var r = right is null ? null : Value(right, rightValue!);
         var expected = CSharpOperatorOracle.Value(kind, left, right, l, r);
         var node = NativeIntegerGrid.Build(kind, Param("a", left), right is null ? null : Param("b", right));
-        var program = Interpreter.Compile(node);
+        var program = CSharpInterpreter.Compile(node);
         string actual;
         try {
-            using var exec = Interpreter.Execute(program, right is null ? new object?[] { l } : new object?[] { l, r });
+            using var exec = CSharpInterpreter.Execute(program, right is null ? new object?[] { l } : new object?[] { l, r });
             actual = NativeIntegerGrid.Format(NativeIntegerGrid.Read(exec, program.RootClrType));
         }
         catch (Exception ex) {
@@ -565,10 +565,10 @@ internal static class NativeConversionGrid {
         AnalysisResult analysis;
         VmProgram program;
         try {
-            analysis = Interpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
+            analysis = CSharpInterpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
             if (Errors(analysis) is { Length: > 0 } errors)
                 return ("rejected", errors);
-            program = Interpreter.Compile(node, analysis);
+            program = CSharpInterpreter.Compile(node, analysis);
         }
         catch (Exception ex) {
             return ("throws", $"{ex.GetType().Name}: {ex.Message}");
@@ -580,7 +580,7 @@ internal static class NativeConversionGrid {
             string actual;
             string? asStated = null;
             try {
-                using var exec = Interpreter.Execute(program, args);
+                using var exec = CSharpInterpreter.Execute(program, args);
                 actual = NativeIntegerGrid.Format(NativeIntegerGrid.Read(exec, program.RootClrType));
                 if (typeDiffers)
                     asStated = NativeIntegerGrid.Format(NativeIntegerGrid.Read(exec, statedType));

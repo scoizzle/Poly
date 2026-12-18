@@ -3,7 +3,7 @@ using System.Reflection;
 
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Tests.DomainModeling.Analysis;
@@ -57,12 +57,12 @@ public class QuoteOnlyLambdaTests {
         var culture = CultureInfo.CurrentCulture;
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         try {
-            var analysis = Interpreter.Analyze(call, provider ?? ClrTypeDefinitionRegistry.Shared);
+            var analysis = CSharpInterpreter.Analyze(call, provider ?? ClrTypeDefinitionRegistry.Shared);
             if (analysis.Diagnostics.FirstOrDefault(static d => d.Severity == DiagnosticSeverity.Error) is { } error)
                 return $"analysis-rejected: {error.Message}";
             Poly.Interpretation.Vm.VmProgram program;
             try {
-                program = Interpreter.Compile(call, analysis);
+                program = CSharpInterpreter.Compile(call, analysis);
             }
             catch (Poly.Interpretation.Vm.Abi.LambdaBridgeRefusalException ex) {
                 return ex.InnerException is null ? $"bridge-rejected: {ex.Message}" : $"bridge-rewrapped: {ex.Message}";
@@ -75,7 +75,7 @@ public class QuoteOnlyLambdaTests {
             }
             BridgeProbeLog.Take();
             try {
-                using var exec = Interpreter.Execute(program, args);
+                using var exec = CSharpInterpreter.Execute(program, args);
             }
             catch (Exception ex) {
                 return $"run-throws: {Unwrap(ex).GetType().Name}: {Unwrap(ex).Message}";
@@ -172,7 +172,7 @@ public class QuoteOnlyLambdaTests {
 
     private static ITypeSource Provider(TypeDefinitionNode typeNode) {
         var analyzer = new TypeDefinitionNodeAnalyzer();
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         analyzer.Analyze(context, typeNode);
         return context.Declarations();
     }

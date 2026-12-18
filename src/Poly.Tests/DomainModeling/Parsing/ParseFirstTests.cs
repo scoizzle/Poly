@@ -27,7 +27,7 @@ public sealed class ParseFirstTests {
             uses temporal
             Item: entity { Due: Date }
             """);
-        var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(LibraryCatalog.Core));
+        var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(TestCatalogs.Core));
         var changes = new DomainResolver(tree, session).Resolve();
 
         var property = changes.OfType<AddPropertyToEntityChange>().Single(c => c.Property.Name == "Due");
@@ -43,7 +43,7 @@ public sealed class ParseFirstTests {
                 Overdue: policy { Now - 12 Days }
             }
             """);
-        var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(LibraryCatalog.Core));
+        var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(TestCatalogs.Core));
         var changes = new DomainResolver(tree, session).Resolve();
 
         var policy = changes.OfType<AddPolicyToEntityChange>().Single(p => p.Policy.Name == "Overdue");
@@ -58,7 +58,7 @@ public sealed class ParseFirstTests {
                 Overdue: policy { Now - 12 Days }
             }
             """);
-        var session = SessionBuilder.CreateEmpty().LoadCore().Build();
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().Build();
 
         await Assert.That(() => new DomainResolver(tree, session).Resolve())
             .Throws<FormatException>()
@@ -71,7 +71,7 @@ public sealed class ParseFirstTests {
             domain Shop
             Item: entity { Code: Text column("CODE") }
             """);
-        var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(LibraryCatalog.Core));
+        var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(TestCatalogs.Core));
 
         await Assert.That(() => new DomainResolver(tree, session).Resolve())
             .Throws<FormatException>()

@@ -23,9 +23,9 @@ public class SqlitePackTests {
         """;
 
     private static Domain ParseDomain(string poly) {
-        var ctx = LibraryCatalog.Core.Authoring;
+        var ctx = TestCatalogs.Core.Authoring;
         var changes = new PolyDslParser(poly, ctx).Parse();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
         if (!result.Succeeded)
             throw new InvalidOperationException("Domain evolution failed");
         return result.Root!;
@@ -39,7 +39,7 @@ public class SqlitePackTests {
 
     [Test]
     public async Task AddPack_Sqlite_OverridesNumberColumnType() {
-        var ctx = SessionBuilder.CreateEmpty().Load(new SqliteLibrary()).Build();
+        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new SqliteLibrary()).Build();
         await Assert.That(ctx.TypeMaps.ToSqlColumnType("Number")).IsEqualTo("INTEGER");
     }
 
@@ -50,7 +50,7 @@ public class SqlitePackTests {
     [Arguments("CreatedAt", "TEXT")]
     public async Task SqliteDefaults_PropertyMapsToColumnType(string property, string sqlType) {
         var domain = ParseDomain(SampleDomain);
-        var ctx = SessionBuilder.CreateEmpty().Load(new TemporalLibrary()).Load(new StorageFacetLibrary()).Load(new SqliteLibrary()).Build();
+        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary()).Load(new SqliteLibrary()).Build();
         var storage = new StorageAnalyzer(domain, typeMaps: ctx.TypeMaps, conventions: ctx.StorageConventions).Analyze();
         var col = storage.Entities.Single().Columns.Single(c => c.Name == property);
         await Assert.That(col.ColumnType).IsEqualTo(sqlType);
@@ -69,7 +69,7 @@ public class SqlitePackTests {
               Kind: Kind
             }
             """);
-        var ctx = SessionBuilder.CreateEmpty().Load(new StorageFacetLibrary()).Load(new SqliteLibrary()).Build();
+        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new StorageFacetLibrary()).Load(new SqliteLibrary()).Build();
         var storage = new StorageAnalyzer(domain, typeMaps: ctx.TypeMaps, conventions: ctx.StorageConventions).Analyze();
         var col = storage.Entities.Single().Columns.Single(c => c.Name == "Kind");
         await Assert.That(col.IsEnum).IsTrue();
@@ -80,12 +80,12 @@ public class SqlitePackTests {
     public async Task SameDomain_GenericVsSqlite_DifferentDefaults() {
         var domain = ParseDomain(SampleDomain);
 
-        var genericCtx = LibraryCatalog.Core.Authoring;
+        var genericCtx = TestCatalogs.Core.Authoring;
         var genericStorage = new StorageAnalyzer(domain, typeMaps: genericCtx.TypeMaps, conventions: genericCtx.StorageConventions).Analyze();
         var generic = genericStorage.Entities.Single().Columns
             .ToDictionary(c => c.Name, StringComparer.Ordinal);
 
-        var sqliteCtx = SessionBuilder.CreateEmpty().Load(new TemporalLibrary()).Load(new StorageFacetLibrary()).Load(new SqliteLibrary()).Build();
+        var sqliteCtx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary()).Load(new SqliteLibrary()).Build();
         var sqliteStorage = new StorageAnalyzer(domain, typeMaps: sqliteCtx.TypeMaps, conventions: sqliteCtx.StorageConventions).Analyze();
         var sqlite = sqliteStorage.Entities.Single().Columns
             .ToDictionary(c => c.Name, StringComparer.Ordinal);
@@ -111,7 +111,7 @@ public class SqlitePackTests {
               Code: Text column("CODE", "VARCHAR2(20)")
             }
             """);
-        var ctx = SessionBuilder.CreateEmpty().Load(new TemporalLibrary()).Load(new StorageFacetLibrary()).Load(new SqliteLibrary()).Build();
+        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary()).Load(new SqliteLibrary()).Build();
         var storage = new StorageAnalyzer(domain, typeMaps: ctx.TypeMaps, conventions: ctx.StorageConventions).Analyze();
         var col = storage.Entities.Single().Columns.Single();
         await Assert.That(col.ColumnName).IsEqualTo("CODE");

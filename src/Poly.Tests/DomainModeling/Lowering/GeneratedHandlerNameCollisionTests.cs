@@ -70,14 +70,14 @@ public class GeneratedHandlerNameCollisionTests {
         string cs;
         try {
             var changes = new PolyDslParser(dsl, session).Parse();
-            var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+            var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
                 .ApplyAndAnalyze(changes, session: session);
             if (!evolved.Succeeded)
                 return evolved.Analysis.Diagnostics.Any(d => d.Code == DomainModelDiagnosticCodes.ReservedMemberName
                     || d.Message.Contains("reserved", StringComparison.OrdinalIgnoreCase))
                     ? null
                     : "analysis failed: " + string.Join("; ", evolved.Analysis.Diagnostics.Select(d => d.Code + " " + d.Message));
-            cs = new Poly.Interpretation.CSharp.CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
+            cs = new Poly.Extensions.CSharp.CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) {
             return ex.Message.Contains("reserved", StringComparison.OrdinalIgnoreCase) ? null : "threw: " + ex.Message;
@@ -125,11 +125,11 @@ public class GeneratedHandlerNameCollisionTests {
     private static (IReadOnlyList<Poly.Analysis.Diagnostic> Errors, string Compile) Verdict(string dsl, string name) {
         var session = ParitySessions.Create(LibraryCatalog.ProductAuthoring);
         var changes = new PolyDslParser(dsl, session).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes, session: session);
         var errors = evolved.Analysis.Diagnostics.Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).ToList();
         if (errors.Count > 0)
             return (errors, "");
-        var cs = new Poly.Interpretation.CSharp.CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
+        var cs = new Poly.Extensions.CSharp.CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
         return ([], string.Join("\n", ExportedCSharp.CompileWithWarningsAsErrors("Verdict" + name, [("N.cs", cs)]).Select(d => d.ToString())));
     }
 

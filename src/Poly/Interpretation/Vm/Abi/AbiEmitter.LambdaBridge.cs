@@ -433,7 +433,8 @@ public static partial class AbiEmitter {
         Expression raw = Condition(
             TypeIs(targetLocal, typeof(object[])),
             Call(null, InvokeHeapClosureInfo, ctx.State, closureLocal, table, argsArray),
-            Call(null, InvokeHostDelegateInfo, targetLocal, hostArgsArray, Constant(returnType, typeof(Type)), ctx.HeapLocal));
+            Call(null, InvokeHostDelegateInfo, targetLocal, hostArgsArray, Constant(returnType, typeof(Type)), ctx.HeapLocal,
+                Constant(ctx.TypeSystem, typeof(ITypeSystem))));
         Expression body;
         if (returnType == typeof(void)) {
             body = Block(raw, Empty());
@@ -1036,7 +1037,7 @@ public static partial class AbiEmitter {
     /// Invoke a host delegate reached through a bridged parameter: a forwarded
     /// parameter may hold a real CLR delegate rather than a VM closure.
     /// </summary>
-    private static long InvokeHostDelegate(object? target, object?[] args, Type returnType, VmManagedObjectHeap heap) {
+    private static long InvokeHostDelegate(object? target, object?[] args, Type returnType, VmManagedObjectHeap heap, ITypeSystem typeSystem) {
         if (target is null)
             throw new InvalidOperationException("VM: invoke of null.");
         if (target is not Delegate hostDelegate)
@@ -1050,7 +1051,7 @@ public static partial class AbiEmitter {
             ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
             throw;
         }
-        return LocalType.Write(result, returnType, heap);
+        return LocalType.Write(result, returnType, heap, typeSystem);
     }
 
     private static readonly MethodInfo InvokeHostDelegateInfo =

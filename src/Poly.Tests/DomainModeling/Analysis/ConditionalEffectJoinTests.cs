@@ -12,7 +12,7 @@ public class ConditionalEffectJoinTests {
     private static EvolutionResult Parse(string dsl) {
         var changes = new PolyDslParser(dsl).Parse();
         var empty = DomainTestFactory.Create("_", [], []);
-        return new DomainEvolution(empty).ApplyAndAnalyze(changes);
+        return new DomainEvolution(TestCatalogs.Core, empty).ApplyAndAnalyze(changes);
     }
 
     private static ValueRange? TotalRange(EvolutionResult result) {

@@ -10,7 +10,7 @@ public class InvokeCallStackScopeTests {
         var parser = new PolyDslParser(dsl);
         var changes = parser.Parse();
         var empty = DomainTestFactory.Create("_", [], []);
-        return new DomainEvolution(empty).ApplyAndAnalyze(changes);
+        return new DomainEvolution(TestCatalogs.Core, empty).ApplyAndAnalyze(changes);
     }
 
     [Test]
@@ -50,10 +50,10 @@ public class InvokeCallStackScopeTests {
     /// </summary>
     private static (Domain Root, AnalysisResult Analysis, EvolutionResult Gated) ParseRecursive(string dsl) {
         var changes = new PolyDslParser(dsl).Parse();
-        var evolution = new DomainEvolution(DomainTestFactory.Create("_", [], []));
+        var evolution = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []));
         var gated = evolution.ApplyAndAnalyze(changes);
         var root = evolution.Apply(changes).Root;
-        return (root, DomainModelAnalyzer.Analyze(root), gated);
+        return (root, TestCatalogs.Analyze(root), gated);
     }
 
     [Test]

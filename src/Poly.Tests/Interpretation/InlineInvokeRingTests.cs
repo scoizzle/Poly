@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -24,7 +24,7 @@ public class InlineInvokeRingTests {
 
     [Test, Timeout(10_000)]
     public async Task SetArgsInvoke_DoesNotClobberTheCallersLiveRingSlot(CancellationToken ct) {
-        using var exec = Interpreter.Execute(Interpreter.Compile(TwoInvokes()));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(TwoInvokes()));
         await Assert.That(exec.GetValue<long>()).IsEqualTo(12L);
     }
 }

@@ -6,11 +6,11 @@ namespace Poly.Tests.Introspection;
 public class ClrConstructorTests {
     [Test]
     public async Task FindMatchingConstructors_UsesParameterCompatibilityRules() {
-        var registry = new ClrTypeDefinitionRegistry();
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
         var type = registry.GetTypeDefinition<ConstructorTarget>();
         var stringType = registry.GetTypeDefinition<string>();
 
-        var constructors = type.FindMatchingConstructors([stringType], Poly.Interpretation.CSharp.CSharpTypeSystem.Shared).ToList();
+        var constructors = type.FindMatchingConstructors([stringType], Poly.Extensions.CSharp.CSharpTypeSystem.Shared).ToList();
 
         await Assert.That(constructors).HasSingleItem();
         await Assert.That(constructors[0].Parameters.Count()).IsEqualTo(2);

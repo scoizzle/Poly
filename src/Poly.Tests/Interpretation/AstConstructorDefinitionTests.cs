@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -23,7 +23,7 @@ public class AstConstructorDefinitionTests {
         var analysis = new AnalyzerBuilder()
             .AddAnalyzer(new TypeDefinitionNodeAnalyzer())
             .Build()
-            .Analyze(typeNode);
+            .Analyze(typeNode, settings: CSharpAnalysisSettings.Settings);
         var resolvedType = analysis.GetMetadata<TypeDefinitionMetadata>(typeNode)?.TypeDefinition;
 
         await Assert.That(resolvedType).IsNotNull();
@@ -64,7 +64,7 @@ public class AstConstructorDefinitionTests {
             .UseThisReferenceContext()
             .UseTypeAndMemberResolver()
             .Build()
-            .Analyze(root);
+            .Analyze(root, settings: CSharpAnalysisSettings.Settings);
         var resolvedConstructor = analysis.GetResolvedMember(newNode) as ITypeConstructor;
         var resolvedType = analysis.GetResolvedType(newNode);
 
@@ -83,10 +83,10 @@ public class AstConstructorDefinitionTests {
             "Sample",
             Constructors: [new ConstructorDefinitionNode()]);
         var tda = new TypeDefinitionNodeAnalyzer();
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         tda.Analyze(ctx, typeNode);
         var newNode = new New(new TypeReference("Sample.Widget"));
-        using var exec = Interpreter.Execute(Interpreter.Compile(newNode, ctx.Declarations()));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(newNode, ctx.Declarations()));
         var bag = exec.GetValue<Dictionary<string, object?>>();
         await Assert.That(bag).IsNotNull();
         await Assert.That(bag!.Count).IsEqualTo(0);
@@ -112,7 +112,7 @@ public class AstConstructorDefinitionTests {
             .UseThisReferenceContext()
             .UseTypeAndMemberResolver()
             .Build()
-            .Analyze(root);
+            .Analyze(root, settings: CSharpAnalysisSettings.Settings);
         var resolvedConstructor = analysis.GetResolvedMember(newNode) as ITypeConstructor;
 
         await Assert.That(resolvedConstructor).IsNotNull();
@@ -145,7 +145,7 @@ public class AstConstructorDefinitionTests {
             .UseThisReferenceContext()
             .UseTypeAndMemberResolver()
             .Build()
-            .Analyze(root);
+            .Analyze(root, settings: CSharpAnalysisSettings.Settings);
         var resolvedConstructor = analysis.GetResolvedMember(newNode) as ITypeConstructor;
 
         await Assert.That(resolvedConstructor).IsNotNull();

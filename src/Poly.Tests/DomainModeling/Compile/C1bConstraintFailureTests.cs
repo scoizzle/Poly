@@ -2,7 +2,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.DomainModeling.Compile;
 
@@ -167,9 +167,9 @@ public class C1bConstraintFailureTests {
     }
 
     private static (Domain Domain, AnalysisResult Analysis, DomainSession Session) Evolve(string poly) {
-        var session = DomainSession.ForSource(poly, [.. LibraryCatalog.ProductAuthoring, "persistence"]);
+        var session = DomainSession.ForSource(poly, [.. LibraryCatalog.ProductAuthoring, "persistence"], TestCatalogs.Core);
         var changes = new PolyDslParser(poly, session).Parse();
-        var result = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
+        var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join("; ",
                 result.Analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)

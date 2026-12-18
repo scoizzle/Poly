@@ -2,7 +2,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Packs.Sqlite;
 
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -20,7 +20,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// shapes covers the mechanism; a sweep over every golden domain re-proved it per domain.
 /// </summary>
 public class CatalogArtifactOracleTests {
-    static readonly LibraryCatalog ProbeCatalog = LibraryCatalog.Core
+    static readonly LibraryCatalog ProbeCatalog = TestCatalogs.Core
         .With(new SqliteLibrary())
         .With(new HttpLibrary());
     static readonly string[] ProbeSeed = [.. LibraryCatalog.ProductAuthoring, "sqlite"];
@@ -152,7 +152,7 @@ public class CatalogArtifactOracleTests {
     static (Domain Domain, ArtifactCatalog Catalog) LowerSample(string poly) {
         var session = DomainSession.ForSource(poly, ProbeSeed, ProbeCatalog);
         var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), ProbeSeed);
-        var outcome = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
+        var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         if (!outcome.Succeeded)
             throw new InvalidOperationException(string.Join("; ",
                 outcome.Analysis.Diagnostics
@@ -166,7 +166,7 @@ public class CatalogArtifactOracleTests {
     static (bool Succeeded, List<Poly.Analysis.Diagnostic> Errors) Analyze(string poly) {
         var session = DomainSession.ForSource(poly, ProbeSeed, ProbeCatalog);
         var changes = DomainCompilation.WithSeed(new PolyDslParser(poly, session).Parse(), ProbeSeed);
-        var outcome = new DomainEvolution(new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
+        var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
         var errors = outcome.Analysis.Diagnostics
             .Where(d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error)
             .ToList();

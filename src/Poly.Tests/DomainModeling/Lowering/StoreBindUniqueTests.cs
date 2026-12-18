@@ -3,7 +3,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
@@ -47,7 +47,7 @@ public class StoreBindUniqueTests {
         // compiles it. The guard the export then holds is the storage port's, and it never names
         // the DEI runtime.
         var domain = ValidDomain.Create("Parking", [entity], extensions: ["persistence"]);
-        var analysis = DomainModelAnalyzer.Analyze(domain);
+        var analysis = TestCatalogs.Analyze(domain);
         var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         var create = ExportedCSharp.ExtractMethod(cs, "static DomainResult<Permit> Create(");
         await Assert.That(create).Contains("var __created = new Permit(");
@@ -74,7 +74,7 @@ public class StoreBindUniqueTests {
               Relabel: action (plate: Text) { assign Plate to plate }
             }
             """, session).Parse();
-        var evolved = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(changes, session: session);
         if (!evolved.Succeeded)
             throw new InvalidOperationException(string.Join("; ", evolved.Analysis.Diagnostics

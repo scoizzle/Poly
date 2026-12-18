@@ -1,4 +1,4 @@
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -32,6 +32,14 @@ public class TypeSystemTests {
     }
 
     [Test]
+    public async Task NeutralClrSystem_BindsAndSpellsNoKeyword() {
+        await Assert.That(ClrTypeSystem.Shared.Bind("int")).IsNull();
+        await Assert.That(ClrTypeSystem.Shared.Spell(Clr(typeof(int)))).IsNull();
+        await Assert.That(CSharpTypeNames.SpellingOf(typeof(int))).IsEqualTo("int");
+        await Assert.That(CSharpTypeNames.TypeOf("int")).IsEqualTo(typeof(int));
+    }
+
+    [Test]
     public async Task CSharp_Relations_AreTheDefinitionsAnswers() {
         var csharp = CSharpTypeSystem.Shared;
         await Assert.That(csharp.IsSame(Clr(typeof(int)), Clr(typeof(int)))).IsTrue();
@@ -43,7 +51,7 @@ public class TypeSystemTests {
         await Assert.That(csharp.IsAssignableWithoutConversion(Clr(typeof(string)), Clr(typeof(object)))).IsFalse();
         await Assert.That(TypeDefinitionExtensions.IsSameType(csharp.Resolve("System.Uri")!, Clr(typeof(Uri)))).IsTrue();
         await Assert.That(csharp.Sources).Contains((ITypeSource)ClrTypeDefinitionRegistry.Shared);
-        await Assert.That(csharp.Target).IsNull().Because("C# over the CLR is a base system");
+        await Assert.That(csharp.Target).IsSameReferenceAs(ClrTypeSystem.Shared).Because("C# layers its rules over the neutral CLR system");
     }
 
     [Test]

@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -14,7 +14,7 @@ public class ArithmeticNodeTests {
         var node = new Add(new Constant(5), new Constant(3));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(8L);
@@ -27,9 +27,9 @@ public class ArithmeticNodeTests {
         var node = new Add(param, new Constant(10));
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var exec5 = Interpreter.Execute(program, s => s.SetArgs(5));
-        using var exec20 = Interpreter.Execute(program, s => s.SetArgs(20));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec5 = CSharpInterpreter.Execute(program, s => s.SetArgs(5));
+        using var exec20 = CSharpInterpreter.Execute(program, s => s.SetArgs(20));
 
         // Assert
         await Assert.That(exec5.GetValue<long>()).IsEqualTo(15L);
@@ -42,7 +42,7 @@ public class ArithmeticNodeTests {
         var node = new Add(new Constant(3.5), new Constant(2.5));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<double>()).IsEqualTo(6.0);
@@ -54,7 +54,7 @@ public class ArithmeticNodeTests {
         var node = new Add(new Constant(5), new Constant(3.5));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<double>()).IsEqualTo(8.5);
@@ -67,7 +67,7 @@ public class ArithmeticNodeTests {
         var node = new Subtract(new Constant(10), new Constant(3));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(7L);
@@ -80,9 +80,9 @@ public class ArithmeticNodeTests {
         var node = new Subtract(param, new Constant(5));
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var exec15 = Interpreter.Execute(program, s => s.SetArgs(15));
-        using var exec8 = Interpreter.Execute(program, s => s.SetArgs(8));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec15 = CSharpInterpreter.Execute(program, s => s.SetArgs(15));
+        using var exec8 = CSharpInterpreter.Execute(program, s => s.SetArgs(8));
 
         // Assert
         await Assert.That(exec15.GetValue<long>()).IsEqualTo(10L);
@@ -95,7 +95,7 @@ public class ArithmeticNodeTests {
         var node = new Subtract(new Constant(5), new Constant(10));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(-5L);
@@ -108,7 +108,7 @@ public class ArithmeticNodeTests {
         var node = new Multiply(new Constant(6), new Constant(7));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
@@ -121,9 +121,9 @@ public class ArithmeticNodeTests {
         var node = new Multiply(param, new Constant(3));
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var exec4 = Interpreter.Execute(program, s => s.SetArgs(4));
-        using var exec10 = Interpreter.Execute(program, s => s.SetArgs(10));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec4 = CSharpInterpreter.Execute(program, s => s.SetArgs(4));
+        using var exec10 = CSharpInterpreter.Execute(program, s => s.SetArgs(10));
 
         // Assert
         await Assert.That(exec4.GetValue<long>()).IsEqualTo(12L);
@@ -136,7 +136,7 @@ public class ArithmeticNodeTests {
         var node = new Multiply(new Constant(4), new Constant(2.5));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<double>()).IsEqualTo(10.0);
@@ -149,7 +149,7 @@ public class ArithmeticNodeTests {
         var node = new Divide(new Constant(20), new Constant(4));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(5L);
@@ -161,7 +161,7 @@ public class ArithmeticNodeTests {
         var node = new Divide(new Constant(7), new Constant(2));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(3L);
@@ -173,7 +173,7 @@ public class ArithmeticNodeTests {
         var node = new Divide(new Constant(7.0), new Constant(2.0));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<double>()).IsEqualTo(3.5);
@@ -186,9 +186,9 @@ public class ArithmeticNodeTests {
         var node = new Divide(param, new Constant(2));
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var exec10 = Interpreter.Execute(program, s => s.SetArgs(10));
-        using var exec21 = Interpreter.Execute(program, s => s.SetArgs(21));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec10 = CSharpInterpreter.Execute(program, s => s.SetArgs(10));
+        using var exec21 = CSharpInterpreter.Execute(program, s => s.SetArgs(21));
 
         // Assert
         await Assert.That(exec10.GetValue<long>()).IsEqualTo(5L);
@@ -202,7 +202,7 @@ public class ArithmeticNodeTests {
         var node = new Modulo(new Constant(10), new Constant(3));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(1L);
@@ -214,7 +214,7 @@ public class ArithmeticNodeTests {
         var node = new Modulo(new Constant(15), new Constant(5));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
@@ -227,9 +227,9 @@ public class ArithmeticNodeTests {
         var node = new Modulo(param, new Constant(7));
 
         // Act
-        var program = Interpreter.Compile(node);
-        using var exec15 = Interpreter.Execute(program, s => s.SetArgs(15));
-        using var exec20 = Interpreter.Execute(program, s => s.SetArgs(20));
+        var program = CSharpInterpreter.Compile(node);
+        using var exec15 = CSharpInterpreter.Execute(program, s => s.SetArgs(15));
+        using var exec20 = CSharpInterpreter.Execute(program, s => s.SetArgs(20));
 
         // Assert
         await Assert.That(exec15.GetValue<long>()).IsEqualTo(1L);
@@ -244,7 +244,7 @@ public class ArithmeticNodeTests {
         var node = new Multiply(add, new Constant(2));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(16L);
@@ -257,7 +257,7 @@ public class ArithmeticNodeTests {
         var node = new Add(multiply, new Constant(4));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(10L);
@@ -271,7 +271,7 @@ public class ArithmeticNodeTests {
         var node = new Subtract(multiply, new Constant(3));
 
         // Act
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
 
         // Assert
         await Assert.That(exec.GetValue<long>()).IsEqualTo(27L);

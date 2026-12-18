@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
@@ -12,10 +12,10 @@ namespace Poly.Tests.Interpretation;
 /// </summary>
 public class IntegerFamilyNarrowingTests {
     private static ExecutionResult Run(Node program) =>
-        Interpreter.Execute(Interpreter.Compile(program));
+        CSharpInterpreter.Execute(CSharpInterpreter.Compile(program));
 
     private static VmTree.Scan Scan(Node program) =>
-        VmTree.Read(AbiEmitter.Build(program, Interpreter.Analyze(program), CompilationMode.NoDebug).Expression);
+        VmTree.Read(AbiEmitter.Build(program, CSharpInterpreter.Analyze(program), CompilationMode.NoDebug).Expression);
 
     /// <summary><c>short s = 32767; s = (short)(s + 1);</c> is -32768, so <c>s &lt; 0</c>.</summary>
     [Test]

@@ -12,7 +12,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// </summary>
 public class ExitBlockTransitionTargetTests {
     private static IReadOnlyList<Diagnostic> ExitTargetErrors(string dsl) {
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(dsl).Parse());
         return result.Analysis.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error && d.Code == DomainModelDiagnosticCodes.ExitBlockTransitionTargetOverridden)
@@ -348,7 +348,7 @@ public class ExitBlockTransitionTargetTests {
         // First run (before DMEFF018) asserted one DMEFF017 and was red at 0; the ruling rejects the
         // exit-block invoke itself (action-only), so the shape now reports DMEFF018 instead.
         await Assert.That(errors).IsEmpty();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], []))
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(Smuggled).Parse());
         var rejected = result.Analysis.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error && d.Code == DomainModelDiagnosticCodes.ExitBlockEffectNotSupported)
@@ -432,7 +432,7 @@ public class ExitBlockTransitionTargetTests {
     [Test]
     public async Task Analyze_DiagnosticAllowance_CannotAcknowledgeDMEFF017() {
         string[] paths = ["D1", "D1/Z", "D1/Z/A", "D1/Z/A/exit", "D1/Z/A/C"];
-        var session = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal()
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal()
             .WithDiagnosticAllowances([.. paths.Select(path => new DiagnosticAllowance("DMEFF017", path, ["perl-1"]))])
             .Build();
         var changes = new PolyDslParser("""
@@ -446,7 +446,7 @@ public class ExitBlockTransitionTargetTests {
               C: stage { }
             }
             """, session).Parse();
-        var domain = new DomainEvolution(new Domain("_", [])).Apply(changes, session: session).Root;
+        var domain = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).Apply(changes, session: session).Root;
         var errors = session.Analyze(domain).Diagnostics
             .Where(d => d.Code == DomainModelDiagnosticCodes.ExitBlockTransitionTargetOverridden)
             .ToList();

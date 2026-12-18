@@ -7,7 +7,8 @@ using Poly.Analysis;
 using Poly.Ast;
 using Poly.Ast.Nodes;
 
-namespace Poly.Interpretation.CSharp;
+using Poly.Interpretation;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>
 /// Prints Poly Syntax AST nodes as C# source through the <see cref="CSharpGrammar"/>
@@ -434,7 +435,7 @@ public sealed class CSharpWriter {
     private string BlockInner(Block block, int indent) {
         var inner = new StringBuilder();
         _declScopes.Push(new LocalScope());
-        var fused = new Dictionary<Variable, string>(ReferenceEqualityComparer.Instance);
+        var fused = new Dictionary<Variable, string>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
         foreach (var v in block.Variables) {
             if (v is not Variable variable)
                 continue;

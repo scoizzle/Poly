@@ -17,6 +17,7 @@
 		<ProjectReference Include="..\Poly\Poly.csproj" />
 		<ProjectReference Include="..\Poly.Mcp\Poly.Mcp.csproj" />
 		<ProjectReference Include="..\Poly.Compile\Poly.Compile.csproj" />
+		<ProjectReference Include="..\Poly.Extensions.CSharp\Poly.Extensions.CSharp.csproj" />
 		<ProjectReference Include="..\polyc\polyc.csproj" />
 		<ProjectReference Include="..\Poly.DslCompiler\Poly.DslCompiler.csproj" />
 		<ProjectReference Include="..\Poly.Packs.Product\Poly.Packs.Product.csproj" />
@@ -28,6 +29,7 @@
 		<Compile Include="..\Poly.Tests\GlobalUsings.cs" Link="Shared\GlobalUsings.cs" />
 		<Compile Include="..\Poly.Tests\DomainModelingUsings.cs" Link="Shared\DomainModelingUsings.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\PackOracleDomains.cs" Link="Shared\PackOracleDomains.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\TestCatalogs.cs" Link="Shared\TestCatalogs.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\GoldenDomains.cs" Link="Shared\GoldenDomains.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\PolySurfaceHarness.cs" Link="Shared\PolySurfaceHarness.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\RoslynReferences.cs" Link="Shared\RoslynReferences.cs" />

@@ -1,7 +1,7 @@
 using System.Linq.Expressions;
 
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
 
@@ -17,8 +17,8 @@ namespace Poly.Tests.Interpretation;
 /// </summary>
 public class VmTreeInvariantTests {
     private static void AssertClean(Node node) {
-        VmTree.AssertInvariants(AbiEmitter.Build(node, Interpreter.Analyze(node), CompilationMode.NoDebug));
-        VmTree.AssertInvariants(AbiEmitter.Build(node, Interpreter.Analyze(node), CompilationMode.Normal));
+        VmTree.AssertInvariants(AbiEmitter.Build(node, CSharpInterpreter.Analyze(node), CompilationMode.NoDebug));
+        VmTree.AssertInvariants(AbiEmitter.Build(node, CSharpInterpreter.Analyze(node), CompilationMode.Normal));
     }
 
     [Test, Timeout(10_000)]
@@ -96,7 +96,7 @@ public class VmTreeInvariantTests {
     public async Task EveryCompileNodeArm_LeavesItsResultInTheRing(CancellationToken ct) {
         var problems = new List<string>();
         foreach (var (label, program) in ArmCases) {
-            var analysis = Interpreter.Analyze(program);
+            var analysis = CSharpInterpreter.Analyze(program);
             // A folded or rewritten case would check the replacement's arm, not this one.
             if (analysis.GetNodeReplacement(program) is { } replaced && !ReferenceEquals(replaced, program)) {
                 problems.Add(
@@ -109,7 +109,7 @@ public class VmTreeInvariantTests {
         }
         foreach (var (label, program) in AstParityTests.Corpus()
             .Select(corpusCase => (corpusCase.Label, corpusCase.Program))) {
-            if (TryBuild(program, Interpreter.Analyze(program)) is { } built)
+            if (TryBuild(program, CSharpInterpreter.Analyze(program)) is { } built)
                 problems.AddRange(CheckRingResult(label, built));
         }
 

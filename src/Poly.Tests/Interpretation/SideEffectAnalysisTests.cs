@@ -16,7 +16,7 @@ public class SideEffectAnalysisTests {
     [Test]
     public async Task Constant_IsPure() {
         var c = new Constant(42L);
-        var result = SideEffectAnalyzerPipeline().Analyze(c);
+        var result = SideEffectAnalyzerPipeline().Analyze(c, settings: CSharpAnalysisSettings.Settings);
         var meta = result.GetMetadata<SideEffectMetadata>(c);
         await Assert.That(meta).IsNotNull();
         await Assert.That(meta!.Effects).IsEqualTo(NodeEffect.None);
@@ -28,7 +28,7 @@ public class SideEffectAnalysisTests {
         var x = new Variable("x");
         var assign = new Assignment(x, new Constant(1L));
         var block = new Block([assign], [x]);
-        var result = SideEffectAnalyzerPipeline().Analyze(block);
+        var result = SideEffectAnalyzerPipeline().Analyze(block, settings: CSharpAnalysisSettings.Settings);
         var meta = result.GetMetadata<SideEffectMetadata>(assign);
         await Assert.That(meta).IsNotNull();
         await Assert.That(meta!.Effects).IsEqualTo(NodeEffect.Write);
@@ -38,7 +38,7 @@ public class SideEffectAnalysisTests {
     public async Task PureNonFinalInBlock_IsElidable() {
         var pure = new Constant(1L);
         var block = new Block([pure, new Constant(2L)]);
-        var result = SideEffectAnalyzerPipeline().Analyze(block);
+        var result = SideEffectAnalyzerPipeline().Analyze(block, settings: CSharpAnalysisSettings.Settings);
         await Assert.That(result.CanElide(pure)).IsTrue();
         await Assert.That(result.CanElide(block.Nodes[^1])).IsFalse();
     }
@@ -48,7 +48,7 @@ public class SideEffectAnalysisTests {
         var pure = new Constant(1L);
         var block = new Block([pure, new Constant(9L)]);
         var settings = AnalysisSettings.Default.With(
-            new SideEffectAnalysisOptions { EmitElisionDiagnostics = true });
+            new SideEffectAnalysisOptions { EmitElisionDiagnostics = true }).With<Poly.Introspection.ITypeSystem>(CSharpTypeSystem.Shared);
         var result = SideEffectAnalyzerPipeline().Analyze(block, settings: settings);
         var reports = result.Diagnostics.Where(d => d.Code == "DEAD_CODE_ELIDABLE").ToArray();
         await Assert.That(reports.Length).IsEqualTo(1);
@@ -60,7 +60,7 @@ public class SideEffectAnalysisTests {
         var x = new Variable("x");
         var assign = new Assignment(x, new Constant(1L));
         var block = new Block([assign, x], [x]);
-        var result = SideEffectAnalyzerPipeline().Analyze(block);
+        var result = SideEffectAnalyzerPipeline().Analyze(block, settings: CSharpAnalysisSettings.Settings);
         var used = result.GetMetadata<AssignmentValueUsedMetadata>(assign);
         await Assert.That(used).IsNotNull();
         await Assert.That(used!.IsValueUsed).IsFalse();
@@ -71,7 +71,7 @@ public class SideEffectAnalysisTests {
         var x = new Variable("x");
         var assign = new Assignment(x, new Constant(1L));
         var block = new Block([assign], [x]);
-        var result = SideEffectAnalyzerPipeline().Analyze(block);
+        var result = SideEffectAnalyzerPipeline().Analyze(block, settings: CSharpAnalysisSettings.Settings);
         var used = result.GetMetadata<AssignmentValueUsedMetadata>(assign);
         await Assert.That(used).IsNotNull();
         await Assert.That(used!.IsValueUsed).IsTrue();
@@ -81,7 +81,7 @@ public class SideEffectAnalysisTests {
     public async Task PureNonFinal_HasElisionMetadata() {
         var pure = new Constant(1L);
         var block = new Block([pure, new Constant(2L)]);
-        var result = SideEffectAnalyzerPipeline().Analyze(block);
+        var result = SideEffectAnalyzerPipeline().Analyze(block, settings: CSharpAnalysisSettings.Settings);
         var elision = result.GetMetadata<ElisionMetadata>(pure);
         await Assert.That(elision).IsNotNull();
         await Assert.That(elision!.CanElide).IsTrue();

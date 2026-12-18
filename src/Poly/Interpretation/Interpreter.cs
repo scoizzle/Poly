@@ -55,17 +55,46 @@ public static class Interpreter {
     public static AnalysisResult Analyze(Node node) =>
         _analyzer.Analyze(node);
 
+    /// <summary>Analyze <paramref name="node"/> with the explicit target type system.</summary>
+    public static AnalysisResult Analyze(Node node, ITypeSystem typeSystem) {
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(typeSystem);
+        return _analyzer.Analyze(node, settings: AnalysisSettings.Default.With(typeSystem));
+    }
+
     /// <summary>
     /// Analyze <paramref name="node"/> with the AST type declarations its source supplies.
     /// The declarations and the root are one compilation unit, so every member body the
     /// root can reach is analyzed in the same result. Emit never analyzes.
     /// </summary>
+    public static AnalysisResult Analyze(Node node, ITypeSource source) =>
+        Analyze(node, source, setup: null);
+
+    /// <summary>Analyze <paramref name="node"/> over <paramref name="source"/> with the root setup callback.</summary>
     public static AnalysisResult Analyze(
         Node node,
         ITypeSource source,
-        Action<AnalysisContext>? setup = null) {
+        Action<AnalysisContext>? setup) {
         ArgumentNullException.ThrowIfNull(source);
         return Analyze(node, [source], setup);
+    }
+
+    /// <summary>Analyze <paramref name="node"/> over <paramref name="source"/> with the explicit target type system.</summary>
+    public static AnalysisResult Analyze(
+        Node node,
+        ITypeSource source,
+        ITypeSystem typeSystem) =>
+        Analyze(node, source, typeSystem, setup: null);
+
+    /// <summary>Analyze <paramref name="node"/> over <paramref name="source"/> with the explicit target type system.</summary>
+    public static AnalysisResult Analyze(
+        Node node,
+        ITypeSource source,
+        ITypeSystem typeSystem,
+        Action<AnalysisContext>? setup) {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(typeSystem);
+        return Analyze(node, [source], typeSystem, setup);
     }
 
     /// <summary>
@@ -74,8 +103,14 @@ public static class Interpreter {
     /// </summary>
     public static AnalysisResult Analyze(
         Node node,
+        IReadOnlyList<ITypeSource> sources) =>
+        Analyze(node, sources, setup: null);
+
+    /// <summary>Analyze <paramref name="node"/> over <paramref name="sources"/> with the root setup callback.</summary>
+    public static AnalysisResult Analyze(
+        Node node,
         IReadOnlyList<ITypeSource> sources,
-        Action<AnalysisContext>? setup = null) {
+        Action<AnalysisContext>? setup) {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(sources);
         return _analyzer.Analyze(
@@ -86,19 +121,71 @@ public static class Interpreter {
             });
     }
 
+    /// <summary>Analyze <paramref name="node"/> over <paramref name="sources"/> with the explicit target type system.</summary>
+    public static AnalysisResult Analyze(
+        Node node,
+        IReadOnlyList<ITypeSource> sources,
+        ITypeSystem typeSystem) =>
+        Analyze(node, sources, typeSystem, setup: null);
+
+    /// <summary>Analyze <paramref name="node"/> over <paramref name="sources"/> with the explicit target type system.</summary>
+    public static AnalysisResult Analyze(
+        Node node,
+        IReadOnlyList<ITypeSource> sources,
+        ITypeSystem typeSystem,
+        Action<AnalysisContext>? setup) {
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(typeSystem);
+        return _analyzer.Analyze(
+            AnalysisRoot(node, sources),
+            setup: context => {
+                context.AddSources(sources);
+                setup?.Invoke(context);
+            },
+            settings: AnalysisSettings.Default.With(typeSystem));
+    }
+
     /// <summary>
     /// Analyze and compile a Syntax program. Analysis errors fail closed.
     /// Diagnostics on AST member bodies the root does not contain are handled by
     /// the emitter's callable path, not by the root gate.
     /// </summary>
-    public static VmProgram Compile(Node node, ITypeSource source, CompilationMode mode = CompilationMode.Normal) =>
+    public static VmProgram Compile(Node node, ITypeSource source) =>
+        Compile(node, [source]);
+
+    /// <summary>Analyze and compile over <paramref name="source"/>.</summary>
+    public static VmProgram Compile(Node node, ITypeSource source, CompilationMode mode) =>
         Compile(node, [source], mode);
+
+    /// <summary>Analyze and compile over <paramref name="source"/> with the explicit target type system.</summary>
+    public static VmProgram Compile(Node node, ITypeSource source, ITypeSystem typeSystem) =>
+        Compile(node, [source], typeSystem);
+
+    /// <summary>Analyze and compile over <paramref name="source"/> with the explicit target type system.</summary>
+    public static VmProgram Compile(Node node, ITypeSource source, ITypeSystem typeSystem, CompilationMode mode) =>
+        Compile(node, [source], typeSystem, mode);
 
     /// <summary>
     /// Analyze and compile a Syntax program over the given sources. Analysis errors fail closed.
     /// </summary>
-    public static VmProgram Compile(Node node, IReadOnlyList<ITypeSource> sources, CompilationMode mode = CompilationMode.Normal) {
+    public static VmProgram Compile(Node node, IReadOnlyList<ITypeSource> sources) =>
+        Compile(node, sources, CompilationMode.Normal);
+
+    /// <summary>Analyze and compile over <paramref name="sources"/> with the given mode.</summary>
+    public static VmProgram Compile(Node node, IReadOnlyList<ITypeSource> sources, CompilationMode mode) {
         var analysis = Analyze(node, sources);
+        FailLoudOnAnalysisErrors(analysis, node);
+        return AbiEmitter.Emit(node, analysis, mode);
+    }
+
+    /// <summary>Analyze and compile over <paramref name="sources"/> with the explicit target type system.</summary>
+    public static VmProgram Compile(Node node, IReadOnlyList<ITypeSource> sources, ITypeSystem typeSystem) =>
+        Compile(node, sources, typeSystem, CompilationMode.Normal);
+
+    /// <summary>Analyze and compile over <paramref name="sources"/> with the explicit target type system.</summary>
+    public static VmProgram Compile(Node node, IReadOnlyList<ITypeSource> sources, ITypeSystem typeSystem, CompilationMode mode) {
+        var analysis = Analyze(node, sources, typeSystem, null);
         FailLoudOnAnalysisErrors(analysis, node);
         return AbiEmitter.Emit(node, analysis, mode);
     }
@@ -119,17 +206,44 @@ public static class Interpreter {
             : new CompilationUnitNode([], null, types, [node]);
     }
 
+    /// <summary>Alias of <see cref="Compile(Node, ITypeSource)"/>.</summary>
+    public static VmProgram CompileChecked(Node node, ITypeSource source) =>
+        Compile(node, source);
+
     /// <summary>Alias of <see cref="Compile(Node, ITypeSource, CompilationMode)"/>.</summary>
-    public static VmProgram CompileChecked(Node node, ITypeSource source, CompilationMode mode = CompilationMode.Normal) =>
+    public static VmProgram CompileChecked(Node node, ITypeSource source, CompilationMode mode) =>
         Compile(node, source, mode);
+
+    /// <summary>Analyze and compile over <paramref name="source"/> with the explicit target type system.</summary>
+    public static VmProgram CompileChecked(Node node, ITypeSource source, ITypeSystem typeSystem) =>
+        Compile(node, source, typeSystem);
+
+    /// <summary>Analyze and compile over <paramref name="source"/> with the explicit target type system.</summary>
+    public static VmProgram CompileChecked(Node node, ITypeSource source, ITypeSystem typeSystem, CompilationMode mode) =>
+        Compile(node, source, typeSystem, mode);
 
     /// <summary>
     /// Analyze and compile a Syntax program. Analysis errors fail closed.
     /// This is the language-VM compile door.
     /// </summary>
-    public static VmProgram Compile(Node node, CompilationMode mode = CompilationMode.Normal) {
+    public static VmProgram Compile(Node node) =>
+        Compile(node, CompilationMode.Normal);
+
+    /// <summary>Analyze and compile a Syntax program with the given mode.</summary>
+    public static VmProgram Compile(Node node, CompilationMode mode) {
         var analysis = _analyzer.Analyze(node);
         FailLoudOnAnalysisErrors(analysis);
+        return AbiEmitter.Emit(node, analysis, mode);
+    }
+
+    /// <summary>Analyze and compile <paramref name="node"/> with the explicit target type system.</summary>
+    public static VmProgram Compile(Node node, ITypeSystem typeSystem) =>
+        Compile(node, typeSystem, CompilationMode.Normal);
+
+    /// <summary>Analyze and compile <paramref name="node"/> with the explicit target type system.</summary>
+    public static VmProgram Compile(Node node, ITypeSystem typeSystem, CompilationMode mode) {
+        var analysis = Analyze(node, typeSystem);
+        FailLoudOnAnalysisErrors(analysis, node);
         return AbiEmitter.Emit(node, analysis, mode);
     }
 
@@ -172,7 +286,11 @@ public static class Interpreter {
     /// Compile a previously-analyzed node. Analysis errors on
     /// <paramref name="analysis"/> fail closed.
     /// </summary>
-    public static VmProgram Compile(Node node, AnalysisResult analysis, CompilationMode mode = CompilationMode.Normal) {
+    public static VmProgram Compile(Node node, AnalysisResult analysis) =>
+        Compile(node, analysis, CompilationMode.Normal);
+
+    /// <summary>Compile a previously-analyzed node with the given mode.</summary>
+    public static VmProgram Compile(Node node, AnalysisResult analysis, CompilationMode mode) {
         FailLoudOnAnalysisErrors(analysis, node);
         return AbiEmitter.Emit(node, analysis, mode);
     }
@@ -185,8 +303,15 @@ public static class Interpreter {
     public static VmProgram Compile(
         Node node,
         AnalysisResult analysis,
+        IReadOnlyList<Parameter> rootParameters) =>
+        Compile(node, analysis, rootParameters, CompilationMode.Normal);
+
+    /// <summary>Compile a root module body with the given mode.</summary>
+    public static VmProgram Compile(
+        Node node,
+        AnalysisResult analysis,
         IReadOnlyList<Parameter> rootParameters,
-        CompilationMode mode = CompilationMode.Normal) {
+        CompilationMode mode) {
         ArgumentNullException.ThrowIfNull(rootParameters);
         FailLoudOnAnalysisErrors(analysis, node);
         return AbiEmitter.Emit(node, analysis, mode, rootParameters);
@@ -201,13 +326,15 @@ public static class Interpreter {
     internal static CompileResult TryCompile(
         Node node,
         IReadOnlyList<ITypeSource> sources,
+        ITypeSystem typeSystem,
         Action<AnalysisContext>? setup,
         IReadOnlyList<Parameter> rootParameters) {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(typeSystem);
         ArgumentNullException.ThrowIfNull(rootParameters);
         try {
-            var analysis = Analyze(node, sources, setup);
+            var analysis = Analyze(node, sources, typeSystem, setup);
             FailLoudOnAnalysisErrors(analysis, node);
             return AbiEmitter.Emit(
                 node, analysis, CompilationMode.Normal, rootParameters.Count == 0 ? null : rootParameters);
@@ -232,6 +359,12 @@ public static class Interpreter {
     /// </summary>
     public static long Execute(Node node) {
         using var result = Execute(Compile(node, CompilationMode.Normal));
+        return result.RawValue;
+    }
+
+    /// <summary>Analyze, compile and execute <paramref name="node"/> with the explicit target type system.</summary>
+    public static long Execute(Node node, ITypeSystem typeSystem) {
+        using var result = Execute(Compile(node, typeSystem, CompilationMode.Normal));
         return result.RawValue;
     }
 

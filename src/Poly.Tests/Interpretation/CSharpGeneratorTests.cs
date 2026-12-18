@@ -1,6 +1,7 @@
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
+using Poly.Interpretation;
 namespace Poly.Tests.Interpretation;
 
 public class CSharpGeneratorTests {

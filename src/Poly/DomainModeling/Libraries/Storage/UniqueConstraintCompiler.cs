@@ -1,7 +1,7 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Interpretation;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Runtime;
 using Poly.Ast;

@@ -2,8 +2,9 @@ using Poly.Analysis;
 using Poly.Ast;
 using Poly.Ast.Nodes;
 using Poly.DomainModeling.Analysis;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
+using Poly.Interpretation;
 namespace Poly.Packs.Product;
 
 // MinimalApiGenerator (Host) — Program.cs host wiring: provider registration, seeding, failure status.

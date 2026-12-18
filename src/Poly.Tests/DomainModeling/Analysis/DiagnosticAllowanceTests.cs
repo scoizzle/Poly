@@ -41,12 +41,12 @@ public class DiagnosticAllowanceTests {
         string poly,
         IReadOnlyList<ObservedFlow>? flows = null,
         IReadOnlyList<DiagnosticAllowance>? allowances = null) {
-        var session = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal()
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal()
             .WithObservedFlows(flows)
             .WithDiagnosticAllowances(allowances)
             .Build();
         var changes = new PolyDslParser(poly, session).Parse();
-        var domain = new DomainEvolution(new Domain("_", [])).Apply(changes, session: session).Root;
+        var domain = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).Apply(changes, session: session).Root;
         return (session, domain, session.Analyze(domain));
     }
 
@@ -234,7 +234,7 @@ public class DiagnosticAllowanceTests {
     [Test]
     public async Task OrdinaryParameterAssign_StaysWarning() {
         var domain = ParameterAssignDomain();
-        var session = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal().Build();
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal().Build();
         var analysis = session.Analyze(domain);
 
         var finding = Of(analysis, "DMEFF008").Single();
@@ -245,7 +245,7 @@ public class DiagnosticAllowanceTests {
 
         // A flow and its allowance elsewhere in the domain do not touch the ordinary assign.
         var flowDomain = ParameterAssignDomain();
-        var flowSession = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal()
+        var flowSession = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal()
             .WithObservedFlows([new ObservedFlow("Customer.Qty", "Order.Qty")])
             .WithDiagnosticAllowances([Allow("DMEFF008", "Orders/Order/Qty")])
             .Build();
@@ -257,7 +257,7 @@ public class DiagnosticAllowanceTests {
         await Assert.That(all.Count(d => d.Message.StartsWith("Observed flow"))).IsEqualTo(1);
 
         // Without the allowance only the flow finding becomes an error; the ordinary one stays.
-        var bareSession = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal()
+        var bareSession = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal()
             .WithObservedFlows([new ObservedFlow("Customer.Qty", "Order.Qty")]).Build();
         var bare = Of(bareSession.Analyze(ParameterAssignDomain()), "DMEFF008").ToList();
         await Assert.That(bare.Single(d => d.Message.StartsWith("Observed flow")).Severity)
@@ -270,7 +270,7 @@ public class DiagnosticAllowanceTests {
     public async Task WithDomain_CarriesFlowsAndAllowances() {
         var flows = new[] { NotesFlow() };
         var allowances = new[] { Allow("DMEFF008", NotesPath) };
-        var session = SessionBuilder.CreateEmpty().LoadCore().LoadTemporal()
+        var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal()
             .WithObservedFlows(flows).WithDiagnosticAllowances(allowances).Build();
         await Assert.That(session.ObservedFlows.Count).IsEqualTo(1);
         await Assert.That(session.DiagnosticAllowances.Count).IsEqualTo(1);
@@ -290,7 +290,7 @@ public class DiagnosticAllowanceTests {
 
     [Test]
     public async Task Bind_DuplicateOrNullElement_Throws() {
-        var builder = SessionBuilder.CreateEmpty().LoadCore();
+        var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore();
         await Assert.That(() => builder.WithObservedFlows([NotesFlow(), NotesFlow()]))
             .Throws<ArgumentException>();
         await Assert.That(() => builder.WithObservedFlows([null!])).Throws<ArgumentException>();

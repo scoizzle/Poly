@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -14,7 +14,7 @@ public class LambdaParameterVmTests {
         CSharpLanguage.Read(source + ";").TopLevelStatements![0];
 
     private static long Execute(Node node) {
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         return exec.RawValue;
     }
 
@@ -90,7 +90,7 @@ public class LambdaParameterVmTests {
         // (s => s.Length)("hi"): `s` has no declared type, so `Length` cannot be
         // resolved. It must fail loudly rather than guess a binding.
         var node = ReadFirstStatement("(s => s.Length)(\"hi\")");
-        await Assert.That(() => Interpreter.Execute(Interpreter.Compile(node)))
+        await Assert.That(() => CSharpInterpreter.Execute(CSharpInterpreter.Compile(node)))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("not resolved");
     }

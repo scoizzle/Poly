@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
 
 namespace Poly.Tests.Interpretation;
@@ -76,11 +76,11 @@ public class InterpretationSieveTests {
 
     /// <summary>Compile a node in NoDebug mode with generous loop limits.</summary>
     private static VmProgram CompileSieve(Node node) =>
-        Interpreter.Compile(node, CompilationMode.NoDebug);
+        CSharpInterpreter.Compile(node, CompilationMode.NoDebug);
 
     /// <summary>Execute a pre-compiled sieve program and return the prime count.</summary>
     private static long RunSieve(VmProgram program) =>
-        Interpreter.Execute(program, s => s.MaxLoopIterations = 100_000_000).RawValue;
+        CSharpInterpreter.Execute(program, s => s.MaxLoopIterations = 100_000_000).RawValue;
 
     // ═══════════════════════════════════════════════════════════════
     // Known prime counts (π(x)) for verification
@@ -128,8 +128,8 @@ public class InterpretationSieveTests {
             new IndexAccess(arr, new Constant(0))
         ], [arr]);
 
-        var program = Interpreter.Compile(body, CompilationMode.NoDebug);
-        long result = Interpreter.Execute(program, s => s.MaxLoopIterations = 100_000).RawValue;
+        var program = CSharpInterpreter.Compile(body, CompilationMode.NoDebug);
+        long result = CSharpInterpreter.Execute(program, s => s.MaxLoopIterations = 100_000).RawValue;
         await Assert.That(result).IsEqualTo(336L);
     }
 
@@ -146,8 +146,8 @@ public class InterpretationSieveTests {
             new IndexAccess(arr, new Constant(0))
         ], [arr, i]);
 
-        var program = Interpreter.Compile(body, CompilationMode.NoDebug);
-        long result = Interpreter.Execute(program, s => s.MaxLoopIterations = 100_000).RawValue;
+        var program = CSharpInterpreter.Compile(body, CompilationMode.NoDebug);
+        long result = CSharpInterpreter.Execute(program, s => s.MaxLoopIterations = 100_000).RawValue;
         // Bits 4,6,8,10 set => (1<<4)|(1<<6)|(1<<8)|(1<<10) = 16+64+256+1024 = 1360
         await Assert.That(result).IsEqualTo(1360L);
     }
@@ -172,8 +172,8 @@ public class InterpretationSieveTests {
             new IndexAccess(arr, new Constant(0))
         ], [arr, i]);
 
-        var program = Interpreter.Compile(body, CompilationMode.NoDebug);
-        long result = Interpreter.Execute(program, s => s.MaxLoopIterations = 100_000).RawValue;
+        var program = CSharpInterpreter.Compile(body, CompilationMode.NoDebug);
+        long result = CSharpInterpreter.Execute(program, s => s.MaxLoopIterations = 100_000).RawValue;
         await Assert.That(result).IsEqualTo(1360L);
     }
 
@@ -189,8 +189,8 @@ public class InterpretationSieveTests {
             i
         ], [i]);
 
-        var program = Interpreter.Compile(body, CompilationMode.NoDebug);
-        long result = Interpreter.Execute(program, s => s.MaxLoopIterations = 100_000).RawValue;
+        var program = CSharpInterpreter.Compile(body, CompilationMode.NoDebug);
+        long result = CSharpInterpreter.Execute(program, s => s.MaxLoopIterations = 100_000).RawValue;
         await Assert.That(result).IsEqualTo(5L);
     }
 
@@ -206,8 +206,8 @@ public class InterpretationSieveTests {
             i
         ], [i]);
 
-        var program = Interpreter.Compile(body, CompilationMode.NoDebug);
-        long result = Interpreter.Execute(program, s => s.MaxLoopIterations = 100_000).RawValue;
+        var program = CSharpInterpreter.Compile(body, CompilationMode.NoDebug);
+        long result = CSharpInterpreter.Execute(program, s => s.MaxLoopIterations = 100_000).RawValue;
         // i should be 11 (first value where i*i > 100)
         await Assert.That(result).IsEqualTo(11L);
     }
@@ -253,8 +253,8 @@ public class InterpretationSieveTests {
             cnt
         ], [bits, i, cnt, w]);
 
-        var program = Interpreter.Compile(body, CompilationMode.NoDebug);
-        long result = Interpreter.Execute(program, s => s.MaxLoopIterations = 100_000).RawValue;
+        var program = CSharpInterpreter.Compile(body, CompilationMode.NoDebug);
+        long result = CSharpInterpreter.Execute(program, s => s.MaxLoopIterations = 100_000).RawValue;
         await Assert.That(result).IsEqualTo(4L);  // π(10) = 4
     }
 }

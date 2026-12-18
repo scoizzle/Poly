@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
 
@@ -24,7 +24,7 @@ public class ForEachDeclaredTypeVmTests {
                 DeclaredType: TypeReference.To<double>()),
             sum
         ], [sum]);
-        using var exec = Interpreter.Execute(Interpreter.Compile(node));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
         await Assert.That(exec.GetValue<double>()).IsEqualTo(2.0);
     }
 
@@ -40,7 +40,7 @@ public class ForEachDeclaredTypeVmTests {
             sum
         ], [sum]);
         // C# has no implicit long-to-int conversion for the loop variable.
-        await Assert.That(() => Interpreter.Compile(node)).Throws<InvalidOperationException>();
+        await Assert.That(() => CSharpInterpreter.Compile(node)).Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -50,7 +50,7 @@ public class ForEachDeclaredTypeVmTests {
             new ForEachLoop(d, new Constant(new long[] { 1L }), new Assignment(d, d),
                 DeclaredType: TypeReference.To<string>())
         ]);
-        await Assert.That(() => Interpreter.Compile(node)).Throws<InvalidOperationException>();
+        await Assert.That(() => CSharpInterpreter.Compile(node)).Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -62,6 +62,6 @@ public class ForEachDeclaredTypeVmTests {
             new ForEachLoop(d, new Constant(new long[] { 1L }), new Assignment(d, d),
                 DeclaredType: TypeReference.To<decimal>())
         ]);
-        await Assert.That(() => Interpreter.Compile(node)).Throws<InvalidOperationException>();
+        await Assert.That(() => CSharpInterpreter.Compile(node)).Throws<InvalidOperationException>();
     }
 }

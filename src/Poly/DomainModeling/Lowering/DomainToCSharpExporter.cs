@@ -1,6 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation.CSharp;
+using Poly.Interpretation;
 
 using Syntactic = Poly.Ast.Nodes;
 using Poly.Analysis;
@@ -14,7 +14,7 @@ namespace Poly.DomainModeling.Lowering;
 /// <summary>
 /// Produces Syntax AST <see cref="TypeDefinitionNode"/> trees from a
 /// <see cref="Domain"/>, suitable for C# code generation via
-/// <see cref="Interpretation.CSharp.CSharpWriter"/>.
+/// prints through <c>Poly.Extensions.CSharp.CSharpWriter</c>.
 ///
 /// Each entity becomes a class with properties, navigation properties (as
 /// <c>IReadOnlyList&lt;T&gt;</c> for collections), lifecycle stages (as enum +

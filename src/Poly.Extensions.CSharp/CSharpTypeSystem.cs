@@ -2,7 +2,7 @@ using System.Collections.Frozen;
 
 using Poly.Introspection.CommonLanguageRuntime;
 
-namespace Poly.Interpretation.CSharp;
+namespace Poly.Extensions.CSharp;
 
 /// <summary>
 /// C# over the CLR: the CLR supplies the definitions (reflection), C# supplies the words (its type keywords) and the
@@ -11,14 +11,19 @@ namespace Poly.Interpretation.CSharp;
 /// declare and applies C#'s rules; a foreign definition's own answer never decides. Its rules for its own definitions
 /// live here or in the CLR host's internals it calls (#998 T9: the definitions answer none of them).
 /// </summary>
-internal sealed class CSharpTypeSystem : ITypeSystem, ICSharpTypeRules, Poly.Interpretation.Analysis.Semantics.IImplicitUsings {
+public sealed class CSharpTypeSystem : ITypeSystem,
+    Poly.Interpretation.Analysis.Semantics.ITypeShapeRules,
+    Poly.Interpretation.Analysis.Semantics.IShiftCountRules,
+    Poly.Interpretation.Analysis.Semantics.INumericConversionRules,
+    Poly.Interpretation.Analysis.Semantics.IImplicitUsings {
     public static CSharpTypeSystem Shared { get; } = new();
 
     internal CSharpTypeSystem() { }
 
     public TypeSystemRules Rules { get; } = new();
 
-    public ITypeSystem? Target => null;
+    /// <summary>C# layers its rules over the neutral CLR system that owns the CLR and AST-collection definitions.</summary>
+    public ITypeSystem? Target => ClrTypeSystem.Shared;
 
     public IReadOnlyList<ITypeSource> Sources { get; } = [ClrTypeDefinitionRegistry.Shared];
 
@@ -131,7 +136,7 @@ internal sealed class CSharpTypeSystem : ITypeSystem, ICSharpTypeRules, Poly.Int
     public TRule? Rule<TRule>() where TRule : class, ITypeSystemRule =>
         Rules.Find<TRule>() ?? this as TRule ?? Target?.Rule<TRule>();
 
-    // ── C#'s own rules (ICSharpTypeRules, #998 T6a) ──
+    // ── The neutral type-semantics rules, answered for C#'s own definitions (#998 T6a) ──
 
     private static readonly FrozenDictionary<Type, SimpleType> SimpleTypes = new Dictionary<Type, SimpleType> {
         [typeof(bool)] = SimpleType.Bool,
@@ -152,7 +157,7 @@ internal sealed class CSharpTypeSystem : ITypeSystem, ICSharpTypeRules, Poly.Int
     }.ToFrozenDictionary();
 
     /// <summary>The C# simple type of a CLR definition; a declared or foreign definition is none.</summary>
-    public SimpleType? SimpleTypeOf(ITypeDefinition definition) =>
+    internal SimpleType? SimpleTypeOf(ITypeDefinition definition) =>
         definition is ClrTypeDefinition clr ? SimpleTypeOf(clr.RuntimeType) : null;
 
     /// <summary>The C# simple type a CLR runtime type denotes; any other type is none.</summary>
@@ -173,4 +178,37 @@ internal sealed class CSharpTypeSystem : ITypeSystem, ICSharpTypeRules, Poly.Int
         Poly.Interpretation.Analysis.Semantics.AstTypeDefinition declared => declared.Form == Poly.Ast.Nodes.TypeDeclarationForm.Struct,
         _ => false,
     };
+
+    Poly.Interpretation.Analysis.Semantics.PrimitiveShape? Poly.Interpretation.Analysis.Semantics.ITypeShapeRules.ShapeOf(ITypeDefinition definition) =>
+        ShapeOf(definition);
+
+    internal Poly.Interpretation.Analysis.Semantics.PrimitiveShape? ShapeOf(ITypeDefinition definition) =>
+        SimpleTypeOf(definition) is { } simple
+            ? simple switch {
+                SimpleType.Bool => Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Boolean,
+                SimpleType.Char => Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Character,
+                SimpleType.SByte => Poly.Interpretation.Analysis.Semantics.PrimitiveShape.SByte,
+                SimpleType.Byte => Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Byte,
+                SimpleType.Short => Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Int16,
+                SimpleType.UShort => Poly.Interpretation.Analysis.Semantics.PrimitiveShape.UInt16,
+                SimpleType.Int => Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Int32,
+                SimpleType.UInt => Poly.Interpretation.Analysis.Semantics.PrimitiveShape.UInt32,
+                SimpleType.Long => Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Int64,
+                SimpleType.ULong => Poly.Interpretation.Analysis.Semantics.PrimitiveShape.UInt64,
+                SimpleType.NInt => Poly.Interpretation.Analysis.Semantics.PrimitiveShape.NativeInt,
+                SimpleType.NUInt => Poly.Interpretation.Analysis.Semantics.PrimitiveShape.NativeUInt,
+                SimpleType.Float => Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Float32,
+                SimpleType.Double => Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Float64,
+                SimpleType.Decimal => Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Decimal,
+                _ => null,
+            }
+            : null;
+
+    public string? KeywordOf(ITypeDefinition definition) => CSharpTypeNames.SpellingOf(definition);
+
+    public bool IsWiderIntegerCount(ITypeDefinition definition) =>
+        CSharpBuiltIns.IsPolicyShiftCount(SimpleTypeOf(definition));
+
+    public ConversionOperatorKind? ImplicitConversion(ITypeDefinition destination, ITypeDefinition source, ITypeSystem system) =>
+        CSharpBuiltIns.NativeIntegerConversionFrom(destination, source, system);
 }

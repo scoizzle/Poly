@@ -128,7 +128,7 @@ public class DslCompilerSqliteOracleTests {
 
     [Test]
     public async Task ForExtensions_Sqlite_RegistersTypeMaps() {
-        var catalog = LibraryCatalog.Core.With(new SqliteLibrary());
+        var catalog = TestCatalogs.Core.With(new SqliteLibrary());
         var session = DomainSession.ForExtensions(
             [LibraryCatalog.TemporalId, LibraryCatalog.StorageFacetsId, "sqlite"],
             catalog);

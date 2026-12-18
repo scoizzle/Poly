@@ -3,10 +3,11 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
+using Poly.Interpretation;
 namespace Poly.Tests.DomainModeling.Runtime;
 
 /// <summary>
@@ -100,7 +101,7 @@ public sealed class DomainResultErasureTests {
         var entry = new TypeDefinitionNode("Entry");
         var holder = new TypeDefinitionNode(
             "Holder", Properties: [new PropertyDefinitionNode("Slot", reference)]);
-        var ctx = AnalysisContext.CreateDefault();
+        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         ctx.AddSource(DomainResultTypeProvider.Instance);
         new TypeDefinitionNodeAnalyzer().Analyze(ctx, new Block([entry, holder]));
         var resolved = ctx.GetMetadata<TypeDefinitionMetadata>(holder)!.TypeDefinition;
@@ -123,7 +124,7 @@ public sealed class DomainResultErasureTests {
         ModuleReport(string poly) {
         var (domain, analysis, session) = StorageDomain.FromDsl(poly);
         var module = RuntimeAnalysisCache.GetOrLower(domain, session, analysis.RequireClean());
-        var vm = DomainSession.AnalyzeModule(module);
+        var vm = DomainSession.AnalyzeModule(module, CSharpTypeSystem.Shared);
 
         return (
             vm.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Error),
@@ -148,7 +149,7 @@ public sealed class DomainResultErasureTests {
                     ])),
             ]);
 
-        var vm = DomainSession.AnalyzeModule([plain, generic, holder]);
+        var vm = DomainSession.AnalyzeModule([plain, generic, holder], CSharpTypeSystem.Shared);
 
         await Assert.That(vm.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Error)).IsEqualTo(0);
         var properties = vm.GetMetadata<TypeDefinitionMetadata>(holder)!.TypeDefinition.Properties;
@@ -179,7 +180,7 @@ public sealed class DomainResultErasureTests {
             .ToList();
         await Assert.That(withoutTwins.Count).IsEqualTo(module.Count);
 
-        var vm = DomainSession.AnalyzeModule(withoutTwins);
+        var vm = DomainSession.AnalyzeModule(withoutTwins, CSharpTypeSystem.Shared);
 
         await Assert.That(vm.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Error)).IsEqualTo(0);
         await Assert.That(vm.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Warning)).IsEqualTo(0);

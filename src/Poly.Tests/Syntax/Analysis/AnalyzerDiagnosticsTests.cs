@@ -6,7 +6,7 @@ public class AnalyzerDiagnosticsTests {
         var analyzer = new AnalyzerBuilder().AddAnalyzer(new DuplicateDiagnosticAnalyzer()).Build();
         var leaf = new Constant(1);
 
-        var result = analyzer.Analyze(leaf);
+        var result = analyzer.Analyze(leaf, settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(result.Diagnostics.Count).IsEqualTo(2);
         await Assert.That(result.Diagnostics[0].Code).IsEqualTo("DUP");
@@ -21,7 +21,7 @@ public class AnalyzerDiagnosticsTests {
             .AddAnalyzer(new ReportPass("a", "A"))
             .AddAnalyzer(new ReportPass("b", "B"))
             .Build();
-        var result = analyzer.Analyze(new Constant(0));
+        var result = analyzer.Analyze(new Constant(0), settings: CSharpAnalysisSettings.Settings);
         await Assert.That(result.Diagnostics.Count).IsEqualTo(2);
         var codes = result.Diagnostics.Select(d => d.Code).ToHashSet();
         await Assert.That(codes.SetEquals(["A", "B"])).IsTrue();
@@ -29,7 +29,7 @@ public class AnalyzerDiagnosticsTests {
 
     [Test]
     public async Task ReportError_SetsHasErrors() {
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         context.ReportError(new Constant(0), "boom", "X");
         await Assert.That(context.HasErrors).IsTrue();
         await Assert.That(context.Diagnostics.Count).IsEqualTo(1);
@@ -37,7 +37,7 @@ public class AnalyzerDiagnosticsTests {
 
     [Test]
     public async Task ReportWarning_DoesNotSetHasErrors() {
-        var context = AnalysisContext.CreateDefault();
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         context.ReportWarning(new Constant(0), "hmm", "W");
         await Assert.That(context.HasErrors).IsFalse();
         await Assert.That(context.Diagnostics.Count).IsEqualTo(1);
@@ -49,7 +49,7 @@ public class AnalyzerDiagnosticsTests {
             .AddAnalyzer(new ReportPass("first", "A"))
             .Build();
 
-        var result = analyzer.Analyze(new Constant(0));
+        var result = analyzer.Analyze(new Constant(0), settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(result.HasErrors).IsTrue();
         await Assert.That(result.Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error)).IsTrue();
@@ -63,7 +63,7 @@ public class AnalyzerDiagnosticsTests {
             .AddAnalyzer(later)
             .Build(AnalysisOptions.FailFast);
 
-        var result = analyzer.Analyze(new Constant(0));
+        var result = analyzer.Analyze(new Constant(0), settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(later.Calls).IsEqualTo(0);
         await Assert.That(result.Telemetry.Passes.Count).IsEqualTo(1);
@@ -78,7 +78,7 @@ public class AnalyzerDiagnosticsTests {
             .AddAnalyzer(later)
             .Build();
 
-        var result = analyzer.Analyze(new Constant(0));
+        var result = analyzer.Analyze(new Constant(0), settings: CSharpAnalysisSettings.Settings);
 
         await Assert.That(later.Calls).IsEqualTo(1);
         await Assert.That(result.Telemetry.Passes.Count).IsEqualTo(2);
@@ -92,7 +92,7 @@ public class AnalyzerDiagnosticsTests {
             .AddAnalyzer(new DuplicateDiagnosticAnalyzer())
             .Build();
 
-        var result = analyzer.Analyze(new Constant(1));
+        var result = analyzer.Analyze(new Constant(1), settings: CSharpAnalysisSettings.Settings);
 
         var names = result.Telemetry.Passes.Select(p => p.PassName).ToHashSet();
         await Assert.That(result.Telemetry.Passes.Count).IsEqualTo(2);

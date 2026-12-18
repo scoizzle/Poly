@@ -28,7 +28,7 @@ public class N1NavigationTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         await Assert.That(result.Relationships().Count).IsEqualTo(1);
@@ -58,7 +58,7 @@ public class N1NavigationTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         await Assert.That(result.Relationships().Count).IsEqualTo(1);
@@ -92,7 +92,7 @@ public class N1NavigationTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         await Assert.That(result.Relationships().Count).IsEqualTo(1);
@@ -123,7 +123,7 @@ public class N1NavigationTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         await Assert.That(result.Relationships().Count).IsEqualTo(1);
@@ -152,7 +152,7 @@ public class N1NavigationTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         await Assert.That(result.Relationships().Count).IsEqualTo(1);
@@ -181,7 +181,7 @@ public class N1NavigationTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         var order = result.Root!.Types.OfType<Entity>().Single(e => e.Name == "Order");
@@ -341,7 +341,7 @@ public class N1NavigationTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Relationships().Count).IsEqualTo(2);
 
@@ -353,7 +353,7 @@ public class N1NavigationTests {
         var parser2 = new PolyDslParser(printed);
         var changes2 = parser2.Parse();
         var emptyDomain2 = DomainTestFactory.Create("_", [], []);
-        var result2 = new DomainEvolution(emptyDomain2).ApplyAndAnalyze(changes2);
+        var result2 = new DomainEvolution(TestCatalogs.Core, emptyDomain2).ApplyAndAnalyze(changes2);
         await Assert.That(result2.Succeeded).IsTrue();
 
         // Structural comparison
@@ -404,7 +404,7 @@ public class N1NavigationTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         await Assert.That(result.Relationships().Count).IsEqualTo(4);
@@ -537,7 +537,7 @@ public class N1NavigationTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         await Assert.That(result.Relationships().Count).IsEqualTo(2);
@@ -563,7 +563,7 @@ public class N1NavigationTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
 
         await Assert.That(result.Relationships().Count).IsEqualTo(1);
@@ -608,7 +608,7 @@ public class N1NavigationTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
         // S-13a: the subscription now has its explicit inverse (Order.trackers via Tracks), so the pair is two relationships.
         await Assert.That(result.Relationships().Count).IsEqualTo(2);
@@ -622,7 +622,7 @@ public class N1NavigationTests {
         var parser2 = new PolyDslParser(printed);
         var changes2 = parser2.Parse();
         var emptyDomain2 = DomainTestFactory.Create("_", [], []);
-        var result2 = new DomainEvolution(emptyDomain2).ApplyAndAnalyze(changes2);
+        var result2 = new DomainEvolution(TestCatalogs.Core, emptyDomain2).ApplyAndAnalyze(changes2);
         await Assert.That(result2.Succeeded).IsTrue();
         // S-13a: the subscription now has its explicit inverse (Order.trackers via Tracks), so the pair is two relationships.
         await Assert.That(result2.Relationships().Count).IsEqualTo(2);
@@ -666,7 +666,7 @@ public class N1NavigationTests {
         var parser = new PolyDslParser(poly);
         var changes = parser.Parse();
         var emptyDomain = DomainTestFactory.Create("_", [], []);
-        var result = new DomainEvolution(emptyDomain).ApplyAndAnalyze(changes);
+        var result = new DomainEvolution(TestCatalogs.Core, emptyDomain).ApplyAndAnalyze(changes);
         await Assert.That(result.Succeeded).IsTrue();
         // S-13a: the subscription now has its explicit inverse (Order.trackers via Tracks), so the pair is two relationships.
         await Assert.That(result.Relationships().Count).IsEqualTo(2);
@@ -681,7 +681,7 @@ public class N1NavigationTests {
         var parser2 = new PolyDslParser(printed);
         var changes2 = parser2.Parse();
         var emptyDomain2 = DomainTestFactory.Create("_", [], []);
-        var result2 = new DomainEvolution(emptyDomain2).ApplyAndAnalyze(changes2);
+        var result2 = new DomainEvolution(TestCatalogs.Core, emptyDomain2).ApplyAndAnalyze(changes2);
         await Assert.That(result2.Succeeded).IsTrue();
         // S-13a: the subscription now has its explicit inverse (Order.trackers via Tracks), so the pair is two relationships.
         await Assert.That(result2.Relationships().Count).IsEqualTo(2);
@@ -723,7 +723,7 @@ public class N1NavigationTests {
             """;
         var (changes, error) = TryParse(Poly);
         await Assert.That(error?.Message).IsNull();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes!);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes!);
         await Assert.That(result.Succeeded).IsTrue();
         var holder = result.Relationships().Single(r => r.Name == "holder");
         await Assert.That(holder.IsOptional).IsTrue();
@@ -733,7 +733,7 @@ public class N1NavigationTests {
         await Assert.That(printed).Contains("holder: one OptNavHolder via tickets optional");
         var (again, againError) = TryParse(printed);
         await Assert.That(againError?.Message).IsNull();
-        var reparsed = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(again!);
+        var reparsed = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(again!);
         await Assert.That(reparsed.Relationships().Single(r => r.Name == "holder").IsOptional).IsTrue();
         await Assert.That(new DomainDslPrinter().Print(reparsed.Root)).IsEqualTo(printed);
     }
@@ -786,7 +786,7 @@ public class N1NavigationTests {
             """;
         var (changes, error) = TryParse(Poly);
         await Assert.That(error?.Message).IsNull();
-        var result = new DomainEvolution(DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes!);
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes!);
         await Assert.That(result.Succeeded).IsTrue();
         var hq = result.Relationships().Single(r => r.Name == "hq");
         await Assert.That(hq.SourceOwnsTarget).IsTrue();

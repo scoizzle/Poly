@@ -14,7 +14,7 @@ public sealed class EntityKeyStorageIndexTests {
 
     private static StorageEntity Storage(Entity entity, string name) {
         var domain = ValidDomain.Create("Test", [entity]);
-        return new StorageAnalyzer(domain, DomainModelAnalyzer.Analyze(domain))
+        return new StorageAnalyzer(domain, TestCatalogs.Analyze(domain))
             .Analyze().Entities.Single(e => e.Name == name);
     }
 

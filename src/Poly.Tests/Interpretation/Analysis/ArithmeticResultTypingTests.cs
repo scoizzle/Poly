@@ -1,6 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.CSharp;
+using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.Tests.Introspection;
@@ -31,7 +31,7 @@ public class ArithmeticResultTypingTests {
 
     private static Type? Stamp(OperatorKind kind, Node left, Node? right, out Poly.Analysis.AnalysisResult analysis) {
         var node = NativeIntegerGrid.Build(kind, left, right);
-        analysis = Interpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
+        analysis = CSharpInterpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
         return analysis.GetResolvedType(node)?.GetRuntimeType();
     }
 
@@ -50,7 +50,7 @@ public class ArithmeticResultTypingTests {
             foreach (var left in Operands)
                 foreach (var right in Operands) {
                     cells++;
-                    var expected = Clr(left).GetOperator(kind, Clr(right), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared)?.ResultTypeDefinition.GetRuntimeType();
+                    var expected = Clr(left).GetOperator(kind, Clr(right), Poly.Extensions.CSharp.CSharpTypeSystem.Shared)?.ResultTypeDefinition.GetRuntimeType();
                     answered += expected is null ? 0 : 1;
                     var actual = Stamp(kind, Param("a", left), Param("b", right));
                     if (actual != expected)
@@ -90,9 +90,9 @@ public class ArithmeticResultTypingTests {
     [Test]
     public async Task CharPlusChar_IsInt32_And195() {
         var node = new Add(new Constant('a'), new Constant('b'));
-        var analysis = Interpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
+        var analysis = CSharpInterpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
         await Assert.That(analysis.GetResolvedType(node)?.GetRuntimeType()).IsEqualTo(typeof(int));
-        using var exec = Interpreter.Execute(Interpreter.Compile(node, analysis));
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node, analysis));
         await Assert.That(exec.GetValue<int>()).IsEqualTo(195);
     }
 
@@ -180,7 +180,7 @@ public class ArithmeticResultTypingTests {
         foreach (var kind in ComparisonKinds)
             foreach (var left in Operands)
                 foreach (var right in Operands) {
-                    var resolution = Clr(left).GetOperator(kind, Clr(right), Poly.Interpretation.CSharp.CSharpTypeSystem.Shared);
+                    var resolution = Clr(left).GetOperator(kind, Clr(right), Poly.Extensions.CSharp.CSharpTypeSystem.Shared);
                     if (resolution is null)
                         continue;
                     answered++;
@@ -229,12 +229,12 @@ public class ArithmeticResultTypingTests {
     [Test]
     public async Task ShapesTheOtherTestsExecute_StayAccepted_AndRunRight() {
         var ulongAndInt = new Add(new Constant(100UL), new Constant(50));
-        using (var exec = Interpreter.Execute(Interpreter.Compile(ulongAndInt)))
+        using (var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(ulongAndInt)))
             await Assert.That(exec.GetValue<ulong>()).IsEqualTo(150UL);
         var byteAndShort = new Add(new Constant((byte)5), new Constant((short)7));
-        var analysis = Interpreter.Analyze(byteAndShort, ClrTypeDefinitionRegistry.Shared);
+        var analysis = CSharpInterpreter.Analyze(byteAndShort, ClrTypeDefinitionRegistry.Shared);
         await Assert.That(analysis.GetResolvedType(byteAndShort)?.GetRuntimeType()).IsEqualTo(typeof(int));
-        using (var exec = Interpreter.Execute(Interpreter.Compile(byteAndShort, analysis)))
+        using (var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(byteAndShort, analysis)))
             await Assert.That(exec.GetValue<int>()).IsEqualTo(12);
     }
 
@@ -272,18 +272,18 @@ public class ArithmeticResultTypingTests {
         Node Sum() => new Add(Param("o", operand), new Constant(1));
         Node Call(string method) => new Invoke(new Member(TypeReference.To(typeof(TypedCalls)), method), Sum());
         foreach (var node in new[] { Sum(), Call(nameof(TypedCalls.TakesInt)), Call(nameof(TypedCalls.TakesObject)), new Block([new Return(Sum())]) }) {
-            var analysis = Interpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
+            var analysis = CSharpInterpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
             await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error).Select(static d => d.Message).ToArray())
                 .IsEquivalentTo([$"arithmetic operand is not numeric (got '{name}' and 'Int32'): no Add operator for these types"]);
         }
     }
 
     private static string Run(Node node, params object?[] args) {
-        var analysis = Interpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
+        var analysis = CSharpInterpreter.Analyze(node, ClrTypeDefinitionRegistry.Shared);
         if (analysis.Diagnostics.FirstOrDefault(static d => d.Severity == Poly.Analysis.DiagnosticSeverity.Error) is { } error)
             return "rejected: " + error.Message;
-        var program = Interpreter.Compile(node, analysis);
-        using var exec = Interpreter.Execute(program, args);
+        var program = CSharpInterpreter.Compile(node, analysis);
+        using var exec = CSharpInterpreter.Execute(program, args);
         return $"{analysis.GetResolvedType(node)?.GetRuntimeType()?.Name}; {NativeIntegerGrid.Format(NativeIntegerGrid.Read(exec, program.RootClrType))}";
     }
 

@@ -28,7 +28,7 @@ public class MermaidAstGeneratorTests {
     [Test]
     public async Task Generate_WithAnalysis_EnrichesLabels() {
         var ast = new Add(new Constant(2L), new Constant(3L));
-        var analysis = Interpreter.Analyze(ast);
+        var analysis = CSharpInterpreter.Analyze(ast);
         var mermaid = new MermaidAstGenerator(analysis).Generate(ast);
         await Assert.That(mermaid).Contains("graph TB");
         await Assert.That(mermaid).Contains("Add");

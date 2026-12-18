@@ -155,7 +155,7 @@ public sealed partial class MinimalApiGenerator {
             return new Constant(1);
         }
 
-        var clr = RuntimeAnalysisCache.ClrTypeName(_domain, typeName);
+        var clr = RuntimeAnalysisCache.TargetSpelling(_domain, typeName);
         if (clr is "string") {
             var length = prop.Constraints.OfType<LengthConstraint>().FirstOrDefault();
             if (length is not null && length.MinLength > 0)

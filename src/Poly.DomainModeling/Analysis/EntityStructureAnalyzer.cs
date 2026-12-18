@@ -51,7 +51,7 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
         var keyPropName = uniqueProp?.Name;
         // Map domain type → host CLR name for natural keys; shadow keys use int.
         var keyClrType = hasNaturalKey
-            ? RuntimeAnalysisCache.ClrTypeName(domain, uniqueProp!.Type.TypeName)
+            ? RuntimeAnalysisCache.TargetSpelling(domain, uniqueProp!.Type.TypeName)
             : "int";
 
         // ── Root detection ────────────────────────────────────

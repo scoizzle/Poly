@@ -265,6 +265,9 @@ public sealed class SessionBuilder {
     private Poly.Introspection.ITypeSystem? _targetTypeSystem;
     private Poly.Introspection.ITypeSystem? _hostTargetTypeSystem;
 
+    /// <summary>The target type system this session will decide by, when one was supplied before build.</summary>
+    public Poly.Introspection.ITypeSystem? TargetTypeSystem => _targetTypeSystem ?? _hostTargetTypeSystem;
+
     /// <summary>Supplies the host language target the domain language layers on when no explicit full target was set.</summary>
     internal SessionBuilder WithHostTargetTypeSystem(Poly.Introspection.ITypeSystem system) {
         ArgumentNullException.ThrowIfNull(system);

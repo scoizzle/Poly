@@ -75,10 +75,23 @@ internal sealed class DomainTypeDefinitionProvider : IQualifiedNameSource, IType
 
     ITypeDefinition? ITypeNameLookup.Lookup(string name) => GetTypeDefinition(name);
 
-    private ITypeDefinition? FromClrName(string name) =>
-        DomainTypeMap.TryPreludeType(_typeMaps.Resolve(name), out var ground)
-            ? Clr(ground)
-            : null;
+    private ITypeDefinition? FromClrName(string name) {
+        var word = _typeMaps.Resolve(name);
+        return DomainTypeSystem.Prelude(word, _typeMaps.IncludesTemporalMappings)
+            ?? DomainTypeSystem.Ground(HostTargetOf(_system), word);
+    }
+
+    private static ITypeSystem HostTargetOf(ITypeSystem system) {
+        var number = DomainTypeSystem.Prelude("Number", includesTemporal: true)!;
+        for (var current = system; current is not null; current = current.Target) {
+            if (current is DomainTypeSystem)
+                continue;
+            var spelling = current.Spell(number);
+            if (spelling is not null && !string.Equals(spelling, "Number", StringComparison.Ordinal))
+                return current;
+        }
+        return system;
+    }
 
     private static ITypeDefinition Clr(Type type) =>
         ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(type)

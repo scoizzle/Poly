@@ -208,7 +208,7 @@ public sealed partial class MinimalApiGenerator {
     private string VisibleType(string typeName) => CSharpEmit.QualifyForHost(_domain, typeName);
 
     private string GetClrTypeName(string domainType) =>
-        VisibleType(RuntimeAnalysisCache.ClrTypeName(_domain, domainType));
+        VisibleType(RuntimeAnalysisCache.TargetSpelling(_domain, domainType));
 
     /// <summary>Generates the Minimal API Program.cs as a Syntax IR compilation unit.</summary>
     public CompilationUnitNode GenerateCompilationUnit(string dbContextName) {

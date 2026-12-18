@@ -64,10 +64,9 @@ public class TypeSystemOwnershipTests {
         await Assert.That(overridden.Bind("Number")).IsNull().Because("short is C#'s, but the prelude holds no Int16");
         await Assert.That(overridden.Bind("Stamp")).IsSameReferenceAs(Clr(typeof(DateTime)));
 
-        await Assert.That(DomainTypeMap.TryPreludeType("byte[]", out var bytes)).IsTrue();
-        await Assert.That(bytes).IsEqualTo(typeof(byte[]));
-        await Assert.That(DomainTypeMap.TryPreludeType("short", out _)).IsFalse();
-        await Assert.That(DomainTypeMap.TryPreludeType("Uri", out _)).IsFalse();
+        await Assert.That(domain.Bind("Binary")?.GetRuntimeType()).IsEqualTo(typeof(byte[]));
+        await Assert.That(domain.Bind("short")).IsNull();
+        await Assert.That(domain.Bind("Uri")).IsNull();
     }
 
     [Test]

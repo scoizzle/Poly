@@ -90,6 +90,24 @@ public class DomainTargetTypeSystemTests {
     }
 
     [Test]
+    public async Task NeutralClrSession_NoTargetSet_KeepsTheDefaultPreludeAndStorageBehavior() {
+        // No target type system was supplied: the session layers the domain language on the neutral CLR system,
+        // still binds prelude words through the neutral map, and storage keeps master's host spellings.
+        var session = SessionBuilder.CreateEmpty().LoadCore().Build();
+        await Assert.That(session.HostTargetTypeSystem)
+            .IsSameReferenceAs(Poly.Introspection.ClrTypeSystem.Shared);
+        var domain = new Domain("Neutral", [
+            new DmPrimitive("Number", PrimitiveSemantics.Number, []),
+            new Entity("Item", [new Property("Amount", new DomainTypeReference("Number"), [])], [], [], []),
+        ]);
+        var analysis = session.Analyze(domain);
+        await Assert.That(analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty()
+            .Because(string.Join("; ", analysis.Diagnostics.Select(d => d.Message)));
+        await Assert.That(session.StorageTypeMaps.ToClrTypeName("Number")).IsEqualTo("long")
+            .Because("with no target set the default neutral CLR system keeps the storage host spelling");
+    }
+
+    [Test]
     public async Task DomainSystem_BindsItsWords_OnItsTarget_AndSpellsThemBack() {
         var domain = new DomainTypeSystem(new DomainTypeMap(), CSharpTypeSystem.Shared);
         var clr = Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared;

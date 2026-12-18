@@ -5,6 +5,7 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Meaning;
+using Poly.Introspection.CommonLanguageRuntime;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -66,16 +67,18 @@ public static class RuntimeAnalysisCache {
     internal static ExpressionFormRegistry FormsFor(Domain? domain) =>
         domain is null ? new ExpressionFormRegistry() : Session(domain).ExpressionForms;
 
-    public static string ClrTypeName(Domain? domain, string domainType) =>
+    /// <summary>The session target's spelling of the prelude definition a domain word binds, else the
+    /// word's neutral spelling.</summary>
+    public static string TargetSpelling(Domain? domain, string domainType) =>
         domain is null
             ? new DomainTypeMap().Resolve(domainType)
-            : Session(domain).TypeMaps.Resolve(domainType);
+            : Session(domain).TargetSpelling(domainType);
 
-    /// <summary>The CLR type a domain word maps to in the prelude, or null when it maps to none.</summary>
+    /// <summary>The runtime type of the prelude definition a domain word binds, or null when it binds none.</summary>
     internal static Type? ResolveClrType(Domain domain, string domainType)
     {
         ArgumentNullException.ThrowIfNull(domain);
-        return DomainTypeMap.TryPreludeType(ClrTypeName(domain, domainType), out var type) ? type : null;
+        return Session(domain).BindDomainType(domainType)?.GetRuntimeType();
     }
 
     /// <summary>True when the domain word maps to a non-nullable CLR value type in the prelude.</summary>

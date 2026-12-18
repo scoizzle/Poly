@@ -219,7 +219,8 @@ public sealed partial class ModuleInstanceExecutor {
             _ => null
         };
 
-    private static Type? DomainPrimitive(string typeName) =>
-        DomainTypeMap.TryPreludeType(new DomainTypeMap().Resolve(typeName), out var ground)
-            ? ground : null;
+    private static Type? DomainPrimitive(string typeName) {
+        var maps = new DomainTypeMap();
+        return DomainTypeSystem.PreludeType(maps.Resolve(typeName), maps.IncludesTemporalMappings);
+    }
 }

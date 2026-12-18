@@ -228,7 +228,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     }
 
     private static string Unmodeled(Domain domain, string typeName) {
-        var clr = RuntimeAnalysisCache.ClrTypeName(domain, typeName);
+        var clr = RuntimeAnalysisCache.TargetSpelling(domain, typeName);
         return string.Equals(clr, typeName, StringComparison.Ordinal)
             ? "cannot be modeled: no declared type or primitive mapping defines it"
             : $"cannot be modeled: it maps to the CLR type '{clr}', which the type model has no primitive for";

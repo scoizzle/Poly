@@ -129,6 +129,8 @@ public static class LibrarySelection {
         SessionOptions.ValidateIds(options.ImplicitIds, nameof(SessionOptions.ImplicitIds));
         SessionOptions.ValidateIds(options.HostIds, nameof(SessionOptions.HostIds));
         var builder = SessionBuilder.CreateEmpty();
+        if (options.TargetTypeSystem is not null)
+            builder.WithHostTargetTypeSystem(options.TargetTypeSystem);
         builder.LoadCore();
         if (!ids.Any(id => string.Equals(id, LibraryCatalog.TemporalId, StringComparison.Ordinal)))
             builder.LoadTemporal();

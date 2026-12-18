@@ -264,6 +264,22 @@ public sealed partial class DomainSession {
     /// layered on the host catalog's target, else on the neutral CLR system (#998 T4d, T5).</summary>
     public Poly.Introspection.ITypeSystem TargetTypeSystem { get; }
 
+    /// <summary>The host target type system the domain language is layered on: the target beneath the domain
+    /// system, or the explicit target when one was supplied. This is the system that spells target words.</summary>
+    public Poly.Introspection.ITypeSystem HostTargetTypeSystem =>
+        TargetTypeSystem is DomainTypeSystem { Target: { } target } ? target : TargetTypeSystem;
+
+    /// <summary>The spelling the session's target gives the prelude definition a domain word binds, else the word's
+    /// neutral spelling. A target that spells no definition yields the neutral word.</summary>
+    public string TargetSpelling(string domainType) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(domainType);
+        return TypeMaps.TargetSpelling(domainType, HostTargetTypeSystem) ?? TypeMaps.Resolve(domainType);
+    }
+
+    /// <summary>The prelude definition a domain word binds on this session, or null.</summary>
+    internal Poly.Introspection.ITypeDefinition? BindDomainType(string domainType) =>
+        (TargetTypeSystem as DomainTypeSystem ?? new DomainTypeSystem(TypeMaps, TargetTypeSystem)).Bind(domainType);
+
     /// <summary>The type system the lowered operation module is analyzed in: the host target beneath the domain
     /// language layer (the module holds CLR types and lowered Syntax, not domain words).</summary>
     internal Poly.Introspection.ITypeSystem ModuleTypeSystem => TargetTypeSystem.Target ?? TargetTypeSystem;

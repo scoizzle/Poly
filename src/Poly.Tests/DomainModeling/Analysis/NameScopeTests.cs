@@ -362,7 +362,7 @@ public sealed class NameScopeTests {
     [Test]
     public async Task ReservedModuleRows_IncludeTheScaffoldingTypes() {
         // Presence, not an exact list: other slices append module rows by PR.
-        var moduleRows = ReservedNames.All
+        var moduleRows = ReservedNames.AllFor(CSharpTypeSystem.Shared)
             .Where(r => r.Kind is ReservedKind.GeneratedType or ReservedKind.Namespace)
             .Select(r => r.Name)
             .ToHashSet(StringComparer.Ordinal);

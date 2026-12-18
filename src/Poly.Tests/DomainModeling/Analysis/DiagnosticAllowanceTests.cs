@@ -271,7 +271,8 @@ public class DiagnosticAllowanceTests {
         var flows = new[] { NotesFlow() };
         var allowances = new[] { Allow("DMEFF008", NotesPath) };
         var session = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).LoadCore().LoadTemporal()
-            .WithObservedFlows(flows).WithDiagnosticAllowances(allowances).Build();
+            .WithObservedFlows(flows).WithDiagnosticAllowances(allowances)
+            .Build(SessionOptions.Bare(TestCatalogs.Core));
         await Assert.That(session.ObservedFlows.Count).IsEqualTo(1);
         await Assert.That(session.DiagnosticAllowances.Count).IsEqualTo(1);
 

@@ -1,7 +1,8 @@
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 
-namespace Poly.DomainModeling.Meaning;
+namespace Poly.DomainModeling.Libraries.Storage;
 
 /// <summary>
 /// A storage convention that can adjust column- and entity-level storage

@@ -51,6 +51,15 @@ public static class RuntimeAnalysisCache {
         return GetHolder(domain, catalog).Session;
     }
 
+    /// <summary>The session already bound to <paramref name="domain"/>, or null when none has been bound.</summary>
+    internal static DomainSession? BoundSession(Domain domain) {
+        ArgumentNullException.ThrowIfNull(domain);
+        if (!Cache.TryGetValue(domain, out var holder))
+            return null;
+        lock (holder)
+            return holder.Session;
+    }
+
     internal static ExpressionMeaning MeaningFor(Domain? domain) =>
         domain is null ? ExpressionMeaning.Empty : Session(domain).Meaning;
 

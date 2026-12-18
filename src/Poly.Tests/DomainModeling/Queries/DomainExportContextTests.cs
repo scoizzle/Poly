@@ -1,3 +1,4 @@
+using Poly.Compile;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Queries;
@@ -36,6 +37,38 @@ public class DomainExportContextTests {
     private static Domain WithPolicy(string name) => new Domain("Lazy", [
         new Entity("Item", [], [], name.Length == 0 ? [] : [new Policy(name, DomainExpression.Literal(true))], []),
     ]) { Extensions = ["no-such-library"] };
+
+    private const string DefaultNoUsesPolicy = """
+        domain Clinic
+        Patient: entity {
+          Age: Number range(0, 150)
+          Email: Text unique
+          Adult: policy { Age >= 18 }
+        }
+        """;
+
+    /// <summary>
+    /// A compiled default (no-<c>uses</c>) domain records <c>[storage, persistence]</c>; its policy
+    /// export must use that bound product session, not reload those ids from the storage-free Core.
+    /// </summary>
+    [Test]
+    public async Task Export_DefaultNoUsesDomainWithPolicy_UsesTheBoundProductSession() {
+        var catalogue = Poly.Packs.Product.ProductCatalog.Catalog;
+        var compiled = new PolyCompiler(
+            catalogue,
+            new Poly.DomainModeling.Compile.SessionOptions(
+                catalogue, Poly.Packs.Product.ProductCatalog.ImplicitIds)).Compile(DefaultNoUsesPolicy, "clinic.poly");
+        await Assert.That(compiled.Succeeded).IsTrue()
+            .Because(string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
+        var domain = compiled.Domain!;
+        await Assert.That(domain.Extensions).IsEquivalentTo(new[] { "storage", "persistence" });
+
+        var markdown = DomainReportExporter.Export(domain);
+        var html = DomainHtmlExporter.Export(domain);
+
+        await Assert.That(markdown).Contains("Age >= 18");
+        await Assert.That(System.Net.WebUtility.HtmlDecode(html)).Contains("Age >= 18");
+    }
 
     [Test]
     [Arguments("markdown", false)]

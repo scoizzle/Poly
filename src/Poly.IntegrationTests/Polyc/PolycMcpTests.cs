@@ -131,6 +131,44 @@ public class PolycMcpTests {
         await Assert.That(finding["path"]!.GetValue<string>()).IsEqualTo(expected.Path);
     }
 
+    /// <summary>
+    /// The default no-<c>uses</c> domain records <c>[storage, persistence]</c>; markdown and HTML
+    /// policy exports must print its condition through the bound product session, not Core.
+    /// </summary>
+    [Test]
+    public async Task PolyExport_DefaultNoUsesDomainWithPolicy_MarkdownAndHtmlSucceed() {
+        const string poly = """
+            domain Clinic
+            Patient: entity {
+              Age: Number range(0, 150)
+              Email: Text unique
+              Adult: policy { Age >= 18 }
+            }
+            """;
+        using var host = await PolycProcess.McpAsync();
+        await host.InitializeAsync();
+        var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Clinic" }))
+            ["state"]!["workspace"]!.GetValue<string>();
+        var define = await host.ToolAsync("poly_define", new JsonObject {
+            ["workspace"] = workspace,
+            ["poly"] = poly,
+        });
+        await Assert.That(define["ok"]!.GetValue<bool>()).IsTrue().Because(define.ToJsonString());
+
+        foreach (var format in new[] { "markdown", "html" }) {
+            var export = await host.ToolAsync("poly_export", new JsonObject {
+                ["workspace"] = workspace,
+                ["format"] = format,
+                ["inline"] = true,
+            });
+            await Assert.That(export["ok"]!.GetValue<bool>()).IsTrue().Because(export.ToJsonString());
+            var content = export["data"]!["content"]?.GetValue<string>();
+            await Assert.That(content).IsNotNull();
+            var text = format == "html" ? System.Net.WebUtility.HtmlDecode(content!) : content!;
+            await Assert.That(text).Contains("Age >= 18");
+        }
+    }
+
     [Test]
     public async Task PolyCheck_NumberComparison_ReturnsProven() {
         using var host = await PolycProcess.McpAsync();

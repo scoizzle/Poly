@@ -3,6 +3,7 @@ using Poly.DomainModeling.Libraries.Http;
 using Poly.DomainModeling.Libraries.Platform;
 using Poly.DomainModeling.Libraries.Storage;
 using Poly.DomainModeling.Libraries.Temporal;
+using Poly.Extensions.TestGeneration;
 using Poly.Packs.Sqlite;
 using Poly.Packs.SqlServer;
 
@@ -58,6 +59,7 @@ public static class ProductCatalog {
         .With(new TemporalLibrary())
         .With(new StorageFacetLibrary())
         .With(new PersistenceEmitLibrary(wired ? new DbContextArtifactContributor() : null))
+        .With(new TestsLibrary())
         .With(new SqliteLibrary(wired ? new DbContextArtifactContributor() : null))
         .With(new SqlServerLibrary(wired ? new DbContextArtifactContributor() : null))
         .With(new HttpLibrary(wired ? new MinimalApiHostArtifactContributor(vendor: hostVendor) : null))

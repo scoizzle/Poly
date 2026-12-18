@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Libraries.Storage;
 
 namespace Poly.Packs.Sqlite;
@@ -8,7 +9,7 @@ namespace Poly.Packs.Sqlite;
 /// When constructed with an <see cref="IArtifactContributor"/>, Register adds it
 /// (Load-time, not bag invent).
 /// </summary>
-public sealed class SqliteLibrary : IDomainLibrary {
+public sealed class SqliteLibrary : IDomainLibrary, ILibrarySelectionRuleProvider {
     private readonly IArtifactContributor? _contributor;
 
     public SqliteLibrary(IArtifactContributor? contributor = null) {
@@ -26,4 +27,7 @@ public sealed class SqliteLibrary : IDomainLibrary {
         if (_contributor is not null)
             builder.AddArtifactContributor(_contributor);
     }
+
+    /// <summary>Storage's vendor replacement and authoring-facet rule.</summary>
+    public IReadOnlyList<ILibrarySelectionRule> SelectionRules => [StorageLibrarySelectionRule.Instance];
 }

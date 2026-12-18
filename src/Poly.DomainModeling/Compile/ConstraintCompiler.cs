@@ -1,4 +1,4 @@
-using Poly.DomainModeling.Analysis;
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 using Poly.Introspection.CommonLanguageRuntime;
@@ -80,9 +80,9 @@ public readonly record struct ModuleRewrite(
 /// One property constraint on one entity, plus the produced parameters that
 /// already stand for that property. <see cref="ParameterOn"/> returns the
 /// signature parameter of the named method when the property is already an
-/// argument there. <see cref="StorageModel"/> is the domain's single storage
-/// mapping, so a constraint that needs storage reads the entity's mapping
-/// instead of naming a host type.
+/// argument there. The neutral request carries the analyzed domain and its
+/// <see cref="AnalysisResult"/>, so a library compiler reads its own analysis
+/// metadata through that seam instead of a storage-typed core slot.
 /// </summary>
 public sealed class ConstraintCompileRequest {
     private readonly IReadOnlyDictionary<string, Parameter> _parameters;
@@ -92,18 +92,26 @@ public sealed class ConstraintCompileRequest {
         Property property,
         Constraint constraint,
         IReadOnlyDictionary<string, Parameter> parameters,
-        StorageModel? storage,
-        ITypeSystem? types = null) {
+        ITypeSystem? types = null,
+        Domain? domain = null,
+        AnalysisResult? analysis = null) {
         Entity = entity;
         Property = property;
         Constraint = constraint;
         _parameters = parameters;
-        StorageModel = storage;
         Types = types;
+        Domain = domain;
+        Analysis = analysis;
     }
 
     /// <summary>The analysis' type system, so a compiler states a resolved definition instead of a CLR type.</summary>
     public ITypeSystem? Types { get; }
+
+    /// <summary>The analyzed domain the request came from, when compiled by the pipeline.</summary>
+    public Domain? Domain { get; }
+
+    /// <summary>The analysis of <see cref="Domain"/>, when compiled by the pipeline.</summary>
+    public AnalysisResult? Analysis { get; }
 
     /// <summary>A tree reference to <paramref name="type"/>: the type system's definition when its chain has the type,
     /// else the CLR host's own.</summary>
@@ -119,23 +127,6 @@ public sealed class ConstraintCompileRequest {
     public Property Property { get; }
 
     public Constraint Constraint { get; }
-
-    /// <summary>The domain's single storage mapping, or null when none was analyzed.</summary>
-    public StorageModel? StorageModel { get; }
-
-    /// <summary>The entity's mapping in <see cref="StorageModel"/>, or null.</summary>
-    public StorageEntity? Storage => StorageModel?.Entities.FirstOrDefault(e =>
-        ReferenceEquals(e.Source, Entity)
-        || string.Equals(e.Name, Entity.Name, StringComparison.Ordinal));
-
-    /// <summary>
-    /// The entity's storage mapping. Fails closed when the constraint needs
-    /// storage and the domain has no mapping for this entity.
-    /// </summary>
-    public StorageEntity RequireStorage() =>
-        Storage ?? throw new InvalidOperationException(
-            $"Constraint '{Constraint.GetType().Name}' on {Entity.Name}.{Property.Name} requires storage, "
-            + $"but entity '{Entity.Name}' has no storage mapping.");
 
     public Parameter? ParameterOn(string methodName) {
         ArgumentException.ThrowIfNullOrWhiteSpace(methodName);

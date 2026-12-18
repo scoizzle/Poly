@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 
-using Poly.DomainModeling.Libraries.Storage;
 using Poly.DomainModeling.Libraries.Temporal;
 using Poly.DomainModeling.Ontology;
 
@@ -26,8 +25,8 @@ public sealed record LibraryResolveFailure(InvalidOperationException Error);
 
 /// <summary>
 /// Resolves extension ids to libraries. The domain stores ids; the catalog is
-/// the door. Unknown id fails closed. Core knows in-assembly libraries only;
-/// the compiler adds vendor libraries.
+/// the door. Unknown id fails closed. Core holds the domain language libraries
+/// only; the composition root registers storage, vendor and product libraries.
 /// </summary>
 public sealed class LibraryCatalog {
     public const string TemporalId = "temporal";
@@ -92,9 +91,27 @@ public sealed class LibraryCatalog {
     public Poly.Introspection.ITypeSystem? TargetTypeSystem { get; }
 
     public static LibraryCatalog Core { get; } = new LibraryCatalog()
-        .With(new TemporalLibrary())
-        .With(new StorageFacetLibrary())
-        .With(new PersistenceEmitLibrary());
+        .With(new TemporalLibrary());
+
+    /// <summary>
+    /// The selection rules the catalog's libraries contribute, first rule per rule type in
+    /// catalog order. Selection runs them; core names no pack rule.
+    /// </summary>
+    internal IReadOnlyList<ILibrarySelectionRule> SelectionRules {
+        get {
+            var rules = new List<ILibrarySelectionRule>();
+            var seen = new HashSet<Type>();
+            foreach (var library in _libraries.Values) {
+                if (library is not ILibrarySelectionRuleProvider provider)
+                    continue;
+                foreach (var rule in provider.SelectionRules) {
+                    if (seen.Add(rule.GetType()))
+                        rules.Add(rule);
+                }
+            }
+            return rules;
+        }
+    }
 
     public LibraryCatalog() {
         _libraries = new Dictionary<string, IDomainLibrary>(StringComparer.Ordinal);

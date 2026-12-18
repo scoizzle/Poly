@@ -579,11 +579,11 @@ public sealed partial class DomainModuleLowering {
             }
         }
 
-        // Private parameterless constructor only when a persistence pack is
-        // loaded (EF materialization). Collection fields carry their list
+        // Private parameterless constructor only when a library published the neutral
+        // materialization fact (EF materialization). Collection fields carry their list
         // initializer, so this ctor is always empty (D9).
-        var hasPersistence = metadata.GetMetadata<PersistenceSurfaceMetadata>(domain) is not null;
-        if (ctorParams.Count > 0 && hasPersistence) {
+        var needsParameterlessConstructor = metadata.GetMetadata<ParameterlessConstructorMetadata>(domain) is not null;
+        if (ctorParams.Count > 0 && needsParameterlessConstructor) {
             ctors = [new ConstructorDefinitionNode(
                 Parameters: null,
                 Body: null,

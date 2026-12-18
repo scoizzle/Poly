@@ -4,6 +4,7 @@ using Poly.DomainModeling.Compile;
 using Poly.Extensions.CSharp;
 using Poly.Extensions.Dsl;
 using Poly.DomainModeling.Libraries.Storage;
+using Poly.DomainModeling.Libraries.Temporal;
 
 namespace Poly.Benchmarks;
 
@@ -13,6 +14,14 @@ namespace Poly.Benchmarks;
 /// is not parse-specific, so the name does not say Parse.
 /// </summary>
 public static class BenchmarkSupport {
+    /// <summary>The core language plus storage facet and generic persistence libraries over C#'s
+    /// explicit target. Core itself holds no storage; the benchmark host composes the default set.</summary>
+    public static LibraryCatalog CoreStorageCatalog { get; } = new LibraryCatalog()
+        .With(new TemporalLibrary())
+        .With(new StorageFacetLibrary())
+        .With(new PersistenceEmitLibrary())
+        .WithTargetTypeSystem(CSharpTypeSystem.Shared);
+
     /// <summary>This checkout's root: the parent of the directory holding this file at build time.</summary>
     public static string RepoRoot { get; } = RootOfFile();
 
@@ -61,7 +70,7 @@ public static class BenchmarkSupport {
             return DslLibrarySelection.Load(
                 DslSyntaxTree.Parse(text),
                 new SessionOptions(
-                    LibraryCatalog.Core.WithTargetTypeSystem(CSharpTypeSystem.Shared),
+                    CoreStorageCatalog,
                     [LibraryCatalog.StorageFacetsId, PersistenceEmitLibrary.LibraryId]) {
                     Authoring = true,
                     TargetTypeSystem = CSharpTypeSystem.Shared,

@@ -235,9 +235,10 @@ public sealed partial class DomainResolver : DslCursor {
         foreach (var (_, name, _) in _session.PrimitiveSeeds)
             _primitiveTypeNames.Add(name);
         foreach (var add in changes.OfType<AddDomainLibraryChange>()) {
-            if (!LibraryCatalog.Core.Contains(add.ExtensionId))
+            var catalog = _session.Options.Catalog;
+            if (!catalog.Contains(add.ExtensionId))
                 continue;
-            foreach (var (name, _) in LibraryCatalog.Core.Resolve(add.ExtensionId).PrimitiveSeeds)
+            foreach (var (name, _) in catalog.Resolve(add.ExtensionId).PrimitiveSeeds)
                 _primitiveTypeNames.Add(name);
         }
     }

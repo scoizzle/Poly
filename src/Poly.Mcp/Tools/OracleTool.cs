@@ -28,7 +28,7 @@ namespace Poly.Mcp.Tools;
 internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger) {
     // ── Shared helpers ──────────────────────────────────────────
 
-    private static DomainToolResponse? TryParseDslExpression(string expressionDsl, out DomainExpression expr) {
+    private DomainToolResponse? TryParseDslExpression(string expressionDsl, out DomainExpression expr) {
         expr = null!;
         // Product authoring tables (temporal + storage) — same folds as add(kind: policy).
         DomainToolResponse? failure = null;
@@ -37,7 +37,7 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
                 failure = InvalidExpression(parseFailure.Error.Message);
                 break;
             case DomainExpression parsed:
-                switch (DslExpressionFragment.TryResolve(parsed, LibraryCatalog.Core.Authoring)) {
+                switch (DslExpressionFragment.TryResolve(parsed, store.ModelCatalog.Authoring)) {
                     case ParseFailure resolveFailure:
                         failure = InvalidExpression(resolveFailure.Error.Message);
                         break;

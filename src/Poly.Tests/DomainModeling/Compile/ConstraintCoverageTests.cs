@@ -38,7 +38,7 @@ public class ConstraintCoverageTests {
     private static DomainSession BareSession() {
         var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared);
         builder.LoadCore();
-        return builder.Build();
+        return builder.Build(SessionOptions.Bare(TestCatalogs.Core));
     }
 
     [Test]

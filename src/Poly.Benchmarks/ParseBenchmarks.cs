@@ -101,7 +101,7 @@ public class ParseBenchmarks {
 
         DomainSession session;
         try {
-            session = DomainSession.ForSource(DslFrontEnd.Instance, text, LibraryCatalog.ProductAuthoring, LibraryCatalog.Core.WithTargetTypeSystem(CSharpTypeSystem.Shared));
+            session = DomainSession.ForSource(DslFrontEnd.Instance, text, LibraryCatalog.ProductAuthoring, BenchmarkSupport.CoreStorageCatalog);
             _ = new PolyDslParser(text, session).Parse();
         }
         catch (Exception exception) {

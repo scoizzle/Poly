@@ -9,7 +9,7 @@ namespace Poly.DomainModeling.Libraries.Storage;
 /// When constructed with an <see cref="IArtifactContributor"/>, Register adds it
 /// (Load-time, not bag invent).
 /// </summary>
-public sealed class PersistenceEmitLibrary : IDomainLibrary {
+public sealed class PersistenceEmitLibrary : IDomainLibrary, ILibrarySelectionRuleProvider {
     private readonly IArtifactContributor? _contributor;
 
     public PersistenceEmitLibrary(IArtifactContributor? contributor = null) {
@@ -29,4 +29,7 @@ public sealed class PersistenceEmitLibrary : IDomainLibrary {
         if (_contributor is not null)
             builder.AddArtifactContributor(_contributor);
     }
+
+    /// <summary>Storage's vendor replacement and authoring-facet rule.</summary>
+    public IReadOnlyList<ILibrarySelectionRule> SelectionRules => [StorageLibrarySelectionRule.Instance];
 }

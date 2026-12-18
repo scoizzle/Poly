@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Libraries.Storage;
 
 namespace Poly.Packs.SqlServer;
@@ -7,7 +8,7 @@ namespace Poly.Packs.SqlServer;
 /// When constructed with an <see cref="IArtifactContributor"/>, Register adds it
 /// (Load-time, not bag invent).
 /// </summary>
-public sealed class SqlServerLibrary : IDomainLibrary {
+public sealed class SqlServerLibrary : IDomainLibrary, ILibrarySelectionRuleProvider {
     private readonly IArtifactContributor? _contributor;
 
     public SqlServerLibrary(IArtifactContributor? contributor = null) {
@@ -26,4 +27,7 @@ public sealed class SqlServerLibrary : IDomainLibrary {
         if (_contributor is not null)
             builder.AddArtifactContributor(_contributor);
     }
+
+    /// <summary>Storage's vendor replacement and authoring-facet rule.</summary>
+    public IReadOnlyList<ILibrarySelectionRule> SelectionRules => [StorageLibrarySelectionRule.Instance];
 }

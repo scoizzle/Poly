@@ -15,7 +15,6 @@ namespace Poly.DomainModeling.Compile;
 /// <see cref="DomainSession"/>.
 /// </summary>
 public sealed class SessionBuilder {
-    private readonly List<IStorageConvention> _storageConventions = [];
     private readonly List<(string LibraryId, string Name, PrimitiveSemantics Semantics)> _primitiveSeeds = [];
     private readonly List<IArtifactContributor> _artifacts = [];
     private readonly List<INodeAnalyzer> _analyzers = [];
@@ -33,7 +32,8 @@ public sealed class SessionBuilder {
     public AnnotationRegistry Annotations { get; } = new();
     public ExpressionFormRegistry ExpressionForms { get; } = new();
     public TypeMappingRegistry TypeMaps { get; } = new();
-    public IReadOnlyList<IStorageConvention> StorageConventions => _storageConventions;
+    /// <summary>Neutral library-contributed session extensions (see <see cref="SessionExtensionRegistry"/>).</summary>
+    public SessionExtensionRegistry SessionExtensions { get; } = new();
     public IReadOnlyList<StageContribution> Contributions => _contributions;
     public IReadOnlyList<ContractContribution> Contracts => _contracts;
     public ExpressionMeaning Meaning { get; } = new();
@@ -140,12 +140,6 @@ public sealed class SessionBuilder {
         finally {
             _registeringLibraryId = previousLibraryId;
         }
-    }
-
-    public SessionBuilder AddStorageConvention(IStorageConvention convention) {
-        ArgumentNullException.ThrowIfNull(convention);
-        _storageConventions.Add(convention);
-        return this;
     }
 
     public SessionBuilder AddArtifactContributor(IArtifactContributor contributor) {
@@ -291,6 +285,8 @@ public sealed class SessionBuilder {
         var expressionForms = new ExpressionFormRegistry(ExpressionForms);
         annotations.Freeze();
         expressionForms.Freeze();
+        var sessionExtensions = SessionExtensions.Clone();
+        sessionExtensions.Freeze();
         return new DomainSession(
             domain,
             _loadedIds.ToArray(),
@@ -298,7 +294,7 @@ public sealed class SessionBuilder {
             annotations,
             expressionForms,
             TypeMaps.Clone(),
-            _storageConventions,
+            sessionExtensions,
             Meaning,
             _artifacts,
             _analyzers,

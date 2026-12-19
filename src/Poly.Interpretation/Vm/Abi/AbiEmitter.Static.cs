@@ -76,11 +76,20 @@ public static partial class AbiEmitter {
         && !(field.Definition.IsConst
             && field.Definition.DefaultValue is Poly.AbstractSyntax.Nodes.Constant);
 
+    private static AstTypeDefinition StaticOwner(AstFieldDefinition field, Context ctx) {
+        var declaring = (AstTypeDefinition)field.DeclaringTypeDefinition;
+        return declaring.HasOpenTypeArguments
+            && ctx.ClosedOwnerType is { IsClosedGeneric: true } closed
+            && ReferenceEquals(closed.Syntax, declaring.Syntax)
+            ? closed
+            : declaring;
+    }
+
     private static Expression EmitStaticFieldRead(AstFieldDefinition field, Context ctx) {
         var state = RequireStaticState(ctx);
-        var declaring = (AstTypeDefinition)field.DeclaringTypeDefinition;
+        var declaring = StaticOwner(field, ctx);
         var storage = Constant(state.Storage, typeof(VmStaticStorage));
-        int slot = state.FieldSlot(field);
+        int slot = state.FieldSlot(field, declaring);
         int resultSlot = ctx.AllocSlot();
         var fieldClr = FieldClrType(field, ctx);
         if (fieldClr == typeof(void))
@@ -99,9 +108,9 @@ public static partial class AbiEmitter {
             throw new VmCompileRejectedException(
                 $"static field '{field.Name}' is readonly and cannot be assigned.");
         var state = RequireStaticState(ctx);
-        var declaring = (AstTypeDefinition)field.DeclaringTypeDefinition;
+        var declaring = StaticOwner(field, ctx);
         var storage = Constant(state.Storage, typeof(VmStaticStorage));
-        int slot = state.FieldSlot(field);
+        int slot = state.FieldSlot(field, declaring);
         var fieldClr = FieldClrType(field, ctx);
         if (fieldClr == typeof(void))
             throw new VmCompileRejectedException($"static field '{field.Name}' has type void.");
@@ -143,7 +152,7 @@ public static partial class AbiEmitter {
             // Every static field starts at default(T) before any initializer runs, so a
             // cyclic initializer re-entering this type reads the default (C#'s rule).
             foreach (var field in staticFields) {
-                int slot = state.FieldSlot(field);
+                int slot = state.FieldSlot(field, type);
                 var fieldClr = FieldClrType(field, ctx);
                 steps.Add(Call(
                     storage, StaticSetInfo, Constant(slot),
@@ -152,7 +161,7 @@ public static partial class AbiEmitter {
             foreach (var field in staticFields) {
                 if (field.Definition.DefaultValue is not { } initializer)
                     continue;
-                int slot = state.FieldSlot(field);
+                int slot = state.FieldSlot(field, type);
                 var fieldClr = FieldClrType(field, ctx);
                 using var scope = ctx.OpenRingScope();
                 var compiled = Compile(initializer, ctx);

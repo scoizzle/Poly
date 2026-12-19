@@ -107,14 +107,14 @@ public class ArithmeticResultTypingTests {
         await Assert.That(Stamp(OperatorKind.Add, Param("a", left), Param("b", right))).IsEqualTo(typeof(string));
 
     /// <summary>
-    /// Round-12 ruling: restore master's rule that any string operand makes Add a string concatenation, even
-    /// when the other operand has no definition; left-associative chains with null/unresolved leaves keep that.
+    /// Lock amendment 9: <c>Text + unresolved</c> was String on master (any string operand won); an unresolved operand
+    /// now gives no stamp. Declared: no cell the DSL accepts reaches it.
     /// </summary>
     [Test]
-    public async Task Add_TextWithAnUnresolvedOperand_IsString() {
+    public async Task Add_TextWithAnUnresolvedOperand_HasNoStamp_Declared() {
         var unresolved = new Default(null);
-        await Assert.That(Stamp(OperatorKind.Add, new Constant("a"), unresolved)).IsEqualTo(typeof(string));
-        await Assert.That(Stamp(OperatorKind.Add, unresolved, new Constant("a"))).IsEqualTo(typeof(string));
+        await Assert.That(Stamp(OperatorKind.Add, new Constant("a"), unresolved)).IsNull();
+        await Assert.That(Stamp(OperatorKind.Add, unresolved, new Constant("a"))).IsNull();
     }
 
     /// <summary>Characterisation (green before and after): decimal beside its own type and the integers.</summary>

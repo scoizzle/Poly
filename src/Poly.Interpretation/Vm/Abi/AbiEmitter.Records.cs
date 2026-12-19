@@ -597,6 +597,7 @@ public static partial class AbiEmitter {
         }
         if (method is AstMethodDefinition astMethod
             && !astMethod.IsStatic
+            && astMethod.DefinitionNode.IsOverride
             && string.Equals(astMethod.Name, "ToString", StringComparison.Ordinal)
             && astMethod.Parameters.Count() == 0
             && invoke.Arguments.Length == 0
@@ -947,6 +948,7 @@ public static partial class AbiEmitter {
         private static AstMethodDefinition? DeclaredUserToString(AstTypeDefinition type) =>
             type.Methods.OfType<AstMethodDefinition>().FirstOrDefault(m =>
                 !m.IsStatic
+                && m.DefinitionNode.IsOverride
                 && string.Equals(m.Name, "ToString", StringComparison.Ordinal)
                 && m.Parameters.Count() == 0
                 && ReferenceEquals(m.DeclaringTypeDefinition, type)

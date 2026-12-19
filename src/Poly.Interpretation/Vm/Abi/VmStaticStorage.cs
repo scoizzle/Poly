@@ -94,14 +94,15 @@ internal sealed class VmStaticStorage {
 internal sealed class StaticState {
     internal VmStaticStorage Storage { get; } = new();
     internal object CompileGate { get; } = new();
-    private readonly Dictionary<AstFieldDefinition, int> _fieldSlots = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<(AstTypeDefinition Owner, string FieldName), int> _fieldSlots = new();
     private readonly Dictionary<AstTypeDefinition, int> _typeIds = new(ReferenceEqualityComparer.Instance);
     internal HashSet<AstTypeDefinition> CompilingInitializers { get; } = new(ReferenceEqualityComparer.Instance);
 
-    internal int FieldSlot(AstFieldDefinition field) {
-        if (!_fieldSlots.TryGetValue(field, out int slot)) {
+    internal int FieldSlot(AstFieldDefinition field, AstTypeDefinition owner) {
+        var key = (owner, field.Name);
+        if (!_fieldSlots.TryGetValue(key, out int slot)) {
             slot = _fieldSlots.Count;
-            _fieldSlots[field] = slot;
+            _fieldSlots[key] = slot;
         }
         return slot;
     }
@@ -115,6 +116,6 @@ internal sealed class StaticState {
     }
 
     internal ConditionalWeakTable<Node, Dictionary<CompilationMode, Action<VmState>[]>> Callables { get; } = new();
-    internal List<(Node Key, CompilationMode Mode, Action<VmState>[] Slot)> Pending { get; } = [];
+    internal List<(Node Key, CompilationMode Mode, AstTypeDefinition? Owner, Action<VmState>[] Slot)> Pending { get; } = [];
     internal List<(Node Key, CompilationMode Mode, AstTypeDefinition Owner, Action<VmState>[] Slot)> ClosedCallables { get; } = [];
 }

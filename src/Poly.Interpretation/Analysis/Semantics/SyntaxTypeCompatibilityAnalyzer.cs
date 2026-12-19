@@ -174,6 +174,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     /// </summary>
     private void CheckOperator(AnalysisContext context, Node parent, Node leftNode, Node rightNode, OperatorKind kind) {
         if (kind is OperatorKind.Add
+            && IsAllowedStringChainOperand(context, leftNode)
+            && IsAllowedStringChainOperand(context, rightNode)
             && (IsStringConcatenationOperand(context, leftNode) || IsStringConcatenationOperand(context, rightNode))) {
             if (!RewriteStringConcat(context, parent, leftNode, rightNode))
                 Report(context, leftNode, "string concatenation could not be resolved to String.Concat");
@@ -953,6 +955,16 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var invoke = StampStaticInvoke(context, method, [.. parts]);
         Replace(context, parent, invoke);
         return true;
+    }
+
+    private static bool IsAllowedStringChainOperand(AnalysisContext context, Node node) {
+        var effective = context.GetEffectiveNode(node);
+        if (effective is Add add)
+            return IsAllowedStringChainOperand(context, add.LeftHandValue)
+                && IsAllowedStringChainOperand(context, add.RightHandValue);
+        if (effective is Constant { Value: null })
+            return true;
+        return OperandDefinition(context, node) is not null;
     }
 
     private static bool IsStringConcatenationOperand(AnalysisContext context, Node node) {

@@ -1233,7 +1233,7 @@ public static partial class AbiEmitter {
             return done;
         var pending = state.Pending;
         foreach (var entry in pending) {
-            if (ReferenceEquals(entry.Key, key) && entry.Mode == mode)
+            if (ReferenceEquals(entry.Key, key) && entry.Mode == mode && ReferenceEquals(entry.Owner, closedKey))
                 return entry.Slot;
         }
         // The compile started from link 1, so this callee is link _astInlineDepth + 1. Depth, not the
@@ -1249,7 +1249,7 @@ public static partial class AbiEmitter {
         var start = pending.Count;
         var outermost = start == 0;
         var slot = new Action<VmState>[1];
-        pending.Add((key, mode, slot));
+        pending.Add((key, mode, closedKey, slot));
         _astInlineDepth = depth;
         try {
             var lambdas = new List<Lambda>();
@@ -1325,8 +1325,10 @@ public static partial class AbiEmitter {
             if (closedKey is not null)
                 state.ClosedCallables.Add((key, mode, closedKey, slot));
             else
-                foreach (var (k, m, s) in pending)
-                    state.Callables.GetOrCreateValue(k)[m] = s;
+                foreach (var (k, m, owner, s) in pending) {
+                    if (owner is null)
+                        state.Callables.GetOrCreateValue(k)[m] = s;
+                }
             pending.Clear();
         }
         return slot;

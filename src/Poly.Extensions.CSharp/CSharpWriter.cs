@@ -1178,7 +1178,7 @@ public sealed class CSharpWriter {
             case Member member:
                 return MemberAccessText(member);
             case IndexAccess index:
-                return ReceiverText(index.Value) + Render("postfix-tail", "index",
+                return ReceiverText(index.Value, indexed: true) + Render("postfix-tail", "index",
                     Fills.Of(("open", "["), ("close", "]")), ArgListText(index.Arguments));
             case Await awaitNode:
                 return Render("expr-unary", "await", Expr(awaitNode.Operand));
@@ -1428,14 +1428,18 @@ public sealed class CSharpWriter {
 
     /// <summary>A primary-position receiver whose expression precedence is lower than a
     /// primary needs parentheses, or the postfix tail attaches to the wrong subexpression.</summary>
-    private string ReceiverText(Node receiver) {
+    /// <remarks>An array creation indexed directly reads as a further rank (<c>new int[5][0]</c>),
+    /// and a negative literal prints with a prefix minus, so both need brackets too.</remarks>
+    private string ReceiverText(Node receiver, bool indexed = false) {
         if (receiver is Conditional or WithExpression)
             return Expr(receiver);
         if (receiver is BaseConstructorInvocationNode { Arguments.Count: > 0 })
             return Unprintable(receiver, "a base constructor call has no C# expression form as a receiver");
-        return ExpressionPrecedence(receiver) >= PrimaryPrecedence
-            ? Expr(receiver)
-            : "(" + Expr(receiver) + ")";
+        var text = Expr(receiver);
+        var bracket = ExpressionPrecedence(receiver) < PrimaryPrecedence
+            || (indexed && receiver is NewArray)
+            || (receiver is Constant && text.StartsWith('-'));
+        return bracket ? "(" + text + ")" : text;
     }
 
     private const int PrimaryPrecedence = 100;

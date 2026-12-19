@@ -167,6 +167,35 @@ public class CSharpWriterReceiverParenTests {
     }
 
     [Test]
+    public async Task ReadWrite_IndexAccessOnParenthesizedArrayCreation_KeepsParentheses_AndCompiles() {
+        const string source = "public class C\n{\n    public int M()\n    {\n        return (new int[5])[0];\n    }\n}";
+
+        var printed = CSharpLanguage.Write(CSharpLanguage.Read(source));
+
+        await Assert.That(printed).Contains("(new int[5])[0]").Because(printed);
+        await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(printed))).IsEqualTo(printed);
+        var assembly = ExportedCSharp.CompileAndLoad(printed, nameof(ReadWrite_IndexAccessOnParenthesizedArrayCreation_KeepsParentheses_AndCompiles));
+        var type = assembly.GetType("C")!;
+        await Assert.That(type.GetMethod("M")!.Invoke(Activator.CreateInstance(type)!, [])).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task MemberAccess_OnArrayCreation_StaysUnbracketed() {
+        var member = new Member(new NewArray(TypeReference.To(typeof(int)), new Constant(5)), "Length");
+
+        var printed = CSharpLanguage.Write(new Return(member));
+
+        await Assert.That(printed).IsEqualTo("return new int[5].Length;");
+    }
+
+    [Test]
+    public async Task MemberAccess_OnNegativeConstant_KeepsParentheses() {
+        var printed = CSharpLanguage.Write(new Return(new Invoke(new Member(new Constant(-1), "ToString"))));
+
+        await Assert.That(printed).IsEqualTo("return (-1).ToString();");
+    }
+
+    [Test]
     public async Task MemberAccess_OnBlockReceiver_FailsClosed() {
         var block = new Block([new Constant(1L)]);
         var member = new Member(block, "ToString");

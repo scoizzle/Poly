@@ -110,7 +110,7 @@ internal static class VmCall {
     /// handles is restored by that emitted catch handler.</summary>
     public static long Invoke(
         VmState state, Action<VmState> function, ReadOnlySpan<long> args, int closureHandle = 0) {
-        if (VmTracer.IsCallTracing(state))
+        if (state.TraceActive)
             return InvokeTraced(state, function, args, closureHandle);
         return InvokeCore(state, function, args, closureHandle);
     }

@@ -495,6 +495,9 @@ public static class Interpreter {
     /// </summary>
     internal static void RunDelegate(VmState state) {
         var trace = VmTracer.IsEnabled() ? VmTracer.StartRun(state) : null;
+        var previousTraceActive = state.TraceActive;
+        if (trace is not null)
+            state.TraceActive = true;
         try {
             state.Program.Delegate(state);
         }
@@ -506,8 +509,10 @@ public static class Interpreter {
             throw;
         }
         finally {
-            if (trace is not null)
+            if (trace is not null) {
+                state.TraceActive = previousTraceActive;
                 VmTracer.ExitRun(state, trace);
+            }
         }
     }
 

@@ -68,42 +68,6 @@ public static class VmTracer {
         _ => "<callable>",
     };
 
-    private sealed class TraceSession {
-        public Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? TraceHook { get; set; }
-        public string? ElementPath { get; set; }
-        public Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? CombinedHook { get; set; }
-
-        public void Refresh(VmState state) {
-            var debug = state.DebugHook;
-            var trace = TraceHook;
-            CombinedHook = debug is null ? trace
-                : trace is null ? debug
-                : (node, locals, heap) => {
-                    debug(node, locals, heap);
-                    trace(node, locals, heap);
-                };
-        }
-    }
-
-    private static readonly ConditionalWeakTable<VmState, TraceSession> Sessions = new();
-
-    internal static void DebugHookChanged(VmState state) {
-        if (Sessions.TryGetValue(state, out var session))
-            session.Refresh(state);
-    }
-
-    internal static Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? CombinedHookFor(VmState state) =>
-        Sessions.TryGetValue(state, out var session) ? session.CombinedHook : state.DebugHook;
-
-    private static string? ElementPathFor(VmState state) =>
-        Sessions.TryGetValue(state, out var session) ? session.ElementPath : null;
-
-    internal static bool IsCallTracing(VmState state) {
-        if (state.Program.Mode == CompilationMode.NoDebug || !IsEnabled())
-            return false;
-        return Sessions.TryGetValue(state, out var session) && session.TraceHook is not null;
-    }
-
     internal static Activity? StartRun(VmState state) {
         if (state.Program.Mode == CompilationMode.NoDebug || !IsEnabled())
             return null;
@@ -119,10 +83,8 @@ public static class VmTracer {
         }
         if (elementPath is not null)
             activity.SetTag("element.path", elementPath);
-        var session = Sessions.GetOrCreateValue(state);
-        session.ElementPath = elementPath;
-        session.TraceHook = (node, locals, heap) => OnStatement(state, node, locals, heap);
-        session.Refresh(state);
+        state.TraceElementPath = elementPath;
+        state.TraceHook = (node, locals, heap) => OnStatement(state, node, locals, heap);
         return activity;
     }
 
@@ -138,7 +100,7 @@ public static class VmTracer {
         if (node.Id.TryGetPosition(out var line, out var column))
             tags.Add("source.position",
                 line.ToString(CultureInfo.InvariantCulture) + ":" + column.ToString(CultureInfo.InvariantCulture));
-        if (ElementPathFor(state) is { Length: > 0 } elementPath)
+        if (state.TraceElementPath is { Length: > 0 } elementPath)
             tags.Add("element.path", elementPath);
         // The program's debug layout describes the root frame; a nested call
         // frame has its own slot offsets and no retained layout, so decoding it
@@ -157,7 +119,7 @@ public static class VmTracer {
         var tags = new ActivityTagsCollection {
             ["method"] = info?.Name ?? "<call>",
         };
-        if (ElementPathFor(state) is { Length: > 0 } elementPath)
+        if (state.TraceElementPath is { Length: > 0 } elementPath)
             tags.Add("element.path", elementPath);
         var offset = info?.HasReceiver == true ? 1 : 0;
         var names = info?.ParameterNames;
@@ -194,7 +156,8 @@ public static class VmTracer {
     }
 
     internal static void ExitRun(VmState state, Activity activity) {
-        Sessions.Remove(state);
+        state.TraceHook = null;
+        state.TraceElementPath = null;
         activity.Dispose();
     }
 }

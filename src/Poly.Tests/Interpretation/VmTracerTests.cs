@@ -250,12 +250,13 @@ public class VmTracerTests {
         var fn = new Variable("fn");
         var p = new Parameter("p", TypeReference.To<long>());
         var lambda = new Lambda([p], new Add(p, new Constant(1L)));
-        var body = new Block([
+        var inner = new Block([
             new Assignment(x, new Constant(41L)),
             new Assignment(fn, lambda),
             new Invoke(fn, x),
-            x,
         ], [x, fn]);
+        var marker = new Constant(7L);
+        var body = new Block([inner, marker]);
         var compiled = Interpreter.TryCompile(
             body, [], CSharpTypeSystem.Shared, setup: null, rootParameters: [], new VmStaticScope());
         var program = compiled switch {
@@ -263,20 +264,23 @@ public class VmTracerTests {
             _ => throw new InvalidOperationException("the program did not compile"),
         };
         long slotZero = 0;
-        var sawVariable = false;
+        long seeded = 0;
+        var sawMarker = false;
         using var exec = CSharpInterpreter.Execute(program, state => {
             state.SetArgs(new object());
+            seeded = state.Stack.RawSlots[0];
             state.DebugHook = (node, locals, _) => {
-                if (node is Variable v && ReferenceEquals(v, x)) {
-                    sawVariable = true;
+                if (ReferenceEquals(node, marker)) {
+                    sawMarker = true;
                     slotZero = locals.Length > 0 ? locals[0] : 0;
                 }
             };
         });
 
-        await Assert.That(exec.RawValue).IsEqualTo(41L);
-        await Assert.That(sawVariable).IsTrue();
-        await Assert.That(slotZero).IsNotEqualTo(0L);
+        await Assert.That(exec.RawValue).IsEqualTo(7L);
+        await Assert.That(sawMarker).IsTrue();
+        await Assert.That(seeded).IsNotEqualTo(0L);
+        await Assert.That(slotZero).IsEqualTo(seeded);
     }
 
     [Test]

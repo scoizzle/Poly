@@ -236,7 +236,7 @@ public static partial class AbiEmitter {
         // advancing SP, so a nested frame at SP=0 would overwrite them. Park
         // SP past the reserved frame (runs only on a fresh start: resume jumps
         // away in PC dispatch above).
-        if (rootParameters is not null)
+        if (rootArgCount > 0)
             body.Add(Assign(ctx.SlotsStackPointer, Constant(ctx.FrameSlotHighWater)));
         body.Add(rootExpr);
         var rootResult = ctx.RingDepth > 0

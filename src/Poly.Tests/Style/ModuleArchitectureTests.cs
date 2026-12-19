@@ -560,8 +560,7 @@ public class ModuleArchitectureTests {
             foreach (var member in type.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)) {
                 if (forbiddenSlots.Contains(member.Name, StringComparer.Ordinal))
                     offenders.Add($"{type.FullName}.{member.Name}: storage/CLR mapping slot in DomainModeling");
-                var neutralRuntimePort = type.FullName == "Poly.DomainModeling.Runtime.ModuleInstanceExecutor" && member.Name == "Storage";
-                if (member is not ConstructorInfo && !neutralRuntimePort && StartsWithStorageOrPersistence(member.Name))
+                if (member is not ConstructorInfo && StartsWithStorageOrPersistence(member.Name))
                     offenders.Add($"{type.FullName}.{member.Name}: storage/persistence member name in DomainModeling");
                 if (member.Name.StartsWith("Storage", StringComparison.Ordinal)
                     && (member.Name.EndsWith("SessionExtensions", StringComparison.Ordinal)
@@ -1188,7 +1187,6 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly.Extensions.Http/", StringComparison.Ordinal)) return "Http";
         if (logicalPath.StartsWith("Poly.Extensions.Posix/", StringComparison.Ordinal)) return "Posix";
         if (logicalPath.StartsWith("Poly.Verification/", StringComparison.Ordinal)) return "Verification";
-        if (logicalPath.StartsWith("Poly/Grammar/", StringComparison.Ordinal)) return "Grammar";
         if (logicalPath.StartsWith("Poly.Interpretation/", StringComparison.Ordinal)) return "Interpretation";
         if (logicalPath.StartsWith("Poly.DomainModeling/", StringComparison.Ordinal)) return "DomainModeling";
         if (logicalPath.StartsWith("Poly.Grammar/", StringComparison.Ordinal)) return "Grammar";

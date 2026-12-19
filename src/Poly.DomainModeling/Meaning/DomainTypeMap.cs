@@ -47,10 +47,10 @@ public sealed class DomainTypeMap {
     };
 
     /// <summary>Registers a per-word neutral domain word. Last call wins.</summary>
-    public void Override(string domainType, string targetType) {
+    public void Override(string domainType, string targetWord) {
         ArgumentException.ThrowIfNullOrWhiteSpace(domainType);
-        ArgumentException.ThrowIfNullOrWhiteSpace(targetType);
-        _overrides[domainType] = targetType;
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetWord);
+        _overrides[domainType] = targetWord;
     }
 
     /// <summary>

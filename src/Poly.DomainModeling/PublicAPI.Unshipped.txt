@@ -2458,7 +2458,6 @@ static Poly.DomainModeling.Evolution.AddDomainLibraryChange.operator ==(Poly.Dom
 *REMOVED*static Poly.Extensions.TypeExtensions.SafeName(this System.Type! type) -> string!
 *REMOVED*static Poly.ZipAllExtension.ZipAll<T1, T2>(this System.Collections.Generic.IEnumerable<T1>! first, System.Collections.Generic.IEnumerable<T2>! second) -> System.Collections.Generic.IEnumerable<(T1?, T2?)>!
 *REMOVED*static readonly Poly.DomainModeling.Compile.ExtensionCatalog.ProductAuthoring -> System.Collections.Generic.IReadOnlyList<string!>!
-static readonly Poly.DomainModeling.Compile.LibraryCatalog.ProductAuthoring -> System.Collections.Generic.IReadOnlyList<string!>!
 *REMOVED*static readonly Poly.DomainModeling.Compile.ExtensionCatalog.ProductLanguage -> System.Collections.Generic.IReadOnlyList<string!>!
 static readonly Poly.DomainModeling.Compile.LibraryCatalog.ProductLanguage -> System.Collections.Generic.IReadOnlyList<string!>!
 *REMOVED*Poly.Analysis.AnalysisContext.AnalysisContext() -> void
@@ -4826,7 +4825,7 @@ Poly.DomainModeling.Meaning.DomainTypeMap.Clone() -> Poly.DomainModeling.Meaning
 Poly.DomainModeling.Meaning.DomainTypeMap.DomainTypeMap() -> void
 *REMOVED*Poly.DomainModeling.Meaning.DomainTypeMap.HasOverrides.get -> bool
 Poly.DomainModeling.Meaning.DomainTypeMap.IncludesTemporalMappings.get -> bool
-Poly.DomainModeling.Meaning.DomainTypeMap.Override(string! domainType, string! targetType) -> void
+Poly.DomainModeling.Meaning.DomainTypeMap.Override(string! domainType, string! targetWord) -> void
 Poly.DomainModeling.Meaning.DomainTypeMap.Resolve(string! domainType) -> string!
 *REMOVED*static Poly.DomainModeling.Meaning.DomainTypeMap.TryPreludeType(string! spelling, out System.Type! type) -> bool
 Poly.DomainModeling.Meaning.DomainTypeMap.TargetSpelling(string! domainType, Poly.Introspection.ITypeSystem! target) -> string?
@@ -4921,3 +4920,4 @@ Poly.DomainModeling.Analysis.IReservedNameProvider
 Poly.DomainModeling.Analysis.IReservedNameProvider.Rows.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ReservedNameRule!>!
 Poly.DomainModeling.Meaning.IDomainTypeSpelling
 Poly.DomainModeling.Meaning.IDomainTypeSpelling.Spell(string! domainType) -> string!
+*REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.Storage.get -> Poly.Runtime.IStoragePort!

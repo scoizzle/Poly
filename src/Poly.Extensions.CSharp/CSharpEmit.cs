@@ -98,7 +98,7 @@ public static class DomainSessionEmitExtensions {
             ? writer.Write(scaffoldingTypes)
             : writer.Write(Unit(ns, scaffoldingTypes));
         AddPrintedFile(catalog, domain, files, "Poly.Types.cs", scaffoldingSource, scaffolding);
-        var runtimeUnit = Unit("Poly.Runtime", RuntimeSupport.Types);
+        var runtimeUnit = Unit("Poly.Runtime", RuntimeSupport.Types, SupportUsings);
         var runtimeTree = GeneratedTree.Create(domain, "Poly.Runtime.cs", runtimeUnit, EmitProducer);
         catalog.Register(runtimeTree);
         var runtimeSource = writer.Write(runtimeUnit);
@@ -128,7 +128,7 @@ public static class DomainSessionEmitExtensions {
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
             .ToList();
-        var source = writer.WriteBlockUnit([(ns, types), ("Poly.Runtime", RuntimeSupport.Types)]);
+        var source = WriteBlockUnit(writer, [(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
         DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
         return source;
     }
@@ -153,7 +153,7 @@ public static class DomainSessionEmitExtensions {
                     .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
                     .SelectMany(TypesOf)
                     .ToList();
-                var source = printed.Writer.WriteBlockUnit([(ns, types), ("Poly.Runtime", RuntimeSupport.Types)]);
+                var source = WriteBlockUnit(printed.Writer, [(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
                 DomainSession.RegisterCatalogReferenceReport(printed.Catalog, domain, EmitProducer);
                 return new GeneratedSource(source);
         }
@@ -256,8 +256,52 @@ public static class DomainSessionEmitExtensions {
         catalog.Register(ContributedFile.Create(domain, fileName, source, EmitProducer, [tree.Descriptor.Id]));
     }
 
-    private static CompilationUnitNode Unit(string ns, IReadOnlyList<TypeDefinitionNode> types) =>
-        new([], ns, types, null);
+    private static readonly string[] SupportUsings = ["System.Diagnostics.CodeAnalysis"];
+
+    private static CompilationUnitNode Unit(
+        string ns, IReadOnlyList<TypeDefinitionNode> types, IReadOnlyList<string>? usings = null) =>
+        new(usings ?? [], ns, types, null);
+
+    private static string WriteBlockUnit(
+        CSharpWriter writer,
+        IReadOnlyList<(string Namespace, IReadOnlyList<TypeDefinitionNode> Types)> blocks,
+        IReadOnlyList<string> usings) {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(blocks);
+        ArgumentNullException.ThrowIfNull(usings);
+        var printed = new List<(string Namespace, string Body)>();
+        foreach (var (ns, types) in blocks) {
+            if (types.Count == 0)
+                continue;
+            var unit = writer.Write(new CompilationUnitNode(usings, ns, types, null));
+            var marker = $"\nnamespace {ns};\n\n";
+            var at = unit.IndexOf(marker, StringComparison.Ordinal);
+            if (at < 0)
+                throw new InvalidOperationException($"The printed unit has no file-scoped namespace '{ns}'.");
+            printed.Add((ns, Indent(unit[(at + marker.Length)..])));
+        }
+        var headerUnit = writer.Write(new CompilationUnitNode(
+            usings, "Poly.BlockHeader", blocks.SelectMany(static block => block.Types).ToList(), null));
+        const string headerMarker = "\nnamespace Poly.BlockHeader;\n\n";
+        var headerAt = headerUnit.IndexOf(headerMarker, StringComparison.Ordinal);
+        if (headerAt < 0)
+            throw new InvalidOperationException("The printed unit has no block header namespace.");
+        var header = headerUnit[..(headerAt + 1)];
+        if (printed.Count == 0)
+            return header.TrimEnd();
+        var body = new StringBuilder();
+        foreach (var (ns, blockBody) in printed) {
+            body.Append("namespace ").Append(ns).Append('\n').Append("{\n");
+            body.Append(blockBody);
+            body.Append("\n\n}\n\n");
+        }
+        return (header + body.ToString().TrimEnd()).TrimEnd();
+    }
+
+    private static string Indent(string text) =>
+        text.Length == 0
+            ? text
+            : string.Join("\n", text.Split('\n').Select(static line => line.Length == 0 ? line : "    " + line));
 
     private static IReadOnlyList<TypeDefinitionNode> TypesOf(Artifact tree) =>
         (IReadOnlyList<TypeDefinitionNode>)tree.Payload!;

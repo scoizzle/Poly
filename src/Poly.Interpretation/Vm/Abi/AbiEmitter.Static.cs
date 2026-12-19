@@ -91,15 +91,39 @@ public static partial class AbiEmitter {
             $"generic type reference '{reference.FullName}' remains open without a closed owner.", at: at);
     }
 
+    /// <summary>The closed owner view whose syntax declares a member: when <paramref name="owner"/> is a
+    /// runtime or candidate type and the member is declared on a base class, walk <paramref name="owner"/>'s
+    /// closed base chain to the view whose syntax matches <paramref name="memberDeclaringType"/>
+    /// (for example <c>D&lt;long&gt; : Bb&lt;long&gt;</c> gives <c>Bb&lt;long&gt;</c> for a member declared on
+    /// <c>Bb&lt;T&gt;</c>), falling back to <paramref name="owner"/>.</summary>
+    private static AstTypeDefinition? ClosedMemberOwner(AstTypeDefinition? owner, AstTypeDefinition? memberDeclaringType) {
+        if (owner is null)
+            return null;
+        if (memberDeclaringType is not null) {
+            for (var current = owner; current is not null; current = current.BaseType as AstTypeDefinition) {
+                if (ReferenceEquals(current.Syntax, memberDeclaringType.Syntax))
+                    return current;
+            }
+        }
+        return owner;
+    }
+
     private static AstTypeDefinition? ClosedOwnerForType(AstTypeDefinition? declaring, Context ctx) {
         if (declaring is null)
             return ctx.ClosedOwnerType;
         if (!IsOpenGenericReference(declaring))
             return declaring;
-        if (ctx.ClosedOwnerType is { IsClosedGeneric: true } owner
-            && declaring.CloseWithOwner(owner) is AstTypeDefinition closed
-            && !IsOpenGenericReference(closed))
-            return closed;
+        if (ctx.ClosedOwnerType is { } owner) {
+            var baseView = ClosedMemberOwner(owner, declaring);
+            if (baseView is not null
+                && ReferenceEquals(baseView.Syntax, declaring.Syntax)
+                && !IsOpenGenericReference(baseView))
+                return baseView;
+            if (owner is { IsClosedGeneric: true }
+                && declaring.CloseWithOwner(owner) is AstTypeDefinition closed
+                && !IsOpenGenericReference(closed))
+                return closed;
+        }
         return ctx.ClosedOwnerType;
     }
 

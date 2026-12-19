@@ -1138,11 +1138,18 @@ public static partial class AbiEmitter {
             return null;
         if (!declaring.HasOpenTypeArguments && !(declaring.GenericParameters.Any() && !declaring.IsClosedGeneric))
             return declaring;
-        if (ctx.ClosedOwnerType is { IsClosedGeneric: true } currentOwner
-            && declaring.CloseWithOwner(currentOwner) is AstTypeDefinition closed
-            && !closed.HasOpenTypeArguments
-            && !(closed.GenericParameters.Any() && !closed.IsClosedGeneric))
-            return closed;
+        if (ctx.ClosedOwnerType is { } owner) {
+            var baseView = ClosedMemberOwner(owner, declaring);
+            if (baseView is not null
+                && ReferenceEquals(baseView.Syntax, declaring.Syntax)
+                && !IsOpenGenericReference(baseView))
+                return baseView;
+            if (owner is { IsClosedGeneric: true }
+                && declaring.CloseWithOwner(owner) is AstTypeDefinition closed
+                && !closed.HasOpenTypeArguments
+                && !(closed.GenericParameters.Any() && !closed.IsClosedGeneric))
+                return closed;
+        }
         return declaring;
     }
 
@@ -1472,7 +1479,9 @@ public static partial class AbiEmitter {
             var table = TryCompileAstCallable(
                 interfaceMethod.DefinitionNode, body!, interfaceParameters, ctx,
                 instanceSlot: true, rejection: out var rejection,
-                closedOwner: interfaceType.IsClosedGeneric ? interfaceType : ClosedOwnerForType(interfaceType, ctx))
+                closedOwner: ClosedMemberOwner(
+                    interfaceType.IsClosedGeneric ? interfaceType : ClosedOwnerForType(interfaceType, ctx),
+                    interfaceMethod.DeclaringTypeDefinition as AstTypeDefinition))
                 ?? throw new VmCompileRejectedException(
                     $"interface default method '{interfaceType.Name}.{interfaceMethod.Name}' could not be compiled. {Reason(rejection)}");
             var inits = new List<Expression>(args.Count + 1) { receiverWord };
@@ -1524,10 +1533,13 @@ public static partial class AbiEmitter {
             var (candidateType, concrete, defaultMethod) = branchTypes[i];
             Expression call;
             if (concrete is not null)
-                call = CompileInterfaceCall(candidateType, concrete, receiverWord, args, ctx, candidateType);
+                call = CompileInterfaceCall(candidateType, concrete, receiverWord, args, ctx,
+                    ClosedMemberOwner(candidateType, concrete.DeclaringTypeDefinition as AstTypeDefinition));
             else if (defaultMethod is not null)
                 call = CompileInterfaceCall(candidateType, defaultMethod, receiverWord, args, ctx,
-                    interfaceType.IsClosedGeneric ? interfaceType : ClosedOwnerForType(candidateType, ctx));
+                    ClosedMemberOwner(
+                        interfaceType.IsClosedGeneric ? interfaceType : ClosedOwnerForType(candidateType, ctx),
+                        defaultMethod.DeclaringTypeDefinition as AstTypeDefinition));
             else
                 call = noImplementation;
             dispatch = Condition(

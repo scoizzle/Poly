@@ -238,7 +238,9 @@ public static partial class AbiEmitter {
                     user.Definition, user.Definition.Body!,
                     user.Definition.Parameters ?? [], ctx, instanceSlot: true,
                     rejection: out var rejection,
-                    closedOwner: ClosedOwnerForType(type, ctx))
+                    closedOwner: ClosedMemberOwner(
+                        ClosedOwnerForType(type, ctx),
+                        user.DeclaringTypeDefinition as AstTypeDefinition))
                     ?? throw new VmCompileRejectedException(
                         $"record copy constructor could not be compiled. {Reason(rejection)}");
                 seq.Add(EmitCallFrame(
@@ -351,7 +353,9 @@ public static partial class AbiEmitter {
                 userTyped.DefinitionNode, userTyped.DefinitionNode.Body!,
                 userTyped.DefinitionNode.Parameters ?? [], ctx, instanceSlot: true,
                 rejection: out var rejection,
-                closedOwner: ClosedOwnerForType(recordType, ctx))
+                closedOwner: ClosedMemberOwner(
+                    ClosedOwnerForType(recordType, ctx),
+                    userTyped.DeclaringTypeDefinition as AstTypeDefinition))
                 ?? throw new VmCompileRejectedException(
                     $"record Equals body could not be compiled. {Reason(rejection)}");
             var isMatch = Call(RecordIsInstanceInfo, rightObj, Constant(recordType, typeof(AstTypeDefinition)));
@@ -406,7 +410,9 @@ public static partial class AbiEmitter {
                             userTyped.DefinitionNode, userTyped.DefinitionNode.Body!,
                             userTyped.DefinitionNode.Parameters ?? [], ctx, instanceSlot: true,
                             rejection: out var rejection,
-                            closedOwner: ClosedOwnerForType(recordType, ctx))
+                            closedOwner: ClosedMemberOwner(
+                                ClosedOwnerForType(recordType, ctx),
+                                userTyped.DeclaringTypeDefinition as AstTypeDefinition))
                             ?? throw new VmCompileRejectedException(
                                 $"record Equals body could not be compiled. {Reason(rejection)}");
                         var isMatch = Call(RecordIsInstanceInfo, argObj, Constant(recordType, typeof(AstTypeDefinition)));
@@ -524,7 +530,9 @@ public static partial class AbiEmitter {
                 userPrint.DefinitionNode, userPrint.DefinitionNode.Body!,
                 userPrint.DefinitionNode.Parameters ?? [], ctx, instanceSlot: true,
                 rejection: out var rejection,
-                closedOwner: ClosedOwnerForType(recordType, ctx))
+                closedOwner: ClosedMemberOwner(
+                    ClosedOwnerForType(recordType, ctx),
+                    userPrint.DeclaringTypeDefinition as AstTypeDefinition))
                 ?? throw new VmCompileRejectedException(
                     $"record PrintMembers body could not be compiled. {Reason(rejection)}");
             steps.Add(Assign(sbHandle, Convert(Call(ctx.HeapLocal, HeapAllocate, Convert(sb, typeof(object))), typeof(long))));
@@ -546,7 +554,9 @@ public static partial class AbiEmitter {
                 var getter = computed.Definition.Getter!;
                 var table = TryCompileAstCallable(
                     getter, getter.Body!, [], ctx, instanceSlot: true, rejection: out var rejection,
-                    closedOwner: ClosedOwnerForType(recordType, ctx))
+                    closedOwner: ClosedMemberOwner(
+                        ClosedOwnerForType(recordType, ctx),
+                        computed.DeclaringTypeDefinition as AstTypeDefinition))
                     ?? throw new VmCompileRejectedException(
                         $"record property getter '{computed.Name}' could not be compiled. {Reason(rejection)}");
                 var raw = EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), [receiverWord], ctx);
@@ -925,7 +935,7 @@ public static partial class AbiEmitter {
                         caller,
                         instanceSlot: true,
                         rejection: out _,
-                        closedOwner: runtimeType);
+                        closedOwner: ClosedMemberOwner(runtimeType, method.DeclaringTypeDefinition as AstTypeDefinition));
                 }
                 catch (Exception) {
                     table = null;

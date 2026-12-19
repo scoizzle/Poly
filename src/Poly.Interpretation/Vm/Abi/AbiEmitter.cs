@@ -694,7 +694,7 @@ public static partial class AbiEmitter {
 
         var table = TryCompileAstCallable(
             definition, definition.Body!, parameters, ctx, instanceSlot: true, rejection: out var rejection,
-            closedOwner: syntaxType)
+            closedOwner: ClosedMemberOwner(syntaxType, astCtor.DeclaringTypeDefinition as AstTypeDefinition))
             ?? throw new VmCompileRejectedException(
                 "AST constructor body could not be compiled. " + (rejection is null ? "" : VmCompileRejectedException.ReasonOf(rejection)));
         var inits = new List<Expression>(parameters.Count + 1) { ctx.RingVar(slot) };

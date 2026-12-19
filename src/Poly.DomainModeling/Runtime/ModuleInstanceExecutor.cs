@@ -41,7 +41,6 @@ public sealed partial class ModuleInstanceExecutor {
     private AstTypeRegistry _declarations;
     private readonly VmStaticScope _staticScope = new();
     private readonly ModuleStoragePort _port;
-    private readonly ActivitySource _traceSource;
     private readonly Dictionary<string, ModuleInstance> _byId = new(StringComparer.Ordinal);
     private readonly Dictionary<object, ModuleInstance> _byBag = new(System.Collections.Generic.ReferenceEqualityComparer.Instance);
     private readonly List<ModuleInstance> _order = [];
@@ -79,14 +78,8 @@ public sealed partial class ModuleInstanceExecutor {
     /// </summary>
     private const int SimulatorValueStackSlots = 4096;
 
-    public ModuleInstanceExecutor(Domain domain) : this(domain, traceSource: null) { }
-
-    /// <summary>Creates an executor that reports invoke/create/policy activities to
-    /// <paramref name="traceSource"/> when it has listeners; null uses the built-in
-    /// <see cref="SimulationTrace.Source"/>.</summary>
-    public ModuleInstanceExecutor(Domain domain, ActivitySource? traceSource) {
+    public ModuleInstanceExecutor(Domain domain) {
         ArgumentNullException.ThrowIfNull(domain);
-        _traceSource = traceSource ?? SimulationTrace.Source;
         _domain = domain;
         _module = [.. RuntimeAnalysisCache.GetOrLower(domain).Select(BindParameterBodies)];
         _moduleEntities = MapModuleEntities(_module);
@@ -96,16 +89,21 @@ public sealed partial class ModuleInstanceExecutor {
         _port = new ModuleStoragePort(_staticScope, _moduleTypeSystem, _declarations);
     }
 
-    private Activity? BeginOperationTrace(string kind, string entity, string method, string? elementPath = null) {
-        if (!VmTracer.IsAttached || !_traceSource.HasListeners())
+    private static Activity? BeginOperationTrace(string kind, string entity, string method) {
+        if (!VmTracer.Source.HasListeners())
             return null;
-        var tags = new ActivityTagsCollection {
-            ["kind"] = kind,
-            ["entity"] = entity,
-            ["method"] = method,
-            ["element.path"] = elementPath ?? $"{entity}.{method}",
-        };
-        return _traceSource.StartActivity($"module.{kind}", ActivityKind.Internal, default(ActivityContext), tags);
+        var activity = VmTracer.Source.StartActivity($"module.{kind}", ActivityKind.Internal);
+        if (activity is null)
+            return null;
+        if (!activity.IsAllDataRequested) {
+            activity.Dispose();
+            return null;
+        }
+        activity.SetTag("kind", kind);
+        activity.SetTag("entity", entity);
+        activity.SetTag("method", method);
+        activity.SetTag("element.path", $"{entity}.{method}");
+        return activity;
     }
 
     private ModuleOutcome TracedOperation(

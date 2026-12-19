@@ -494,14 +494,7 @@ public static class Interpreter {
     /// restored by that emitted catch handler instead.
     /// </summary>
     internal static void RunDelegate(VmState state) {
-        var trace = VmTracer.StartRun(state);
-        var previousTraceHook = state.TraceHook;
-        var previousElementPath = state.TraceElementPath;
-        var previousTraceActive = state.TraceActive;
-        if (trace is not null) {
-            state.TraceHook = VmTracer.CreateStatementHook(state);
-            state.TraceActive = true;
-        }
+        var trace = VmTracer.IsEnabled() ? VmTracer.StartRun(state) : null;
         try {
             state.Program.Delegate(state);
         }
@@ -513,12 +506,8 @@ public static class Interpreter {
             throw;
         }
         finally {
-            if (trace is not null) {
-                state.TraceHook = previousTraceHook;
-                state.TraceElementPath = previousElementPath;
-                state.TraceActive = previousTraceActive;
-                VmTracer.ExitRun(trace);
-            }
+            if (trace is not null)
+                VmTracer.ExitRun(state, trace);
         }
     }
 

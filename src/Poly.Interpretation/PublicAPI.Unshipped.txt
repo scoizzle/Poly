@@ -952,6 +952,5 @@ Poly.Interpretation.SyntaxBagTypes
 static Poly.Interpretation.SyntaxBagTypes.IsStoragePort(object? instance) -> bool
 static Poly.Interpretation.SyntaxBagTypes.TypeOf(object? instance) -> Poly.AbstractSyntax.Analysis.AstTypeDefinition?
 Poly.Interpretation.Vm.VmTracer
-static Poly.Interpretation.Vm.VmTracer.Attach() -> System.IDisposable!
-static Poly.Interpretation.Vm.VmTracer.IsAttached.get -> bool
 static Poly.Interpretation.Vm.VmTracer.Source.get -> System.Diagnostics.ActivitySource!
+const Poly.Interpretation.Vm.VmTracer.SourceName = "Poly.Interpretation.Vm" -> string!

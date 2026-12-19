@@ -200,6 +200,31 @@ public class VmTracerTests {
     }
 
     [Test]
+    public async Task Trace_DebugHookSelfAssign_DuringTracedRun_DoesNotDuplicateTraceOrMutateHook() {
+        var program = Compile(CallProgram);
+        using var capture = VmTraceCapture.Start();
+        Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? handler = null;
+        var hookCalls = 0;
+        long result;
+        using (var exec = CSharpInterpreter.Execute(program, state => {
+            handler = (_, _, _) => {
+                hookCalls++;
+                state.DebugHook = state.DebugHook;
+            };
+            state.DebugHook = handler;
+        })) {
+            result = exec.RawValue;
+            await Assert.That(exec.State.DebugHook).IsSameReferenceAs(handler);
+        }
+
+        await Assert.That(result).IsEqualTo(42L);
+        await Assert.That(hookCalls).IsGreaterThan(0);
+        var root = capture.Activities.Single();
+        var statementEvents = root.Events.Count(evt => evt.Name == "statement");
+        await Assert.That(statementEvents).IsEqualTo(5);
+    }
+
+    [Test]
     public async Task TryCompile_ZeroParameterRoot_WithDebugHook_KeepsTryFinallyReturnValue() {
         var x = new Variable("x");
         var body = new Block([
@@ -217,6 +242,41 @@ public class VmTracerTests {
         using var exec = CSharpInterpreter.Execute(program, state => state.DebugHook = (_, _, _) => { });
 
         await Assert.That(exec.RawValue).IsEqualTo(7L);
+    }
+
+    [Test]
+    public async Task TryCompile_EmptyRootParameters_ParksStackPointerPastRootFrameSlots() {
+        var x = new Variable("x");
+        var fn = new Variable("fn");
+        var p = new Parameter("p", TypeReference.To<long>());
+        var lambda = new Lambda([p], new Add(p, new Constant(1L)));
+        var body = new Block([
+            new Assignment(x, new Constant(41L)),
+            new Assignment(fn, lambda),
+            new Invoke(fn, x),
+            x,
+        ], [x, fn]);
+        var compiled = Interpreter.TryCompile(
+            body, [], CSharpTypeSystem.Shared, setup: null, rootParameters: [], new VmStaticScope());
+        var program = compiled switch {
+            VmProgram emitted => emitted,
+            _ => throw new InvalidOperationException("the program did not compile"),
+        };
+        long slotZero = 0;
+        var sawVariable = false;
+        using var exec = CSharpInterpreter.Execute(program, state => {
+            state.SetArgs(new object());
+            state.DebugHook = (node, locals, _) => {
+                if (node is Variable v && ReferenceEquals(v, x)) {
+                    sawVariable = true;
+                    slotZero = locals.Length > 0 ? locals[0] : 0;
+                }
+            };
+        });
+
+        await Assert.That(exec.RawValue).IsEqualTo(41L);
+        await Assert.That(sawVariable).IsTrue();
+        await Assert.That(slotZero).IsNotEqualTo(0L);
     }
 
     [Test]

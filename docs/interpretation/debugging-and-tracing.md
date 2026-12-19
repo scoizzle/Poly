@@ -197,52 +197,51 @@ dotnet run --project Poly.Tests/Poly.Tests.csproj -- --show-stderr
 
 `VmTracer` (`src/Poly.Interpretation/Vm/VmTracer.cs`) exposes one `ActivitySource`,
 `Poly.Interpretation.Vm`, so tests and agents can see what a simulation did.
+`VmTracer.SourceName` is the public source name for a host to subscribe to.
 
 ### Capturing a trace
 
-Pair an `ActivityListener` on the source with `VmTracer.Attach()` (an async-local
-scope). With no listener or attachment the VM's call gate is a single field
-check and its statement hook stays null; the emitter emits no tracing code, and
-`CompilationMode.NoDebug` never creates trace activities.
+Use `VmTraceCapture` in tests (it attaches the tracer and filters sampling to the
+current test with an `AsyncLocal` capture marker); a host subscribes an
+`ActivityListener` to `VmTracer.SourceName`. With no listener or attachment the
+VM stays on its untraced call path and its statement hook stays null; the emitter
+emits no tracing code, and `CompilationMode.NoDebug` never creates trace
+activities.
 
 ```csharp
-using System.Diagnostics;
-
-using var trace = VmTracer.Attach();
-using var listener = new ActivityListener {
-    ShouldListenTo = source => source.Name == "Poly.Interpretation.Vm",
-    Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-    SampleUsingParentId = (ref ActivityCreationOptions<string> _) => ActivitySamplingResult.AllDataAndRecorded,
-};
-ActivitySource.AddActivityListener(listener);
-
+using var capture = VmTraceCapture.Start();
 using var result = CSharpInterpreter.Execute(program);
+Console.WriteLine(capture.Dump());
 ```
 
-One `vm.run` root Activity is started per Normal-mode VM run. The shape is:
+One `vm.run` root Activity is started per traced Normal-mode VM run. The shape is:
 
 | Activity / event | Tags |
 |------------------|-------|
-| `vm.run` | `element.path` inherited from an enclosing simulation Activity, when present |
-| `vm.call` child | `method` (name or `<lambda>`), `arg.<parameter>` values, inherited `element.path` |
-| `statement` event | `node.kind` (type name), `node.id`, `source.position` (`line:column` when the node carries one), `element.path` when supplied, `local.<name>` for decoded frame locals |
+| `vm.run` | `element.path` inherited from the enclosing simulation operation, when present |
+| `vm.call` child | `method` (name or `<lambda>`), `arg.<parameter>` frame words, inherited `element.path` |
+| `statement` event | `node.kind` (type name), `node.id`, `source.position` (`line:column` from a positional `NodeId`), operation `element.path` when inside a simulation, `local.<name>` for decoded root-frame locals |
+
+Nodes do not carry per-node ElementPath. In a domain simulation the
+`element.path` tag is the operation-level `Entity.Method` path inherited from
+`ModuleInstanceExecutor`.
 
 A thrown exception marks the call and run Activities with `ActivityStatusCode.Error`
 and adds an `exception` event tagged `exception.type` and `exception.message`;
 the exception still propagates unchanged.
 
-Tracing composes with `VmDebugger`: the tracer uses a separate `VmState.TraceHook`
-that `VmState.DebugHook` chains with the debugger's hook, so both observe the same
-run without clobbering each other.
+Tracing composes with `VmDebugger`: the tracer keeps a separate hook beside
+`VmState.DebugHook`, read by the emitted statement guard as the internal combined
+hook, so both observe the same run without clobbering each other and `DebugHook`
+remains the debugger's own hook.
 
 ### Domain simulations
 
 `ModuleInstanceExecutor` emits `module.invoke` and `module.create` Activities on
-`Poly.DomainModeling.Simulation` (or on the `ActivitySource` passed to its
-constructor), tagged with `kind`, `entity`, `method` and `element.path`
-(`Entity.Method`). The VM's `vm.run` and its call/statement children nest under
-the operation Activity, so every statement event in a simulation carries the
-operation's `element.path` as well.
+the same `Poly.Interpretation.Vm` source, tagged with `kind`, `entity`, `method`
+and `element.path` (`Entity.Method`). The VM's `vm.run` and its call/statement
+children nest under the operation Activity, so every statement event in a
+simulation carries the operation's `element.path` as well.
 
 ### Test helper
 
@@ -255,7 +254,7 @@ using var exec = CSharpInterpreter.Execute(program);
 Console.WriteLine(capture.Dump()); // indented Activity / event / tag tree
 ```
 
-`VmTraceCapture` adds an `ActivityListener` for the VM and simulation sources,
+`VmTraceCapture` adds an `ActivityListener` for `Poly.Interpretation.Vm`,
 attaches the tracer, and gates sampling with an `AsyncLocal` capture marker so
 parallel tests never capture each other's activities. `capture.Activities` and
 `capture.All` expose the typed tree (`TracedActivity`, `TracedEvent`, `TracedTag`)

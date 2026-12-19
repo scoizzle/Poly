@@ -33,6 +33,12 @@ internal static class VmCall {
     /// <summary>Total stack slots a frame starting at <paramref name="callSp"/> needs.</summary>
     public static int Extent(int argumentCount) => HeaderSize + ArgumentSlots(argumentCount);
 
+    /// <summary>Slots kept free when the value-stack depth guard refuses a call,
+    /// so a guest finally (an action-scope rollback) can still make its own
+    /// small calls and the typed depth refusal is not masked by a second
+    /// overflow during unwind.</summary>
+    private const int DepthGuardHeadroom = 16;
+
     /// <summary>The frame protocol with its argument words named one by one, so a call
     /// site allocates nothing to make the call. One overload per arity the emitter passes
     /// directly; the words are stack-allocated into the span the core already takes.</summary>
@@ -104,8 +110,17 @@ internal static class VmCall {
     /// handles is restored by that emitted catch handler.</summary>
     public static long Invoke(
         VmState state, Action<VmState> function, ReadOnlySpan<long> args, int closureHandle = 0) {
-        if (state.TraceActive)
+        if (VmTracer.IsCallTracing(state))
             return InvokeTraced(state, function, args, closureHandle);
+        return InvokeCore(state, function, args, closureHandle);
+    }
+
+    /// <summary>The untraced frame path, shared by the fast and traced entries.
+    /// Inlined into the untraced entry so a call off the trace has the same stack
+    /// shape as before tracing existed.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long InvokeCore(
+        VmState state, Action<VmState> function, ReadOnlySpan<long> args, int closureHandle) {
         // A nested call recurses on the CLR stack, so an invoke chain's depth is bounded by what the calling
         // thread has left. A frame's slots cannot grow the backing array here: every live frame caches the
         // array it was entered with. The calling host sizes the stack for the chain up front (VmState's
@@ -117,7 +132,7 @@ internal static class VmCall {
         var stack = state.Stack;
         int callSp = stack.StackPointer;
         int need = callSp + Extent(args.Length);
-        if (need > stack.RawSlots.Length)
+        if (need > stack.RawSlots.Length - DepthGuardHeadroom)
             throw new VmStackOverflowException("VM: value stack overflow.");
         stack.SetStackPointer(need);
 
@@ -145,42 +160,17 @@ internal static class VmCall {
     }
 
     /// <summary>The traced call path: a child <c>vm.call</c> Activity around the
-    /// frame, Error status and an exception event on a throw, and disposal in
-    /// finally. Kept out of line so the untraced path stays exactly as it was.</summary>
+    /// frame, Error status and an exception event recorded from an exception
+    /// filter that returns false (no catch-and-rethrow per live frame, #1115), and
+    /// disposal in finally. Kept out of line so the untraced path stays as it was.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static long InvokeTraced(
         VmState state, Action<VmState> function, ReadOnlySpan<long> args, int closureHandle) {
         var activity = VmTracer.EnterCall(state, function, args);
         try {
-            if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
-                throw new VmStackOverflowException("VM: value stack overflow.");
-            var stack = state.Stack;
-            int callSp = stack.StackPointer;
-            int need = callSp + Extent(args.Length);
-            if (need > stack.RawSlots.Length)
-                throw new VmStackOverflowException("VM: value stack overflow.");
-            stack.SetStackPointer(need);
-
-            var slots = stack.RawSlots;
-            slots[callSp] = state.FramePos;
-            slots[callSp + 1] = callSp;
-            for (int i = 0; i < args.Length; i++)
-                slots[callSp + HeaderSize + i] = args[i];
-
-            int savedFp = state.FramePos;
-            int savedClosure = state.ClosureHandle;
-            int framePos = FramePointer(callSp);
-            state.FramePos = framePos;
-            state.ClosureHandle = closureHandle;
-            function(state);
-            long result = slots[framePos];
-            state.FramePos = savedFp;
-            state.ClosureHandle = savedClosure;
-            stack.SetStackPointer(callSp);
-            return result;
+            return InvokeCore(state, function, args, closureHandle);
         }
-        catch (Exception exception) {
-            VmTracer.CallFaulted(activity, exception);
+        catch (Exception exception) when (VmTracer.RecordFault(activity, exception)) {
             throw;
         }
         finally {

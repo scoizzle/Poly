@@ -128,7 +128,7 @@ public class VmExpressionShapeTests {
         var guards = all.Conditionals.Where(c =>
             c.Test is BinaryExpression {
                 NodeType: ExpressionType.NotEqual,
-                Left: MemberExpression { Member.Name: "DebugHook" }
+                Left: MemberExpression { Member.Name: "CombinedHook" }
             }).ToList();
         await Assert.That(guards.Count).IsGreaterThan(0);
 
@@ -148,11 +148,11 @@ public class VmExpressionShapeTests {
         var all = new Collector();
         all.Visit(built.Expression);
 
-        await Assert.That(all.Members.Any(m => m.Member.Name == "DebugHook")).IsFalse();
+        await Assert.That(all.Members.Any(m => m.Member.Name == "DebugHook" || m.Member.Name == "CombinedHook")).IsFalse();
         await Assert.That(all.Conditionals.Any(c =>
             c.Test is BinaryExpression {
                 NodeType: ExpressionType.NotEqual,
-                Left: MemberExpression { Member.Name: "DebugHook" }
+                Left: MemberExpression { Member.Name: "CombinedHook" }
             })).IsFalse();
     }
 
@@ -169,7 +169,7 @@ public class VmExpressionShapeTests {
     public async Task Normal_LeaseCopiesSitInsideTheDebugHookGuard() {
         var built = Build(CompilationMode.Normal);
         await Assert.That(SlotAssignsOutsideHook(built.Expression)).IsEqualTo(1)
-            .Because("the result word is the only _slots store outside if (DebugHook != null)");
+            .Because("the result word is the only _slots store outside if (CombinedHook != null)");
     }
 
     [Test]
@@ -217,7 +217,7 @@ public class VmExpressionShapeTests {
         private static bool IsHookGuard(ConditionalExpression conditional) =>
             conditional.Test is BinaryExpression {
                 NodeType: ExpressionType.NotEqual,
-                Left: MemberExpression { Member.Name: "DebugHook" }
+                Left: MemberExpression { Member.Name: "CombinedHook" }
             };
     }
 

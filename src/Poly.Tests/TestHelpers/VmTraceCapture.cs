@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 
-using Poly.DomainModeling.Runtime;
 using Poly.Interpretation.Vm;
 
 namespace Poly.Tests.TestHelpers;
@@ -43,8 +42,7 @@ public sealed class VmTraceCapture : IDisposable {
 
     private VmTraceCapture(IEnumerable<ActivitySource> extraSources) {
         _sourceNames = new HashSet<string>(StringComparer.Ordinal) {
-            VmTracer.Source.Name,
-            SimulationTrace.SourceName,
+            VmTracer.SourceName,
         };
         foreach (var source in extraSources)
             _sourceNames.Add(source.Name);

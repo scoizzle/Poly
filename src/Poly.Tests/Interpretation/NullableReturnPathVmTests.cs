@@ -242,4 +242,92 @@ public class NullableReturnPathVmTests {
         await AssertBothSides(source, 14);
     }
 
+
+    [Test]
+    public async Task GenericInterfaceOverNullable_NonGenericImplementerLiteral_MatchesCSharp() {
+        var source = """
+            public interface IGet<T>
+            {
+                T Get();
+            }
+
+            public class GI : IGet<int?>
+            {
+                public GI() { }
+                public int? Get() { return 7; }
+            }
+
+            public class Ops
+            {
+                public Ops() { }
+                public static int Run()
+                {
+            """ + Padding + """
+                    IGet<int?> g = new GI();
+                    var v = g.Get();
+                    return v ?? 0;
+                }
+            }
+            """;
+        await AssertBothSides(source, 7);
+    }
+
+    [Test]
+    public async Task GenericInterfaceOverNullableDouble_NonGenericImplementerLiteral_MatchesCSharp() {
+        var source = """
+            public interface IGet<T>
+            {
+                T Get();
+            }
+
+            public class GD : IGet<double?>
+            {
+                public GD() { }
+                public double? Get() { return 3.5; }
+            }
+
+            public class Ops
+            {
+                public Ops() { }
+                public static int Run()
+                {
+            """ + Padding + """
+                    IGet<double?> g = new GD();
+                    var v = g.Get();
+                    return (int)((v ?? 0.0) * 2);
+                }
+            }
+            """;
+        await AssertBothSides(source, 7);
+    }
+
+    [Test]
+    public async Task GenericInterfaceOverNullable_NonGenericImplementer_PlusOneMatchesCSharp() {
+        var source = """
+            public interface IGet<T>
+            {
+                T Get();
+            }
+
+            public class GI : IGet<int?>
+            {
+                public GI() { }
+                public int? Get() { return 7; }
+            }
+
+            public class Ops
+            {
+                public Ops() { }
+                public static int Run()
+                {
+            """ + Padding + """
+                    IGet<int?> g = new GI();
+                    var v = g.Get();
+                    return (v ?? 0) + 1;
+                }
+            }
+            """;
+        await AssertBothSides(source, 8);
+    }
+
 }

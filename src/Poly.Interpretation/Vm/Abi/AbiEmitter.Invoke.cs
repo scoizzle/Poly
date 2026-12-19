@@ -1676,8 +1676,12 @@ public static partial class AbiEmitter {
             New(InvalidOperationExceptionStringCtor,
                 Constant($"Type '{interfaceType.FullName}' has no Syntax implementation of '{interfaceMethod.Name}' for this instance.")),
             typeof(long));
+        var interfaceReturn = interfaceMethod.MemberTypeDefinition.GetRuntimeType();
+        var nullableDispatch = interfaceReturn is not null && Nullable.GetUnderlyingType(interfaceReturn) is not null;
 
-        Expression dispatch = noImplementation;
+        Expression dispatch = nullableDispatch
+            ? ConvertInterfaceWord(noImplementation, null, interfaceReturn!, ctx)
+            : noImplementation;
         for (int i = branchTypes.Count - 1; i >= 0; i--) {
             var (candidateType, concrete, defaultMethod) = branchTypes[i];
             Expression call;
@@ -1691,6 +1695,8 @@ public static partial class AbiEmitter {
                         defaultMethod.DeclaringTypeDefinition as AstTypeDefinition));
             else
                 call = noImplementation;
+            if (nullableDispatch)
+                call = ConvertInterfaceWord(call, concrete ?? defaultMethod, interfaceReturn!, ctx);
             dispatch = Condition(
                 Call(RecordIsInstanceInfo, instanceObj, Constant(candidateType, typeof(AstTypeDefinition))),
                 call,
@@ -1716,29 +1722,43 @@ public static partial class AbiEmitter {
                 NewArrayInit(typeof(object), argObjs),
                 Constant(null, typeof(Exception)),
                 Constant(null, typeof(Node))),
-            interfaceMethod.MemberTypeDefinition.GetRuntimeType(),
+            interfaceReturn,
             ctx);
+        if (nullableDispatch)
+            fallback = ConvertInterfaceWord(fallback, null, interfaceReturn!, ctx);
         var dispatchExpr = Condition(
             Call(SyntaxHasTypeInfo, instanceObj),
             dispatch,
             fallback);
-        if (IsErasedGeneric(interfaceMethod.DefinitionNode.ReturnType, interfaceType)
-            && interfaceMethod.MemberTypeDefinition.GetRuntimeType() is { } interfaceReturn
-            && Nullable.GetUnderlyingType(interfaceReturn) is not null) {
-            var raw = ctx.RingVar(resultSlot);
-            seq.Add(Assign(raw, dispatchExpr));
-            var boxed = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(raw, typeof(int)));
-            var typed = ctx.RingVar(resultSlot, interfaceReturn);
-            seq.Add(Assign(typed, Condition(
-                Equal(Convert(boxed, typeof(object)), Constant(null, typeof(object))),
-                Default(interfaceReturn),
-                Convert(boxed, interfaceReturn))));
+        if (nullableDispatch) {
+            var typed = ctx.RingVar(resultSlot, interfaceReturn!);
+            seq.Add(Assign(typed, dispatchExpr));
             seq.Add(typed);
             return Block(seq);
         }
         seq.Add(Assign(ctx.RingVar(resultSlot), dispatchExpr));
         seq.Add(ctx.RingVar(resultSlot));
         return Block(seq);
+    }
+
+    /// <summary>A nullable interface result branch at the common Nullable&lt;T&gt; shape:
+    /// an erased generic implementer answers a boxed handle (unboxed here); a non-generic
+    /// implementer answers master's ordinary scalar word and keeps that decoding.</summary>
+    private static Expression ConvertInterfaceWord(
+        Expression word, AstMethodDefinition? implementation, Type nullableReturn, Context ctx) {
+        if (implementation is not null
+            && IsErasedGeneric(implementation.DefinitionNode.ReturnType,
+                implementation.DeclaringTypeDefinition as AstTypeDefinition)) {
+            var boxed = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(word, typeof(int)));
+            return Condition(
+                Equal(Convert(boxed, typeof(object)), Constant(null, typeof(object))),
+                Default(nullableReturn),
+                Convert(boxed, nullableReturn));
+        }
+        var underlying = Nullable.GetUnderlyingType(nullableReturn)!;
+        return Convert(
+            RingCodec.FromFrame(word, underlying, underlying, ctx.HeapLocal),
+            nullableReturn);
     }
 
     private static AstTypeDefinition? ClosedInterfaceCandidate(AstTypeDefinition declared, AstTypeDefinition interfaceType) {

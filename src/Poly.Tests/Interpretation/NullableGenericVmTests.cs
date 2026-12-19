@@ -525,4 +525,46 @@ public class NullableGenericVmTests {
         await Assert.That(errors).IsNotEmpty();
         await Assert.That(errors.All(d => d.Node is not null)).IsTrue();
     }
+
+    [Test]
+    public async Task GenericInterfaceOverNullable_NonGenericAndGenericImplementers_SumMatchesCSharp() {
+        var source = """
+            public interface IGet<T>
+            {
+                T Get();
+            }
+
+            public class GI : IGet<int?>
+            {
+                public GI() { }
+                public int? Get() { return 7; }
+            }
+
+            public class GB<T> : IGet<T>
+            {
+                public T Value;
+                public GB(T v) { this.Value = v; }
+                public T Get() => this.Value;
+            }
+
+            public class Ops
+            {
+                public Ops() { }
+                public static int Run()
+                {
+                    var x0 = (int?)100; var x1 = (int?)101; var x2 = (int?)102;
+                    var x3 = (int?)103; var x4 = (int?)104; var x5 = (int?)105;
+                    var x6 = (int?)106; var x7 = (int?)107; var x8 = (int?)108;
+                    IGet<int?> a = new GI();
+                    IGet<int?> b = new GB<int?>(5);
+                    var x = a.Get();
+                    var y = b.Get();
+                    return (x ?? 0) + (y ?? 0);
+                }
+            }
+            """;
+        await AssertBothSides(source, 12);
+    }
+
+
 }

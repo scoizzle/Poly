@@ -112,10 +112,11 @@ public class RecordReviewRound7ReproTests {
     }
 
     [Test]
-    public async Task OpenGenericSyntaxArray_InGenericClassMethod_RefusalIsPositioned() =>
-        await AssertRefusalPositioned(
+    public async Task OpenGenericSyntaxArray_InGenericClassMethod_PrintsMasterRuntimeType() =>
+        await Assert.That(Outcome(
             "public record Box<T>(T V); public class W<T> { public W() { } public string F() { var a = new Box<T>[1]; object o = a; return \"x\" + o; } } "
-            + "public class H { public H() { } public string M() => new W<long>().F(); } new H().M();");
+            + "public class H { public H() { } public string M() => new W<long>().F(); } new H().M();"))
+            .IsEqualTo("xSystem.Object[]");
 
     [Test]
     public async Task GenericRecordHoldingOpenSyntaxArray_RefusalIsPositioned() =>
@@ -124,8 +125,9 @@ public class RecordReviewRound7ReproTests {
             + "public class H { public H() { } public string M() => new R<long>(new Box<long>[1]).ToString(); } new H().M();");
 
     [Test]
-    public async Task RecordFieldOfSyntaxClass_ToStringInMethod_RefusalIsPositioned() =>
-        await AssertRefusalPositioned(
+    public async Task RecordFieldOfSyntaxClass_ToStringInMethod_PrintsTypeName() =>
+        await Assert.That(Outcome(
             "public class C { public C() { } } public record R(C V); "
-            + "public class H { public H() { } public string M() => new R(new C()).ToString(); } new H().M();");
+            + "public class H { public H() { } public string M() => new R(new C()).ToString(); } new H().M();"))
+            .IsEqualTo("R { V = C }");
 }

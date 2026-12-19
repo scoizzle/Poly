@@ -78,7 +78,8 @@ public class RejectedBodyFailClosedTests {
 
     /// <summary>Where the receiver is not the VM's own instance — a parameter, which a
     /// host may fill with an object that really does implement the method — the fallback
-    /// stays, and the failure now carries the body reject that sent the call there.</summary>
+    /// reaches name dispatch and surfaces the lazy body refusal as a positioned
+    /// VmCompileRejectedException carrying the original refusal as InnerException.</summary>
     [Test, Timeout(10_000)]
     public async Task RejectedBody_OnTypedParameterReceiver_CarriesTheReason(CancellationToken ct) {
         _ = ct;
@@ -97,10 +98,13 @@ public class RejectedBodyFailClosedTests {
             new Use().Run(new Repo());
             """);
 
-        await Assert.That(ex.Message).Contains("does not define method 'Bump'")
-            .Because($"the name-dispatched fallback is still the contract, was: {ex.Message}");
-        await Assert.That(ex.Message).Contains("the AST method body did not compile")
-            .Because($"the failure must carry the reject that caused the fallback, was: {ex.Message}");
+        await Assert.That(ex).IsTypeOf<VmCompileRejectedException>()
+            .Because($"a lazy rejected body must surface as a typed positioned refusal, was: {ex.Message}");
+        var rejected = (VmCompileRejectedException)ex;
+        await Assert.That(rejected.At).IsNotNull();
+        await Assert.That(rejected.InnerException).IsTypeOf<VmCompileRejectedException>()
+            .Because($"the original refusal must be preserved as InnerException, was: {rejected.Message}");
+        await Assert.That(ex.Message).DoesNotContain("does not define method");
     }
 
     /// <summary>Nothing changes for a receiver that resolves to a CLR type: its runtime

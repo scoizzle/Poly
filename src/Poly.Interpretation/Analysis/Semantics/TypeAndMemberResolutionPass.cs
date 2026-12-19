@@ -1239,13 +1239,18 @@ internal static class MethodInvocationSemanticResolver {
                 return staticMatch;
         }
         var winner = matches.FirstOrDefault();
-        if (winner is null
-            && memberAccess.MemberName == "Concat"
+        if (memberAccess.MemberName == "Concat"
             && methodInv.Arguments.Length > 1
-            && string.Equals(targetType.FullName, "System.String", StringComparison.Ordinal))
+            && string.Equals(targetType.FullName, "System.String", StringComparison.Ordinal)
+            && (winner is null || HasByRefLikeParameter(winner)))
             return FindStringConcatParamsObjectOverload(targetType);
         return winner;
     }
+
+    private static bool HasByRefLikeParameter(ITypeMethod method) =>
+        method.Parameters.Any(parameter =>
+            parameter.ParameterTypeDefinition.FullName.StartsWith("System.ReadOnlySpan", StringComparison.Ordinal)
+            || parameter.ParameterTypeDefinition.FullName.StartsWith("System.Span", StringComparison.Ordinal));
 
     /// <summary>The <c>string.Concat(params object?[])</c> overload needs params expansion
     /// for more arguments than fixed overloads; the VM packs those arguments itself.</summary>

@@ -40,6 +40,7 @@ public static partial class AbiEmitter {
             // Set when an AST method body fails to compile and the call falls through to
             // name dispatch, so the runtime failure can name the compile reject.
             string? astBodyReject = null;
+            Exception? astBodyRejection = null;
             // The invoke carries the overload match. The member node keeps the
             // first same-named member, which is the wrong MethodInfo when the
             // callee is overloaded.
@@ -182,6 +183,7 @@ public static partial class AbiEmitter {
                     if (member.Value is ThisReference && rejection is not null)
                         throw WrappedBodyRejection(VmCompileRejectedException.ReasonOf(rejection), rejection, invoke);
                     astBodyReject = rejection is null ? null : Reason(rejection);
+                    astBodyRejection = rejection;
                 }
                 else if (method is AstMethodDefinition interfaceMethod
                     && interfaceMethod.DeclaringTypeDefinition is AstTypeDefinition { Form: TypeDeclarationForm.Interface } interfaceType) {
@@ -234,7 +236,8 @@ public static partial class AbiEmitter {
                 astInstanceObj,
                 Constant(member.MemberName),
                 NewArrayInit(typeof(object), argObjs),
-                Constant(astBodyReject, typeof(string))), method, invoke);
+                Constant(astBodyRejection, typeof(Exception)),
+                Constant(invoke, typeof(Node))), method);
 
             var astSlot = ctx.Reserve();
             ctx.RingDepth = astSlot.RingSlot + 1;
@@ -418,10 +421,7 @@ public static partial class AbiEmitter {
     /// </summary>
     private static Expression HoleToClrObject(Node hole, Expression ringVal, Context ctx) {
         if (ctx.Analysis?.GetResolvedType(hole) is AstTypeDefinition holeType
-            && holeType.Form is TypeDeclarationForm.Record or TypeDeclarationForm.Class or TypeDeclarationForm.Struct) {
-            if (holeType.Form is not TypeDeclarationForm.Record)
-                throw new VmCompileRejectedException(
-                    $"interpolation hole of Syntax type '{holeType.Name}' has no ToString the VM can format.", at: hole);
+            && holeType.Form == TypeDeclarationForm.Record) {
             var obj = Convert(Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ringVal, typeof(int))), typeof(object));
             return Convert(EmitRecordToStringFromObject(obj, holeType, ctx), typeof(object));
         }
@@ -1364,8 +1364,8 @@ public static partial class AbiEmitter {
     // ── Float/double helpers ────────────────────────
 
     private static readonly MethodInfo InvokeInstanceMethodInfo =
-        Ref.Method((Expression<Func<object, string, object?[], string?, object?>>)((instance, name, args, bodyReject) =>
-            InvokeInstanceMethod(instance, name, args, bodyReject)));
+        Ref.Method((Expression<Func<object, string, object?[], Exception?, Node?, object?>>)((instance, name, args, bodyReject, fallbackAt) =>
+            InvokeInstanceMethod(instance, name, args, bodyReject, fallbackAt)));
     private static readonly MethodInfo InvokeHeapClosureInfo =
         typeof(AbiEmitter).GetMethod(nameof(InvokeHeapClosure),
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
@@ -1483,7 +1483,8 @@ public static partial class AbiEmitter {
                 instanceObj,
                 Constant(interfaceMethod.Name),
                 NewArrayInit(typeof(object), argObjs),
-                Constant((string?)null, typeof(string))),
+                Constant(null, typeof(Exception)),
+                Constant(null, typeof(Node))),
             interfaceMethod.MemberTypeDefinition.GetRuntimeType(),
             ctx);
         var dispatchExpr = Condition(
@@ -1614,11 +1615,13 @@ public static partial class AbiEmitter {
     /// fallback for one. Carried into the failure so a compile reject is not reported as a
     /// missing method on the receiver's storage type.</param>
     private static object? InvokeInstanceMethod(
-        object instance, string methodName, object?[] args, string? bodyReject = null) {
+        object instance, string methodName, object?[] args, Exception? bodyReject = null, Node? fallbackAt = null) {
         if (instance is null)
             throw new InvalidOperationException(
                 $"Invoke '{methodName}' requires a non-null instance."
                 + Because(bodyReject));
+        if (bodyReject is VmCompileRejectedException rejected)
+            throw new VmCompileRejectedException(rejected.Reason, rejected, rejected.At ?? fallbackAt);
 
         var instanceType = instance.GetType();
         const BindingFlags flags =
@@ -1662,8 +1665,8 @@ public static partial class AbiEmitter {
 
     /// <summary>The compile reject behind a name-dispatched fallback, as a sentence to
     /// append to the runtime failure — or nothing at all when there was no reject.</summary>
-    private static string Because(string? bodyReject) =>
-        bodyReject is null ? "" : $" (the AST method body did not compile: {bodyReject})";
+    private static string Because(Exception? bodyReject) =>
+        bodyReject is null ? "" : $" (the AST method body did not compile: {VmCompileRejectedException.ReasonOf(bodyReject)})";
 
     /// <summary>A reject's reason without the prefix its own thrower added, so a message that
     /// wraps another states the prefix once.</summary>
@@ -1919,10 +1922,9 @@ public static partial class AbiEmitter {
 
     /// <summary>A scalar argument of a name-dispatched call: the word read as its own type, then boxed, so a
     /// <c>bool</c> arrives as a bool and a <c>double</c> as the double, not its IEEE bits.</summary>
-    private static Expression WrapFallbackCollectionResult(Expression call, ITypeMethod? method, Node at) {
+    private static Expression WrapFallbackCollectionResult(Expression call, ITypeMethod? method) {
         if (method?.MemberTypeDefinition is not AstCollectionTypeDefinition collection)
             return call;
-        ValidateRecordCollectionName(collection, at);
         return Call(SyntaxTagCollectionInfo, Convert(call, typeof(object)),
             Constant(collection, typeof(AstCollectionTypeDefinition)));
     }

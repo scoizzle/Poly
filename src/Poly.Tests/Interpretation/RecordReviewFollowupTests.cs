@@ -138,14 +138,10 @@ public class RecordReviewFollowupTests {
     }
 
     [Test]
-    public async Task NestedNonRecordSyntaxClass_ToString_FailsClosed() {
-        await FailsToCompile("""
-            public class Plain { }
-            public record Out(Plain P);
-            public class H { public H() { } public string M() { return new Out(new Plain()).ToString(); } }
-            new H().M();
-            """);
-    }
+    public async Task NestedNonRecordSyntaxClass_ToString_PrintsTypeName() =>
+        await Assert.That(Run("public class Plain { public Plain() { } } public record Out(Plain P);",
+            "public string M() { return new Out(new Plain()).ToString(); }"))
+            .IsEqualTo("\"Out { P = Plain }\"");
 
     [Test]
     public async Task InvalidForms_AreRejected() {
@@ -536,6 +532,35 @@ public class RecordReviewFollowupTests {
         var result = CSharpScript.Run(source);
         await Assert.That(result.Success).IsTrue();
         await Assert.That(result.Value?.ToString()).IsEqualTo("\"R { Xs = Foo.A[] }\"");
+    }
+
+    [Test]
+    public async Task StringConcat_FourArguments_SyntaxClass_PrintsTypeName() =>
+        await Assert.That(Run("public class C { public C() { } }",
+            "public string M() => string.Concat(\"a\", \"b\", \"c\", new C());"))
+            .IsEqualTo("\"abcC\"");
+
+    [Test]
+    public async Task StringConcat_FourArguments_SyntaxClassWithToStringOverride_PrintsOverride() =>
+        await Assert.That(Run("public class C { public C() { } public override string ToString() => \"K\"; }",
+            "public string M() => string.Concat(\"a\", \"b\", \"c\", new C());"))
+            .IsEqualTo("\"abcK\"");
+
+    [Test]
+    public async Task StringConcat_FiveSyntaxClasses_PrintTypeNames() =>
+        await Assert.That(Run("public class C { public C() { } }",
+            "public string M() => string.Concat(new C(), new C(), new C(), new C(), new C());"))
+            .IsEqualTo("\"CCCCC\"");
+
+    [Test]
+    public async Task StringConcat_FiveStrings_PrintsJoinedString() =>
+        await Assert.That(Run("", "public string M() => string.Concat(\"a\", \"b\", \"c\", \"d\", \"e\");"))
+            .IsEqualTo("\"abcde\"");
+
+    [Test]
+    public async Task StringFormat_PlainSyntaxClass_DoesNotAddNewRefusal() {
+        var result = CSharpScript.Run("public class C { public C() { } } public class H { public H() { } public string M() => string.Format(\"{0}\", new C()); } new H().M();");
+        await Assert.That(result.Success).IsTrue();
     }
 
     [Test]

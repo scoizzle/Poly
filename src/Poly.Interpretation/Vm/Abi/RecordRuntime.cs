@@ -29,6 +29,17 @@ internal static class RecordRuntime {
             ? RuntimeCollectionTypeName(value, collection)
             : value;
 
+    internal static bool IsTaggedSyntax(object? instance) =>
+        instance is not null && SyntaxRuntime.TypeOf(instance) is not null;
+
+    internal static string? TaggedSyntaxDisplayName(object? value) {
+        if (value is null)
+            return null;
+        if (SyntaxRuntime.TypeOf(value) is { } type)
+            return TryClrTypeDisplayName(type) ?? type.Name;
+        return value.GetType().ToString();
+    }
+
     internal static object? StringConversionArgument(object? value, string boundary) {
         if (value is null)
             return null;
@@ -53,15 +64,6 @@ internal static class RecordRuntime {
             return null;
         }
     }
-
-    /// <summary>True when the type is or contains a Syntax record declaration.</summary>
-    internal static bool ContainsSyntaxRecord(ITypeDefinition type) => type switch {
-        AstCollectionTypeDefinition collection => ContainsSyntaxRecord(collection.ElementType),
-        AstTypeDefinition ast when ast.Form == TypeDeclarationForm.Record => true,
-        AstTypeDefinition ast when ast.GenericParameters.Any() =>
-            ast.ClosedTypeArguments?.Any(ContainsSyntaxRecord) == true,
-        _ => false
-    };
 
     internal static object?[] EnumerableToObjectArray(object? value) {
         if (value is null)
@@ -425,6 +427,8 @@ internal static class RecordRuntime {
         var type = SyntaxRuntime.TypeOf(value);
         if (type is not null && IsRecord(type))
             sb.Append(FormatSynthesized(value, type));
+        else if (type is not null)
+            sb.Append(TryClrTypeDisplayName(type) ?? type.Name);
         else if (SyntaxRuntime.CollectionTypeOf(value) is { } collection)
             sb.Append(RuntimeCollectionTypeName(value, collection));
         else

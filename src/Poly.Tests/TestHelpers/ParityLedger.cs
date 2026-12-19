@@ -339,6 +339,15 @@ public static class DomainParityScenarios {
             ? run
             : throw new ArgumentException($"No seeded parity case named '{name}'.");
 
+    /// <summary>The same seeded case run inside <see cref="VmTraceCapture"/>.</summary>
+    public static ParityRun RunTraced(string name) {
+        var seed = All.Single(candidate => string.Equals(candidate.Name, name, StringComparison.Ordinal));
+        var scenario = ParityScenario.FromDsls(
+            seed.SimulateDsl, seed.PrintedDsl, seed.AssemblyName, seed.RecordedExceptions, seed.PostThrowState);
+        var (simulate, printed) = scenario.RunTraced(seed.Steps);
+        return new(scenario.Sides, ParityScenario.DifferenceSet(simulate, printed), simulate, printed, scenario);
+    }
+
     /// <summary>
     /// Builds every seed once and keeps a fault against the seed that raised it, so a broken seed
     /// fails its own assertions instead of every test that reads a measurement.

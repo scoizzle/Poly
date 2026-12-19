@@ -8,18 +8,24 @@ namespace Poly.Interpretation.Vm;
 /// by doubling when full and returns its buffer to the pool on <see cref="Dispose"/>.
 /// </remarks>
 public sealed class VmValueStack : IDisposable {
-    /// <summary>Slots above <see cref="Limit"/> that a depth refusal releases to
+    /// <summary>Extra slots requested beyond the caller's capacity so the
+    /// <see cref="ArrayPool{T}"/> bucket has room above the normal call-frame limit for
     /// unwind: the typed overflow is thrown before a call frame is written, and the
-    /// guest finally blocks (an action-scope rollback) then run with the reserve free.
-    /// The reserve is restored when the stack resets or a run ends.</summary>
-    internal const int UnwindReserve = 64;
+    /// guest finally blocks (an action-scope rollback) then run with the reserve free.</summary>
+    internal const int UnwindReserve = 32;
+
+    /// <summary>The headroom master kept below the backing array; the normal call-frame
+    /// limit stays at the historical pool capacity less this margin so no legitimate
+    /// program's reachable depth is reduced by the unwind reserve.</summary>
+    private const int HistoricalHeadroom = 16;
 
     private long[] _slots;
     private bool _disposed;
+    private int _normalLimit;
 
-    /// <summary>Highest stack pointer a call frame may use. Normally <see cref="RawSlots"/>
-    /// length less <see cref="UnwindReserve"/>; a depth refusal raises it to the array
-    /// length so unwind can spend the reserve, until the stack resets or the run ends.</summary>
+    /// <summary>Highest stack pointer a call frame may use. Normally the historical pool
+    /// capacity less <see cref="HistoricalHeadroom"/>; a depth refusal raises it to the
+    /// array length so unwind can spend the reserve, until the stack resets or the run ends.</summary>
     internal int Limit { get; private set; }
 
     /// <summary>True once <see cref="Dispose"/> has returned the backing array to the pool.</summary>
@@ -28,7 +34,8 @@ public sealed class VmValueStack : IDisposable {
     public VmValueStack() : this(256) { }
     public VmValueStack(int initialSlots) {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(initialSlots, nameof(initialSlots));
-        _slots = Rent(initialSlots);
+        _slots = Rent(initialSlots + UnwindReserve);
+        _normalLimit = Math.Max(0, PoolCapacity(initialSlots) - HistoricalHeadroom);
         RestoreLimit();
     }
 
@@ -37,7 +44,7 @@ public sealed class VmValueStack : IDisposable {
     internal void AllowUnwind() => Limit = _slots.Length;
 
     /// <summary>Returns the call-frame limit to the normal reserve after a run or reset.</summary>
-    internal void RestoreLimit() => Limit = Math.Max(0, _slots.Length - UnwindReserve);
+    internal void RestoreLimit() => Limit = Math.Min(_slots.Length, _normalLimit);
 
     /// <summary>Current stack height (number of elements).</summary>
     public int StackPointer { get; private set; }
@@ -120,10 +127,11 @@ public sealed class VmValueStack : IDisposable {
     private void EnsureCapacity(int required) {
         if (required <= _slots.Length)
             return;
-        var grown = Rent(Math.Max(required, _slots.Length * 2));
+        var grown = Rent(Math.Max(required + UnwindReserve, _slots.Length * 2));
         Array.Copy(_slots, grown, StackPointer);
         var previous = _slots;
         _slots = grown;
+        _normalLimit = Math.Max(0, PoolCapacity(required) - HistoricalHeadroom);
         RestoreLimit();
         ArrayPool<long>.Shared.Return(previous, clearArray: true);
     }
@@ -132,5 +140,12 @@ public sealed class VmValueStack : IDisposable {
         var buffer = ArrayPool<long>.Shared.Rent(size);
         Array.Clear(buffer);
         return buffer;
+    }
+
+    /// <summary>The capacity <see cref="ArrayPool{T}.Shared"/> returns for a request: the
+    /// next power of two at least 16.</summary>
+    private static int PoolCapacity(int requested) {
+        var rounded = System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(16, requested));
+        return rounded > int.MaxValue ? int.MaxValue : (int)rounded;
     }
 }

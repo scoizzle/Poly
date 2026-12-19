@@ -62,8 +62,10 @@ public class ValueStackTests {
     [Test]
     public async Task Limit_KeepsUnwindReserve_AndRestoresOnReset() {
         using var stack = new VmValueStack(256);
-        var normal = Math.Max(0, stack.RawSlots.Length - VmValueStack.UnwindReserve);
-        await Assert.That(stack.Limit).IsEqualTo(normal);
+        // The default pool bucket is 256 slots; the historical bound is 256 - 16 = 240.
+        var normal = stack.Limit;
+        await Assert.That(normal).IsEqualTo(240);
+        await Assert.That(stack.RawSlots.Length - normal).IsGreaterThan(16);
 
         stack.AllowUnwind();
         await Assert.That(stack.Limit).IsEqualTo(stack.RawSlots.Length);

@@ -5,30 +5,10 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// while another is void. The merged method lowers each branch by its own result.
 /// </summary>
 public class StageActionDifferentResultsTests {
-    private const string Dsl = """
-        domain Tickets
-        Ticket: entity {
-          Memo: Text
-          Draft: stage {
-            Cancel: action -> Receipt { create Receipt { Note: "done" } }
-            Activate: action { transition to Active }
-          }
-          Active: stage { Cancel: action { transition to Closed } }
-          Closed: stage { }
-        }
-        Receipt: entity { Note: Text }
-        """;
-
     [Test]
     public async Task Cancel_DifferentResultsPerStage_LowersAndAgreesOnSimulateAndPrintedCsharp() {
-        var outcomes = await ParityScenario.FromDsl(Dsl, "StageDifferentResults")
-            .AssertAgree(side => {
-                side.Create("Ticket", ("Memo", "m"));
-                side.Invoke("Cancel");
-                side.Create("Ticket", ("Memo", "m2"));
-                side.Invoke("Activate");
-                side.Invoke("Cancel");
-            });
+        var parityCase = DomainModelingParityCases.StageActionDifferentResults;
+        var outcomes = await parityCase.Scenario().AssertAgree(parityCase.Steps);
         await Assert.That(outcomes[1].Success).IsTrue();
         await Assert.That(outcomes[4].Success).IsTrue();
         await Assert.That(outcomes[4].State["Stage"]).IsEqualTo("Closed");
@@ -36,7 +16,7 @@ public class StageActionDifferentResultsTests {
 
     [Test]
     public async Task Cancel_FromDraft_YieldsReceipt_FromActive_YieldsNoValue() {
-        var (domain, _, exec) = EvolvedDomain.Executable(Dsl);
+        var (domain, _, exec) = EvolvedDomain.Executable(DomainModelingParityCases.StageActionDifferentResults.Dsl);
         var draft = exec.Create("Ticket", new Dictionary<string, object?> { ["Memo"] = "m" });
         await Assert.That(draft.Succeeded).IsTrue();
         var cancelled = exec.Invoke(draft.Instance!, "Cancel");

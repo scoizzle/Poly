@@ -8,37 +8,14 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// The create-in wrapper defers those notifications, links the child, and replays them in entry order.
 /// </summary>
 public class CreateEntryNotificationParityTests {
-    private const string EntryChainDsl = """
-        domain Ordering
-        Item: entity {
-          Name: Text
-          Auto: Number default(0)
-          Start: stage { entry { assign Auto to Auto + 1 transition to Ready } }
-          Ready: stage { entry { assign Auto to Auto + 10 } }
-        }
-        Box: entity {
-          Label: Text
-          Starts: Number default(0)
-          Seen: Number default(0)
-          Trace: Text default("")
-          items: many Item
-          Add: action (n: Text) { create in items { Name: n } }
-          when items Start { assign Starts to Starts + 1 assign Trace to Trace + "S" }
-          when items Ready { assign Seen to Seen + 1 assign Trace to Trace + "R" }
-        }
-        """;
-
     /// <summary>
     /// The parent's handlers see both stages the child entered, in the order the entry raised them: the
     /// initial stage (<c>Start</c>) then the entry chain's hop (<c>Ready</c>).
     /// </summary>
     [Test]
     public async Task CreateIn_WhenTheInitialEntryTransitions_NotifiesTheParentOfEachEntryInOrder() {
-        var outcomes = await ParityScenario.FromDsl(EntryChainDsl, "ParityCreateEntryNotifiesParent")
-            .AssertAgree(side => {
-                side.Create("Box", ("Label", "b"));
-                side.Invoke("Add", ("n", "x"));
-            });
+        var parityCase = DomainModelingParityCases.CreateEntryNotification;
+        var outcomes = await parityCase.Scenario().AssertAgree(parityCase.Steps);
 
         await Assert.That(outcomes[1].Success).IsTrue()
             .Because($"step failed: {outcomes[1].ExceptionType} {outcomes[1].Message}");

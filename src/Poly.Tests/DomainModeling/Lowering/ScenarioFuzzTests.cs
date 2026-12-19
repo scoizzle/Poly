@@ -8,7 +8,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// A divergence names the script (seed + index) and the differing step and field.
 /// </summary>
 public class ScenarioFuzzTests {
-    const string DeskDsl = """
+    internal const string DeskDsl = """
         domain Desk
         Priority: enum { Low, High }
         Ticket: entity {
@@ -80,7 +80,7 @@ public class ScenarioFuzzTests {
         return (script, simulate, printed);
     })]);
 
-    static IReadOnlyList<ScenarioScript> DefaultSet() => ScenarioGenerator.Generate(Facts.Value, ScenarioGenerator.DefaultSeed);
+    internal static IReadOnlyList<ScenarioScript> DefaultSet() => ScenarioGenerator.Generate(Facts.Value, ScenarioGenerator.DefaultSeed);
 
     static List<string> Differences(ParityScenario scenario, ScenarioScript script) {
         var (simulate, printed) = scenario.Run(side => ScenarioGenerator.Apply(side, script));

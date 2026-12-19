@@ -16,18 +16,7 @@ namespace Poly.Tests.DomainModeling.Runtime;
 /// never registered.
 /// </summary>
 public sealed class StageRequireAtCreateTests {
-    private const string BooleanStage = """
-        domain D
-        Case: entity {
-          Cleared: Boolean default(false)
-          NotCleared: policy { Cleared is false }
-          Open: stage require NotCleared {
-            Clear: action { assign Cleared to true }
-            Close: action { transition to Closed }
-          }
-          Closed: stage { }
-        }
-        """;
+    private static string BooleanStage => DomainModelingParityCases.StageRequireAtCreate.Dsl;
 
     private const string NumericStage = """
         domain B
@@ -180,11 +169,8 @@ public sealed class StageRequireAtCreateTests {
     [Test]
     public async Task Create_StageRequire_IsTheSameRefusalOnBothHosts() {
         // The check lives in the lowered Create, so the simulator and the printed C# refuse alike.
-        var outcomes = await ParityScenario.FromDsl(BooleanStage, "ParityStageRequireAtCreate")
-            .AssertAgree(side => {
-                side.Create("Case", ("Cleared", true));
-                side.Create("Case", ("Cleared", false));
-            });
+        var parityCase = DomainModelingParityCases.StageRequireAtCreate;
+        var outcomes = await parityCase.Scenario().AssertAgree(parityCase.Steps);
 
         await Assert.That(outcomes[0].Success).IsFalse();
         await Assert.That(outcomes[0].FailureKind).IsEqualTo("Policy");

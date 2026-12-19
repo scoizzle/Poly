@@ -360,28 +360,10 @@ public class AtomicityParityTests {
 
     // G5, the #818 repro: the nested wrapper of the failing callee rolls the frame back mid-cascade, then the cascade
     // unwinds. The child's _notifyDepth is in the graph, so it must come back to 0, not -1.
-    private const string CascadeDsl = """
-        domain P
-        Owner: entity {
-          Count: Number default(0)
-          Flag: Text default("")
-          items: many Item
-          Never: policy { Count > 100 }
-          Y: action require Never { assign Count to Count + 1 }
-          Add: action { create in items { } }
-          Run: action { for i in items { invoke i.Finish } }
-          when items Done { invoke Y }
-          when items Done { assign Flag to "second" }
-        }
-        Item: entity {
-          Open: stage { Finish: action { transition to Done } }
-          Done: stage { }
-        }
-        """;
 
     [Test]
     public async Task NotifyDepth_WhenANestedWrapperRollsBackMidCascade_ComesBackToZero() {
-        var (_, printed) = await AssertRollsBack(CascadeDsl, "AtomicityDepth", (side, fail) => {
+        var (_, printed) = await AssertRollsBack(DomainModelingParityCases.CascadeRollback.Dsl, "AtomicityDepth", (side, fail) => {
             side.Create("Owner");
             side.Invoke("Add");
             fail("Run", []);

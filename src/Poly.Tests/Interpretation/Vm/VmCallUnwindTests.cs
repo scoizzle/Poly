@@ -100,8 +100,8 @@ public class VmCallUnwindTests {
                 VmCall.Invoke(state, down!, 0L);
             }
             finally {
-                // 33 slots deep: beyond the old 16-slot headroom, inside the unwind reserve.
-                VmCall.Invoke(state, chain!, 10L);
+                // 18 slots deep: beyond the old 16-slot headroom, inside the unwind reserve.
+                VmCall.Invoke(state, chain!, 5L);
             }
         };
         using var vmState = new VmState(new VmProgram(down, 0), 256);

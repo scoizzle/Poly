@@ -13,18 +13,6 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// returned. An action policy with a different name is a different check and still prints.
 /// </summary>
 public class PolicyGuardEmissionTests {
-    private const string StageAndAction = """
-        domain C
-        Item: entity { }
-        Contract: entity {
-          Items: many Item
-          HasRoom: policy { count Items < 3 }
-          Draft: stage require HasRoom {
-            Claim: action require HasRoom { create in Items { } }
-          }
-        }
-        """;
-
     private const string StageOnly = """
         domain C
         Item: entity { }
@@ -61,7 +49,7 @@ public class PolicyGuardEmissionTests {
 
     [Test]
     public async Task StageAndActionRequireSamePolicy_BodyChecksItOnce() {
-        var body = ClaimBody(StageAndAction);
+        var body = ClaimBody(DomainModelingParityCases.StageAndActionRequireSamePolicy.Dsl);
 
         await Assert.That(Occurrences(body, "blocked by policy 'HasRoom'.\"")).IsEqualTo(1);
     }
@@ -72,7 +60,7 @@ public class PolicyGuardEmissionTests {
 
     [Test]
     public async Task StageAndActionRequireSamePolicy_KeepsTheAfterBodyRecheck() {
-        var body = ClaimBody(StageAndAction);
+        var body = ClaimBody(DomainModelingParityCases.StageAndActionRequireSamePolicy.Dsl);
 
         await Assert.That(Occurrences(body, PostCheck)).IsEqualTo(1);
         await Assert.That(Occurrences(body, "!this.HasRoom()")).IsEqualTo(2);
@@ -97,15 +85,8 @@ public class PolicyGuardEmissionTests {
     // Removing the duplicate guard leaves the verdict, the failure and the state identical on both hosts.
     [Test]
     public async Task StageAndActionRequireSamePolicy_ParityIsUnchanged() {
-        var scenario = ParityScenario.FromDsl(StageAndAction, "PolicyGuardEmission", recordGraph: true);
-
-        var (simulate, printed) = scenario.Run(side => {
-            side.Create("Contract");
-            side.Invoke("Claim");
-            side.Invoke("Claim");
-            side.Invoke("Claim");
-            side.Invoke("Claim");
-        });
+        var parityCase = DomainModelingParityCases.StageAndActionRequireSamePolicy;
+        var (simulate, printed) = parityCase.Scenario().Run(parityCase.Steps);
 
         await Assert.That(ParityScenario.Differences(simulate, printed)).IsEmpty();
         // The third claim would fill Items to 3 and leave Draft invalid, so the stage requirement's re-check

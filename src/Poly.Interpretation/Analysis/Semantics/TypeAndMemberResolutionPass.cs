@@ -557,6 +557,14 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         var method = MethodInvocationSemanticResolver.ResolveMethod(context, invoke);
         if (method is not null) {
             context.SetResolvedMember(invoke, method);
+            if (method.DeclaringTypeDefinition is AstCollectionTypeDefinition { Kind: CollectionKind.Set }) {
+                foreach (var argument in invoke.Arguments) {
+                    var argumentType = ResolveNodeType(context, argument);
+                    if (RecordFlowAnalysis.IsRecordFlowType(argumentType, context))
+                        context.ReportError(argument,
+                            $"a record-typed value cannot cross into a HashSet on the VM ({method.Name}).");
+                }
+            }
             var parameters = method.Parameters.ToArray();
             for (var i = 0; i < invoke.Arguments.Length && i < parameters.Length; i++) {
                 if (MethodInvocationSemanticResolver.IsOutParameter(method, i)
@@ -1161,6 +1169,31 @@ public static class TypeResolutionMetadataExtensions {
 }
 
 // ── Shared resolvers (used by TypeAndMemberResolver) ──
+
+internal static class RecordFlowAnalysis {
+    public static bool IsRecordFlowType(ITypeDefinition? type, AnalysisContext context) {
+        if (type is AstCollectionTypeDefinition collection)
+            return IsRecordFlowType(collection.ElementType, context);
+        if (type is not AstTypeDefinition ast)
+            return false;
+        if (ast.Form == TypeDeclarationForm.Record)
+            return true;
+        if (ast.Form is not (TypeDeclarationForm.Interface or TypeDeclarationForm.Class))
+            return false;
+        foreach (var source in context.TypeSystem.Sources) {
+            if (source is not ITypeDefinitionNodeProvider provider)
+                continue;
+            foreach (var node in provider.GetTypeDefinitionNodes()) {
+                if (provider.GetTypeDefinition(node) is not AstTypeDefinition declared
+                    || declared.Form != TypeDeclarationForm.Record)
+                    continue;
+                if (SyntaxRuntime.IsAssignable(declared, ast))
+                    return true;
+            }
+        }
+        return false;
+    }
+}
 
 internal static class MethodInvocationSemanticResolver {
     public static ITypeMethod? ResolveMethod(AnalysisContext context, Invoke methodInv) {

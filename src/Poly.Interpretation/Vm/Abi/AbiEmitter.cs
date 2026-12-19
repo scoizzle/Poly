@@ -468,7 +468,7 @@ public static partial class AbiEmitter {
             for (int i = 0; i < ctorParams.Length; i++) {
                 var paramType = ctorParams[i].ParameterType;
                 if (i < n.Arguments.Length) {
-                    ctorArgs[i] = ClrArgument(argSlots[i], n.Arguments[i], paramType, ctx);
+                    ctorArgs[i] = ClrConstructorArgument(argSlots[i], n.Arguments[i], paramType, ctor, i, ctx);
                 }
                 else if (ctorParams[i].HasDefaultValue) {
                     ctorArgs[i] = Constant(ctorParams[i].DefaultValue, paramType);
@@ -525,12 +525,56 @@ public static partial class AbiEmitter {
     private static readonly MethodInfo NewEmptyCollectionInfo = Ref.Method((Expression<Func<int, object>>)(kind => NewEmptyCollection(kind)));
     private static readonly MethodInfo CollectionItemReadInfo =
         Ref.Method((Expression<Func<object?, int, object?>>)((collection, index) => ReadCollectionItem(collection, index)));
+    private static readonly MethodInfo CollectionItemWriteInfo =
+        Ref.Method((Expression<Action<object?, int, object?>>)((collection, index, value) => WriteCollectionItem(collection, index, value)));
 
     private static object? ReadCollectionItem(object? collection, int index) =>
         collection is System.Collections.IList list
             ? list[index]
             : throw new InvalidOperationException(
                 $"collection type '{collection?.GetType().Name ?? "null"}' has no list indexer.");
+
+    private static void WriteCollectionItem(object? collection, int index, object? value) {
+        if (collection is not System.Collections.IList list)
+            throw new InvalidOperationException(
+                $"collection type '{collection?.GetType().Name ?? "null"}' has no list indexer.");
+        list[index] = value;
+    }
+
+    private static bool IsListStorageType(ITypeDefinition? type) => type switch {
+        AstCollectionTypeDefinition { Kind: CollectionKind.List } => true,
+        ClrTypeDefinition clr => !clr.RuntimeType.IsArray
+            && typeof(System.Collections.IList).IsAssignableFrom(clr.RuntimeType),
+        _ => false
+    };
+
+    /// <summary>A compiled value as the CLR object stored in a synthetic list element of <paramref name="elementType"/>.</summary>
+    private static Expression CollectionElementObject(
+        Node node, Expression word, ITypeDefinition elementType, Context ctx) {
+        if (elementType is AstTypeDefinition or AstCollectionTypeDefinition)
+            return RecordWordToObject(node, word, ctx);
+        var clr = elementType.GetRuntimeType();
+        if (clr is { IsValueType: true }) {
+            var source = ctx.ClrTypeOf(node) ?? clr;
+            return Convert(LocalType.Decode(word, source, clr, ctx.HeapLocal), typeof(object));
+        }
+        if (clr is not null && clr != typeof(object))
+            return RecordWordToObject(node, word, ctx);
+        return RingCodec.IsStackScalar(node, ctx.Analysis)
+            ? ScalarArgument(word, ctx.ClrTypeOf(node), ctx)
+            : RecordWordToObject(node, word, ctx);
+    }
+
+    /// <summary>A synthetic list element back as the frame word of <paramref name="elementType"/>.</summary>
+    private static Expression CollectionElementWord(
+        Expression itemObject, ITypeDefinition elementType, Context ctx) {
+        if (elementType is AstTypeDefinition or AstCollectionTypeDefinition)
+            return RingCodec.Box(itemObject, ctx.HeapLocal);
+        var clr = elementType.GetRuntimeType();
+        if (clr is { IsValueType: true })
+            return LocalType.Encode(Convert(itemObject, clr), clr, ctx.HeapLocal);
+        return RingCodec.Box(itemObject, ctx.HeapLocal);
+    }
 
     private static readonly MethodInfo CopyCollectionInfo = Ref.Method((Expression<Func<int, object?, object>>)((kind, source) => CopyCollection(kind, source)));
 
@@ -689,25 +733,11 @@ public static partial class AbiEmitter {
         var idxSlot = ring.AddValue(CompileNode(
             n.Arguments.Length > 0 ? n.Arguments[0] : new Constant(0), ctx));
         var outSlot = ctx.Reserve();
-        if (ctx.Analysis?.GetResolvedType(n.Value) is AstCollectionTypeDefinition { Kind: CollectionKind.List } collection
-            && n.Arguments.Length == 1) {
+        if (IsListStorageType(ctx.Analysis?.GetResolvedType(n.Value)) && n.Arguments.Length == 1
+            && ctx.Analysis?.GetResolvedType(n) is { } listElement) {
             var listObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(arrSlot.Read, typeof(int)));
             var item = Call(CollectionItemReadInfo, listObj, Convert(idxSlot.Read, typeof(int)));
-            var element = collection.ElementType;
-            Expression elementWord;
-            if (element is AstTypeDefinition or AstCollectionTypeDefinition) {
-                elementWord = RingCodec.Box(item, ctx.HeapLocal);
-            }
-            else if (element.GetRuntimeType() is { } elementClr) {
-                if (elementClr.IsValueType)
-                    elementWord = LocalType.Encode(Convert(item, elementClr), elementClr, ctx.HeapLocal);
-                else
-                    elementWord = RingCodec.Box(item, ctx.HeapLocal);
-            }
-            else {
-                elementWord = RingCodec.Box(item, ctx.HeapLocal);
-            }
-            return ring.Then(Assign(outSlot.Read, elementWord));
+            return ring.Then(Assign(outSlot.Read, CollectionElementWord(item, listElement, ctx)));
         }
         Type? elementType = ctx.Analysis?.GetResolvedType(n) is ClrTypeDefinition clrElem
             ? clrElem.RuntimeType

@@ -11,8 +11,14 @@ public class RecordReviewFollowupTests {
         CSharpScript.Run($"{types} public class H {{ public H() {{ }} {body} }} new H().M();") is { Success: true } r
             ? r.Value! : "FAILED";
 
+    private static void CompileAnalysed(string snippet) {
+        var unit = CSharpScript.ReadUnit(snippet);
+        var node = CSharpScript.ProgramBlock(unit);
+        Interpreter.Compile(node, Interpreter.Analyze(unit, CSharpTypeSystem.Shared), CompilationMode.Normal);
+    }
+
     private static async Task FailsToCompile(string snippet) {
-        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram(snippet)))
+        await Assert.That(() => CompileAnalysed(snippet))
             .Throws<VmCompileRejectedException>();
     }
 
@@ -48,17 +54,15 @@ public class RecordReviewFollowupTests {
     }
 
     [Test]
-    public async Task ObjectTypedRecord_ToStringAndEquals_FailClosedTyped() {
-        foreach (var body in new[] {
-            "public string M() { object o = new A(1); return o.ToString(); }",
-            "public bool M() { object o = new A(1); return o.Equals(new A(1)); }",
-        }) {
-            var result = CSharpScript.Run($"public record A(long X); public class H {{ public H() {{ }} {body} }} new H().M();");
-            await Assert.That(result.Success).IsFalse();
-            await Assert.That(result.Diagnostics.Any(d =>
-                (d.Contains("InvalidOperationException") || d.Contains("VM compile rejected"))
-                && !d.Contains("NullReference"))).IsTrue();
-        }
+    public async Task ObjectTypedRecord_ToStringUsesRuntimeToString_EqualsFailsClosedTyped() {
+        await Assert.That(Run("public record A(long X);",
+            "public string M() { object o = new A(1); return o.ToString(); }")).IsEqualTo("\"A { X = 1 }\"");
+        var result = CSharpScript.Run("using System; public record A(long X); public class H { public H() { } public bool M() { object o = new A(1); object p = new A(1); return o.Equals(p); } } new H().M();");
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(string.Join("|", result.Diagnostics)).Contains("RecordClrBoundaryException");
+        var hash = CSharpScript.Run("using System; public record A(long X); public class H { public H() { } public long M() { object o = new A(1); return o.GetHashCode(); } } new H().M();");
+        await Assert.That(hash.Success).IsFalse();
+        await Assert.That(string.Join("|", hash.Diagnostics)).Contains("RecordClrBoundaryException");
     }
 
     [Test]
@@ -220,19 +224,19 @@ public class RecordReviewFollowupTests {
 
     [Test]
     public async Task Record_GenericListContains_FailsClosed() =>
-        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+        await Assert.That(() => CompileAnalysed("""
             public record A(long X);
             public class H { public H() { } public bool M() { var list = new List<A>(); list.Add(new A(1)); return list.Contains(new A(1)); } }
             new H().M();
-            """))).Throws<VmCompileRejectedException>();
+            """)).Throws<VmCompileRejectedException>();
 
     [Test]
     public async Task Record_ConvertToString_FailsClosed() =>
-        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+        await Assert.That(() => CompileAnalysed("""
             public record A(long X);
             public class H { public H() { } public string M() => Convert.ToString(new A(1)); }
             new H().M();
-            """))).Throws<VmCompileRejectedException>();
+            """)).Throws<VmCompileRejectedException>();
 
     [Test]
     public async Task ObjectReferenceEquals_WithRecords_IsAllowed() =>
@@ -270,49 +274,124 @@ public class RecordReviewFollowupTests {
 
     [Test]
     public async Task Record_ListIndexOf_FailsClosed() =>
-        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+        await Assert.That(() => CompileAnalysed("""
             public record A(long X);
             public class H { public H() { } public bool M() { var list = new List<A>(); list.Add(new A(1)); return list.IndexOf(new A(1)) >= 0; } }
             new H().M();
-            """))).Throws<VmCompileRejectedException>();
+            """)).Throws<VmCompileRejectedException>();
 
     [Test]
     public async Task Record_HashSetAdd_FailsClosed() =>
-        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+        await Assert.That(() => CompileAnalysed("""
             public record A(long X);
             public class H { public H() { } public bool M() { var hs = new HashSet<A>(); return hs.Add(new A(1)); } }
             new H().M();
-            """))).Throws<VmCompileRejectedException>();
+            """)).Throws<VmCompileRejectedException>();
 
     [Test]
     public async Task Record_EqualityComparer_FailsClosed() =>
-        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+        await Assert.That(() => CompileAnalysed("""
             public record A(long X);
             public class H { public H() { } public bool M() => EqualityComparer<A>.Default.Equals(new A(1), new A(1)); }
             new H().M();
-            """))).Throws<VmCompileRejectedException>();
+            """)).Throws<VmCompileRejectedException>();
 
     [Test]
     public async Task Record_NonGenericObjectParameter_FailsClosed() =>
-        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+        await Assert.That(() => CompileAnalysed("""
             public record A(long X);
             public class H { public H() { } public void M() { System.Console.WriteLine(new A(1)); } }
-            new H();
-            """))).Throws<VmCompileRejectedException>();
+            new H().M();
+            """)).Throws<VmCompileRejectedException>();
 
     [Test]
     public async Task Record_EnumerableDistinct_FailsClosed() =>
-        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+        await Assert.That(() => CompileAnalysed("""
             public record A(long X);
             public class H { public H() { } public long M() { var xs = new List<A>(); xs.Add(new A(1)); return xs.Distinct().Count(); } }
             new H().M();
-            """))).Throws<VmCompileRejectedException>();
+            """)).Throws<VmCompileRejectedException>();
 
     [Test]
     public async Task Record_DictionaryKey_FailsClosed() =>
-        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+        await Assert.That(() => CompileAnalysed("""
             public record A(long X);
             public class H { public H() { } public bool M() { var d = new Dictionary<A, long>(); d.Add(new A(1), 2); return d.ContainsKey(new A(1)); } }
             new H().M();
-            """))).Throws<VmCompileRejectedException>();
+            """)).Throws<VmCompileRejectedException>();
+
+    [Test]
+    public async Task List_LongElementType_IndexGetSetCountForeach() =>
+        await Assert.That(Run("", "public long M() { var l = new List<long>(); l.Add(1); l.Add(2); l[0] = 5; long s = 0; foreach (var x in l) s = s + x; return s + l[1] + l.Count; }")).IsEqualTo("11");
+
+    [Test]
+    public async Task List_StringElementType_IndexGetSetCountForeach() =>
+        await Assert.That(Run("", "public string M() { var l = new List<string>(); l.Add(\"a\"); l.Add(\"b\"); l[0] = \"c\"; string s = \"\"; foreach (var x in l) s = s + x; return s + l[1] + l.Count; }")).IsEqualTo("\"cbb2\"");
+
+    [Test]
+    public async Task List_ObjectElementType_IndexGetSetCountForeach() =>
+        await Assert.That(Run("", "public string M() { var l = new List<object>(); l.Add(\"a\"); l.Add(2L); l[0] = \"c\"; string s = \"\"; foreach (var x in l) s = s + x; return s + l[1] + l.Count; }")).IsEqualTo("\"c222\"");
+
+    [Test]
+    public async Task List_SyntaxElementType_IndexGetSetForeach() {
+        await Assert.That(Run("public record A(long X);", "public long M() { var l = new List<A>(); l.Add(new A(1)); l.Add(new A(2)); l[0] = new A(5); long s = 0; foreach (var x in l) s = s + x.X; return s + l[1].X + l.Count; }")).IsEqualTo("11");
+    }
+
+    [Test]
+    public async Task Record_ImplementsInterface_DefaultMemberThroughInterface() {
+        const string types = "public interface ITag { long Tag() => 7; } public record R(long X) : ITag;";
+        await Assert.That(Run(types, "public long M() { ITag t = new R(1); return t.Tag(); }")).IsEqualTo("7");
+    }
+
+    [Test]
+    public async Task Record_BaseRecordAndInterface_DefaultMemberThroughInterface() {
+        const string types = "public interface ITag { long Tag() => 7; } public record A { public long X { get; init; } } public record R : A, ITag { public long Y { get; init; } }";
+        await Assert.That(Run(types, "public long M() { ITag t = new R() with { X = 1, Y = 2 }; return t.Tag() + ((R)t).X + ((R)t).Y; }")).IsEqualTo("10");
+    }
+
+    [Test]
+    public async Task Record_UserCopyCtor_ThreeLevelOnlyDerivedUser() =>
+        await Assert.That(Run("public record A { public long X { get; init; } } public record B : A { public long Y { get; init; } } public record C : B { public long Z { get; init; } public C() { } protected C(C o) : base(o) { this.Z = o.Z + 300; } }",
+            "public string M() { var c = new C() with { X = 1, Y = 2, Z = 3 }; return (c with { }).ToString(); }"))
+            .IsEqualTo("\"C { X = 1, Y = 2, Z = 303 }\"");
+
+    [Test]
+    public async Task Record_WithThroughBaseReceiver_ThreeLevel_RuntimeType() =>
+        await Assert.That(Run("public record A { public long X { get; init; } } public record B : A { public long Y { get; init; } public B() { } protected B(B o) : base(o) { this.Y = o.Y + 200; } } public record C : B { public long Z { get; init; } }",
+            "public string M() { A a = new C() with { X = 1, Y = 2, Z = 3 }; return (a with { }).ToString(); }"))
+            .IsEqualTo("\"C { X = 1, Y = 202, Z = 3 }\"");
+
+    [Test]
+    public async Task Record_ListOfObject_HoldingRecord_AddIndexForeachInterpolation() =>
+        await Assert.That(Run("public record A(long X);",
+            "public string M() { var l = new List<object>(); l.Add(new A(1)); l.Add(new A(2)); object first = l[0]; string s = \"\"; foreach (var x in l) s = s + $\"[{x}]\"; return $\"{first}|{s}\"; }"))
+            .IsEqualTo("\"A { X = 1 }|[A { X = 1 }][A { X = 2 }]\"");
+
+    [Test]
+    public async Task Record_ObjectField_StringConversion_UsesRuntimeToString() =>
+        await Assert.That(Run("public record A(long X);",
+            "public object F; public string M() { this.F = new A(1); string a = this.F.ToString(); string b = $\"{this.F}\"; string c = \"x\" + this.F; return a + \"|\" + b + \"|\" + c; }"))
+            .IsEqualTo("\"A { X = 1 }|A { X = 1 }|xA { X = 1 }\"");
+
+    [Test]
+    public async Task Record_ThroughObject_DisallowedClrBoundary_ThrowsTypedException() {
+        var result = CSharpScript.Run("using System; public record A(long X); public class H { public H() { } public bool M() { object o = new A(1); return new Tuple<object>(o) != null; } } new H().M();");
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(string.Join("|", result.Diagnostics)).Contains("RecordClrBoundaryException");
+        await Assert.That(string.Join("|", result.Diagnostics)).Contains("A");
+    }
+
+    [Test]
+    public async Task ObjectLocal_NonRecord_DisallowedBoundaries_BehaveAsMaster() {
+        await Assert.That(Run("public class P { public P() { } }",
+            "public bool M() { object o = 42L; return string.Format(\"{0}\", o) == \"42\" && new Tuple<object>(o) != null; }")).IsEqualTo("true");
+        await Assert.That(Run("public class P { public P() { } }",
+            "public bool M() { object o = new P(); return object.ReferenceEquals(new Tuple<object>(o).Item1, o); }")).IsEqualTo("true");
+    }
+
+    [Test]
+    public async Task Record_ImplementsInterface_PropertyAndDefaultMethod() {
+        const string types = "public interface ICheck { long Value { get; } long Tag() => 9; } public record R(long Value) : ICheck;";
+        await Assert.That(Run(types, "public long M() { ICheck c = new R(3); return c.Value + c.Tag(); }")).IsEqualTo("12");
+    }
 }

@@ -425,14 +425,17 @@ public static partial class AbiEmitter {
         if (clrType is null) {
             if (kind is ValueRepresentationKind.StackScalar)
                 clrType = typeof(long);
-            else if (kind is ValueRepresentationKind.HeapRef)
-                return Convert(
+            else if (kind is ValueRepresentationKind.HeapRef) {
+                var heapHole = Convert(
                     Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ringVal, typeof(int))), typeof(object));
+                return EmitRuntimeRecordStringOrSelf(heapHole, ctx);
+            }
             else
                 throw new VmCompileRejectedException(
                     $"interpolation hole '{hole}' has no value representation.");
         }
-        return Convert(RingCodec.ToClr(ringVal, clrType, hole, ctx.Analysis, ctx.HeapLocal), typeof(object));
+        var clrHole = Convert(RingCodec.ToClr(ringVal, clrType, hole, ctx.Analysis, ctx.HeapLocal), typeof(object));
+        return clrType.IsValueType ? clrHole : EmitRuntimeRecordStringOrSelf(clrHole, ctx);
     }
 
     private static Expression EmitInvokeIndirect(Invoke invoke, Context ctx) {
@@ -1674,6 +1677,7 @@ public static partial class AbiEmitter {
 
     /// <summary>Receiver guards for a CLR instance call: an unset heap receiver, and a record
     /// reached through an object-typed ToString/Equals/GetHashCode (typed fail-closed).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static Expression? ClrMethodReceiverGuard(
         Node receiver, Expression handle, MethodInfo method, Context ctx) {
         if (method.DeclaringType == typeof(Enumerable)
@@ -1714,85 +1718,53 @@ public static partial class AbiEmitter {
     }
 
     /// <summary>
-    /// Records have no CLR-side value semantics: refuse at compile time a record-typed value
-    /// (or a value statically typed as a base/interface of a record) passed to a non-generic
-    /// CLR object parameter or to a CLR member that consults equality, hashing, or formatting.
-    /// Generic storage and iteration (List<T> Add, indexer, Count, foreach, ToArray,
-    /// IReadOnlyList<T>) stay allowed, as do the record string conversions.
+    /// Records may cross into CLR code only through the allow-list: List&lt;T&gt; storage and
+    /// iteration, arrays, object.ReferenceEquals, and record string conversions.
     /// </summary>
-    private static void ValidateRecordFlowArgument(
-        Node argument, Type? parameterType, MethodInfo method, bool isStatic, int argumentIndex, Context ctx) {
-        if (!CarriesRecordFlow(argument, ctx))
-            return;
+    private static bool IsAllowedRecordCrossing(MethodBase method, bool isStatic, Type? parameterType) {
         var declaring = method.DeclaringType;
         var name = method.Name;
-        if (IsAllowedRecordStringConversion(declaring, name, parameterType, isStatic))
+        if (IsAllowedListClrMethod(declaring, name))
+            return true;
+        if (!isStatic && declaring == typeof(StringBuilder) && name == "Append" && parameterType == typeof(object))
+            return true;
+        if (declaring == typeof(string) && name == "Concat")
+            return true;
+        if (declaring == typeof(object) && name == "ReferenceEquals")
+            return true;
+        return false;
+    }
+
+    private static bool IsAllowedListClrMethod(Type? declaring, string name) {
+        if (declaring is null || !declaring.IsGenericType)
+            return false;
+        var definition = declaring.GetGenericTypeDefinition();
+        if (definition == typeof(List<>)
+            || definition == typeof(IList<>)
+            || definition == typeof(ICollection<>)
+            || definition == typeof(IReadOnlyList<>)
+            || definition == typeof(IReadOnlyCollection<>)
+            || definition == typeof(IEnumerable<>))
+            return name is "Add" or "Insert" or "get_Item" or "set_Item" or "get_Count" or "ToArray" or "GetEnumerator";
+        return false;
+    }
+
+    private static void ValidateRecordFlowArgument(
+        Node argument, Type? parameterType, MethodBase method, bool isStatic, int argumentIndex, Context ctx) {
+        if (!CarriesRecordFlow(argument, ctx))
             return;
-        if (IsAllowedGenericRecordStorage(declaring, name))
+        if (IsAllowedRecordCrossing(method, isStatic, parameterType))
             return;
-        if (ConsultsRecordEqualityOrFormatting(declaring, name, method, argumentIndex))
-            throw RecordFlowRejection(argument, declaring, name);
-        if (IsDictionaryKeyOperation(declaring, name, argumentIndex))
-            throw RecordFlowRejection(argument, declaring, name);
-        if (parameterType == typeof(object))
-            throw RecordFlowRejection(argument, declaring, name);
+        throw RecordFlowRejection(argument, method.DeclaringType, method.Name);
     }
 
     private static VmCompileRejectedException RecordFlowRejection(Node at, Type? declaring, string member) =>
         new($"record-typed value passed to CLR member '{declaring?.Name}.{member}'; records have no CLR-side value semantics on the VM.",
             at: at);
 
-    private static bool IsAllowedRecordStringConversion(
-        Type? declaring, string name, Type? parameterType, bool isStatic) =>
-        (!isStatic && declaring == typeof(StringBuilder) && name == "Append" && parameterType == typeof(object))
-        || (declaring == typeof(string) && name == "Concat")
-        || (declaring == typeof(object) && name == "ReferenceEquals");
-
-    private static bool IsAllowedGenericRecordStorage(Type? declaring, string name) {
-        if (declaring is null || !declaring.IsGenericType)
-            return false;
-        var definition = declaring.GetGenericTypeDefinition();
-        if (definition == typeof(List<>)
-            || definition == typeof(ICollection<>)
-            || definition == typeof(IList<>)
-            || definition == typeof(IReadOnlyList<>)
-            || definition == typeof(IReadOnlyCollection<>)
-            || definition == typeof(IEnumerable<>))
-            return name is "Add" or "get_Item" or "set_Item" or "GetEnumerator" or "ToArray" or "get_Count";
-        return false;
-    }
-
-    private static bool IsDictionaryKeyOperation(Type? declaring, string name, int index) {
-        if (index != 0 || declaring is null || !declaring.IsGenericType)
-            return false;
-        var definition = declaring.GetGenericTypeDefinition();
-        if (definition == typeof(Dictionary<,>))
-            return name is "Add" or "TryAdd" or "TryGetValue" or "ContainsKey" or "Remove"
-                or "GetValueOrDefault" or "get_Item" or "set_Item" or "TryRemove";
-        return false;
-    }
-
-    private static bool ConsultsRecordEqualityOrFormatting(
-        Type? declaring, string name, MethodInfo method, int index) {
-        if (declaring == typeof(object))
-            return name is "Equals" or "GetHashCode";
-        if (declaring == typeof(string) && name == "Format")
-            return true;
-        if (declaring == typeof(Convert) && name == "ToString")
-            return true;
-        if (declaring == typeof(Enumerable))
-            return name is "Distinct" or "Contains" or "GroupBy" or "ToHashSet" or "ToDictionary";
-        if (declaring is { IsGenericType: true }) {
-            var definition = declaring.GetGenericTypeDefinition();
-            if (definition == typeof(EqualityComparer<>) || definition == typeof(IEqualityComparer<>))
-                return name is "Equals" or "GetHashCode";
-            if (definition == typeof(List<>))
-                return name is "Contains" or "IndexOf" or "LastIndexOf" or "Remove" or "RemoveAll" or "BinarySearch";
-            if (definition == typeof(HashSet<>))
-                return name is not ("GetEnumerator" or "get_Count" or "ToArray" or "CopyTo");
-        }
-        return false;
-    }
+    private static bool IsHashSetType(Type? declaring) =>
+        declaring is { IsGenericType: true }
+        && declaring.GetGenericTypeDefinition() == typeof(HashSet<>);
 
     private static bool CarriesRecordFlow(Node node, Context ctx) {
         if (ctx.Analysis is not { } analysis)
@@ -1827,30 +1799,60 @@ public static partial class AbiEmitter {
         return false;
     }
 
-    /// <summary>A CLR call or constructor argument: the word in <paramref name="slot"/>, read as
-    /// <paramref name="parameterType"/> by the meaning of the argument's own type.</summary>
+    /// <summary>A CLR call argument: static record flow obeys the allow-list; object/
+    /// unconstrained/interface flows are guarded at runtime, with the record string
+    /// conversions routed through the runtime record ToString.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static Expression ClrCallArgument(
         int slot, Node argument, Type parameterType, MethodInfo method, bool isStatic, int argumentIndex, Context ctx) {
         if (parameterType.IsByRef)
             throw new VmCompileRejectedException(
                 $"CLR method '{method.DeclaringType?.Name}.{method.Name}' has a by-ref parameter, which the VM does not support.", at: argument);
         ValidateRecordFlowArgument(argument, parameterType, method, isStatic, argumentIndex, ctx);
+        var declaring = method.DeclaringType;
+        var name = method.Name;
         var value = ClrArgument(slot, argument, parameterType, ctx);
-        if (parameterType != typeof(object))
+        if (IsAllowedListClrMethod(declaring, name))
             return value;
-        var appendStringBuilder = !isStatic && method.DeclaringType == typeof(System.Text.StringBuilder)
-            && method.Name == "Append";
-        var concatString = isStatic && method.DeclaringType == typeof(string)
-            && method.Name == "Concat";
-        if (!appendStringBuilder && !concatString)
+        if (declaring == typeof(object) && name == "ReferenceEquals")
             return value;
-        var argumentType = ctx.Analysis?.GetResolvedType(argument) as AstTypeDefinition;
-        if (argumentType is { Form: TypeDeclarationForm.Record })
-            return Convert(EmitRecordToStringFromObject(
-                Convert(value, typeof(object)), argumentType, ctx), typeof(object));
-        return appendStringBuilder
-            ? Call(RecordDisplayValueInfo, Convert(value, typeof(object)))
-            : value;
+        if (declaring == typeof(StringBuilder) && name == "Append" && parameterType == typeof(object)) {
+            var argumentType = ctx.Analysis?.GetResolvedType(argument) as AstTypeDefinition;
+            if (argumentType is { Form: TypeDeclarationForm.Record })
+                return Convert(EmitRecordToStringFromObject(Convert(value, typeof(object)), argumentType, ctx), typeof(object));
+            return EmitRuntimeRecordStringOrSelf(Convert(value, typeof(object)), ctx);
+        }
+        if (declaring == typeof(string) && name == "Concat") {
+            if (parameterType != typeof(object))
+                return value;
+            var argumentType = ctx.Analysis?.GetResolvedType(argument) as AstTypeDefinition;
+            if (argumentType is { Form: TypeDeclarationForm.Record })
+                return Convert(EmitRecordToStringFromObject(Convert(value, typeof(object)), argumentType, ctx), typeof(object));
+            return EmitRuntimeRecordStringOrSelf(Convert(value, typeof(object)), ctx);
+        }
+        if (declaring == typeof(string) && name == "Format" && parameterType == typeof(object))
+            return EmitRuntimeRecordStringOrSelf(Convert(value, typeof(object)), ctx);
+        if (declaring == typeof(object) && name == "Equals" && isStatic && parameterType == typeof(object))
+            return Convert(Call(RecordWrapEqualityInfo, Convert(value, typeof(object))), typeof(object));
+        if (IsHashSetType(declaring) && parameterType == typeof(object))
+            return Convert(Call(RecordWrapEqualityInfo, Convert(value, typeof(object))), typeof(object));
+        if (parameterType.IsValueType)
+            return value;
+        var rawObject = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
+        var guarded = Call(RecordGuardBoundaryInfo, Convert(rawObject, typeof(object)),
+            Constant($"{declaring?.Name}.{name}"));
+        return parameterType == typeof(object) ? guarded : Convert(guarded, parameterType);
+    }
+
+    private static Expression ClrConstructorArgument(
+        int slot, Node argument, Type parameterType, ConstructorInfo ctor, int argumentIndex, Context ctx) {
+        ValidateRecordFlowArgument(argument, parameterType, ctor, isStatic: false, argumentIndex, ctx);
+        if (parameterType.IsValueType)
+            return ClrArgument(slot, argument, parameterType, ctx);
+        var rawObject = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
+        var guarded = Call(RecordGuardBoundaryInfo, Convert(rawObject, typeof(object)),
+            Constant($"{ctor.DeclaringType?.Name}..ctor"));
+        return parameterType == typeof(object) ? guarded : Convert(guarded, parameterType);
     }
 
     private static Expression ClrArgument(int slot, Node argument, Type parameterType, Context ctx) {

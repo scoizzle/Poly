@@ -2,11 +2,18 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.CSharp;
 using Poly.Interpretation;
+using Poly.Interpretation.Vm;
 
 namespace Poly.Tests.Interpretation;
 
 /// <summary>Round-2 review repros for slice 16b2: each expected value is Roslyn's for the same C#.</summary>
 public class RecordReviewRound2ReproTests {
+    private static void CompileAnalysed(string snippet) {
+        var unit = CSharpScript.ReadUnit(snippet);
+        var node = CSharpScript.ProgramBlock(unit);
+        Interpreter.Compile(node, Interpreter.Analyze(unit, CSharpTypeSystem.Shared), CompilationMode.Normal);
+    }
+
     private static string Run(string types, string body) =>
         CSharpScript.Run($"{types} public class H {{ public H() {{ }} {body} }} new H().M();") is { Success: true } r
             ? r.Value! : "FAILED";
@@ -41,19 +48,19 @@ public class RecordReviewRound2ReproTests {
 
     [Test]
     public async Task Record_StringFormat_FailsClosed() =>
-        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+        await Assert.That(() => CompileAnalysed("""
             public record A(long X);
             public class H { public H() { } public string M() { var a = new A(1); return string.Format("{0}", a); } }
             new H().M();
-            """))).Throws<VmCompileRejectedException>();
+            """)).Throws<VmCompileRejectedException>();
 
     [Test]
     public async Task Record_ObjectEquals_FailsClosed() =>
-        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+        await Assert.That(() => CompileAnalysed("""
             public record A(long X);
             public class H { public H() { } public bool M() => object.Equals(new A(1), new A(1)); }
             new H().M();
-            """))).Throws<VmCompileRejectedException>();
+            """)).Throws<VmCompileRejectedException>();
 
     [Test]
     public async Task Record_DerivedWith_RunsBaseUserCopyConstructor() =>

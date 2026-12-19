@@ -176,6 +176,7 @@ Poly.AbstractSyntax.Analysis.AstPropertyDefinition.Parameters.get -> System.Coll
 Poly.AbstractSyntax.Analysis.AstPropertyDefinition.TryGetCollectionElementType() -> Poly.Introspection.ITypeDefinition?
 Poly.AbstractSyntax.Analysis.AstTypeDefinition
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.AccessModifier.get -> Poly.Introspection.AccessModifier
+Poly.AbstractSyntax.Analysis.AstTypeDefinition.HasOpenTypeArguments.get -> bool
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.IsClosedGeneric.get -> bool
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.AstTypeDefinition(Poly.AbstractSyntax.Nodes.TypeDefinitionNode! node, Poly.Introspection.ITypeNameLookup! resolver, Poly.Introspection.ITypeSystem! system) -> void
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.BaseType.get -> Poly.Introspection.ITypeDefinition?

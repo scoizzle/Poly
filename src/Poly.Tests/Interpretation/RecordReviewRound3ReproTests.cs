@@ -57,14 +57,14 @@ public class RecordReviewRound3ReproTests {
     // Closed generic identity against the enclosing type's own parameter
 
     [Test]
-    public async Task GenericClass_IsOwnTypeParameterInstance_IsTrue() =>
-        await Assert.That(Run("public class Box<T> { public Box() { } public bool Same(object o) => o is Box<T>; }",
-            "public bool M() => new Box<long>().Same(new Box<long>());")).IsEqualTo("true");
+    public async Task GenericClass_IsOwnTypeParameterInstance_FailsClosed() =>
+        await Assert.That(RunOrRefused("public class Box<T> { public Box() { } public bool Same(object o) => o is Box<T>; }",
+            "public bool M() => new Box<long>().Same(new Box<long>());")).IsEqualTo(Refused);
 
     [Test]
-    public async Task GenericRecord_IsOwnTypeParameterInstance_IsTrue() =>
-        await Assert.That(Run("public record Pair<T>(T A) { public bool Same(object o) => o is Pair<T>; }",
-            "public bool M() => new Pair<long>(1).Same(new Pair<long>(2));")).IsEqualTo("true");
+    public async Task GenericRecord_IsOwnTypeParameterInstance_FailsClosed() =>
+        await Assert.That(RunOrRefused("public record Pair<T>(T A) { public bool Same(object o) => o is Pair<T>; }",
+            "public bool M() => new Pair<long>(1).Same(new Pair<long>(2));")).IsEqualTo(Refused);
 
     // The compile route RunOrRefused uses accepts a plain record program (so a refusal below is meaningful).
     [Test]

@@ -47,6 +47,10 @@ public static partial class AbiEmitter {
     private static AstTypeDefinition? TargetSyntaxType(Node typeRef, Node typedNode, Context ctx) {
         var target = (ctx.Analysis?.GetResolvedType(typeRef) as AstTypeDefinition)
             ?? (ctx.Analysis?.GetResolvedType(typedNode) as AstTypeDefinition);
+        if (target?.HasOpenTypeArguments == true)
+            throw new VmCompileRejectedException(
+                $"type test, cast or 'as' to generic type '{target.FullName}' with open type arguments is not supported on the VM.",
+                at: typedNode);
         // A Syntax-declared enum is a lowered string-member family, not a bag class: keep
         // its cast/`is` on the existing CLR-type representation rule.
         return target?.Form == TypeDeclarationForm.Enum ? null : target;

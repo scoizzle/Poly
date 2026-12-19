@@ -272,6 +272,17 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
     /// <summary>True when this is a closed generic view over <see cref="Syntax"/> with concrete arguments.</summary>
     public bool IsClosedGeneric => _substitutions is not null;
 
+    /// <summary>True when a closed view's type arguments include an open type parameter.</summary>
+    public bool HasOpenTypeArguments =>
+        _substitutions is not null && _substitutions.Values.Any(IsOpenTypeArgument);
+
+    private static bool IsOpenTypeArgument(ITypeDefinition type) => type switch {
+        AstGenericParameterTypeDefinition => true,
+        AstTypeDefinition ast => ast.HasOpenTypeArguments,
+        AstCollectionTypeDefinition collection => IsOpenTypeArgument(collection.ElementType),
+        _ => false
+    };
+
     public string Name => _node.Name;
     public string? Namespace => _node.Namespace;
     public string FullName => _node.FullName;
@@ -775,9 +786,9 @@ internal static class RecordDeclarationValidator {
             if (baseSyntax.IsStatic)
                 context.ReportError(node, $"'{node.Name}' cannot derive from static class '{baseDefinition.Name}'.");
             if (node.Form == TypeDeclarationForm.Record
-                && baseSyntax.Form != TypeDeclarationForm.Record
+                && baseSyntax.Form is not (TypeDeclarationForm.Record or TypeDeclarationForm.Interface)
                 && baseDefinition.Name is not "Object" and not "object")
-                context.ReportError(node, $"record '{node.Name}' may only inherit from object or another record, not '{baseDefinition.Name}'.");
+                context.ReportError(node, $"record '{node.Name}' may only inherit from object, another record, or interfaces, not '{baseDefinition.Name}'.");
         }
         if (node.Form != TypeDeclarationForm.Record)
             return;

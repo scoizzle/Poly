@@ -15,36 +15,8 @@ namespace Poly.Interpretation.Vm.Abi;
 public static partial class AbiEmitter {
 
     private static Expression EmitAssignment(Assignment a, Context ctx) {
-        if (a.Destination is IndexAccess indexAccess) {
-            var ring = ctx.OpenRing();
-            // A promoted array's element store is the CLR local indexed, mirroring the read.
-            ParameterExpression? cachedArray = null;
-            bool cachedStore = indexAccess.Value is Variable cached
-                && ctx.TryArrayCache(cached, out cachedArray);
-            Value? arrSlot = cachedStore ? null : ring.AddValue(CompileNode(indexAccess.Value, ctx));
-            var idxSlot = ring.AddValue(CompileNode(
-                indexAccess.Arguments.Length > 0 ? indexAccess.Arguments[0] : new Constant(0), ctx));
-            var valSlot = ring.AddValue(CompileNode(a.Value, ctx));
-
-            Type? elemType = ctx.Analysis?.GetResolvedType(indexAccess) is ClrTypeDefinition clrElem
-                ? clrElem.RuntimeType
-                : null;
-            bool valueIsIeee = RingCodec.IsIeee(a.Value, ctx.Analysis);
-            // A null literal has no type of its own: it is the element type's null.
-            var valueClr = a.Value is Constant { Value: null } ? elemType ?? typeof(object) : ctx.ClrTypeOf(a.Value);
-            Expression store;
-            if (cachedStore)
-                store = RingCodec.CachedElementWrite(
-                    cachedArray!, idxSlot.Read, valSlot.Read, elemType, valueClr, valueIsIeee, ctx.HeapLocal);
-            else
-                store = RingCodec.ArrayElementWrite(
-                    ctx.HeapLocal, arrSlot!.Value.Read, idxSlot.Read, valSlot.Read,
-                    elemType, valueClr, valueIsIeee);
-
-            var storeSlot = cachedStore ? idxSlot : arrSlot!.Value;
-            ctx.RingDepth = storeSlot.RingSlot + 1;
-            return ring.Then(Block(store, Assign(storeSlot.Read, valSlot.Read)));
-        }
+        if (a.Destination is IndexAccess indexAccess)
+            return EmitIndexAssignment(a, indexAccess, ctx);
 
         if (a.Destination is Member member) {
             var resolved = ctx.Analysis?.GetResolvedMember(member);
@@ -140,6 +112,50 @@ public static partial class AbiEmitter {
     /// the typed local and the variable's slot, which keeps the handle. This is the one
     /// site that supplies <see cref="EmitNewArray(NewArray, Context, ParameterExpression?)"/>
     /// with a cache, so promotion and its allocation cannot drift apart.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static Expression EmitIndexAssignment(Assignment a, IndexAccess indexAccess, Context ctx) {
+            var ring = ctx.OpenRing();
+            // A promoted array's element store is the CLR local indexed, mirroring the read.
+            ParameterExpression? cachedArray = null;
+            bool cachedStore = indexAccess.Value is Variable cached
+                && ctx.TryArrayCache(cached, out cachedArray);
+            Value? arrSlot = cachedStore ? null : ring.AddValue(CompileNode(indexAccess.Value, ctx));
+            var idxSlot = ring.AddValue(CompileNode(
+                indexAccess.Arguments.Length > 0 ? indexAccess.Arguments[0] : new Constant(0), ctx));
+            var valSlot = ring.AddValue(CompileNode(a.Value, ctx));
+
+            if (IsListStorageType(ctx.Analysis?.GetResolvedType(indexAccess.Value))
+                && indexAccess.Arguments.Length == 1 && arrSlot is not null
+                && ctx.Analysis?.GetResolvedType(indexAccess) is { } listElement) {
+                var listObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(arrSlot.Value.Read, typeof(int)));
+                var elementObj = CollectionElementObject(a.Value, valSlot.Read, listElement, ctx);
+                var write = Call(CollectionItemWriteInfo, listObj, Convert(idxSlot.Read, typeof(int)), elementObj);
+                var listStoreSlot = arrSlot.Value;
+                ctx.RingDepth = listStoreSlot.RingSlot + 1;
+                return ring.Then(Block(write, Assign(listStoreSlot.Read, valSlot.Read)));
+            }
+
+            Type? elemType = ctx.Analysis?.GetResolvedType(indexAccess) is ClrTypeDefinition clrElem
+                ? clrElem.RuntimeType
+                : null;
+            bool valueIsIeee = RingCodec.IsIeee(a.Value, ctx.Analysis);
+            // A null literal has no type of its own: it is the element type's null.
+            var valueClr = a.Value is Constant { Value: null } ? elemType ?? typeof(object) : ctx.ClrTypeOf(a.Value);
+            Expression store;
+            if (cachedStore)
+                store = RingCodec.CachedElementWrite(
+                    cachedArray!, idxSlot.Read, valSlot.Read, elemType, valueClr, valueIsIeee, ctx.HeapLocal);
+            else
+                store = RingCodec.ArrayElementWrite(
+                    ctx.HeapLocal, arrSlot!.Value.Read, idxSlot.Read, valSlot.Read,
+                    elemType, valueClr, valueIsIeee);
+
+            var storeSlot = cachedStore ? idxSlot : arrSlot!.Value;
+            ctx.RingDepth = storeSlot.RingSlot + 1;
+            return ring.Then(Block(store, Assign(storeSlot.Read, valSlot.Read)));
+        
+    }
+
     private static Expression? CacheDefinition(Assignment a, Variable destVar, Context ctx) =>
         a.Value is NewArray newArray
         && !IsReplaced(newArray, ctx)

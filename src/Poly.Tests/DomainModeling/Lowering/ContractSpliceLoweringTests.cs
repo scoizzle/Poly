@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Analysis;
 using Poly.Extensions.CSharp;
 
@@ -125,7 +126,7 @@ public sealed class ContractSpliceLoweringTests {
         });
         await Assert.That(sim.Succeeded).IsFalse();
         await Assert.That(sim.Error).IsEqualTo("declined");
-        await Assert.That(sim.Failure!.Kind).IsEqualTo(Poly.Runtime.DomainFailureKind.Constraint);
+        await Assert.That(sim.Failure!.Kind).IsEqualTo(FailureKind.Constraint);
         await Assert.That(sim.Failure.ElementPath).IsEqualTo("Order.Pay");
         await Assert.That(sim.Failure.Message).IsEqualTo("declined");
         await Assert.That(sim.Failure.Guard).IsNull();
@@ -144,11 +145,13 @@ public sealed class ContractSpliceLoweringTests {
         await Assert.That((bool)printedResult.GetType().GetProperty("IsSuccess", PrintedMembers.Any)!.GetValue(printedResult)!).IsFalse();
         await Assert.That((string?)printedResult.GetType().GetProperty("ErrorMessage", PrintedMembers.Any)!.GetValue(printedResult))
             .IsEqualTo("declined");
-        var printedFailure = (Poly.Runtime.DomainFailure)printedResult.GetType().GetProperty("Error", PrintedMembers.Any)!.GetValue(printedResult)!;
-        await Assert.That(printedFailure.Kind).IsEqualTo(Poly.Runtime.DomainFailureKind.Constraint);
-        await Assert.That(printedFailure.ElementPath).IsEqualTo("Order.Pay");
-        await Assert.That(printedFailure.Message).IsEqualTo("declined");
-        await Assert.That(printedFailure.Guard).IsNull();
+        var printedFailure = printedResult.GetType().GetProperty("Error", PrintedMembers.Any)!.GetValue(printedResult)!;
+        var failureType = printedFailure.GetType();
+        await Assert.That(Enum.Parse<FailureKind>(failureType.GetProperty("Kind")!.GetValue(printedFailure)!.ToString()!))
+            .IsEqualTo(FailureKind.Constraint);
+        await Assert.That(failureType.GetProperty("ElementPath")!.GetValue(printedFailure)).IsEqualTo("Order.Pay");
+        await Assert.That(failureType.GetProperty("Message")!.GetValue(printedFailure)).IsEqualTo("declined");
+        await Assert.That(failureType.GetProperty("Guard")!.GetValue(printedFailure)).IsNull();
     }
 
 }

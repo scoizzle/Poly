@@ -39,7 +39,7 @@ internal class Property : Poly.Runtime.IActionScoped
     public PropertyStage CurrentStage { get; private set; }
     internal DomainResult<Hall> CreateHalls(string? name = default, long? capacity = default, decimal? dayRate = default, bool? occupied = default, bool? offline = default, long? busySections = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -87,7 +87,7 @@ internal class Property : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Hall> AddHall(string name, long seats, long rate)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -125,7 +125,7 @@ internal class Property : Poly.Runtime.IActionScoped
     }
     internal DomainResult Close()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -158,7 +158,7 @@ internal class Property : Poly.Runtime.IActionScoped
     }
     internal DomainResult Reopen()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -192,7 +192,7 @@ internal class Property : Poly.Runtime.IActionScoped
     public bool HasHalls() => this.Halls.Count > 0;
     internal static DomainResult<Property> Create(string? name = default, string? city = default, IEnumerable<Hall>? halls = default, IEnumerable<Room>? rooms = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

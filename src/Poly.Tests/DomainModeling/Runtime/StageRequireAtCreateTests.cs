@@ -74,7 +74,7 @@ public sealed class StageRequireAtCreateTests {
 
         var refused = executor.Create("X", Values(("Points", 50L)));
         await Assert.That(refused.Succeeded).IsFalse();
-        await Assert.That(refused.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(refused.Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(refused.Failure.Message)
             .IsEqualTo("'Create' blocked by policy 'Small'. It would leave stage 'Review' invalid.");
         await Assert.That(refused.Failure.Guard).IsEqualTo("Small");
@@ -171,7 +171,7 @@ public sealed class StageRequireAtCreateTests {
         var refused = executor.Create("Reservation", Values());
 
         await Assert.That(refused.Succeeded).IsFalse();
-        await Assert.That(refused.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(refused.Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(refused.Failure.Message)
             .IsEqualTo("'Create' blocked by policy 'RoomFree'. It would leave stage 'Booked' invalid.");
         await Assert.That(refused.Failure.Guard).IsEqualTo("RoomFree");

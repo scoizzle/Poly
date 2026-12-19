@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Lowering;
 using Microsoft.CodeAnalysis;
 
 using Poly.DomainModeling;
@@ -37,7 +38,7 @@ public class CrmDogfoodTests {
             ["Amount"] = 1000m,
         });
         await Assert.That(orphan.Succeeded).IsFalse();
-        await Assert.That(orphan.Failure!.Kind).IsEqualTo(Poly.Runtime.DomainFailureKind.Required);
+        await Assert.That(orphan.Failure!.Kind).IsEqualTo(FailureKind.Required);
         await Assert.That(orphan.Failure.ElementPath).IsEqualTo("Opportunity.account");
 
         var contact = exec.Invoke(account, "AddContact", new Dictionary<string, object?> {

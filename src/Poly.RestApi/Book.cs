@@ -24,7 +24,7 @@ internal class Book : Poly.Runtime.IActionScoped
     public Genre Genre { get; private set; }
     internal static DomainResult<Book> Create(Poly.Runtime.IStoragePort db, string? title = default, string? author = default, string? isbn = default, long? pages = default, Genre? genre = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

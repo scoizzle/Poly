@@ -1,7 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Runtime;
 using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Runtime;
@@ -32,9 +31,9 @@ public sealed partial class ModuleInstanceExecutor {
                     return ModuleOutcome.Ok(change: LinkChange.AlreadyLinked);
                 // An instance cannot own itself (#1001); a cycle through other instances is a legal structure.
                 if (contract.SourceOwnsTarget && ReferenceEquals(source.Bag, target.Bag))
-                    return ModuleOutcome.Fail(DomainFailure.Link(
+                    return LinkFailure(
                         Relationship.SelfOwnLinkViolationMessage(relationshipName),
-                        $"{source.EntityName}.{relationshipName}"));
+                        $"{source.EntityName}.{relationshipName}");
 
                 // An owned part has one owner (#585). The part names its owner through one
                 // navigation back (OwnerNavigationOf, the rule the printed Attach reads), so a
@@ -44,10 +43,10 @@ public sealed partial class ModuleInstanceExecutor {
                     && target.Bag.TryGetValue(DomainTypeMapping.ToPascalCase(ownerNav.Name), out var ownerValue)
                     && ownerValue is not null
                     && !ReferenceEquals(ownerValue, source.Bag))
-                    return ModuleOutcome.Fail(DomainFailure.Link(
+                    return LinkFailure(
                         Relationship.OwnerViolationMessage(
                             relationshipName, contract.TargetEntityName, contract.SourceEntityName),
-                        $"{source.EntityName}.{relationshipName}"));
+                        $"{source.EntityName}.{relationshipName}");
 
                 if (IsToMany(contract)) {
                     var field = CollectionField(contract);
@@ -64,9 +63,9 @@ public sealed partial class ModuleInstanceExecutor {
                 }
                 else {
                     if (ReadLinked(source.Bag, contract).Any())
-                        return ModuleOutcome.Fail(DomainFailure.Link(
+                        return LinkFailure(
                             Relationship.LinkViolationMessage(relationshipName),
-                            $"{source.EntityName}.{relationshipName}"));
+                            $"{source.EntityName}.{relationshipName}");
                     source.Bag[SingularField(contract)] = target.Bag;
                 }
                 foreach (var field in SubscriberFields(contract))
@@ -94,15 +93,15 @@ public sealed partial class ModuleInstanceExecutor {
                 if (!IsLinkedCore(contract, source.Bag, target.Bag))
                     return ModuleOutcome.Ok(change: LinkChange.NotLinked);
                 if (contract.SourceOwnsTarget && OwnerCount(contract, target.Bag) == 1)
-                    return ModuleOutcome.Fail(DomainFailure.Link(
+                    return LinkFailure(
                         Relationship.UnlinkViolationMessage(relationshipName),
-                        $"{source.EntityName}.{relationshipName}"));
+                        $"{source.EntityName}.{relationshipName}");
                 // A required to-one is permanent through the host (L-15a); the generated C# has no
                 // unlink door, and L-13 lowers this check into the module.
                 if (contract.IsRequired)
-                    return ModuleOutcome.Fail(DomainFailure.Link(
+                    return LinkFailure(
                         Relationship.RequiredUnlinkViolationMessage(relationshipName),
-                        $"{source.EntityName}.{relationshipName}"));
+                        $"{source.EntityName}.{relationshipName}");
 
                 if (IsToMany(contract)) {
                     var list = (IList)source.Bag[CollectionField(contract)]!;
@@ -186,6 +185,9 @@ public sealed partial class ModuleInstanceExecutor {
             return count;
         }
     }
+
+    private static ModuleOutcome LinkFailure(string message, string elementPath) =>
+        ModuleOutcome.Fail(FailureKind.Link, message, elementPath);
 
     // ── contracts and fields ──────────────────────────────────────────────────
 

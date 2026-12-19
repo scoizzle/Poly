@@ -61,12 +61,17 @@ public sealed class EmitFileReferenceTests {
             if (fileName == "Poly.Types.cs") {
                 await Assert.That(target.Type).IsEqualTo("scaffolding");
                 await Assert.That(target.Path).IsEqualTo(domain.Name);
+                await Assert.That(tree.Payload is IReadOnlyList<TypeDefinitionNode>).IsTrue();
+            }
+            else if (fileName == "Poly.Runtime.cs") {
+                await Assert.That(target.Type).IsEqualTo(GeneratedTree.Type);
+                await Assert.That(tree.Payload).IsTypeOf<CompilationUnitNode>();
             }
             else {
                 await Assert.That(target.Type).IsEqualTo("entity");
                 await Assert.That(target.Segments[^1] + ".cs").IsEqualTo(fileName);
+                await Assert.That(tree.Payload is IReadOnlyList<TypeDefinitionNode>).IsTrue();
             }
-            await Assert.That(tree.Payload is IReadOnlyList<TypeDefinitionNode>).IsTrue();
         }
     }
 
@@ -98,8 +103,14 @@ public sealed class EmitFileReferenceTests {
             await Assert.That(tree).IsNotNull();
             await Assert.That(tree!.Descriptor.Id.Type).IsEqualTo(target.Type);
             await Assert.That(target.Type).IsEqualTo(ExpectedTreeType(name));
-            if (tree.Payload is CompilationUnitNode unit)
-                await Assert.That(ContributedFile.Text(file)).IsEqualTo(new CSharpGenerator().Generate(unit));
+            if (tree.Payload is CompilationUnitNode unit) {
+                // The emitter prints through an analysis-aware writer, which shortens System.Collections.Generic
+                // names to the using in the file header; the tree-only generator has no analysis, so compare
+                // with that redundant qualifier stripped from both.
+                var expected = new CSharpGenerator().Generate(unit).Replace("System.Collections.Generic.", "", StringComparison.Ordinal);
+                var actual = ContributedFile.Text(file).Replace("System.Collections.Generic.", "", StringComparison.Ordinal);
+                await Assert.That(actual).IsEqualTo(expected);
+            }
         }
 
         await Assert.That(catalog.FindDanglingOrWrongType()).IsEmpty();
@@ -128,7 +139,7 @@ public sealed class EmitFileReferenceTests {
 
     private static string ExpectedTreeType(string fileName) => fileName switch {
         "Poly.Types.cs" => "scaffolding",
-        "Program.cs" => GeneratedTree.Type,
+        "Program.cs" or "Poly.Runtime.cs" or "Poly.Runtime.Http.cs" => GeneratedTree.Type,
         _ when fileName.EndsWith("DbContext.cs", StringComparison.Ordinal) => GeneratedTree.Type,
         _ => "entity",
     };

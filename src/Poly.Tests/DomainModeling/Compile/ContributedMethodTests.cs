@@ -305,7 +305,10 @@ public class ContributedMethodTests {
             .GenerateCompilationUnit();
         var context = unit.FindType("LabDbContext")!;
         var contract = context.Interfaces!.Single();
-        await Assert.That(contract.Denotes(typeof(IStoragePort))).IsTrue();
+        var portContract = (NamedTypeReference)contract;
+        await Assert.That(portContract.TypeName).IsEqualTo("IStoragePort");
+        await Assert.That(portContract.Namespace).IsEqualTo("Poly.Runtime");
+        await Assert.That(portContract.TypeArguments).IsNull();
 
         var exists = context.FindMethod("Exists")!;
         await Assert.That(exists.Body).IsNotNull();

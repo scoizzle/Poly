@@ -1,4 +1,4 @@
-using Poly.Runtime;
+using Poly.DomainModeling.Lowering;
 
 namespace Poly.DomainModeling.Runtime;
 
@@ -37,6 +37,10 @@ internal enum ModuleDepthStop {
     ValueStackSpent,
 }
 
+/// <summary>The plain-data failure of a failed <see cref="ModuleOutcome"/>: the support scaffold's
+/// <c>Poly.Runtime.DomainFailure</c> read back as host data.</summary>
+public sealed record ModuleFailure(FailureKind Kind, string Message, string? ElementPath, string? Guard);
+
 /// <summary>
 /// Result of a <see cref="ModuleInstanceExecutor"/> operation. A failed outcome has
 /// already been rolled back: bags, links and the storage port are as they were.
@@ -53,13 +57,13 @@ internal enum ModuleDepthStop {
 /// </summary>
 public sealed record ModuleOutcome(
     bool Succeeded,
-    DomainFailure? Failure,
+    ModuleFailure? Failure,
     ModuleInstance? Instance,
     IReadOnlyList<ModuleInstance> CreatedChildren,
     IReadOnlyList<string> FailedGuards = null!,
     LinkChange? Change = null) {
     /// <summary>The legacy failure text; null on success.</summary>
-    public string? Error => Failure?.Render();
+    public string? Error => Failure?.Message;
 
     /// <summary>The depth stop that failed the operation; null for any other outcome.</summary>
     internal ModuleDepthStop? DepthStop { get; init; }
@@ -69,10 +73,14 @@ public sealed record ModuleOutcome(
         LinkChange? change = null) =>
         new(true, null, instance, created ?? [], [], change);
 
-    internal static ModuleOutcome Fail(DomainFailure failure, IReadOnlyList<string>? guards = null) =>
+    internal static ModuleOutcome Fail(ModuleFailure failure, IReadOnlyList<string>? guards = null) =>
         new(false, failure, null, [], guards ?? []);
+
+    internal static ModuleOutcome Fail(FailureKind kind, string message, string? elementPath = null,
+        string? guard = null) =>
+        Fail(new ModuleFailure(kind, message, elementPath, guard));
 
     // Text shim, the mirror of DomainResult.Failure(string): host-raised text is a Constraint
     // failure until typed host kinds replace it and the text overloads are dropped.
-    internal static ModuleOutcome Fail(string message) => Fail(DomainFailure.Constraint(message));
+    internal static ModuleOutcome Fail(string message) => Fail(FailureKind.Constraint, message);
 }

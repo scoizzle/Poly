@@ -9,6 +9,8 @@ file|Clinic/Doctor.cs|Emit
 entity|Clinic/Patient|Lower
 source-entity|Clinic/Patient|Lower
 file|Clinic/Patient.cs|Emit
+file|Clinic/Poly.Runtime.cs|Emit
+tree|Clinic/Poly.Runtime.cs|Emit
 file|Clinic/Poly.Types.cs|Emit
 entity|Clinic/Schedule|Lower
 source-entity|Clinic/Schedule|Lower

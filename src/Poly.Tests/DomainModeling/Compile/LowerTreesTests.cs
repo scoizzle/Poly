@@ -137,7 +137,7 @@ public sealed class LowerTreesTests {
 
         var files = session.Emit(domain, analysis.RequireClean());
 
-        await Assert.That(files.Select(f => f.FileName).SequenceEqual(["Permit.cs", "Garage.cs", "Poly.Types.cs"])).IsTrue();
+        await Assert.That(files.Select(f => f.FileName).SequenceEqual(["Permit.cs", "Garage.cs", "Poly.Types.cs", "Poly.Runtime.cs"])).IsTrue();
     }
 
     [Test]
@@ -166,7 +166,7 @@ public sealed class LowerTreesTests {
             for (var i = 0; i < 150; i++) {
                 var useA = (worker + i) % 2 == 0;
                 var files = useA ? session.Emit(domainA, analysisA.RequireClean()) : session.Emit(domainB, analysisB.RequireClean());
-                string[] expected = useA ? ["Alpha.cs", "Poly.Types.cs"] : ["Beta.cs", "Gamma.cs", "Poly.Types.cs"];
+                string[] expected = useA ? ["Alpha.cs", "Poly.Types.cs", "Poly.Runtime.cs"] : ["Beta.cs", "Gamma.cs", "Poly.Types.cs", "Poly.Runtime.cs"];
                 if (!files.Select(f => f.FileName).SequenceEqual(expected))
                     Interlocked.Increment(ref wrong);
             }

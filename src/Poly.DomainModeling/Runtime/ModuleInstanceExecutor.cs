@@ -6,7 +6,7 @@ using Poly.Interpretation.Analysis;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Interpretation.Vm;
 using Poly.Introspection;
-using Poly.Runtime;
+using Poly.DomainModeling.Runtime.Support;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using Poly.AbstractSyntax.Analysis;
@@ -22,8 +22,8 @@ namespace Poly.DomainModeling.Runtime;
 /// instance <i>is</i> the module's dictionary; the executor only tracks which bag
 /// belongs to which entity and id. Meaning stays in the module: Create, actions and
 /// policies are the bodies <see cref="RuntimeAnalysisCache"/> cached at lowering.
-/// The executor adds what a host owns: argument coercion, a session
-/// <see cref="IStoragePort"/>, snapshot/rollback around every operation, discovery of
+/// The executor adds what a host owns: argument coercion, a session storage port,
+/// snapshot/rollback around every operation, discovery of
 /// children an action created, and link/unlink over the relationship fields.
 /// Bind the domain with <see cref="RuntimeAnalysisCache.GetOrLower(Domain, DomainSession, CleanAnalysis)"/>
 /// (the lowering session that carries the storage library) before constructing.
@@ -36,7 +36,8 @@ public sealed partial class ModuleInstanceExecutor {
     private IReadOnlyList<TypeDefinitionNode> _module;
     private IReadOnlyList<ITypeSource> _types;
     private AstTypeRegistry _declarations;
-    private readonly ModuleStoragePort _port = new();
+    private readonly VmStaticScope _staticScope = new();
+    private readonly ModuleStoragePort _port;
     private readonly Dictionary<string, ModuleInstance> _byId = new(StringComparer.Ordinal);
     private readonly Dictionary<object, ModuleInstance> _byBag = new(System.Collections.Generic.ReferenceEqualityComparer.Instance);
     private readonly List<ModuleInstance> _order = [];
@@ -81,22 +82,22 @@ public sealed partial class ModuleInstanceExecutor {
         _analysis = RuntimeAnalysisCache.Analysis(domain);
         _moduleTypeSystem = RuntimeAnalysisCache.Session(domain).ModuleTypeSystem;
         (_types, _declarations) = BuildTypes(_module, _moduleTypeSystem);
+        _port = new ModuleStoragePort(_staticScope, _moduleTypeSystem, _declarations);
     }
 
     private static (IReadOnlyList<ITypeSource> Sources, AstTypeRegistry Declarations) BuildTypes(
         IReadOnlyList<TypeDefinitionNode> module, ITypeSystem typeSystem) {
-        // The AST definitions capture this context's scope at construction, so the
-        // CLR DomainResult pair (Poly.Runtime) must be in the context before the module types are
-        // registered.
-        var ctx = AnalysisContext.CreateDefault(typeSystem);
-        ctx.AddSource(DomainResultTypeProvider.Instance);
-        var analyzer = new TypeDefinitionNodeAnalyzer();
-        foreach (var type in module) {
-            analyzer.Analyze(ctx, type);
-        }
-        var declarations = ctx.GetMetadata<AstTypeRegistry>(default)
+        // The module and the single-source support scaffold are one compilation unit with the
+        // Poly.Runtime using, so a module's short DomainResult/DomainFailure/IActionScoped names
+        // bind the support nodes.
+        var unit = new CompilationUnitNode(
+            ["Poly.Runtime"], null, [.. module, .. RuntimeSupport.Types], null);
+        var analysis = Interpreter.Analyze(unit, typeSystem);
+        var declarations = analysis.TypeSystem.Sources
+            .OfType<AstTypeRegistry>()
+            .FirstOrDefault()
             ?? throw new InvalidOperationException("the module's declarations were not registered");
-        return ([declarations, DomainResultTypeProvider.Instance], declarations);
+        return ([declarations], declarations);
     }
 
     /// <summary>
@@ -145,7 +146,7 @@ public sealed partial class ModuleInstanceExecutor {
     }
 
     /// <summary>The session's port: the one every module call receives.</summary>
-    internal IStoragePort Port => _port;
+    internal ModuleStoragePort Port => _port;
 
     /// <summary>Registered instances in creation order.</summary>
     public IReadOnlyList<ModuleInstance> Instances {
@@ -636,7 +637,7 @@ public sealed partial class ModuleInstanceExecutor {
                 AnnotateThis(ctx, body, entityType);
                 if (parameters.Count > 0)
                     BindRootParameterUses(ctx, body, parameters);
-            }, parameters);
+            }, parameters, _staticScope, ["Poly.Runtime"]);
         return program switch {
             VmProgram emitted => new CompiledBody(body, emitted, parameters),
             InvokeChainTooDeep refusal => refusal,
@@ -679,7 +680,7 @@ public sealed partial class ModuleInstanceExecutor {
     }
 
     private static bool IsStoragePort(Parameter parameter) =>
-        parameter.TypeReference.Denotes(typeof(IStoragePort));
+        RuntimeSupport.IsStoragePort(parameter.TypeReference);
 
     private static bool TryValue(
         IReadOnlyDictionary<string, object?> values, string parameterName, out object? value) {
@@ -699,6 +700,43 @@ public sealed partial class ModuleInstanceExecutor {
     /// 2026-11-13); JSON over HTTP cannot tell the two apart either. An empty string is a value.
     /// </summary>
     private static bool IsOmittedAtCreate(bool supplied, object? raw) => !supplied || raw is null;
+
+    // ── reading the VM's support-result bags ──────────────────────────────────
+
+    /// <summary>The failure a VM <c>Poly.Runtime.DomainResult</c> bag carries, or null on success.</summary>
+    internal static ModuleFailure? ReadResultFailure(IDictionary<string, object?> resultBag) =>
+        resultBag.TryGetValue("Error", out var error) && error is not null ? ReadFailure(error) : null;
+
+    /// <summary>The value a VM <c>Poly.Runtime.DomainResult&lt;T&gt;</c> bag carries.</summary>
+    private static object? ReadResultValue(IDictionary<string, object?> resultBag) =>
+        resultBag.TryGetValue("_value", out var value) ? value : null;
+
+    private static ModuleFailure ReadFailure(object error) {
+        if (error is not IDictionary<string, object?> failure)
+            throw new InvalidOperationException("The VM's DomainFailure is not a dictionary bag.");
+        var kindText = failure.TryGetValue("Kind", out var rawKind)
+            ? Convert.ToString(rawKind, System.Globalization.CultureInfo.InvariantCulture)
+            : null;
+        FailureKind kind;
+        if (kindText is not null && Enum.TryParse(kindText, ignoreCase: false, out kind)) {
+            // parsed by name
+        }
+        else if (rawKind is not null && int.TryParse(
+            Convert.ToString(rawKind, System.Globalization.CultureInfo.InvariantCulture),
+            System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var ordinal)
+            && Enum.IsDefined(typeof(FailureKind), ordinal)) {
+            kind = (FailureKind)ordinal;
+        }
+        else {
+            throw new InvalidOperationException(
+                $"The VM's DomainFailure has no known kind '{kindText ?? "(null)"}'.");
+        }
+        var message = failure.TryGetValue("Message", out var rawMessage) ? rawMessage as string ?? "" : "";
+        var elementPath = failure.TryGetValue("ElementPath", out var rawPath) ? rawPath as string : null;
+        var guard = failure.TryGetValue("Guard", out var rawGuard) ? rawGuard as string : null;
+        return new ModuleFailure(kind, message, string.IsNullOrEmpty(elementPath) ? null : elementPath, guard);
+    }
 }
 
 /// <summary>The result of <see cref="ModuleInstanceExecutor.TryEvaluatePolicy"/>: the policy's value, or the

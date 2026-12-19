@@ -5,8 +5,9 @@
 # Exits 0 when the export compiles with 0 errors and 0 warnings: a generated
 # warning is an export bug, so it fails the gate. A domain that `uses http` is
 # compiled and every emitted file is built as a host.
-# The non-http path compiles the export as a library referencing Poly.Runtime and EF Core
-# (#1011), so both paths are a dotnet build with TreatWarningsAsErrors.
+# The non-http path compiles the export as a library referencing EF Core only; the printed
+# Poly.Runtime support unit is one of the exported files (#1011). Both paths are a dotnet
+# build with TreatWarningsAsErrors.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO="$(pwd -P)"
@@ -53,8 +54,8 @@ if grep -Eq '^[[:space:]]*uses[[:space:]]+http([[:space:]]|$)' "$PROBE"; then
   OUTDIR="$(find "$TMP/out" -mindepth 1 -maxdepth 1 -type d -print -quit)"
   [ -n "$OUTDIR" ] || { echo "no export directory produced" >&2; exit 1; }
 
-  # The emitted host calls the runtime storage port, so it references the Poly
-  # library the same way a consumer of the export would.
+  # The emitted host carries its own Poly.Runtime support unit (including the HTTP status
+  # table) and needs no Poly project reference.
   cat > "$OUTDIR/ProbeHost.csproj" <<EOF
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
@@ -67,7 +68,6 @@ if grep -Eq '^[[:space:]]*uses[[:space:]]+http([[:space:]]|$)' "$PROBE"; then
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.13" />
-    <ProjectReference Include="$REPO/src/Poly.DomainModeling/Poly.DomainModeling.csproj" />
   </ItemGroup>
 </Project>
 EOF
@@ -83,9 +83,9 @@ else
   [ -n "$OUTDIR" ] || { echo "no export directory produced" >&2; exit 1; }
   [ -n "$(find "$OUTDIR" -name '*.cs' -print -quit)" ] || { echo "no .cs files produced" >&2; exit 1; }
 
-  # The printed module needs Poly.Runtime (DomainResult, DomainFailure, IStoragePort) and
-  # poly also prints the domain's EF DbContext, so the export is compiled as a library
-  # that references both, the way a consumer of the export would (#1011).
+  # The printed module carries its own Poly.Runtime support unit and the domain's EF
+  # DbContext, so the export is compiled as a library that references only EF Core, the way a
+  # consumer of the export would (#1011).
   cat > "$OUTDIR/ProbeModule.csproj" <<EOF
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -96,7 +96,6 @@ else
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
-    <ProjectReference Include="$REPO/src/Poly.Runtime/Poly.Runtime.csproj" />
   </ItemGroup>
 </Project>
 EOF

@@ -28,7 +28,7 @@ internal class CampaignMember : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<CampaignMember> Create(Contact? contact = default, Campaign? campaign = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

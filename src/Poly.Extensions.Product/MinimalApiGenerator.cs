@@ -4,7 +4,6 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.Extensions.Storage;
 using Poly.Extensions.CSharp;
-using Poly.Runtime;
 
 
 using Poly.Interpretation;
@@ -261,7 +260,7 @@ public sealed partial class MinimalApiGenerator {
                     new Member(new TypeReference(BuilderVar), "Services"),
                     "AddScoped")) {
                 TypeArguments = [
-                    TypeReference.To(typeof(IStoragePort)),
+                    new NamedTypeReference("IStoragePort", "Poly.Runtime"),
                     new TypeReference(dbContextName)
                 ]
             });

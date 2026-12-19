@@ -89,9 +89,9 @@ public class PolyCliTests {
         var outDir = Path.Combine(dir, "out");
         var (exit, stdout, _) = Run(["build", path, "--out", outDir]);
         await Assert.That(exit).IsEqualTo(0);
-        await Assert.That(stdout).Contains("Poly.Runtime");
-        await Assert.That(stdout).Contains("Microsoft.EntityFrameworkCore");
-        await Assert.That(stdout).Contains("CompiledDbContext.cs");
+        await Assert.That(stdout).Contains(Poly.Compilation.CSharpHostDependencies.Requirement(["CompiledDbContext.cs"]));
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.RequiresEntityFrameworkCore(["CompiledDbContext.cs"])).IsTrue();
+        await Assert.That(stdout).DoesNotContain("Poly.Runtime");
     }
 
     [Test]

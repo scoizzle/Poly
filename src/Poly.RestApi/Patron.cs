@@ -51,7 +51,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     public PatronStage CurrentStage { get; private set; }
     internal DomainResult<Loan> CreateLoans(string? status = default, DateTime? dueDate = default, DateTime? returnedAt = default, long? timesRenewed = default, Book? book = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -99,7 +99,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Fine> CreateFines(long? amount = default, string? reason = default, DateTime? dateIssued = default, bool? paid = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -146,7 +146,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Loan> CheckOut(Book book)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -197,7 +197,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult Suspend()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -234,7 +234,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult CloseAccount()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -268,7 +268,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult Reinstate()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -348,7 +348,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Patron> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, DateOnly? memberSince = default, PatronStatus? status = default, long? maxItems = default, long? currentBorrowCount = default, long? outstandingFines = default, IEnumerable<Loan>? loans = default, IEnumerable<Fine>? fines = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

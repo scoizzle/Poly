@@ -329,8 +329,7 @@ public class DbContextGeneratorTests {
         foreach (var name in new[] { "Exists", "Record", "Release" }) {
             var body = context.FindMethod(name)!.Body!;
             var canonical = Descendants(body).OfType<Invoke>().Where(i =>
-                i.Delegate is Member { MemberName: "Canonical", Value: var receiver }
-                && receiver.Denotes(typeof(KeyCodec))).ToList();
+                i.Delegate is Member { MemberName: "Canonical", Value: NamedTypeReference { TypeName: "KeyCodec", Namespace: "Poly.Runtime" } }).ToList();
             await Assert.That(canonical.Count).IsEqualTo(1).Because(name);
 
             var separators = Descendants(body).OfType<Constant>()

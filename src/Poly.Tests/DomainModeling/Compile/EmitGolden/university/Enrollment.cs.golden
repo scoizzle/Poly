@@ -53,7 +53,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     }
     internal DomainResult Confirm()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -96,7 +96,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     }
     internal DomainResult Withdraw()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -134,7 +134,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     }
     internal DomainResult RecordGrade(long score)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -183,7 +183,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     }
     internal DomainResult Complete()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -221,7 +221,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     }
     internal DomainResult Drop()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -472,7 +472,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Enrollment> Create(DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default, Section? section = default, Student? student = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

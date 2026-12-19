@@ -178,11 +178,15 @@ public class WhenAnySimulatePrintAgreeTests {
     }
 
     internal static Assembly CompileGenerated(string cs, string assemblyName) {
-        var tree = CSharpSyntaxTree.ParseText(cs);
+        var sources = new List<string> { cs };
+        if (!cs.Contains("namespace Poly.Runtime", StringComparison.Ordinal))
+            sources.Add(SupportSides.SupportUnitText());
+        sources.Add(PrintedSupport.PortAdapterSource);
+        var trees = sources.Select(static source => CSharpSyntaxTree.ParseText(source)).ToArray();
         var references = RoslynReferences.Platform;
         var compilation = CSharpCompilation.Create(
             assemblyName,
-            [tree],
+            trees,
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var pe = new MemoryStream();
@@ -210,7 +214,7 @@ public class WhenAnySimulatePrintAgreeTests {
         var byName = named.ToDictionary(n => n.Name, n => n.Value, StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < parameters.Length; i++) {
             if (byName.TryGetValue(parameters[i].Name!, out var value))
-                callArgs[i] = value;
+                callArgs[i] = PrintedSupport.AdaptArgument(parameters[i].ParameterType, value);
             else if (parameters[i].HasDefaultValue)
                 callArgs[i] = parameters[i].DefaultValue;
             else

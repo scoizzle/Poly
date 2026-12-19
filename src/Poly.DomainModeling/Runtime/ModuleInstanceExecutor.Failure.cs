@@ -1,5 +1,5 @@
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.Runtime;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 
@@ -7,16 +7,16 @@ namespace Poly.DomainModeling.Runtime;
 
 // Failure partial: threads an action's typed failure into the outcome and projects its guard list.
 public sealed partial class ModuleInstanceExecutor {
-    private ModuleOutcome MapFailure(string entityName, Action action, DomainFailure failure) =>
+    private ModuleOutcome MapFailure(string entityName, Action action, ModuleFailure failure) =>
         ModuleOutcome.Fail(failure, GuardsFor(entityName, action, failure));
 
     // The simulate surface's guard list. Only structure is read: the failure kind, its element path and, for the
     // action's own policy block, its guard.
-    private IReadOnlyList<string> GuardsFor(string entityName, Action action, DomainFailure failure) {
-        if (failure.Kind == DomainFailureKind.Policy
+    private IReadOnlyList<string> GuardsFor(string entityName, Action action, ModuleFailure failure) {
+        if (failure.Kind == FailureKind.Policy
             && string.Equals(failure.ElementPath, $"{entityName}.{action.Name}", StringComparison.Ordinal))
             return failure.Guard is { } guard ? [guard] : [];
-        if (failure.Kind == DomainFailureKind.Required && IsNavigationPath(failure.ElementPath))
+        if (failure.Kind == FailureKind.Required && IsNavigationPath(failure.ElementPath))
             return [.. action.Policies.Select(p => p.Name)];
         return [];
     }

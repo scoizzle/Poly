@@ -52,7 +52,7 @@ internal class Truck : Poly.Runtime.IActionScoped
     }
     internal DomainResult Load(long weight)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -90,7 +90,7 @@ internal class Truck : Poly.Runtime.IActionScoped
     }
     internal DomainResult Dispatch()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -121,7 +121,7 @@ internal class Truck : Poly.Runtime.IActionScoped
     public bool IsOverloaded() => this.CurrentLoad > this.MaxLoad;
     internal static DomainResult<Truck> Create(Poly.Runtime.IStoragePort db, string? vin = default, long? maxLoad = default, long? currentLoad = default, TruckStatus? status = default, Warehouse? warehouse = default, IEnumerable<Delivery>? deliveries = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

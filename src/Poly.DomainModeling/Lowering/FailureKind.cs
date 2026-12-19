@@ -1,13 +1,13 @@
 namespace Poly.DomainModeling.Lowering;
 
 /// <summary>
-/// Single source for the closed, append-only set of domain failure kinds. The support
+/// Single source for the closed, append-only failure-kind vocabulary. The support
 /// scaffold's <c>Poly.Runtime.DomainFailureKind</c> enum definition is generated from
-/// this table (slice 16c); lowering keeps naming the CLR shape until slice 16d switches
-/// the module over. The values are the wire contract values and must match
-/// <c>Poly.Runtime.DomainFailureKind</c>.
+/// this table (slice 16c); lowering names this enum (slice 16d), and the simulation
+/// host exposes it as plain data (<see cref="Runtime.ModuleFailure"/>). The values are
+/// the wire contract values and usually match the generated enum's declaration order.
 /// </summary>
-internal enum FailureKind {
+public enum FailureKind {
     Required = 0,
     Range = 1,
     Length = 2,

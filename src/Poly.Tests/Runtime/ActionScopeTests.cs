@@ -11,13 +11,13 @@ namespace Poly.Tests.Runtime;
 public class ActionScopeTests {
     [Test]
     public async Task Rollback_RestoresTouchedObjects_AndReleasesJournalledReservations() {
-        var port = new ModuleStoragePort();
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
         await Assert.That(port.TryReserve("Patron", "Email", "pre@b.c")).IsTrue();
 
         var scoped = new Scoped("A");
         var bag = new Dictionary<string, object?> { ["name"] = "a" };
 
-        var token = ActionScope.Begin(port);
+        var token = ActionScope.Begin(new PortJournal(port));
         await Assert.That(token.IsRoot).IsTrue();
 
         ActionScope.Touch(scoped);
@@ -215,10 +215,10 @@ public class ActionScopeTests {
 
     [Test]
     public async Task Rollback_Nested_RollsBackTheWholeFrame_AndOuterCommitThrows() {
-        var port = new ModuleStoragePort();
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
         var scoped = new Scoped("A");
 
-        var root = ActionScope.Begin(port);
+        var root = ActionScope.Begin(new PortJournal(port));
         ActionScope.Touch(scoped);
         scoped.Value = "b";
         await Assert.That(port.TryReserve("Patron", "Email", "x@b.c")).IsTrue();
@@ -267,12 +267,13 @@ public class ActionScopeTests {
 
     [Test]
     public async Task Begin_SecondRootOnSameJournal_Throws() {
-        var port = new ModuleStoragePort();
-        var root = ActionScope.Begin(port);
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
+        var journal = new PortJournal(port);
+        var root = ActionScope.Begin(journal);
 
         var caught = await InFreshFlow<Exception?>(() => {
             try {
-                ActionScope.Begin(port);
+                ActionScope.Begin(journal);
                 return null;
             }
             catch (Exception exception) {
@@ -285,7 +286,7 @@ public class ActionScopeTests {
         ActionScope.Rollback(root);
 
         // Closing the first root frees the journal: a flat journal supports one root mark.
-        var again = ActionScope.Begin(port);
+        var again = ActionScope.Begin(journal);
         await Assert.That(again.IsRoot).IsTrue();
         ActionScope.Rollback(again);
     }
@@ -329,8 +330,8 @@ public class ActionScopeTests {
 
     [Test]
     public async Task Begin_NullJournal_JoinsFrameWithJournal() {
-        var port = new ModuleStoragePort();
-        var root = ActionScope.Begin(port);
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
+        var root = ActionScope.Begin(new PortJournal(port));
         await Assert.That(port.TryReserve("Patron", "Email", "x@b.c")).IsTrue();
 
         var nested = ActionScope.Begin();
@@ -508,8 +509,8 @@ public class ActionScopeTests {
 
     [Test]
     public async Task Rollback_WhenRestoreThrows_StillRollsBackJournal_ClosesFrame_AndThrowsAggregate() {
-        var port = new ModuleStoragePort();
-        var root = ActionScope.Begin(port);
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
+        var root = ActionScope.Begin(new PortJournal(port));
         await Assert.That(port.TryReserve("Patron", "Email", "x@b.c")).IsTrue();
         ActionScope.Touch(new Scoped("A") { ThrowOnRestore = true });
         ActionScope.Touch(new Scoped("B") { ThrowOnRestore = true });
@@ -532,8 +533,8 @@ public class ActionScopeTests {
 
     [Test]
     public async Task Begin_AfterThatFailure_StartsFreshRoot() {
-        var port = new ModuleStoragePort();
-        var root = ActionScope.Begin(port);
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
+        var root = ActionScope.Begin(new PortJournal(port));
         ActionScope.Touch(new Scoped("A") { ThrowOnRestore = true });
 
         try {
@@ -543,10 +544,16 @@ public class ActionScopeTests {
             // The frame is closed regardless; the next action starts clean.
         }
 
-        var next = ActionScope.Begin(port);
+        var next = ActionScope.Begin(new PortJournal(port));
         await Assert.That(next.IsRoot).IsTrue();
         ActionScope.Rollback(next);
         await Assert.That(ActionScope.HasOpenScope).IsFalse();
+    }
+
+    /// <summary>The module port as the CLR ActionScope's journal seam (retired in slice 16e).</summary>
+    private sealed class PortJournal(ModuleStoragePort port) : IStorageJournal {
+        public int Mark() => port.Mark();
+        public void RollbackTo(int mark) => port.RollbackTo(mark);
     }
 
     private static async Task<T> InFreshFlow<T>(Func<T> body) {

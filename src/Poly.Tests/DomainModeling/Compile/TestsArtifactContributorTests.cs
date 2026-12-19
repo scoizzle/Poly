@@ -108,7 +108,7 @@ public sealed class TestsArtifactContributorTests {
 
         var files = session.Emit(domain, analysis.RequireClean());
 
-        await Assert.That(files.Select(f => f.FileName).SequenceEqual(["Order.cs", "Poly.Types.cs"])).IsTrue();
+        await Assert.That(files.Select(f => f.FileName).SequenceEqual(["Order.cs", "Poly.Types.cs", "Poly.Runtime.cs"])).IsTrue();
     }
 
     [Test]

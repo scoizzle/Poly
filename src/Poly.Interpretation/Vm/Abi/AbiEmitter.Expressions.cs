@@ -1001,6 +1001,10 @@ public static partial class AbiEmitter {
                         HeapUnsafeGet,
                         Convert(resultSlot.Read, typeof(int)));
                     var result = Condition(Expression.TypeIs(heapObj, targetType), Constant(1L), Constant(0L));
+                    if (ctx.Analysis?.GetMetadata<TypeIsPatternMetadata>(t)?.Declaration is { } pattern) {
+                        var bind = ctx.VariableWrite(pattern, resultSlot.Read);
+                        return ring.Then(Block(bind, Assign(resultSlot.Read, result)));
+                    }
                     return ring.Then(Assign(resultSlot.Read, result));
                 }
             default:

@@ -38,16 +38,20 @@ public class PolyRuntimePackageTests {
     }
 
     [Test]
-    public async Task Poly_ReferencesPolyRuntime() {
-        var poly = typeof(ModuleStoragePort).Assembly;
+    public async Task DomainModeling_DoesNotReferencePolyRuntime() {
+        var domainModeling = typeof(ModuleStoragePort).Assembly;
         var runtime = typeof(IStoragePort).Assembly;
 
-        await Assert.That(poly.GetName().Name).IsEqualTo("Poly.DomainModeling");
-        await Assert.That(poly).IsNotSameReferenceAs(runtime);
+        await Assert.That(domainModeling.GetName().Name).IsEqualTo("Poly.DomainModeling");
+        await Assert.That(domainModeling).IsNotSameReferenceAs(runtime);
 
-        var referencesRuntime = poly.GetReferencedAssemblies()
+        var referencesRuntime = domainModeling.GetReferencedAssemblies()
             .Any(reference => string.Equals(reference.Name, "Poly.Runtime", StringComparison.Ordinal));
-        await Assert.That(referencesRuntime).IsTrue();
+        await Assert.That(referencesRuntime).IsFalse();
+        var project = XDocument.Load(Path.Combine(GoldenDomains.RepoRoot, "src", "Poly.DomainModeling", "Poly.DomainModeling.csproj"));
+        await Assert.That(project.Descendants("ProjectReference")
+            .Any(reference => ((string?)reference.Attribute("Include"))?.Contains("Poly.Runtime", StringComparison.Ordinal) == true))
+            .IsFalse();
     }
 
     [Test]
@@ -66,26 +70,12 @@ public class PolyRuntimePackageTests {
     }
 
     [Test]
-    public async Task PolyRuntime_IsPackable_WhilePolyDependsOnIt() {
+    public async Task PolyRuntime_IsPackable_UntilSlice16eDeletesIt() {
         var root = GoldenDomains.RepoRoot;
-        var poly = XDocument.Load(Path.Combine(root, "src", "Poly.DomainModeling", "Poly.DomainModeling.csproj"));
         var runtime = XDocument.Load(Path.Combine(root, "src", "Poly.Runtime", "Poly.Runtime.csproj"));
 
-        var reference = poly.Descendants("ProjectReference")
-            .Single(element => ((string?)element.Attribute("Include"))?.Replace('\\', '/')
-                .EndsWith("Poly.Runtime/Poly.Runtime.csproj", StringComparison.Ordinal) == true);
-
-        // pack writes every ProjectReference into the nuspec as a dependency, whether or
-        // not the referenced project is packable, so a private-absent, unpackable
-        // Poly.Runtime is an NU1101 for every consumer. It must be one or the other.
-        var privateAssetsAll = string.Equals(
-            (string?)reference.Attribute("PrivateAssets"), "all", StringComparison.OrdinalIgnoreCase);
-        var runtimePackable = !string.Equals(
-            ProjectProperty(runtime, "IsPackable"), "false", StringComparison.OrdinalIgnoreCase);
-
-        await Assert.That(privateAssetsAll || runtimePackable).IsTrue();
         await Assert.That(ProjectProperty(runtime, "PackageId")).IsEqualTo("Poly.Runtime");
-        await Assert.That(ProjectProperty(runtime, "Version")).IsEqualTo(ProjectProperty(poly, "Version"));
+        await Assert.That(ProjectProperty(runtime, "IsPackable")).IsNotEqualTo("false");
     }
 
     /// <summary>The export summary tells a consumer what its project needs, so it names the target framework
@@ -95,10 +85,13 @@ public class PolyRuntimePackageTests {
         var runtime = XDocument.Load(Path.Combine(GoldenDomains.RepoRoot, "src", "Poly.Runtime", "Poly.Runtime.csproj"));
         var framework = ProjectProperty(runtime, "TargetFramework");
 
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.TargetFramework).IsEqualTo(framework);
         await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(["Widget.cs"]))
-            .IsEqualTo($"Poly.Runtime, on a {framework} project");
+            .IsEqualTo($"a {framework} project");
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.RequiresEntityFrameworkCore(["Widget.cs"])).IsFalse();
         await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(["src/ShopDbContext.cs", "Widget.cs"]))
-            .IsEqualTo($"Poly.Runtime (and Microsoft.EntityFrameworkCore for ShopDbContext.cs), on a {framework} project");
+            .IsEqualTo($"a {framework} project (+ Microsoft.EntityFrameworkCore for ShopDbContext.cs)");
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.RequiresEntityFrameworkCore(["src/ShopDbContext.cs", "Widget.cs"])).IsTrue();
     }
 
     private static string? ProjectProperty(XDocument project, string name) =>

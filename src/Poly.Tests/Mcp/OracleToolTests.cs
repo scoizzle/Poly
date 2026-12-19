@@ -185,8 +185,9 @@ public class OracleToolTests {
         await Assert.That(response.Diagnostics!.Any(d => d.Contains("'profile'"))).IsTrue();
     }
 
-    /// <summary>#489: `poly_export csharp` returns ONE .cs artifact, so its `using` directives and its
-    /// file-scoped namespace may appear once, before every type — not once per entity (CS1529, CS8954).</summary>
+    /// <summary>#489: `poly_export csharp` returns ONE .cs artifact, so its `using` directives appear once,
+    /// before every type, and the domain and its generated <c>Poly.Runtime</c> support are block-scoped
+    /// namespaces in one unit (CS1529, CS8954; slice 16d).</summary>
     [Test]
     public async Task ExportCSharp_IsOneCompilableCompilationUnit() {
         var (sessionId, _) = McpTestTools.Store.Create("ExportUnit");
@@ -205,7 +206,8 @@ public class OracleToolTests {
         var cs = export.Data!["content"]!.GetValue<string>();
 
         await Assert.That(Occurrences(cs, "#nullable enable")).IsEqualTo(1);
-        await Assert.That(Occurrences(cs, "namespace M;")).IsEqualTo(1);
+        await Assert.That(Occurrences(cs, "namespace M\n{")).IsEqualTo(1);
+        await Assert.That(Occurrences(cs, "namespace Poly.Runtime\n{")).IsEqualTo(1);
         var firstType = cs.IndexOf("class Leg", StringComparison.Ordinal);
         await Assert.That(cs.IndexOf("using ", firstType < 0 ? 0 : firstType, StringComparison.Ordinal)).IsEqualTo(-1)
             .Because("a using clause after a type declaration is CS1529");

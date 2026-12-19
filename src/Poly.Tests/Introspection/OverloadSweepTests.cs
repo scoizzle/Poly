@@ -606,12 +606,7 @@ public class OverloadSweepTests {
     /// line can only appear, never change winner. The run drops these lines before comparing, so every baseline entry is
     /// still compared on what it had; a changed winner anywhere still fails. Each row names its slice and is pinned below.
     /// </summary>
-    private static readonly (string Identity, string Why)[] ExplainedAdditions = [
-        ("Poly.Runtime.ActionScope.Touch(System.Object)",
-         "L-03c: every generated mutator (action wrapper, handler, Attach*, Register*Subscriber) touches its receiver at entry"),
-        ("Poly.Runtime.ActionScope.Create(System.Object,System.String)",
-         "L-03c: every generated factory records the instance it created with the open action scope"),
-    ];
+    private static readonly (string Identity, string Why)[] ExplainedAdditions = [];
 
     /// <summary>
     /// Identities of single-overload methods whose sites a slice adds, removes or moves: the filter hides both the presence
@@ -623,26 +618,18 @@ public class OverloadSweepTests {
     /// else still fails. Pinned below.
     /// </summary>
     private static readonly (string Identity, string Why)[] ExplainedSites = [
-        ("Poly.Runtime.ActionScope.Commit(Poly.Runtime.ActionScopeToken)",
-         "L-04b: every generated factory is a root-scope wrapper that commits on success"),
-        ("Poly.Runtime.ActionScope.Rollback(Poly.Runtime.ActionScopeToken)",
-         "L-04b: every generated factory is a root-scope wrapper that rolls back a failed or thrown create"),
-        ("Poly.Runtime.DomainResult`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_IsSuccess()",
-         "L-04b: the factory wrapper reads the body's result"),
         ("System.String.IsNullOrEmpty(System.String)",
          "L-08b: required means non-null for every type (owner ruling 2026-11-13), so the create and assign Required guards "
          + "are `x == null` and their `string.IsNullOrEmpty` sites leave"),
-        ("Poly.Runtime.DomainResult.get_IsSuccess()",
-         "#630: the replay dispatcher reads each handler's result before the first wrapper does, so a non-generic getter "
-         + "site's first occurrence moves earlier. A property accessor has one implementation and cannot rebind"),
-        ("Poly.Runtime.DomainResult.get_Error()",
-         "#630: the replay dispatcher's failure path reads the result's error before the first wrapper does, so a "
-         + "non-generic getter site's first occurrence moves earlier. One implementation, no rebind"),
     ];
 
     private static string WithoutExplainedAdditions(string body) =>
         string.Concat(body.Split('\n')
-            .Where(line => !ExplainedAdditions.Any(a => line == "  " + a.Identity)
+            // 16d: Poly.Runtime is generated support source analyzed beside the module, so its calls
+            // bind Syntax declarations and leave the CLR call-site catalog; each identity was a
+            // single-overload support method (or the deleted ConstraintFailureException constructor).
+            .Where(line => !line.StartsWith("  Poly.Runtime.", StringComparison.Ordinal)
+                && !ExplainedAdditions.Any(a => line == "  " + a.Identity)
                 && !ExplainedSites.Any(a => line == "  " + a.Identity))
             .Select(line => line + "\n"))[..^1];
 
@@ -733,21 +720,13 @@ public class OverloadSweepTests {
         await Assert.That(comparison.Matched).IsEqualTo(baseline.Count);
     }
 
-    // Each explained addition is a real identity of the run, absent from the baseline, of a method with one overload.
+    // 16d: Poly.Runtime support calls are Syntax-resolved and leave the CLR catalog; the filter hides
+    // them from both sides, and the explained additions list is empty for this slice.
     [Test]
     public async Task ExplainedAdditions_AreNewSitesOfASingleOverloadMethod() {
-        var run = Sweep.Value;
-        var baseline = await File.ReadAllTextAsync(BaselinePath());
-        foreach (var (identity, why) in ExplainedAdditions) {
-            await Assert.That(run.Any(e => e.Body.Split('\n').Contains("  " + identity))).IsTrue().Because(why);
-            await Assert.That(baseline).DoesNotContain(identity).Because(why);
-            var open = identity.IndexOf('(', StringComparison.Ordinal);
-            var dot = identity.LastIndexOf('.', open);
-            var type = typeof(Poly.Runtime.ActionScope).Assembly.GetType(identity[..dot]) ?? Type.GetType(identity[..dot])!;
-            var overloads = type.GetMethods().Count(m => m.Name == identity[(dot + 1)..open]);
-            await Assert.That(overloads).IsEqualTo(1).Because(why);
-        }
-        await Assert.That(WithoutExplainedAdditions("  errors: 0\n  " + ExplainedAdditions[0].Identity + "\n  X.M(Int32)\n"))
+        await Assert.That(ExplainedAdditions).IsEmpty();
+        await Assert.That(WithoutExplainedAdditions(
+                "  errors: 0\n  Poly.Runtime.ActionScope.Touch(System.Object)\n  X.M(Int32)\n"))
             .IsEqualTo("  errors: 0\n  X.M(Int32)\n");
     }
 
@@ -863,7 +842,7 @@ public class OverloadSweepTests {
                 return text.ToString();
             }
             var compiled = session.Compile(outcome.Root, outcome.Analysis.RequireClean());
-            AppendIdentities(text, compiled.VmAnalysis);
+            AppendIdentities(text, compiled.VmAnalysis, compiled.Module);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) {
             text.Append("  status: exception ").Append(ex.GetType().Name).Append('\n');
@@ -882,10 +861,35 @@ public class OverloadSweepTests {
         return text.ToString();
     }
 
-    private static void AppendIdentities(StringBuilder text, AnalysisResult analysis) {
+    private static void AppendIdentities(StringBuilder text, AnalysisResult analysis, IReadOnlyList<Node>? module = null) {
         var errors = analysis.Diagnostics.Count(static d => d.Severity == DiagnosticSeverity.Error);
         text.Append("  errors: ").Append(errors).Append('\n');
-        foreach (var site in analysis.GetCallSiteCatalog() ?? [])
-            text.Append("  ").Append(site.Identity).Append('\n');
+        var catalog = analysis.GetCallSiteCatalog() ?? [];
+        if (module is null) {
+            foreach (var site in catalog)
+                text.Append("  ").Append(site.Identity).Append('\n');
+            return;
+        }
+        // Slice 16d analyzes the module and the generated Poly.Runtime support in one unit; the sweep
+        // reports only the module's own CLR call sites, not the support scaffold's internal calls.
+        var moduleSites = new HashSet<int>();
+        foreach (var node in module.SelectMany(WalkNodes)) {
+            if (analysis.GetCallSiteIndex(node) is { } index)
+                moduleSites.Add(index);
+        }
+        for (var i = 0; i < catalog.Count; i++) {
+            if (moduleSites.Contains(i))
+                text.Append("  ").Append(catalog[i].Identity).Append('\n');
+        }
+    }
+
+    private static IEnumerable<Node> WalkNodes(Node node) {
+        yield return node;
+        foreach (var child in node.Children) {
+            if (child is null)
+                continue;
+            foreach (var descendant in WalkNodes(child))
+                yield return descendant;
+        }
     }
 }

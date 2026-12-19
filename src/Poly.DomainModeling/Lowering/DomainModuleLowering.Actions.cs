@@ -1,7 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
-using Poly.Runtime;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -87,7 +86,7 @@ public sealed partial class DomainModuleLowering {
     internal const string ActionBodyPrefix = "__BodyOf";
 
     private static Node ActionScopeCall(string member, params Node[] arguments) =>
-        new Invoke(new Member(TypeReference.To(typeof(ActionScope)), member), arguments);
+        new Invoke(new Member(new TypeReference("Poly.Runtime.ActionScope"), member), arguments);
 
     /// <summary>
     /// <c>ActionScope.Touch(this)</c>, the first statement of every mutator (L-03c): the action wrapper, a subscription
@@ -117,8 +116,8 @@ public sealed partial class DomainModuleLowering {
         var call = new Invoke(new Member(staticReceiver ?? new ThisReference(), bodyName), [.. parameters]);
         var wrapper = new Block([
             new Assignment(scope, new TypeCast(
-                ActionScopeCall("Begin", new Constant(null)),
-                TypeReference.To(typeof(ActionScopeToken)))),
+                ActionScopeCall("Begin"),
+                new TypeReference("Poly.Runtime.ActionScopeToken"))),
             new Assignment(done, new Constant(false)),
             new TryCatchFinally(
                 new Block([
@@ -292,7 +291,7 @@ public sealed partial class DomainModuleLowering {
         }
         else {
             nodes.Add(FailureLowering.Return(actionResultType, new FailureLowering.Spec(
-                DomainFailureKind.Stage,
+                FailureKind.Stage,
                 new Constant($"'{representative.Name}' is not valid for the current stage on entity '{entity.Name}'."),
                 $"{entity.Name}.{representative.Name}")));
         }

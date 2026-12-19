@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Lowering;
 using System.Collections;
 using System.Reflection;
 
@@ -69,7 +70,7 @@ public class ActionScopeNestedFailureTests {
         var run = exec.Invoke(owner, "Run");
 
         await Assert.That(run.Succeeded).IsFalse();
-        await Assert.That(run.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(run.Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(run.Failure.Guard).IsEqualTo("Never");
         await Assert.That(run.Failure.Message).Contains("Never");
         await Assert.That(run.Failure.ElementPath).IsEqualTo(ExpectedPath);
@@ -151,7 +152,7 @@ public class ActionScopeNestedFailureTests {
         var add = exec.Invoke(owner, "Add");
 
         await Assert.That(add.Succeeded).IsFalse();
-        await Assert.That(add.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(add.Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(add.Failure.Guard).IsEqualTo("Never");
         await Assert.That(add.Failure.ElementPath).IsEqualTo(CreateInPath);
         await Assert.That(ModuleReads.Related(exec, "items", owner).Count).IsEqualTo(0);

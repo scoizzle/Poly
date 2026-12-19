@@ -42,7 +42,7 @@ internal class Quote : Poly.Runtime.IActionScoped
     }
     internal DomainResult<QuoteLine> CreateLines(long? qty = default, decimal? unitPrice = default, Product? product = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -83,7 +83,7 @@ internal class Quote : Poly.Runtime.IActionScoped
     }
     internal DomainResult<QuoteLine> AddLine(Product sku, long qty)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -131,7 +131,7 @@ internal class Quote : Poly.Runtime.IActionScoped
     }
     internal DomainResult Present()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -164,7 +164,7 @@ internal class Quote : Poly.Runtime.IActionScoped
     }
     internal DomainResult Accept()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -197,7 +197,7 @@ internal class Quote : Poly.Runtime.IActionScoped
     }
     internal DomainResult Reject()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -230,7 +230,7 @@ internal class Quote : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Quote> Create(string? title = default, decimal? amount = default, Opportunity? opportunity = default, IEnumerable<QuoteLine>? lines = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

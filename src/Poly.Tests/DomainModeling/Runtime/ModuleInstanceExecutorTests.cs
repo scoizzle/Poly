@@ -1,3 +1,5 @@
+using Poly.AbstractSyntax.Nodes;
+using Poly.DomainModeling.Lowering;
 using System.Reflection;
 
 using Poly.DomainModeling;
@@ -51,7 +53,7 @@ public sealed class ModuleInstanceExecutorTests {
 
         await Assert.That(first.Succeeded).IsTrue();
         await Assert.That(second.Succeeded).IsFalse();
-        await Assert.That(second.Failure!.Kind).IsEqualTo(DomainFailureKind.Unique);
+        await Assert.That(second.Failure!.Kind).IsEqualTo(FailureKind.Unique);
         await Assert.That(executor.Instances.Count).IsEqualTo(1);
         await Assert.That(executor.Port.Exists("Widget", "Code", "A")).IsTrue();
     }
@@ -73,7 +75,7 @@ public sealed class ModuleInstanceExecutorTests {
 
         await Assert.That(first.Succeeded).IsTrue();
         await Assert.That(second.Succeeded).IsFalse();
-        await Assert.That(second.Failure!.Kind).IsEqualTo(DomainFailureKind.Unique);
+        await Assert.That(second.Failure!.Kind).IsEqualTo(FailureKind.Unique);
         await Assert.That(executor.Port.Exists("Thing", "K", "9")).IsTrue();
     }
 
@@ -138,7 +140,7 @@ public sealed class ModuleInstanceExecutorTests {
         var outcome = executor.Invoke(a, "Relabel", Values(("code", "B")));
 
         await Assert.That(outcome.Succeeded).IsFalse();
-        await Assert.That(outcome.Failure!.Kind).IsEqualTo(DomainFailureKind.Unique);
+        await Assert.That(outcome.Failure!.Kind).IsEqualTo(FailureKind.Unique);
         await Assert.That(a.Bag["Code"]).IsEqualTo("A");
         await Assert.That(executor.Port.Exists("Widget", "Code", "A")).IsTrue();
     }
@@ -377,7 +379,7 @@ public sealed class ModuleInstanceExecutorTests {
 
         var blocked = executor.Invoke(enrollment, "Confirm");
 
-        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Required);
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(FailureKind.Required);
         await Assert.That(blocked.Failure.ElementPath).IsEqualTo("Enrollment.section");
         await Assert.That(string.Join(",", blocked.FailedGuards)).IsEqualTo("not_SectionFull");
     }
@@ -390,7 +392,7 @@ public sealed class ModuleInstanceExecutorTests {
         var outcome = executor.Invoke(lot, "IssueTwice");
 
         await Assert.That(outcome.Succeeded).IsFalse();
-        await Assert.That(outcome.Failure!.Kind).IsEqualTo(DomainFailureKind.Unique);
+        await Assert.That(outcome.Failure!.Kind).IsEqualTo(FailureKind.Unique);
         await Assert.That(lot.Bag["Issued"]).IsEqualTo(0L);
         await Assert.That(((System.Collections.IList)lot.Bag["_permits"]!).Count).IsEqualTo(0);
         await Assert.That(executor.Instances.Count).IsEqualTo(1);
@@ -516,7 +518,7 @@ public sealed class ModuleInstanceExecutorTests {
 
         var refused = executor.Unlink("borrower", loan, ada);
         await Assert.That(refused.Succeeded).IsFalse();
-        await Assert.That(refused.Failure?.Kind).IsEqualTo(Poly.Runtime.DomainFailureKind.Link);
+        await Assert.That(refused.Failure?.Kind).IsEqualTo(FailureKind.Link);
         await Assert.That(refused.Error).IsEqualTo(Relationship.RequiredUnlinkViolationMessage("borrower"));
         await Assert.That(ReferenceEquals(loan.Bag["Borrower"], ada.Bag)).IsTrue();
 
@@ -666,7 +668,7 @@ public sealed class ModuleInstanceExecutorTests {
 
         await Assert.That(blocked.Succeeded).IsFalse();
         await Assert.That(blocked.FailedGuards).Contains("IsAdult");
-        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(blocked.Failure.Guard).IsEqualTo("IsAdult");
         await Assert.That(Stage(minor)).IsEqualTo("Draft");
     }
@@ -709,7 +711,7 @@ public sealed class ModuleInstanceExecutorTests {
         var blocked = executor.Invoke(minor, "Activate");
 
         await Assert.That(blocked.Succeeded).IsFalse();
-        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(blocked.Failure.Guard).IsEqualTo("IsAdult");
         await Assert.That(blocked.Failure.ElementPath).IsEqualTo("Person.Activate");
         await Assert.That(Stage(minor)).IsEqualTo("Draft");
@@ -722,7 +724,7 @@ public sealed class ModuleInstanceExecutorTests {
         var second = executor.Create("Widget", Values(("Code", "A")));
 
         await Assert.That(second.Succeeded).IsFalse();
-        await Assert.That(second.Failure!.Kind).IsEqualTo(DomainFailureKind.Unique);
+        await Assert.That(second.Failure!.Kind).IsEqualTo(FailureKind.Unique);
         await Assert.That(second.Failure.ElementPath).IsEqualTo("Widget.Code");
         await Assert.That(executor.Instances.Count).IsEqualTo(1);
         await Assert.That(executor.Port.Exists("Widget", "Code", "A")).IsTrue();
@@ -750,7 +752,7 @@ public sealed class ModuleInstanceExecutorTests {
 
         var blocked = executor.Invoke(enrollment, "Confirm");
 
-        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(blocked.Failure.Guard).IsEqualTo("SectionFull");
         await Assert.That(string.Join(",", blocked.FailedGuards)).IsEqualTo("SectionFull");
     }
@@ -770,7 +772,7 @@ public sealed class ModuleInstanceExecutorTests {
         var again = executor.Invoke(item, "Go");
 
         await Assert.That(again.Succeeded).IsFalse();
-        await Assert.That(again.Failure!.Kind).IsEqualTo(DomainFailureKind.Stage);
+        await Assert.That(again.Failure!.Kind).IsEqualTo(FailureKind.Stage);
         await Assert.That(again.Failure.Guard).IsNotNull();
         await Assert.That(again.FailedGuards.Count).IsEqualTo(0);
     }
@@ -796,7 +798,7 @@ public sealed class ModuleInstanceExecutorTests {
 
         var blocked = executor.Invoke(issue, "Escalate");
 
-        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(blocked.Failure.ElementPath).IsEqualTo("Issue.Escalate");
         await Assert.That(blocked.Failure.Guard).IsEqualTo("FromBlueTeam");
         await Assert.That(blocked.FailedGuards).Contains("FromBlueTeam");
@@ -820,7 +822,7 @@ public sealed class ModuleInstanceExecutorTests {
 
         var blocked = executor.Invoke(parent, "Go");
 
-        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Required);
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(FailureKind.Required);
         await Assert.That(blocked.Failure.ElementPath).IsEqualTo("Parent.kid");
         await Assert.That(blocked.Failure.Guard).IsNull();
         await Assert.That(string.Join(",", blocked.FailedGuards)).IsEqualTo("Ready");
@@ -857,7 +859,7 @@ public sealed class ModuleInstanceExecutorTests {
         var blocked = executor.Invoke(parent, "Go");
 
         await Assert.That(blocked.Succeeded).IsFalse();
-        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(blocked.Failure.ElementPath).IsEqualTo("Parent.Go.Child.Poke");
         await Assert.That(blocked.Failure.Guard).IsEqualTo("OwnerFlagged");
         await Assert.That(blocked.FailedGuards.Count).IsEqualTo(0);
@@ -868,12 +870,11 @@ public sealed class ModuleInstanceExecutorTests {
         var domain = StorageDomain.Lowered(PolicyBlockDsl);
         var executor = new ModuleInstanceExecutor(domain);
         var person = executor.Create("Person", Values(("Age", 30L))).Instance!;
-        ReplaceBody(domain, "Person", "Activate",
-            new Constant(Poly.Runtime.DomainResult.Failure(DomainFailure.Policy("blocked", "Person.Activate"))));
+        ReplaceBody(domain, "Person", "Activate", FailureBody("Policy", "blocked", "Person.Activate"));
 
         var blocked = executor.Invoke(person, "Activate");
 
-        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(blocked.Failure.Guard).IsNull();
         await Assert.That(blocked.FailedGuards.Count).IsEqualTo(0);
     }
@@ -883,15 +884,23 @@ public sealed class ModuleInstanceExecutorTests {
         var domain = StorageDomain.Lowered(PolicyBlockDsl);
         var executor = new ModuleInstanceExecutor(domain);
         var person = executor.Create("Person", Values(("Age", 30L))).Instance!;
-        ReplaceBody(domain, "Person", "Activate",
-            new Constant(Poly.Runtime.DomainResult.Failure(DomainFailure.Required("'Age' is required.", "Person.Age"))));
+        ReplaceBody(domain, "Person", "Activate", FailureBody("Required", "'Age' is required.", "Person.Age"));
 
         var blocked = executor.Invoke(person, "Activate");
 
-        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Required);
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(FailureKind.Required);
         await Assert.That(blocked.Failure.ElementPath).IsEqualTo("Person.Age");
         await Assert.That(blocked.FailedGuards.Count).IsEqualTo(0);
     }
+
+    /// <summary>A lowered failure body over the module's own <c>Poly.Runtime.DomainResult</c> support types.</summary>
+    private static Node FailureBody(string kind, string message, string path) =>
+        new Return(new Invoke(
+            new Member(new NamedTypeReference("DomainResult"), "Failure"),
+            new Invoke(
+                new Member(new TypeReference("Poly.Runtime.DomainFailure"), kind),
+                new Constant(message),
+                new Constant(path))));
 
     /// <summary>Swaps one module method's body in the domain's cached module, the seam a fixed typed failure needs.</summary>
     private static void ReplaceBody(Domain domain, string entity, string method, Node body) {
@@ -918,7 +927,7 @@ public sealed class ModuleInstanceExecutorTests {
         var refused = executor.Link("kid", parent, second);
 
         await Assert.That(refused.Succeeded).IsFalse();
-        await Assert.That(refused.Failure!.Kind).IsEqualTo(DomainFailureKind.Link);
+        await Assert.That(refused.Failure!.Kind).IsEqualTo(FailureKind.Link);
         await Assert.That(refused.Failure.ElementPath).IsEqualTo("Parent.kid");
         await Assert.That(refused.Failure.Guard).IsNull();
         await Assert.That(refused.Error).IsEqualTo(Relationship.LinkViolationMessage("kid"));
@@ -934,7 +943,7 @@ public sealed class ModuleInstanceExecutorTests {
         var refused = executor.Unlink("kid", parent, kid);
 
         await Assert.That(refused.Succeeded).IsFalse();
-        await Assert.That(refused.Failure!.Kind).IsEqualTo(DomainFailureKind.Link);
+        await Assert.That(refused.Failure!.Kind).IsEqualTo(FailureKind.Link);
         await Assert.That(refused.Failure.ElementPath).IsEqualTo("Parent.kid");
         await Assert.That(refused.Failure.Guard).IsNull();
         await Assert.That(refused.Error).IsEqualTo(Relationship.UnlinkViolationMessage("kid"));
@@ -1031,7 +1040,7 @@ public sealed class ModuleInstanceExecutorTests {
 
         await Assert.That(ReferenceEquals(((System.Collections.IList)order.Bag["_lines"]!)[0], good.Bag)).IsTrue();
         await Assert.That(outcome.Succeeded).IsFalse();
-        await Assert.That(outcome.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(outcome.Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(outcome.Failure.Guard).IsEqualTo("IsPositive");
         await Assert.That(good.Bag["Qty"]).IsEqualTo(5L);
         await Assert.That(bad.Bag["Qty"]).IsEqualTo(0L);
@@ -1070,7 +1079,7 @@ public sealed class ModuleInstanceExecutorTests {
         var outcome = executor.Invoke(widget, "Go");
 
         await Assert.That(outcome.Succeeded).IsFalse();
-        await Assert.That(outcome.Failure!.Kind).IsEqualTo(DomainFailureKind.Range);
+        await Assert.That(outcome.Failure!.Kind).IsEqualTo(FailureKind.Range);
         await Assert.That(outcome.Failure.ElementPath).IsEqualTo("Widget.Score");
         await Assert.That(Stage(widget)).IsEqualTo("Draft");
         await Assert.That(widget.Bag["Score"]).IsEqualTo(5L);

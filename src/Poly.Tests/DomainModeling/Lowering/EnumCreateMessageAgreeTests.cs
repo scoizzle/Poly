@@ -31,9 +31,10 @@ public class EnumCreateMessageAgreeTests {
     /// <summary>The printed factory must compile warning-free (hosts use TreatWarningsAsErrors).</summary>
     private static async Task AssertDiagnosticsFree(string csharp) {
         var tree = CSharpSyntaxTree.ParseText("#nullable enable\n" + csharp);
+        var support = CSharpSyntaxTree.ParseText(SupportSides.SupportUnitText());
         var references = RoslynReferences.Platform;
         var compilation = CSharpCompilation.Create(
-            "EnumCreateMessageSmoke", [tree], references,
+            "EnumCreateMessageSmoke", [tree, support], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         await Assert.That(compilation.GetDiagnostics()
             .Where(d => d.Severity >= Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)

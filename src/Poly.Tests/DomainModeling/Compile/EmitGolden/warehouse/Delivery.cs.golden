@@ -27,7 +27,7 @@ internal class Delivery : Poly.Runtime.IActionScoped
     }
     internal DomainResult Confirm(string notes)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -61,7 +61,7 @@ internal class Delivery : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Delivery> Create(string? reference = default, long? weight = default, Truck? truck = default, string? notes = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

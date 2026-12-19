@@ -68,7 +68,7 @@ internal class Room : Poly.Runtime.IActionScoped
     }
     internal DomainResult TakeOutOfService()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -106,7 +106,7 @@ internal class Room : Poly.Runtime.IActionScoped
     }
     internal DomainResult Inspect()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -139,7 +139,7 @@ internal class Room : Poly.Runtime.IActionScoped
     }
     internal DomainResult ReturnToService()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -205,7 +205,7 @@ internal class Room : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Room> Create(Poly.Runtime.IStoragePort db, string? number = default, long? floor = default, decimal? nightlyRate = default, long? maxOccupancy = default, bool? occupied = default, bool? dirty = default, bool? offline = default, Property? property = default, RoomType? roomType = default, IEnumerable<Reservation>? stays = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

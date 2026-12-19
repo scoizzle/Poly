@@ -71,8 +71,15 @@ public sealed class CSharpNamespaceTests {
 
         var files = session.Emit(domain, analysis.RequireClean());
 
-        foreach (var (name, source) in files.Where(f => f.FileName != "Poly.Types.cs" || f.Source != "#nullable enable"))
+        foreach (var (name, source) in files) {
+            if (name == "Poly.Types.cs" && source == "#nullable enable")
+                continue;
+            if (name is "Poly.Runtime.cs" or "Poly.Runtime.Http.cs") {
+                await Assert.That(source).Contains("namespace Poly.Runtime;").Because(name);
+                continue;
+            }
             await Assert.That(source).Contains("namespace Shop;").Because(name);
+        }
         var asm = ExportedCSharp.CompileAndLoad(files, "ShopNamespace");
         await Assert.That(asm.GetType("Shop.Item")).IsNotNull();
         await Assert.That(asm.GetType("Shop.Order")).IsNotNull();
@@ -94,7 +101,8 @@ public sealed class CSharpNamespaceTests {
             if (ns is null)
                 continue;
             checkedFiles++;
-            await Assert.That(ns.Name.ToString()).IsEqualTo(CSharpEmit.CSharpNamespace(domain)).Because(name);
+            var expected = name is "Poly.Runtime.cs" or "Poly.Runtime.Http.cs" ? "Poly.Runtime" : CSharpEmit.CSharpNamespace(domain);
+            await Assert.That(ns.Name.ToString()).IsEqualTo(expected).Because(name);
         }
         await Assert.That(checkedFiles).IsGreaterThan(0);
     }
@@ -117,9 +125,12 @@ public sealed class CSharpNamespaceTests {
     public async Task TwoDomains_OneAssembly_NoCollision() {
         var (shop, shopAnalysis, shopSession) = SliceCProducerLoopCatalogTests.Evolve(Shop);
         var (tracker, trackerAnalysis, trackerSession) = SliceCProducerLoopCatalogTests.Evolve(Tracker);
+        // The generated Poly.Runtime support unit is identical in every app; one copy is shared.
         var files = shopSession.Emit(shop, shopAnalysis.RequireClean())
             .Select(f => ("Shop." + f.FileName, f.Source))
-            .Concat(trackerSession.Emit(tracker, trackerAnalysis.RequireClean()).Select(f => ("Tracker." + f.FileName, f.Source)))
+            .Concat(trackerSession.Emit(tracker, trackerAnalysis.RequireClean())
+                .Where(f => f.FileName is not "Poly.Runtime.cs")
+                .Select(f => ("Tracker." + f.FileName, f.Source)))
             .ToList();
 
         var asm = ExportedCSharp.CompileAndLoad(files, "TwoDomains");

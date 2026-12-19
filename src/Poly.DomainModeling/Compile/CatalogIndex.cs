@@ -1,5 +1,5 @@
 using Poly.Interpretation;
-using Poly.Runtime;
+using Poly.DomainModeling.Runtime.Support;
 using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Compile;
@@ -75,7 +75,7 @@ public sealed class CatalogIndex {
                 foreach (var type in types) {
                     foreach (var method in type.Methods ?? []) {
                         foreach (var parameter in method.Parameters ?? []) {
-                            if (parameter.TypeReference.Denotes(typeof(IStoragePort)))
+                            if (RuntimeSupport.IsStoragePort(parameter.TypeReference))
                                 return true;
                         }
                     }

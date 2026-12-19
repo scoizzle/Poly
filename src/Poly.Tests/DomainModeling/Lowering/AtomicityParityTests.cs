@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Lowering;
 using System.Collections;
 using System.Reflection;
 
@@ -674,7 +675,9 @@ public class AtomicityParityTests {
         await Assert.That(port.Exists("Tag", "Code", "old")).IsTrue();
 
         var result = rename.Invoke(tag, [.. rename.GetParameters()
-            .Select(p => p.ParameterType == typeof(IStoragePort) ? port : p.ParameterType == typeof(long) ? 1L : (object)"new")])!;
+            .Select(p => p.ParameterType.FullName == "Poly.Runtime.IStoragePort"
+                ? PrintedSupport.AdaptPort(assembly, port)
+                : p.ParameterType == typeof(long) ? 1L : (object)"new")])!;
 
         await Assert.That((bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!).IsFalse();
         await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(tag)).IsEqualTo("old");
@@ -812,29 +815,29 @@ public class AtomicityParityTests {
     [Test]
     public async Task Create_InsideAnOpenScope_RecordsTheParentBeforeItsEntryCreatedChildren() {
         var (_, assembly) = Print(OrderDsl, "AtomicityCreateOrder");
-        var token = ActionScope.Begin(null);
+        var token = PrintedSupport.ActionScopeCall(assembly, "Begin")!;
         IReadOnlyList<string> printed;
         try {
             ExportedCSharp.CreateEntity(assembly, "Kid");
-            printed = [.. ActionScope.CreatedInstances.Select(c => c.Entity)];
-            ActionScope.Commit(token);
+            printed = [.. PrintedSupport.CreatedInstances(assembly).Select(c => c.Entity)];
+            PrintedSupport.ActionScopeCall(assembly, "Commit", token);
         }
         finally {
-            if (ActionScope.HasOpenScope)
-                ActionScope.Rollback(token);
+            if (PrintedSupport.HasOpenScope(assembly))
+                PrintedSupport.ActionScopeCall(assembly, "Rollback", token);
         }
 
         var (domain, _, exec) = EvolvedDomain.Executable(OrderDsl);
-        var simToken = ActionScope.Begin(null);
+        var simToken = exec.BeginActionScope();
         IReadOnlyList<string> simulated;
         try {
             exec.Create("Kid", new Dictionary<string, object?>());
-            simulated = [.. ActionScope.CreatedInstances.Select(c => c.Entity)];
-            ActionScope.Commit(simToken);
+            simulated = [.. exec.ActionScopeCreatedInstances.Select(c => c.Entity)];
+            exec.CommitActionScope(simToken);
         }
         finally {
-            if (ActionScope.HasOpenScope)
-                ActionScope.Rollback(simToken);
+            if (exec.ActionScopeHasOpenScope)
+                exec.RollbackActionScope(simToken);
         }
 
         await Assert.That(string.Join(",", printed)).IsEqualTo("Kid,Leaf");
@@ -926,33 +929,33 @@ public class AtomicityParityTests {
     public async Task Create_InsideAnOpenScope_RecordsTheInstanceOnBothHosts() {
         var (_, assembly) = Print(CreatedDsl, "AtomicityCreated");
         var type = assembly.GetType("Item")!;
-        var token = ActionScope.Begin(null);
+        var token = PrintedSupport.ActionScopeCall(assembly, "Begin")!;
         object printed;
         IReadOnlyList<(object Instance, string Entity)> recorded;
         try {
             printed = Unwrap(ExportedCSharp.InvokeCreate(type, ("code", "c")));
-            recorded = ActionScope.CreatedInstances;
-            ActionScope.Commit(token);
+            recorded = PrintedSupport.CreatedInstances(assembly);
+            PrintedSupport.ActionScopeCall(assembly, "Commit", token);
         }
         finally {
-            if (ActionScope.HasOpenScope)
-                ActionScope.Rollback(token);
+            if (PrintedSupport.HasOpenScope(assembly))
+                PrintedSupport.ActionScopeCall(assembly, "Rollback", token);
         }
         await Assert.That(recorded.Count).IsEqualTo(1);
         await Assert.That(ReferenceEquals(recorded[0].Instance, printed)).IsTrue();
         await Assert.That(recorded[0].Entity).IsEqualTo("Item");
 
         var (domain, _, exec) = EvolvedDomain.Executable(CreatedDsl);
-        var simToken = ActionScope.Begin(null);
+        var simToken = exec.BeginActionScope();
         Poly.DomainModeling.Runtime.ModuleOutcome created;
         try {
             created = exec.Create("Item", new Dictionary<string, object?> { ["Code"] = "c" });
-            recorded = ActionScope.CreatedInstances;
-            ActionScope.Commit(simToken);
+            recorded = [.. exec.ActionScopeCreatedInstances.Select(c => (c.Instance, c.Entity))];
+            exec.CommitActionScope(simToken);
         }
         finally {
-            if (ActionScope.HasOpenScope)
-                ActionScope.Rollback(simToken);
+            if (exec.ActionScopeHasOpenScope)
+                exec.RollbackActionScope(simToken);
         }
         await Assert.That(created.Succeeded).IsTrue();
         await Assert.That(recorded.Count).IsEqualTo(1);

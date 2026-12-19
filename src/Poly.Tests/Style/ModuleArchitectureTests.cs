@@ -129,6 +129,43 @@ public class ModuleArchitectureTests {
     }
 
     [Test]
+    public async Task Guard_NonTestProjectsUseNoClrPolyRuntimeType() {
+        // The generated app's support code is Syntax (RuntimeSupport); no production project may name a
+        // CLR Poly.Runtime type through typeof/TypeReference.To<> or look one up as a CLR registry string.
+        var runtimeTypes = new HashSet<string>(StringComparer.Ordinal) {
+            "ActionScope", "ActionScopeToken", "AsyncDomainResult",
+            "DomainFailure", "DomainFailureKind", "DomainFailureStatus", "DomainResult",
+            "IActionScoped", "IDomainResult", "InMemoryStoragePort", "IPolicyEvaluator",
+            "IStorageJournal", "IStoragePort", "IVersioned", "KeyCodec", "PolicyRequest", "Principal",
+        };
+        var typeofPattern = new Regex(@"\btypeof\s*\(\s*(?:Poly\.Runtime\.)?([A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled);
+        var toPattern = new Regex(@"\.To\s*<\s*(?:Poly\.Runtime\.)?([A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled);
+        var registryPattern = new Regex(
+            @"\b(?:GetTypeDefinition|ByQualifiedName|Lookup|Resolve|TypeIn)\s*(?:<[^>]*>)?\s*\(\s*""Poly\.Runtime\.",
+            RegexOptions.Compiled);
+        var offenders = new List<string>();
+        foreach (var project in SolutionProjects().Where(project => project.Module != "Tests")) {
+            foreach (var file in SourceFiles(project.Directory)) {
+                var text = await File.ReadAllTextAsync(file);
+                var code = StripCommentsAndStrings(text);
+                var logical = LogicalPath(file);
+                foreach (Match match in typeofPattern.Matches(text)) {
+                    if (runtimeTypes.Contains(match.Groups[1].Value))
+                        offenders.Add($"{logical}: {match.Value}");
+                }
+                foreach (Match match in toPattern.Matches(text)) {
+                    if (runtimeTypes.Contains(match.Groups[1].Value))
+                        offenders.Add($"{logical}: {match.Value}");
+                }
+                if (registryPattern.IsMatch(text) || registryPattern.IsMatch(code))
+                    offenders.Add($"{logical}: Poly.Runtime registry lookup");
+            }
+        }
+        await Assert.That(string.Join("\n", offenders)).IsEmpty()
+            .Because("every consumer binds RuntimeSupport Syntax or refers to poly types by generated name strings only");
+    }
+
+    [Test]
     public async Task Guard_RejectsNonTestReferencesToExecutableHosts() {
         var demo = SolutionProjects().Single(project => project.Name == "Poly.Demo.Shared");
         var root = SolutionProjects().Single(project => project.Name == "Poly");

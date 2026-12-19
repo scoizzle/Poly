@@ -4,7 +4,6 @@ using System.Runtime.CompilerServices;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
-using Poly.Runtime;
 
 using Syntactic = Poly.AbstractSyntax.Nodes;
 using Poly.AbstractSyntax.Analysis;
@@ -385,14 +384,14 @@ internal static class ConstraintCheckWriter {
         }
     }
 
-    /// <summary>The closed <see cref="DomainFailureKind"/> a failing check reports; equality is a <c>Constraint</c>.</summary>
-    internal static DomainFailureKind FailureKindOf(Kind kind) => kind switch {
-        Kind.Required => DomainFailureKind.Required,
-        Kind.RangeMinimum or Kind.RangeMaximum => DomainFailureKind.Range,
-        Kind.LengthMinimum or Kind.LengthMaximum => DomainFailureKind.Length,
-        Kind.Pattern => DomainFailureKind.Pattern,
-        Kind.Equality => DomainFailureKind.Constraint,
-        Kind.EnumMember => DomainFailureKind.Enum,
+    /// <summary>The closed <see cref="FailureKind"/> a failing check reports; equality is a <c>Constraint</c>.</summary>
+    internal static FailureKind FailureKindOf(Kind kind) => kind switch {
+        Kind.Required => FailureKind.Required,
+        Kind.RangeMinimum or Kind.RangeMaximum => FailureKind.Range,
+        Kind.LengthMinimum or Kind.LengthMaximum => FailureKind.Length,
+        Kind.Pattern => FailureKind.Pattern,
+        Kind.Equality => FailureKind.Constraint,
+        Kind.EnumMember => FailureKind.Enum,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Constraint check kind has no failure kind.")
     };
 

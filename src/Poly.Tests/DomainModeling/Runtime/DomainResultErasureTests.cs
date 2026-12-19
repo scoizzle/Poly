@@ -2,6 +2,7 @@ using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Runtime.Support;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
@@ -17,29 +18,32 @@ namespace Poly.Tests.DomainModeling.Runtime;
 /// </summary>
 public sealed class DomainResultErasureTests {
     [Test]
-    public async Task DomainResultTypeProvider_AnswersTheArityKey() {
-        var provider = DomainResultTypeProvider.Instance;
+    public async Task RuntimeSupport_DeclaresBothResultArities() {
+        var nonGeneric = RuntimeSupport.Type("DomainResult");
+        var generic = RuntimeSupport.Type("DomainResult", 1);
 
-        var definition = provider.ByQualifiedName(AstTypeRegistry.Key("DomainResult", 1));
-
-        await Assert.That(definition is IClrTypeDefinition).IsTrue();
-        await Assert.That(((IClrTypeDefinition)definition!).RuntimeType)
-            .IsEqualTo(typeof(Poly.Runtime.DomainResult<object>));
+        await Assert.That(nonGeneric.Namespace).IsEqualTo("Poly.Runtime");
+        await Assert.That(nonGeneric.GenericParameters?.Count ?? 0).IsEqualTo(0);
+        await Assert.That(generic.GenericParameters?.Count).IsEqualTo(1);
     }
 
     [Test]
-    public async Task Vm_BindsGenericName_ToDomainResultOfObject() {
+    public async Task Vm_BindsGenericName_ToTheSupportResultNode() {
         var resolved = Resolve(new NamedTypeReference(
             "DomainResult", TypeArguments: [new NamedTypeReference("Entry")]));
 
-        await Assert.That(resolved.GetRuntimeType()).IsEqualTo(typeof(Poly.Runtime.DomainResult<object>));
+        await Assert.That(resolved).IsTypeOf<AstTypeDefinition>();
+        await Assert.That(((AstTypeDefinition)resolved).Syntax)
+            .IsSameReferenceAs(RuntimeSupport.Type("DomainResult", 1));
     }
 
     [Test]
-    public async Task Vm_BindsVoidName_ToDomainResult() {
+    public async Task Vm_BindsVoidName_ToTheSupportResultNode() {
         var resolved = Resolve(new NamedTypeReference("DomainResult"));
 
-        await Assert.That(resolved.GetRuntimeType()).IsEqualTo(typeof(Poly.Runtime.DomainResult));
+        await Assert.That(resolved).IsTypeOf<AstTypeDefinition>();
+        await Assert.That(((AstTypeDefinition)resolved).Syntax)
+            .IsSameReferenceAs(RuntimeSupport.Type("DomainResult"));
     }
 
     [Test]
@@ -96,15 +100,15 @@ public sealed class DomainResultErasureTests {
         await Assert.That(executor.Instances.Count).IsEqualTo(0);
     }
 
-    /// <summary>Resolves a property type on a one-property holder through the VM provider stack.</summary>
+    /// <summary>Resolves a property type on a one-property holder over the support and module types.</summary>
     private static ITypeDefinition Resolve(Node reference) {
         var entry = new TypeDefinitionNode("Entry");
         var holder = new TypeDefinitionNode(
             "Holder", Properties: [new PropertyDefinitionNode("Slot", reference)]);
-        var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
-        ctx.AddSource(DomainResultTypeProvider.Instance);
-        new TypeDefinitionNodeAnalyzer().Analyze(ctx, new Block([entry, holder]));
-        var resolved = ctx.GetMetadata<TypeDefinitionMetadata>(holder)!.TypeDefinition;
+        var unit = new CompilationUnitNode(
+            ["Poly.Runtime"], null, [.. RuntimeSupport.Types, entry, holder], null);
+        var analysis = Interpreter.Analyze(unit, CSharpTypeSystem.Shared);
+        var resolved = analysis.GetMetadata<TypeDefinitionMetadata>(holder)!.TypeDefinition;
         return resolved.Properties.Single(p => p.Name == "Slot").MemberTypeDefinition;
     }
 

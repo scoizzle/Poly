@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Lowering;
 using Poly.Tests.TestHelpers;
 
 namespace Poly.Tests.DomainModeling.Lowering;

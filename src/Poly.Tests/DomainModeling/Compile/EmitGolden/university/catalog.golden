@@ -12,6 +12,8 @@ file|University/Enrollment.cs|Emit
 entity|University/Instructor|Lower
 source-entity|University/Instructor|Lower
 file|University/Instructor.cs|Emit
+file|University/Poly.Runtime.cs|Emit
+tree|University/Poly.Runtime.cs|Emit
 file|University/Poly.Types.cs|Emit
 entity|University/Section|Lower
 source-entity|University/Section|Lower

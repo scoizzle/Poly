@@ -54,7 +54,7 @@ sealed class SimulateSide(Domain domain, IReadOnlySet<string>? recordedException
             outcome = _exec.Create(model.Name, properties);
         }
         if (!outcome.Succeeded || outcome.Instance is null) {
-            LastFailure = outcome.Failure;
+            LastFailure = outcome.Failure is { } failure ? FailureFact.Of(failure) : null;
             return (false, outcome.Error, null);
         }
         var instance = outcome.Instance;
@@ -67,7 +67,7 @@ sealed class SimulateSide(Domain domain, IReadOnlySet<string>? recordedException
                 // The printed factory returns a failure for a create argument it refuses, so a link
                 // the host refuses makes this create fail rather than half-wire the aggregate (#572).
                 if (!linked.Succeeded) {
-                    LastFailure = linked.Failure;
+                    LastFailure = linked.Failure is { } linkFailure ? FailureFact.Of(linkFailure) : null;
                     return (false, linked.Error, null);
                 }
             }
@@ -80,22 +80,22 @@ sealed class SimulateSide(Domain domain, IReadOnlySet<string>? recordedException
             ? null
             : args.ToDictionary(a => a.Name, a => a.Value, StringComparer.Ordinal);
         var result = _exec.Invoke((ModuleInstance)Current, action, dict);
-        LastFailure = result.Failure;
+        LastFailure = result.Failure is { } invokeFailure ? FailureFact.Of(invokeFailure) : null;
         return (result.Succeeded, result.Error, null);
     }
 
     protected override StepResult InvokeScopeOnlyCore(string action, (string Name, object? Value)[] args) {
         var result = ModuleScopeOnly.Invoke(_exec, (ModuleInstance)Current, action,
             args.ToDictionary(a => a.Name, a => a.Value, StringComparer.Ordinal));
-        LastFailure = result.Error;
-        return (result.IsSuccess, result.Error?.Render(), null);
+        LastFailure = result.Failure is { } failure ? FailureFact.Of(failure) : null;
+        return (result.IsSuccess, result.Failure?.Message, null);
     }
 
     protected override StepResult LinkCore(string relationship, object?[] targets) {
         foreach (var target in targets) {
             var outcome = _exec.Link(relationship, (ModuleInstance)Current, (ModuleInstance)target!);
             if (!outcome.Succeeded) {
-                LastFailure = outcome.Failure;
+                LastFailure = outcome.Failure is { } failure ? FailureFact.Of(failure) : null;
                 return (false, outcome.Error, null);
             }
         }
@@ -141,7 +141,8 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
     // L-22: an unmarked entity prints internal, so the printed members are looked up non-public too.
     const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-    internal RecordingStoragePort Port { get; } = new();
+    // The printed assembly carries its own Poly.Runtime.IStoragePort implementation.
+    internal object Port { get; } = PrintedSupport.New(assembly, "InMemoryStoragePort");
 
     // E-03: Emit prints a domain's types in the namespace named after it; the legacy printer leaves them global.
     Type? PrintedType(string name) => assembly.GetType(name) ?? assembly.GetType($"{Domain.Name}.{name}");
@@ -173,7 +174,7 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
     protected override StepResult InvokeCore(string action, (string Name, object? Value)[] args) {
         // The storage port is threaded into an action that touches a unique key; it is
         // the harness's, not a scenario argument.
-        static bool IsPort(ParameterInfo p) => p.ParameterType == typeof(IStoragePort);
+        static bool IsPort(ParameterInfo p) => string.Equals(p.ParameterType.FullName, "Poly.Runtime.IStoragePort", StringComparison.Ordinal);
         var method = Current.GetType().GetMethods(AnyInstance)
             .FirstOrDefault(m => m.Name == action && m.GetParameters().Count(p => !IsPort(p)) == args.Length)
             ?? throw new ArgumentException(
@@ -294,12 +295,25 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
         return array;
     }
 
+    // Printed methods return the printed assembly's own source DomainResult, whose Error carries the
+    // source DomainFailure record; read its members reflectively.
+    static FailureFact? UnpackFailure(object? failure) {
+        if (failure is null)
+            return null;
+        var type = failure.GetType();
+        return new FailureFact(
+            type.GetProperty("Kind")!.GetValue(failure)!.ToString()!,
+            (string)type.GetProperty("Message")!.GetValue(failure)!,
+            type.GetProperty("ElementPath")!.GetValue(failure) as string,
+            type.GetProperty("Guard")!.GetValue(failure) as string);
+    }
+
     // Printed methods return DomainResult or DomainResult<T>. A failed DomainResult<T>
     // throws on Value, so a failing row reads null instead.
     StepResult Unpack(object result) {
         var type = result.GetType();
         var success = (bool)type.GetProperty("IsSuccess")!.GetValue(result)!;
-        LastFailure = success ? null : type.GetProperty("Error")!.GetValue(result) as DomainFailure;
+        LastFailure = success ? null : UnpackFailure(type.GetProperty("Error")!.GetValue(result));
         return (success,
             type.GetProperty("ErrorMessage")!.GetValue(result) as string,
             success ? type.GetProperty("Value")?.GetValue(result) : null);

@@ -18,7 +18,7 @@ internal class Course : Poly.Runtime.IActionScoped
     public string Title { get; private set; } = default!;
     internal static DomainResult<Course> Create(Poly.Runtime.IStoragePort db, string? code = default, string? title = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

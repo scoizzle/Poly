@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
+using Poly.DomainModeling.Runtime.Support;
 using Poly.Interpretation;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
@@ -451,15 +452,14 @@ public sealed partial class DomainSession {
 
     /// <summary>
     /// Analyzes a lowered operation module the way the runtime host does: the shared
-    /// <c>Poly.Runtime</c> result family is registered as the analysis' own source through
-    /// <see cref="DomainResultTypeProvider"/>, and a module's own declarations still win over it.
+    /// <c>Poly.Runtime</c> support types (<see cref="RuntimeSupport.Types"/>) are analyzed in
+    /// the same unit as the module's own declarations.
     /// </summary>
     public static AnalysisResult AnalyzeModule(IReadOnlyList<TypeDefinitionNode> module, Poly.Introspection.ITypeSystem typeSystem) {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(typeSystem);
         return Interpreter.Analyzer.Analyze(
-            new CompilationUnitNode([], null, module, null),
-            setup: ctx => ctx.AddSource(DomainResultTypeProvider.Instance),
+            new CompilationUnitNode(["Poly.Runtime"], null, [.. module, .. RuntimeSupport.Types], null),
             settings: AnalysisSettings.Default.With(typeSystem));
     }
 

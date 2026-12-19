@@ -850,8 +850,12 @@ public static partial class AbiEmitter {
     /// </summary>
     internal const int MaxInvokeChainActions = 256;
 
-    /// <summary>The inline-frame budget: two compiled callables per action.</summary>
-    private const int MaxInlineInvokeFrames = MaxInvokeChainActions * 2;
+    /// <summary>
+    /// The inline-frame budget: two compiled callables per action, plus headroom for the
+    /// generated <c>Poly.Runtime</c> support tail (a result factory and its record constructor),
+    /// which is compiled like any other module method since slice 16d.
+    /// </summary>
+    private const int MaxInlineInvokeFrames = MaxInvokeChainActions * 2 + 2;
 
     /// <summary>
     /// A legal invoke chain too deep for the emitter to inline (#1115). Unlike
@@ -1132,6 +1136,12 @@ public static partial class AbiEmitter {
     private static Expression AdaptArgumentToErased(Node argument, Expression word, Context ctx) {
         var (kind, clr) = ctx.RepresentationOf(argument);
         if (kind == ValueRepresentationKind.HeapRef)
+            return word;
+        // `default!` in a lowered result (`DomainResult<T>.Success(default!)` for a void
+        // stage branch) has no resolved CLR type; the emitted default word is already the
+        // erased heap shape (the absent reference handle).
+        if (kind == ValueRepresentationKind.Unknown
+            && argument is Poly.AbstractSyntax.Nodes.Default or NullForgiving { Operand: Poly.AbstractSyntax.Nodes.Default })
             return word;
         if (kind != ValueRepresentationKind.StackScalar || clr is null)
             throw new VmCompileRejectedException(

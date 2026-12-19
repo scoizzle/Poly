@@ -63,6 +63,8 @@ public sealed class CompileReturnsCompiledDomainTests {
         files.Add(("Poly.Types.cs", scaffoldingTypes.Count == 0
             ? writer.Write(scaffoldingTypes)
             : writer.Write(new CompilationUnitNode([], ns, scaffoldingTypes, null))));
+        files.Add(("Poly.Runtime.cs", writer.Write(new CompilationUnitNode([], "Poly.Runtime",
+            Poly.DomainModeling.Runtime.Support.RuntimeSupport.Types, null))));
         return files;
     }
 }

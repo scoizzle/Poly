@@ -41,6 +41,7 @@ public sealed class TypeDefinitionNodeAnalyzer : INodeAnalyzer {
                     as AstTypeDefinition
                 ?? context.TypeDefinitionOf(typeDef) as AstTypeDefinition;
             if (existing is not null) {
+                registry.Add(existing);
                 if (context.GetMetadata<TypeDefinitionMetadata>(typeDef) is null)
                     context.SetMetadata(typeDef, new TypeDefinitionMetadata(existing));
                 RecordDeclarationValidator.Validate(context, typeDef, existing);
@@ -101,16 +102,36 @@ public sealed class AstTypeRegistry : IQualifiedNameSource, ITypeDefinitionNodeP
 
         var arity = TryReadArity(typeName, out var bareName);
         AstTypeDefinition? match = null;
+        AstTypeDefinition? nonGeneric = null;
         foreach (var type in _types.Values) {
             if (!string.Equals(type.Name, bareName, StringComparison.Ordinal)
                 && !string.Equals(type.FullName, bareName, StringComparison.Ordinal))
                 continue;
-            if (arity is int required && type.GenericParameters.Count() != required)
+            var genericCount = type.GenericParameters.Count();
+            if (arity is int required) {
+                if (genericCount != required)
+                    continue;
+                if (match is not null)
+                    return null;
+                match = type;
                 continue;
-            if (match is not null)
-                return null;
-            match = type;
+            }
+            // A bare name is an arity-zero lookup: a non-generic declaration beside same-named
+            // generic arities wins (DomainResult beside DomainResult<T>).
+            if (genericCount == 0) {
+                if (nonGeneric is not null)
+                    return null;
+                nonGeneric = type;
+            }
+            else if (match is not null) {
+                match = null;
+            }
+            else if (match is null) {
+                match = type;
+            }
         }
+        if (arity is null && nonGeneric is not null)
+            return nonGeneric;
         return match;
     }
 
@@ -566,8 +587,12 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
     /// type, so identity, its implicit base and its member types are that layer's.</summary>
     public ITypeSystem System => _system;
 
-    // AST-based types are dictionary-backed at runtime
-    public Type RuntimeType => typeof(IDictionary<string, object>);
+    // AST-based types are dictionary-backed at runtime; a Syntax enum is the lowered string-member
+    // family (its members are string constants), not a bag.
+    private Type BagRuntimeType => typeof(IDictionary<string, object>);
+    public Type RuntimeType => _node.Form == TypeDeclarationForm.Enum
+        ? typeof(string)
+        : BagRuntimeType;
 
     public ITypeDefinition? BaseType => _baseType.Value;
     public IEnumerable<ITypeDefinition> Interfaces => _interfaces.Value;
@@ -1835,7 +1860,7 @@ internal sealed class AstGenericParameterTypeDefinition : ITypeDefinition, IClrT
     /// <summary>A generic parameter belongs to the system its declaring type does (#998 T12c, owner ruling 13).</summary>
     public ITypeSystem System => DeclaringType.System;
 
-    public Type RuntimeType => typeof(object);
+    public Type RuntimeType => Type.GetType("System.Object")!;
 }
 
 internal sealed class AstCollectionItemProperty : ITypeProperty {

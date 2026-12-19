@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
@@ -114,7 +115,7 @@ public sealed class ExplicitInversePinsTests {
         var exec = ModuleExec.For(domain);
         var simulated = exec.Create("Loan", new Dictionary<string, object?> { ["Code"] = "L1" });
         await Assert.That(simulated.Succeeded).IsFalse();
-        await Assert.That(simulated.Failure?.Kind).IsEqualTo(Poly.Runtime.DomainFailureKind.Required);
+        await Assert.That(simulated.Failure?.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Required);
         await Assert.That(simulated.Failure?.ElementPath).IsEqualTo("Loan.borrower");
         await Assert.That(simulated.Failure?.Message).IsEqualTo("'borrower' is required.");
 
@@ -122,7 +123,7 @@ public sealed class ExplicitInversePinsTests {
         var cs = new CSharpGenerator().Generate(session.Lower(domain, analysis.RequireClean()));
         var asm = WhenAnySimulatePrintAgreeTests.CompileGenerated(cs, "NullNavPin");
         var printed = PrintedCreateFailure(asm, "Loan", ("code", "L1"));
-        await Assert.That(printed?.Kind).IsEqualTo(Poly.Runtime.DomainFailureKind.Required);
+        await Assert.That(printed?.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Required);
         await Assert.That(printed?.ElementPath).IsEqualTo("Loan.borrower");
         await Assert.That(printed?.Message).IsEqualTo("'borrower' is required.");
     }
@@ -154,17 +155,25 @@ public sealed class ExplicitInversePinsTests {
         await Assert.That(outcomes[1].FailurePath).IsEqualTo("NullBindPatron.Borrow.NullBindLoan.book");
     }
 
+    private sealed record PrintedCreateFailureView(
+        Poly.DomainModeling.Lowering.FailureKind Kind, string? ElementPath, string Message);
+
     /// <summary>Runs the printed <c>Create</c> by name and returns its failure, or null when it succeeded.</summary>
-    private static Poly.Runtime.DomainFailure? PrintedCreateFailure(
+    private static PrintedCreateFailureView? PrintedCreateFailure(
         System.Reflection.Assembly asm, string typeName, params (string Name, object? Value)[] named) {
         var create = asm.GetType(typeName)!.GetMethods(PrintedMembers.Any)
             .Where(m => m.Name == "Create").OrderByDescending(m => m.GetParameters().Length).First();
         var args = create.GetParameters().Select(p =>
             named.FirstOrDefault(n => string.Equals(n.Name, p.Name, StringComparison.OrdinalIgnoreCase)) is { Name: not null } hit
-                ? hit.Value
+                ? PrintedSupport.AdaptArgument(p.ParameterType, hit.Value)
                 : p.HasDefaultValue ? p.DefaultValue : null).ToArray();
         var result = create.Invoke(null, args)!;
-        return result.GetType().GetProperty("Error", PrintedMembers.Any)!.GetValue(result) as Poly.Runtime.DomainFailure;
+        var error = result.GetType().GetProperty("Error", PrintedMembers.Any)!.GetValue(result)!;
+        var type = error.GetType();
+        return new PrintedCreateFailureView(
+            Enum.Parse<Poly.DomainModeling.Lowering.FailureKind>(type.GetProperty("Kind")!.GetValue(error)!.ToString()!),
+            type.GetProperty("ElementPath")!.GetValue(error) as string,
+            (string)type.GetProperty("Message")!.GetValue(error)!);
     }
 
     // A child created holding its singular navigation is in the parent's inverse collection on both hosts:

@@ -17,7 +17,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Poly.DomainModeling\Poly.DomainModeling.csproj" />
-    <ProjectReference Include="..\Poly.Runtime\Poly.Runtime.csproj" />
   </ItemGroup>
 
 </Project>

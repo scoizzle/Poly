@@ -29,10 +29,12 @@ public sealed class EmitGoldenTests {
     public async Task Emit_MatchesGolden(string relativePath) {
         var poly = await File.ReadAllTextAsync(Path.Combine(GoldenDomains.RepoRoot, relativePath));
         var (files, catalogText) = CompileSample(poly);
-        var produced = files.ToDictionary(
-            f => f.FileName + ".golden",
-            f => f.Source,
-            StringComparer.Ordinal);
+        var produced = files
+            .Where(static f => f.FileName != "Poly.Runtime.cs")
+            .ToDictionary(
+                f => f.FileName + ".golden",
+                f => f.Source,
+                StringComparer.Ordinal);
         produced["catalog.golden"] = catalogText;
         await AssertGoldens(
             Path.Combine(GoldenRoot(), Path.GetFileNameWithoutExtension(relativePath)!),

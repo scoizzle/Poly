@@ -1,6 +1,5 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Runtime;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Ontology.Effects;
@@ -44,7 +43,7 @@ public sealed partial class EffectLoweringPass {
             var guard = new IfStatement(
                 new Equal(navMember, new Constant(null!)),
                 new Block([FailureLowering.Return(CallerResultType, new FailureLowering.Spec(
-                    DomainFailureKind.Required,
+                    FailureKind.Required,
                     new Constant($"'{_context.ActionName ?? i.ActionName}' requires a linked '{i.TargetRelationship}' on entity '{_entity.Name}'."),
                     $"{_entity.Name}.{i.TargetRelationship}"))]));
             var resultVar = _names.Next("invoke");

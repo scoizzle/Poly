@@ -15,7 +15,7 @@ public class FailureLoweringTests {
     public async Task Return_EmitsTheDomainFailureFactory_NotAStringLiteral() {
         var node = FailureLowering.Return(
             new NamedTypeReference("DomainResult"),
-            new FailureLowering.Spec(DomainFailureKind.Range, new Constant("'Qty' must be >= 1."), "Reservation.Qty"));
+            new FailureLowering.Spec(FailureKind.Range, new Constant("'Qty' must be >= 1."), "Reservation.Qty"));
 
         var text = Print(node);
 
@@ -26,7 +26,7 @@ public class FailureLoweringTests {
     [Test]
     public async Task Call_WithoutPathOrGuard_OmitsTrailingNulls() {
         var call = FailureLowering.Call(
-            new FailureLowering.Spec(DomainFailureKind.Constraint, new Constant("m")));
+            new FailureLowering.Spec(FailureKind.Constraint, new Constant("m")));
 
         await Assert.That(Print(call)).Contains("Poly.Runtime.DomainFailure.Constraint(\"m\")");
         await Assert.That(((Invoke)call).Arguments.Length).IsEqualTo(1);
@@ -35,7 +35,7 @@ public class FailureLoweringTests {
     [Test]
     public async Task Call_WithGuardButNoPath_KeepsThePathSlotAsNull() {
         var call = FailureLowering.Call(
-            new FailureLowering.Spec(DomainFailureKind.Policy, new Constant("m"), Guard: "IsActive"));
+            new FailureLowering.Spec(FailureKind.Policy, new Constant("m"), Guard: "IsActive"));
 
         await Assert.That(((Invoke)call).Arguments.Length).IsEqualTo(3);
         await Assert.That(Print(call)).Contains("Poly.Runtime.DomainFailure.Policy(\"m\", null, \"IsActive\")");

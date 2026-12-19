@@ -1,6 +1,5 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Runtime;
 
 using Syntactic = Poly.AbstractSyntax.Nodes;
 using Poly.AbstractSyntax;
@@ -45,7 +44,7 @@ public sealed partial class EffectLoweringPass {
         var guard = new IfStatement(
             new NotEqual(nav, new Constant(null)),
             new Block([AssignConstraintFailure(new FailureLowering.Spec(
-                DomainFailureKind.Link,
+                FailureKind.Link,
                 new Constant(Relationship.LinkViolationMessage(runtimeRel.Name)),
                 $"{_entity.Name}.{runtimeRel.Name}"))]));
         if (create is Block block)

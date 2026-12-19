@@ -1,6 +1,5 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Runtime;
 using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Runtime;
@@ -67,11 +66,11 @@ public sealed partial class ModuleInstanceExecutor {
                 var ran = RequireRan(TryRun(entityName, create, self: null, args),
                     $"Create on '{entityName}' has an invoke chain too deep for the simulator to compile or run. "
                     + "Nothing was created; shorten the chain.");
-                if (ran.Value is not IDomainResult result)
+                if (ran.Value is not IDictionary<string, object?> resultBag)
                     throw new InvalidOperationException($"Create on '{entityName}' did not return a DomainResult.");
-                if (result.Error is { } failure)
+                if (ReadResultFailure(resultBag) is { } failure)
                     return ModuleOutcome.Fail(failure);
-                if (result is not DomainResult<object> { Value: IDictionary<string, object?> bag })
+                if (ReadResultValue(resultBag) is not IDictionary<string, object?> bag)
                     throw new InvalidOperationException($"Create on '{entityName}' did not return a dictionary instance.");
 
                 var instance = Register(entityName, bag);

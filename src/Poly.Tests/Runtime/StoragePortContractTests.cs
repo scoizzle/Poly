@@ -122,7 +122,7 @@ public class StoragePortContractTests {
 
     [Test]
     public async Task ModuleStoragePort_TryReserve_RollsBackWithMark() {
-        var port = new ModuleStoragePort();
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
         port.Record("Patron", "Email", "before@b.c");
         var mark = port.Mark();
 
@@ -144,7 +144,7 @@ public class StoragePortContractTests {
 
     [Test]
     public async Task ModuleStoragePort_ReleaseUnknownKey_JournalsNothing() {
-        var port = new ModuleStoragePort();
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
         var mark = port.Mark();
 
         port.Release("Patron", "Email", "absent@b.c");
@@ -157,7 +157,7 @@ public class StoragePortContractTests {
 
     [Test]
     public async Task ModuleStoragePort_NullArguments_ThrowBeforeMutation() {
-        var port = new ModuleStoragePort();
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
         var mark = port.Mark();
 
         await Assert.That(() => port.TryReserve(null!, "Email", "a@b.c")).Throws<ArgumentNullException>();

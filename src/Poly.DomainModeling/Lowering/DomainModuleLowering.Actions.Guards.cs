@@ -1,6 +1,5 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Runtime;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using Syntactic = Poly.AbstractSyntax.Nodes;
@@ -54,7 +53,7 @@ public sealed partial class DomainModuleLowering {
             into.Add(new IfStatement(
                 negated ? call : new Syntactic.Not(call),
                 new Block([failureReturn(new FailureLowering.Spec(
-                    DomainFailureKind.Policy,
+                    FailureKind.Policy,
                     new Constant($"'{name}' blocked by policy '{realName}'." + (messageSuffix?.Invoke(stage) ?? "")),
                     $"{entity.Name}.{name}", realName))])));
         }
@@ -158,7 +157,7 @@ public sealed partial class DomainModuleLowering {
                         sourceStageName)),
                 new Block([
                     FailureReturn(new FailureLowering.Spec(
-                        DomainFailureKind.Stage,
+                        FailureKind.Stage,
                         new Constant($"'{action.Name}' requires stage '{sourceStageName}' on entity '{entity.Name}'."),
                         $"{entity.Name}.{action.Name}", sourceStageName))
                 ])));
@@ -177,7 +176,7 @@ public sealed partial class DomainModuleLowering {
                 nodes.Add(new IfStatement(
                     guardCall,
                     new Block([FailureReturn(new FailureLowering.Spec(
-                        DomainFailureKind.Policy,
+                        FailureKind.Policy,
                         new Constant($"'{action.Name}' blocked by policy '{realName}'."),
                         $"{entity.Name}.{action.Name}", realName))])));
             }
@@ -187,7 +186,7 @@ public sealed partial class DomainModuleLowering {
                 nodes.Add(new IfStatement(
                     new Syntactic.Not(guardCall),
                     new Block([FailureReturn(new FailureLowering.Spec(
-                        DomainFailureKind.Policy,
+                        FailureKind.Policy,
                         new Constant($"'{action.Name}' blocked by policy '{policy.Name}'."),
                         $"{entity.Name}.{action.Name}", policy.Name))])));
             }

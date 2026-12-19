@@ -105,12 +105,10 @@ internal static class ReservedNames {
         // the emitter-parity tests closed over the two names the emitter writes today.
         new("__Snapshot", ReservedKind.GeneratedMember, ActionScopeReason),
         new("__Restore", ReservedKind.GeneratedMember, ActionScopeReason),
-        // The Poly.Runtime result types the generated C# imports. A member of one
-        // of these names is fine on its own; the member-scope row below covers the shapes
-        // whose generated bodies call the non-generic form unqualified (probes b and b2).
+        // The Poly.Runtime result type the generated C# imports. A member of that name is
+        // fine on its own; the member-scope row below covers the shapes whose generated
+        // bodies call the non-generic form unqualified (probes b and b2).
         new("DomainResult", ReservedKind.GeneratedType,
-            "collides with the Poly.Runtime type the generated C# imports"),
-        new("ConstraintFailureException", ReservedKind.GeneratedType,
             "collides with the Poly.Runtime type the generated C# imports"),
         // Invariants.cs:40,51,44 and Actions.cs:60,128 — a void action returns the
         // non-generic DomainResult and calls DomainResult.Success() from its body, and

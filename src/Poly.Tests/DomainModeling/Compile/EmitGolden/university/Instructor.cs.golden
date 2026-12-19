@@ -26,7 +26,7 @@ internal class Instructor : Poly.Runtime.IActionScoped
     public InstructorStage CurrentStage { get; private set; }
     internal DomainResult GoOnLeave()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -59,7 +59,7 @@ internal class Instructor : Poly.Runtime.IActionScoped
     }
     internal DomainResult Return()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -92,7 +92,7 @@ internal class Instructor : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Instructor> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

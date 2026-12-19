@@ -20,7 +20,7 @@ internal class Book : Poly.Runtime.IActionScoped
     public long Copies { get; private set; }
     internal static DomainResult<Book> Create(Poly.Runtime.IStoragePort db, string? title = default, string? isbn = default, long? copies = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

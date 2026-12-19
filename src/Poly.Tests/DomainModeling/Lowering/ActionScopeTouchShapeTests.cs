@@ -128,7 +128,7 @@ public class ActionScopeTouchShapeTests {
 
     private static bool IsTouchOfThis(Node node) =>
         node is Invoke { Delegate: Member { MemberName: "Touch", Value: var receiver }, Arguments: [ThisReference] }
-        && receiver.Denotes(typeof(ActionScope));
+        && receiver is TypeReference { TypeName: "Poly.Runtime.ActionScope" };
 
     /// <summary>Every method that writes <c>this</c> before (or without) touching it, as <c>Type.Method</c>.</summary>
     internal static List<string> Violations(IEnumerable<TypeDefinitionNode> types) {

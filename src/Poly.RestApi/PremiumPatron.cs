@@ -27,7 +27,7 @@ internal class PremiumPatron : Poly.Runtime.IActionScoped
     public bool UnlimitedItems() => this.Tier == PremiumTier.Platinum || this.PriorityAccess;
     internal static DomainResult<PremiumPatron> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, long? rewardPoints = default, PremiumTier? tier = default, bool? priorityAccess = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

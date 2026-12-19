@@ -55,13 +55,17 @@ public static class ExportedCSharp {
             .Where(line => !cs.Contains(line, StringComparison.Ordinal))
             .Select(line => line + "\n"));
 
-    /// <summary>Compiles exported C# with Roslyn and loads the assembly.</summary>
+    /// <summary>Compiles exported C# with Roslyn and loads the assembly, appending the single-source support unit.</summary>
     public static Assembly CompileAndLoad(string cs, string assemblyName = "ExportedDomain") {
-        var tree = CSharpSyntaxTree.ParseText("#nullable enable\n" + MissingPolyRuntimeUsings(cs) + cs);
+        var sources = new List<string> { "#nullable enable\n" + MissingPolyRuntimeUsings(cs) + cs };
+        if (!cs.Contains("namespace Poly.Runtime", StringComparison.Ordinal))
+            sources.Add(SupportSides.SupportUnitText());
+        sources.Add(PrintedSupport.PortAdapterSource);
+        var trees = sources.Select(static source => CSharpSyntaxTree.ParseText(source)).ToArray();
         var references = RoslynReferences.Platform;
         var compilation = CSharpCompilation.Create(
             assemblyName,
-            [tree],
+            trees,
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var pe = new MemoryStream();
@@ -77,9 +81,15 @@ public static class ExportedCSharp {
     /// carries its own usings and namespace), and loads the assembly.</summary>
     public static Assembly CompileAndLoad(
         IReadOnlyList<(string FileName, string Source)> files, string assemblyName = "ExportedDomain") {
-        var trees = files
+        var sources = files
             .Where(f => f.FileName.EndsWith(".cs", StringComparison.Ordinal))
-            .Select(f => CSharpSyntaxTree.ParseText(f.Source, path: f.FileName))
+            .Select(static f => (f.FileName, f.Source))
+            .ToList();
+        if (!sources.Any(static f => f.Source.Contains("namespace Poly.Runtime", StringComparison.Ordinal)))
+            sources.Add(("Poly.Runtime.cs", SupportSides.SupportUnitText()));
+        sources.Add(("__TestStoragePortAdapter.cs", PrintedSupport.PortAdapterSource));
+        var trees = sources
+            .Select(static f => CSharpSyntaxTree.ParseText(f.Source, path: f.FileName))
             .ToArray();
         var references = RoslynReferences.Platform;
         var compilation = CSharpCompilation.Create(
@@ -105,7 +115,10 @@ public static class ExportedCSharp {
     /// </summary>
     public static IReadOnlyList<Microsoft.CodeAnalysis.Diagnostic> CompileWithWarningsAsErrors(
         string assemblyName, IReadOnlyList<(string FileName, string Source)> files) {
-        var trees = files
+        var sources = files.ToList();
+        if (!sources.Any(static f => f.Source.Contains("namespace Poly.Runtime", StringComparison.Ordinal)))
+            sources.Add(("Poly.Runtime.cs", SupportSides.SupportUnitText()));
+        var trees = sources
             .Select(f => CSharpSyntaxTree.ParseText(f.Source, path: f.FileName))
             .ToArray();
         var references = RoslynReferences.Platform;
@@ -129,7 +142,7 @@ public static class ExportedCSharp {
             var match = named.FirstOrDefault(n =>
                 string.Equals(n.Name, parameters[i].Name, StringComparison.OrdinalIgnoreCase));
             if (match.Name is not null)
-                callArgs[i] = match.Value;
+                callArgs[i] = PrintedSupport.AdaptArgument(parameters[i].ParameterType, match.Value);
             else if (parameters[i].HasDefaultValue)
                 callArgs[i] = parameters[i].DefaultValue;
             else

@@ -31,7 +31,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Loan> CreateLoans(Book? book = default, long? amount = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -78,7 +78,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Fine> CreateFines(long? amount = default, string? reason = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -119,7 +119,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Loan> CheckOut(Book book)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -168,7 +168,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Patron> Create(string? name = default, string? status = default, IEnumerable<Loan>? loans = default, IEnumerable<Fine>? fines = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

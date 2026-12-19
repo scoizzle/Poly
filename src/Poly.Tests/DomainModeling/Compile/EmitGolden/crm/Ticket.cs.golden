@@ -37,7 +37,7 @@ internal class Ticket : Poly.Runtime.IActionScoped
     }
     internal DomainResult Work()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -70,7 +70,7 @@ internal class Ticket : Poly.Runtime.IActionScoped
     }
     internal DomainResult Close()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -183,7 +183,7 @@ internal class Ticket : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Ticket> Create(string? subject = default, Account? account = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

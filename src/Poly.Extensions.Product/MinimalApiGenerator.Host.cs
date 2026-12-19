@@ -242,7 +242,7 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
         var programUnit = apiGen.GenerateCompilationUnit(dbContextName);
         var programTree = GeneratedTree.Create(
             domain, "Program.cs", programUnit, nameof(MinimalApiHostArtifactContributor));
-        return [
+        var artifacts = new List<Artifact> {
             programTree,
             ContributedFile.Create(
                 domain,
@@ -251,7 +251,21 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
                 nameof(MinimalApiHostArtifactContributor),
                 [programTree.Descriptor.Id]),
             ContributedFile.Create(domain, "demo.http", httpGen.Generate(), nameof(MinimalApiHostArtifactContributor)),
-        ];
+        };
+        // The HTTP status table belongs to HTTP domains only; a storage-only domain never prints it.
+        if (http is not null) {
+            var httpUnit = DomainFailureStatusSupport.Unit();
+            var httpTree = GeneratedTree.Create(
+                domain, DomainFailureStatusSupport.FileName, httpUnit, nameof(MinimalApiHostArtifactContributor));
+            artifacts.Add(httpTree);
+            artifacts.Add(ContributedFile.Create(
+                domain,
+                DomainFailureStatusSupport.FileName,
+                DomainFailureStatusSupport.Source(),
+                nameof(MinimalApiHostArtifactContributor),
+                [httpTree.Descriptor.Id]));
+        }
+        return artifacts;
     }
 
     private static string? ResolveVendor(Domain domain) {

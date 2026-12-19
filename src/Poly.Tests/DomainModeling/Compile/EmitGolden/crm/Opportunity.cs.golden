@@ -72,7 +72,7 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Activity> CreateActivities(string? subject = default, DateOnly? dueOn = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -113,7 +113,7 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Line> CreateLines(long? qty = default, decimal? unitPrice = default, Product? product = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -154,7 +154,7 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Quote> CreateQuotes(string? title = default, decimal? amount = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -195,7 +195,7 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     }
     internal DomainResult CompleteOpenWork()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -235,7 +235,7 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     }
     internal DomainResult Propose()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -274,7 +274,7 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     }
     internal DomainResult Lose()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -313,7 +313,7 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Activity> Log(string subject)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -351,7 +351,7 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Line> AddLine(Product sku, long qty)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -399,7 +399,7 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Quote> QuoteDeal()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -437,7 +437,7 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     }
     internal DomainResult Commit()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -475,7 +475,7 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     }
     internal DomainResult Win()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -514,7 +514,7 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     }
     internal DomainResult Capture(ChargeRequest request)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -763,7 +763,7 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Opportunity> Create(string? title = default, decimal? amount = default, DateOnly? closeBy = default, Account? account = default, Contact? contact = default, IEnumerable<Activity>? activities = default, IEnumerable<Line>? lines = default, IEnumerable<Quote>? quotes = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

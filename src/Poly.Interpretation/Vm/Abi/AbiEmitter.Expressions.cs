@@ -1237,8 +1237,7 @@ public static partial class AbiEmitter {
     private static Expression EmitTypeCast(TypeCast t, Context ctx) {
         if (TargetSyntaxType(t.TargetTypeReference, t, ctx) is { } syntaxTarget)
             return EmitSyntaxTypeCast(t, syntaxTarget, ctx);
-        var targetType = (t.TargetTypeReference is { } targetReference ? ctx.TryClrType(targetReference) : null)
-            ?? ResolveClrType(t.TargetTypeReference, t, ctx)
+        var targetType = ResolveClrType(t.TargetTypeReference, t, ctx)
             ?? throw new VmCompileRejectedException("TypeCast target type is unresolved.");
         Type? sourceType = ctx.ClrTypeOf(t.Operand);
         if (sourceType is null && t.Operand is Constant c && c.Value is not null)
@@ -1259,16 +1258,43 @@ public static partial class AbiEmitter {
                 identity = Convert(identity, targetType);
             return SpillToRing(identity, ctx);
         }
-        // A lifted integer cast (`(int?)count` for a nullable count of Poly's shift-count policy): an absent operand stays
-        // absent, a present one converts at the word type, unchecked unless the cast is checked.
-        if (sourceType is not null && Nullable.GetUnderlyingType(sourceType) is { } sourceUnderlying
-            && Nullable.GetUnderlyingType(targetType) is { } targetUnderlying && sourceType != targetType
-            && !sourceUnderlying.IsEnum && !targetUnderlying.IsEnum
-            && IsIntegralCast(LocalType.WordTypeOf(sourceUnderlying)) && IsIntegralCast(LocalType.WordTypeOf(targetUnderlying))) {
-            var source = LocalType.AsWordType(ValueOf(t.Operand, ctx));
-            var wordTarget = typeof(Nullable<>).MakeGenericType(LocalType.WordTypeOf(targetUnderlying));
-            Expression lifted = t.IsChecked ? ConvertChecked(source, wordTarget) : Convert(source, wordTarget);
-            return Assign(ctx.HoldRing(targetType), wordTarget == targetType ? lifted : Convert(lifted, targetType));
+        // A lifted integer cast: an absent nullable source stays absent; a nullable
+        // source to a non-nullable target reads Value (throwing InvalidOperationException
+        // when absent); a non-nullable source to a nullable target lifts. Unchecked
+        // narrowing wraps, checked narrowing throws.
+        var sourceUnderlyingType = sourceType is null ? null : Nullable.GetUnderlyingType(sourceType);
+        var targetUnderlyingType = Nullable.GetUnderlyingType(targetType);
+        var sourceIntegral = sourceUnderlyingType ?? sourceType ?? targetType;
+        var targetIntegral = targetUnderlyingType ?? targetType;
+        if (sourceType is { } sourceClr
+            && (sourceUnderlyingType is not null || targetUnderlyingType is not null)
+            && !sourceIntegral.IsEnum && !targetIntegral.IsEnum
+            && IsIntegralCast(LocalType.WordTypeOf(sourceIntegral))
+            && IsIntegralCast(LocalType.WordTypeOf(targetIntegral))) {
+            var sourceValue = sourceUnderlyingType is not null
+                ? NullableSourceValue(t.Operand, sourceClr, ctx)
+                : ScalarSourceValue(t.Operand, sourceIntegral, ctx);
+            if (sourceUnderlyingType is not null && targetUnderlyingType is not null) {
+                var wordTarget = typeof(Nullable<>).MakeGenericType(LocalType.WordTypeOf(targetIntegral));
+                Expression lifted = t.IsChecked
+                    ? ConvertChecked(sourceValue, wordTarget)
+                    : Convert(sourceValue, wordTarget);
+                return Assign(ctx.HoldRing(targetType),
+                    wordTarget == targetType ? lifted : Convert(lifted, targetType));
+            }
+            if (sourceUnderlyingType is not null) {
+                var sourceLocal = Variable(sourceType, "_liftedCast");
+                Expression converted = t.IsChecked
+                    ? ConvertChecked(Property(sourceLocal, "Value"), targetIntegral)
+                    : Convert(Property(sourceLocal, "Value"), targetIntegral);
+                return Block([sourceLocal],
+                    Assign(sourceLocal, Convert(sourceValue, sourceType)),
+                    Assign(ctx.HoldRing(targetType), converted));
+            }
+            Expression underlying = t.IsChecked
+                ? ConvertChecked(sourceValue, targetIntegral)
+                : Convert(sourceValue, targetIntegral);
+            return Assign(ctx.HoldRing(targetType), Convert(underlying, targetType));
         }
         var ring = ctx.OpenRing();
         var slot = ring.AddValue(CompileNode(t.Operand, ctx));
@@ -1318,6 +1344,23 @@ public static partial class AbiEmitter {
             return ring.Then(Assign(slot.Read, LocalType.Encode(
                 Convert(RingCodec.DerefObject(ctx.HeapLocal, checkedHandle), targetType), targetType, ctx.HeapLocal)));
         return ring.Then(Assign(slot.Read, checkedHandle));
+    }
+
+    /// <summary>A nullable source expression at its typed Nullable value: a typed
+    /// nullable expression is used directly; a handle word is decoded.</summary>
+    private static Expression NullableSourceValue(Node operand, Type sourceType, Context ctx) {
+        var raw = ValueOf(operand, ctx);
+        if (raw.Type == sourceType)
+            return raw;
+        return LocalType.Of(sourceType).FromWord(raw, sourceType, ctx.HeapLocal);
+    }
+
+    /// <summary>A non-nullable scalar source at its own integral type.</summary>
+    private static Expression ScalarSourceValue(Node operand, Type sourceType, Context ctx) {
+        var raw = ValueOf(operand, ctx);
+        if (raw.Type == sourceType)
+            return raw;
+        return LocalType.Of(sourceType).FromWord(raw, sourceType, ctx.HeapLocal);
     }
 
     /// <summary>An integer width or an enum. The unchecked cast between two of

@@ -326,8 +326,7 @@ public static partial class AbiEmitter {
         // The emitter recurses once per tree level and once per inlined callee; both are unbounded by a counted
         // limit, so the compile refuses before the parse thread's stack runs out (#1115).
         ExecutionStack.EnsureCompileFrame();
-        if (ctx.Analysis?.GetNodeReplacement(node) is { } replacement && replacement != node
-            && !(node is TypeCast cast && IsLiftedIntegralNullableCast(cast, ctx)))
+        if (ctx.Analysis?.GetNodeReplacement(node) is { } replacement && replacement != node)
             return Compile(replacement, ctx);
         int entryDepth = ctx.RingDepth;
         var code = CompileNodeInner(node, ctx);
@@ -338,22 +337,6 @@ public static partial class AbiEmitter {
             ? new SlotLocation.Ring(ctx.RingDepth - 1, code.Type)
             : null;
         return new CompiledNode(code, result);
-    }
-
-    /// <summary>A cast between two nullable integral types is lowered by the emitter's
-    /// lifted cast; a numeric conversion rewrite must not replace it with a non-lifted
-    /// scalar conversion that drops the absent value.</summary>
-    private static bool IsLiftedIntegralNullableCast(TypeCast cast, Context ctx) {
-        if (ctx.ClrTypeOf(cast.Operand) is not { } sourceType
-            || Nullable.GetUnderlyingType(sourceType) is not { } sourceUnderlying)
-            return false;
-        if (ctx.TryClrType(cast.TargetTypeReference) is not { } targetType
-            || Nullable.GetUnderlyingType(targetType) is not { } targetUnderlying)
-            return false;
-        if (sourceUnderlying.IsEnum || targetUnderlying.IsEnum)
-            return false;
-        return IsIntegralCast(LocalType.WordTypeOf(sourceUnderlying))
-            && IsIntegralCast(LocalType.WordTypeOf(targetUnderlying));
     }
 
     private static Expression CompileStatement(Node node, Context ctx) {

@@ -40,11 +40,57 @@ public sealed class VmState : IDisposable {
     /// <see cref="DebugHook"/>. Kept for API compatibility.</summary>
     public Action<VmState>? DebugInterrupt { get; set; }
 
+    private Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? _debugHook;
+    private Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? _traceHook;
+    private Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? _combinedHook;
+
     /// <summary>Invoked before each AST statement in Normal mode when non-null.
     /// Receives the current <see cref="Node"/>, a <see cref="ReadOnlySpan{T}"/>
     /// over the current frame's slots, and the <see cref="Heap"/>. The span is
-    /// built at compile time; the guard is a single null check.</summary>
-    public Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? DebugHook { get; set; }
+    /// built at compile time; the guard is a single null check. This is the
+    /// debugger's hook only; the tracer keeps its hook beside it.</summary>
+    public Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? DebugHook {
+        get => _debugHook;
+        set {
+            _debugHook = value;
+            RebuildCombinedHook();
+        }
+    }
+
+    /// <summary>The tracer's hook, kept apart from the debugger's so attaching a
+    /// tracer never clobbers a debugger hook and detaching a debugger never
+    /// silences the tracer.</summary>
+    internal Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? TraceHook {
+        get => _traceHook;
+        set {
+            _traceHook = value;
+            RebuildCombinedHook();
+        }
+    }
+
+    /// <summary>The stored debugger+tracer hook the emitted statement guard
+    /// reads: one field read with the same cost as master's DebugHook guard.
+    /// Recomputed only when either hook is assigned.</summary>
+    internal Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? CombinedHook => _combinedHook;
+
+    /// <summary>The operation-level Entity.Method path inherited from an
+    /// enclosing simulation activity, tagged onto VM trace activities.</summary>
+    internal string? TraceElementPath { get; set; }
+
+    /// <summary>True only while a traced Normal-mode run is active on this
+    /// state; the untraced call gate is one field read.</summary>
+    internal bool TraceActive { get; set; }
+
+    private void RebuildCombinedHook() {
+        var debug = _debugHook;
+        var trace = _traceHook;
+        _combinedHook = debug is null ? trace
+            : trace is null ? debug
+            : (node, locals, heap) => {
+                debug(node, locals, heap);
+                trace(node, locals, heap);
+            };
+    }
 
     /// <summary>Maximum number of loop iterations before the VM throws.
     /// Set to -1 (default) for unlimited iterations. Honored only in

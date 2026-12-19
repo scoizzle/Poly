@@ -14,7 +14,7 @@ public sealed partial class ModuleInstanceExecutor {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentException.ThrowIfNullOrEmpty(actionName);
         lock (_gate) {
-            return Transact(() => {
+            return TracedOperation("invoke", target.EntityName, actionName, () => {
                 SyncSubscriptionBodies();
                 _born.Clear();
                 RequireRegistered(target);

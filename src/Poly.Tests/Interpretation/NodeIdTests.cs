@@ -32,4 +32,16 @@ public class NodeIdTests {
         await Assert.That(equalsResult).IsFalse();
         await Assert.That(left).IsNotEqualTo(right);
     }
+
+    [Test]
+    public async Task NodeId_FromPosition_TryGetPosition_RoundTrips() {
+        var id = NodeId.FromPosition(12, 34, "hint");
+
+        var parsed = id.TryGetPosition(out var line, out var column);
+
+        await Assert.That(parsed).IsTrue();
+        await Assert.That(line).IsEqualTo(12);
+        await Assert.That(column).IsEqualTo(34);
+        await Assert.That(NodeId.NewId().TryGetPosition(out _, out _)).IsFalse();
+    }
 }

@@ -697,7 +697,7 @@ public static partial class AbiEmitter {
         }
 
         if (mode != CompilationMode.NoDebug) {
-            fnCtx.DebugHookProp = Property(fnCtx.State, nameof(VmState.DebugHook));
+            fnCtx.DebugHookProp = Property(fnCtx.State, nameof(VmState.CombinedHook));
         }
 
         // Register captures so EmitVariable/EmitAssignment can route to heap reads
@@ -1404,6 +1404,7 @@ public static partial class AbiEmitter {
                 closedOwner: closedKey,
                 constructorDefinition: constructorDefinition,
                 constructorOwner: constructorOwner);
+            VmTracer.RegisterCallable(slot[0], key, parameters, instanceSlot);
         }
         catch (Exception ex) when (
             ex is (InvalidOperationException or NotSupportedException)

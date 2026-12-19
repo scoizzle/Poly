@@ -111,7 +111,7 @@ public static partial class AbiEmitter {
             RootClrType: built.RootClrType,
             StepNodes: built.StepNodes, DebugInfo: built.DebugInfo,
             RootParameterClrTypes: built.RootParameterClrTypes,
-            TypeSystem: analysis.TypeSystem);
+            TypeSystem: analysis.TypeSystem) { Mode = mode };
     }
 
     /// <summary>Build the program's <see cref="LambdaExpression"/> and metadata
@@ -198,6 +198,7 @@ public static partial class AbiEmitter {
             functionTable[i] = CompileFunctionBody(
                 lam.Body, lam.Parameters, FindBodyCaptures(lam, analysis), functionTable, mode, analysis,
                 capturedBindings, quoteOnlyLambdas: quoteOnly, staticState: ctx.StaticState);
+            VmTracer.RegisterCallable(functionTable[i], "<lambda>", lam.Parameters.Select(p => p.Name).ToArray(), hasReceiver: false);
         }
 
         body.Add(Label(ctx.EntryLabel));
@@ -213,7 +214,7 @@ public static partial class AbiEmitter {
         body.AddRange(rootParameterCellInits);
 
         if (mode != CompilationMode.NoDebug)
-            ctx.DebugHookProp = Property(ctx.State, nameof(VmState.DebugHook));
+            ctx.DebugHookProp = Property(ctx.State, nameof(VmState.CombinedHook));
 
         ctx.IsRootBody = true;
         // Compile root BEFORE PC dispatch so SuspendNode resume labels are registered.

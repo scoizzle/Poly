@@ -37,4 +37,8 @@ public sealed record VmProgram(
     object? DebugInfo = null,
     IReadOnlyList<Type?>? RootParameterClrTypes = null,
     ITypeSystem? TypeSystem = null
-);
+) {
+    /// <summary>The compilation mode the delegate was emitted for. NoDebug
+    /// runs emit no trace activities even when a listener is attached.</summary>
+    internal CompilationMode Mode { get; init; } = CompilationMode.Normal;
+}

@@ -40,14 +40,20 @@ public class RecordReviewRound2ReproTests {
             "public bool M() => new A() == (new A() with { X = 0 });")).IsEqualTo("true");
 
     [Test]
-    public async Task Record_StringFormat_UsesRecordToString() =>
-        await Assert.That(Run("public record A(long X);",
-            "public string M() { var a = new A(1); return string.Format(\"{0}\", a); }")).IsEqualTo("\"A { X = 1 }\"");
+    public async Task Record_StringFormat_FailsClosed() =>
+        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+            public record A(long X);
+            public class H { public H() { } public string M() { var a = new A(1); return string.Format("{0}", a); } }
+            new H().M();
+            """))).Throws<VmCompileRejectedException>();
 
     [Test]
-    public async Task Record_ObjectEquals_UsesValueEquality() =>
-        await Assert.That(Run("public record A(long X);",
-            "public bool M() => object.Equals(new A(1), new A(1));")).IsEqualTo("true");
+    public async Task Record_ObjectEquals_FailsClosed() =>
+        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+            public record A(long X);
+            public class H { public H() { } public bool M() => object.Equals(new A(1), new A(1)); }
+            new H().M();
+            """))).Throws<VmCompileRejectedException>();
 
     [Test]
     public async Task Record_DerivedWith_RunsBaseUserCopyConstructor() =>

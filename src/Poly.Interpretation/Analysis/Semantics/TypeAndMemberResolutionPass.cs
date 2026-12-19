@@ -510,12 +510,6 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             context.SetResolvedMember(memberAccess, member);
         if (member?.MemberTypeDefinition is not { } memberType)
             return null;
-        // In C# a member of an enum's value set has the enum's type, even when the
-        // declaration models the member with the underlying integer spelling.
-        if (instanceType is AstTypeDefinition { Form: TypeDeclarationForm.Enum }
-            && member is AstFieldDefinition { IsStatic: true } enumField
-            && enumField.Definition.IsConst)
-            return instanceType;
         var syntaxType = member switch {
             AstFieldDefinition field => field.Definition.FieldType,
             AstPropertyDefinition property => property.Definition.MemberType,

@@ -193,6 +193,10 @@ public static class CSharpReader {
             var primaryParameters = MaybeChild(match, "params") is { } primary ? FoldParams(primary) : null;
             var (baseType, interfaces) = FoldLineage(MaybeChild(match, "lineage"));
             var body = MaybeChild(match, "type-body");
+            if (match.PatternName == "interface" && modifiers.Sealed) {
+                var sealedToken = match.Tokens.First(t => t.Kind == CSharpTokenKind.KwSealed);
+                throw GrammarError.Error("interface cannot be sealed (CS0106).", sealedToken.Line, sealedToken.Col);
+            }
 
             var typeDef = match.PatternName switch {
                 "enum" => new TypeDefinitionNode(name,

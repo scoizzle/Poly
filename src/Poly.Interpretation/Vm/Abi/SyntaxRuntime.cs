@@ -75,7 +75,8 @@ internal static class SyntaxRuntime {
         if (TypeDefinitionExtensions.IsSameType(runtime, target))
             return true;
         if (runtime is AstTypeDefinition runtimeAst && target is AstTypeDefinition targetAst
-            && ReferenceEquals(runtimeAst.Syntax, targetAst.Syntax))
+            && ReferenceEquals(runtimeAst.Syntax, targetAst.Syntax)
+            && !targetAst.IsClosedGeneric)
             return true;
         foreach (var implemented in runtime.Interfaces) {
             if (IsAssignable(implemented, target))

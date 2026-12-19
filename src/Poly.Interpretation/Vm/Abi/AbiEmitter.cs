@@ -523,6 +523,14 @@ public static partial class AbiEmitter {
     }
 
     private static readonly MethodInfo NewEmptyCollectionInfo = Ref.Method((Expression<Func<int, object>>)(kind => NewEmptyCollection(kind)));
+    private static readonly MethodInfo CollectionItemReadInfo =
+        Ref.Method((Expression<Func<object?, int, object?>>)((collection, index) => ReadCollectionItem(collection, index)));
+
+    private static object? ReadCollectionItem(object? collection, int index) =>
+        collection is System.Collections.IList list
+            ? list[index]
+            : throw new InvalidOperationException(
+                $"collection type '{collection?.GetType().Name ?? "null"}' has no list indexer.");
 
     private static readonly MethodInfo CopyCollectionInfo = Ref.Method((Expression<Func<int, object?, object>>)((kind, source) => CopyCollection(kind, source)));
 
@@ -578,8 +586,13 @@ public static partial class AbiEmitter {
         seq.Add(Assign(ctx.RingVar(slot), Convert(handle, typeof(long))));
         var syntaxType = astCtor.DeclaringTypeDefinition as AstTypeDefinition
             ?? ctx.Analysis?.GetResolvedType(n) as AstTypeDefinition;
-        if (syntaxType is not null)
+        if (syntaxType is not null) {
             seq.Add(Call(null, SyntaxTagHandleInfo, ctx.HeapLocal, ctx.RingVar(slot), Constant(syntaxType, typeof(AstTypeDefinition))));
+            if (syntaxType.Form is TypeDeclarationForm.Record or TypeDeclarationForm.Class) {
+                var defaultBagObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ctx.RingVar(slot), typeof(int)));
+                AppendDefaultStoredMembers(syntaxType, defaultBagObj, seq);
+            }
+        }
 
         // A positional record's synthesized primary constructor stores each parameter into its property.
         var recordPrimaryInit = false;
@@ -676,6 +689,26 @@ public static partial class AbiEmitter {
         var idxSlot = ring.AddValue(CompileNode(
             n.Arguments.Length > 0 ? n.Arguments[0] : new Constant(0), ctx));
         var outSlot = ctx.Reserve();
+        if (ctx.Analysis?.GetResolvedType(n.Value) is AstCollectionTypeDefinition { Kind: CollectionKind.List } collection
+            && n.Arguments.Length == 1) {
+            var listObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(arrSlot.Read, typeof(int)));
+            var item = Call(CollectionItemReadInfo, listObj, Convert(idxSlot.Read, typeof(int)));
+            var element = collection.ElementType;
+            Expression elementWord;
+            if (element is AstTypeDefinition or AstCollectionTypeDefinition) {
+                elementWord = RingCodec.Box(item, ctx.HeapLocal);
+            }
+            else if (element.GetRuntimeType() is { } elementClr) {
+                if (elementClr.IsValueType)
+                    elementWord = LocalType.Encode(Convert(item, elementClr), elementClr, ctx.HeapLocal);
+                else
+                    elementWord = RingCodec.Box(item, ctx.HeapLocal);
+            }
+            else {
+                elementWord = RingCodec.Box(item, ctx.HeapLocal);
+            }
+            return ring.Then(Assign(outSlot.Read, elementWord));
+        }
         Type? elementType = ctx.Analysis?.GetResolvedType(n) is ClrTypeDefinition clrElem
             ? clrElem.RuntimeType
             : null;

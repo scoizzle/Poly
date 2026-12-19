@@ -55,7 +55,9 @@ public class RecordReviewFollowupTests {
         }) {
             var result = CSharpScript.Run($"public record A(long X); public class H {{ public H() {{ }} {body} }} new H().M();");
             await Assert.That(result.Success).IsFalse();
-            await Assert.That(result.Diagnostics.Any(d => d.Contains("InvalidOperationException") && !d.Contains("NullReference"))).IsTrue();
+            await Assert.That(result.Diagnostics.Any(d =>
+                (d.Contains("InvalidOperationException") || d.Contains("VM compile rejected"))
+                && !d.Contains("NullReference"))).IsTrue();
         }
     }
 
@@ -154,11 +156,6 @@ public class RecordReviewFollowupTests {
             new H();
             """);
         await FailsToCompile("""
-            public sealed interface I { }
-            public class H { public H() { } }
-            new H();
-            """);
-        await FailsToCompile("""
             public static sealed class C { }
             public class H { public H() { } }
             new H();
@@ -181,4 +178,141 @@ public class RecordReviewFollowupTests {
         await Assert.That(mermaid).Contains("WithExpression");
         await Assert.That(mermaid).Contains("set:X#0");
     }
+
+    [Test]
+    public async Task SealedInterface_IsRejectedWithPositionedError() {
+        var error = Assert.Throws<FormatException>(() => CSharpLanguage.Read("public sealed interface I { }"));
+        await Assert.That(error.Message).Contains("CS0106");
+        await Assert.That(error.Message).Contains("line 1");
+    }
+
+    [Test]
+    public async Task GenericListOfRecord_Add_Indexer_Foreach_Works() {
+        var value = Run("public record A(long X);",
+            "public long M() { var list = new List<A>(); list.Add(new A(2)); list.Add(new A(3)); long s = 0; foreach (var a in list) s = s + a.X; return s + list[1].X + list.Count; }");
+        await Assert.That(value).IsEqualTo("10");
+    }
+
+    [Test]
+    public async Task Record_UserCopyConstructor_AssignsSomeMembers_MatchesRoslyn() {
+        var value = Run("public record A { public long X { get; init; } public long Y { get; init; } public A() { } protected A(A o) { this.X = 7; } }",
+            "public string M() { var a = new A(); var b = a with { Y = 2 }; var c = a with { }; return b.ToString() + \"|\" + c.ToString(); }");
+        await Assert.That(value).IsEqualTo("\"A { X = 7, Y = 2 }|A { X = 7, Y = 0 }\"");
+    }
+
+    [Test]
+    public async Task EnumConst_Addition_IsInteger() {
+        var color = new Poly.AbstractSyntax.Nodes.TypeDefinitionNode("Color", "Sample",
+            Form: Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Enum,
+            Fields: [
+                new Poly.AbstractSyntax.Nodes.FieldDefinitionNode("Red", Poly.Interpretation.TypeReferenceExtensions.To<int>(), new Poly.AbstractSyntax.Nodes.Constant(1), IsStatic: true, IsConst: true),
+                new Poly.AbstractSyntax.Nodes.FieldDefinitionNode("Green", Poly.Interpretation.TypeReferenceExtensions.To<int>(), new Poly.AbstractSyntax.Nodes.Constant(2), IsStatic: true, IsConst: true),
+            ]);
+        var ctx = Poly.AbstractSyntax.Analysis.AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
+        new Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzer().Analyze(ctx, color);
+        var source = ctx.GetMetadata<Poly.AbstractSyntax.Analysis.AstTypeRegistry>(default)!;
+        var program = new Poly.AbstractSyntax.Nodes.Add(
+            new Poly.AbstractSyntax.Nodes.Member(new Poly.AbstractSyntax.Nodes.NamedTypeReference("Color", "Sample"), "Green"),
+            new Poly.AbstractSyntax.Nodes.Constant(1L));
+        using var r = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program, source));
+        await Assert.That(r.GetValue<long>()).IsEqualTo(3L);
+    }
+
+    [Test]
+    public async Task Record_GenericListContains_FailsClosed() =>
+        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+            public record A(long X);
+            public class H { public H() { } public bool M() { var list = new List<A>(); list.Add(new A(1)); return list.Contains(new A(1)); } }
+            new H().M();
+            """))).Throws<VmCompileRejectedException>();
+
+    [Test]
+    public async Task Record_ConvertToString_FailsClosed() =>
+        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+            public record A(long X);
+            public class H { public H() { } public string M() => Convert.ToString(new A(1)); }
+            new H().M();
+            """))).Throws<VmCompileRejectedException>();
+
+    [Test]
+    public async Task ObjectReferenceEquals_WithRecords_IsAllowed() =>
+        await Assert.That(Run("public record A(long X);",
+            "public bool M() => object.ReferenceEquals(new A(1), new A(1));")).IsEqualTo("false");
+
+    [Test]
+    public async Task GenericClass_DifferentClosedType_AsAndCastThrow() {
+        const string types = "public class Box<T> { public Box() { } }";
+        await Assert.That(Run(types,
+            "public bool M() { object a = new Box<long>(); return (a as Box<string>) == null; }")).IsEqualTo("true");
+        await Assert.That(Run(types,
+            "public bool M() { object a = new Box<long>(); try { var b = (Box<string>)a; return true; } catch (InvalidCastException) { return false; } }"))
+            .IsEqualTo("false");
+    }
+
+    [Test]
+    public async Task EnumConst_ToString_ReturnsMasterIntegerString() {
+        var color = new Poly.AbstractSyntax.Nodes.TypeDefinitionNode("Color", "Sample",
+            Form: Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Enum,
+            Fields: [
+                new Poly.AbstractSyntax.Nodes.FieldDefinitionNode("Red", Poly.Interpretation.TypeReferenceExtensions.To<int>(), new Poly.AbstractSyntax.Nodes.Constant(1), IsStatic: true, IsConst: true),
+                new Poly.AbstractSyntax.Nodes.FieldDefinitionNode("Green", Poly.Interpretation.TypeReferenceExtensions.To<int>(), new Poly.AbstractSyntax.Nodes.Constant(2), IsStatic: true, IsConst: true),
+            ]);
+        var ctx = Poly.AbstractSyntax.Analysis.AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
+        new Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzer().Analyze(ctx, color);
+        var source = ctx.GetMetadata<Poly.AbstractSyntax.Analysis.AstTypeRegistry>(default)!;
+        var program = new Poly.AbstractSyntax.Nodes.Invoke(
+            new Poly.AbstractSyntax.Nodes.Member(
+                new Poly.AbstractSyntax.Nodes.Member(new Poly.AbstractSyntax.Nodes.NamedTypeReference("Color", "Sample"), "Green"),
+                "ToString"));
+        using var r = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program, source));
+        await Assert.That(r.GetValue<string>()).IsEqualTo("2");
+    }
+
+    [Test]
+    public async Task Record_ListIndexOf_FailsClosed() =>
+        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+            public record A(long X);
+            public class H { public H() { } public bool M() { var list = new List<A>(); list.Add(new A(1)); return list.IndexOf(new A(1)) >= 0; } }
+            new H().M();
+            """))).Throws<VmCompileRejectedException>();
+
+    [Test]
+    public async Task Record_HashSetAdd_FailsClosed() =>
+        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+            public record A(long X);
+            public class H { public H() { } public bool M() { var hs = new HashSet<A>(); return hs.Add(new A(1)); } }
+            new H().M();
+            """))).Throws<VmCompileRejectedException>();
+
+    [Test]
+    public async Task Record_EqualityComparer_FailsClosed() =>
+        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+            public record A(long X);
+            public class H { public H() { } public bool M() => EqualityComparer<A>.Default.Equals(new A(1), new A(1)); }
+            new H().M();
+            """))).Throws<VmCompileRejectedException>();
+
+    [Test]
+    public async Task Record_NonGenericObjectParameter_FailsClosed() =>
+        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+            public record A(long X);
+            public class H { public H() { } public void M() { System.Console.WriteLine(new A(1)); } }
+            new H();
+            """))).Throws<VmCompileRejectedException>();
+
+    [Test]
+    public async Task Record_EnumerableDistinct_FailsClosed() =>
+        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+            public record A(long X);
+            public class H { public H() { } public long M() { var xs = new List<A>(); xs.Add(new A(1)); return xs.Distinct().Count(); } }
+            new H().M();
+            """))).Throws<VmCompileRejectedException>();
+
+    [Test]
+    public async Task Record_DictionaryKey_FailsClosed() =>
+        await Assert.That(() => CSharpInterpreter.Compile(CSharpScript.ReadProgram("""
+            public record A(long X);
+            public class H { public H() { } public bool M() { var d = new Dictionary<A, long>(); d.Add(new A(1), 2); return d.ContainsKey(new A(1)); } }
+            new H().M();
+            """))).Throws<VmCompileRejectedException>();
 }

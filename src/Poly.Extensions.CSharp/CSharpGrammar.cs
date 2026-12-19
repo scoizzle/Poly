@@ -46,7 +46,6 @@ public static class CSharpGrammar {
         CSharpTokenKind.KwAsync => "async",
         CSharpTokenKind.KwSealed => "sealed",
         CSharpTokenKind.KwOut => "out",
-        CSharpTokenKind.KwWith => "with",
         CSharpTokenKind.KwStruct => "struct",
         CSharpTokenKind.KwAwait => "await",
         CSharpTokenKind.KwNew => "new",

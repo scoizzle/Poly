@@ -147,6 +147,5 @@ public enum CSharpTokenKind {
     // Slice 16b additions (appended so earlier numeric values stay stable).
     KwSealed,
     KwOut,
-    KwWith,
     KwStruct,
 }

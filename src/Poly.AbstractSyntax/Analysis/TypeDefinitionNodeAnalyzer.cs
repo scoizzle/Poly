@@ -269,6 +269,9 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
             ? ast.InterningKey
             : $"clr:{declaring.GetRuntimeTypeOrThrow()}";
 
+    /// <summary>True when this is a closed generic view over <see cref="Syntax"/> with concrete arguments.</summary>
+    public bool IsClosedGeneric => _substitutions is not null;
+
     public string Name => _node.Name;
     public string? Namespace => _node.Namespace;
     public string FullName => _node.FullName;

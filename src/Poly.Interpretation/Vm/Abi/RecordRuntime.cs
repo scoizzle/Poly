@@ -191,6 +191,9 @@ internal static class RecordRuntime {
     internal static object? ReadMember(object? instance, string name) =>
         instance is IDictionary<string, object?> bag && bag.TryGetValue(name, out var value) ? value : null;
 
+    internal static bool IsRuntimeSyntaxRecord(object? instance, AstTypeDefinition type) =>
+        SyntaxRuntime.TypeOf(instance) is { } runtime && ReferenceEquals(runtime.Syntax, type.Syntax);
+
     internal static bool IsInstanceOf(object? value, AstTypeDefinition target) {
         if (value is null)
             return false;

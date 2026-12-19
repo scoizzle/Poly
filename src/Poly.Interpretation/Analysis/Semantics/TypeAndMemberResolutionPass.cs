@@ -280,6 +280,17 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     /// <c>object</c>; a constraint the erased closure cannot satisfy (for example
     /// <c>Nullable&lt;Frame&gt;</c>) is an analysis error, never an internal crash.
     /// A Syntax-declared generic keeps its own substitution.</summary>
+    private static ITypeDefinition? TryErase(ITypeDefinition? definition) {
+        if (definition is null)
+            return null;
+        try {
+            return ClrGenericErasure.Erase(definition);
+        }
+        catch (ArgumentException) {
+            return definition;
+        }
+    }
+
     private static ITypeDefinition? ResolveNamedReference(AnalysisContext context, NamedTypeReference named) {
         ITypeDefinition? resolved;
         try {
@@ -526,7 +537,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         var method = MethodInvocationSemanticResolver.ResolveMethod(context, invoke);
         if (method is not null)
             context.SetResolvedMember(invoke, method);
-        return method?.MemberTypeDefinition;
+        return TryErase(method?.MemberTypeDefinition);
     }
 
     private static ITypeDefinition? ResolveConstructorInvocationType(
@@ -547,7 +558,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         var constructor = ConstructorInvocationSemanticResolver.ResolveConstructor(context, @new);
         if (constructor is not null)
             context.SetResolvedMember(@new, constructor);
-        return constructor?.MemberTypeDefinition ?? targetType;
+        return TryErase(constructor?.MemberTypeDefinition) ?? targetType;
     }
 
     private static ITypeDefinition? ResolveNewArrayType(AnalysisContext context, NewArray newArr) {

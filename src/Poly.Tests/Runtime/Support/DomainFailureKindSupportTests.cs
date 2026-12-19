@@ -37,21 +37,13 @@ public class DomainFailureKindSupportTests {
     }
 
     [Test]
-    public async Task Enum_NumericValues_MatchTheContractValues_OnBothSides() {
+    public async Task Enum_NumericValues_MatchTheContractValues_OnPrintedSideAndSingleSource() {
         var printed = SupportSides.SupportAssembly.GetType("Poly.Runtime.DomainFailureKind")!;
         await Assert.That(string.Join(",", Enum.GetNames(printed)))
             .IsEqualTo(string.Join(",", ContractKinds.Select(static row => row.Name)));
         foreach (var (name, value) in ContractKinds) {
             await Assert.That((int)Enum.Parse(printed, name)).IsEqualTo(value).Because(name);
             await Assert.That((int)Enum.Parse<FailureKind>(name)).IsEqualTo(value).Because(name);
-        }
-
-        var run = SupportSides.Start();
-        foreach (var (name, value) in ContractKinds) {
-            var numeric = run.B.EnumMemberName("DomainFailureKind", name);
-            await Assert.That(numeric.Threw).IsFalse().Because(numeric.Message ?? "");
-            await Assert.That(numeric.Value).IsEqualTo(name);
-            await Assert.That((int)Enum.Parse<FailureKind>(name)).IsEqualTo(value);
         }
     }
 

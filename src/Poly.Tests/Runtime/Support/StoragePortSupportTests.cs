@@ -63,10 +63,10 @@ public class StoragePortSupportTests {
 
     [Test]
     public async Task TryReserve_ParallelSameKeys_ExactlyOneWins_PerKey() {
-        const int threadCount = 24;
-        const int keyCount = 30;
-        var keys = Enumerable.Range(0, keyCount).Select(static k => $"patron{k}@example.test").ToArray();
-        foreach (var side in new[] { "printed", "vm" }) {
+        // The printed port is ordinary CLR code and takes the full stress load; the VM side
+        // interprets every call, so it runs a lighter load over the same contract.
+        foreach (var (side, threadCount, keyCount) in new[] { ("printed", 200, 500), ("vm", 24, 30) }) {
+            var keys = Enumerable.Range(0, keyCount).Select(static k => $"patron{k}@example.test").ToArray();
             var run = SupportSides.Start();
             var port = side == "printed" ? run.A.NewPort() : run.B.NewPort();
             using var barrier = new Barrier(threadCount);

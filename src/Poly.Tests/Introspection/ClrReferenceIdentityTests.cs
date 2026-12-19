@@ -45,18 +45,18 @@ public class ClrReferenceIdentityTests {
 
         ITypeDefinition sameName = new ForeignDefinition("System", "IDisposable");
         await Assert.That(TypeDefinitionExtensions.IsAssignableByHierarchy(disposable, sameName)).IsFalse()
-            .Because("a definition from another platform with the same full name is not the port");
+            .Because("a definition from another platform with the same full name is not the interface");
 
         ITypeDefinition implementer = new ForeignDefinition("App", "AppDisposable", [disposable]);
         await Assert.That(TypeDefinitionExtensions.IsAssignableByHierarchy(disposable, implementer)).IsTrue()
-            .Because("an implementer of the port is the port's shape, which a name comparison cannot see");
+            .Because("an implementer of the interface has the interface's shape, which a name comparison cannot see");
     }
 
     [Test]
     public async Task Denotes_AnImplementerOfThePort_IsTrue() {
         var implementer = TypeReference.To(typeof(ForeignDisposable));
         await Assert.That(implementer.Denotes(typeof(IDisposable))).IsTrue()
-            .Because("a parameter typed as an implementer of the port takes the port");
+            .Because("a parameter typed as an implementer of the interface takes the interface");
     }
 
     [Test]

@@ -73,12 +73,16 @@ public class SupportUnitTests {
 
     [Test]
     public async Task CSharpHostDependencies_TargetTheSupportScaffoldFramework() {
-        await Assert.That(Poly.Compilation.CSharpHostDependencies.TargetFramework).IsEqualTo("net11.0");
+        // The support unit is printed into the app and compiled against the same BCL this
+        // test assembly targets, so the host requirement must name that framework.
+        var running = new System.Runtime.Versioning.FrameworkName(AppContext.TargetFrameworkName!);
+        var tfm = $"net{running.Version.Major}.{running.Version.Minor}";
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.TargetFramework).IsEqualTo(tfm);
         await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(["Widget.cs"]))
-            .IsEqualTo("a net11.0 project");
+            .IsEqualTo($"a {tfm} project");
         await Assert.That(Poly.Compilation.CSharpHostDependencies.RequiresEntityFrameworkCore(["Widget.cs"])).IsFalse();
         await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(["src/ShopDbContext.cs", "Widget.cs"]))
-            .IsEqualTo("a net11.0 project (+ Microsoft.EntityFrameworkCore for ShopDbContext.cs)");
+            .IsEqualTo($"a {tfm} project (+ Microsoft.EntityFrameworkCore for ShopDbContext.cs)");
         await Assert.That(Poly.Compilation.CSharpHostDependencies.RequiresEntityFrameworkCore(["src/ShopDbContext.cs", "Widget.cs"])).IsTrue();
     }
 

@@ -166,7 +166,7 @@ public class ActionScopeEmitTests {
         var created = exec.Create("Inv", new Dictionary<string, object?>());
         await Assert.That(created.Succeeded).IsTrue();
         _ = exec.Invoke(created.Instance!, "Price");
-        await Assert.That(created.Instance!.Bag["Dec"]?.GetType().Name).IsNotEqualTo("ActionScopeToken");
+        await Assert.That(Poly.Interpretation.SyntaxBagTypes.TypeOf(created.Instance!.Bag["Dec"])?.Name).IsNotEqualTo("ActionScopeToken");
         await Assert.That(exec.ActionScopeHasOpenScope).IsFalse();
     }
 

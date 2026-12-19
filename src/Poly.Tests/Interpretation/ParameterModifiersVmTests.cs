@@ -1376,4 +1376,50 @@ public class ParameterModifiersVmTests {
             """;
         await AssertBothSides(source, "one");
     }
+
+    [Test]
+    public async Task Params_BothExpanded_DefaultArgumentUse_OutranksMoreDeclaredParameters() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public string M(int a, int b = 0, params int[] xs) => "three";
+
+                public string M(int a, params int[] xs) => "two";
+
+                public static string Run()
+                {
+                    var ops = new Ops();
+                    return ops.M(1);
+                }
+            }
+            """;
+        await AssertBothSides(source, "two");
+    }
+
+    [Test]
+    public async Task Params_BothExpanded_EnoughArguments_MoreDeclaredParametersWins() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public string M(int a, int b = 0, params int[] xs) => "three";
+
+                public string M(int a, params int[] xs) => "two";
+
+                public static string Run()
+                {
+                    var ops = new Ops();
+                    return ops.M(1, 2, 3);
+                }
+            }
+            """;
+        await AssertBothSides(source, "three");
+    }
 }

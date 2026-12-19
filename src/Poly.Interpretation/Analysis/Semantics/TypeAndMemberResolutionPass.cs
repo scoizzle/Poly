@@ -1466,10 +1466,10 @@ internal static class MethodInvocationSemanticResolver {
             return !firstGeneric;
         if (firstExpanded != secondExpanded)
             return !firstExpanded;
-        if (firstExpanded && secondExpanded && firstDeclaredCount != secondDeclaredCount)
-            return firstDeclaredCount > secondDeclaredCount;
         if (firstUsesDefaultArguments != secondUsesDefaultArguments)
             return !firstUsesDefaultArguments;
+        if (firstExpanded && secondExpanded && firstDeclaredCount != secondDeclaredCount)
+            return firstDeclaredCount > secondDeclaredCount;
         var firstMoreSpecific = true;
         var secondMoreSpecific = true;
         for (var i = 0; i < arguments.Count; i++) {

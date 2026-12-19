@@ -16,13 +16,13 @@ namespace Poly.Tests.Introspection;
 /// T-16 amendment 1: which overload every call site binds, for every shipped document and for the C# reader
 /// corpus. The instrument is <see cref="CallSiteCatalogMetadata"/>: one identity
 /// (<c>Ns.Type.Method(ParamType1,ParamType2)</c>) per Invoke, New and getter site. The emitted C# cannot show a
-/// winner change, because the C# compiler rebinds. <c>OverloadSweepBaseline.txt</c> was captured from origin/master
-/// (0f79ba45, in a scratch worktree, with this file) before any production edit; a difference is a defect or a row in
-/// <see cref="ExplainedDeltas"/> and the PR, never a new baseline. Entries are keyed by document path, wrapper id, guide
+/// winner change, because the C# compiler rebinds. <c>OverloadSweepBaseline.txt</c> was regenerated at slice 16d,
+/// when the generated <c>Poly.Runtime</c> support scaffold became part of the analysis unit and its internal CLR
+/// call sites joined the catalog; a later difference is a defect or a row in <see cref="ExplainedDeltas"/> and the PR,
+/// never a new baseline. Entries are keyed by document path, wrapper id, guide
 /// block first line (with an ordinal) or C# source path plus ordinal within that source, never by a running index, and the
 /// comparison is per baseline entry: a missing or changed entry fails, an entry the baseline lacks is listed in the test
-/// output and does not fail. A later slice that legitimately changes a winner adds a row to <see cref="ExplainedDeltas"/>.
-/// The first capture (master 072d8803) also swept the printed
+/// output and does not fail. The first capture (master 072d8803) also swept the printed
 /// goldens; one of them analyzed or threw depending on the run's test order, so they were dropped and the baseline was
 /// captured again from master, with no production change in between. The keys were later changed from running indexes to
 /// path plus ordinal as a pure re-key: every body is byte-identical. Blind spots: a per-unit set of identities (a swap at two
@@ -65,9 +65,8 @@ public class OverloadSweepTests {
     /// </summary>
     private static readonly (string Identity, string Why)[] ExplainedAdditions = [
         ("System.Object.GetType()",
-         "16d: the generated RuntimeSupport ActionScope.Touch failure path names the unsupported instance's runtime type"),
-        ("System.Type.get_FullName()",
-         "16d: the generated RuntimeSupport ActionScope.Touch failure path reads the runtime type's full name"),
+         "16d: the generated RuntimeSupport ActionScope.Touch failure path names the unsupported instance's runtime type; "
+         + "support-scaffold-only (no module-level site emits get_Type)"),
     ];
 
     /// <summary>
@@ -80,12 +79,19 @@ public class OverloadSweepTests {
     /// else still fails. Pinned below.
     /// </summary>
     private static readonly (string Identity, string Why)[] ExplainedSites = [
-        ("System.Object.GetType()",
-         "16d: the generated RuntimeSupport ActionScope.Touch failure path names the unsupported instance's runtime type"),
         ("System.Type.get_FullName()",
-         "16d: the generated RuntimeSupport ActionScope.Touch failure path reads the runtime type's full name"),
-        ("System.String.get_Length()",
-         "16d: the generated RuntimeSupport failure and storage strings read lengths without a rebind"),
+         "16d: the generated RuntimeSupport ActionScope.Touch failure path reads the runtime type's full name; "
+         + "support-scaffold-only (no module-level site emits get_FullName)"),
+    ];
+
+    /// <summary>
+    /// Corpus snippets excluded from the sweep because they are not standalone units. Each row names the snippet
+    /// and why it cannot be compared as one.
+    /// </summary>
+    private static readonly (string Key, string Why)[] ExplainedExclusions = [
+        ("csharp src/Poly.Tests/Interpretation/RecordAndDimTests.cs #6",
+         "16d review round 2: this Roslyn harness snippet contains `using Poly.Runtime;` and analyzed only when the CLR "
+         + "Poly.Runtime assembly happened to be loaded; it is not a standalone unit"),
     ];
 
     private static string WithoutExplainedAdditions(string body) =>
@@ -199,6 +205,20 @@ public class OverloadSweepTests {
             .IsEqualTo("  errors: 0\n  X.M(Int32)\n");
     }
 
+    // Excluded corpus entries are explained and absent from the sweep; each key names a real corpus source.
+    [Test]
+    public async Task ExplainedExclusions_AreNotStandaloneUnits() {
+        var keys = Sweep.Value.Select(static e => e.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var (key, why) in ExplainedExclusions) {
+            await Assert.That(keys.Contains(key)).IsFalse().Because(why);
+            var rest = key["csharp ".Length..];
+            var hash = rest.LastIndexOf(" #", StringComparison.Ordinal);
+            var path = hash > 0 ? rest[..hash] : rest;
+            await Assert.That(NodeFactCorpus.Units.Any(u => u.Source.StartsWith(path + ": ", StringComparison.Ordinal)))
+                .IsTrue().Because(why);
+        }
+    }
+
     // Each explained site is a real identity of the run, of a method with one overload, so a line can only appear or move.
     [Test]
     public async Task ExplainedSites_AreSitesOfASingleOverloadMethod() {
@@ -261,7 +281,10 @@ public class OverloadSweepTests {
             var path = separator > 0 ? source[..separator] : "?";
             var ordinal = ordinals.GetValueOrDefault(path);
             ordinals[path] = ordinal + 1;
-            entries.Add(($"csharp {path} #{ordinal}", SweepCSharp(unit)));
+            var key = $"csharp {path} #{ordinal}";
+            if (ExplainedExclusions.Any(entry => string.Equals(entry.Key, key, StringComparison.Ordinal)))
+                continue;
+            entries.Add((key, SweepCSharp(unit)));
         }
         return entries;
     }

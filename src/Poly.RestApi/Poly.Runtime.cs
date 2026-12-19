@@ -3,6 +3,7 @@
 #nullable enable
 
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using Poly.Runtime;
 
 namespace Poly.Runtime;
@@ -149,6 +150,16 @@ public sealed record DomainResult<T> : Poly.Runtime.IDomainResult
             throw new System.ArgumentNullException("message");
         }
         return new Poly.Runtime.DomainResult<T>(default(T)!, Poly.Runtime.DomainFailure.Constraint(message));
+    }
+    public bool TryGetValue([MaybeNullWhen(false)] out T value)
+    {
+        if (this.IsSuccess)
+        {
+            value = this._value;
+            return true;
+        }
+        value = default(T)!;
+        return false;
     }
     private bool PrintMembers(System.Text.StringBuilder builder)
     {
@@ -462,7 +473,7 @@ public interface IStoragePort
 
 public static class KeyCodec
 {
-    public static string Canonical(object?[] parts)
+    public static string Canonical(params object?[] parts)
     {
         if (parts == null)
         {
@@ -475,14 +486,7 @@ public static class KeyCodec
         }
         return builder.ToString();
     }
-    public static string Canonical(string entity, string property, string value)
-    {
-        var parts = new object[3];
-        parts[0] = entity;
-        parts[1] = property;
-        parts[2] = value;
-        return Poly.Runtime.KeyCodec.Canonical(parts);
-    }
+    public static string Canonical(string entity, string property, string value) => Poly.Runtime.KeyCodec.Canonical((object?)entity, property, value);
     private static void AppendPart(System.Text.StringBuilder builder, object? part)
     {
         if (part == null)

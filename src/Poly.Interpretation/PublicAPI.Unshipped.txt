@@ -948,3 +948,6 @@ Poly.Interpretation.RecordClrBoundaryException.Boundary.get -> string!
 Poly.Interpretation.RecordClrBoundaryException.RecordClrBoundaryException(string! recordType, string! boundary) -> void
 Poly.Interpretation.RecordClrBoundaryException.RecordType.get -> string!
 static Poly.Interpretation.Interpreter.TryCompile(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, Poly.Introspection.ITypeSystem! typeSystem, System.Action<Poly.AbstractSyntax.Analysis.AnalysisContext!>? setup, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>! rootParameters, Poly.Interpretation.Vm.VmStaticScope! staticScope, System.Collections.Generic.IReadOnlyList<string!>! usings) -> Poly.Interpretation.CompileResult
+Poly.Interpretation.SyntaxBagTypes
+static Poly.Interpretation.SyntaxBagTypes.IsStoragePort(object? instance) -> bool
+static Poly.Interpretation.SyntaxBagTypes.TypeOf(object? instance) -> Poly.AbstractSyntax.Analysis.AstTypeDefinition?

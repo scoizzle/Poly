@@ -597,7 +597,7 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
     // family (its members are string constants), not a bag.
     private Type BagRuntimeType => typeof(IDictionary<string, object>);
     public Type RuntimeType => _node.Form == TypeDeclarationForm.Enum
-        ? typeof(string)
+        ? Type.GetType("System.String")!
         : BagRuntimeType;
 
     public ITypeDefinition? BaseType => _baseType.Value;
@@ -1680,7 +1680,7 @@ public sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefin
         ElementType = element;
         Kind = kind;
         _item = new AstCollectionItemProperty(this, element);
-        var listType = Type.GetType("System.Collections.IList")!;
+        var listType = typeof(System.Collections.IList);
         _count = ClrTypeDefinitionRegistry.Shared
             .GetTypeDefinition(listType)
             ?.Properties.FirstOrDefault(p => string.Equals(p.Name, "Count", StringComparison.Ordinal));

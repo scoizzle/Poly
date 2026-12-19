@@ -141,6 +141,8 @@ public sealed class CSharpWriter {
             names.Add("System");
         if (UsesCollections(body))
             names.Add("System.Collections.Generic");
+        if (UsesCodeAnalysis(body))
+            names.Add("System.Diagnostics.CodeAnalysis");
         if (UsesConstraintFailure(body) || UsesDomainResult(body))
             names.Add("Poly.Runtime");
         var ordered = new List<string>(names);
@@ -229,15 +231,18 @@ public sealed class CSharpWriter {
     private static string Header(string text) {
         var system = UsesSystem(text);
         var collections = UsesCollections(text);
+        var codeAnalysis = UsesCodeAnalysis(text);
         var constraintFailure = UsesConstraintFailure(text);
         var domainResult = UsesDomainResult(text);
 
         var header = new StringBuilder("#nullable enable\n");
-        if (system || collections) {
+        if (system || collections || codeAnalysis) {
             if (system)
                 header.AppendLine("using System;");
             if (collections)
                 header.AppendLine("using System.Collections.Generic;");
+            if (codeAnalysis)
+                header.AppendLine("using System.Diagnostics.CodeAnalysis;");
             header.AppendLine();
         }
         if (constraintFailure || domainResult) {
@@ -1841,6 +1846,11 @@ public sealed class CSharpWriter {
         || ContainsIdentifier(text, "Dictionary")
         || ContainsIdentifier(text, "HashSet")
         || ContainsIdentifier(text, "ISet");
+
+    /// <summary>The nullable-flow attribute namespace the printed support and attributed
+    /// declarations need: the C# name of a <c>MaybeNullWhen</c> annotation.</summary>
+    private static bool UsesCodeAnalysis(string text) =>
+        ContainsIdentifier(text, "MaybeNullWhen");
 
     /// <summary>The shared result family's namespace: the type the printed members
     /// return and call.</summary>

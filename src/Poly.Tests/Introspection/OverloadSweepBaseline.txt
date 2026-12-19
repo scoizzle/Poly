@@ -1,6 +1,7 @@
 ## poly file demo/live/checkout.poly
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -43,6 +44,7 @@
   System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Remove(System.String)
 ## poly file demo/live/domain.poly
   errors: 0
+  System.String.get_Length()
   System.Object.Equals(System.Object,System.Object)
   System.ArgumentNullException.ctor(System.String)
   System.ArgumentException.ctor(System.String,System.String)
@@ -108,6 +110,7 @@
   System.InvalidOperationException.ctor(System.String)
   System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor(System.Collections.Generic.IEnumerable`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.Text.StringBuilder.Append(System.String)
   System.Text.StringBuilder.Append(System.Boolean)
@@ -152,6 +155,7 @@
   System.DateTime.get_UtcNow()
   System.DateOnly.FromDateTime(System.DateTime)
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -202,6 +206,7 @@
   System.InvalidOperationException.ctor(System.String)
   System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor(System.Collections.Generic.IEnumerable`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.Text.StringBuilder.Append(System.String)
   System.Text.StringBuilder.Append(System.Boolean)
@@ -248,6 +253,7 @@
   errors: 0
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -291,6 +297,7 @@
 ## poly file docs/missions/evolve-2026-10-14/durtype.poly
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -341,6 +348,7 @@
   System.InvalidOperationException.ctor(System.String)
   System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor(System.Collections.Generic.IEnumerable`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.Text.StringBuilder.Append(System.String)
   System.Text.StringBuilder.Append(System.Boolean)
@@ -389,6 +397,7 @@
   System.InvalidOperationException.ctor(System.String)
   System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor(System.Collections.Generic.IEnumerable`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.Text.StringBuilder.Append(System.String)
   System.Text.StringBuilder.Append(System.Boolean)
@@ -431,6 +440,7 @@
   errors: 0
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -477,6 +487,7 @@
   status: analysis-errors DMLIB001
 ## poly file docs/probes/dogfood/crm.poly
   errors: 0
+  System.String.get_Length()
   System.Object.Equals(System.Object,System.Object)
   System.Text.RegularExpressions.Regex.IsMatch(System.String,System.String)
   System.String.Concat(System.Object,System.Object,System.Object)
@@ -539,6 +550,7 @@
   System.InvalidOperationException.ctor(System.String)
   System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor(System.Collections.Generic.IEnumerable`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.Text.StringBuilder.Append(System.String)
   System.Text.StringBuilder.Append(System.Boolean)
@@ -579,6 +591,7 @@
   System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Remove(System.String)
 ## poly file docs/probes/dogfood/hotel.poly
   errors: 0
+  System.String.get_Length()
   System.Collections.ICollection.get_Count()
   System.Collections.IList.Clear()
   System.Object.Equals(System.Object,System.Object)
@@ -640,6 +653,7 @@
   System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor(System.Collections.Generic.IEnumerable`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.Text.StringBuilder.Append(System.String)
   System.Text.StringBuilder.Append(System.Boolean)
@@ -683,6 +697,7 @@
   System.Collections.ICollection.get_Count()
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -728,6 +743,7 @@
   System.Collections.ICollection.get_Count()
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -773,6 +789,7 @@
   System.Collections.ICollection.get_Count()
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -817,6 +834,7 @@
   errors: 0
   System.Text.RegularExpressions.Regex.IsMatch(System.String,System.String)
   System.Object.Equals(System.Object,System.Object)
+  System.String.get_Length()
   System.Collections.ICollection.get_Count()
   System.Collections.IList.Clear()
   System.String.Concat(System.Object,System.Object,System.Object)
@@ -870,6 +888,7 @@
   System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Remove(System.String)
 ## poly file docs/probes/fleet-eval/09-transport/clinic.poly
   errors: 0
+  System.String.get_Length()
   System.Text.RegularExpressions.Regex.IsMatch(System.String,System.String)
   System.Object.Equals(System.Object,System.Object)
   System.Collections.IList.Clear()
@@ -917,6 +936,7 @@
   System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Remove(System.String)
 ## poly file docs/probes/fleet-eval/09-transport/orders.poly
   errors: 0
+  System.String.get_Length()
   System.Object.Equals(System.Object,System.Object)
   System.Collections.IList.Clear()
   System.String.Concat(System.Object,System.Object,System.Object)
@@ -964,6 +984,7 @@
   System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Remove(System.String)
 ## poly file docs/probes/fleet-eval/09-transport/warehouse.poly
   errors: 0
+  System.String.get_Length()
   System.Text.RegularExpressions.Regex.IsMatch(System.String,System.String)
   System.String.Concat(System.Object,System.Object,System.Object)
   System.Object.Equals(System.Object,System.Object)
@@ -1020,6 +1041,7 @@
   System.InvalidOperationException.ctor(System.String)
   System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor(System.Collections.Generic.IEnumerable`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.Text.StringBuilder.Append(System.String)
   System.Text.StringBuilder.Append(System.Boolean)
@@ -1069,6 +1091,7 @@
   System.InvalidOperationException.ctor(System.String)
   System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor(System.Collections.Generic.IEnumerable`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.Text.StringBuilder.Append(System.String)
   System.Text.StringBuilder.Append(System.Boolean)
@@ -1109,6 +1132,7 @@
   System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Remove(System.String)
 ## poly file docs/probes/scratch-2026-10-14/banking.poly
   errors: 0
+  System.String.get_Length()
   System.String.Concat(System.Object,System.Object,System.Object)
   System.Object.Equals(System.Object,System.Object)
   System.Collections.IList.Clear()
@@ -1159,6 +1183,7 @@
   System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Remove(System.String)
 ## poly file docs/probes/scratch-2026-10-14/fleet.poly
   errors: 0
+  System.String.get_Length()
   System.Object.Equals(System.Object,System.Object)
   System.Collections.IList.Clear()
   System.Object.ReferenceEquals(System.Object,System.Object)
@@ -1208,6 +1233,7 @@
   System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Remove(System.String)
 ## poly file docs/probes/scratch-2026-10-14/gym.poly
   errors: 0
+  System.String.get_Length()
   System.String.Concat(System.Object,System.Object,System.Object)
   System.Object.Equals(System.Object,System.Object)
   System.Collections.IList.Clear()
@@ -1266,6 +1292,7 @@
   System.Text.RegularExpressions.Regex.IsMatch(System.String,System.String)
   System.Object.Equals(System.Object,System.Object)
   System.Collections.IList.Clear()
+  System.String.get_Length()
   System.Collections.ICollection.get_Count()
   System.Object.ReferenceEquals(System.Object,System.Object)
   System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor()
@@ -1324,6 +1351,7 @@
   System.InvalidOperationException.ctor(System.String)
   System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor(System.Collections.Generic.IEnumerable`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.Text.StringBuilder.Append(System.String)
   System.Text.StringBuilder.Append(System.Boolean)
@@ -1378,6 +1406,7 @@
   System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor(System.Collections.Generic.IEnumerable`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])
   System.DateOnly.AddDays(System.Int32)
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.Text.StringBuilder.Append(System.String)
   System.Text.StringBuilder.Append(System.Boolean)
@@ -1420,6 +1449,7 @@
   status: analysis-errors DMEFF011,DMEFF011,DMSTR006
 ## poly file docs/probes/scratch-2026-10-14/roastery.poly
   errors: 0
+  System.String.get_Length()
   System.String.Concat(System.Object,System.Object,System.Object)
   System.Object.Equals(System.Object,System.Object)
   System.Collections.IList.Clear()
@@ -1471,6 +1501,7 @@
 ## poly file docs/probes/smoke/smoke.poly
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -1513,6 +1544,7 @@
   System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Remove(System.String)
 ## poly file src/Poly.RestApi/library.poly
   errors: 0
+  System.String.get_Length()
   System.String.Concat(System.Object,System.Object,System.Object)
   System.Object.Equals(System.Object,System.Object)
   System.Text.RegularExpressions.Regex.IsMatch(System.String,System.String)
@@ -1569,6 +1601,7 @@
   errors: 0
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -1612,6 +1645,7 @@
 ## poly wrapper entity-stage-effects
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -1655,6 +1689,7 @@
 ## poly wrapper entity-stage-list
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -1698,6 +1733,7 @@
 ## poly wrapper entity-stage-require
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -1741,6 +1777,7 @@
 ## poly wrapper enum-defaults
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -1784,6 +1821,7 @@
 ## poly wrapper order-minimal
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -1827,6 +1865,7 @@
 ## poly wrapper patron-loans
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -1870,6 +1909,7 @@
 ## poly wrapper policy-facts
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -1913,6 +1953,7 @@
 ## poly wrapper policy-gate
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -1957,6 +1998,7 @@
   errors: 0
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2001,6 +2043,7 @@
   errors: 0
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2044,6 +2087,7 @@
 ## poly wrapper time-facts
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2087,6 +2131,7 @@
 ## poly wrapper top-default
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2135,6 +2180,7 @@
   errors: 0
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2179,6 +2225,7 @@
   errors: 0
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2228,6 +2275,7 @@
 ## poly guide domain MyDomain #0
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2271,6 +2319,7 @@
 ## poly guide Color: enum { #0
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2319,6 +2368,7 @@
   errors: 0
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2363,6 +2413,7 @@
   errors: 0
   System.String.Concat(System.Object,System.Object,System.Object)
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2406,6 +2457,7 @@
 ## poly guide Token: entity { #0
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2450,6 +2502,7 @@
   errors: 0
   System.Object.Equals(System.Object,System.Object)
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2492,6 +2545,7 @@
   System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Remove(System.String)
 ## poly guide Color: enum iri("https://example.com/Color") { #0
   errors: 0
+  System.String.get_Length()
   System.ArgumentNullException.ctor(System.String)
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
@@ -2542,6 +2596,7 @@
 ## poly guide OrderLine: entity { #0
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2586,6 +2641,7 @@
   errors: 0
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2629,6 +2685,7 @@
 ## poly guide Draft: stage { #0
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2672,6 +2729,7 @@
 ## poly guide HasNote: policy { Note is not null } #0
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2715,6 +2773,7 @@
 ## poly guide Active: stage { #0
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2762,6 +2821,7 @@
 ## poly guide domain Orders #0
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2806,6 +2866,7 @@
   errors: 0
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2850,6 +2911,7 @@
   errors: 0
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2895,6 +2957,7 @@
   System.NotSupportedException.ctor(System.String)
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2938,6 +3001,7 @@
 ## poly guide // Not product: -> Number from assign alone (analysis error) #0
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -2982,6 +3046,7 @@
   errors: 0
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -3027,6 +3092,7 @@
 ## poly guide PositiveTotal: policy { Total > 0 } #0
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -3077,6 +3143,7 @@
   System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor(System.Collections.Generic.IEnumerable`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.Text.StringBuilder.Append(System.String)
   System.Text.StringBuilder.Append(System.Boolean)
@@ -3120,6 +3187,7 @@
 ## poly guide IsAdult: policy { Age >= 18 } #0
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -3169,6 +3237,7 @@
   System.Collections.ICollection.get_Count()
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -3214,6 +3283,7 @@
 ## poly guide domain Tasks #0
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -3259,6 +3329,7 @@
 ## poly guide function Add(a: Number, b: Number): Number = a + b #0
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -3302,6 +3373,7 @@
 ## poly guide Cart: entity { #0
   errors: 0
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -3346,6 +3418,7 @@
   errors: 0
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -3391,6 +3464,7 @@
   System.Object.Equals(System.Object,System.Object)
   System.Collections.IList.Clear()
   System.ArgumentNullException.ctor(System.String)
+  System.String.get_Length()
   System.ArgumentException.ctor(System.String,System.String)
   System.InvalidOperationException.ctor(System.String)
   System.Text.StringBuilder.Append(System.String)
@@ -3949,6 +4023,7 @@
   errors: 0
 ## csharp src/Poly.Tests/Interpretation/CSharpScriptTests.cs #1
   errors: 0
+  System.String.get_Length()
 ## csharp src/Poly.Tests/Interpretation/CSharpScriptTests.cs #2
   errors: 2
 ## csharp src/Poly.Tests/Interpretation/CSharpScriptTests.cs #3
@@ -4420,26 +4495,6 @@
   errors: 0
 ## csharp src/Poly.Tests/Interpretation/RecordAndDimTests.cs #5
   errors: 0
-## csharp src/Poly.Tests/Interpretation/RecordAndDimTests.cs #6
-  errors: 4
-  Poly.Runtime.DomainFailure.Required(System.String,System.String,System.String)
-  Poly.Runtime.DomainResult.Success()
-  Poly.Runtime.DomainResult`1[[System.Int32, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Success(System.Int32)
-  Poly.Runtime.DomainFailure.Equals(Poly.Runtime.DomainFailure)
-  Poly.Runtime.DomainResult.Equals(Poly.Runtime.DomainResult)
-  Poly.Runtime.DomainResult`1[[System.Int32, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Equals(Poly.Runtime.DomainResult`1[[System.Int32, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])
-  Poly.Runtime.DomainFailure.Range(System.String,System.String,System.String)
-  Poly.Runtime.DomainResult.Failure(Poly.Runtime.DomainFailure)
-  Poly.Runtime.DomainResult`1[[System.Int32, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Failure(Poly.Runtime.DomainFailure)
-  Poly.Runtime.DomainResult.get_IsSuccess()
-  Poly.Runtime.DomainResult`1[[System.Int32, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_IsSuccess()
-  Poly.Runtime.IDomainResult.get_IsSuccess()
-  Poly.Runtime.DomainResult.ToString()
-  Poly.Runtime.DomainFailure.ToString()
-  Poly.Runtime.DomainResult`1[[System.Int32, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ToString()
-  Poly.Runtime.DomainResult`1[[System.Int32, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()
-  Poly.Runtime.DomainFailure.GetHashCode()
-  System.Object.ReferenceEquals(System.Object,System.Object)
 ## csharp src/Poly.Tests/Interpretation/RecordReviewFollowupTests.cs #0
   errors: 1
 ## csharp src/Poly.Tests/Interpretation/RecordReviewFollowupTests.cs #1
@@ -4963,6 +5018,7 @@
   errors: 5
   System.InvalidOperationException.ctor(System.String)
   System.Exception.get_Message()
+  System.String.get_Length()
 ## csharp src/Poly.Tests/Interpretation/SyntaxClassToStringTests.cs #0
   errors: 0
 ## csharp src/Poly.Tests/Interpretation/SyntaxClassToStringTests.cs #1

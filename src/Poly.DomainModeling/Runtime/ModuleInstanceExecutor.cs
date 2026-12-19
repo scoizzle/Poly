@@ -34,6 +34,7 @@ public sealed partial class ModuleInstanceExecutor {
     private readonly ITypeSystem _moduleTypeSystem;
     private readonly AnalysisResult _analysis;
     private IReadOnlyList<TypeDefinitionNode> _module;
+    private Dictionary<TypeDefinitionNode, string> _moduleEntities = null!;
     private IReadOnlyList<ITypeSource> _types;
     private AstTypeRegistry _declarations;
     private readonly VmStaticScope _staticScope = new();
@@ -79,6 +80,7 @@ public sealed partial class ModuleInstanceExecutor {
         ArgumentNullException.ThrowIfNull(domain);
         _domain = domain;
         _module = [.. RuntimeAnalysisCache.GetOrLower(domain).Select(BindParameterBodies)];
+        _moduleEntities = MapModuleEntities(_module);
         _analysis = RuntimeAnalysisCache.Analysis(domain);
         _moduleTypeSystem = RuntimeAnalysisCache.Session(domain).ModuleTypeSystem;
         (_types, _declarations) = BuildTypes(_module, _moduleTypeSystem);
@@ -338,51 +340,39 @@ public sealed partial class ModuleInstanceExecutor {
         foreach (var bag in _born) {
             if (_byBag.ContainsKey(bag))
                 continue;
-            var entityName = InferEntity(bag);
-            if (entityName is null)
+            if (EntityNameOf(bag) is not { } entityName)
                 continue;
             adopted.Add(Register(entityName, bag));
         }
         return adopted;
     }
 
-    private string? InferEntity(IDictionary<string, object?> bag) {
-        string? best = null;
-        var bestHits = 0;
-        var tied = false;
+    private Dictionary<TypeDefinitionNode, string> MapModuleEntities(IReadOnlyList<TypeDefinitionNode> module) {
+        var byNode = new Dictionary<TypeDefinitionNode, string>(
+            System.Collections.Generic.ReferenceEqualityComparer.Instance);
         foreach (var entity in _domain.Types.OfType<Entity>()) {
-            var hits = 0;
-            var foreign = false;
-            foreach (var key in bag.Keys) {
-                if (string.Equals(key, "CurrentStage", StringComparison.Ordinal) || key.StartsWith('_'))
-                    continue;
-                if (entity.Properties.Any(p => string.Equals(p.Name, key, StringComparison.Ordinal))
-                    || entity.Navigations.Any(n => string.Equals(n.Name, key, StringComparison.Ordinal)))
-                    hits++;
-                else
-                    foreign = true;
-            }
-            if (foreign || hits == 0)
-                continue;
-            if (hits > bestHits) {
-                best = entity.Name;
-                bestHits = hits;
-                tied = false;
-            }
-            else if (hits == bestHits) {
-                tied = true;
-            }
+            var node = module.FirstOrDefault(t => string.Equals(t.Name, entity.Name, StringComparison.Ordinal));
+            if (node is not null)
+                byNode[node] = entity.Name;
         }
-        return tied ? null : best;
+        return byNode;
     }
+
+    /// <summary>
+    /// The module entity a newly allocated bag belongs to, decided only by the bag's recorded
+    /// Syntax type. Support bags (<c>DomainResult</c>, <c>DomainFailure</c>, <c>CreatedInstance</c>,
+    /// and the rest) and untagged host dictionaries fail closed.
+    /// </summary>
+    private string? EntityNameOf(IDictionary<string, object?> bag) =>
+        SyntaxBagTypes.TypeOf(bag) is { } tag
+        && _moduleEntities.TryGetValue(tag.Syntax, out var entityName)
+            ? entityName
+            : null;
 
     private void CaptureBorn(Poly.Interpretation.Vm.VmManagedObjectHeap heap) {
         for (var i = 1; i < heap.Count; i++) {
-            switch (heap.Get(i)) {
-                case IDictionary<string, object?> dict:
-                    _born.Add(dict);
-                    break;
-            }
+            if (heap.Get(i) is IDictionary<string, object?> dict && EntityNameOf(dict) is not null)
+                _born.Add(dict);
         }
     }
 
@@ -432,6 +422,7 @@ public sealed partial class ModuleInstanceExecutor {
         // Nested When calls compile against the type provider, not the cache list.
         // Rebuild so the next action sees the replaced or cleared handler.
         _module = [.. module.Select(BindParameterBodies)];
+        _moduleEntities = MapModuleEntities(_module);
         (_types, _declarations) = BuildTypes(_module, _moduleTypeSystem);
         _compiled.Clear();
         _bound.Clear();

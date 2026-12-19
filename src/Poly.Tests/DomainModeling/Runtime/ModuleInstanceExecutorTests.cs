@@ -1193,4 +1193,82 @@ public sealed class ModuleInstanceExecutorTests {
         if (outcome is not null)
             await Assert.That(outcome.Succeeded).IsTrue().Because(outcome.Error ?? "");
     }
+
+    // A VM support bag (DomainResult {Error}) left on the heap must not be adopted as an instance of an
+    // entity that happens to declare a property named like its keys.
+    [Test]
+    public async Task Invoke_EntityWithErrorProperty_RegistersNoPhantomInstance() {
+        var (_, _, exec) = EvolvedDomain.Executable("""
+            domain J
+            Job: entity {
+              Error: Text optional
+              N: Number default(0)
+              Bump: action { assign N to N + 1 }
+            }
+            """);
+        var job = exec.Create("Job", new Dictionary<string, object?>());
+        await Assert.That(job.Succeeded).IsTrue();
+        await Assert.That(exec.Instances.Count).IsEqualTo(1);
+        var bumped = exec.Invoke(job.Instance!, "Bump", null);
+        await Assert.That(bumped.Succeeded).IsTrue();
+        await Assert.That(bumped.CreatedChildren.Count).IsEqualTo(0);
+        await Assert.That(exec.Instances.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Invoke_EntityWithDomainFailureShape_RegistersNoPhantomInstance() {
+        const string dsl = """
+            domain J
+            Job: entity {
+              Kind: Text optional
+              Message: Text optional
+              ElementPath: Text optional
+              Guard: Text optional
+              N: Number default(0)
+              Bump: action { assign N to N + 1 }
+            }
+            """;
+        var domain = StorageDomain.Lowered(dsl);
+        var failure = new Variable("__df");
+        ReplaceBody(domain, "Job", "Bump", new Block([
+            new Assignment(failure, new Invoke(
+                new Member(new TypeReference("Poly.Runtime.DomainFailure"), "Required"),
+                new Constant("a message"), new Constant("Job.N"))),
+            new Return(new Invoke(new Member(new NamedTypeReference("DomainResult"), "Success"))),
+        ], [failure]));
+        var exec = new ModuleInstanceExecutor(domain);
+        var job = exec.Create("Job", new Dictionary<string, object?>());
+        await Assert.That(job.Succeeded).IsTrue();
+        await Assert.That(exec.Instances.Count).IsEqualTo(1);
+
+        var bumped = exec.Invoke(job.Instance!, "Bump", null);
+
+        await Assert.That(bumped.Succeeded).IsTrue();
+        await Assert.That(bumped.CreatedChildren.Count).IsEqualTo(0);
+        await Assert.That(exec.Instances.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Invoke_EntityWithCreatedInstanceShape_RegistersNoPhantomInstance() {
+        const string dsl = """
+            domain J
+            Job: entity {
+              Instance: Text optional
+              Entity: Text optional
+              kids: many Kid
+              Make: action { create in kids { Name: "k" } }
+            }
+            Kid: entity { Name: Text }
+            """;
+        var (_, _, exec) = EvolvedDomain.Executable(dsl);
+        var job = exec.Create("Job", new Dictionary<string, object?>());
+        await Assert.That(job.Succeeded).IsTrue();
+
+        var made = exec.Invoke(job.Instance!, "Make", null);
+
+        await Assert.That(made.Succeeded).IsTrue();
+        await Assert.That(made.CreatedChildren.Count).IsEqualTo(1);
+        await Assert.That(exec.Instances.Select(i => i.EntityName).Order(StringComparer.Ordinal).ToArray())
+            .IsEquivalentTo(["Job", "Kid"]);
+    }
 }

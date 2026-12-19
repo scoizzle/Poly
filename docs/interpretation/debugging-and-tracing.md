@@ -193,6 +193,74 @@ Visible in TUnit via `--show-stderr`:
 dotnet run --project Poly.Tests/Poly.Tests.csproj -- --show-stderr
 ```
 
+## Tracing the VM (System.Diagnostics.Activity)
+
+`VmTracer` (`src/Poly.Interpretation/Vm/VmTracer.cs`) exposes one `ActivitySource`,
+`Poly.Interpretation.Vm`, so tests and agents can see what a simulation did.
+
+### Capturing a trace
+
+Pair an `ActivityListener` on the source with `VmTracer.Attach()` (an async-local
+scope). With no listener or attachment the VM takes its existing single null
+check and emits nothing; `CompilationMode.NoDebug` emits no tracing code at all.
+
+```csharp
+using System.Diagnostics;
+
+using var trace = VmTracer.Attach();
+using var listener = new ActivityListener {
+    ShouldListenTo = source => source.Name == "Poly.Interpretation.Vm",
+    Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+    SampleUsingParentId = (ref ActivityCreationOptions<string> _) => ActivitySamplingResult.AllDataAndRecorded,
+};
+ActivitySource.AddActivityListener(listener);
+
+using var result = CSharpInterpreter.Execute(program);
+```
+
+One `vm.run` root Activity is started per Normal-mode VM run. The shape is:
+
+| Activity / event | Tags |
+|------------------|-------|
+| `vm.run` | `element.path` inherited from an enclosing simulation Activity, when present |
+| `vm.call` child | `method` (name or `<lambda>`), `arg.<parameter>` values, inherited `element.path` |
+| `statement` event | `node.kind` (type name), `node.id`, `source.position` (`line:column` when the node carries one), `element.path` when supplied, `local.<name>` for decoded frame locals |
+
+A thrown exception marks the call and run Activities with `ActivityStatusCode.Error`
+and adds an `exception` event tagged `exception.type` and `exception.message`;
+the exception still propagates unchanged.
+
+Tracing composes with `VmDebugger`: the tracer uses a separate `VmState.TraceHook`
+that `VmState.DebugHook` chains with the debugger's hook, so both observe the same
+run without clobbering each other.
+
+### Domain simulations
+
+`ModuleInstanceExecutor` emits `module.invoke` and `module.create` Activities on
+`Poly.DomainModeling.Simulation` (or on the `ActivitySource` passed to its
+constructor), tagged with `kind`, `entity`, `method` and `element.path`
+(`Entity.Method`). The VM's `vm.run` and its call/statement children nest under
+the operation Activity, so every statement event in a simulation carries the
+operation's `element.path` as well.
+
+### Test helper
+
+Use `VmTraceCapture` (`src/Poly.Tests/TestHelpers/VmTraceCapture.cs`) in tests:
+
+```csharp
+using var capture = VmTraceCapture.Start();
+using var exec = CSharpInterpreter.Execute(program);
+
+Console.WriteLine(capture.Dump()); // indented Activity / event / tag tree
+```
+
+`VmTraceCapture` adds an `ActivityListener` for the VM and simulation sources,
+attaches the tracer, and gates sampling with an `AsyncLocal` capture marker so
+parallel tests never capture each other's activities. `capture.Activities` and
+`capture.All` expose the typed tree (`TracedActivity`, `TracedEvent`, `TracedTag`)
+for assertions on names, tag values and `ElementPath`; `ToString()` returns the
+same indented dump as `Dump()`.
+
 ## Configuring Compilation Mode
 
 ```csharp

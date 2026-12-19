@@ -63,6 +63,7 @@ public class PolyMcpTests {
         await Assert.That(patterns.Any(p => Regex.IsMatch("/repo/src/Poly/bin/Debug/net11.0/Poly mcp", p))).IsTrue();
         await Assert.That(patterns.Any(p => Regex.IsMatch("dotnet run --project ./src/Poly/Poly.csproj -- check", p))).IsFalse();
         await Assert.That(patterns.Any(p => Regex.IsMatch("/repo/src/Poly/bin/Debug/net11.0/Poly check", p))).IsFalse();
+        await Assert.That(patterns.Any(p => Regex.IsMatch("/Users/x/.dotnet/tools/poly mcp", p))).IsFalse();
     }
 
     /// <summary>The launch path opencode uses, <c>dotnet run --project … -- mcp</c>, serves the initialize result

@@ -21,7 +21,7 @@ internal static class PolyApp {
                 WriteHelp(root, command: null, stderr);
                 return 1;
             }
-            var parseResult = root.Parse(args);
+            var parseResult = Parse(root, args);
             if (parseResult.Errors.Count > 0 && parseResult.Action is not HelpAction) {
                 foreach (var error in parseResult.Errors)
                     stderr.WriteLine($"poly: {error.Message}");
@@ -34,13 +34,16 @@ internal static class PolyApp {
                 Error = stderr,
                 EnableDefaultExceptionHandler = false,
             };
-            return parseResult.Invoke(configuration);
+            return parseResult.InvokeAsync(configuration).GetAwaiter().GetResult();
         }
         catch (Exception ex) {
             stderr.WriteLine($"poly: unexpected failure: {ex}");
             return 2;
         }
     }
+
+    private static ParseResult Parse(Command root, string[] args) =>
+        root.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null });
 
     private static void WriteHelp(Command root, string? command, TextWriter writer) {
         string[] args = command is null ? ["--help"] : [command, "--help"];
@@ -49,7 +52,7 @@ internal static class PolyApp {
             Error = writer,
             EnableDefaultExceptionHandler = false,
         };
-        root.Parse(args).Invoke(configuration);
+        Parse(root, args).InvokeAsync(configuration).GetAwaiter().GetResult();
     }
 
     internal static int RunOptions(

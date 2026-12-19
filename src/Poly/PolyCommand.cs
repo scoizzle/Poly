@@ -17,8 +17,8 @@ internal static class PolyCommand {
     internal static IReadOnlyList<Command> HostCommands(PolyIo io) => [
         BuildCheck("build", build: true, io),
         BuildCheck("check", build: false, io),
-        Lsp(io),
-        Mcp(io),
+        Lsp(),
+        Mcp(),
     ];
 
     internal static Command CreateRoot(PolyIo io) {
@@ -39,27 +39,38 @@ internal static class PolyCommand {
             Description = "A .poly file or a directory of *.poly files (not recursive). With no path and piped stdin, stdin is one document.",
             Arity = ArgumentArity.ZeroOrMore,
         };
+        paths.Validators.Add(result => {
+            foreach (var token in result.Tokens) {
+                if (token.Value is { } value && value.StartsWith("--", StringComparison.Ordinal))
+                    result.AddError($"Unknown option '{value}'.");
+            }
+        });
         command.Arguments.Add(paths);
 
-        Option<string?>? outOption = null;
+        Option<string[]>? outOption = null;
         if (build) {
-            outOption = ValueOption("--out", "Output directory (default ./poly-out).");
-            outOption.DefaultValueFactory = _ => "./poly-out";
+            outOption = ValueOption("--out", "Output directory.");
+            outOption.DefaultValueFactory = _ => ["./poly-out"];
             command.Options.Add(outOption);
         }
         var seedOption = ValueOption("--seed", "omit: implicit set [storage, persistence]; authoring: alias for it; language: no ids.");
         var targetOption = ValueOption("--target", "Host target (for example posix); an unknown id is DSL0005.");
         targetOption.Validators.Add(result => {
-            if (result.Tokens.Count == 0 || string.IsNullOrWhiteSpace(result.GetValueOrDefault<string>()))
-                result.AddError("--target needs a value.");
+            if (result.Tokens.Count == 0)
+                return;
+            foreach (var value in result.GetValueOrDefault<string[]>() ?? []) {
+                if (string.IsNullOrWhiteSpace(value))
+                    result.AddError("--target needs a value.");
+            }
         });
         var formatOption = ValueOption("--format", "Diagnostic output format: text or json (default text).");
         formatOption.Validators.Add(result => {
             if (result.Tokens.Count == 0)
                 return;
-            var value = result.GetValueOrDefault<string>();
-            if (value is not ("text" or "json"))
-                result.AddError($"Unknown format '{value}'. Use text or json.");
+            foreach (var value in result.GetValueOrDefault<string[]>() ?? []) {
+                if (value is not ("text" or "json"))
+                    result.AddError($"Unknown format '{value}'. Use text or json.");
+            }
         });
         var warnOption = new Option<bool>("--warn-as-error") {
             Description = "Treat warnings as errors.",
@@ -68,14 +79,16 @@ internal static class PolyCommand {
         verbosityOption.Validators.Add(result => {
             if (result.Tokens.Count == 0)
                 return;
-            var value = result.GetValueOrDefault<string>();
-            if (value is not ("info" or "information" or "hint"))
-                result.AddError($"Unknown verbosity '{value}'. Use info or hint.");
+            foreach (var value in result.GetValueOrDefault<string[]>() ?? []) {
+                if (value is not ("info" or "information" or "hint"))
+                    result.AddError($"Unknown verbosity '{value}'. Use info or hint.");
+            }
         });
         seedOption.Validators.Add(result => {
-            if (result.Tokens.Count == 0)
+            var values = result.GetValueOrDefault<string[]>();
+            if (values is not { Length: > 0 })
                 return;
-            var value = result.GetValueOrDefault<string>();
+            var value = values[^1];
             if (value is not null && ProductCatalog.Catalog.TrySeed(value) is SeedFailure seedFailure)
                 result.AddError(seedFailure.Error.Message);
         });
@@ -103,12 +116,12 @@ internal static class PolyCommand {
         command.SetAction(parseResult => {
             var options = new Options {
                 Command = name,
-                Out = outOption is null ? "./poly-out" : parseResult.GetValue(outOption) ?? "./poly-out",
-                Seed = parseResult.GetValue(seedOption),
-                Target = parseResult.GetValue(targetOption),
-                Format = parseResult.GetValue(formatOption) ?? "text",
+                Out = outOption is null ? "./poly-out" : LastValue(parseResult, outOption) ?? "./poly-out",
+                Seed = LastValue(parseResult, seedOption),
+                Target = LastValue(parseResult, targetOption),
+                Format = LastValue(parseResult, formatOption) ?? "text",
                 WarnAsError = parseResult.GetValue(warnOption),
-                Verbosity = parseResult.GetValue(verbosityOption) switch {
+                Verbosity = LastValue(parseResult, verbosityOption) switch {
                     "info" or "information" => Severities.Information,
                     "hint" => Severities.Hint,
                     _ => Severities.Warning,
@@ -128,31 +141,44 @@ internal static class PolyCommand {
         return command;
     }
 
-    private static Command Lsp(PolyIo io) {
+    private static Command Lsp() {
         var command = new Command("lsp", "Serve diagnostics, hover, go-to-definition and document symbols over stdio.");
         command.Options.Add(new HelpOption());
         command.SetAction(_ => new LspServer(Console.OpenStandardInput(), Console.OpenStandardOutput()).Run());
         return command;
     }
 
-    private static Command Mcp(PolyIo io) {
+    private static Command Mcp() {
         var command = new Command("mcp", "Serve the Poly MCP tools over stdio.") {
             TreatUnmatchedTokensAsErrors = false,
         };
         command.Options.Add(new HelpOption());
-        command.SetAction(parseResult => {
-            Poly.Mcp.PolyMcpHost.RunAsync(
+        command.SetAction(async (parseResult, cancellationToken) => {
+            await Poly.Mcp.PolyMcpHost.RunAsync(
                 [.. parseResult.UnmatchedTokens],
                 ProductCatalog.Model,
-                ProductCatalog.ImplicitIds).GetAwaiter().GetResult();
+                ProductCatalog.ImplicitIds,
+                cancellationToken);
             return 0;
         });
         return command;
     }
 
-    private static Option<string?> ValueOption(string name, string description) =>
-        new(name) {
+    private static Option<string[]> ValueOption(string name, string description) {
+        var option = new Option<string[]>(name) {
             Description = description,
-            Arity = ArgumentArity.ZeroOrOne,
+            Arity = ArgumentArity.ZeroOrMore,
+            AllowMultipleArgumentsPerToken = false,
         };
+        option.Validators.Add(result => {
+            if (result.Tokens.Count == 0)
+                result.AddError($"{name} needs a value.");
+        });
+        return option;
+    }
+
+    private static string? LastValue(ParseResult parseResult, Option<string[]> option) {
+        var values = parseResult.GetValue(option);
+        return values is { Length: > 0 } ? values[^1] : null;
+    }
 }

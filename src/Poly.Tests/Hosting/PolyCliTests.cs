@@ -360,4 +360,84 @@ public class PolyCliTests {
         await Assert.That(exit).IsEqualTo(1);
         await Assert.That(stdout).Contains($"{path}:2:6: error DSL0002: ");
     }
+
+    [Test]
+    public async Task ValueOptions_WithoutValue_AreUsageErrors() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
+        var missing = Path.Combine(dir, "missing.poly");
+
+        foreach (var args in new[] {
+            new[] { "build", missing, "--out" },
+            new[] { "check", path, "--seed" },
+            new[] { "check", path, "--format" },
+            new[] { "check", path, "--verbosity" },
+        }) {
+            var (exit, stdout, stderr) = Run(args);
+            var option = args[^1];
+            await Assert.That(exit).IsEqualTo(1).Because(string.Join(' ', args));
+            await Assert.That(stderr).Contains($"{option} needs a value").Because(string.Join(' ', args));
+            await Assert.That(stdout).IsEmpty().Because(string.Join(' ', args));
+        }
+    }
+
+    [Test]
+    public async Task AtPrefixedFileName_IsAPath_NotAResponseFile() {
+        const string name = "@at.poly";
+        File.WriteAllText(name, HostingTestSupport.Orders);
+        try {
+            var (exit, stdout, _) = Run(["check", name]);
+            await Assert.That(exit).IsEqualTo(0);
+            await Assert.That(stdout).IsEmpty();
+        }
+        finally {
+            File.Delete(name);
+        }
+    }
+
+    [Test]
+    public async Task RepeatedSingleValueOptions_LastWins() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
+
+        var format = Run(["check", path, "--format", "text", "--format", "json"]);
+        await Assert.That(format.Exit).IsEqualTo(0);
+        await Assert.That(JsonNode.Parse(format.Out)).IsTypeOf<JsonArray>();
+
+        var target = Run(["check", path, "--target", "windows", "--target", "posix"]);
+        await Assert.That(target.Exit).IsEqualTo(0);
+
+        var seed = Run(["check", path, "--seed", "language", "--seed", "authoring"]);
+        await Assert.That(seed.Exit).IsEqualTo(0);
+
+        var hotel = Write(dir, "hotel.poly", HostingTestSupport.Hotel());
+        var verbosity = Run(["check", hotel, "--verbosity", "info", "--verbosity", "hint"]);
+        await Assert.That(verbosity.Exit).IsEqualTo(0);
+        await Assert.That(verbosity.Out).Contains("DMAS001");
+
+        var firstOut = Path.Combine(dir, "first");
+        var lastOut = Path.Combine(dir, "last");
+        var build = Run(["build", path, "--out", firstOut, "--out", lastOut]);
+        await Assert.That(build.Exit).IsEqualTo(0);
+        await Assert.That(File.Exists(Path.Combine(lastOut, "Orders", "Order.cs"))).IsTrue();
+        await Assert.That(Directory.Exists(firstOut)).IsFalse();
+    }
+
+    [Test]
+    public async Task UnknownOptions_AreUsageErrors_NotPaths() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
+
+        var bogus = Run(["build", path, "--bogus"]);
+        await Assert.That(bogus.Exit).IsEqualTo(1);
+        await Assert.That(bogus.Err).Contains("Unknown option '--bogus'");
+        await Assert.That(bogus.Err).DoesNotContain("no such file or directory");
+        await Assert.That(bogus.Out).DoesNotContain("no such file or directory");
+
+        var artifact = Run(["check", path, "--artifact", "file"]);
+        await Assert.That(artifact.Exit).IsEqualTo(1);
+        await Assert.That(artifact.Err).Contains("Unknown option '--artifact'");
+        await Assert.That(artifact.Err).DoesNotContain("no such file or directory");
+        await Assert.That(artifact.Out).DoesNotContain("no such file or directory");
+    }
 }

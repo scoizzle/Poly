@@ -1227,7 +1227,7 @@ public class ModuleArchitectureTests {
         if (NamespaceIs(namespaceName, "Poly.Compilation")) return "Compile";
         if (NamespaceIs(namespaceName, "Poly.DslCompiler")) return "DslCompiler";
         if (NamespaceIs(namespaceName, "Poly.Packs")) return "Extension";
-        if (NamespaceIs(namespaceName, "Polyc")) return "Root";
+        if (NamespaceIs(namespaceName, "Poly.Hosting")) return "Root";
         return null;
     }
 

@@ -115,9 +115,28 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
 - **`poly lsp`** serves diagnostics, hover, go-to-definition and document symbols over stdio;
   its diagnostics are the `check --format json` records. A malformed notification is reported and
   the server keeps serving; a broken frame exits 2. **`poly mcp`** serves the seven tools below.
-- **Install:** `dotnet pack src/Poly/Poly.csproj` then
-  `dotnet tool install --tool-path .tools --add-source <nupkg-dir> Poly`, or
-  `dotnet publish src/Poly/Poly.csproj -c Release -p:PublishSingleFile=true` for a single file.
+- **Install:** from the repo root, pack the local tool and install only that package; a
+  temporary `nuget.config` with `<clear/>` keeps nuget.org's older `Poly` package out of
+  resolution:
+
+  ```bash
+  NUPKG=$(cd "$(mktemp -d)" && pwd -P)
+  dotnet pack src/Poly/Poly.csproj -o "$NUPKG"
+  SCRATCH=$(cd "$(mktemp -d)" && pwd -P)
+  cd "$SCRATCH"
+  cat > nuget.config <<EOF
+  <configuration>
+    <packageSources>
+      <clear />
+      <add key="local" value="$NUPKG" />
+    </packageSources>
+  </configuration>
+  EOF
+  dotnet tool install --tool-path .tools --configfile ./nuget.config Poly
+  ./.tools/poly --help
+  ```
+
+  Or `dotnet publish src/Poly/Poly.csproj -c Release -p:PublishSingleFile=true` for a single file.
   Framework-dependent is enough; there is no native AOT build.
 
 ### Build and run

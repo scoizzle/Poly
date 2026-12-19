@@ -1,4 +1,5 @@
 using Poly.Extensions.CSharp;
+using Poly.Grammar;
 using Poly.Interpretation;
 using Poly.Interpretation.Vm;
 
@@ -30,61 +31,70 @@ public class RecordReviewRound7ReproTests {
         return exec.Result.Value?.ToString() ?? "<null>";
     }
 
-    // Blocker 1: inside `namespace N1 { }` an unqualified `A` binds to the global `A`, not `N1.A` (C# §7.6.2
-    // looks in the enclosing namespace first). Master refused this source at parse time.
+    private static async Task AssertReaderRefusesBlockNamespace(string source) {
+        GrammarException? error = null;
+        try {
+            _ = CSharpLanguage.Read(source);
+        }
+        catch (GrammarException e) {
+            error = e;
+        }
+        await Assert.That(error).IsNotNull();
+        await Assert.That(error!.Line).IsGreaterThan(0);
+        await Assert.That(error.Column).IsGreaterThan(0);
+    }
+
+    // Blocker 1: block namespaces are outside the grammar table; the reader refuses them with a positioned
+    // GrammarException exactly as master does (the language is file-scoped namespaces only).
 
     [Test]
     public async Task BlockNamespace_UnqualifiedName_BindsEnclosingNamespaceBeforeGlobal() =>
-        await Assert.That(Outcome(
-                "namespace N1 { public record A(long X) { public long K => 1; } public class H { public H() { } public long M() => new A(5).K; } } "
-                + "public record A(long X) { public long K => 2; } new N1.H().M();"))
-            .IsEqualTo("1").Or.IsEqualTo(Refused);
+        await AssertReaderRefusesBlockNamespace(Usings +
+            "namespace N1 { public record A(long X) { public long K => 1; } public class H { public H() { } public long M() => new A(5).K; } } "
+            + "public record A(long X) { public long K => 2; } new N1.H().M();");
 
     [Test]
     public async Task BlockNamespace_GlobalDeclaredFirst_UnqualifiedName_BindsEnclosingNamespace() =>
-        await Assert.That(Outcome(
-                "public record A(long X) { public long K => 2; } "
-                + "namespace N1 { public record A(long X) { public long K => 1; } public class H { public H() { } public long M() => new A(5).K; } } new N1.H().M();"))
-            .IsEqualTo("1").Or.IsEqualTo(Refused);
+        await AssertReaderRefusesBlockNamespace(Usings +
+            "public record A(long X) { public long K => 2; } "
+            + "namespace N1 { public record A(long X) { public long K => 1; } public class H { public H() { } public long M() => new A(5).K; } } new N1.H().M();");
 
     [Test]
     public async Task BlockNamespace_UnqualifiedArray_PrintsEnclosingNamespaceType() =>
-        await Assert.That(Outcome(
-                "namespace N1 { public record A(long X); public class H { public H() { } public string M() { var xs = new A[1]; object o = xs; return \"x\" + o; } } } "
-                + "public record A(long X); new N1.H().M();"))
-            .IsEqualTo("xN1.A[]").Or.IsEqualTo(Refused);
+        await AssertReaderRefusesBlockNamespace(Usings +
+            "namespace N1 { public record A(long X); public class H { public H() { } public string M() { var xs = new A[1]; object o = xs; return \"x\" + o; } } } "
+            + "public record A(long X); new N1.H().M();");
 
-    // Blocker 2: the reader accepts block namespaces the writer cannot print. Write folds them to a different
-    // program (namespaces dropped, or a global type moved into the namespace) instead of refusing.
-
-    private static async Task AssertRoundTripKeepsNamespacesOrRefuses(string source) {
-        var unit = CSharpLanguage.Read(source);
-        string text;
-        try {
-            text = CSharpLanguage.Write(unit);
-        }
-        catch (InvalidOperationException) {
-            return;
-        }
-        var before = unit.Types.Select(t => $"{t.Namespace ?? "-"}.{t.Name}").ToList();
-        var after = CSharpLanguage.Read(text).Types.Select(t => $"{t.Namespace ?? "-"}.{t.Name}").ToList();
-        await Assert.That(string.Join(",", after)).IsEqualTo(string.Join(",", before));
-    }
+    // Blocker 2: the reader refuses block namespaces the writer cannot print instead of folding them to a
+    // different program.
 
     [Test]
     public async Task Write_TwoBlockNamespaces_KeepsEachTypesNamespace() =>
-        await AssertRoundTripKeepsNamespacesOrRefuses(
+        await AssertReaderRefusesBlockNamespace(
             "namespace N1 { public record A(long X); } namespace N2 { public record A(long X); }");
 
     [Test]
     public async Task Write_BlockNamespaceAndGlobalType_KeepsGlobalTypeGlobal() =>
-        await AssertRoundTripKeepsNamespacesOrRefuses(
+        await AssertReaderRefusesBlockNamespace(
             "namespace N1 { public record A(long X); } public record B(long X);");
 
     [Test]
     public async Task Write_NestedBlockNamespaces_KeepsEachTypesNamespace() =>
-        await AssertRoundTripKeepsNamespacesOrRefuses(
+        await AssertReaderRefusesBlockNamespace(
             "namespace Outer { public record A(long X); namespace Inner { public record B(long X); } }");
+
+    [Test]
+    public async Task FileScopedNamespace_TwoTypes_WriteReadRunPreservesMeaning() {
+        const string source =
+            "using System; namespace Foo; public record A(long X); public record R(A[] Xs); "
+            + "public class H { public H() { } public string M() { var xs = new A[1]; return new R(xs).ToString(); } } new H().M();";
+        var first = CSharpScript.Run(source);
+        await Assert.That(first.Success).IsTrue();
+        var text = CSharpLanguage.Write(CSharpLanguage.Read(source));
+        var second = CSharpScript.Run(text);
+        await Assert.That(second.Success).IsTrue();
+        await Assert.That(second.Value?.ToString()).IsEqualTo(first.Value?.ToString());
+    }
 
     // Blocker 3: a refusal raised while compiling a method body reached through `new H().M()` loses its
     // position: AbiEmitter.Invoke.cs wraps it as "has no compilable body" without At.

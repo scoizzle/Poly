@@ -16,10 +16,9 @@ internal static class ActionScopeSupport {
         yield return ActionScope();
         yield return ActionScopeToken();
         yield return IActionScoped();
+        yield return CreatedInstance();
         yield return Frame();
     }
-
-    internal static TypeDefinitionNode IActionScopedType() => IActionScoped();
 
     private static Node AmbientValue => Prop(Prop(N("ActionScope"), "Ambient"), "Value");
     private static Node Gate => Prop(N("ActionScope"), "Gate");
@@ -41,10 +40,10 @@ internal static class ActionScopeSupport {
             Locked(Gate, CreateBody()),
             isStatic: true);
         var createdInstances = GetterProperty("CreatedInstances", IReadOnlyListOf(N("CreatedInstance")),
-            Locked(Gate, CreatedInstancesBody()),
+            Call(N("ActionScope"), "CreatedInstancesCore"),
             isStatic: true);
         var hasOpenScope = GetterProperty("HasOpenScope", BoolType,
-            Locked(Gate, HasOpenScopeBody()),
+            Call(N("ActionScope"), "HasOpenScopeCore"),
             isStatic: true);
         var commit = Method("Commit", VoidType,
             [Param("token", N("ActionScopeToken"))],
@@ -66,14 +65,19 @@ internal static class ActionScopeSupport {
             [Param("instance", ObjType), Param("snapshot", ObjType)],
             RestoreBody(),
             isStatic: true, access: AccessModifier.Private);
+        var createdCore = Method("CreatedInstancesCore", IReadOnlyListOf(N("CreatedInstance")),
+            body: Locked(Gate, CreatedInstancesBody()),
+            isStatic: true, access: AccessModifier.Private);
+        var hasOpenCore = Method("HasOpenScopeCore", BoolType,
+            body: Locked(Gate, HasOpenScopeBody()),
+            isStatic: true, access: AccessModifier.Private);
 
         return new TypeDefinitionNode(
             "ActionScope",
             RuntimeNamespace,
-            Constructors: [Ctor(null, null, AccessModifier.Private)],
             Properties: [createdInstances, hasOpenScope],
-            Methods: [begin, touch, create, commit, rollback, resolve, close, restore],
-            Fields: [gate, ambient]);
+            Methods: [begin, touch, create, commit, rollback, resolve, close, restore, createdCore, hasOpenCore],
+            Fields: [gate, ambient]) { IsStatic = true };
     }
 
     private static Node BeginBody() {
@@ -81,7 +85,7 @@ internal static class ActionScopeSupport {
         var frame = new Variable("frame");
         var scopeId = new Variable("scopeId");
         return new Block([
-            SetLocal(ambient, N("Frame"), AmbientValue),
+            SetLocal(ambient, Optional(N("Frame")), AmbientValue),
             If(
                 OrElse(IsNull(ambient), Neq(Prop(ambient, "State"), TypeMember(N("Frame"), "StateOpen"))),
                 new Block([
@@ -103,7 +107,7 @@ internal static class ActionScopeSupport {
         var scoped = new Variable("scoped");
         return new Block([
             RequireNotNull(instance, "instance"),
-            SetLocal(frame, N("Frame"), AmbientValue),
+            SetLocal(frame, Optional(N("Frame")), AmbientValue),
             If(IsNull(frame), B(Ret())),
             If(Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen")),
                 ThrowNew(typeof(InvalidOperationException),
@@ -130,37 +134,35 @@ internal static class ActionScopeSupport {
         var instance = new Parameter("instance", ObjType);
         var entity = new Parameter("entity", StrType);
         var frame = new Variable("frame");
+        var created = new Variable("created");
         return new Block([
             RequireNotNull(instance, "instance"),
             RequireNotNull(entity, "entity"),
-            SetLocal(frame, N("Frame"), AmbientValue),
+            SetLocal(frame, Optional(N("Frame")), AmbientValue),
             If(IsNull(frame), B(Ret())),
             If(Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen")),
                 ThrowNew(typeof(InvalidOperationException),
                     new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
-            Call(Prop(frame, "Created"), "Add", new New(N("CreatedInstance"), instance, entity))
-        ], [frame]);
+            Set(created, new New(N("CreatedInstance"), instance, entity)),
+            Call(Prop(frame, "Created"), "Add", created)
+        ], [frame, created]);
     }
 
     private static Node CreatedInstancesBody() {
         var frame = new Variable("frame");
-        var copy = new Variable("copy");
-        var item = new Variable("item");
         return new Block([
-            SetLocal(frame, N("Frame"), AmbientValue),
+            SetLocal(frame, Optional(N("Frame")), AmbientValue),
             If(
                 OrElse(IsNull(frame), Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen"))),
-                Ret(new New(ListOf(N("CreatedInstance"))))),
-            Set(copy, new New(ListOf(N("CreatedInstance")))),
-            new ForEachLoop(item, Prop(frame, "Created"), B(Call(copy, "Add", item))),
-            Ret(copy)
-        ], [frame, copy]);
+                Ret(new New(SyntaxListOf(N("CreatedInstance"))))),
+            Ret(new New(SyntaxListOf(N("CreatedInstance")), Prop(frame, "Created")))
+        ], [frame]);
     }
 
     private static Node HasOpenScopeBody() {
         var frame = new Variable("frame");
         return new Block([
-            SetLocal(frame, N("Frame"), AmbientValue),
+            SetLocal(frame, Optional(N("Frame")), AmbientValue),
             Ret(AndAlso(IsNotNull(frame), Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen"))))
         ], [frame]);
     }
@@ -178,7 +180,7 @@ internal static class ActionScopeSupport {
                 If(NotExpr(Call(Prop(frame, "OpenScopes"), "Remove", Prop(token, "ScopeId"))),
                     ThrowNew(typeof(InvalidOperationException), new Constant("The nested action scope is already complete."))),
                 Ret())),
-            If(new GreaterThan(Call(Prop(frame, "OpenScopes"), "Count"), new Constant(1)),
+            If(new GreaterThan(Prop(Prop(frame, "OpenScopes"), "Count"), new Constant(1)),
                 ThrowNew(typeof(InvalidOperationException), new Constant("A nested action scope is still open; the root cannot commit."))),
             Set(Prop(frame, "State"), TypeMember(N("Frame"), "StateCommitted")),
             Call(N("ActionScope"), "Close", frame)
@@ -189,22 +191,27 @@ internal static class ActionScopeSupport {
         var token = new Parameter("token", N("ActionScopeToken"));
         var frame = new Variable("frame");
         var errors = new Variable("errors");
+        var touched = new Variable("touched");
+        var snapshots = new Variable("snapshots");
         var i = new Variable("i");
         var exception = new Variable("exception");
+        var objectArray = TypeReference.To(typeof(object[]));
         return new Block([
             SetLocal(frame, N("Frame"), Call(N("ActionScope"), "Resolve", token)),
             If(Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateRolledBack")), Ret()),
             If(Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateCommitted")),
                 ThrowNew(typeof(InvalidOperationException), new Constant("The action scope was committed; it cannot be rolled back."))),
             Set(errors, new New(ListOf(ExcType))),
-            Set(i, Cast(new Subtract(Call(Prop(frame, "Touched"), "Count"), new Constant(1)), IntType)),
+            SetLocal(touched, objectArray, Call(Prop(frame, "Touched"), "ToArray")),
+            SetLocal(snapshots, objectArray, Call(Prop(frame, "Snapshots"), "ToArray")),
+            Set(i, Cast(new Subtract(Prop(Prop(frame, "Touched"), "Count"), new Constant(1)), IntType)),
             new WhileLoop(
                 new GreaterThanOrEqual(i, new Constant(0)),
                 B(
                     new TryCatchFinally(
                         B(Call(N("ActionScope"), "Restore",
-                            new IndexAccess(Prop(frame, "Touched"), i),
-                            new IndexAccess(Prop(frame, "Snapshots"), i))),
+                            new IndexAccess(touched, i),
+                            new IndexAccess(snapshots, i))),
                         [new CatchClause(ExcType, "exception", B(Call(errors, "Add", exception)))]),
                     Set(i, new Subtract(i, new Constant(1))))),
             Set(Prop(frame, "State"), TypeMember(N("Frame"), "StateRolledBack")),
@@ -213,10 +220,10 @@ internal static class ActionScopeSupport {
             Call(Prop(frame, "TouchedSet"), "Clear"),
             Call(Prop(frame, "Created"), "Clear"),
             Call(N("ActionScope"), "Close", frame),
-            If(new GreaterThan(Call(errors, "Count"), new Constant(0)),
+            If(new GreaterThan(Prop(errors, "Count"), new Constant(0)),
                 ThrowNew(typeof(AggregateException),
                     new Constant("ActionScope.Rollback could not restore every touched object."), errors))
-        ], [frame, errors, i]);
+        ], [frame, errors, touched, snapshots, i]);
     }
 
     private static Node ResolveBody() {
@@ -225,7 +232,7 @@ internal static class ActionScopeSupport {
             If(OrElse(IsNull(token), IsNull(Prop(token, "Frame"))),
                 ThrowNew(typeof(ArgumentException),
                     new Constant("The token did not come from ActionScope.Begin."), new Constant("token"))),
-            Ret(Prop(token, "Frame")));
+            Ret(new NullForgiving(Prop(token, "Frame"))));
     }
 
     private static Node CloseBody() {
@@ -262,17 +269,30 @@ internal static class ActionScopeSupport {
                         Eq(Prop(new ThisReference(), "ScopeId"), new Constant(0)))),
                 AutoProperty("Frame", Optional(N("Frame")), access: AccessModifier.Internal),
                 AutoProperty("ScopeId", IntType, access: AccessModifier.Internal),
+            ]) { IsSealed = true };
+    }
+
+    private static TypeDefinitionNode IActionScoped() {
+        var hidden = new AttributeNode("System.ComponentModel.EditorBrowsable", [
+            new Member(new NamedTypeReference("EditorBrowsableState", "System.ComponentModel"), "Never"),
+        ]);
+        return new TypeDefinitionNode(
+            "IActionScoped",
+            RuntimeNamespace,
+            Form: TypeDeclarationForm.Interface,
+            Methods: [
+                Method("__Snapshot", ObjType) with { Attributes = [hidden] },
+                Method("__Restore", VoidType, [Param("state", ObjType)]) with { Attributes = [hidden] },
             ]);
     }
 
-    private static TypeDefinitionNode IActionScoped() => new(
-        "IActionScoped",
+    private static TypeDefinitionNode CreatedInstance() => new(
+        "CreatedInstance",
         RuntimeNamespace,
-        Form: TypeDeclarationForm.Interface,
-        Methods: [
-            Method("__Snapshot", ObjType),
-            Method("__Restore", VoidType, [Param("state", ObjType)]),
-        ]);
+        PrimaryConstructorParameters: [Param("Instance", ObjType), Param("Entity", StrType)],
+        Form: TypeDeclarationForm.Record,
+        Semantics: TypeDefinitionSemantics.ImmutableValue,
+        AccessModifier: AccessModifier.Public) { IsSealed = true };
 
     private static TypeDefinitionNode Frame() {
         var openScopes = Clr("System.Collections.Generic.HashSet", IntType);
@@ -304,10 +324,10 @@ internal static class ActionScopeSupport {
                 AutoProperty("Created", created, access: AccessModifier.Internal),
             ],
             Fields: [
-                ConstField("StateOpen", IntType, new Constant(0), AccessModifier.Internal),
-                ConstField("StateCommitted", IntType, new Constant(1), AccessModifier.Internal),
-                ConstField("StateRolledBack", IntType, new Constant(2), AccessModifier.Internal),
+                Field("StateOpen", IntType, new Constant(0), isStatic: true, isReadOnly: true, access: AccessModifier.Internal),
+                Field("StateCommitted", IntType, new Constant(1), isStatic: true, isReadOnly: true, access: AccessModifier.Internal),
+                Field("StateRolledBack", IntType, new Constant(2), isStatic: true, isReadOnly: true, access: AccessModifier.Internal),
             ],
-            AccessModifier: AccessModifier.Internal);
+            AccessModifier: AccessModifier.Internal) { IsSealed = true };
     }
 }

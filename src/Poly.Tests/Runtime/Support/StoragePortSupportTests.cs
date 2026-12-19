@@ -65,6 +65,53 @@ public class StoragePortSupportTests {
     }
 
     [Test]
+    public async Task TryReserve_ParallelSameKeys_ExactlyOneWins_PerKey() {
+        const int threadCount = 24;
+        const int keyCount = 30;
+        var keys = Enumerable.Range(0, keyCount).Select(static k => $"patron{k}@example.test").ToArray();
+        foreach (var side in new[] { "printed", "vm" }) {
+            var run = SupportSides.Start();
+            var port = side == "printed" ? run.A.NewPort() : run.B.NewPort();
+            using var barrier = new Barrier(threadCount);
+            var outcomes = new SupportOutcome<int>[threadCount];
+            var failures = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
+            var threads = new Thread[threadCount];
+            for (var t = 0; t < threadCount; t++) {
+                var index = t;
+                threads[t] = new Thread(() => {
+                    try {
+                        barrier.SignalAndWait(TimeSpan.FromSeconds(30));
+                        outcomes[index] = port.TryReserveMany("Patron", "Email", keys);
+                    }
+                    catch (Exception exception) {
+                        failures.Enqueue(exception);
+                    }
+                }) { IsBackground = true };
+            }
+            foreach (var thread in threads) thread.Start();
+            foreach (var thread in threads) thread.Join();
+
+            await Assert.That(failures.Count).IsEqualTo(0).Because(side);
+            var wins = 0;
+            foreach (var outcome in outcomes) {
+                if (outcome.Threw)
+                    wins = -1;
+                else
+                    wins += outcome.Value;
+            }
+            await Assert.That(wins).IsEqualTo(keyCount).Because(side);
+            foreach (var key in keys)
+                await Assert.That((port.Exists("Patron", "Email", key)).Value).IsTrue().Because(side + " " + key);
+            foreach (var key in keys) {
+                var release = port.Release("Patron", "Email", key);
+                await Assert.That(release.Threw).IsFalse().Because(side);
+            }
+            await Assert.That((port.Exists("Patron", "Email", keys[0])).Value).IsFalse().Because(side);
+            await Assert.That((port.TryReserve("Patron", "Email", keys[0])).Value).IsTrue().Because(side);
+        }
+    }
+
+    [Test]
     public async Task Port_ReferenceImplementation_MatchesTheContract() {
         PortContract clr = new RuntimePort();
         var run = SupportSides.Start();

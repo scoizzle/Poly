@@ -4,6 +4,7 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.CSharp;
 using Poly.DomainModeling.Runtime.Support;
 using Poly.Interpretation;
+using Poly.Tests.TestHelpers;
 
 namespace Poly.Tests.Runtime.Support;
 
@@ -17,6 +18,14 @@ public class SupportUnitTests {
         var diagnostics = SupportSides.SupportUnitDiagnostics();
         await Assert.That(string.Join("\n", diagnostics.Select(static d => d.ToString()))).IsEmpty()
             .Because(SupportSides.SupportUnitText());
+    }
+
+    [Test]
+    public async Task SupportGolden_MatchesPrintedUnit() {
+        var path = Path.Combine(GoldenDomains.RepoRoot, "src", "Poly.Tests", "DomainModeling",
+            "Compile", "EmitGolden", "_support", "Poly.Runtime.cs.golden");
+        var golden = (await File.ReadAllTextAsync(path)).Replace("\r\n", "\n");
+        await Assert.That(golden).IsEqualTo(SupportSides.SupportUnitText());
     }
 
     [Test]

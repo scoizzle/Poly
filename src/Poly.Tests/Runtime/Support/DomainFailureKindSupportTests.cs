@@ -19,6 +19,17 @@ public class DomainFailureKindSupportTests {
     }
 
     [Test]
+    public async Task Enum_NumericValues_MatchTheSingleSourceAndClrContract() {
+        var printed = SupportSides.SupportAssembly.GetType("Poly.Runtime.DomainFailureKind")!;
+        foreach (var kind in Enum.GetValues<FailureKind>()) {
+            var name = kind.ToString();
+            var printedValue = Convert.ToInt32(Enum.Parse(printed, name));
+            await Assert.That(printedValue).IsEqualTo((int)kind).Because(name);
+            await Assert.That((int)Enum.Parse<Poly.Runtime.DomainFailureKind>(name)).IsEqualTo((int)kind).Because(name);
+        }
+    }
+
+    [Test]
     public async Task Enum_MemberNames_AgreeOnBothSides() {
         var run = SupportSides.Start();
         foreach (var name in Enum.GetNames<FailureKind>()) {

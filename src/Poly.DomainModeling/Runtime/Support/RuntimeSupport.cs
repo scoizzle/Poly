@@ -12,7 +12,8 @@ internal static class RuntimeSupport {
     private static readonly Lazy<IReadOnlyList<TypeDefinitionNode>> All = new(() =>
         [
             DomainFailureKindSupport.Definition(),
-            ActionScopeSupport.IActionScopedType(),
+            .. DomainResultSupport.Build(),
+            .. ActionScopeSupport.Build(),
             .. StorageSupport.Build(),
         ]);
 

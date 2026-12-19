@@ -40,17 +40,16 @@ internal static class StorageSupport {
         return new TypeDefinitionNode(
             "KeyCodec",
             RuntimeNamespace,
-            Constructors: [Ctor(null, null, AccessModifier.Private)],
             Methods: [
                 CanonicalArrayMethod(),
                 CanonicalTripleMethod(),
                 AppendPartMethod(builder),
                 TextMethod(),
-            ]);
+            ]) { IsStatic = true };
     }
 
     private static MethodDefinitionNode CanonicalArrayMethod() {
-        var parts = new Parameter("parts", TypeReference.To(typeof(object[])));
+        var parts = new Parameter("parts", ArrayOf(Optional(ObjType)));
         var builder = new Variable("builder");
         var part = new Variable("part");
         return Method("Canonical", StrType, [parts], new Block([
@@ -135,7 +134,7 @@ internal static class StorageSupport {
                 PortMethod("Release", returnsBool: false, "Remove"),
                 PortMethod("Record", returnsBool: false, "Add"),
                 KeyMethod(),
-            ]);
+            ]) { IsSealed = true };
     }
 
     private static MethodDefinitionNode PortMethod(string name, bool returnsBool, string setOperation) {

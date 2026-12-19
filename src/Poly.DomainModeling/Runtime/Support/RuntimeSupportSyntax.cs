@@ -37,7 +37,10 @@ internal static class SyntaxNodes {
         Clr("System.Collections.Generic.List", element);
 
     internal static Node IReadOnlyListOf(Node element) =>
-        Clr("System.Collections.Generic.IReadOnlyList", element);
+        new NamedTypeReference("IReadOnlyList", TypeArguments: [element]);
+
+    internal static Node SyntaxListOf(Node element) =>
+        new NamedTypeReference("List", TypeArguments: [element]);
 
     internal static Node Null => new Constant(null);
     internal static Node True => new Constant(true);

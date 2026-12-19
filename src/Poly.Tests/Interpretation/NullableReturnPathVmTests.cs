@@ -466,4 +466,62 @@ public class NullableReturnPathVmTests {
     public async Task ReturnConditional_NullArmTaken_IsNull() =>
         await AssertBothSides(ConditionalProgram("var p = new P(); return p.Z(0) ?? 4;"), 4);
 
+
+    private const string R5Types = """
+        public class P5
+        {
+            public System.Collections.Generic.List<int?> L;
+            public int? F;
+            public P5()
+            {
+                this.L = new System.Collections.Generic.List<int?>();
+                this.L.Add(null);
+                this.L.Add(6);
+                this.F = 7;
+            }
+            public int? M() { return 7; }
+            public int? Idx(int i) { return this.L[i]; }
+            public int? NarrowNull() { long? l = null; return (int?)l; }
+            public double? Widen() { return this.M(); }
+        }
+        """;
+
+    private static string R5Program(string body) =>
+        R5Types + "\npublic class Ops\n{\n    public Ops() { }\n    public static int Run()\n    {\n        "
+        + body + "\n    }\n}\n";
+
+    [Test]
+    public async Task ReturnListIndexer_NullElement_IsNull() =>
+        await AssertBothSides(R5Program("var p = new P5(); return p.Idx(0) ?? 4;"), 4);
+
+    [Test]
+    public async Task ReturnListIndexer_NullThenPresent_Is46() =>
+        await AssertBothSides(R5Program("var p = new P5(); return (p.Idx(0) ?? 4) * 10 + (p.Idx(1) ?? 0);"), 46);
+
+    [Test]
+    public async Task ReturnLiftedNarrowingCast_NullLong_IsNull() =>
+        await AssertBothSides(R5Program("var p = new P5(); return p.NarrowNull() ?? 4;"), 4);
+
+    [Test]
+    public async Task ReturnDoubleNullableFromIntNullableCall_IsSeven() =>
+        await AssertBothSides(R5Program("var p = new P5(); return (int)(p.Widen() ?? 0);"), 7);
+
+    [Test]
+    public async Task NullableFieldAndLocalRead_ReturnHandles() =>
+        await AssertBothSides(Wrap(
+            "public class P { public int? F; public P() { this.F = 7; } }",
+            "var p = new P(); int? local = 7; var a = p.F; var b = local; return (a ?? 0) * 10 + (b ?? 0);"), 77);
+
+    [Test]
+    public async Task LiftedArithmeticReturn_IsNullableValue() =>
+        await AssertBothSides(Wrap(
+            "public class P { public P() { } }",
+            "int? a = 7; var v = a + 1; int? n = null; var w = n + 1; return (v ?? 0) * 10 + (w ?? 4);"), 84);
+
+    [Test]
+    public async Task SafeNavigation_NullableResult_MatchesCSharp() =>
+        await AssertBothSides(Wrap(
+            "public class P { public P() { } public int? Len(string s) { return s?.Length; } }",
+            "var p = new P(); var v = p.Len(\"abc\"); return v ?? 4;"), 3);
+
 }

@@ -1387,11 +1387,22 @@ public static partial class AbiEmitter {
                 value = RingCodec.ToFrame(Default(declaredReturn), declaredReturn, ctx.HeapLocal);
             }
             else {
-                var sourceClr = ret.Value is Constant { Value: null } ? null : result.ClrType;
-                if (sourceClr is null || Nullable.GetUnderlyingType(sourceClr) is null)
+                var analysisClr = ret.Value is Constant { Value: null } ? null : ctx.ClrTypeOf(ret.Value);
+                var sourceClr = analysisClr is not null && Nullable.GetUnderlyingType(analysisClr) is not null
+                    ? analysisClr
+                    : result.ClrType;
+                if (sourceClr is not null && Nullable.GetUnderlyingType(sourceClr) is not null) {
+                    if (sourceClr != declaredReturn) {
+                        var decoded = LocalType.Of(sourceClr).FromWord(value, sourceClr, ctx.HeapLocal);
+                        value = RingCodec.ToFrame(
+                            Convert(decoded, declaredReturn), declaredReturn, ctx.HeapLocal);
+                    }
+                }
+                else {
                     value = RingCodec.ToFrame(
                         AsNullableOperand(ret.Value, value, declaredReturn, ctx),
                         declaredReturn, ctx.HeapLocal);
+                }
             }
         }
         if (ctx.AsyncReturn is not null)

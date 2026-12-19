@@ -1237,7 +1237,8 @@ public static partial class AbiEmitter {
     private static Expression EmitTypeCast(TypeCast t, Context ctx) {
         if (TargetSyntaxType(t.TargetTypeReference, t, ctx) is { } syntaxTarget)
             return EmitSyntaxTypeCast(t, syntaxTarget, ctx);
-        var targetType = ResolveClrType(t.TargetTypeReference, t, ctx)
+        var targetType = (t.TargetTypeReference is { } targetReference ? ctx.TryClrType(targetReference) : null)
+            ?? ResolveClrType(t.TargetTypeReference, t, ctx)
             ?? throw new VmCompileRejectedException("TypeCast target type is unresolved.");
         Type? sourceType = ctx.ClrTypeOf(t.Operand);
         if (sourceType is null && t.Operand is Constant c && c.Value is not null)
@@ -1251,6 +1252,9 @@ public static partial class AbiEmitter {
             if (Nullable.GetUnderlyingType(targetType) is not null
                 && Nullable.GetUnderlyingType(identity.Type) is null)
                 identity = AsNullableOperand(t.Operand, identity, targetType, ctx);
+            else if (identity.Type != targetType
+                && targetType.IsValueType && identity.Type.IsValueType)
+                identity = Convert(identity, targetType);
             return SpillToRing(identity, ctx);
         }
         // A lifted integer cast (`(int?)count` for a nullable count of Poly's shift-count policy): an absent operand stays

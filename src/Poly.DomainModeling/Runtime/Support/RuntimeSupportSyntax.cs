@@ -8,7 +8,7 @@ namespace Poly.DomainModeling.Runtime.Support;
 /// Shared constructors and small builders for the support scaffold's Syntax trees.
 /// Every helper builds a plain AST node; there is no ambient state here.
 /// </summary>
-internal static class SyntaxNodes {
+internal static class SupportSyntax {
     internal const string RuntimeNamespace = "Poly.Runtime";
 
     internal static Node VoidType => new TypeReference("void");

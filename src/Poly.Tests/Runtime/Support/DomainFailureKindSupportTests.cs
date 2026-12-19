@@ -19,6 +19,13 @@ public class DomainFailureKindSupportTests {
     }
 
     [Test]
+    public async Task Enum_FullNameValueSets_MatchTheClrContract() {
+        static string Set<T>() where T : struct, Enum =>
+            string.Join(",", Enum.GetValues<T>().Select(static v => $"{v}={(int)(object)v}").OrderBy(static s => s, StringComparer.Ordinal));
+        await Assert.That(Set<FailureKind>()).IsEqualTo(Set<Poly.Runtime.DomainFailureKind>());
+    }
+
+    [Test]
     public async Task Enum_NumericValues_MatchTheSingleSourceAndClrContract() {
         var printed = SupportSides.SupportAssembly.GetType("Poly.Runtime.DomainFailureKind")!;
         foreach (var kind in Enum.GetValues<FailureKind>()) {

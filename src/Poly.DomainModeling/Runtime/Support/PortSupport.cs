@@ -2,7 +2,7 @@ using Poly.AbstractSyntax;
 using Poly.Interpretation;
 using Poly.AbstractSyntax.Nodes;
 
-using static Poly.DomainModeling.Runtime.Support.SyntaxNodes;
+using static Poly.DomainModeling.Runtime.Support.SupportSyntax;
 
 namespace Poly.DomainModeling.Runtime.Support;
 
@@ -124,8 +124,8 @@ internal static class PortSupport {
             RuntimeNamespace,
             Constructors: [Ctor(null, ctorBody)],
             Fields: [
-                Field("_gate", ObjType, access: AccessModifier.Private),
-                Field("_keys", hashSet, access: AccessModifier.Private),
+                Field("_gate", ObjType, isReadOnly: true, access: AccessModifier.Private),
+                Field("_keys", hashSet, isReadOnly: true, access: AccessModifier.Private),
             ],
             Interfaces: [N("IStoragePort")],
             Methods: [

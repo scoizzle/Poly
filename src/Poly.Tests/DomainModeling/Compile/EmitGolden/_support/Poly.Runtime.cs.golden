@@ -94,7 +94,7 @@ public sealed record DomainResult : Poly.Runtime.IDomainResult
         get => (!(this.Error == null) ? this.Error.Render() : null);
     }
     public static Poly.Runtime.DomainResult Success() => new Poly.Runtime.DomainResult((Poly.Runtime.DomainFailure?)null);
-    public static Poly.Runtime.DomainResult Failure(Poly.Runtime.DomainFailure? error)
+    public static Poly.Runtime.DomainResult Failure(Poly.Runtime.DomainFailure error)
     {
         if (error == null)
         {
@@ -134,7 +134,7 @@ public sealed record DomainResult<T> : Poly.Runtime.IDomainResult
         get => (this.IsSuccess ? this._value : throw new System.InvalidOperationException("A failed DomainResult has no Value."));
     }
     public static Poly.Runtime.DomainResult<T> Success(T value) => new Poly.Runtime.DomainResult<T>(value, (Poly.Runtime.DomainFailure?)null);
-    public static Poly.Runtime.DomainResult<T> Failure(Poly.Runtime.DomainFailure? error)
+    public static Poly.Runtime.DomainResult<T> Failure(Poly.Runtime.DomainFailure error)
     {
         if (error == null)
         {
@@ -519,8 +519,8 @@ public static class KeyCodec
 
 public sealed class InMemoryStoragePort : Poly.Runtime.IStoragePort
 {
-    private object _gate;
-    private System.Collections.Generic.HashSet<string> _keys;
+    private readonly object _gate;
+    private readonly System.Collections.Generic.HashSet<string> _keys;
     public InMemoryStoragePort()
     {
         this._gate = new object();

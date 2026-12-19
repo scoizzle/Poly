@@ -20,23 +20,15 @@ internal static class RuntimeSupport {
     /// <summary>Every support type definition, in dependency-neutral declaration order.</summary>
     internal static IReadOnlyList<TypeDefinitionNode> Types => All.Value;
 
-    /// <summary>Looks up one support type definition by its simple name.</summary>
-    internal static TypeDefinitionNode Type(string name) =>
-        Types.FirstOrDefault(type => string.Equals(type.Name, name, StringComparison.Ordinal))
-        ?? throw new KeyNotFoundException($"The support scaffold declares no type '{name}'.");
-
-    /// <summary>A Syntax reference to <paramref name="definition"/> by its full name.</summary>
-    internal static NamedTypeReference Ref(TypeDefinitionNode definition, params Node[] typeArguments) =>
-        new(definition.Name, definition.Namespace,
-            typeArguments.Length == 0 ? null : typeArguments);
-
-    /// <summary>True when <paramref name="typeReference"/> names <paramref name="definition"/>.</summary>
-    internal static bool Denotes(Node typeReference, TypeDefinitionNode definition) => typeReference switch {
-        NamedTypeReference named =>
-            string.Equals(named.FullName, definition.FullName, StringComparison.Ordinal),
-        TypeReference reference =>
-            string.Equals(reference.TypeName, definition.FullName, StringComparison.Ordinal)
-            || string.Equals(reference.TypeName, definition.Name, StringComparison.Ordinal),
-        _ => false,
-    };
+    /// <summary>Looks up the one support type definition with this simple name and generic arity.</summary>
+    internal static TypeDefinitionNode Type(string name, int genericArity = 0) {
+        var matches = Types
+            .Where(type => string.Equals(type.Name, name, StringComparison.Ordinal)
+                && (type.GenericParameters?.Count ?? 0) == genericArity)
+            .ToArray();
+        if (matches.Length != 1)
+            throw new KeyNotFoundException(
+                $"The support scaffold declares {matches.Length} type(s) named '{name}' with arity {genericArity}.");
+        return matches[0];
+    }
 }

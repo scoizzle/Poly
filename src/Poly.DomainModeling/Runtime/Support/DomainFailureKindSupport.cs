@@ -19,14 +19,14 @@ internal static class DomainFailureKindSupport {
         }
         var fields = ordered.Select(kind => new FieldDefinitionNode(
             kind.ToString(),
-            new NamedTypeReference("DomainFailureKind", SyntaxNodes.RuntimeNamespace),
+            new NamedTypeReference("DomainFailureKind", SupportSyntax.RuntimeNamespace),
             DefaultValue: new Constant(kind.ToString()),
             IsStatic: true,
             IsConst: true,
             AccessModifier: AccessModifier.Public)).ToArray();
         return new TypeDefinitionNode(
             "DomainFailureKind",
-            SyntaxNodes.RuntimeNamespace,
+            SupportSyntax.RuntimeNamespace,
             Fields: fields,
             Form: TypeDeclarationForm.Enum);
     }

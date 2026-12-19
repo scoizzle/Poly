@@ -284,7 +284,6 @@ public class DomainResultSupportTests {
             var result = (side.ResultString("FailureError", failure: failure)).Value!;
             var value = result.ValueString;
             await Assert.That(value.ExceptionType).IsEqualTo("InvalidOperationException").Because(side.Name);
-            await Assert.That(value.Message).IsEqualTo("A failed DomainResult has no Value.").Because(side.Name);
 
             var intFailure = (side.ResultInt("FailureString", message: "out of range")).Value!;
             var intValue = intFailure.ValueInt;

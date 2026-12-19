@@ -4,7 +4,7 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Lowering;
 using Poly.Interpretation;
 
-using static Poly.DomainModeling.Runtime.Support.SyntaxNodes;
+using static Poly.DomainModeling.Runtime.Support.SupportSyntax;
 
 namespace Poly.DomainModeling.Runtime.Support;
 
@@ -125,7 +125,7 @@ internal static class DomainResultSupport {
             [error],
             B(Set(ThisMember("Error"), error)),
             AccessModifier: AccessModifier.Private);
-        var failError = new Parameter("error", Optional(N("DomainFailure")));
+        var failError = new Parameter("error", N("DomainFailure"));
         var failMessage = new Parameter("message", StrType);
         return new TypeDefinitionNode(
             "DomainResult",
@@ -163,7 +163,7 @@ internal static class DomainResultSupport {
         var self = N("DomainResult", t);
         var value = new Parameter("value", t);
         var error = new Parameter("error", Optional(N("DomainFailure")));
-        var failError = new Parameter("error", Optional(N("DomainFailure")));
+        var failError = new Parameter("error", N("DomainFailure"));
         var failMessage = new Parameter("message", StrType);
         var ctor = new ConstructorDefinitionNode(
             [value, error],

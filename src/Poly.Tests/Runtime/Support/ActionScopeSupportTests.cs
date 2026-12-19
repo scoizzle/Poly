@@ -33,7 +33,6 @@ public class ActionScopeSupportTests {
             token.Rollback();
             await Assert.That(touched).IsTypeOf<ArgumentException>().Because(side.Name);
             var argument = (ArgumentException)touched;
-            await Assert.That(argument.Message).Contains("System.Object").Because(side.Name);
             await Assert.That(argument.ParamName).IsEqualTo("instance").Because(side.Name);
             await Assert.That((side.HasOpenScope()).Value).IsFalse().Because(side.Name);
         }

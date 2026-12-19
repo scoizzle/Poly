@@ -47,12 +47,15 @@ public class SupportUnitTests {
     }
 
     [Test]
-    public async Task RuntimeSupport_TypeLookup_RefAndDenotes() {
-        var strings = RuntimeSupport.Type("KeyCodec");
-        var reference = RuntimeSupport.Ref(strings);
-        await Assert.That(reference.FullName).IsEqualTo(strings.FullName);
-        await Assert.That(RuntimeSupport.Denotes(reference, strings)).IsTrue();
-        await Assert.That(RuntimeSupport.Denotes(new NamedTypeReference("KeyCodec", "Poly.Runtime"), strings)).IsTrue();
-        await Assert.That(RuntimeSupport.Denotes(RuntimeSupport.Ref(RuntimeSupport.Type("IStoragePort")), strings)).IsFalse();
+    public async Task RuntimeSupport_TypeLookup_UsesGenericArity() {
+        var nonGeneric = RuntimeSupport.Type("DomainResult");
+        var generic = RuntimeSupport.Type("DomainResult", 1);
+        await Assert.That(nonGeneric.GenericParameters?.Count ?? 0).IsEqualTo(0);
+        await Assert.That(generic.GenericParameters?.Count ?? 0).IsEqualTo(1);
+        await Assert.That(nonGeneric.Name).IsEqualTo("DomainResult");
+        await Assert.That(generic.Name).IsEqualTo("DomainResult");
+        await Assert.That(generic.GenericParameters).IsNotNull();
+        await Assert.That(() => RuntimeSupport.Type("DomainResult", 2)).Throws<KeyNotFoundException>();
+        await Assert.That(() => RuntimeSupport.Type("NoSuchType")).Throws<KeyNotFoundException>();
     }
 }

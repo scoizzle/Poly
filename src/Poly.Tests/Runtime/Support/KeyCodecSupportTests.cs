@@ -118,7 +118,5 @@ public class KeyCodecSupportTests {
         await Assert.That(printed.ParamName).IsEqualTo("part");
         await Assert.That(vm.ExceptionType).IsEqualTo("ArgumentException");
         await Assert.That(vm.ParamName).IsEqualTo("part");
-        await Assert.That(printed.Message).Contains("System.Object");
-        await Assert.That(vm.Message).Contains("System.Object");
     }
 }

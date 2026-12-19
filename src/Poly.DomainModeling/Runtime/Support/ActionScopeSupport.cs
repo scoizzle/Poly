@@ -2,7 +2,7 @@ using Poly.AbstractSyntax;
 using Poly.Interpretation;
 using Poly.AbstractSyntax.Nodes;
 
-using static Poly.DomainModeling.Runtime.Support.SyntaxNodes;
+using static Poly.DomainModeling.Runtime.Support.SupportSyntax;
 
 namespace Poly.DomainModeling.Runtime.Support;
 

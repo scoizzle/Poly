@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Reflection;
 
+using Poly.Interpretation.Analysis;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -12,6 +13,44 @@ using Poly.AbstractSyntax.Analysis;
 namespace Poly.Interpretation.Vm.Abi;
 
 public static partial class AbiEmitter {
+    private static readonly ConstructorInfo InvalidCastExceptionStringCtor =
+        Ref.Constructor(() => new InvalidCastException(""));
+    private static readonly MethodInfo SyntaxIsInstanceInfo =
+        Ref.Method((Expression<Func<object?, AstTypeDefinition, bool>>)((value, target) => SyntaxRuntime.IsInstance(value, target)));
+    private static readonly MethodInfo SyntaxTypeAsHandleInfo =
+        Ref.Method((Expression<Func<VmManagedObjectHeap, long, AstTypeDefinition, long>>)(
+            (heap, handle, target) => SyntaxRuntime.TypeAsHandle(heap, handle, target)));
+    private static readonly MethodInfo SyntaxCastHandleInfo =
+        Ref.Method((Expression<Func<VmManagedObjectHeap, long, AstTypeDefinition, long>>)(
+            (heap, handle, target) => SyntaxRuntime.CastHandle(heap, handle, target)));
+    private static readonly MethodInfo SyntaxTagInfo =
+        Ref.Method((Expression<Func<object?, AstTypeDefinition, object?>>)((value, type) => TagSyntax(value, type)));
+    private static readonly MethodInfo SyntaxHasTypeInfo =
+        Ref.Method((Expression<Func<object?, bool>>)(value => SyntaxRuntime.HasRecordedType(value)));
+    private static readonly MethodInfo SyntaxIsRuntimeTypeInfo =
+        Ref.Method((Expression<Func<object?, AstTypeDefinition, bool>>)((value, type) => SyntaxRuntime.IsRuntimeType(value, type)));
+    private static readonly MethodInfo SyntaxTagHandleInfo =
+        Ref.Method((Expression<Func<VmManagedObjectHeap, long, AstTypeDefinition, object?>>)(
+            (heap, handle, type) => TagHandleSyntax(heap, handle, type)));
+
+    private static object? TagHandleSyntax(VmManagedObjectHeap heap, long handle, AstTypeDefinition type) {
+        SyntaxRuntime.TagHandle(heap, handle, type);
+        return null;
+    }
+
+    private static object? TagSyntax(object? value, AstTypeDefinition type) {
+        SyntaxRuntime.Tag(value, type);
+        return value;
+    }
+
+    private static AstTypeDefinition? TargetSyntaxType(Node typeRef, Node typedNode, Context ctx) {
+        var target = (ctx.Analysis?.GetResolvedType(typeRef) as AstTypeDefinition)
+            ?? (ctx.Analysis?.GetResolvedType(typedNode) as AstTypeDefinition);
+        // A Syntax-declared enum is a lowered string-member family, not a bag class: keep
+        // its cast/`is` on the existing CLR-type representation rule.
+        return target?.Form == TypeDeclarationForm.Enum ? null : target;
+    }
+
     /// <summary>Comparison as a bool Expression (no 0/1 long).</summary>
     private static Expression CompileCompareTest(
         Node left, Node right,
@@ -436,6 +475,8 @@ public static partial class AbiEmitter {
             if (resolved?.LifetimeModifier != LifetimeModifier.Static)
                 throw new InvalidOperationException(
                     $"Member '{m.MemberName}' on a type name must resolve as a static member.");
+            if (resolved is AstFieldDefinition storedField && IsStoredStaticField(storedField))
+                return EmitStaticFieldRead(storedField, ctx);
             int slot = ctx.AllocSlot();
             return EmitResolvedMember(resolved, null, slot, ctx, Empty());
         }
@@ -443,6 +484,8 @@ public static partial class AbiEmitter {
         var instanceSlot = ring.AddValue(CompileNode(m.Value, ctx));
 
         if (resolved?.LifetimeModifier == LifetimeModifier.Static) {
+            if (resolved is AstFieldDefinition storedField && IsStoredStaticField(storedField))
+                return Block([.. ring.Steps, EmitStaticFieldRead(storedField, ctx)]);
             return EmitResolvedMember(resolved, null, ring.Base, ctx, Block(ring.Steps));
         }
 
@@ -541,7 +584,7 @@ public static partial class AbiEmitter {
     private static Expression TemporalMemberWord(Expression read, Type clr, string name, Context ctx) {
         var box = Variable(typeof(object), "_temporal");
         var word = LocalType.Encode(Convert(box, clr), clr, ctx.HeapLocal);
-        var ctor = typeof(Poly.Runtime.ConstraintFailureException)
+        var ctor = typeof(ConstraintFailureException)
             .GetConstructor([typeof(string)]);
         if (ctor is null)
             throw new VmCompileRejectedException(
@@ -580,6 +623,9 @@ public static partial class AbiEmitter {
     /// answered from its static type; a heap operand is tested against the target CLR
     /// type at runtime (so a null handle is false). An unresolvable target fails closed.</summary>
     private static Expression EmitTypeIs(TypeIs t, Context ctx) {
+        if (TargetSyntaxType(t.TargetTypeReference, t, ctx) is { } syntaxTarget)
+            return EmitSyntaxTypeIs(t, syntaxTarget, ctx);
+
         var ring = ctx.OpenRing();
         var resultSlot = ring.AddValue(CompileNode(t.Operand, ctx));
 
@@ -618,6 +664,32 @@ public static partial class AbiEmitter {
                 throw new VmCompileRejectedException(
                     $"cannot tell whether '{t.Operand}' is a scalar or a reference in '{t}'.");
         }
+    }
+
+    /// <summary><c>is T</c> against a Syntax-declared class or interface over a bag:
+    /// the bag's recorded Syntax type answers through its declared base/interface lineage.
+    /// A scalar operand is never a Syntax instance; an untagged bag fails closed at run time.</summary>
+    private static Expression EmitSyntaxTypeIs(TypeIs t, AstTypeDefinition target, Context ctx) {
+        var ring = ctx.OpenRing();
+        var operandSlot = ring.Add(CompileNode(t.Operand, ctx));
+        var outSlot = ctx.Reserve();
+        ctx.RingDepth = outSlot.RingSlot + 1;
+        var steps = new List<Expression>();
+        var kind = ctx.RepresentationOf(t.Operand).Kind;
+        if (kind is not (ValueRepresentationKind.HeapRef or ValueRepresentationKind.StackScalar))
+            throw new VmCompileRejectedException(
+                $"cannot tell whether '{t.Operand}' is a scalar or a reference in '{t}'.");
+        Expression result = Constant(0L);
+        if (kind == ValueRepresentationKind.HeapRef) {
+            var handle = ctx.RingVar(operandSlot);
+            var obj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(handle, typeof(int)));
+            var test = Call(SyntaxIsInstanceInfo, obj, Constant(target, typeof(AstTypeDefinition)));
+            if (ctx.Analysis?.GetMetadata<TypeIsPatternMetadata>(t)?.Declaration is { } pattern)
+                steps.Add(ctx.VariableWrite(pattern, handle));
+            result = Condition(test, Constant(1L), Constant(0L));
+        }
+        steps.Add(Assign(outSlot.Read, result));
+        return ring.Then(Block(steps));
     }
 
     private static Type? ResolveClrType(Node? typeRef, Node typedNode, Context ctx) =>
@@ -710,8 +782,44 @@ public static partial class AbiEmitter {
             Assign(slot.Read, RingCodec.ToFrame(result, binding.GetResult.ReturnType, ctx.HeapLocal)));
     }
 
+    /// <summary><c>x as T</c> for a Syntax-declared T: the same handle when the
+    /// bag's recorded Syntax type is assignable to T, otherwise the ABI null handle.</summary>
+    private static Expression EmitSyntaxTypeAs(TypeAs t, AstTypeDefinition target, Context ctx) {
+        var ring = ctx.OpenRing();
+        int slot = ring.Add(CompileNode(t.Operand, ctx));
+        var kind = ctx.RepresentationOf(t.Operand).Kind;
+        if (kind == ValueRepresentationKind.StackScalar)
+            return ring.Then(Assign(ctx.RingVar(slot), Constant(0L)));
+        if (kind != ValueRepresentationKind.HeapRef)
+            throw new VmCompileRejectedException(
+                $"cannot tell whether '{t.Operand}' is a scalar or a reference in '{t}'.");
+        return ring.Then(Assign(ctx.RingVar(slot),
+            Call(SyntaxTypeAsHandleInfo, ctx.HeapLocal, ctx.RingVar(slot), Constant(target, typeof(AstTypeDefinition)))));
+    }
+
+    /// <summary><c>(T)x</c> for a Syntax-declared T: a non-null bag keeps its handle
+    /// when its recorded Syntax type is assignable to T, otherwise the cast throws
+    /// <see cref="InvalidCastException"/> at run time (as C# does).</summary>
+    private static Expression EmitSyntaxTypeCast(TypeCast t, AstTypeDefinition target, Context ctx) {
+        var ring = ctx.OpenRing();
+        int slot = ring.Add(CompileNode(t.Operand, ctx));
+        var kind = ctx.RepresentationOf(t.Operand).Kind;
+        if (kind == ValueRepresentationKind.StackScalar)
+            return ring.Then(Throw(
+                New(InvalidCastExceptionStringCtor,
+                    Constant($"Cannot convert a scalar to '{target.FullName}'.")),
+                typeof(long)));
+        if (kind != ValueRepresentationKind.HeapRef)
+            throw new VmCompileRejectedException(
+                $"cannot tell whether '{t.Operand}' is a scalar or a reference in '{t}'.");
+        return ring.Then(Assign(ctx.RingVar(slot),
+            Call(SyntaxCastHandleInfo, ctx.HeapLocal, ctx.RingVar(slot), Constant(target, typeof(AstTypeDefinition)))));
+    }
+
     /// <summary>TypeAs: heap object assignable to T keeps the handle; otherwise ABI null.</summary>
     private static Expression EmitTypeAs(TypeAs t, Context ctx) {
+        if (TargetSyntaxType(t.TargetTypeReference, t, ctx) is { } syntaxTarget)
+            return EmitSyntaxTypeAs(t, syntaxTarget, ctx);
         var targetType = ResolveClrType(t.TargetTypeReference, t.TargetTypeReference, ctx)
             ?? throw new VmCompileRejectedException("TypeAs target type is unresolved.");
         if (targetType.IsValueType)
@@ -726,6 +834,8 @@ public static partial class AbiEmitter {
     /// <summary>TypeCast after analysis rewrites: identity, reference downcast, or unbox.
     /// Numeric and operator conversions are <c>Invoke</c> replacements.</summary>
     private static Expression EmitTypeCast(TypeCast t, Context ctx) {
+        if (TargetSyntaxType(t.TargetTypeReference, t, ctx) is { } syntaxTarget)
+            return EmitSyntaxTypeCast(t, syntaxTarget, ctx);
         var targetType = ResolveClrType(t.TargetTypeReference, t, ctx)
             ?? throw new VmCompileRejectedException("TypeCast target type is unresolved.");
         Type? sourceType = ctx.ClrTypeOf(t.Operand);

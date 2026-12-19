@@ -109,7 +109,8 @@ public static partial class AbiEmitter {
 
         var ctx = new Context {
             Mode = mode,
-            Analysis = analysis
+            Analysis = analysis,
+            StaticState = new StaticState()
         };
         // C1a root module bodies (SetArgs(this, params…)): slot 0 = this, params at 1+.
         // Nested CompileFunctionBody uses a fresh Context and keeps slots from 0.
@@ -164,7 +165,7 @@ public static partial class AbiEmitter {
             }
             functionTable[i] = CompileFunctionBody(
                 lam.Body, lam.Parameters, FindBodyCaptures(lam, analysis), functionTable, mode, analysis,
-                capturedBindings, quoteOnlyLambdas: quoteOnly);
+                capturedBindings, quoteOnlyLambdas: quoteOnly, staticState: ctx.StaticState);
         }
 
         body.Add(Label(ctx.EntryLabel));
@@ -549,6 +550,9 @@ public static partial class AbiEmitter {
         var dict = New(AstDictionaryCtor, Constant(StringComparer.Ordinal));
         var handle = Call(ctx.HeapLocal, HeapAllocate, Convert(dict, typeof(object)));
         seq.Add(Assign(ctx.RingVar(slot), Convert(handle, typeof(long))));
+        if ((astCtor.DeclaringTypeDefinition as AstTypeDefinition
+                ?? ctx.Analysis?.GetResolvedType(n) as AstTypeDefinition) is { } syntaxType)
+            seq.Add(Call(null, SyntaxTagHandleInfo, ctx.HeapLocal, ctx.RingVar(slot), Constant(syntaxType, typeof(AstTypeDefinition))));
 
         if (!HasExecutableBody(definition.Body))
             return Block(seq);

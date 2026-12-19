@@ -92,7 +92,7 @@ public static partial class AbiEmitter {
     private static Expression? BagFieldRead(ITypeMember member, Expression? instance) {
         if (member is not AstFieldDefinition field) return null;
         var definition = field.Definition;
-        if ((definition.IsStatic || definition.IsConst)
+        if (definition.IsConst
             && definition.DefaultValue is Poly.AbstractSyntax.Nodes.Constant constant)
             return Constant(constant.Value, typeof(object));
         if (instance is null) return null;

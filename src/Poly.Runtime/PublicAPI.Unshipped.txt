@@ -1,1 +1,3 @@
 #nullable enable
+*REMOVED*Poly.Runtime.ConstraintFailureException
+*REMOVED*Poly.Runtime.ConstraintFailureException.ConstraintFailureException(string! message) -> void

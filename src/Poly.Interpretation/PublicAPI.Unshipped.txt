@@ -935,3 +935,6 @@ static Poly.Interpretation.Vm.Abi.IncompatibleValue.operator ==(Poly.Interpretat
 static Poly.Interpretation.Vm.Abi.NotIntegralNumber.operator !=(Poly.Interpretation.Vm.Abi.NotIntegralNumber? left, Poly.Interpretation.Vm.Abi.NotIntegralNumber? right) -> bool
 static Poly.Interpretation.Vm.Abi.NotIntegralNumber.operator ==(Poly.Interpretation.Vm.Abi.NotIntegralNumber? left, Poly.Interpretation.Vm.Abi.NotIntegralNumber? right) -> bool
 static Poly.Interpretation.Interpreter.Execute(Poly.Interpretation.Vm.VmState! state) -> void
+
+Poly.Interpretation.ConstraintFailureException
+Poly.Interpretation.ConstraintFailureException.ConstraintFailureException(string! message) -> void

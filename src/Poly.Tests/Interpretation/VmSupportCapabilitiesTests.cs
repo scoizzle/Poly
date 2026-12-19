@@ -204,6 +204,8 @@ public class VmSupportCapabilitiesTests {
                 new Block([
                     new Assignment(result, new Invoke(new Member(pattern, "Id")))
                 ]))
+            ,
+            result
         ], [result]);
 
         using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program, source));
@@ -385,11 +387,60 @@ public class VmSupportCapabilitiesTests {
             "System.Collections.Generic.List",
             TypeArguments: [FrameType()]);
         var list = new Variable("list");
+        var frame = new Variable("frame");
         var program = new Block([
             new Assignment(list, new New(listType)),
-            new Invoke(new Member(list, "Add"), new New(FrameType())),
-            new Member(new TypeCast(new IndexAccess(list, new Constant(0L)), FrameType()), "Tag")
-        ], [list]);
+            new Assignment(frame, new New(FrameType())),
+            new Invoke(new Member(list, "Add"), frame),
+            new Invoke(new Member(list, "Contains"), frame)
+        ], [list, frame]);
+
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program, source));
+
+        await Assert.That(exec.GetValue<bool>()).IsTrue();
+    }
+
+    [Test]
+    public async Task V5_AsyncLocalStaticFieldOnSyntaxType_RoundTripsBag() {
+        var slotType = new NamedTypeReference(
+            "System.Threading.AsyncLocal",
+            TypeArguments: [new OptionalTypeReference(FrameType())]);
+        var value = new Parameter("value", FrameType());
+        var support = new TypeDefinitionNode(
+            "FrameStore",
+            "Sample",
+            Fields: [
+                new FieldDefinitionNode(
+                    "Slot",
+                    slotType,
+                    DefaultValue: new New(slotType),
+                    IsStatic: true)
+            ],
+            Methods: [
+                new MethodDefinitionNode(
+                    "Set",
+                    TypeReference.To(typeof(void)),
+                    Parameters: [value],
+                    Body: new Assignment(
+                        new Member(new Member(new TypeReference("Sample.FrameStore"), "Slot"), "Value"),
+                        value),
+                    IsStatic: true),
+                new MethodDefinitionNode(
+                    "GetTag",
+                    TypeReference.To(typeof(string)),
+                    Body: new Member(
+                        new TypeCast(
+                            new Member(new Member(new TypeReference("Sample.FrameStore"), "Slot"), "Value"),
+                            FrameType()),
+                        "Tag"),
+                    IsStatic: true)
+            ]);
+        var source = Declare(FrameTypeDef(), support);
+        var store = new TypeReference("Sample.FrameStore");
+        var program = new Block([
+            new Invoke(new Member(store, "Set"), new New(FrameType())),
+            new Invoke(new Member(store, "GetTag"))
+        ]);
 
         using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program, source));
 

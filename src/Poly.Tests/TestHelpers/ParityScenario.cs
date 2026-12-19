@@ -15,6 +15,7 @@ using Poly.Extensions.CSharp;
 
 using RoslynDiagnostic = Microsoft.CodeAnalysis.Diagnostic;
 using StepResult = (bool Success, string? Message, object? Value);
+using Poly.Interpretation;
 
 namespace Poly.Tests.TestHelpers;
 

@@ -3,6 +3,7 @@ using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
+using Poly.Interpretation;
 
 namespace Poly.Tests.DomainModeling.Compile;
 

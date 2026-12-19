@@ -929,12 +929,16 @@ public static partial class AbiEmitter {
     private static Expression EmitUpvalueCellInit(Variable v, Context ctx) {
         ctx.MarkCellBacked(v);
         var cellVar = Variable(typeof(long[]), "_upvalue");
-        return Block(
-            [cellVar],
-            Assign(cellVar, NewArrayBounds(typeof(long), Constant(1))),
+        var isOutTarget = ctx.IsOutTargetVariable(v);
+        var parts = new List<Expression> {
+            Assign(cellVar, NewArrayBounds(typeof(long), Constant(isOutTarget ? 2 : 1))),
             Assign(ArrayAccess(cellVar, Constant(0)), Constant(0L)),
-            ctx.VariableWriteRaw(v,
-                Convert(Call(ctx.HeapLocal, HeapAllocate, Convert(cellVar, typeof(object))), typeof(long))));
+        };
+        if (isOutTarget)
+            parts.Add(Assign(ArrayAccess(cellVar, Constant(1)), ctx.OutCellTagForVariable(v)));
+        parts.Add(ctx.VariableWriteRaw(v,
+            Convert(Call(ctx.HeapLocal, HeapAllocate, Convert(cellVar, typeof(object))), typeof(long))));
+        return Block([cellVar], parts);
     }
 
     private static Expression EmitLambda(Lambda lambda, Context ctx) {

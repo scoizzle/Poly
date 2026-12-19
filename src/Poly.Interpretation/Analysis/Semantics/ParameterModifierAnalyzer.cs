@@ -29,6 +29,7 @@ internal sealed class ParameterModifierAnalyzer : INodeAnalyzer {
                 break;
             case Lambda lambda:
                 ValidateParameterList(context, lambda.Parameters, "lambda", allowOut: false, allowParams: false);
+                ValidateNoOutParameterCapture(context, lambda);
                 break;
             case PropertyDefinitionNode property:
                 ValidateParameterList(context, property.IndexParameters, "indexer", allowOut: false, allowParams: false);
@@ -126,6 +127,34 @@ internal sealed class ParameterModifierAnalyzer : INodeAnalyzer {
         }
     }
 
+    private static void ValidateNoOutParameterCapture(AnalysisContext context, Lambda lambda) {
+        if (FindOutParameterUse(context, lambda, lambda.Body) is { } parameter)
+            context.ReportError(lambda,
+                $"Cannot use ref, out, or in parameter '{parameter.Name}' inside an anonymous method, lambda expression, query expression, or local function (CS1628).",
+                "CS1628");
+    }
+
+    private static Parameter? FindOutParameterUse(AnalysisContext context, Lambda root, Node? node) {
+        if (node is null || (node is Lambda nested && !ReferenceEquals(nested, root)))
+            return null;
+        if (node is Variable variable) {
+            var parameter = context.GetMetadata<VariableAnalysisMetadata>(variable)
+                ?.ParameterReferences.GetValueOrDefault(variable);
+            if (parameter is not null && parameter.Modifier == ParameterModifier.Out)
+                return parameter;
+        }
+        if (node is Parameter direct) {
+            var declaration = context.GetMetadata<ParameterBindingMetadata>(direct)?.Declaration ?? direct;
+            if (declaration.Modifier == ParameterModifier.Out)
+                return declaration;
+        }
+        foreach (var child in node.Children) {
+            if (FindOutParameterUse(context, root, child) is { } found)
+                return found;
+        }
+        return null;
+    }
+
     private static void ValidateOutAssignments(
         AnalysisContext context, IReadOnlyList<Parameter>? parameters, Node? body) {
         if (parameters is null || body is null)
@@ -139,6 +168,8 @@ internal sealed class ParameterModifierAnalyzer : INodeAnalyzer {
         if (flow.Normal is not null)
             exits.Add(flow.Normal);
         exits.AddRange(flow.Returns);
+        foreach (var (_, state) in flow.Gotos)
+            exits.Add(state);
         foreach (var parameter in outParameters) {
             if (exits.Any(exit => !exit.Contains(parameter)))
                 context.ReportError(parameter,
@@ -281,19 +312,55 @@ internal sealed class ParameterModifierAnalyzer : INodeAnalyzer {
         }
 
         private Flow VisitBlock(Block block, HashSet<Parameter>? assigned) {
+            var localLabels = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var statement in block.Nodes)
+                if (statement is LabelDeclaration label)
+                    localLabels.Add(label.Name);
+            if (localLabels.Count == 0)
+                return VisitBlockPass(block, assigned, new Dictionary<string, HashSet<Parameter>>(StringComparer.Ordinal));
+            var persistentGotos = new Dictionary<string, HashSet<Parameter>>(StringComparer.Ordinal);
+            Flow result = new();
+            for (var iteration = 0; iteration < 256; iteration++) {
+                var pass = VisitBlockPass(block, assigned, persistentGotos);
+                result = pass;
+                var changed = false;
+                foreach (var (target, state) in pass.Gotos) {
+                    if (!localLabels.Contains(target))
+                        continue;
+                    if (!persistentGotos.TryGetValue(target, out var existing)) {
+                        persistentGotos[target] = Copy(state);
+                        changed = true;
+                    }
+                    else {
+                        var joined = Intersect(existing, state);
+                        if (joined is not null && !existing.SetEquals(joined)) {
+                            persistentGotos[target] = joined;
+                            changed = true;
+                        }
+                    }
+                }
+                if (!changed)
+                    break;
+            }
+            result.Gotos.RemoveAll(entry => localLabels.Contains(entry.Target));
+            return result;
+        }
+
+        private Flow VisitBlockPass(
+            Block block, HashSet<Parameter>? assigned, Dictionary<string, HashSet<Parameter>> persistentGotos) {
             var accumulated = new Flow();
             var current = assigned is null ? null : Copy(assigned);
             foreach (var statement in block.Nodes) {
                 if (statement is LabelDeclaration label) {
-                    var matching = accumulated.Gotos.Where(entry => entry.Target == label.Name).ToArray();
-                    if (matching.Length > 0) {
-                        accumulated.Gotos.RemoveAll(entry => entry.Target == label.Name);
-                        foreach (var gotoState in matching)
-                            current = Intersect(current, gotoState.State);
-                    }
-                    if (current is null)
+                    var incoming = current;
+                    foreach (var gotoState in accumulated.Gotos.Where(entry => entry.Target == label.Name))
+                        incoming = Intersect(incoming, gotoState.State);
+                    if (persistentGotos.TryGetValue(label.Name, out var backward))
+                        incoming = Intersect(incoming, backward);
+                    accumulated.Gotos.RemoveAll(entry => entry.Target == label.Name);
+                    if (incoming is null)
                         continue;
-                    var labeled = Visit(label.Statement, current);
+                    var labeled = Visit(label.Statement, incoming);
                     accumulated.AbsorbNonNormal(labeled);
                     current = labeled.Normal;
                     continue;
@@ -393,7 +460,7 @@ internal sealed class ParameterModifierAnalyzer : INodeAnalyzer {
             if (entry is null)
                 return result;
             ExprFlow condition = loop.Condition is null
-                ? ExprFlow.Both(entry)
+                ? new ExprFlow(Copy(entry), null)
                 : VisitExpression(loop.Condition, entry);
             HashSet<Parameter>? exit = condition.WhenFalse;
             if (condition.WhenTrue is { } trueState) {

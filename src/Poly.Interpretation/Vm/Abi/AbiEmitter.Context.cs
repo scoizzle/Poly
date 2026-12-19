@@ -928,7 +928,9 @@ public static partial class AbiEmitter {
         /// <summary>Wrap non-out parameters that are passed as <c>out</c> targets into the
         /// same shared cell convention out parameters use. The entry argument word is copied
         /// into the cell in the parameter's declared representation, then the slot holds the
-        /// cell handle.</summary>
+        /// cell handle. A cell created for an out target has two words: the value at [0]
+        /// and a representation tag at [1] (1 = closed static representation, 0 = erased
+        /// generic/object representation).</summary>
         internal IReadOnlyList<Expression> EmitParameterCellInits(IReadOnlyList<Parameter> parameters) {
             var steps = new List<Expression>();
             foreach (var parameter in parameters) {
@@ -940,13 +942,55 @@ public static partial class AbiEmitter {
                 var slot = FrameSlotRead(paramIndex - ParamSlotOffset);
                 var cell = DeclareTemporary(typeof(long[]), "outcell");
                 steps.Add(Block(
-                    Assign(cell, NewArrayBounds(typeof(long), Constant(1))),
+                    Assign(cell, NewArrayBounds(typeof(long), Constant(2))),
                     Assign(ArrayAccess(cell, Constant(0)), slot),
+                    Assign(ArrayAccess(cell, Constant(1)), OutCellTagForParameter(parameter)),
                     Assign(slot, Convert(
                         Call(HeapLocal, HeapAllocate, Convert(cell, typeof(object))),
                         typeof(long)))));
             }
             return steps;
+        }
+
+        internal bool IsOutTargetVariable(Variable variable) =>
+            _outTargetVariables.Contains(variable)
+            || (DeclaredVariable(variable) is { } declaration && _outTargetVariables.Contains(declaration));
+
+        internal Expression OutCellTagForVariable(Variable variable) =>
+            Constant(IsClosedValueRepresentation(variable) ? 1L : 0L);
+
+        internal Expression OutCellTagForParameter(Parameter parameter) =>
+            Constant(IsClosedValueRepresentation(parameter) ? 1L : 0L);
+
+        private bool IsClosedValueRepresentation(Node declaration) {
+            Node? typeRef = declaration switch {
+                Variable variable => variable.OutType,
+                Parameter parameter => parameter.TypeReference,
+                _ => null,
+            };
+            if (IsGenericParameterTypeReference(typeRef))
+                return false;
+            var clr = TryClrType(declaration)
+                ?? (typeRef is null ? null : TryClrType(typeRef));
+            if (clr is null && declaration is Parameter p)
+                clr = p.TypeReference is null ? null : TryClrType(p.TypeReference);
+            return clr is { IsValueType: true };
+        }
+
+        private bool IsGenericParameterTypeReference(Node? typeRef) {
+            if (ClosedOwnerType?.Syntax.GenericParameters is not { Count: > 0 } parameters)
+                return false;
+            string? name = typeRef switch {
+                TypeReference reference => reference.TypeName,
+                NamedTypeReference named when named.Namespace is null && named.TypeArguments is null or { Count: 0 } => named.TypeName,
+                _ => null,
+            };
+            if (name is null)
+                return false;
+            foreach (var parameter in parameters)
+                if (string.Equals(parameter.Name, name, StringComparison.Ordinal))
+                    return true;
+            return false;
         }
 
         /// <summary>Collect every binding passed as an <c>out</c> argument in this subtree,

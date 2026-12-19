@@ -893,4 +893,424 @@ public class ParameterModifiersVmTests {
             """;
         await AssertBothSides(finallySource, "7:9");
     }
+
+    // ── review round 2 red tests ─────────────────────────────────────────
+
+    [Test]
+    public async Task Out_GenericOutVarInsideGenericBody_ValueTypeArgument_ReturnsValue() {
+        const string source = """
+            public class Box<T>
+            {
+                public T Item;
+
+                public Box(T item)
+                {
+                    this.Item = item;
+                }
+
+                public bool TryGet(out T value)
+                {
+                    value = this.Item;
+                    return true;
+                }
+
+                public T ViaOutVar()
+                {
+                    this.TryGet(out var tmp);
+                    return tmp;
+                }
+            }
+
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public static string Run()
+                {
+                    var box = new Box<int>(41);
+                    var v = box.ViaOutVar();
+                    var w = v + 1;
+                    return w.ToString();
+                }
+            }
+            """;
+        await AssertBothSides(source, "42");
+    }
+
+    [Test]
+    public async Task Out_GenericOutVarInsideGenericBody_LongStringAndTypedDeclaration() {
+        const string source = """
+            public class Box<T>
+            {
+                public T Item;
+
+                public Box(T item)
+                {
+                    this.Item = item;
+                }
+
+                public bool TryGet(out T value)
+                {
+                    value = this.Item;
+                    return true;
+                }
+
+                public T ViaOutVar()
+                {
+                    this.TryGet(out var tmp);
+                    return tmp;
+                }
+
+                public T ViaTypedOutVar()
+                {
+                    this.TryGet(out T tmp);
+                    return tmp;
+                }
+            }
+
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public static string Run()
+                {
+                    var boxLong = new Box<long>(41L);
+                    var v = boxLong.ViaOutVar();
+                    var w = v + 1;
+                    var boxString = new Box<string>("hi");
+                    var s = boxString.ViaOutVar();
+                    var boxTyped = new Box<long>(7L);
+                    var t = boxTyped.ViaTypedOutVar();
+                    var boxTypedString = new Box<string>("ok");
+                    var u = boxTypedString.ViaTypedOutVar();
+                    return w.ToString() + "|" + s + "|" + t.ToString() + "|" + u;
+                }
+            }
+            """;
+        await AssertBothSides(source, "42|hi|7|ok");
+    }
+
+    [Test]
+    public async Task Params_ImplicitNumericNormalForm_BeatsExpandedObject() {
+        const string methodSource = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public string M(long a) => "long";
+
+                public string M(params object[] xs) => "params";
+
+                public static string Run()
+                {
+                    var ops = new Ops();
+                    return ops.M(1);
+                }
+            }
+            """;
+        await AssertBothSides(methodSource, "long");
+
+        const string constructorSource = """
+            public class C
+            {
+                public string S;
+
+                public C(long a)
+                {
+                    this.S = "long";
+                }
+
+                public C(params object[] xs)
+                {
+                    this.S = "params";
+                }
+            }
+
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public static string Run()
+                {
+                    return new C(1).S;
+                }
+            }
+            """;
+        await AssertBothSides(constructorSource, "long");
+
+        const string methodDouble = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public string M(double a) => "double";
+
+                public string M(params object[] xs) => "params";
+
+                public static string Run()
+                {
+                    var ops = new Ops();
+                    return ops.M(1);
+                }
+            }
+            """;
+        await AssertBothSides(methodDouble, "double");
+
+        const string constructorDouble = """
+            public class C
+            {
+                public string S;
+
+                public C(double a)
+                {
+                    this.S = "double";
+                }
+
+                public C(params object[] xs)
+                {
+                    this.S = "params";
+                }
+            }
+
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public static string Run()
+                {
+                    return new C(1).S;
+                }
+            }
+            """;
+        await AssertBothSides(constructorDouble, "double");
+    }
+
+    [Test]
+    public async Task Params_ExpandedImplicitNumeric_BeatsNormalFormBoxing() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public string M(object a) => "object";
+
+                public string M(params long[] xs) => "params";
+
+                public static string Run()
+                {
+                    var ops = new Ops();
+                    return ops.M(1);
+                }
+            }
+            """;
+        await AssertBothSides(source, "params");
+    }
+
+    [Test]
+    public async Task OutParameter_BackwardGotoToUnassignedReturn_IsCS0177() {
+        const string source = """
+            public class Ops
+            {
+                public static int Bad(bool flag, out int value)
+                {
+                    goto second;
+                    first:
+                    return 0;
+                    second:
+                    if (flag)
+                    {
+                        goto first;
+                    }
+                    value = 1;
+                    return 1;
+                }
+
+                public static long Run() => 0;
+            }
+            """;
+        await Assert.That(Errors(source).Any(d => d.Code == "CS0177")).IsTrue();
+    }
+
+    [Test]
+    public async Task Params_MoreDeclaredParameters_BeatsFewerExpanded() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public string M(int a, params int[] xs) => "first";
+
+                public string M(params int[] xs) => "second";
+
+                public static string Run()
+                {
+                    var ops = new Ops();
+                    return ops.M(1, 2);
+                }
+            }
+            """;
+        await AssertBothSides(source, "first");
+    }
+
+    [Test]
+    public async Task Params_InterfaceElement_BeatsObjectElement() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public string M(params object[] xs) => "object";
+
+                public string M(params System.IComparable[] xs) => "comparable";
+
+                public static string Run()
+                {
+                    var ops = new Ops();
+                    return ops.M("a");
+                }
+            }
+            """;
+        await AssertBothSides(source, "comparable");
+    }
+
+    [Test]
+    public async Task Params_LongElement_BeatsDoubleElement() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public string M(params long[] xs) => "long";
+
+                public string M(params double[] xs) => "double";
+
+                public static string Run()
+                {
+                    var ops = new Ops();
+                    return ops.M(1, 2);
+                }
+            }
+            """;
+        await AssertBothSides(source, "long");
+    }
+
+    [Test]
+    public async Task Params_NullStringVsObjectArray_IsCS0121AtCall() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public string M(string s) => "string";
+
+                public string M(params object[] xs) => "params";
+
+                public static string Run()
+                {
+                    var ops = new Ops();
+                    return ops.M(null);
+                }
+            }
+            """;
+        var errors = Errors(source);
+        var diagnostic = errors.Single(d => d.Code == "CS0121");
+        await Assert.That(diagnostic.Node).IsTypeOf<Invoke>();
+        await Assert.That(((Invoke)diagnostic.Node!).Arguments.Length).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Out_ForEverLoopWithAssignmentAndBreak_AcceptedAndRuns() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public int M(out int x)
+                {
+                    for (;;)
+                    {
+                        x = 1;
+                        break;
+                    }
+                    return x;
+                }
+
+                public static string Run()
+                {
+                    var o = new Ops();
+                    var r = o.M(out var v);
+                    return r.ToString() + ":" + v.ToString();
+                }
+            }
+            """;
+        await Assert.That(Errors(source).Any(d => d.Code == "CS0177")).IsFalse();
+        await AssertBothSides(source, "1:1");
+    }
+
+    [Test]
+    public async Task OutParameter_LambdaReadOrWrite_IsCS1628AtLambda() {
+        const string readSource = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public void M(out int x)
+                {
+                    x = 0;
+                    var read = () => { var y = x; };
+                    read();
+                }
+
+                public static long Run() => 0;
+            }
+            """;
+        var read = Errors(readSource).Single(d => d.Code == "CS1628");
+        await Assert.That(read.Node).IsTypeOf<Lambda>();
+
+        const string writeSource = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public void M(out int x)
+                {
+                    x = 0;
+                    var write = () => { x = 5; };
+                    write();
+                }
+
+                public static long Run() => 0;
+            }
+            """;
+        var write = Errors(writeSource).Single(d => d.Code == "CS1628");
+        await Assert.That(write.Node).IsTypeOf<Lambda>();
+    }
 }

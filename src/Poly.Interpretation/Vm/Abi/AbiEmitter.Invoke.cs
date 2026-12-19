@@ -1030,7 +1030,7 @@ public static partial class AbiEmitter {
                 if (outVariable.Name == "_") {
                     var discardCell = ctx.DeclareTemporary(typeof(int), "discardCell");
                     seq.Add(Assign(discardCell, Call(ctx.HeapLocal, HeapAllocate,
-                        Convert(NewArrayBounds(typeof(long), Constant(1)), typeof(object)))));
+                        Convert(NewArrayBounds(typeof(long), Constant(2)), typeof(object)))));
                     values.Add(Convert(discardCell, typeof(long)));
                 }
                 else {

@@ -1,0 +1,324 @@
+using System.Reflection;
+
+using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Evolution;
+using Poly.DomainModeling.Lowering;
+using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
+using Poly.Extensions.CSharp;
+using Poly.Extensions.Dsl;
+using Poly.Extensions.Http;
+using Poly.Extensions.Product;
+using Poly.Extensions.Storage.Sqlite;
+
+using ValueType = Poly.DomainModeling.Ontology.ValueType;
+
+namespace Poly.Tests.TestHelpers;
+
+/// <summary>One generated decision-table row: setup plus the operation it observes on both sides.</summary>
+public sealed record DecisionTableRow(
+    string Entity, string Row, string Kind, string Scenario, Action<ParitySide> Steps);
+
+/// <summary>A row's outcomes from the simulator and the printed module, compared independently of other rows.</summary>
+public sealed record DecisionTableResult(
+    DecisionTableRow Row, IReadOnlyList<ParityOutcome> Simulate, IReadOnlyList<ParityOutcome> Printed);
+
+/// <summary>
+/// A decision-table row that is recorded as excluded rather than skipped: the entity or action
+/// it names still has to exist in the domain, and the reason has to explain why no row is run.
+/// </summary>
+public sealed record DecisionTableExclusion(string Domain, string Entity, string Action, string Reason);
+
+/// <summary>
+/// One domain prepared for the decision table: a domain lowered on the full authoring catalog
+/// (including HTTP and storage) and its printed C# loaded once. Rows run against the existing
+/// <see cref="SimulateSide"/> and <see cref="PrintedSide"/> parity sides.
+/// </summary>
+public sealed class DecisionTableScenario {
+    static readonly LibraryCatalog Catalog = TestCatalogs.Core
+        .With(new SqliteLibrary())
+        .With(new HttpLibrary());
+    static readonly string[] Seed = [.. ProductCatalog.AuthoringSeed, "sqlite"];
+
+    readonly Assembly _assembly;
+
+    public Domain Domain { get; }
+
+    DecisionTableScenario(Domain domain, Assembly assembly) {
+        Domain = domain;
+        _assembly = assembly;
+    }
+
+    public static DecisionTableScenario Load(string poly) {
+        ArgumentNullException.ThrowIfNull(poly);
+        var session = DomainSession.ForSource(DslFrontEnd.Instance, poly, Seed, Catalog);
+        var changes = new PolyDslParser(poly, session).Parse();
+        var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
+            .ApplyAndAnalyze(changes, session: session);
+        if (!outcome.Succeeded)
+            throw new InvalidOperationException(string.Join("; ", outcome.Analysis.Diagnostics
+                .Where(d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error)
+                .Select(d => d.Message)));
+        var domain = outcome.Root!;
+        var module = session.Lower(domain, outcome.Analysis.RequireClean());
+        var cs = new CSharpGenerator().Generate(module);
+        var assembly = PrintedModule.CompileForTest(cs);
+        return new(domain, assembly);
+    }
+
+    /// <summary>Runs every row on one pair of parity sides and returns each row's own outcome slice.</summary>
+    public IReadOnlyList<DecisionTableResult> RunRows(IReadOnlyList<DecisionTableRow> rows) {
+        ArgumentNullException.ThrowIfNull(rows);
+        var simulate = new SimulateSide(Domain);
+        var printed = new PrintedSide(Domain, _assembly);
+        var results = new List<DecisionTableResult>(rows.Count);
+        foreach (var row in rows) {
+            try {
+                var simulated = RunIsolated(simulate, row.Steps);
+                var printedOutcomes = RunIsolated(printed, row.Steps);
+                results.Add(new(row, simulated, printedOutcomes));
+            }
+            catch (Exception ex) {
+                throw new InvalidOperationException($"Row '{row.Scenario}' threw: {ex.Message}", ex);
+            }
+        }
+        return results;
+    }
+
+    static IReadOnlyList<ParityOutcome> RunIsolated(ParitySide side, Action<ParitySide> steps) {
+        var before = side.Outcomes.Count;
+        steps(side);
+        var count = side.Outcomes.Count - before;
+        var outcomes = side.Outcomes.GetRange(before, count);
+        side.Outcomes.RemoveRange(before, count);
+        return outcomes;
+    }
+}
+
+/// <summary>
+/// Generic generator of the decision-table rows for a domain: a neutral Create per entity, one
+/// violating Create per declared constraint on a Create input, an unknown enum value per enum
+/// property, and one Invoke per action. Rows come from ontology facts only; policies, subscriptions
+/// and OnEntry/OnExit effects get no rows of their own. The generator synthesises plain host data
+/// and never predicts outcomes; a value it cannot synthesise throws rather than silently dropping
+/// a row, and <see cref="DecisionTableExclusions.All"/> removes rows explicitly recorded as excluded.
+/// </summary>
+public static class DecisionTable {
+    public static IReadOnlyList<DecisionTableRow> Rows(string domainName, Domain domain) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(domainName);
+        ArgumentNullException.ThrowIfNull(domain);
+        var facts = new DecisionTableFacts(domain);
+        var excluded = DecisionTableExclusions.All
+            .Where(entry => string.Equals(entry.Domain, domainName, StringComparison.Ordinal))
+            .ToList();
+        bool IsExcluded(string entityName, string action) => excluded.Any(entry =>
+            string.Equals(entry.Entity, entityName, StringComparison.Ordinal)
+            && string.Equals(entry.Action, action, StringComparison.Ordinal));
+        var rows = new List<DecisionTableRow>();
+        foreach (var entity in domain.Types.OfType<Entity>()) {
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            void Add(string row, string kind, Action<ParitySide> steps) {
+                var key = row;
+                var suffix = 2;
+                while (!used.Add(key))
+                    key = $"{row}#{suffix++}";
+                rows.Add(new DecisionTableRow(entity.Name, key, kind,
+                    $"decision-table/{domainName}/{entity.Name}/{key}", steps));
+            }
+            int NextSeed() => rows.Count * 11 + 1;
+
+            if (!IsExcluded(entity.Name, "")) {
+                var createSeed = NextSeed();
+                Add("create", "create",
+                    side => new CreationRun(side, facts, createSeed).CreateEntity(entity.Name));
+            }
+
+            foreach (var property in entity.Properties) {
+                if (DecisionTableFacts.IsEntryAssigned(entity, property))
+                    continue;
+                var name = property.Name;
+                foreach (var range in property.Constraints.OfType<RangeConstraint>()) {
+                    if (range.Minimum is not null) {
+                        var value = DecisionTableFacts.Below(property, range);
+                        var seed = NextSeed();
+                        Add($"constraint:{name}:range-below", "constraint", CreateWith(facts, entity, name, value, seed));
+                    }
+                    if (range.Maximum is not null) {
+                        var value = DecisionTableFacts.Above(property, range);
+                        var seed = NextSeed();
+                        Add($"constraint:{name}:range-above", "constraint", CreateWith(facts, entity, name, value, seed));
+                    }
+                }
+                foreach (var length in property.Constraints.OfType<LengthConstraint>()) {
+                    var value = DecisionTableFacts.ViolateLength(property, length);
+                    var seed = NextSeed();
+                    Add($"constraint:{name}:length", "constraint", CreateWith(facts, entity, name, value, seed));
+                }
+                foreach (var pattern in property.Constraints.OfType<PatternConstraint>()) {
+                    var value = DecisionTableFacts.ViolatePattern(property, pattern);
+                    var seed = NextSeed();
+                    Add($"constraint:{name}:pattern", "constraint", CreateWith(facts, entity, name, value, seed));
+                }
+                foreach (var equality in property.Constraints.OfType<EqualityConstraint>()) {
+                    var value = DecisionTableFacts.ViolateEquality(equality);
+                    var seed = NextSeed();
+                    Add($"constraint:{name}:equality", "constraint", CreateWith(facts, entity, name, value, seed));
+                }
+                foreach (var _ in property.Constraints.OfType<UniqueConstraint>()) {
+                    var seed = NextSeed();
+                    var value = DecisionTableFacts.Neutral(property, facts, seed);
+                    Add($"constraint:{name}:unique", "constraint", side => {
+                        var run = new CreationRun(side, facts, seed);
+                        run.CreateEntity(entity.Name, new Dictionary<string, object?> { [name] = value });
+                        run.CreateEntity(entity.Name, new Dictionary<string, object?> { [name] = value });
+                    });
+                }
+                if (DecisionTableFacts.IsCreateRequired(entity, property)) {
+                    var seed = NextSeed();
+                    Add($"constraint:{name}:required-null", "constraint", CreateWith(facts, entity, name, null, seed));
+                }
+                if (facts.Enums.TryGetValue(property.Type.TypeName, out var enumType)) {
+                    var value = DecisionTableFacts.UnknownEnumMember(enumType);
+                    var seed = NextSeed();
+                    Add($"constraint:{name}:enum-unknown", "constraint", CreateWith(facts, entity, name, value, seed));
+                }
+            }
+
+            foreach (var action in ActionsOf(entity)) {
+                if (IsExcluded(entity.Name, action.Name))
+                    continue;
+                var seed = NextSeed();
+                Add($"action:{action.Name}", "action", side => {
+                    var run = new CreationRun(side, facts, seed);
+                    var subject = run.CreateEntity(entity.Name)
+                        ?? throw new InvalidOperationException(
+                            $"Decision table neutral create of '{entity.Name}' failed before action '{action.Name}'.");
+                    var args = run.ActionArgs(action);
+                    side.Use(subject);
+                    side.Invoke(action.Name, [.. args]);
+                });
+            }
+        }
+        return rows;
+    }
+
+    /// <summary>Every distinct action name an entity declares at entity or stage level, in declaration order.</summary>
+    public static IReadOnlyList<string> ActionNames(Entity entity) {
+        ArgumentNullException.ThrowIfNull(entity);
+        return [.. ActionsOf(entity).Select(a => a.Name)];
+    }
+
+    static Action<ParitySide> CreateWith(
+        DecisionTableFacts facts, Entity entity, string property, object? value, int seed) =>
+        side => new CreationRun(side, facts, seed).CreateEntity(
+            entity.Name, new Dictionary<string, object?> { [property] = value });
+
+    /// <summary>
+    /// The divergence messages for one row: the typed outcome differences that are neither empty
+    /// nor covered exactly by a <see cref="KnownDomainDivergences"/> entry. Empty when the sides agree.
+    /// </summary>
+    public static IReadOnlyList<string> DivergenceProblems(DecisionTableResult result) {
+        ArgumentNullException.ThrowIfNull(result);
+        var differences = TypedDifferences(result.Simulate, result.Printed);
+        if (differences.Count == 0)
+            return [];
+        var listed = KnownDomainDivergences.All
+            .Where(entry => string.Equals(entry.Scenario, result.Row.Scenario, StringComparison.Ordinal)
+                && entry.Sides.SequenceEqual(["simulate", "printed"], StringComparer.Ordinal))
+            .ToList();
+        if (listed.Count == 0)
+            return [$"{result.Row.Scenario}: unlisted divergence: {Describe(result.Simulate, result.Printed, differences)}"];
+        var expected = listed[0].ExpectedDifference.Where(difference => IsCompared(difference.Field)).ToList();
+        return [.. ParityDifferenceSet.Compare(expected, differences)
+            .Select(drift => $"{result.Row.Scenario}: {drift.Kind}: {drift.Detail}")];
+    }
+
+    static IReadOnlyList<ParityDifference> TypedDifferences(
+        IReadOnlyList<ParityOutcome> simulate, IReadOnlyList<ParityOutcome> printed) =>
+        [.. ParityScenario.DifferenceSet(simulate, printed).Where(difference => IsCompared(difference.Field))];
+
+    static bool IsCompared(string field) =>
+        field is "stepCount" or "success" or "exceptionType" or "failureKind" or "failurePath" or "failureGuard"
+        || field.StartsWith("state:", StringComparison.Ordinal);
+
+    static string Describe(
+        IReadOnlyList<ParityOutcome> simulate, IReadOnlyList<ParityOutcome> printed,
+        IReadOnlyList<ParityDifference> differences) =>
+        string.Join("; ", differences.Select(difference => difference.ToString()))
+        + "\n  simulate: " + string.Join(" | ", simulate.Select(outcome =>
+            $"{outcome.Step}: ok={outcome.Success} kind={outcome.FailureKind} path={outcome.FailurePath} "
+            + $"guard={outcome.FailureGuard} ex={outcome.ExceptionType} state={FormatState(outcome.State)}"))
+        + "\n  printed: " + string.Join(" | ", printed.Select(outcome =>
+            $"{outcome.Step}: ok={outcome.Success} kind={outcome.FailureKind} path={outcome.FailurePath} "
+            + $"guard={outcome.FailureGuard} ex={outcome.ExceptionType} state={FormatState(outcome.State)}"));
+
+    static string FormatState(IReadOnlyDictionary<string, string?> state) =>
+        string.Join(",", state.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
+
+    static IReadOnlyList<Poly.DomainModeling.Ontology.Action> ActionsOf(Entity entity) {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var list = new List<Poly.DomainModeling.Ontology.Action>();
+        foreach (var action in entity.Actions.Concat(entity.Stages.SelectMany(s => s.Actions))) {
+            if (seen.Add(action.Name))
+                list.Add(action);
+        }
+        return list;
+    }
+
+    sealed class CreationRun(ParitySide side, DecisionTableFacts facts, int baseSalt) {
+        int _nextSalt = baseSalt;
+
+        public object? CreateEntity(string entityName, IReadOnlyDictionary<string, object?>? overrides = null) {
+            var entity = facts.Domain.Types.OfType<Entity>()
+                .FirstOrDefault(e => string.Equals(e.Name, entityName, StringComparison.Ordinal))
+                ?? throw new InvalidOperationException($"Decision table has no entity '{entityName}'.");
+            var salt = _nextSalt++;
+            var values = new List<(string Name, object? Value)>();
+            foreach (var property in entity.Properties) {
+                if (overrides is not null && overrides.TryGetValue(property.Name, out var forced)) {
+                    values.Add((property.Name, forced));
+                    continue;
+                }
+                if (!DecisionTableFacts.IsCreateRequired(entity, property))
+                    continue;
+                values.Add((property.Name, DecisionTableFacts.Neutral(property, facts, salt)));
+            }
+            foreach (var navigation in entity.Navigations.Where(n => n.IsRequiredToOne())) {
+                var target = CreateEntity(navigation.Target.TypeName)
+                    ?? throw new InvalidOperationException(
+                        $"Decision table neutral create of '{navigation.Target.TypeName}' (required by "
+                        + $"'{entity.Name}.{navigation.Name}') failed.");
+                values.Add((navigation.Name, target));
+            }
+            return side.Create(entity.Name, [.. values]);
+        }
+
+        public IReadOnlyList<(string Name, object? Value)> ActionArgs(
+            Poly.DomainModeling.Ontology.Action action) {
+            var args = new List<(string Name, object? Value)>();
+            foreach (var parameter in action.Parameters) {
+                var typeName = parameter.Type.TypeName;
+                object? value;
+                var salt = _nextSalt++;
+                if (facts.Domain.Types.OfType<Entity>().Any(e => string.Equals(e.Name, typeName, StringComparison.Ordinal))) {
+                    value = CreateEntity(typeName)
+                        ?? throw new InvalidOperationException(
+                            $"Decision table neutral create of parameter type '{typeName}' for action "
+                            + $"'{action.Name}' failed.");
+                }
+                else if (facts.Enums.TryGetValue(typeName, out var enumType)) {
+                    value = enumType.MemberNames.Count > 0 ? enumType.MemberNames[0] : null;
+                }
+                else if (facts.ValueTypes.TryGetValue(typeName, out var valueType)) {
+                    value = DecisionTableFacts.ValueObject(valueType, facts, salt);
+                }
+                else {
+                    value = DecisionTableFacts.Neutral(parameter, facts, salt);
+                }
+                args.Add((parameter.Name, value));
+            }
+            return args;
+        }
+    }
+}

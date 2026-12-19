@@ -268,7 +268,10 @@ public static class Interpreter {
                 continue;
             if (diagnostic.Node is not { } node)
                 continue;
-            if (!ReferenceEquals(node, root) && !ContainsNode(root, node))
+            // A declaration-level error on the type itself fails closed even when the
+            // declaration sits in a source outside the root node's subtree.
+            var declarationError = node is TypeDefinitionNode;
+            if (!declarationError && !ReferenceEquals(node, root) && !ContainsNode(root, node))
                 continue;
             throw new VmCompileRejectedException(diagnostic);
         }

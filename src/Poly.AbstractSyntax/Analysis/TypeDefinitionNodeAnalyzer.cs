@@ -37,11 +37,13 @@ public sealed class TypeDefinitionNodeAnalyzer : INodeAnalyzer {
             if (existing is not null) {
                 if (context.GetMetadata<TypeDefinitionMetadata>(typeDef) is null)
                     context.SetMetadata(typeDef, new TypeDefinitionMetadata(existing));
+                RecordDeclarationValidator.Validate(context, typeDef, existing);
             }
             else {
                 var definition = new AstTypeDefinition(typeDef, context.Layer, context.TypeSystem);
                 registry.Add(definition);
                 context.SetMetadata(node, new TypeDefinitionMetadata(definition));
+                RecordDeclarationValidator.Validate(context, typeDef, definition);
             }
         }
 
@@ -158,7 +160,7 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
     private readonly Lazy<IReadOnlyList<IParameter>> _genericParameters;
     private readonly Lazy<IReadOnlyList<AstConstructorDefinition>> _constructors;
     private readonly Lazy<IReadOnlyList<AstPropertyDefinition>> _declaredProperties;
-    private readonly Lazy<IReadOnlyList<AstMethodDefinition>> _declaredMethods;
+    private readonly Lazy<IReadOnlyList<ITypeMethod>> _declaredMethods;
     private readonly Lazy<IReadOnlyList<AstFieldDefinition>> _declaredFields;
     private readonly Lazy<IReadOnlyList<ITypeProperty>> _properties;
     private readonly Lazy<IReadOnlyList<ITypeMethod>> _methods;
@@ -278,11 +280,36 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
     /// The declared static methods marked as an operator (<see cref="MethodDefinitionNode.Operator"/>) whose parameter
     /// count is the operator's arity. A method's name never makes it an operator.
     /// </summary>
-    public IEnumerable<ITypeOperator> Operators => _declaredMethods.Value
-        .Where(static method => method.IsStatic
-            && method.DefinitionNode.Operator is { } kind
-            && method.Parameters.Count() == OperatorShape.ArityOf(kind))
-        .Select(static method => new AstOperatorDefinition(method.DefinitionNode.Operator!.Value, method));
+    public IEnumerable<ITypeOperator> Operators {
+        get {
+            var declared = _declaredMethods.Value
+                .OfType<AstMethodDefinition>()
+                .Where(static method => method.IsStatic
+                    && method.DefinitionNode.Operator is { } kind
+                    && method.Parameters.Count() == OperatorShape.ArityOf(kind))
+                .Select(static method => new AstOperatorDefinition(method.DefinitionNode.Operator!.Value, method));
+            if (_node.Form != TypeDeclarationForm.Record)
+                return declared;
+            var existing = _declaredMethods.Value
+                .OfType<AstMethodDefinition>()
+                .Where(static method => method.IsStatic && method.DefinitionNode.Operator is OperatorKind.Equal or OperatorKind.NotEqual)
+                .Select(static method => method.DefinitionNode.Operator!.Value)
+                .ToHashSet();
+            var recordOps = new List<ITypeOperator>();
+            foreach (var kind in new[] { OperatorKind.Equal, OperatorKind.NotEqual }) {
+                if (existing.Contains(kind))
+                    continue;
+                var name = kind == OperatorKind.Equal ? "op_Equality" : "op_Inequality";
+                var boolType = DeclaredTypeVocabulary.Word(_system, "bool") ?? DeclaredTypeVocabulary.Word(_system, "object") ?? this;
+                var method = new AstSynthesizedRecordMethod(
+                    kind == OperatorKind.Equal ? AstSynthesizedRecordMemberKind.EqualityOperator : AstSynthesizedRecordMemberKind.InequalityOperator,
+                    this, name, boolType,
+                    [new AstSynthesizedRecordParameter("left", this, false, 0), new AstSynthesizedRecordParameter("right", this, false, 1)]);
+                recordOps.Add(new AstOperatorDefinition(kind, method));
+            }
+            return declared.Concat(recordOps);
+        }
+    }
 
 
     /// <summary>
@@ -291,6 +318,7 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
     /// platform-applied conversions, so there is nothing else to state.
     /// </summary>
     IEnumerable<ITypeConversion> ITypeDefinition.Conversions => _declaredMethods.Value
+        .OfType<AstMethodDefinition>()
         .Where(static method => method.IsStatic
             && method.DefinitionNode.Conversion is { } kind
             && method.Parameters.Count() == 1)
@@ -333,7 +361,10 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
                 properties.Add(new PropertyDefinitionNode(
                     parameter.Name,
                     parameter.TypeReference,
-                    Getter: new PropertyGetterDefinitionNode()));
+                    Getter: new PropertyGetterDefinitionNode(),
+                    Initializer: _node.Form == TypeDeclarationForm.Record
+                        ? new PropertyInitializerDefinitionNode()
+                        : null));
             }
         }
 
@@ -351,13 +382,72 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
             constructors.AddRange(_node.Constructors);
         }
 
+        if (_node.Form == TypeDeclarationForm.Record
+            && constructors.Count == 0
+            && _node.PrimaryConstructorParameters is not { Count: > 0 })
+            constructors.Add(new ConstructorDefinitionNode());
+
         return [.. constructors.Select(constructor => new AstConstructorDefinition(constructor, this))];
     }
 
-    private List<AstMethodDefinition> BuildDeclaredMethods() {
-        return _node.Methods?
-            .Select(m => new AstMethodDefinition(m, this))
+    private List<ITypeMethod> BuildDeclaredMethods() {
+        var methods = _node.Methods?
+            .Select(m => (ITypeMethod)new AstMethodDefinition(m, this))
             .ToList() ?? [];
+        if (_node.Form == TypeDeclarationForm.Record)
+            AddSynthesizedRecordMethods(methods);
+        return methods;
+    }
+
+    private void AddSynthesizedRecordMethods(List<ITypeMethod> methods) {
+        var user = methods.OfType<AstMethodDefinition>().ToArray();
+        bool HasInstance(string name, Func<ITypeMethod, bool> match) =>
+            user.Any(m => string.Equals(m.Name, name, StringComparison.Ordinal)
+                && !m.IsStatic && match(m));
+
+        var objectType = DeclaredTypeVocabulary.Word(_system, "object");
+        var boolType = DeclaredTypeVocabulary.Word(_system, "bool") ?? DeclaredTypeVocabulary.Word(_system, "object") ?? this;
+        bool HasEqualsObject = HasInstance("Equals", m => m.Parameters.Count() == 1
+            && objectType is not null
+            && TypeDefinitionExtensions.IsSameType(m.Parameters.First().ParameterTypeDefinition, objectType));
+        bool HasEqualsTyped = HasInstance("Equals", m => m.Parameters.Count() == 1
+            && TypeDefinitionExtensions.IsSameType(m.Parameters.First().ParameterTypeDefinition, this));
+        if (!HasEqualsObject)
+            methods.Add(new AstSynthesizedRecordMethod(
+                AstSynthesizedRecordMemberKind.EqualsObject, this, "Equals",
+                boolType, [new AstSynthesizedRecordParameter("obj", objectType ?? this, false, 0)]));
+        if (!HasEqualsTyped)
+            methods.Add(new AstSynthesizedRecordMethod(
+                AstSynthesizedRecordMemberKind.EqualsTyped, this, "Equals",
+                boolType, [new AstSynthesizedRecordParameter("other", this, false, 0)]));
+        if (!HasInstance("GetHashCode", m => m.Parameters.Count() == 0))
+            methods.Add(new AstSynthesizedRecordMethod(
+                AstSynthesizedRecordMemberKind.GetHashCode, this, "GetHashCode",
+                DeclaredTypeVocabulary.Int(_system, $"GetHashCode of record '{Name}'"), []));
+        if (!HasInstance("ToString", m => m.Parameters.Count() == 0))
+            methods.Add(new AstSynthesizedRecordMethod(
+                AstSynthesizedRecordMemberKind.ToString, this, "ToString",
+                DeclaredTypeVocabulary.Word(_system, "string") ?? DeclaredTypeVocabulary.Word(_system, "object") ?? this, []));
+        var stringBuilder = _resolver.Lookup("System.Text.StringBuilder");
+        bool HasPrintMembers = HasInstance("PrintMembers", m => m.Parameters.Count() == 1
+            && stringBuilder is not null
+            && TypeDefinitionExtensions.IsSameType(m.Parameters.First().ParameterTypeDefinition, stringBuilder));
+        if (!HasPrintMembers)
+            methods.Add(new AstSynthesizedRecordMethod(
+                AstSynthesizedRecordMemberKind.PrintMembers, this, "PrintMembers",
+                boolType, [new AstSynthesizedRecordParameter("builder", stringBuilder ?? objectType ?? this, false, 0)]));
+        if (_node.PrimaryConstructorParameters is { Count: > 0 } primary
+            && !HasInstance("Deconstruct", _ => true)) {
+            var parameters = new List<IParameter>(primary.Count);
+            for (var i = 0; i < primary.Count; i++) {
+                var parameter = primary[i];
+                var type = parameter.TypeReference is null ? objectType ?? this : ResolveType(parameter.TypeReference);
+                parameters.Add(new AstSynthesizedRecordParameter(parameter.Name, type, true, i));
+            }
+            methods.Add(new AstSynthesizedRecordMethod(
+                AstSynthesizedRecordMemberKind.Deconstruct, this, "Deconstruct",
+                DeclaredTypeVocabulary.Void(_system, $"Deconstruct of record '{Name}'"), parameters));
+        }
     }
 
     private List<AstFieldDefinition> BuildDeclaredFields() {
@@ -557,10 +647,162 @@ public sealed class AstMethodDefinition : ITypeMethod {
     public Mutability Mutability => Mutability.Mutable;
 }
 
+/// <summary>Which record member a synthesized <see cref="AstSynthesizedRecordMethod"/> stands for.</summary>
+public enum AstSynthesizedRecordMemberKind {
+    EqualsObject,
+    EqualsTyped,
+    GetHashCode,
+    ToString,
+    PrintMembers,
+    Deconstruct,
+    EqualityOperator,
+    InequalityOperator,
+}
+
+/// <summary>A record member the VM synthesizes from the declared fields, never written in source.</summary>
+public sealed class AstSynthesizedRecordMethod : ITypeMethod {
+    private readonly IReadOnlyList<IParameter> _parameters;
+
+    internal AstSynthesizedRecordMethod(
+        AstSynthesizedRecordMemberKind kind, AstTypeDefinition declaring, string name,
+        ITypeDefinition returnType, IReadOnlyList<IParameter> parameters) {
+        Kind = kind;
+        DeclaringTypeDefinition = declaring;
+        Name = name;
+        MemberTypeDefinition = returnType;
+        _parameters = parameters;
+    }
+
+    public AstSynthesizedRecordMemberKind Kind { get; }
+    public AstTypeDefinition DeclaringTypeDefinition { get; }
+    ITypeDefinition ITypeMember.DeclaringTypeDefinition => DeclaringTypeDefinition;
+    public string Name { get; }
+    public ITypeDefinition MemberTypeDefinition { get; }
+    public MemberKind KindOf => MemberKind.Method;
+    MemberKind ITypeMember.Kind => MemberKind.Method;
+    public IEnumerable<IParameter> Parameters => _parameters;
+    public AccessModifier AccessModifier => AccessModifier.Public;
+    public LifetimeModifier LifetimeModifier => Kind is AstSynthesizedRecordMemberKind.EqualityOperator or AstSynthesizedRecordMemberKind.InequalityOperator
+        ? LifetimeModifier.Static : LifetimeModifier.Instance;
+    public bool IsStatic => LifetimeModifier == LifetimeModifier.Static;
+    public Mutability Mutability => Mutability.Mutable;
+}
+
+/// <summary>A synthetic record parameter (an <c>out</c> parameter of synthesized <c>Deconstruct</c>, or a value parameter).</summary>
+public sealed class AstSynthesizedRecordParameter : IParameter {
+    public AstSynthesizedRecordParameter(string name, ITypeDefinition type, bool isOut, int position) {
+        Name = name;
+        ParameterTypeDefinition = type;
+        IsOut = isOut;
+        Position = position;
+    }
+
+    public string Name { get; }
+    public ITypeDefinition ParameterTypeDefinition { get; }
+    public bool IsOut { get; }
+    public int Position { get; }
+    public bool IsOptional => false;
+    public object? DefaultValue => null;
+}
+
+/// <summary>Validates the record declarations C# rejects so the analysis fails closed.</summary>
+internal static class RecordDeclarationValidator {
+    public static void Validate(AnalysisContext context, TypeDefinitionNode node, AstTypeDefinition definition) {
+        if (node.IsStatic) {
+            if (node.Form != TypeDeclarationForm.Class)
+                context.ReportError(node, $"only a class can be declared static; '{node.Name}' is a {node.Form.ToString().ToLowerInvariant()}.");
+            if (node.BaseType is not null || node.Interfaces is { Count: > 0 })
+                context.ReportError(node, $"static class '{node.Name}' cannot have a base type or implement interfaces.");
+            if (node.PrimaryConstructorParameters is { Count: > 0 })
+                context.ReportError(node, $"static class '{node.Name}' cannot declare instance constructors.");
+            foreach (var member in node.Members) {
+                bool isStatic = member switch {
+                    MemberDefinitionNode m => m.IsStatic,
+                    ConstructorDefinitionNode => false,
+                    _ => true,
+                };
+                if (!isStatic)
+                    context.ReportError(node, $"static class '{node.Name}' cannot declare instance member.");
+            }
+        }
+        // Sealed/static base types cannot be derived from; a record may only derive from a record.
+        AstTypeDefinition? baseDefinition = null;
+        try {
+            baseDefinition = definition.BaseType as AstTypeDefinition;
+        }
+        catch (InvalidOperationException) {
+            // A forward or cyclic base reference is settled by the type pass; nothing to validate here.
+        }
+        if (baseDefinition is { Syntax: var baseSyntax }) {
+            if (baseSyntax.IsSealed)
+                context.ReportError(node, $"'{node.Name}' cannot derive from sealed type '{baseDefinition.Name}'.");
+            if (baseSyntax.IsStatic)
+                context.ReportError(node, $"'{node.Name}' cannot derive from static class '{baseDefinition.Name}'.");
+            if (node.Form == TypeDeclarationForm.Record
+                && baseSyntax.Form != TypeDeclarationForm.Record
+                && baseDefinition.Name is not "Object" and not "object")
+                context.ReportError(node, $"record '{node.Name}' may only inherit from object or another record, not '{baseDefinition.Name}'.");
+        }
+        if (node.Form != TypeDeclarationForm.Record)
+            return;
+        foreach (var method in node.Methods ?? []) {
+            if (method.IsStatic)
+                continue;
+            var paramCount = method.Parameters?.Count ?? 0;
+            var name = method.Name;
+            if (name is "ToString" && paramCount == 0) {
+                if (!IsVoidReturn(method.ReturnType, "System.String") && !IsNamed(method.ReturnType, "string"))
+                    context.ReportError(node, $"record member 'ToString' must return string.");
+            }
+            else if (name == "GetHashCode" && paramCount == 0) {
+                if (!IsNamed(method.ReturnType, "int"))
+                    context.ReportError(node, $"record member 'GetHashCode' must return int.");
+            }
+            else if (name == "Equals" && paramCount == 1) {
+                if (!IsNamed(method.ReturnType, "bool") && !IsNamed(method.ReturnType, "Boolean"))
+                    context.ReportError(node, $"record member 'Equals' must return bool.");
+            }
+            else if (name == "PrintMembers" && paramCount == 1) {
+                if (!IsNamed(method.ReturnType, "bool"))
+                    context.ReportError(node, $"record member 'PrintMembers' must return bool.");
+                var p = method.Parameters![0].TypeReference;
+                var takesBuilder = p is not null && (IsNamed(p, "StringBuilder")
+                    || p.ToString()?.EndsWith("StringBuilder", StringComparison.Ordinal) == true);
+                if (!takesBuilder)
+                    context.ReportError(node, $"record member 'PrintMembers' must take a StringBuilder.");
+            }
+        }
+        // Paired equality operators: C# requires both or neither.
+        bool hasEq = (node.Methods ?? []).Any(m => m.IsStatic && m.Operator == OperatorKind.Equal);
+        bool hasNe = (node.Methods ?? []).Any(m => m.IsStatic && m.Operator == OperatorKind.NotEqual);
+        if (hasEq != hasNe)
+            context.ReportError(node, $"record '{node.Name}' must declare both 'operator ==' and 'operator !=', or neither.");
+    }
+
+    private static bool IsVoidReturn(Node returnType, string fullName) => IsNamed(returnType, fullName);
+    private static bool IsNamed(Node node, string name) {
+        string? spelled = node switch {
+            NamedTypeReference nr => nr.FullName,
+            TypeReference tr => tr.TypeName,
+            _ => null,
+        };
+        if (spelled is null)
+            return false;
+        var alias = name switch {
+            "bool" => "Boolean",
+            "int" => "Int32",
+            "string" => "String",
+            _ => name,
+        };
+        return spelled == name || spelled == "System." + alias || spelled.EndsWith("." + name, StringComparison.Ordinal)
+            || spelled == alias || spelled.EndsWith("." + alias, StringComparison.Ordinal);
+    }
+}
+
 /// <summary>
 /// ITypeOperator implementation backed by a MethodDefinitionNode AST marked as an operator.
 /// </summary>
-internal sealed class AstOperatorDefinition(OperatorKind kind, AstMethodDefinition method) : ITypeOperator {
+internal sealed class AstOperatorDefinition(OperatorKind kind, ITypeMethod method) : ITypeOperator {
     public OperatorKind Kind => kind;
     public ITypeDefinition DeclaringTypeDefinition => method.DeclaringTypeDefinition;
     public IEnumerable<IParameter> Parameters => method.Parameters;

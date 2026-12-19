@@ -43,6 +43,12 @@ public sealed record TypeDefinitionNode(
     /// </summary>
     public IReadOnlyList<AttributeNode> Attributes { get; init; } = [];
 
+    /// <summary>True when the declaration carries <c>sealed</c>.</summary>
+    public bool IsSealed { get; init; }
+
+    /// <summary>True when the declaration carries <c>static</c> (a static class: no instances, no derivation).</summary>
+    public bool IsStatic { get; init; }
+
     public TypeDefinitionSemantics EffectiveSemantics => Semantics ?? TypeDefinitionSemantics.MutableReference;
 
     /// <summary>

@@ -14,6 +14,9 @@ public closed record MemberDefinitionNode(
     AccessModifier AccessModifier = AccessModifier.Public
 ) : Node {
 
+    /// <summary>True when the member carries <c>sealed</c> (an interface member's default body that always runs).</summary>
+    public bool IsSealed { get; init; }
+
     public override IEnumerable<Node> Children => [MemberType];
 
     public override string ToString() => $"{MemberType} {Name}";

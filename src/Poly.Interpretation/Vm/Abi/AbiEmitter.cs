@@ -413,6 +413,7 @@ public static partial class AbiEmitter {
             IndexAccess n => EmitIndexAccess(n, ctx),
             StridedSetBits ssb => EmitStridedSetBits(ssb, ctx),
             SwitchStatement sw => EmitSwitch(sw, ctx),
+            WithExpression withExpression => EmitWith(withExpression, ctx),
             AttributeNode or AttributedNode or BaseConstructorInvocationNode or CollectionTypeReference
                 or CompilationUnitNode or ConstructorDefinitionNode or FieldDefinitionNode
                 or MapTypeReference or MethodDefinitionNode or OptionalTypeReference
@@ -575,9 +576,28 @@ public static partial class AbiEmitter {
         var dict = New(AstDictionaryCtor, Constant(StringComparer.Ordinal));
         var handle = Call(ctx.HeapLocal, HeapAllocate, Convert(dict, typeof(object)));
         seq.Add(Assign(ctx.RingVar(slot), Convert(handle, typeof(long))));
-        if ((astCtor.DeclaringTypeDefinition as AstTypeDefinition
-                ?? ctx.Analysis?.GetResolvedType(n) as AstTypeDefinition) is { } syntaxType)
+        var syntaxType = astCtor.DeclaringTypeDefinition as AstTypeDefinition
+            ?? ctx.Analysis?.GetResolvedType(n) as AstTypeDefinition;
+        if (syntaxType is not null)
             seq.Add(Call(null, SyntaxTagHandleInfo, ctx.HeapLocal, ctx.RingVar(slot), Constant(syntaxType, typeof(AstTypeDefinition))));
+
+        // A positional record's synthesized primary constructor stores each parameter into its property.
+        if (syntaxType is { Form: TypeDeclarationForm.Record }
+            && definition.Body is null
+            && ReferenceEquals(definition.Parameters, syntaxType.Syntax.PrimaryConstructorParameters)
+            && parameters.Count == args.Count) {
+            var bagObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ctx.RingVar(slot), typeof(int)));
+            var declaredParameters = astCtor.Parameters.ToArray();
+            for (int i = 0; i < parameters.Count; i++) {
+                var declaredClr = declaredParameters[i].ParameterTypeDefinition.GetRuntimeType();
+                Expression obj;
+                if (IsErasedGeneric(parameters[i].TypeReference, syntaxType))
+                    obj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(args[i], typeof(int)));
+                else
+                    obj = RecordFrameWordValue(i < n.Arguments.Length ? n.Arguments[i] : null, args[i], declaredClr, ctx);
+                seq.Add(Call(RecordSetMemberInfo, bagObj, Constant(parameters[i].Name), obj));
+            }
+        }
 
         if (!HasExecutableBody(definition.Body))
             return Block(seq);

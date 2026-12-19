@@ -33,6 +33,7 @@ public static class CSharpReader {
         private readonly CSharpTokenizer _reader;
         private readonly Matcher<CSharpToken, CSharpTokenKind> _matcher;
         private readonly List<string> _usings = [];
+        private readonly Stack<List<Node>> _outScopes = new();
         private readonly IReadOnlyList<CSharpComment> _comments;
         private int _nextComment;
 
@@ -83,7 +84,7 @@ public static class CSharpReader {
         private bool AtTypeDeclaration() => Current.Kind is
             CSharpTokenKind.KwClass or CSharpTokenKind.KwRecord or CSharpTokenKind.KwInterface
             or CSharpTokenKind.KwEnum or CSharpTokenKind.KwPublic or CSharpTokenKind.KwPrivate
-            or CSharpTokenKind.KwInternal or CSharpTokenKind.KwProtected or CSharpTokenKind.LBracket;
+            or CSharpTokenKind.KwInternal or CSharpTokenKind.KwProtected or CSharpTokenKind.KwSealed or CSharpTokenKind.LBracket;
 
         // ── match plumbing ───────────────────────────────────────────────────
 
@@ -156,7 +157,8 @@ public static class CSharpReader {
             bool Readonly = false,
             bool Volatile = false,
             bool Override = false,
-            bool Async = false);
+            bool Async = false,
+            bool Sealed = false);
 
         private static ModifierSet FoldModifiers(MatchResult<CSharpToken, CSharpTokenKind>? match) {
             if (match is null)
@@ -174,6 +176,7 @@ public static class CSharpReader {
                     "volatile" => set with { Volatile = true },
                     "override" => set with { Override = true },
                     "async" => set with { Async = true },
+                    "sealed" => set with { Sealed = true },
                     _ => throw new InvalidOperationException($"Cannot fold modifier '{modifier.PatternName}'."),
                 };
             }
@@ -213,8 +216,11 @@ public static class CSharpReader {
                     Interfaces: interfaces,
                     GenericParameters: genericParameters,
                     PrimaryConstructorParameters: primaryParameters,
+                    Form: TypeDeclarationForm.Record,
                     Semantics: TypeDefinitionSemantics.ImmutableValue,
-                    AccessModifier: modifiers.Access),
+                    AccessModifier: modifiers.Access) { IsSealed = modifiers.Sealed, IsStatic = modifiers.Static },
+                "record-struct" or "record-struct-semi" => throw Error(
+                    "record struct is not supported; only a record class is part of the exported subset."),
                 "class" => new TypeDefinitionNode(name,
                     Constructors: FoldConstructors(body),
                     Properties: FoldProperties(body),
@@ -223,7 +229,7 @@ public static class CSharpReader {
                     BaseType: baseType,
                     Interfaces: interfaces,
                     GenericParameters: genericParameters,
-                    AccessModifier: modifiers.Access),
+                    AccessModifier: modifiers.Access) { IsSealed = modifiers.Sealed, IsStatic = modifiers.Static },
                 _ => throw new InvalidOperationException($"Cannot fold type-decl '{match.PatternName}'."),
             };
             return typeDef with { Attributes = attributes };
@@ -330,7 +336,11 @@ public static class CSharpReader {
             PropertyGetterDefinitionNode? getter = null;
             PropertySetterDefinitionNode? setter = null;
             var sawInit = false;
-            foreach (var accessor in Children(Child(match, "property-body"), "accessor")) {
+            var propertyBody = Child(match, "property-body");
+            if (propertyBody.PatternName == "arrow") {
+                getter = new PropertyGetterDefinitionNode(FoldExpr(propertyBody.Children[0]));
+            }
+            foreach (var accessor in Children(propertyBody, "accessor")) {
                 switch (accessor.PatternName) {
                     case "get-semi":
                         getter = new PropertyGetterDefinitionNode();
@@ -370,7 +380,7 @@ public static class CSharpReader {
                 IsVolatile: modifiers.Volatile,
                 IsReadOnly: modifiers.Readonly,
                 IsConst: modifiers.Const,
-                AccessModifier: modifiers.Access);
+                AccessModifier: modifiers.Access) { IsSealed = modifiers.Sealed };
             return MaybeChild(match, "attributes") is { } attrs
                 ? property with { Attributes = FoldAttributes(attrs) }
                 : property;
@@ -407,7 +417,8 @@ public static class CSharpReader {
                 // The C# surface has no operator declaration form yet; a static op_* member is how C# encodes one.
                 Operator = modifiers.Static ? ClrSpecialNames.OperatorKindOf(Capture(match, "name")) : null,
                 // Likewise a conversion: a static op_Implicit/op_Explicit member until the surface reads `implicit operator`.
-                Conversion = modifiers.Static ? ClrSpecialNames.ConversionKindOf(Capture(match, "name")) : null
+                Conversion = modifiers.Static ? ClrSpecialNames.ConversionKindOf(Capture(match, "name")) : null,
+                IsSealed = modifiers.Sealed
             };
             return MaybeChild(match, "attributes") is { } attrs
                 ? method with { Attributes = FoldAttributes(attrs) }
@@ -453,7 +464,9 @@ public static class CSharpReader {
         private Parameter FoldParam(MatchResult<CSharpToken, CSharpTokenKind> match) {
             var type = MaybeChild(match, "type") is { } typeMatch ? FoldType(typeMatch) : null;
             var defaultValue = MaybeChild(match, "param-default") is { } def ? FoldExpr(def.Children[0]) : null;
-            return new Parameter(Capture(match, "name"), type, defaultValue);
+            return new Parameter(Capture(match, "name"), type, defaultValue) {
+                IsOut = match.PatternName == "param-out",
+            };
         }
 
         private IReadOnlyList<Node> FoldArgList(MatchResult<CSharpToken, CSharpTokenKind> match) {
@@ -687,18 +700,26 @@ public static class CSharpReader {
         private Block FoldBlock(MatchResult<CSharpToken, CSharpTokenKind> match) {
             var nodes = new List<Node>();
             var variables = new List<Node>();
-            foreach (var statement in Children(match, "statement")) {
-                // Comments belong to the statement that follows them, in the block that holds it.
-                EmitCommentsBefore(nodes, statement.Tokens[0]);
-                if (statement.PatternName is "var-decl" or "typed-decl" or "const-decl" or "typed-decl-bare") {
-                    var (variable, value) = statement.PatternName == "typed-decl-bare"
-                        ? FoldBareDeclaration(statement)
-                        : FoldDeclaration(statement);
-                    variables.Add(variable);
-                    nodes.Add(new Assignment(variable, value));
-                    continue;
+            var outVariables = new List<Node>();
+            _outScopes.Push(outVariables);
+            try {
+                foreach (var statement in Children(match, "statement")) {
+                    // Comments belong to the statement that follows them, in the block that holds it.
+                    EmitCommentsBefore(nodes, statement.Tokens[0]);
+                    if (statement.PatternName is "var-decl" or "typed-decl" or "const-decl" or "typed-decl-bare") {
+                        var (variable, value) = statement.PatternName == "typed-decl-bare"
+                            ? FoldBareDeclaration(statement)
+                            : FoldDeclaration(statement);
+                        variables.Add(variable);
+                        nodes.Add(new Assignment(variable, value));
+                        continue;
+                    }
+                    nodes.Add(FoldStatement(statement));
                 }
-                nodes.Add(FoldStatement(statement));
+                variables.AddRange(outVariables);
+            }
+            finally {
+                _outScopes.Pop();
             }
             // A comment after the last statement belongs to this block, before its close brace.
             if (match.Tokens.Count > 0)
@@ -929,9 +950,29 @@ public static class CSharpReader {
                     return FoldConditionalMember(acc, tails, index, tail);
                 case "conditional-index":
                     return FoldConditionalIndex(acc, tails, index, tail);
+                case "with":
+                    return FoldPostfixTails(
+                        new WithExpression(acc, FoldWithAssignments(MaybeChild(tail, "with-list"))),
+                        tails, index + 1);
                 default:
                     throw new InvalidOperationException($"Cannot fold postfix '{tail.PatternName}'.");
             }
+        }
+
+        private IReadOnlyList<WithMemberAssignment> FoldWithAssignments(
+            MatchResult<CSharpToken, CSharpTokenKind>? list) {
+            if (list is null)
+                return [];
+            var assignments = new List<WithMemberAssignment>();
+            foreach (var child in list.Children) {
+                var assignment = string.Equals(child.RuleName, "with-assignment", StringComparison.Ordinal)
+                    ? child
+                    : child.Children[0];
+                assignments.Add(new WithMemberAssignment(
+                    Capture(assignment, "name"),
+                    FoldExpr(assignment.Children[0])));
+            }
+            return assignments;
         }
 
         private static Node ChainNameof(Node acc) =>
@@ -1080,6 +1121,26 @@ public static class CSharpReader {
                         var name = Capture(match, "name");
                         var arguments = FoldTypeArgs(Child(match, "type-args"));
                         return new NamedTypeReference(name, TypeArguments: arguments);
+                    }
+                case "out-var": {
+                        var variable = new Variable(Capture(match, "name")) { IsOut = true, OutVar = true };
+                        if (_outScopes.Count == 0)
+                            throw Error("An 'out var' declaration is only supported inside a block in the exported subset.");
+                        _outScopes.Peek().Add(variable);
+                        return variable;
+                    }
+                case "out-ident":
+                    return new Variable(Capture(match, "name")) { IsOut = true };
+                case "out-typed": {
+                        var variable = new Variable(Capture(match, "name")) {
+                            IsOut = true,
+                            OutVar = false,
+                            OutType = FoldType(match.Children[0]),
+                        };
+                        if (_outScopes.Count == 0)
+                            throw Error("An 'out' declaration is only supported inside a block in the exported subset.");
+                        _outScopes.Peek().Add(variable);
+                        return variable;
                     }
                 case "type-keyword":
                     return FoldTypeCore(match.Children[0]);

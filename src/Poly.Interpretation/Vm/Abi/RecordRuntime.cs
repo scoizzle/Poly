@@ -1,0 +1,249 @@
+using System.Text;
+
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
+using Poly.Introspection;
+using Poly.Introspection.CommonLanguageRuntime;
+
+namespace Poly.Interpretation.Vm.Abi;
+
+/// <summary>One member a record's synthesized <c>PrintMembers</c> prints.</summary>
+internal sealed record RecordPrintMember(string Name, AstPropertyDefinition? ComputedProperty, Type? MemberClrType);
+
+/// <summary>
+/// Value semantics for record bags, shared by the emitter's synthesized record members.
+/// A record's stored state is the bag's keys for positional parameters, fields and
+/// auto-properties; computed getters are not stored and are not compared or hashed.
+/// </summary>
+internal static class RecordRuntime {
+    internal static bool IsRecord(AstTypeDefinition? type) =>
+        type is { Form: TypeDeclarationForm.Record };
+
+    /// <summary>The record's stored instance fields for equality and hashing, base record fields first.</summary>
+    internal static IReadOnlyList<string> EqualityFields(AstTypeDefinition type) {
+        var names = new List<string>();
+        AddBase(type, names);
+        foreach (var name in OwnStoredFieldNames(type))
+            if (!names.Contains(name, StringComparer.Ordinal))
+                names.Add(name);
+        return names;
+    }
+
+    private static void AddBase(AstTypeDefinition type, List<string> names) {
+        if (type.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Record } baseRecord)
+            AddBase(baseRecord, names);
+    }
+
+    private static IEnumerable<string> OwnStoredFieldNames(AstTypeDefinition type) {
+        var syntax = type.Syntax;
+        if (syntax.PrimaryConstructorParameters is { } primary)
+            foreach (var parameter in primary)
+                yield return parameter.Name;
+        foreach (var field in syntax.Fields ?? [])
+            if (!field.IsStatic)
+                yield return field.Name;
+        foreach (var property in syntax.Properties ?? [])
+            if (!property.IsStatic && IsStoredAutoProperty(property))
+                yield return property.Name;
+    }
+
+    private static bool IsStoredAutoProperty(PropertyDefinitionNode property) =>
+        property.IndexParameters is not { Count: > 0 }
+        && (property.Getter is null || property.Getter.Body is null);
+
+    /// <summary>The public instance fields and properties C#'s synthesized PrintMembers prints, in C# order.</summary>
+    internal static IReadOnlyList<RecordPrintMember> PrintMembers(AstTypeDefinition type) {
+        var members = new List<RecordPrintMember>();
+        // Base record printed fields first (C# PrintMembers calls base first).
+        if (type.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Record } baseRecord)
+            members.AddRange(PrintMembers(baseRecord));
+        var syntax = type.Syntax;
+        if (syntax.PrimaryConstructorParameters is { } primary) {
+            foreach (var parameter in primary) {
+                var property = type.Properties.OfType<AstPropertyDefinition>()
+                    .FirstOrDefault(p => string.Equals(p.Name, parameter.Name, StringComparison.Ordinal)
+                        && ReferenceEquals(p.DeclaringTypeDefinition, type));
+                members.Add(new RecordPrintMember(parameter.Name,
+                    property is not null && HasComputedGetter(property) ? property : null,
+                    property?.MemberTypeDefinition.GetRuntimeType()));
+            }
+        }
+        foreach (var field in syntax.Fields ?? []) {
+            if (field.IsStatic || field.AccessModifier != AccessModifier.Public)
+                continue;
+            if (members.Any(m => m.Name == field.Name))
+                continue;
+            members.Add(new RecordPrintMember(field.Name, null, field.FieldType is OptionalTypeReference ? null : null));
+        }
+        foreach (var property in syntax.Properties ?? []) {
+            if (property.IsStatic || property.AccessModifier != AccessModifier.Public
+                || property.IndexParameters is { Count: > 0 })
+                continue;
+            if (syntax.PrimaryConstructorParameters?.Any(p => p.Name == property.Name) == true)
+                continue;
+            var ast = type.Properties.OfType<AstPropertyDefinition>()
+                .FirstOrDefault(p => string.Equals(p.Name, property.Name, StringComparison.Ordinal)
+                    && ReferenceEquals(p.DeclaringTypeDefinition, type));
+            members.Add(new RecordPrintMember(property.Name,
+                ast is not null && HasComputedGetter(ast) ? ast : null,
+                ast?.MemberTypeDefinition.GetRuntimeType()));
+        }
+        return members;
+    }
+
+    private static bool HasComputedGetter(AstPropertyDefinition property) =>
+        property.Definition.Getter?.Body is not null;
+
+    internal static bool HasUserEqualsTyped(AstTypeDefinition type) =>
+        type.Methods.OfType<AstMethodDefinition>().Any(m =>
+            !m.IsStatic
+            && string.Equals(m.Name, "Equals", StringComparison.Ordinal)
+            && m.Parameters.Count() == 1
+            && TypeDefinitionExtensions.IsSameType(m.Parameters.First().ParameterTypeDefinition, type));
+
+    internal static AstMethodDefinition? UserPrintMembers(AstTypeDefinition type) =>
+        type.Methods.OfType<AstMethodDefinition>().FirstOrDefault(m =>
+            !m.IsStatic
+            && string.Equals(m.Name, "PrintMembers", StringComparison.Ordinal)
+            && m.Parameters.Count() == 1
+            && ReferenceEquals(m.DeclaringTypeDefinition, type));
+
+    internal static AstMethodDefinition? UserEqualsTyped(AstTypeDefinition type) =>
+        type.Methods.OfType<AstMethodDefinition>().FirstOrDefault(m =>
+            !m.IsStatic
+            && string.Equals(m.Name, "Equals", StringComparison.Ordinal)
+            && m.Parameters.Count() == 1
+            && ReferenceEquals(m.DeclaringTypeDefinition, type)
+            && TypeDefinitionExtensions.IsSameType(m.Parameters.First().ParameterTypeDefinition, type));
+
+    internal static AstMethodDefinition? UserToString(AstTypeDefinition type) => null;
+
+    internal static object? CloneRecord(object? instance, AstTypeDefinition type) {
+        if (instance is not IDictionary<string, object?> bag)
+            throw new InvalidOperationException("with expression requires a record instance.");
+        var clone = new Dictionary<string, object?>(bag, StringComparer.Ordinal);
+        var runtime = SyntaxRuntime.TypeOf(instance) ?? type;
+        SyntaxRuntime.Tag(clone, runtime);
+        return clone;
+    }
+
+    internal static void SetMember(object instance, string name, object? value) {
+        if (instance is not IDictionary<string, object?> bag)
+            throw new InvalidOperationException("with expression requires a record instance.");
+        bag[name] = value;
+    }
+
+    internal static object? ReadMember(object? instance, string name) =>
+        instance is IDictionary<string, object?> bag && bag.TryGetValue(name, out var value) ? value : null;
+
+    internal static bool IsInstanceOf(object? value, AstTypeDefinition target) {
+        if (value is null)
+            return false;
+        var runtime = SyntaxRuntime.TypeOf(value);
+        return runtime is not null && SyntaxRuntime.IsAssignable(runtime, target);
+    }
+
+    internal static bool EqualsObject(object? left, object? right, AstTypeDefinition declaredType) {
+        if (left is null || right is null)
+            return left is null && right is null;
+        var leftType = SyntaxRuntime.TypeOf(left);
+        var rightType = SyntaxRuntime.TypeOf(right);
+        if (leftType is null || rightType is null || !IsRecord(leftType) || !IsRecord(rightType))
+            return object.Equals(left, right);
+        // EqualityContract: a derived record never equals its base instance.
+        if (!ReferenceEquals(leftType.Syntax, rightType.Syntax)
+            && !string.Equals(leftType.FullName, rightType.FullName, StringComparison.Ordinal))
+            return false;
+        return FieldsEqual(left, right, leftType);
+    }
+
+    private static bool FieldsEqual(object left, object right, AstTypeDefinition type) {
+        foreach (var name in EqualityFields(type)) {
+            var a = ReadMember(left, name);
+            var b = ReadMember(right, name);
+            if (!ValueEquals(a, b))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool ValueEquals(object? left, object? right) {
+        if (ReferenceEquals(left, right))
+            return true;
+        if (left is null || right is null)
+            return false;
+        var lt = SyntaxRuntime.TypeOf(left);
+        var rt = SyntaxRuntime.TypeOf(right);
+        if (lt is not null && rt is not null && IsRecord(lt) && IsRecord(rt))
+            return EqualsObject(left, right, lt);
+        return object.Equals(left, right);
+    }
+
+    internal static int GetHashCode(object? instance, AstTypeDefinition type) {
+        if (instance is null)
+            return 0;
+        var runtime = SyntaxRuntime.TypeOf(instance) ?? type;
+        unchecked {
+            var hash = 0;
+            hash = hash * -1521134295 + EqualityContractHash(runtime);
+            foreach (var name in EqualityFields(runtime)) {
+                var value = ReadMember(instance, name);
+                hash = hash * -1521134295 + ValueHash(value);
+            }
+            return hash;
+        }
+    }
+
+    private static int EqualityContractHash(AstTypeDefinition type) =>
+        StringComparer.Ordinal.GetHashCode(type.FullName);
+
+    private static int ValueHash(object? value) {
+        if (value is null)
+            return 0;
+        var type = SyntaxRuntime.TypeOf(value);
+        if (type is not null && IsRecord(type))
+            return GetHashCode(value, type);
+        return value.GetHashCode();
+    }
+
+    /// <summary>The synthesized ToString over stored public fields/properties, for nested values in a
+    /// built string. Computed getters cannot run from this runtime helper; the emitter's own
+    /// ToString evaluates them.</summary>
+    internal static string FormatSynthesized(object? instance, AstTypeDefinition type) {
+        if (instance is null)
+            return "";
+        var runtime = SyntaxRuntime.TypeOf(instance) ?? type;
+        var members = PrintMembers(runtime).Where(m => m.ComputedProperty is null).ToArray();
+        var sb = new StringBuilder();
+        sb.Append(runtime.Name);
+        sb.Append(" { ");
+        for (var i = 0; i < members.Length; i++) {
+            if (i > 0)
+                sb.Append(", ");
+            sb.Append(members[i].Name);
+            sb.Append(" = ");
+            AppendValue(sb, ReadMember(instance, members[i].Name));
+        }
+        if (members.Length > 0)
+            sb.Append(' ');
+        sb.Append('}');
+        return sb.ToString();
+    }
+
+    internal static void AppendValue(StringBuilder sb, object? value) {
+        if (value is null)
+            return;
+        var type = SyntaxRuntime.TypeOf(value);
+        if (type is not null && IsRecord(type))
+            sb.Append(FormatSynthesized(value, type));
+        else
+            sb.Append(value);
+    }
+
+    internal static object? DisplayValue(object? value) {
+        if (value is null)
+            return null;
+        var type = SyntaxRuntime.TypeOf(value);
+        return type is not null && IsRecord(type) ? FormatSynthesized(value, type) : value;
+    }
+}

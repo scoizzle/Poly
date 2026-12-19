@@ -153,6 +153,11 @@ public static partial class AbiEmitter {
         if (leftDef is null || rightDef is null)
             return null;
         var resolution = ctx.TypeSystem.Operator(kind, leftDef, rightDef);
+        if (resolution?.Method is AstSynthesizedRecordMethod recordOperator
+            && recordOperator.Kind is AstSynthesizedRecordMemberKind.EqualityOperator or AstSynthesizedRecordMemberKind.InequalityOperator) {
+            return EmitRecordEqualityOperator(
+                left, right, kind == OperatorKind.NotEqual, recordOperator.DeclaringTypeDefinition, ctx);
+        }
         if (resolution?.Method is null || resolution.Method.DeclaringTypeDefinition is not AstTypeDefinition)
             return null;
         if (resolution.Method is not AstMethodDefinition method || !HasExecutableBody(method.DefinitionNode.Body))
@@ -548,6 +553,18 @@ public static partial class AbiEmitter {
             return EmitResolvedMember(resolved, null, ring.Base, ctx, Block(ring.Steps));
         }
 
+        if (resolved is AstPropertyDefinition interfaceProperty
+            && interfaceProperty.DeclaringTypeDefinition is AstTypeDefinition { Form: TypeDeclarationForm.Interface } interfaceType) {
+            var interfaceReceiver = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(instanceSlot.Read, typeof(int)));
+            var interfaceGuard = IfThen(
+                Equal(interfaceReceiver, Constant(null, typeof(object))),
+                Throw(New(InvalidOperationExceptionStringCtor,
+                    Constant($"Member '{m.MemberName}' requires a non-null instance."))));
+            var interfacePrelude = Block(ring.Steps.Count > 0 ? [.. ring.Steps, interfaceGuard] : [interfaceGuard]);
+            return EmitInterfacePropertyRead(
+                interfaceProperty, interfaceType, interfaceReceiver, instanceSlot.Read, ring.Base, ctx, interfacePrelude);
+        }
+
         if (resolved is AstPropertyDefinition computedProperty && HasComputedGetter(computedProperty)) {
             var receiverObject = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(instanceSlot.Read, typeof(int)));
             var getterGuard = IfThen(
@@ -585,10 +602,6 @@ public static partial class AbiEmitter {
                     Equal(instanceObj, Constant(null, typeof(object))),
                     Throw(New(InvalidOperationExceptionStringCtor,
                         Constant($"Member '{m.MemberName}' requires a non-null instance.")))));
-            if (resolved is AstPropertyDefinition interfaceProperty
-                && interfaceProperty.DeclaringTypeDefinition is AstTypeDefinition { Form: TypeDeclarationForm.Interface } interfaceType)
-                return EmitInterfacePropertyRead(
-                    interfaceProperty, interfaceType, instanceObj, instanceSlot.Read, ring.Base, ctx, prelude);
             return EmitResolvedMember(resolved, instanceObj, ring.Base, ctx, prelude);
         }
 
@@ -598,12 +611,20 @@ public static partial class AbiEmitter {
 
     /// <summary>A property read through a Syntax-declared interface dispatches on the
     /// bag's recorded runtime type to the implementing type's property: a computed getter
-    /// runs its body, an auto-property reads its bag storage. A tagged bag with no
-    /// implementation fails closed; an untagged host object keeps the bag-key fallback.</summary>
+    /// runs its body, an auto-property reads its bag storage. A type that does not provide
+    /// the property uses the interface's default implementation; a sealed interface member
+    /// always runs its interface body. Diamond ambiguity fails closed.</summary>
     private static Expression EmitInterfacePropertyRead(
         AstPropertyDefinition interfaceProperty, AstTypeDefinition interfaceType,
         Expression instanceObj, Expression receiverWord, int resultSlot, Context ctx, Expression prelude) {
-        var branches = new List<(AstTypeDefinition Type, AstPropertyDefinition Property)>();
+        if (interfaceProperty.Definition.IsSealed) {
+            if (interfaceProperty.Definition.Getter?.Body is null)
+                throw new VmCompileRejectedException(
+                    $"sealed interface property '{interfaceType.Name}.{interfaceProperty.Name}' has no default getter body.");
+            return EmitComputedPropertyRead(interfaceProperty, receiverWord, resultSlot, ctx, prelude);
+        }
+
+        var branches = new List<(AstTypeDefinition Type, AstPropertyDefinition? Concrete, AstTypeDefinition? DefaultInterface, AstPropertyDefinition? DefaultProperty)>();
         foreach (var source in ctx.Analysis?.TypeSystem.Sources ?? []) {
             if (source is not ITypeDefinitionNodeProvider provider)
                 continue;
@@ -614,22 +635,22 @@ public static partial class AbiEmitter {
                     continue;
                 if (!SyntaxRuntime.IsAssignable(declared, interfaceType))
                     continue;
-                var matches = declared.Properties
-                    .OfType<AstPropertyDefinition>()
-                    .Where(candidate =>
-                        !candidate.IsStatic
-                        && candidate.AccessModifier == AccessModifier.Public
-                        && candidate.Kind == MemberKind.Property
-                        && string.Equals(candidate.Name, interfaceProperty.Name, StringComparison.Ordinal)
-                        && candidate.Parameters.Count() == 0)
-                    .ToArray();
-                if (matches.Length > 1)
+                var concrete = FindConcreteProperty(declared, interfaceProperty.Name);
+                if (concrete is not null) {
+                    branches.Add((declared, concrete, null, null));
+                    continue;
+                }
+                var defaults = DefaultInterfaceProperties(declared, interfaceProperty, interfaceType);
+                if (defaults.Count > 1)
                     throw new VmCompileRejectedException(
-                        $"interface property implementation '{declared.Name}.{interfaceProperty.Name}' is ambiguous: {matches.Length} properties match.");
-                if (matches.Length == 1)
-                    branches.Add((declared, matches[0]));
+                        $"interface property implementation '{declared.Name}.{interfaceProperty.Name}' is ambiguous: {defaults.Count} default implementations match.");
+                if (defaults.Count == 1)
+                    branches.Add((declared, null, defaults[0].Interface, defaults[0].Property));
+                else
+                    branches.Add((declared, null, null, null));
             }
         }
+        branches.Sort((a, b) => InheritanceDepth(b.Type).CompareTo(InheritanceDepth(a.Type)));
 
         Expression noImplementation = Throw(
             New(InvalidOperationExceptionStringCtor,
@@ -638,51 +659,154 @@ public static partial class AbiEmitter {
 
         Expression dispatch = noImplementation;
         for (int i = branches.Count - 1; i >= 0; i--) {
-            var (candidateType, property) = branches[i];
+            var (candidateType, concrete, defaultInterface, defaultProperty) = branches[i];
             Expression readWord;
-            if (HasComputedGetter(property)) {
-                var getter = property.Definition.Getter!;
+            if (concrete is not null) {
+                if (HasComputedGetter(concrete)) {
+                    var getter = concrete.Definition.Getter!;
+                    var table = TryCompileAstCallable(
+                        getter, getter.Body!, [], ctx, instanceSlot: true, rejection: out var rejection);
+                    if (table is null)
+                        throw new VmCompileRejectedException(
+                            $"interface property getter '{candidateType.Name}.{concrete.Name}' could not be compiled. {Reason(rejection)}");
+                    readWord = EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), [receiverWord], ctx);
+                }
+                else {
+                    var readExpr = BagKeyRead(
+                        instanceObj, concrete.Name, concrete.MemberTypeDefinition,
+                        concrete.Definition.DefaultValue);
+                    readWord = ConvertMemberResult(readExpr, concrete, ctx);
+                }
+            }
+            else if (defaultProperty is not null) {
+                var getter = defaultProperty.Definition.Getter!;
                 var table = TryCompileAstCallable(
                     getter, getter.Body!, [], ctx, instanceSlot: true, rejection: out var rejection);
                 if (table is null)
                     throw new VmCompileRejectedException(
-                        $"interface property getter '{candidateType.Name}.{property.Name}' could not be compiled. {Reason(rejection)}");
-                readWord = EmitCallFrame(
-                    ArrayIndex(Constant(table), Constant(0)), [receiverWord], ctx);
+                        $"interface default property getter '{defaultInterface!.Name}.{defaultProperty.Name}' could not be compiled. {Reason(rejection)}");
+                readWord = EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), [receiverWord], ctx);
             }
             else {
-                var readExpr = BagKeyRead(
-                    instanceObj, property.Name, interfaceProperty.MemberTypeDefinition,
-                    interfaceProperty.Definition.DefaultValue);
-                readWord = ConvertMemberResult(readExpr, interfaceProperty, ctx);
+                readWord = Throw(
+                    New(InvalidOperationExceptionStringCtor,
+                        Constant($"Type '{interfaceType.FullName}' has no Syntax implementation of property '{interfaceProperty.Name}' for this instance.")),
+                    typeof(long));
             }
             dispatch = Condition(
-                Call(SyntaxIsRuntimeTypeInfo, instanceObj, Constant(candidateType, typeof(AstTypeDefinition))),
+                Call(RecordIsInstanceInfo, instanceObj, Constant(candidateType, typeof(AstTypeDefinition))),
                 readWord,
                 dispatch);
         }
 
-        // An untagged bag has no recorded Syntax type to dispatch on. Reading its key
-        // by the interface property's name is sound only when every implementer in the
-        // analysed type set stores that property as an auto-property; a computed getter
-        // has no readable key, so fail closed instead of returning the key default.
         var allAutoProperties = branches.Count > 0
-            && branches.All(branch => !HasComputedGetter(branch.Property));
-        Expression fallback = allAutoProperties
-            ? ConvertMemberResult(
+            && branches.All(branch => branch.Concrete is not null && !HasComputedGetter(branch.Concrete));
+        Expression fallback;
+        if (interfaceProperty.Definition.Getter?.Body is not null) {
+            var getter = interfaceProperty.Definition.Getter;
+            var table = TryCompileAstCallable(
+                getter, getter.Body!, [], ctx, instanceSlot: true, rejection: out var rejection);
+            if (table is null)
+                throw new VmCompileRejectedException(
+                    $"interface default property getter '{interfaceType.Name}.{interfaceProperty.Name}' could not be compiled. {Reason(rejection)}");
+            fallback = EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), [receiverWord], ctx);
+        }
+        else if (allAutoProperties) {
+            fallback = ConvertMemberResult(
                 BagKeyRead(
                     instanceObj, interfaceProperty.Name, interfaceProperty.MemberTypeDefinition,
                     interfaceProperty.Definition.DefaultValue),
-                interfaceProperty, ctx)
-            : Throw(
+                interfaceProperty, ctx);
+        }
+        else {
+            fallback = Throw(
                 New(InvalidOperationExceptionStringCtor,
                     Constant($"Interface property '{interfaceType.FullName}.{interfaceProperty.Name}' cannot be read from an untagged bag: its implementation is not an auto-property.")),
                 typeof(long));
+        }
         var dispatchExpr = Condition(
             Call(SyntaxHasTypeInfo, instanceObj),
             dispatch,
             fallback);
         return Block(prelude, Assign(ctx.RingVar(resultSlot), dispatchExpr));
+    }
+
+    private static AstPropertyDefinition? FindConcreteProperty(AstTypeDefinition type, string name) {
+        for (var current = type; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (current.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
+                break;
+            var matches = current.Properties.OfType<AstPropertyDefinition>()
+                .Where(candidate =>
+                    ReferenceEquals(candidate.DeclaringTypeDefinition, current)
+                    && !candidate.IsStatic
+                    && candidate.AccessModifier == AccessModifier.Public
+                    && candidate.Kind == MemberKind.Property
+                    && string.Equals(candidate.Name, name, StringComparison.Ordinal)
+                    && candidate.Parameters.Count() == 0)
+                .ToArray();
+            if (matches.Length > 1)
+                throw new VmCompileRejectedException(
+                    $"interface property implementation '{current.Name}.{name}' is ambiguous: {matches.Length} properties match.");
+            if (matches.Length == 1)
+                return matches[0];
+        }
+        return null;
+    }
+
+    private static List<(AstTypeDefinition Interface, AstPropertyDefinition Property)> DefaultInterfaceProperties(
+        AstTypeDefinition concrete, AstPropertyDefinition contract, AstTypeDefinition contractInterface) {
+        var result = new List<(AstTypeDefinition Interface, AstPropertyDefinition Property)>();
+        foreach (var iface in InterfaceClosure(concrete, contractInterface)) {
+            foreach (var property in iface.Properties.OfType<AstPropertyDefinition>()) {
+                if (!ReferenceEquals(property.DeclaringTypeDefinition, iface)
+                    || property.IsStatic
+                    || property.AccessModifier != AccessModifier.Public
+                    || property.Kind != MemberKind.Property
+                    || !string.Equals(property.Name, contract.Name, StringComparison.Ordinal)
+                    || property.Parameters.Count() != 0)
+                    continue;
+                if (property.Definition.Getter?.Body is null)
+                    continue;
+                if (!result.Any(entry => ReferenceEquals(entry.Interface, iface)))
+                    result.Add((iface, property));
+            }
+        }
+        return result;
+    }
+
+    private static IEnumerable<AstTypeDefinition> InterfaceClosure(
+        AstTypeDefinition concrete, AstTypeDefinition? contractInterface = null) {
+        var seen = new HashSet<ITypeDefinition>();
+        var list = new List<AstTypeDefinition>();
+        void VisitType(ITypeDefinition type) {
+            if (type is AstTypeDefinition ast) {
+                foreach (var implemented in ast.Interfaces)
+                    VisitInterface(implemented);
+                if (ast.BaseType is AstTypeDefinition baseType && baseType.Form != TypeDeclarationForm.Interface)
+                    VisitType(baseType);
+            }
+        }
+        void VisitInterface(ITypeDefinition type) {
+            if (type is not AstTypeDefinition ast || !seen.Add(ast))
+                return;
+            list.Add(ast);
+            foreach (var parent in ast.Interfaces)
+                VisitInterface(parent);
+        }
+        foreach (var implemented in concrete.Interfaces)
+            VisitInterface(implemented);
+        if (contractInterface is not null)
+            VisitInterface(contractInterface);
+        if (concrete.BaseType is AstTypeDefinition baseClass && baseClass.Form != TypeDeclarationForm.Interface)
+            VisitType(baseClass);
+        return list;
+    }
+
+    private static int InheritanceDepth(AstTypeDefinition type) {
+        var depth = 0;
+        for (var current = type.BaseType as AstTypeDefinition; current is not null; current = current.BaseType as AstTypeDefinition)
+            depth++;
+        return depth;
     }
 
     /// <summary>A computed getter body runs on the VM as its own frame, with the receiver

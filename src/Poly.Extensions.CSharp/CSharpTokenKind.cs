@@ -143,4 +143,10 @@ public enum CSharpTokenKind {
     GtEq,
     QuestionQuestion,
     QuestionDot,
+
+    // Slice 16b additions (appended so earlier numeric values stay stable).
+    KwSealed,
+    KwOut,
+    KwWith,
+    KwStruct,
 }

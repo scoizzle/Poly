@@ -414,10 +414,14 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private void CheckNew(AnalysisContext context, New created) {
-        if (context.GetResolvedMember(created) is ITypeConstructor)
-            return;
         var typeDef = context.GetResolvedType(created)
             ?? context.GetResolvedType(created.Type);
+        if (typeDef is AstTypeDefinition { Syntax.IsStatic: true } staticType) {
+            Report(context, created, $"cannot create an instance of static class '{staticType.Name}'.");
+            return;
+        }
+        if (context.GetResolvedMember(created) is ITypeConstructor)
+            return;
         if (created.Arguments.Length == 0
             && typeDef is IClrTypeDefinition { RuntimeType.IsValueType: true }) {
             var replacement = new Default(created.Type);

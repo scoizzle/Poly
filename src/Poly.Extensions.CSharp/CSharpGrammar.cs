@@ -44,6 +44,10 @@ public static class CSharpGrammar {
         CSharpTokenKind.KwVolatile => "volatile",
         CSharpTokenKind.KwOverride => "override",
         CSharpTokenKind.KwAsync => "async",
+        CSharpTokenKind.KwSealed => "sealed",
+        CSharpTokenKind.KwOut => "out",
+        CSharpTokenKind.KwWith => "with",
+        CSharpTokenKind.KwStruct => "struct",
         CSharpTokenKind.KwAwait => "await",
         CSharpTokenKind.KwNew => "new",
         CSharpTokenKind.KwThis => "this",
@@ -174,7 +178,8 @@ public static class CSharpGrammar {
             .Pattern("readonly").Kind(CSharpTokenKind.KwReadonly).Commit()
             .Pattern("volatile").Kind(CSharpTokenKind.KwVolatile).Commit()
             .Pattern("override").Kind(CSharpTokenKind.KwOverride).Commit()
-            .Pattern("async").Kind(CSharpTokenKind.KwAsync).Commit();
+            .Pattern("async").Kind(CSharpTokenKind.KwAsync).Commit()
+            .Pattern("sealed").Kind(CSharpTokenKind.KwSealed).Commit();
 
         // ── types (read surface; the writer renders types through these too) ──
         b.Define("type")
@@ -210,6 +215,14 @@ public static class CSharpGrammar {
             .Pattern("class")
                 .Optional(R("attributes")).Optional(R("modifiers")).Kind(CSharpTokenKind.KwClass)
                 .Value(CSharpTokenKind.Identifier, "name").Optional(R("generic-params")).Optional(R("lineage")).Ref("type-body").Commit()
+            .Pattern("record-struct")
+                .Optional(R("attributes")).Optional(R("modifiers")).Kind(CSharpTokenKind.KwRecord)
+                .Kind(CSharpTokenKind.KwStruct).Value(CSharpTokenKind.Identifier, "name")
+                .Optional(R("generic-params")).Optional(R("params")).Optional(R("lineage")).Ref("type-body").Commit()
+            .Pattern("record-struct-semi")
+                .Optional(R("attributes")).Optional(R("modifiers")).Kind(CSharpTokenKind.KwRecord)
+                .Kind(CSharpTokenKind.KwStruct).Value(CSharpTokenKind.Identifier, "name")
+                .Optional(R("generic-params")).Optional(R("params")).Optional(R("lineage")).Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("record")
                 .Optional(R("attributes")).Optional(R("modifiers")).Kind(CSharpTokenKind.KwRecord)
                 .Value(CSharpTokenKind.Identifier, "name").Optional(R("generic-params")).Optional(R("params")).Optional(R("lineage")).Ref("type-body").Commit()
@@ -260,7 +273,8 @@ public static class CSharpGrammar {
         b.Define("field-init")
             .Pattern("init").Kind(CSharpTokenKind.Assign).Ref("expr").Commit();
         b.Define("property-body")
-            .Pattern("body").Value(CSharpTokenKind.LBrace, "open").Repeat("accessor", min: 1).Value(CSharpTokenKind.RBrace, "close").Commit();
+            .Pattern("body").Value(CSharpTokenKind.LBrace, "open").Repeat("accessor", min: 1).Value(CSharpTokenKind.RBrace, "close").Commit()
+            .Pattern("arrow").Kind(CSharpTokenKind.Arrow).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit();
         b.Define("property-init")
             .Pattern("init").Kind(CSharpTokenKind.Assign).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit();
         b.Define("accessor")
@@ -289,7 +303,8 @@ public static class CSharpGrammar {
         b.Define("param-tail")
             .Pattern("tail").Kind(CSharpTokenKind.Comma).Ref("param").Commit();
         b.Define("param")
-            .Pattern("param").Ref("type").Value(CSharpTokenKind.Identifier, "name").Optional(R("param-default")).Commit();
+            .Pattern("param").Ref("type").Value(CSharpTokenKind.Identifier, "name").Optional(R("param-default")).Commit()
+            .Pattern("param-out").Kind(CSharpTokenKind.KwOut).Ref("type").Value(CSharpTokenKind.Identifier, "name").Optional(R("param-default")).Commit();
         b.Define("param-default")
             .Pattern("default").Kind(CSharpTokenKind.Assign).Ref("expr").Commit();
         b.Define("args")
@@ -435,7 +450,15 @@ public static class CSharpGrammar {
             .Pattern("invoke").Ref("args").Commit()
             .Pattern("generic-invoke").Ref("type-args").Ref("args").Commit()
             .Pattern("index").Value(CSharpTokenKind.LBracket, "open").Optional(R("arg-list")).Value(CSharpTokenKind.RBracket, "close").Commit()
-            .Pattern("forgiving").Kind(CSharpTokenKind.Bang).Commit();
+            .Pattern("forgiving").Kind(CSharpTokenKind.Bang).Commit()
+            .Pattern("with").Kind(CSharpTokenKind.KwWith).Value(CSharpTokenKind.LBrace, "open")
+                .Optional(R("with-list")).Value(CSharpTokenKind.RBrace, "close").Commit();
+        b.Define("with-list")
+            .Pattern("list").Ref("with-assignment").Repeat("with-tail").Commit();
+        b.Define("with-tail")
+            .Pattern("tail").Kind(CSharpTokenKind.Comma).Ref("with-assignment").Commit();
+        b.Define("with-assignment")
+            .Pattern("assign").Value(CSharpTokenKind.Identifier, "name").Kind(CSharpTokenKind.Assign).Ref("expr").Commit();
         b.Define("type-args")
             .Pattern("list").Value(CSharpTokenKind.Lt, "open").Ref("type-list").Value(CSharpTokenKind.Gt, "close").Commit();
         b.Define("expr-primary")
@@ -463,6 +486,9 @@ public static class CSharpGrammar {
             .Pattern("lambda-block-parens").Optional(R("async-kw")).Kind(CSharpTokenKind.LParen)
                 .Optional(R("lambda-param-list")).Kind(CSharpTokenKind.RParen).Kind(CSharpTokenKind.Arrow).Ref("block").Commit()
             .Pattern("generic-name").Value(CSharpTokenKind.Identifier, "name").Ref("type-args").Commit()
+            .Pattern("out-var").Kind(CSharpTokenKind.KwOut).Kind(CSharpTokenKind.KwVar).Value(CSharpTokenKind.Identifier, "name").Commit()
+            .Pattern("out-ident").Kind(CSharpTokenKind.KwOut).Value(CSharpTokenKind.Identifier, "name").Commit()
+            .Pattern("out-typed").Kind(CSharpTokenKind.KwOut).Ref("type").Value(CSharpTokenKind.Identifier, "name").Commit()
             .Pattern("type-keyword").Ref("type-keyword").Commit();
         b.Define("type-keyword")
             .Pattern("bool").Kind(CSharpTokenKind.KwBool).Commit()

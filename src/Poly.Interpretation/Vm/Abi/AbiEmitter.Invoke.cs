@@ -47,6 +47,8 @@ public static partial class AbiEmitter {
                 ?? ctx.Analysis?.GetResolvedMember(member);
             var method = resolved as ITypeMethod;
             if (method is not null) {
+                if (method is AstSynthesizedRecordMethod synthesizedRecord)
+                    return EmitSynthesizedRecordInvoke(invoke, member, synthesizedRecord, ctx);
                 var methodInfo = (method as ClrMethod)?.MethodInfo;
                 if (methodInfo is not null) {
                     var receiver = ctx.OpenRing();
@@ -99,7 +101,7 @@ public static partial class AbiEmitter {
                                 methodArgs[i] = bridgeArgument;
                                 continue;
                             }
-                            methodArgs[i] = ClrArgument(argSlots[i], invoke.Arguments[i], methodParams[i].ParameterType, ctx);
+                            methodArgs[i] = ClrCallArgument(argSlots[i], invoke.Arguments[i], methodParams[i].ParameterType, methodInfo, isStatic, ctx);
                         }
                     }
 
@@ -133,6 +135,11 @@ public static partial class AbiEmitter {
                 }
 
                 if (method is AstMethodDefinition astMethod && HasExecutableBody(astMethod.DefinitionNode.Body)) {
+                    if (IsInterfaceDefinition(astMethod.DeclaringTypeDefinition))
+                        return EmitInterfaceDispatch(invoke, member, astMethod, (AstTypeDefinition)astMethod.DeclaringTypeDefinition, ctx);
+                    if (HasOutParameter(astMethod.DefinitionNode))
+                        throw new VmCompileRejectedException(
+                            $"out parameters on method '{astMethod.Name}' are not supported on the VM.");
                     var asyncReturn = AsyncReturnType(astMethod);
                     // C# rejects `await` in a method that is not `async` with a Task return type.
                     // Reject it here so the failure is a deterministic compile reject, not a
@@ -921,6 +928,18 @@ public static partial class AbiEmitter {
     private static bool HasExecutableBody(Node? body) =>
         body is not null && body is not Block { Nodes.Count: 0 };
 
+    private static bool IsInterfaceDefinition(ITypeDefinition definition) =>
+        definition is AstTypeDefinition { Form: TypeDeclarationForm.Interface };
+
+    private static bool HasOutParameter(MethodDefinitionNode method) {
+        if (method.Parameters is not { } parameters)
+            return false;
+        foreach (var parameter in parameters)
+            if (parameter.IsOut)
+                return true;
+        return false;
+    }
+
     /// <summary>
     /// Compiles the arguments of an AST constructor or method call (appended to
     /// <paramref name="seq"/>) and returns one callee frame value per parameter.
@@ -1338,9 +1357,11 @@ public static partial class AbiEmitter {
 
     /// <summary>
     /// A call through a Syntax-declared interface on a bag: dispatch on the bag's
-    /// recorded Syntax type to the implementing type's lowered body. A host object
-    /// (no recorded Syntax type) keeps the name-dispatch fallback; a tagged bag with
-    /// no implementing body fails closed rather than falling through to reflection.
+    /// recorded Syntax type to the implementing type's lowered body. A type that does not
+    /// provide the method uses the interface's default implementation; a sealed interface
+    /// member always runs its interface body. A host object (no recorded Syntax type) keeps
+    /// the name-dispatch fallback; a tagged bag with no implementing body fails closed
+    /// rather than falling through to reflection. Diamond ambiguity fails closed.
     /// </summary>
     private static Expression EmitInterfaceDispatch(
         Invoke invoke, Member member, AstMethodDefinition interfaceMethod,
@@ -1361,9 +1382,29 @@ public static partial class AbiEmitter {
             interfaceMethod.Parameters.ToArray(), $"method '{interfaceMethod.Name}'", seq, ctx);
         var receiverWord = receiverSlot.Read;
 
+        var resultSlot = ctx.AllocSlot();
+        ctx.RingDepth = resultSlot + 1;
+
+        if (interfaceMethod.DefinitionNode.IsSealed) {
+            var body = interfaceMethod.DefinitionNode.Body;
+            if (!HasExecutableBody(body))
+                throw new VmCompileRejectedException(
+                    $"sealed interface method '{interfaceType.Name}.{interfaceMethod.Name}' has no default body.");
+            var table = TryCompileAstCallable(
+                interfaceMethod.DefinitionNode, body!, interfaceParameters, ctx,
+                instanceSlot: true, rejection: out var rejection)
+                ?? throw new VmCompileRejectedException(
+                    $"interface default method '{interfaceType.Name}.{interfaceMethod.Name}' could not be compiled. {Reason(rejection)}");
+            var inits = new List<Expression>(args.Count + 1) { receiverWord };
+            inits.AddRange(args);
+            seq.Add(Assign(ctx.RingVar(resultSlot),
+                EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx)));
+            return Block(seq);
+        }
+
         // Every declared concrete Syntax type that implements the interface and declares
-        // a matching public instance method; exact runtime-type branch per candidate.
-        var branchTypes = new List<(AstTypeDefinition Type, AstMethodDefinition Method)>();
+        // a matching public instance method, or falls back to a unique default interface body.
+        var branchTypes = new List<(AstTypeDefinition Type, AstMethodDefinition? Method, AstMethodDefinition? DefaultMethod)>();
         foreach (var source in ctx.Analysis?.TypeSystem.Sources ?? []) {
             if (source is not ITypeDefinitionNodeProvider provider)
                 continue;
@@ -1374,24 +1415,19 @@ public static partial class AbiEmitter {
                     continue;
                 if (!SyntaxRuntime.IsAssignable(declared, interfaceType))
                     continue;
-                var matching = declared.Methods
-                    .OfType<AstMethodDefinition>()
-                    .Where(candidate =>
-                        !candidate.IsStatic
-                        && candidate.AccessModifier == AccessModifier.Public
-                        && string.Equals(candidate.Name, interfaceMethod.Name, StringComparison.Ordinal)
-                        && MatchesInterfaceSignature(candidate.Parameters, interfaceMethod.Parameters))
-                    .ToArray();
-                if (matching.Length > 1)
+                var concrete = FindConcreteMethodImplementation(declared, interfaceMethod);
+                if (concrete is not null) {
+                    branchTypes.Add((declared, concrete, null));
+                    continue;
+                }
+                var defaults = DefaultInterfaceMethods(declared, interfaceMethod, interfaceType);
+                if (defaults.Count > 1)
                     throw new VmCompileRejectedException(
-                        $"interface implementation '{declared.Name}.{interfaceMethod.Name}' is ambiguous: {matching.Length} methods match the interface signature.");
-                if (matching.Length == 1 && HasExecutableBody(matching[0].DefinitionNode.Body))
-                    branchTypes.Add((declared, matching[0]));
+                        $"interface implementation '{declared.Name}.{interfaceMethod.Name}' is ambiguous: {defaults.Count} default implementations match.");
+                branchTypes.Add((declared, null, defaults.Count == 1 ? defaults[0] : null));
             }
         }
-
-        var resultSlot = ctx.AllocSlot();
-        ctx.RingDepth = resultSlot + 1;
+        branchTypes.Sort((a, b) => InheritanceDepth(b.Type).CompareTo(InheritanceDepth(a.Type)));
 
         var instanceObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(receiverWord, typeof(int)));
         Expression noImplementation = Throw(
@@ -1401,22 +1437,16 @@ public static partial class AbiEmitter {
 
         Expression dispatch = noImplementation;
         for (int i = branchTypes.Count - 1; i >= 0; i--) {
-            var (candidateType, implementation) = branchTypes[i];
-            var table = TryCompileAstCallable(
-                implementation.DefinitionNode,
-                implementation.DefinitionNode.Body!,
-                implementation.DefinitionNode.Parameters ?? [],
-                ctx,
-                instanceSlot: true,
-                rejection: out var rejection);
-            if (table is null)
-                throw new VmCompileRejectedException(
-                    $"interface implementation '{candidateType.Name}.{implementation.Name}' could not be compiled. {Reason(rejection)}");
-            var inits = new List<Expression>(args.Count + 1) { receiverWord };
-            inits.AddRange(args);
-            var call = EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx);
+            var (candidateType, concrete, defaultMethod) = branchTypes[i];
+            Expression call;
+            if (concrete is not null)
+                call = CompileInterfaceCall(candidateType, concrete, receiverWord, args, ctx);
+            else if (defaultMethod is not null)
+                call = CompileInterfaceCall(defaultMethod.DeclaringTypeDefinition as AstTypeDefinition ?? candidateType, defaultMethod, receiverWord, args, ctx);
+            else
+                call = noImplementation;
             dispatch = Condition(
-                Call(SyntaxIsRuntimeTypeInfo, instanceObj, Constant(candidateType, typeof(AstTypeDefinition))),
+                Call(RecordIsInstanceInfo, instanceObj, Constant(candidateType, typeof(AstTypeDefinition))),
                 call,
                 dispatch);
         }
@@ -1447,6 +1477,66 @@ public static partial class AbiEmitter {
             fallback);
         seq.Add(Assign(ctx.RingVar(resultSlot), dispatchExpr));
         return Block(seq);
+    }
+
+    private static Expression CompileInterfaceCall(
+        AstTypeDefinition candidateType, AstMethodDefinition implementation,
+        Expression receiverWord, IReadOnlyList<Expression> args, Context ctx) {
+        var table = TryCompileAstCallable(
+            implementation.DefinitionNode,
+            implementation.DefinitionNode.Body!,
+            implementation.DefinitionNode.Parameters ?? [],
+            ctx,
+            instanceSlot: true,
+            rejection: out var rejection);
+        if (table is null)
+            throw new VmCompileRejectedException(
+                $"interface implementation '{candidateType.Name}.{implementation.Name}' could not be compiled. {Reason(rejection)}");
+        var inits = new List<Expression>(args.Count + 1) { receiverWord };
+        inits.AddRange(args);
+        return EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx);
+    }
+
+    private static AstMethodDefinition? FindConcreteMethodImplementation(
+        AstTypeDefinition type, AstMethodDefinition contract) {
+        for (var current = type; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (current.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
+                break;
+            var matching = current.Methods
+                .OfType<AstMethodDefinition>()
+                .Where(candidate =>
+                    ReferenceEquals(candidate.DeclaringTypeDefinition, current)
+                    && !candidate.IsStatic
+                    && candidate.AccessModifier == AccessModifier.Public
+                    && string.Equals(candidate.Name, contract.Name, StringComparison.Ordinal)
+                    && MatchesInterfaceSignature(candidate.Parameters, contract.Parameters))
+                .ToArray();
+            if (matching.Length > 1)
+                throw new VmCompileRejectedException(
+                    $"interface implementation '{current.Name}.{contract.Name}' is ambiguous: {matching.Length} methods match the interface signature.");
+            if (matching.Length == 1 && HasExecutableBody(matching[0].DefinitionNode.Body))
+                return matching[0];
+        }
+        return null;
+    }
+
+    private static List<AstMethodDefinition> DefaultInterfaceMethods(
+        AstTypeDefinition concrete, AstMethodDefinition contract, AstTypeDefinition contractInterface) {
+        var result = new List<AstMethodDefinition>();
+        foreach (var iface in InterfaceClosure(concrete, contractInterface)) {
+            foreach (var method in iface.Methods.OfType<AstMethodDefinition>()) {
+                if (!ReferenceEquals(method.DeclaringTypeDefinition, iface)
+                    || method.IsStatic
+                    || method.AccessModifier != AccessModifier.Public
+                    || !string.Equals(method.Name, contract.Name, StringComparison.Ordinal)
+                    || !MatchesInterfaceSignature(method.Parameters, contract.Parameters)
+                    || !HasExecutableBody(method.DefinitionNode.Body))
+                    continue;
+                if (!result.Any(existing => ReferenceEquals(existing.DeclaringTypeDefinition, iface)))
+                    result.Add(method);
+            }
+        }
+        return result;
     }
 
     private static bool MatchesInterfaceSignature(
@@ -1562,6 +1652,17 @@ public static partial class AbiEmitter {
 
     /// <summary>A CLR call or constructor argument: the word in <paramref name="slot"/>, read as
     /// <paramref name="parameterType"/> by the meaning of the argument's own type.</summary>
+    private static Expression ClrCallArgument(
+        int slot, Node argument, Type parameterType, MethodInfo method, bool isStatic, Context ctx) {
+        var value = ClrArgument(slot, argument, parameterType, ctx);
+        if (!isStatic && method.DeclaringType == typeof(System.Text.StringBuilder)
+            && method.Name == "Append"
+            && parameterType == typeof(object)) {
+            return Call(RecordDisplayValueInfo, Convert(value, typeof(object)));
+        }
+        return value;
+    }
+
     private static Expression ClrArgument(int slot, Node argument, Type parameterType, Context ctx) {
         var sourceClr = ctx.ClrTypeOf(argument);
         return Nullable.GetUnderlyingType(parameterType) is not null

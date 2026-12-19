@@ -63,3 +63,7 @@ static Poly.Extensions.CSharp.CSharpLanguage.Write(Poly.AbstractSyntax.Nodes.Com
 static Poly.Extensions.CSharp.CSharpLanguage.Write(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! typeDefs, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>? testStatements = null) -> string!
 static Poly.Extensions.CSharp.CSharpReader.Read(string! text) -> Poly.AbstractSyntax.Nodes.CompilationUnitNode!
 static Poly.Extensions.CSharp.CSharpScript.ReadProgram(string! snippet) -> Poly.AbstractSyntax.Node!
+Poly.Extensions.CSharp.CSharpTokenKind.KwOut = 115 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwSealed = 114 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwStruct = 117 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwWith = 116 -> Poly.Extensions.CSharp.CSharpTokenKind

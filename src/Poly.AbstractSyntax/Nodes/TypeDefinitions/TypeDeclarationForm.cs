@@ -15,5 +15,8 @@ public enum TypeDeclarationForm {
     Enum,
 
     /// <summary>A value type declaration.</summary>
-    Struct
+    Struct,
+
+    /// <summary>A record class declaration (<c>record</c>). A record struct is not supported and fails closed.</summary>
+    Record
 }

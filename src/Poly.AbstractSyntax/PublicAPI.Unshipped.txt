@@ -1846,3 +1846,76 @@ virtual Poly.AbstractSyntax.Nodes.TypeReference.Equals(Poly.AbstractSyntax.Nodes
 ~override Poly.AbstractSyntax.NodeId.Equals(object obj) -> bool
 const Poly.AbstractSyntax.Analysis.ExecutionStack.ParseStackBytes = 16777216 -> int
 static Poly.AbstractSyntax.Analysis.ExecutionStack.RunOnParseStack<T>(System.Func<T>! body) -> T
+Poly.AbstractSyntax.Nodes.MemberDefinitionNode.IsSealed.get -> bool
+Poly.AbstractSyntax.Nodes.MemberDefinitionNode.IsSealed.init -> void
+Poly.AbstractSyntax.Nodes.Parameter.IsOut.get -> bool
+Poly.AbstractSyntax.Nodes.Parameter.IsOut.init -> void
+Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Record = 4 -> Poly.AbstractSyntax.Nodes.TypeDeclarationForm
+Poly.AbstractSyntax.Nodes.TypeDefinitionNode.IsSealed.get -> bool
+Poly.AbstractSyntax.Nodes.TypeDefinitionNode.IsSealed.init -> void
+Poly.AbstractSyntax.Nodes.WithExpression
+Poly.AbstractSyntax.Nodes.WithExpression.Assignments.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.WithMemberAssignment!>!
+Poly.AbstractSyntax.Nodes.WithExpression.Assignments.init -> void
+Poly.AbstractSyntax.Nodes.WithExpression.Deconstruct(out Poly.AbstractSyntax.Node! Target, out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.WithMemberAssignment!>! Assignments) -> void
+Poly.AbstractSyntax.Nodes.WithExpression.Equals(Poly.AbstractSyntax.Nodes.WithExpression? other) -> bool
+Poly.AbstractSyntax.Nodes.WithExpression.Target.get -> Poly.AbstractSyntax.Node!
+Poly.AbstractSyntax.Nodes.WithExpression.Target.init -> void
+Poly.AbstractSyntax.Nodes.WithExpression.WithExpression(Poly.AbstractSyntax.Node! Target, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.WithMemberAssignment!>! Assignments) -> void
+Poly.AbstractSyntax.Nodes.WithMemberAssignment
+Poly.AbstractSyntax.Nodes.WithMemberAssignment.<Clone>$() -> Poly.AbstractSyntax.Nodes.WithMemberAssignment!
+Poly.AbstractSyntax.Nodes.WithMemberAssignment.Deconstruct(out string! Name, out Poly.AbstractSyntax.Node! Value) -> void
+Poly.AbstractSyntax.Nodes.WithMemberAssignment.Equals(Poly.AbstractSyntax.Nodes.WithMemberAssignment? other) -> bool
+Poly.AbstractSyntax.Nodes.WithMemberAssignment.Name.get -> string!
+Poly.AbstractSyntax.Nodes.WithMemberAssignment.Name.init -> void
+Poly.AbstractSyntax.Nodes.WithMemberAssignment.Value.get -> Poly.AbstractSyntax.Node!
+Poly.AbstractSyntax.Nodes.WithMemberAssignment.Value.init -> void
+Poly.AbstractSyntax.Nodes.WithMemberAssignment.WithMemberAssignment(string! Name, Poly.AbstractSyntax.Node! Value) -> void
+override Poly.AbstractSyntax.Nodes.WithExpression.<Clone>$() -> Poly.AbstractSyntax.Nodes.WithExpression!
+override Poly.AbstractSyntax.Nodes.WithExpression.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+override Poly.AbstractSyntax.Nodes.WithExpression.Equals(object? obj) -> bool
+override Poly.AbstractSyntax.Nodes.WithExpression.GetHashCode() -> int
+override Poly.AbstractSyntax.Nodes.WithExpression.ToString() -> string!
+override Poly.AbstractSyntax.Nodes.WithMemberAssignment.Equals(object? obj) -> bool
+override Poly.AbstractSyntax.Nodes.WithMemberAssignment.GetHashCode() -> int
+override Poly.AbstractSyntax.Nodes.WithMemberAssignment.ToString() -> string!
+override sealed Poly.AbstractSyntax.Nodes.WithExpression.Equals(Poly.AbstractSyntax.Nodes.Expression? other) -> bool
+static Poly.AbstractSyntax.Nodes.WithExpression.operator !=(Poly.AbstractSyntax.Nodes.WithExpression? left, Poly.AbstractSyntax.Nodes.WithExpression? right) -> bool
+static Poly.AbstractSyntax.Nodes.WithExpression.operator ==(Poly.AbstractSyntax.Nodes.WithExpression? left, Poly.AbstractSyntax.Nodes.WithExpression? right) -> bool
+static Poly.AbstractSyntax.Nodes.WithMemberAssignment.operator !=(Poly.AbstractSyntax.Nodes.WithMemberAssignment? left, Poly.AbstractSyntax.Nodes.WithMemberAssignment? right) -> bool
+static Poly.AbstractSyntax.Nodes.WithMemberAssignment.operator ==(Poly.AbstractSyntax.Nodes.WithMemberAssignment? left, Poly.AbstractSyntax.Nodes.WithMemberAssignment? right) -> bool
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind.Deconstruct = 5 -> Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind.EqualityOperator = 6 -> Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind.EqualsObject = 0 -> Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind.EqualsTyped = 1 -> Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind.GetHashCode = 2 -> Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind.InequalityOperator = 7 -> Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind.PrintMembers = 4 -> Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind.ToString = 3 -> Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMethod
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMethod.AccessModifier.get -> Poly.Introspection.AccessModifier
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMethod.DeclaringTypeDefinition.get -> Poly.AbstractSyntax.Analysis.AstTypeDefinition!
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMethod.IsStatic.get -> bool
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMethod.Kind.get -> Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMemberKind
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMethod.KindOf.get -> Poly.Introspection.MemberKind
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMethod.LifetimeModifier.get -> Poly.Introspection.LifetimeModifier
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMethod.MemberTypeDefinition.get -> Poly.Introspection.ITypeDefinition!
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMethod.Mutability.get -> Poly.Introspection.Mutability
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMethod.Name.get -> string!
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordMethod.Parameters.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.IParameter!>!
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordParameter
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordParameter.AstSynthesizedRecordParameter(string! name, Poly.Introspection.ITypeDefinition! type, bool isOut, int position) -> void
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordParameter.DefaultValue.get -> object?
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordParameter.IsOptional.get -> bool
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordParameter.IsOut.get -> bool
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordParameter.Name.get -> string!
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordParameter.ParameterTypeDefinition.get -> Poly.Introspection.ITypeDefinition!
+Poly.AbstractSyntax.Analysis.AstSynthesizedRecordParameter.Position.get -> int
+Poly.AbstractSyntax.Nodes.TypeDefinitionNode.IsStatic.get -> bool
+Poly.AbstractSyntax.Nodes.TypeDefinitionNode.IsStatic.init -> void
+Poly.AbstractSyntax.Nodes.Variable.IsOut.get -> bool
+Poly.AbstractSyntax.Nodes.Variable.IsOut.init -> void
+Poly.AbstractSyntax.Nodes.Variable.OutType.get -> Poly.AbstractSyntax.Node?
+Poly.AbstractSyntax.Nodes.Variable.OutType.init -> void
+Poly.AbstractSyntax.Nodes.Variable.OutVar.get -> bool
+Poly.AbstractSyntax.Nodes.Variable.OutVar.init -> void

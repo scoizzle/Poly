@@ -9,7 +9,16 @@ namespace Poly.AbstractSyntax.Nodes;
 /// </summary>
 /// <param name="Name">Binding name (shadowing is by nested scope, not by renaming this node).</param>
 public sealed record Variable(string Name) : Expression {
-    public override IEnumerable<Node> Children => [];
+    /// <summary>True when this variable is an <c>out</c> argument position.</summary>
+    public bool IsOut { get; init; }
+
+    /// <summary>True for an <c>out var</c> declaration (the variable is declared at the call site).</summary>
+    public bool OutVar { get; init; }
+
+    /// <summary>The explicit type of an <c>out T x</c> declaration, or null.</summary>
+    public Node? OutType { get; init; }
+
+    public override IEnumerable<Node> Children => Present(OutType);
 
     /// <inheritdoc />
     public override string ToString() => Name;

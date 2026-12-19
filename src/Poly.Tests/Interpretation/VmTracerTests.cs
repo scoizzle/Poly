@@ -202,6 +202,12 @@ public class VmTracerTests {
 
     [Test]
     [NotInParallel]
+    public async Task Source_WithoutListener_HasNoHostListeners() {
+        await Assert.That(VmTracer.Source.HasListeners()).IsFalse();
+    }
+
+    [Test]
+    [NotInParallel]
     public async Task PlainHostListener_WithoutTestHelper_SeesRunCallAndStatementEvents() {
         var activityNames = new List<string>();
         var eventNames = new List<string>();

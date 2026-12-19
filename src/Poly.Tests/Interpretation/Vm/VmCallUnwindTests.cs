@@ -82,6 +82,24 @@ public class VmCallUnwindTests {
     }
 
     [Test]
+    public async Task Recursion63Deep_OnDefaultValueStack_CompletesAsOnMaster() {
+        var unit = CSharpLanguage.Read("""
+            class P { P() { } long Down(long n) { if (n == 0) { return 0; } return this.Down(n - 1) + 1; } }
+            { var p = new P(); p.Down(63); }
+            """);
+        var program = CSharpInterpreter.Compile(
+            unit.TopLevelStatements![0], CSharpInterpreter.Analyze(unit), CompilationMode.Normal);
+        Exception? failure = null;
+        try {
+            Interpreter.Execute(program, _ => { });
+        }
+        catch (Exception ex) {
+            failure = ex;
+        }
+        await Assert.That(failure).IsNull();
+    }
+
+    [Test]
     public async Task DepthRefusal_UnwindFinally_CanSpendMoreThanOldHeadroom_AndRestoresLimit() {
         var chainCompletions = 0;
         Action<VmState>? chain = null;

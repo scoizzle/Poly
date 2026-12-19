@@ -106,31 +106,40 @@ public sealed class VmIterator<T> : IEnumerable<T>, IEnumerator<T> {
         int callSp = stack.StackPointer;
         int framePos = VmCall.FramePointer(callSp);
         int need = framePos + frame.Length;
-        if (need > stack.Limit) {
-            stack.AllowUnwind();
-            throw new VmStackOverflowException("VM: value stack overflow.");
-        }
-        stack.SetStackPointer(need);
-
-        var slots = stack.RawSlots;
-        slots[callSp] = state.FramePos;
-        slots[callSp + 1] = callSp;
-        // Copy-in: the private frame onto the shared stack, above the stack pointer.
-        Array.Copy(frame, 0, slots, framePos, frame.Length);
-
-        int savedFp = state.FramePos;
-        int savedClosure = state.ClosureHandle;
-        state.FramePos = framePos;
-        state.ClosureHandle = 0;
+        var openedReserve = false;
         try {
-            step(state);
-            // Copy-out: whatever the body spilled or advanced goes back to the private frame.
-            Array.Copy(slots, framePos, frame, 0, frame.Length);
+            if (need > stack.Limit) {
+                openedReserve = stack.AllowUnwind();
+                throw new VmStackOverflowException("VM: value stack overflow.");
+            }
+            stack.SetStackPointer(need);
+
+            var slots = stack.RawSlots;
+            slots[callSp] = state.FramePos;
+            slots[callSp + 1] = callSp;
+            // Copy-in: the private frame onto the shared stack, above the stack pointer.
+            Array.Copy(frame, 0, slots, framePos, frame.Length);
+
+            int savedFp = state.FramePos;
+            int savedClosure = state.ClosureHandle;
+            state.FramePos = framePos;
+            state.ClosureHandle = 0;
+            try {
+                step(state);
+                // Copy-out: whatever the body spilled or advanced goes back to the private frame.
+                Array.Copy(slots, framePos, frame, 0, frame.Length);
+            }
+            finally {
+                state.FramePos = savedFp;
+                state.ClosureHandle = savedClosure;
+                stack.SetStackPointer(callSp);
+            }
         }
         finally {
-            state.FramePos = savedFp;
-            state.ClosureHandle = savedClosure;
-            stack.SetStackPointer(callSp);
+            // A host enumerating a returned iterator sits outside RunDelegate's finally;
+            // close only the reserve this call opened, never an enclosing run's.
+            if (openedReserve)
+                stack.RestoreLimit();
         }
     }
 

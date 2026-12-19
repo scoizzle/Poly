@@ -14,18 +14,13 @@ public sealed class VmValueStack : IDisposable {
     /// guest finally blocks (an action-scope rollback) then run with the reserve free.</summary>
     internal const int UnwindReserve = 32;
 
-    /// <summary>The headroom master kept below the backing array; the normal call-frame
-    /// limit stays at the historical pool capacity less this margin so no legitimate
-    /// program's reachable depth is reduced by the unwind reserve.</summary>
-    private const int HistoricalHeadroom = 16;
-
     private long[] _slots;
     private bool _disposed;
     private int _normalLimit;
 
-    /// <summary>Highest stack pointer a call frame may use. Normally the historical pool
-    /// capacity less <see cref="HistoricalHeadroom"/>; a depth refusal raises it to the
-    /// array length so unwind can spend the reserve, until the stack resets or the run ends.</summary>
+    /// <summary>Highest stack pointer a call frame may use. Normally the pool capacity
+    /// (master's value-stack bound); a depth refusal raises it to the array length so
+    /// unwind can spend the extra rented reserve, until the stack resets or the run ends.</summary>
     internal int Limit { get; private set; }
 
     /// <summary>True once <see cref="Dispose"/> has returned the backing array to the pool.</summary>
@@ -35,13 +30,19 @@ public sealed class VmValueStack : IDisposable {
     public VmValueStack(int initialSlots) {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(initialSlots, nameof(initialSlots));
         _slots = Rent(initialSlots + UnwindReserve);
-        _normalLimit = Math.Max(0, PoolCapacity(initialSlots) - HistoricalHeadroom);
+        _normalLimit = Math.Max(0, PoolCapacity(initialSlots));
         RestoreLimit();
     }
 
     /// <summary>Raises the call-frame limit to the whole backing array for one unwind.
-    /// Idempotent: a second refusal while unwinding sees the same whole-array bound.</summary>
-    internal void AllowUnwind() => Limit = _slots.Length;
+    /// Returns true when this call opened the reserve (the limit was below the array
+    /// length), false when it was already open or at the array bound.</summary>
+    internal bool AllowUnwind() {
+        if (Limit == _slots.Length)
+            return false;
+        Limit = _slots.Length;
+        return true;
+    }
 
     /// <summary>Returns the call-frame limit to the normal reserve after a run or reset.</summary>
     internal void RestoreLimit() => Limit = Math.Min(_slots.Length, _normalLimit);
@@ -131,7 +132,7 @@ public sealed class VmValueStack : IDisposable {
         Array.Copy(_slots, grown, StackPointer);
         var previous = _slots;
         _slots = grown;
-        _normalLimit = Math.Max(0, PoolCapacity(required) - HistoricalHeadroom);
+        _normalLimit = Math.Max(0, PoolCapacity(required));
         RestoreLimit();
         ArrayPool<long>.Shared.Return(previous, clearArray: true);
     }

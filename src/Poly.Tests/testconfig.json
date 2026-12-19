@@ -1,5 +1,0 @@
-{
-  "environmentVariables": {
-    "TUNIT_DISABLE_HTML_REPORTER": "true"
-  }
-}

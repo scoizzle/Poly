@@ -242,13 +242,16 @@ combined hook, so both observe the same run without clobbering each other and
 `FP + FrameSlotHighWater <= slots.Length` and fail closed with
 `VmStackOverflowException` instead of an index error. A callable frame's locals
 start after `VmCall.ArgumentSlots`, so a hook frame copy never overwrites the
-callee's argument/result word. `VmValueStack.Limit` keeps the historical pool capacity less 16 as the normal
-call-frame bound, with the backing array rented extra slots so a larger pool bucket
-leaves unwind room without lowering that bound; a depth refusal opens `Limit` to the
-whole array so a
-guest action-scope rollback can complete and restore touched objects, and
-`VmValueStack.Reset`/`Interpreter.RunDelegate` restore the normal limit; a
-rollback past the array still fails closed.
+callee's argument/result word; at the root, `Interpreter.TryCompileCore` always
+passes the root parameter list (even an empty one) to the emitter, so a
+zero-parameter body reserves slot 0 and parks the stack pointer past the root
+frame. `VmValueStack.Limit` keeps the pool capacity (master's bound) as the normal
+call-frame bound, with the backing array rented extra `UnwindReserve` slots for
+unwind only; a depth refusal opens `Limit` to the whole array so a guest
+action-scope rollback can complete and restore touched objects, and
+`VmValueStack.Reset`/`Interpreter.RunDelegate` restore the normal limit
+(`VmIterator.RunBody` restores a reserve it opened when the host enumerates a
+returned iterator outside a run); a rollback past the array still fails closed.
 
 ### Domain simulations
 

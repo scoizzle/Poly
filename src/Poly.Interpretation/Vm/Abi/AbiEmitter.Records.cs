@@ -57,8 +57,8 @@ public static partial class AbiEmitter {
     private static readonly MethodInfo RecordIsTaggedRecordInfo =
         Ref.Method((Expression<Func<object?, bool>>)(value => RecordRuntime.IsTaggedRecord(value)));
     private static readonly MethodInfo RecordGuardBoundaryInfo =
-        Ref.Method((Expression<Func<object?, string, object?>>)(
-            (value, boundary) => RecordRuntime.GuardRecordToClr(value, boundary)));
+        Ref.Method((Expression<Func<object?, string, Type?, object?>>)(
+            (value, boundary, elementType) => RecordRuntime.GuardRecordToClr(value, boundary, elementType)));
     private static readonly MethodInfo ObjectToStringInfo =
         typeof(object).GetMethod(nameof(object.ToString), Type.EmptyTypes)!;
 

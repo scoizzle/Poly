@@ -379,7 +379,7 @@ public class RecordAndDimTests {
             "PM", "Sample", Form: TypeDeclarationForm.Record,
             Semantics: TypeDefinitionSemantics.ImmutableValue,
             PrimaryConstructorParameters: [new Parameter("X", Lng)],
-            Methods: [print]);
+            Methods: [print]) { IsSealed = true };
         var source = Declare(type);
         var p = new Variable("p");
         var program = new Block([

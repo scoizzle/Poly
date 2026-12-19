@@ -29,6 +29,7 @@ public sealed class TypeDefinitionNodeAnalyzer : INodeAnalyzer {
         }
 
         if (node is TypeDefinitionNode typeDef) {
+            RecordFlowAnalysis.For(context);
             // A re-analysis of a type the caller already built must keep that
             // instance. A second Patron is not assignable to the first, so
             // this fails to match a Patron parameter. A type registered by the
@@ -812,6 +813,8 @@ internal static class RecordDeclarationValidator {
                     context.ReportError(node, $"record '{node.Name}' may not declare 'Equals(object)'; the compiler synthesizes it (C# CS0111).");
             }
             else if (name == "PrintMembers" && paramCount == 1) {
+                if (!node.IsSealed && !method.IsOverride)
+                    context.ReportError(node, $"record member 'PrintMembers' must be virtual in a non-sealed record (C# CS8872).");
                 if (!IsNamed(method.ReturnType, "bool"))
                     context.ReportError(node, $"record member 'PrintMembers' must return bool.");
                 var p = method.Parameters![0].TypeReference;

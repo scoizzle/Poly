@@ -185,11 +185,47 @@ internal static class RecordRuntime {
     internal static bool IsTaggedRecord(object? instance) =>
         instance is not null && SyntaxRuntime.TypeOf(instance) is { Form: TypeDeclarationForm.Record };
 
-    internal static object? GuardRecordToClr(object? value, string boundary) {
-        if (value is not null && SyntaxRuntime.TypeOf(value) is { Form: TypeDeclarationForm.Record } type)
+    internal static object? GuardRecordToClr(object? value, string boundary, Type? enumerableElementType) {
+        if (value is null || value is string)
+            return value;
+        if (SyntaxRuntime.TypeOf(value) is { Form: TypeDeclarationForm.Record } type)
             throw new RecordClrBoundaryException(type.FullName, boundary);
+        if (value is System.Collections.IEnumerable sequence) {
+            if (IsMaterializedCollection(value)) {
+                foreach (var element in sequence)
+                    ThrowIfRecordElement(element, boundary);
+                return value;
+            }
+            if (enumerableElementType is not null) {
+                var elementType = enumerableElementType.ContainsGenericParameters
+                    ? typeof(object)
+                    : enumerableElementType;
+                var wrapperType = typeof(RecordGuardingEnumerable<>).MakeGenericType(elementType);
+                return Activator.CreateInstance(wrapperType, sequence, boundary);
+            }
+            return value;
+        }
         return value;
     }
+
+    private static bool IsMaterializedCollection(object value) {
+        if (value is System.Collections.ICollection or System.Collections.IList)
+            return true;
+        foreach (var implemented in value.GetType().GetInterfaces()) {
+            if (implemented.IsGenericType
+                && implemented.GetGenericTypeDefinition() == typeof(ICollection<>))
+                return true;
+        }
+        return false;
+    }
+
+    private static void ThrowIfRecordElement(object? element, string boundary) {
+        if (element is not null && SyntaxRuntime.TypeOf(element) is { Form: TypeDeclarationForm.Record } type)
+            throw new RecordClrBoundaryException(type.FullName, boundary);
+    }
+
+    internal static void ThrowIfRecordElementFromEnumerable(object? element, string boundary) =>
+        ThrowIfRecordElement(element, boundary);
 
     internal static void RejectObjectTypedRecordDispatch(object? instance, string member) {
         if (instance is not null && SyntaxRuntime.TypeOf(instance) is { Form: TypeDeclarationForm.Record } type)
@@ -311,4 +347,17 @@ internal static class RecordRuntime {
         var type = SyntaxRuntime.TypeOf(value);
         return type is not null && IsRecord(type) ? FormatSynthesized(value, type) : value;
     }
+}
+
+/// <summary>Guarding iterator: yields elements unchanged and throws <see cref="RecordClrBoundaryException"/> on the first VM record.</summary>
+internal sealed class RecordGuardingEnumerable<T>(System.Collections.IEnumerable source, string boundary)
+    : System.Collections.Generic.IEnumerable<T> {
+    public System.Collections.Generic.IEnumerator<T> GetEnumerator() {
+        foreach (var element in source) {
+            RecordRuntime.ThrowIfRecordElementFromEnumerable(element, boundary);
+            yield return (T)element!;
+        }
+    }
+
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }

@@ -666,6 +666,10 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         var lengthType = ResolveNodeType(context, newArr.Length);
         if (elemType is Introspection.CommonLanguageRuntime.ClrTypeDefinition elemClr)
             return context.TypeSystem.ClrDefinitionOf(elemClr.RuntimeType.MakeArrayType());
+        if (elemType is not null && elemType is not Introspection.CommonLanguageRuntime.ClrTypeDefinition)
+            return AstTypeReferenceResolver.TryResolve(
+                new CollectionTypeReference(newArr.ElementType, CollectionKind.Array),
+                context.Layer, context.TypeSystem, CurrentEnclosing(context));
         if (elemType?.FullName is { } fn)
             return context.TypeSystem.Resolve(fn + "[]");
         return null;
@@ -1169,31 +1173,6 @@ public static class TypeResolutionMetadataExtensions {
 }
 
 // ── Shared resolvers (used by TypeAndMemberResolver) ──
-
-internal static class RecordFlowAnalysis {
-    public static bool IsRecordFlowType(ITypeDefinition? type, AnalysisContext context) {
-        if (type is AstCollectionTypeDefinition collection)
-            return IsRecordFlowType(collection.ElementType, context);
-        if (type is not AstTypeDefinition ast)
-            return false;
-        if (ast.Form == TypeDeclarationForm.Record)
-            return true;
-        if (ast.Form is not (TypeDeclarationForm.Interface or TypeDeclarationForm.Class))
-            return false;
-        foreach (var source in context.TypeSystem.Sources) {
-            if (source is not ITypeDefinitionNodeProvider provider)
-                continue;
-            foreach (var node in provider.GetTypeDefinitionNodes()) {
-                if (provider.GetTypeDefinition(node) is not AstTypeDefinition declared
-                    || declared.Form != TypeDeclarationForm.Record)
-                    continue;
-                if (SyntaxRuntime.IsAssignable(declared, ast))
-                    return true;
-            }
-        }
-        return false;
-    }
-}
 
 internal static class MethodInvocationSemanticResolver {
     public static ITypeMethod? ResolveMethod(AnalysisContext context, Invoke methodInv) {

@@ -405,4 +405,67 @@ public class RecordReviewFollowupTests {
         await Assert.That(Run("using System.Text; public record A(long X);",
             "public string M() { var src = new List<A>(); src.Add(new A(1)); src.Add(new A(2)); var copy = new List<A>(src); var arr = copy.ToArray(); var sb = new StringBuilder(); foreach (var x in copy) sb.Append(x); return copy.Count + \"|\" + arr.Length + \"|\" + sb.ToString(); }"))
             .IsEqualTo("\"2|2|A { X = 1 }A { X = 2 }\"");
+
+    [Test]
+    public async Task SyntaxArray_Record_LengthIndexSetForeachMember() =>
+        await Assert.That(Run("public record A(long X);",
+            "public long M() { var a = new A[2]; a[0] = new A(1); a[1] = new A(2); long s = 0; foreach (var x in a) s = s + x.X; a[0] = new A(5); return a.Length + s + a[0].X; }"))
+            .IsEqualTo("10");
+
+    [Test]
+    public async Task SyntaxArray_Class_LengthIndexSetForeachMember() =>
+        await Assert.That(Run("public class C { public C() { } public long V = 2; }",
+            "public long M() { var a = new C[2]; a[0] = new C(); a[1] = new C(); long s = 0; foreach (var x in a) s = s + x.V; a[0] = new C(); return a.Length + s + a[0].V; }"))
+            .IsEqualTo("8");
+
+    [Test]
+    public async Task SyntaxArray_ToArray_Record_MemberAndLength() =>
+        await Assert.That(Run("public record A(long X);",
+            "public long M() { var l = new List<A>(); l.Add(new A(3)); var a = l.ToArray(); return a.Length + a[0].X; }"))
+            .IsEqualTo("4");
+
+    [Test]
+    public async Task SyntaxArray_Parameter_Record_IndexAndLength() =>
+        await Assert.That(Run("public record A(long X);",
+            "public long Sum(A[] arr) => arr.Length + arr[0].X; public long M() { var a = new A[1]; a[0] = new A(7); return this.Sum(a); }"))
+            .IsEqualTo("8");
+
+    private static string A1Types() => "public record A(long X);";
+
+    private static void RunThrowing(string types, string body) {
+        var unit = CSharpScript.ReadUnit($"{types} public class H {{ public H() {{ }} {body} }} new H().M();");
+        var analysis = Interpreter.Analyze(unit, CSharpTypeSystem.Shared);
+        var program = Interpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
+        using var exec = Interpreter.Execute(program, _ => { });
+    }
+
+    [Test]
+    public async Task Record_InsideListOfObject_SetEquals_ThrowsBoundary() =>
+        await Assert.That(() => RunThrowing(A1Types(), "public bool M() { var h = new HashSet<object>(); var l = new List<object>(); l.Add(new A(1)); return h.SetEquals(l); }"))
+            .Throws<RecordClrBoundaryException>();
+
+    [Test]
+    public async Task ListOfObject_OfLongs_HashSetConstructor_BehavesAsMaster() =>
+        await Assert.That(Run("", "public long M() { var l = new List<object>(); l.Add(1L); l.Add(2L); return new HashSet<object>(l).Count; }")).IsEqualTo("2");
+
+    [Test]
+    public async Task ListOfObject_CopyConstructor_HoldingRecord_IsAllowed() =>
+        await Assert.That(Run("public record A(long X);",
+            "public long M() { var l = new List<object>(); l.Add(new A(1)); var c = new List<object>(l); return c.Count + ((A)c[0]).X; }")).IsEqualTo("2");
+
+    [Test]
+    public async Task Record_StaticallyTypedRecordList_HashSetConstructor_FailsClosed() =>
+        await FailsToCompile("""
+            using System.Collections.Generic;
+            public record A(long X);
+            public class H { public H() { } public long M() { var l = new List<A>(); l.Add(new A(1)); return new HashSet<object>(l).Count; } }
+            new H().M();
+            """);
+
+    [Test]
+    public async Task Record_PrintMembers_NonSealedWithoutVirtual_IsRefused() {
+        var error = Assert.Throws<FormatException>(() => CSharpLanguage.Read(
+            "using System.Text; public record A(long X) { protected bool PrintMembers(StringBuilder b) => true; }"));
+        await Assert.That(error.Message).Contains("CS8872");
+    }
 }

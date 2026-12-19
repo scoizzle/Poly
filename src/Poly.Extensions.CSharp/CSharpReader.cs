@@ -253,6 +253,16 @@ public static class CSharpReader {
                             }
                         case "method": {
                                 var folded = FoldMethod(member);
+                                if (form == TypeDeclarationForm.Record
+                                    && !modifiers.Sealed
+                                    && !folded.IsOverride
+                                    && string.Equals(folded.Name, "PrintMembers", StringComparison.Ordinal)
+                                    && folded.Parameters?.Count == 1) {
+                                    var token = member.Tokens.Count > 0 ? member.Tokens[0] : Current;
+                                    throw GrammarError.Error(
+                                        "record member 'PrintMembers' must be virtual in a non-sealed record (C# CS8872).",
+                                        token.Line, token.Col);
+                                }
                                 methods.Add(folded);
                                 order.Add(folded);
                                 break;

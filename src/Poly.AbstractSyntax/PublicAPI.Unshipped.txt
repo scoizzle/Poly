@@ -1924,3 +1924,6 @@ Poly.AbstractSyntax.Nodes.Variable.OutType.get -> Poly.AbstractSyntax.Node?
 Poly.AbstractSyntax.Nodes.Variable.OutType.init -> void
 Poly.AbstractSyntax.Nodes.Variable.OutVar.get -> bool
 Poly.AbstractSyntax.Nodes.Variable.OutVar.init -> void
+Poly.AbstractSyntax.Analysis.RecordFlowAnalysis
+static Poly.AbstractSyntax.Analysis.RecordFlowAnalysis.IsRecordFlowType(Poly.Introspection.ITypeDefinition? type, Poly.AbstractSyntax.Analysis.AnalysisContext! context) -> bool
+static Poly.AbstractSyntax.Analysis.RecordFlowAnalysis.IsRecordFlowType(Poly.Introspection.ITypeDefinition? type, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis) -> bool

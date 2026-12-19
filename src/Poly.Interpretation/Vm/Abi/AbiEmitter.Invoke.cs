@@ -1749,6 +1749,25 @@ public static partial class AbiEmitter {
         return false;
     }
 
+    private static bool IsAllowedListCopyConstructor(ConstructorInfo ctor, Type? parameterType) {
+        if (parameterType is null
+            || ctor.DeclaringType is not { IsGenericType: true } declaring
+            || declaring.GetGenericTypeDefinition() != typeof(List<>))
+            return false;
+        return parameterType == typeof(System.Collections.IEnumerable)
+            || (parameterType.IsGenericType
+                && parameterType.GetGenericTypeDefinition() == typeof(IEnumerable<>));
+    }
+
+    private static Type? EnumerableGuardElementType(Type parameterType) {
+        if (parameterType == typeof(System.Collections.IEnumerable))
+            return typeof(object);
+        if (parameterType.IsGenericType
+            && parameterType.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+            return parameterType.GetGenericArguments()[0];
+        return null;
+    }
+
     private static void ValidateRecordFlowArgument(
         Node argument, Type? parameterType, MethodBase method, bool isStatic, int argumentIndex, Context ctx) {
         if (!CarriesRecordFlow(argument, ctx))
@@ -1769,30 +1788,7 @@ public static partial class AbiEmitter {
         var type = analysis.GetResolvedType(effective) ?? analysis.GetResolvedType(node);
         if (type is null && effective is Member member)
             type = analysis.GetResolvedMember(member)?.MemberTypeDefinition;
-        return IsRecordFlowType(type, ctx);
-    }
-
-    private static bool IsRecordFlowType(ITypeDefinition? type, Context ctx) {
-        if (type is AstCollectionTypeDefinition collection)
-            return IsRecordFlowType(collection.ElementType, ctx);
-        if (type is not AstTypeDefinition ast)
-            return false;
-        if (ast.Form == TypeDeclarationForm.Record)
-            return true;
-        if (ast.Form is not (TypeDeclarationForm.Interface or TypeDeclarationForm.Class))
-            return false;
-        foreach (var source in ctx.Analysis?.TypeSystem.Sources ?? []) {
-            if (source is not ITypeDefinitionNodeProvider provider)
-                continue;
-            foreach (var node in provider.GetTypeDefinitionNodes()) {
-                if (provider.GetTypeDefinition(node) is not AstTypeDefinition declared
-                    || declared.Form != TypeDeclarationForm.Record)
-                    continue;
-                if (SyntaxRuntime.IsAssignable(declared, ast))
-                    return true;
-            }
-        }
-        return false;
+        return Poly.AbstractSyntax.Analysis.RecordFlowAnalysis.IsRecordFlowType(type, analysis);
     }
 
     /// <summary>A CLR call argument: static record flow obeys the allow-list; object/
@@ -1829,19 +1825,25 @@ public static partial class AbiEmitter {
         if (parameterType.IsValueType)
             return value;
         var rawObject = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
+        var elementType = EnumerableGuardElementType(parameterType);
         var guarded = Call(RecordGuardBoundaryInfo, Convert(rawObject, typeof(object)),
-            Constant($"{declaring?.Name}.{name}"));
+            Constant($"{declaring?.Name}.{name}"),
+            Constant(elementType, typeof(Type)));
         return parameterType == typeof(object) ? guarded : Convert(guarded, parameterType);
     }
 
     private static Expression ClrConstructorArgument(
         int slot, Node argument, Type parameterType, ConstructorInfo ctor, int argumentIndex, Context ctx) {
+        if (IsAllowedListCopyConstructor(ctor, parameterType))
+            return ClrArgument(slot, argument, parameterType, ctx);
         ValidateRecordFlowArgument(argument, parameterType, ctor, isStatic: false, argumentIndex, ctx);
         if (parameterType.IsValueType)
             return ClrArgument(slot, argument, parameterType, ctx);
         var rawObject = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
+        var elementType = EnumerableGuardElementType(parameterType);
         var guarded = Call(RecordGuardBoundaryInfo, Convert(rawObject, typeof(object)),
-            Constant($"{ctor.DeclaringType?.Name}..ctor"));
+            Constant($"{ctor.DeclaringType?.Name}..ctor"),
+            Constant(elementType, typeof(Type)));
         return parameterType == typeof(object) ? guarded : Convert(guarded, parameterType);
     }
 

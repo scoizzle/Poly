@@ -643,6 +643,9 @@ public static partial class AbiEmitter {
             return EmitComputedPropertyRead(interfaceProperty, receiverWord, resultSlot, ctx, prelude);
         }
 
+        var propertyReturn = interfaceProperty.MemberTypeDefinition.GetRuntimeType();
+        var nullableProperty = propertyReturn is not null
+            && Nullable.GetUnderlyingType(propertyReturn) is not null;
         var branches = new List<(AstTypeDefinition Type, AstPropertyDefinition? Concrete, AstTypeDefinition? DefaultInterface, AstPropertyDefinition? DefaultProperty)>();
         foreach (var source in ctx.Analysis?.TypeSystem.Sources ?? []) {
             if (source is not ITypeDefinitionNodeProvider provider)
@@ -678,7 +681,7 @@ public static partial class AbiEmitter {
         Expression noImplementation = Throw(
             New(InvalidOperationExceptionStringCtor,
                 Constant($"Type '{interfaceType.FullName}' has no Syntax implementation of property '{interfaceProperty.Name}' for this instance.")),
-            typeof(long));
+            nullableProperty ? propertyReturn! : typeof(long));
 
         Expression dispatch = noImplementation;
         for (int i = branches.Count - 1; i >= 0; i--) {
@@ -694,12 +697,16 @@ public static partial class AbiEmitter {
                         throw new VmCompileRejectedException(
                             $"interface property getter '{candidateType.Name}.{concrete.Name}' could not be compiled. {Reason(rejection)}");
                     readWord = EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), [receiverWord], ctx);
+                    if (nullableProperty)
+                        readWord = DecodeNullableHandle(readWord, propertyReturn!, ctx);
                 }
                 else {
                     var readExpr = BagKeyRead(
                         instanceObj, concrete.Name, concrete.MemberTypeDefinition,
                         concrete.Definition.DefaultValue);
                     readWord = ConvertMemberResult(readExpr, concrete, ctx);
+                    if (nullableProperty && Nullable.GetUnderlyingType(readWord.Type) is null)
+                        readWord = DecodeNullableHandle(readWord, propertyReturn!, ctx);
                 }
             }
             else if (defaultProperty is not null) {
@@ -713,12 +720,11 @@ public static partial class AbiEmitter {
                     throw new VmCompileRejectedException(
                         $"interface default property getter '{defaultInterface!.Name}.{defaultProperty.Name}' could not be compiled. {Reason(rejection)}");
                 readWord = EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), [receiverWord], ctx);
+                if (nullableProperty)
+                    readWord = DecodeNullableHandle(readWord, propertyReturn!, ctx);
             }
             else {
-                readWord = Throw(
-                    New(InvalidOperationExceptionStringCtor,
-                        Constant($"Type '{interfaceType.FullName}' has no Syntax implementation of property '{interfaceProperty.Name}' for this instance.")),
-                    typeof(long));
+                readWord = noImplementation;
             }
             dispatch = Condition(
                 Call(RecordIsInstanceInfo, instanceObj, Constant(candidateType, typeof(AstTypeDefinition))),
@@ -740,6 +746,8 @@ public static partial class AbiEmitter {
                 throw new VmCompileRejectedException(
                     $"interface default property getter '{interfaceType.Name}.{interfaceProperty.Name}' could not be compiled. {Reason(rejection)}");
             fallback = EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), [receiverWord], ctx);
+            if (nullableProperty)
+                fallback = DecodeNullableHandle(fallback, propertyReturn!, ctx);
         }
         else if (allAutoProperties) {
             fallback = ConvertMemberResult(
@@ -747,17 +755,21 @@ public static partial class AbiEmitter {
                     instanceObj, interfaceProperty.Name, interfaceProperty.MemberTypeDefinition,
                     interfaceProperty.Definition.DefaultValue),
                 interfaceProperty, ctx);
+            if (nullableProperty && Nullable.GetUnderlyingType(fallback.Type) is null)
+                fallback = DecodeNullableHandle(fallback, propertyReturn!, ctx);
         }
         else {
             fallback = Throw(
                 New(InvalidOperationExceptionStringCtor,
                     Constant($"Interface property '{interfaceType.FullName}.{interfaceProperty.Name}' cannot be read from an untagged bag: its implementation is not an auto-property.")),
-                typeof(long));
+                nullableProperty ? propertyReturn! : typeof(long));
         }
         var dispatchExpr = Condition(
             Call(SyntaxHasTypeInfo, instanceObj),
             dispatch,
             fallback);
+        if (nullableProperty)
+            return Block(prelude, Assign(ctx.RingVar(resultSlot, propertyReturn!), dispatchExpr));
         return Block(prelude, Assign(ctx.RingVar(resultSlot), dispatchExpr));
     }
 
@@ -841,6 +853,15 @@ public static partial class AbiEmitter {
         return depth;
     }
 
+    /// <summary>A nullable call result word is a heap handle (0 absent); decode it once
+    /// into a typed <c>Nullable&lt;T&gt;</c> value.</summary>
+    private static Expression DecodeNullableHandle(Expression word, Type nullable, Context ctx) {
+        var handle = Variable(typeof(long), "_nullableResult");
+        return Block([handle],
+            Assign(handle, word),
+            LocalType.Of(nullable).FromWord(handle, nullable, ctx.HeapLocal));
+    }
+
     /// <summary>A computed getter body runs on the VM as its own frame, with the receiver
     /// handle at frame slot 0 when the property is instance. Its result is written at
     /// <paramref name="resultSlot"/>; a closed generic getter returning a value type is
@@ -868,22 +889,23 @@ public static partial class AbiEmitter {
             Assign(ctx.RingVar(resultSlot),
                 EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx))
         };
-        if (IsErasedGeneric(property.Definition.MemberType, property.DeclaringTypeDefinition as AstTypeDefinition)
-            && property.MemberTypeDefinition.GetRuntimeType() is { IsValueType: true } returnClr) {
+        var returnClr = property.MemberTypeDefinition.GetRuntimeType();
+        if (returnClr is not null && Nullable.GetUnderlyingType(returnClr) is not null) {
+            var raw = ctx.RingVar(resultSlot);
+            var typed = ctx.RingVar(resultSlot, returnClr);
+            steps.Add(Assign(typed,
+                LocalType.Of(returnClr).FromWord(raw, returnClr, ctx.HeapLocal)));
+            steps.Add(typed);
+        }
+        else if (IsErasedGeneric(property.Definition.MemberType, property.DeclaringTypeDefinition as AstTypeDefinition)
+            && returnClr is { IsValueType: true }) {
             var raw = ctx.RingVar(resultSlot);
             var boxed = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(raw, typeof(int)));
             var converted = Condition(
                 Equal(Convert(boxed, typeof(object)), Constant(null, typeof(object))),
                 Default(returnClr),
                 Convert(boxed, returnClr));
-            if (Nullable.GetUnderlyingType(returnClr) is not null) {
-                var typed = ctx.RingVar(resultSlot, returnClr);
-                steps.Add(Assign(typed, converted));
-                steps.Add(typed);
-            }
-            else {
-                steps.Add(Assign(raw, RingCodec.ToFrame(converted, returnClr, ctx.HeapLocal)));
-            }
+            steps.Add(Assign(raw, RingCodec.ToFrame(converted, returnClr, ctx.HeapLocal)));
         }
         return Block(steps);
     }

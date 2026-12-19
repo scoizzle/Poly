@@ -330,4 +330,85 @@ public class NullableReturnPathVmTests {
         await AssertBothSides(source, 8);
     }
 
+
+    private static string Wrap(string types, string body, string ret = "int") =>
+        types
+        + "\npublic class Ops\n{\n    public Ops() { }\n    public static " + ret + " Run()\n    {\n"
+        + Padding + "\n" + body + "\n    }\n}\n";
+
+    [Test]
+    public async Task GenericInterfaceOverNullable_NonGenericImplementerReturnsNull_EqualsNull() =>
+        await AssertBothSides(Wrap(
+            "public interface IGet<T> { T Get(); }\n"
+            + "public class GN : IGet<int?> { public GN() { } public int? Get() { return null; } }",
+            "IGet<int?> g = new GN(); return g.Get() == null ? 4 : 1;"), 4);
+
+    [Test]
+    public async Task GenericInterfaceOverNullable_NonGenericImplementerUnsetField_EqualsNull() =>
+        await AssertBothSides(Wrap(
+            "public interface IGet<T> { T Get(); }\n"
+            + "public class GF : IGet<int?> { public int? F; public GF() { } public int? Get() { return this.F; } }",
+            "IGet<int?> g = new GF(); return g.Get() == null ? 4 : 1;"), 4);
+
+    [Test]
+    public async Task GenericInterfaceOverNullable_NonGenericImplementerField_ReturnedDirectly() =>
+        await AssertBothSides(Wrap(
+            "public interface IGet<T> { T Get(); }\n"
+            + "public class GF : IGet<int?> { public int? F; public GF() { this.F = 7; } public int? Get() { return this.F; } }",
+            "IGet<int?> g = new GF(); return g.Get();", "int?"), 7);
+
+    [Test]
+    public async Task NonGenericNullableMethod_NullReturn_CoalescesToFallback() =>
+        await AssertBothSides(Wrap(
+            "public class P { public P() { } public int? N() { return null; } }",
+            "var p = new P(); var v = p.N(); return v ?? 4;"), 4);
+
+    [Test]
+    public async Task GenericInterfaceOverNullable_NonGenericImplementerNull_CoalescesToFallback() =>
+        await AssertBothSides(Wrap(
+            "public interface IGet<T> { T Get(); }\n"
+            + "public class GN : IGet<int?> { public GN() { } public int? Get() { return null; } }",
+            "IGet<int?> g = new GN(); var v = g.Get(); return v ?? 4;"), 4);
+
+    [Test]
+    public async Task NonGenericNullableMethod_ReturnedDirectlyFromRun() =>
+        await AssertBothSides(Wrap(
+            "public class P { public P() { } public int? M() { return 7; } }",
+            "var p = new P(); return p.M();", "int?"), 7);
+
+    [Test]
+    public async Task GenericInterfaceOverNullable_NonGenericImplementerField_ValueThroughLocal() =>
+        await AssertBothSides(Wrap(
+            "public interface IGet<T> { T Get(); }\n"
+            + "public class GF : IGet<int?> { public int? F; public GF() { this.F = 7; } public int? Get() { return this.F; } }",
+            "IGet<int?> g = new GF(); var v = g.Get(); return v ?? 0;"), 7);
+
+    [Test]
+    public async Task GenericInterfaceOverNullable_NonGenericImplementerUnsetField_CoalescesToFallback() =>
+        await AssertBothSides(Wrap(
+            "public interface IGet<T> { T Get(); }\n"
+            + "public class GF : IGet<int?> { public int? F; public GF() { } public int? Get() { return this.F; } }",
+            "IGet<int?> g = new GF(); var v = g.Get(); return v ?? 4;"), 4);
+
+    [Test]
+    public async Task GenericInterfaceOverNullable_NonGenericImplementerAutoProperty_MatchesCSharp() =>
+        await AssertBothSides(Wrap(
+            "public interface IGet<T> { T Get(); }\n"
+            + "public class GP : IGet<int?> { public int? Auto { get; set; } public GP() { } public int? Get() { return this.Auto; } }",
+            "IGet<int?> g = new GP(); var p = new GP(); p.Auto = 7; g = p; var v = g.Get(); return v ?? 0;"), 7);
+
+    [Test]
+    public async Task GenericInterfaceOverNullable_NonGenericImplementerParameterEcho_MatchesCSharp() =>
+        await AssertBothSides(Wrap(
+            "public interface IGet<T> { T Get(T x); }\n"
+            + "public class GE : IGet<int?> { public GE() { } public int? Get(int? x) { return x; } }",
+            "IGet<int?> g = new GE(); var v = g.Get(7); return v ?? 0;"), 7);
+
+    [Test]
+    public async Task GenericInterfaceOverNullable_BoolNonGenericImplementerNull_MatchesCSharp() =>
+        await AssertBothSides(Wrap(
+            "public interface IGet<T> { T Get(); }\n"
+            + "public class GQ : IGet<bool?> { public GQ() { } public bool? Get() { return null; } }",
+            "IGet<bool?> g = new GQ(); var v = g.Get(); return v.HasValue ? 7 : 3;"), 3);
+
 }

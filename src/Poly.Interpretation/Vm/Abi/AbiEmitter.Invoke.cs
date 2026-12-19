@@ -667,6 +667,7 @@ public static partial class AbiEmitter {
         var fnCtx = new Context();
         fnCtx.StaticState = staticState ?? new StaticState();
         fnCtx.ClosedOwnerType = closedOwner;
+        fnCtx.DeclaredReturnType = fnCtx.StaticState.CurrentDeclaredReturn;
         if (iteratorElement is not null) {
             fnCtx.IsIteratorBody = true;
             fnCtx.IteratorElement = iteratorElement;
@@ -1232,6 +1233,76 @@ public static partial class AbiEmitter {
         return node.AnyChild(ContainsYield);
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static AnalysisResult ValidateCallableBody(Node body, Node key, Context caller) {
+        var lambdas = new List<Lambda>();
+        CollectLambdas(body, lambdas);
+        if (lambdas.Count > 0)
+            throw new VmCompileRejectedException(
+                "a lambda inside an AST constructor or method is not yet compiled as its own frame.");
+        var unitAnalysis = caller.Analysis ?? throw new VmCompileRejectedException(
+            "emit requires the analysis of the compilation unit.");
+        var bodyAnalysis = AnalysisForAstBody(unitAnalysis, key);
+        if (bodyAnalysis.HasErrors) {
+            var text = string.Join("; ", bodyAnalysis.Diagnostics
+                .Where(d => d.Severity == DiagnosticSeverity.Error)
+                .Take(8)
+                .Select(d => d.Message));
+            throw new VmCompileRejectedException(
+                "AST member body analysis reported errors: " + text);
+        }
+        return unitAnalysis;
+    }
+
+    /// <summary>An expression-bodied callable returns through a synthetic return so its
+    /// nullable body word is normalized by the one return path.</summary>
+    private static Node WrapExpressionBody(Node body, Type? declaredReturn) =>
+        declaredReturn is not null
+        && Nullable.GetUnderlyingType(declaredReturn) is not null
+        && body is not Poly.AbstractSyntax.Nodes.Block
+            ? new Poly.AbstractSyntax.Nodes.Block([new Poly.AbstractSyntax.Nodes.Return(body)])
+            : body;
+
+    /// <summary>The runtime return type of the AST callable whose body is compiled, from
+    /// its own definition node. A return that is a generic parameter is left to the
+    /// erased handle shape (null here); a concrete <c>Nullable&lt;T&gt;</c> resolves so
+    /// every body returns the one handle representation.</summary>
+    private static Type? ResolveCallableDeclaredReturn(
+        Node key, AstTypeDefinition? owner, AnalysisResult analysis) {
+        var syntax = key switch {
+            MethodDefinitionNode method => method.ReturnType,
+            PropertyGetterDefinitionNode getter => FindGetterProperty(analysis, getter)?.MemberType,
+            _ => null,
+        };
+        if (syntax is null || IsErasedGeneric(syntax, owner))
+            return null;
+        if (analysis.TypeSystem is not ITypeNameLookup lookup)
+            return null;
+        try {
+            return AstTypeReferenceResolver.TryResolve(syntax, lookup, analysis.TypeSystem, owner)?.GetRuntimeType();
+        }
+        catch (InvalidOperationException) {
+            return null;
+        }
+    }
+
+    private static PropertyDefinitionNode? FindGetterProperty(
+        AnalysisResult analysis, PropertyGetterDefinitionNode getter) {
+        foreach (var source in analysis.TypeSystem.Sources) {
+            if (source is not ITypeDefinitionNodeProvider provider)
+                continue;
+            foreach (var type in provider.GetTypeDefinitionNodes()) {
+                if (type.Properties is not { } properties)
+                    continue;
+                foreach (var property in properties) {
+                    if (ReferenceEquals(property.Getter, getter))
+                        return property;
+                }
+            }
+        }
+        return null;
+    }
+
     private static AstTypeDefinition? ClosedCallOwner(AstTypeDefinition? declaring, Context ctx, Node at) {
         if (declaring is null)
             return null;
@@ -1305,6 +1376,15 @@ public static partial class AbiEmitter {
             }
             seq.Add(Assign(raw, RingCodec.ToFrame(
                 Convert(boxed, returnClr), returnClr, ctx.HeapLocal)));
+        }
+        else if (method.MemberTypeDefinition.GetRuntimeType() is { } declaredReturn
+            && Nullable.GetUnderlyingType(declaredReturn) is not null) {
+            var raw = ctx.RingVar(result);
+            var typed = ctx.RingVar(result, declaredReturn);
+            seq.Add(Assign(typed,
+                LocalType.Of(declaredReturn).FromWord(raw, declaredReturn, ctx.HeapLocal)));
+            seq.Add(typed);
+            return Block(seq);
         }
         seq.Add(ctx.RingVar(result));
         return Block(seq);
@@ -1412,28 +1492,16 @@ public static partial class AbiEmitter {
         var slot = new Action<VmState>[1];
         pending.Add((key, mode, closedKey, slot));
         _astInlineDepth = depth;
+        var pushed = false;
         try {
-            var lambdas = new List<Lambda>();
-            CollectLambdas(body, lambdas);
-            if (lambdas.Count > 0)
-                throw new VmCompileRejectedException(
-                    "a lambda inside an AST constructor or method is not yet compiled as its own frame.");
-            var unitAnalysis = caller.Analysis ?? throw new VmCompileRejectedException(
-                "emit requires the analysis of the compilation unit.");
-            var bodyAnalysis = AnalysisForAstBody(unitAnalysis, key);
-            if (bodyAnalysis.HasErrors) {
-                var text = string.Join("; ", bodyAnalysis.Diagnostics
-                    .Where(d => d.Severity == DiagnosticSeverity.Error)
-                    .Take(8)
-                    .Select(d => d.Message));
-                throw new VmCompileRejectedException(
-                    "AST member body analysis reported errors: " + text);
-            }
+            var unitAnalysis = ValidateCallableBody(body, key, caller);
             // Keep the full unit analysis on the frame. A nested callable must see
             // its own callee's diagnostics; handing it the narrowed copy would
             // make a dirty callee look clean.
+            state.PushDeclaredReturn(ResolveCallableDeclaredReturn(key, closedOwner, unitAnalysis));
+            pushed = true;
             slot[0] = CompileFunctionBody(
-                body,
+                WrapExpressionBody(body, ResolveCallableDeclaredReturn(key, closedOwner, unitAnalysis)),
                 parameters,
                 [],
                 [],
@@ -1449,6 +1517,7 @@ public static partial class AbiEmitter {
                 constructorOwner: constructorOwner);
             if (mode != CompilationMode.NoDebug)
                 RegisterTracedCallable(slot[0], key, parameters, instanceSlot, caller);
+            state.PopDeclaredReturn();
         }
         catch (Exception ex) when (
             ex is (InvalidOperationException or NotSupportedException)
@@ -1460,6 +1529,8 @@ public static partial class AbiEmitter {
             pending.RemoveRange(start, pending.Count - start);
             // An IsAsync method's body must compile: falling back to a CLR lookup of the same
             // name would run a different method. Surface the body's compile reject instead.
+            if (pushed)
+                state.PopDeclaredReturn();
             if (asyncReturn is not null || iteratorElement is not null)
                 throw;
             // A body that only forwards to a CLR static method (host jobs are built
@@ -1478,6 +1549,8 @@ public static partial class AbiEmitter {
             // per-level catch/rethrow would need stack to run exactly where there is none (#1115). The
             // outermost call drops the whole pending set, whose slots stay empty.
             pending.Clear();
+            if (pushed)
+                state.PopDeclaredReturn();
             throw;
         }
         finally {
@@ -1618,6 +1691,9 @@ public static partial class AbiEmitter {
 
         var resultSlot = ctx.AllocSlot();
         ctx.RingDepth = resultSlot + 1;
+        var interfaceReturn = interfaceMethod.MemberTypeDefinition.GetRuntimeType();
+        var nullableInterfaceReturn = interfaceReturn is not null
+            && Nullable.GetUnderlyingType(interfaceReturn) is not null;
 
         if (interfaceMethod.DefinitionNode.IsSealed) {
             var body = interfaceMethod.DefinitionNode.Body;
@@ -1636,6 +1712,14 @@ public static partial class AbiEmitter {
             inits.AddRange(args);
             seq.Add(Assign(ctx.RingVar(resultSlot),
                 EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx)));
+            if (nullableInterfaceReturn) {
+                var raw = ctx.RingVar(resultSlot);
+                var typed = ctx.RingVar(resultSlot, interfaceReturn!);
+                seq.Add(Assign(typed,
+                    LocalType.Of(interfaceReturn!).FromWord(raw, interfaceReturn!, ctx.HeapLocal)));
+                seq.Add(typed);
+                return Block(seq);
+            }
             seq.Add(ctx.RingVar(resultSlot));
             return Block(seq);
         }
@@ -1676,12 +1760,7 @@ public static partial class AbiEmitter {
             New(InvalidOperationExceptionStringCtor,
                 Constant($"Type '{interfaceType.FullName}' has no Syntax implementation of '{interfaceMethod.Name}' for this instance.")),
             typeof(long));
-        var interfaceReturn = interfaceMethod.MemberTypeDefinition.GetRuntimeType();
-        var nullableDispatch = interfaceReturn is not null && Nullable.GetUnderlyingType(interfaceReturn) is not null;
-
-        Expression dispatch = nullableDispatch
-            ? ConvertInterfaceWord(noImplementation, null, interfaceReturn!, ctx)
-            : noImplementation;
+        Expression dispatch = noImplementation;
         for (int i = branchTypes.Count - 1; i >= 0; i--) {
             var (candidateType, concrete, defaultMethod) = branchTypes[i];
             Expression call;
@@ -1695,8 +1774,6 @@ public static partial class AbiEmitter {
                         defaultMethod.DeclaringTypeDefinition as AstTypeDefinition));
             else
                 call = noImplementation;
-            if (nullableDispatch)
-                call = ConvertInterfaceWord(call, concrete ?? defaultMethod, interfaceReturn!, ctx);
             dispatch = Condition(
                 Call(RecordIsInstanceInfo, instanceObj, Constant(candidateType, typeof(AstTypeDefinition))),
                 call,
@@ -1724,41 +1801,22 @@ public static partial class AbiEmitter {
                 Constant(null, typeof(Node))),
             interfaceReturn,
             ctx);
-        if (nullableDispatch)
-            fallback = ConvertInterfaceWord(fallback, null, interfaceReturn!, ctx);
         var dispatchExpr = Condition(
             Call(SyntaxHasTypeInfo, instanceObj),
             dispatch,
             fallback);
-        if (nullableDispatch) {
+        if (nullableInterfaceReturn) {
+            var raw = ctx.RingVar(resultSlot);
+            seq.Add(Assign(raw, dispatchExpr));
             var typed = ctx.RingVar(resultSlot, interfaceReturn!);
-            seq.Add(Assign(typed, dispatchExpr));
+            seq.Add(Assign(typed,
+                LocalType.Of(interfaceReturn!).FromWord(raw, interfaceReturn!, ctx.HeapLocal)));
             seq.Add(typed);
             return Block(seq);
         }
         seq.Add(Assign(ctx.RingVar(resultSlot), dispatchExpr));
         seq.Add(ctx.RingVar(resultSlot));
         return Block(seq);
-    }
-
-    /// <summary>A nullable interface result branch at the common Nullable&lt;T&gt; shape:
-    /// an erased generic implementer answers a boxed handle (unboxed here); a non-generic
-    /// implementer answers master's ordinary scalar word and keeps that decoding.</summary>
-    private static Expression ConvertInterfaceWord(
-        Expression word, AstMethodDefinition? implementation, Type nullableReturn, Context ctx) {
-        if (implementation is not null
-            && IsErasedGeneric(implementation.DefinitionNode.ReturnType,
-                implementation.DeclaringTypeDefinition as AstTypeDefinition)) {
-            var boxed = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(word, typeof(int)));
-            return Condition(
-                Equal(Convert(boxed, typeof(object)), Constant(null, typeof(object))),
-                Default(nullableReturn),
-                Convert(boxed, nullableReturn));
-        }
-        var underlying = Nullable.GetUnderlyingType(nullableReturn)!;
-        return Convert(
-            RingCodec.FromFrame(word, underlying, underlying, ctx.HeapLocal),
-            nullableReturn);
     }
 
     private static AstTypeDefinition? ClosedInterfaceCandidate(AstTypeDefinition declared, AstTypeDefinition interfaceType) {

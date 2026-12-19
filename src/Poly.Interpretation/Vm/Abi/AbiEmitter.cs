@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 using Poly.AbstractSyntax.Analysis;
 using Poly.Interpretation.Analysis;
@@ -83,12 +84,22 @@ public static partial class AbiEmitter {
     private static readonly ConstructorInfo ReadOnlySpanLongSliceCtor =
         typeof(ReadOnlySpan<long>).GetConstructor([typeof(long[]), typeof(int), typeof(int)])!;
 
+    private static readonly ConditionalWeakTable<AnalysisResult, StaticState> AnalysisStaticScopes = new();
+
     public static VmProgram Emit(
         Node root,
         AnalysisResult analysis,
         CompilationMode mode = CompilationMode.Normal,
-        IReadOnlyList<Parameter>? rootParameters = null) {
-        var built = Build(root, analysis, mode, rootParameters);
+        IReadOnlyList<Parameter>? rootParameters = null) =>
+        EmitWithScope(root, analysis, mode, rootParameters, staticScope: null);
+
+    internal static VmProgram EmitWithScope(
+        Node root,
+        AnalysisResult analysis,
+        CompilationMode mode,
+        IReadOnlyList<Parameter>? rootParameters,
+        VmStaticScope? staticScope) {
+        var built = Build(root, analysis, mode, rootParameters, staticScope);
         var del = (Action<VmState>)built.Expression.Compile();
         return new VmProgram(del, built.MaxRingDepth,
             RootValueKind: built.RootValueKind,
@@ -105,11 +116,26 @@ public static partial class AbiEmitter {
         Node root,
         AnalysisResult analysis,
         CompilationMode mode = CompilationMode.Normal,
-        IReadOnlyList<Parameter>? rootParameters = null) {
+        IReadOnlyList<Parameter>? rootParameters = null,
+        VmStaticScope? staticScope = null) {
+        var state = staticScope?.State
+            ?? AnalysisStaticScopes.GetValue(analysis, static _ => new StaticState());
+        lock (state.CompileGate) {
+            return BuildWithState(root, analysis, mode, rootParameters, state);
+        }
+    }
+
+    private static BuiltVmProgram BuildWithState(
+        Node root,
+        AnalysisResult analysis,
+        CompilationMode mode,
+        IReadOnlyList<Parameter>? rootParameters,
+        StaticState state) {
 
         var ctx = new Context {
             Mode = mode,
-            Analysis = analysis
+            Analysis = analysis,
+            StaticState = state
         };
         // C1a root module bodies (SetArgs(this, params…)): slot 0 = this, params at 1+.
         // Nested CompileFunctionBody uses a fresh Context and keeps slots from 0.
@@ -164,7 +190,7 @@ public static partial class AbiEmitter {
             }
             functionTable[i] = CompileFunctionBody(
                 lam.Body, lam.Parameters, FindBodyCaptures(lam, analysis), functionTable, mode, analysis,
-                capturedBindings, quoteOnlyLambdas: quoteOnly);
+                capturedBindings, quoteOnlyLambdas: quoteOnly, staticState: ctx.StaticState);
         }
 
         body.Add(Label(ctx.EntryLabel));
@@ -542,13 +568,16 @@ public static partial class AbiEmitter {
         var parameters = definition.Parameters ?? [];
         var seq = new List<Expression>();
         var args = EmitAstArguments(n, n.Arguments, parameters, astCtor.Parameters.ToArray(),
-            "constructor", seq, ctx);
+            "constructor", seq, ctx, astCtor.DeclaringTypeDefinition as AstTypeDefinition);
 
         int slot = ctx.AllocSlot();
         ctx.RingDepth = slot + 1;
         var dict = New(AstDictionaryCtor, Constant(StringComparer.Ordinal));
         var handle = Call(ctx.HeapLocal, HeapAllocate, Convert(dict, typeof(object)));
         seq.Add(Assign(ctx.RingVar(slot), Convert(handle, typeof(long))));
+        if ((astCtor.DeclaringTypeDefinition as AstTypeDefinition
+                ?? ctx.Analysis?.GetResolvedType(n) as AstTypeDefinition) is { } syntaxType)
+            seq.Add(Call(null, SyntaxTagHandleInfo, ctx.HeapLocal, ctx.RingVar(slot), Constant(syntaxType, typeof(AstTypeDefinition))));
 
         if (!HasExecutableBody(definition.Body))
             return Block(seq);

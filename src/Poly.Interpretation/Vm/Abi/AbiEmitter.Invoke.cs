@@ -3,6 +3,7 @@ using System.Reflection;
 
 using Poly.Interpretation.Analysis;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using static System.Linq.Expressions.Expression;
@@ -170,6 +171,10 @@ public static partial class AbiEmitter {
                     if (member.Value is ThisReference && rejection is not null)
                         throw new VmCompileRejectedException(VmCompileRejectedException.ReasonOf(rejection));
                     astBodyReject = rejection is null ? null : Reason(rejection);
+                }
+                else if (method is AstMethodDefinition interfaceMethod
+                    && interfaceMethod.DeclaringTypeDefinition is AstTypeDefinition { Form: TypeDeclarationForm.Interface } interfaceType) {
+                    return EmitInterfaceDispatch(invoke, member, interfaceMethod, interfaceType, ctx);
                 }
             }
 
@@ -598,9 +603,11 @@ public static partial class AbiEmitter {
         bool instanceSlot = false,
         Type? asyncReturn = null,
         Type? iteratorElement = null,
-        HashSet<Lambda>? quoteOnlyLambdas = null) {
+        HashSet<Lambda>? quoteOnlyLambdas = null,
+        StaticState? staticState = null) {
 
         var fnCtx = new Context();
+        fnCtx.StaticState = staticState ?? new StaticState();
         if (iteratorElement is not null) {
             fnCtx.IsIteratorBody = true;
             fnCtx.IteratorElement = iteratorElement;
@@ -765,8 +772,6 @@ public static partial class AbiEmitter {
 
     // Compiled AST constructors and methods, per definition node and compilation
     // mode. A slot is published here only after its body compiled.
-    private static readonly object AstCallableGate = new();
-    private static readonly ConditionalWeakTable<Node, Dictionary<CompilationMode, Action<VmState>[]>> AstCallables = new();
 
     /// <summary>
     /// The deepest invoke chain the emitter will compile, in actions (#1115, #1121). An invoked action's body
@@ -789,10 +794,6 @@ public static partial class AbiEmitter {
     /// </summary>
     internal sealed class InvokeChainTooDeepException(string reason) : VmCompileRejectedException(reason);
 
-    // Slots this thread is compiling, outermost first. A recursive call finds its own
-    // slot here; everything compiled under an outermost call is published together
-    // when that call succeeds.
-    [ThreadStatic] private static List<(Node Key, CompilationMode Mode, Action<VmState>[] Slot)>? _astPending;
 
     // How many callables this thread is compiling right now (#1121). This is the current invoke-chain
     // depth: a fan-out compiles one callee at a time, so its siblings do not add to it.
@@ -931,7 +932,8 @@ public static partial class AbiEmitter {
     private static List<Expression> EmitAstArguments(
         Node call, IReadOnlyList<Node> arguments, IReadOnlyList<Parameter> parameters,
         IReadOnlyList<IParameter> declaredParameters,
-        string callee, List<Expression> seq, Context ctx) {
+        string callee, List<Expression> seq, Context ctx,
+        AstTypeDefinition? erasedOwner = null) {
         if (arguments.Count > parameters.Count)
             throw new VmCompileRejectedException(
                 $"{callee} has {parameters.Count} parameter(s) but the call has {arguments.Count} argument(s).");
@@ -954,12 +956,41 @@ public static partial class AbiEmitter {
                 continue;
             }
             int got = ring.Add(CompileNode(arguments[i], ctx));
-            values.Add(ArgumentFrameWord(arguments[i], ctx.RingVar(got), declaredParameters[i], callee, ctx));
+            values.Add(IsErasedGeneric(parameters[i].TypeReference, erasedOwner)
+                ? AdaptArgumentToErased(arguments[i], ctx.RingVar(got), ctx)
+                : ArgumentFrameWord(arguments[i], ctx.RingVar(got), declaredParameters[i], callee, ctx));
         }
-        for (int i = arguments.Count; i < parameters.Count; i++)
-            values.Add(DefaultArgument(parameters[i], declaredParameters[i], ctx));
+        for (int i = arguments.Count; i < parameters.Count; i++) {
+            if (IsErasedGeneric(parameters[i].TypeReference, erasedOwner)) {
+                var defaultValue = parameters[i].DefaultValue is Constant constant ? constant.Value : null;
+                values.Add(defaultValue is null
+                    ? Constant(0L)
+                    : Convert(
+                        Call(ctx.HeapLocal, HeapAllocate, Constant(defaultValue, typeof(object))),
+                        typeof(long)));
+            }
+            else {
+                values.Add(DefaultArgument(parameters[i], declaredParameters[i], ctx));
+            }
+        }
         seq.AddRange(ring.Steps);
         return values;
+    }
+
+    /// <summary>A closed generic method's <c>T</c> parameter is erased to the open body's
+    /// <c>object</c> shape: a scalar argument is boxed to a heap handle, a reference is
+    /// already one.</summary>
+    private static Expression AdaptArgumentToErased(Node argument, Expression word, Context ctx) {
+        var (kind, clr) = ctx.RepresentationOf(argument);
+        if (kind == ValueRepresentationKind.HeapRef)
+            return word;
+        if (kind != ValueRepresentationKind.StackScalar || clr is null)
+            throw new VmCompileRejectedException(
+                $"cannot tell whether argument '{argument}' is a scalar or a reference.");
+        var value = LocalType.Decode(word, clr, clr, ctx.HeapLocal);
+        return Convert(
+            Call(ctx.HeapLocal, HeapAllocate, Convert(value, typeof(object))),
+            typeof(long));
     }
 
     /// <summary>
@@ -1050,7 +1081,7 @@ public static partial class AbiEmitter {
 
         var parameters = definition.Parameters ?? [];
         var args = EmitAstArguments(invoke, invoke.Arguments, parameters, method.Parameters.ToArray(),
-            $"method '{method.Name}'", seq, ctx);
+            $"method '{method.Name}'", seq, ctx, method.DeclaringTypeDefinition as AstTypeDefinition);
         var inits = new List<Expression>(parameters.Count + 1);
         if (receiver is not null)
             inits.Add(receiver);
@@ -1067,6 +1098,13 @@ public static partial class AbiEmitter {
         // contract, void included), so the caller only moves it into its own slot.
         seq.Add(Assign(ctx.RingVar(result), EmitCallFrame(
             ArrayIndex(Constant(table), Constant(0)), inits, ctx)));
+        if (IsErasedGeneric(definition.ReturnType, method.DeclaringTypeDefinition as AstTypeDefinition)
+            && method.MemberTypeDefinition.GetRuntimeType() is { IsValueType: true } returnClr) {
+            var raw = ctx.RingVar(result);
+            var boxed = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(raw, typeof(int)));
+            seq.Add(Assign(raw, RingCodec.ToFrame(
+                Convert(boxed, returnClr), returnClr, ctx.HeapLocal)));
+        }
         return Block(seq);
     }
 
@@ -1110,11 +1148,11 @@ public static partial class AbiEmitter {
         Type? iteratorElement = null) {
         rejection = null;
         var mode = caller.Mode;
-        lock (AstCallableGate) {
-            if (AstCallables.TryGetValue(key, out var byMode) && byMode.TryGetValue(mode, out var done))
-                return done;
-        }
-        var pending = _astPending ??= [];
+        var state = caller.StaticState ?? throw new VmCompileRejectedException(
+            "AST member compile requires the program's static state.");
+        if (state.Callables.TryGetValue(key, out var byMode) && byMode.TryGetValue(mode, out var done))
+            return done;
+        var pending = state.Pending;
         foreach (var entry in pending) {
             if (ReferenceEquals(entry.Key, key) && entry.Mode == mode)
                 return entry.Slot;
@@ -1164,7 +1202,8 @@ public static partial class AbiEmitter {
                 new HashSet<object>(ReferenceEqualityComparer.Instance),
                 instanceSlot,
                 asyncReturn,
-                iteratorElement);
+                iteratorElement,
+                staticState: state);
         }
         catch (Exception ex) when (
             ex is (InvalidOperationException or NotSupportedException)
@@ -1203,10 +1242,8 @@ public static partial class AbiEmitter {
         }
 
         if (outermost) {
-            lock (AstCallableGate) {
-                foreach (var (k, m, s) in pending)
-                    AstCallables.GetOrCreateValue(k)[m] = s;
-            }
+            foreach (var (k, m, s) in pending)
+                state.Callables.GetOrCreateValue(k)[m] = s;
             pending.Clear();
         }
         return slot;
@@ -1300,6 +1337,133 @@ public static partial class AbiEmitter {
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
 
     /// <summary>
+    /// A call through a Syntax-declared interface on a bag: dispatch on the bag's
+    /// recorded Syntax type to the implementing type's lowered body. A host object
+    /// (no recorded Syntax type) keeps the name-dispatch fallback; a tagged bag with
+    /// no implementing body fails closed rather than falling through to reflection.
+    /// </summary>
+    private static Expression EmitInterfaceDispatch(
+        Invoke invoke, Member member, AstMethodDefinition interfaceMethod,
+        AstTypeDefinition interfaceType, Context ctx) {
+        if (IsTypeNameReceiver(member.Value, ctx))
+            throw new InvalidOperationException(
+                $"Instance method '{member.MemberName}' cannot be invoked on a type name.");
+        if (interfaceMethod.IsStatic)
+            throw new VmCompileRejectedException(
+                $"static interface method '{interfaceMethod.Name}' is not supported on the VM.");
+        var seq = new List<Expression>();
+        var receiverRing = ctx.OpenRing();
+        var receiverSlot = receiverRing.AddValue(CompileNode(member.Value, ctx));
+        seq.AddRange(receiverRing.Steps);
+
+        var interfaceParameters = interfaceMethod.DefinitionNode.Parameters ?? [];
+        var args = EmitAstArguments(invoke, invoke.Arguments, interfaceParameters,
+            interfaceMethod.Parameters.ToArray(), $"method '{interfaceMethod.Name}'", seq, ctx);
+        var receiverWord = receiverSlot.Read;
+
+        // Every declared concrete Syntax type that implements the interface and declares
+        // a matching public instance method; exact runtime-type branch per candidate.
+        var branchTypes = new List<(AstTypeDefinition Type, AstMethodDefinition Method)>();
+        foreach (var source in ctx.Analysis?.TypeSystem.Sources ?? []) {
+            if (source is not ITypeDefinitionNodeProvider provider)
+                continue;
+            foreach (var node in provider.GetTypeDefinitionNodes()) {
+                if (provider.GetTypeDefinition(node) is not AstTypeDefinition declared)
+                    continue;
+                if (declared.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
+                    continue;
+                if (!SyntaxRuntime.IsAssignable(declared, interfaceType))
+                    continue;
+                var matching = declared.Methods
+                    .OfType<AstMethodDefinition>()
+                    .Where(candidate =>
+                        !candidate.IsStatic
+                        && candidate.AccessModifier == AccessModifier.Public
+                        && string.Equals(candidate.Name, interfaceMethod.Name, StringComparison.Ordinal)
+                        && MatchesInterfaceSignature(candidate.Parameters, interfaceMethod.Parameters))
+                    .ToArray();
+                if (matching.Length > 1)
+                    throw new VmCompileRejectedException(
+                        $"interface implementation '{declared.Name}.{interfaceMethod.Name}' is ambiguous: {matching.Length} methods match the interface signature.");
+                if (matching.Length == 1 && HasExecutableBody(matching[0].DefinitionNode.Body))
+                    branchTypes.Add((declared, matching[0]));
+            }
+        }
+
+        var resultSlot = ctx.AllocSlot();
+        ctx.RingDepth = resultSlot + 1;
+
+        var instanceObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(receiverWord, typeof(int)));
+        Expression noImplementation = Throw(
+            New(InvalidOperationExceptionStringCtor,
+                Constant($"Type '{interfaceType.FullName}' has no Syntax implementation of '{interfaceMethod.Name}' for this instance.")),
+            typeof(long));
+
+        Expression dispatch = noImplementation;
+        for (int i = branchTypes.Count - 1; i >= 0; i--) {
+            var (candidateType, implementation) = branchTypes[i];
+            var table = TryCompileAstCallable(
+                implementation.DefinitionNode,
+                implementation.DefinitionNode.Body!,
+                implementation.DefinitionNode.Parameters ?? [],
+                ctx,
+                instanceSlot: true,
+                rejection: out var rejection);
+            if (table is null)
+                throw new VmCompileRejectedException(
+                    $"interface implementation '{candidateType.Name}.{implementation.Name}' could not be compiled. {Reason(rejection)}");
+            var inits = new List<Expression>(args.Count + 1) { receiverWord };
+            inits.AddRange(args);
+            var call = EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx);
+            dispatch = Condition(
+                Call(SyntaxIsRuntimeTypeInfo, instanceObj, Constant(candidateType, typeof(AstTypeDefinition))),
+                call,
+                dispatch);
+        }
+
+        // A tagged bag dispatches or fails closed; any other object keeps name dispatch.
+        var argObjs = new Expression[invoke.Arguments.Length];
+        for (int i = 0; i < invoke.Arguments.Length; i++) {
+            var argument = invoke.Arguments[i];
+            var word = args[i];
+            bool scalar = RingCodec.IsStackScalar(argument, ctx.Analysis);
+            argObjs[i] = scalar
+                ? ScalarArgument(word, ctx.ClrTypeOf(argument), ctx)
+                : Call(ctx.HeapLocal, HeapUnsafeGet, Convert(word, typeof(int)));
+        }
+        var fallback = EmitResult(
+            Call(
+                null,
+                InvokeInstanceMethodInfo,
+                instanceObj,
+                Constant(interfaceMethod.Name),
+                NewArrayInit(typeof(object), argObjs),
+                Constant((string?)null, typeof(string))),
+            interfaceMethod.MemberTypeDefinition.GetRuntimeType(),
+            ctx);
+        var dispatchExpr = Condition(
+            Call(SyntaxHasTypeInfo, instanceObj),
+            dispatch,
+            fallback);
+        seq.Add(Assign(ctx.RingVar(resultSlot), dispatchExpr));
+        return Block(seq);
+    }
+
+    private static bool MatchesInterfaceSignature(
+        IEnumerable<IParameter> implementation, IEnumerable<IParameter> contract) {
+        var left = implementation.ToArray();
+        var right = contract.ToArray();
+        if (left.Length != right.Length)
+            return false;
+        for (int i = 0; i < left.Length; i++) {
+            if (!TypeDefinitionExtensions.IsSameType(
+                    left[i].ParameterTypeDefinition, right[i].ParameterTypeDefinition))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
     /// Generic instance-method dispatch for Invoke(Member) whose resolved
     /// <see cref="ITypeMethod"/> has no MethodInfo (AST type defs). Looks up
     /// <paramref name="methodName"/> on the live object's type by name and
@@ -1387,7 +1551,7 @@ public static partial class AbiEmitter {
             return null;
         if (ctx.KindOf(receiver) is not ValueRepresentationKind.HeapRef)
             return null;
-        var ctor = typeof(Poly.Runtime.ConstraintFailureException)
+        var ctor = typeof(ConstraintFailureException)
             .GetConstructor([typeof(string)]);
         if (ctor is null)
             return null;

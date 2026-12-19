@@ -1,7 +1,9 @@
 using System.Linq.Expressions;
 using System.Reflection;
 
+using Poly.Interpretation.Analysis;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using static System.Linq.Expressions.Expression;
@@ -12,11 +14,52 @@ using Poly.AbstractSyntax.Analysis;
 namespace Poly.Interpretation.Vm.Abi;
 
 public static partial class AbiEmitter {
+    private static readonly ConstructorInfo InvalidCastExceptionStringCtor =
+        Ref.Constructor(() => new InvalidCastException(""));
+    private static readonly MethodInfo SyntaxIsInstanceInfo =
+        Ref.Method((Expression<Func<object?, AstTypeDefinition, bool>>)((value, target) => SyntaxRuntime.IsInstance(value, target)));
+    private static readonly MethodInfo SyntaxTypeAsHandleInfo =
+        Ref.Method((Expression<Func<VmManagedObjectHeap, long, AstTypeDefinition, long>>)(
+            (heap, handle, target) => SyntaxRuntime.TypeAsHandle(heap, handle, target)));
+    private static readonly MethodInfo SyntaxCastHandleInfo =
+        Ref.Method((Expression<Func<VmManagedObjectHeap, long, AstTypeDefinition, long>>)(
+            (heap, handle, target) => SyntaxRuntime.CastHandle(heap, handle, target)));
+    private static readonly MethodInfo SyntaxTagInfo =
+        Ref.Method((Expression<Func<object?, AstTypeDefinition, object?>>)((value, type) => TagSyntax(value, type)));
+    private static readonly MethodInfo SyntaxHasTypeInfo =
+        Ref.Method((Expression<Func<object?, bool>>)(value => SyntaxRuntime.HasRecordedType(value)));
+    private static readonly MethodInfo SyntaxIsRuntimeTypeInfo =
+        Ref.Method((Expression<Func<object?, AstTypeDefinition, bool>>)((value, type) => SyntaxRuntime.IsRuntimeType(value, type)));
+    private static readonly MethodInfo SyntaxTagHandleInfo =
+        Ref.Method((Expression<Func<VmManagedObjectHeap, long, AstTypeDefinition, object?>>)(
+            (heap, handle, type) => TagHandleSyntax(heap, handle, type)));
+
+    private static object? TagHandleSyntax(VmManagedObjectHeap heap, long handle, AstTypeDefinition type) {
+        SyntaxRuntime.TagHandle(heap, handle, type);
+        return null;
+    }
+
+    private static object? TagSyntax(object? value, AstTypeDefinition type) {
+        SyntaxRuntime.Tag(value, type);
+        return value;
+    }
+
+    private static AstTypeDefinition? TargetSyntaxType(Node typeRef, Node typedNode, Context ctx) {
+        var target = (ctx.Analysis?.GetResolvedType(typeRef) as AstTypeDefinition)
+            ?? (ctx.Analysis?.GetResolvedType(typedNode) as AstTypeDefinition);
+        // A Syntax-declared enum is a lowered string-member family, not a bag class: keep
+        // its cast/`is` on the existing CLR-type representation rule.
+        return target?.Form == TypeDeclarationForm.Enum ? null : target;
+    }
+
     /// <summary>Comparison as a bool Expression (no 0/1 long).</summary>
     private static Expression CompileCompareTest(
         Node left, Node right,
         Func<Expression, Expression, BinaryExpression> cf,
         Context ctx) {
+        if ((cf == Equal || cf == NotEqual)
+            && EmitUserDefinedEquality(left, right, cf == Equal ? OperatorKind.Equal : OperatorKind.NotEqual, ctx) is { } declared)
+            return declared;
         var lv = ValueOf(left, ctx);
         var rv = ValueOf(right, ctx);
         bool eq = cf == Equal || cf == NotEqual;
@@ -95,6 +138,47 @@ public static partial class AbiEmitter {
             : lv.Type == typeof(int) || rv.Type == typeof(int) ? typeof(long)
             : lv.Type;
         return cf(RingCodec.AsRepresentation(lv, width), RingCodec.AsRepresentation(rv, width));
+    }
+
+    /// <summary>A user-defined <c>==</c> / <c>!=</c> operator declared on a Syntax class
+    /// (for example <c>DomainResult</c> / <c>DomainFailure</c>): run its static operator
+    /// method body instead of comparing bag references. Only a Syntax-declared operator is
+    /// taken here; CLR operators keep their existing comparison path.</summary>
+    private static Expression? EmitUserDefinedEquality(
+        Node left, Node right, OperatorKind kind, Context ctx) {
+        if (ctx.Analysis is not { } analysis)
+            return null;
+        var leftDef = analysis.GetResolvedType(analysis.GetEffectiveNode(left));
+        var rightDef = analysis.GetResolvedType(analysis.GetEffectiveNode(right));
+        if (leftDef is null || rightDef is null)
+            return null;
+        var resolution = ctx.TypeSystem.Operator(kind, leftDef, rightDef);
+        if (resolution?.Method is null || resolution.Method.DeclaringTypeDefinition is not AstTypeDefinition)
+            return null;
+        if (resolution.Method is not AstMethodDefinition method || !HasExecutableBody(method.DefinitionNode.Body))
+            throw new VmCompileRejectedException(
+                $"user-defined operator '{kind}' on '{leftDef.Name}' has no executable body.");
+        var table = TryCompileAstCallable(
+            method.DefinitionNode,
+            method.DefinitionNode.Body!,
+            method.DefinitionNode.Parameters ?? [],
+            ctx,
+            instanceSlot: false,
+            rejection: out var rejection);
+        if (table is null)
+            throw new VmCompileRejectedException(
+                $"user-defined operator '{kind}' on '{leftDef.Name}' could not be compiled. {Reason(rejection)}");
+        var seq = new List<Expression>();
+        var parameters = method.DefinitionNode.Parameters ?? [];
+        var args = EmitAstArguments(
+            new Constant(0L), [left, right], parameters, method.Parameters.ToArray(),
+            $"operator '{kind}' on '{leftDef.Name}'", seq, ctx,
+            method.DeclaringTypeDefinition as AstTypeDefinition);
+        int resultSlot = ctx.AllocSlot();
+        ctx.RingDepth = resultSlot + 1;
+        seq.Add(Assign(ctx.RingVar(resultSlot), EmitCallFrame(
+            ArrayIndex(Constant(table), Constant(0)), args, ctx)));
+        return Block([.. seq, NotEqual(ctx.RingVar(resultSlot), Constant(0L))]);
     }
 
     /// <summary>Two operands of the same enum type compare as C# compares them: at the underlying
@@ -436,6 +520,15 @@ public static partial class AbiEmitter {
             if (resolved?.LifetimeModifier != LifetimeModifier.Static)
                 throw new InvalidOperationException(
                     $"Member '{m.MemberName}' on a type name must resolve as a static member.");
+            if (resolved is AstFieldDefinition storedField && IsStoredStaticField(storedField))
+                return EmitStaticFieldRead(storedField, ctx);
+            if (resolved is AstPropertyDefinition staticProperty) {
+                if (!HasComputedGetter(staticProperty))
+                    throw new VmCompileRejectedException(
+                        $"static property '{staticProperty.Name}' has no executable getter body on the VM.");
+                int propertySlot = ctx.AllocSlot();
+                return EmitComputedPropertyRead(staticProperty, null, propertySlot, ctx, Empty());
+            }
             int slot = ctx.AllocSlot();
             return EmitResolvedMember(resolved, null, slot, ctx, Empty());
         }
@@ -443,7 +536,26 @@ public static partial class AbiEmitter {
         var instanceSlot = ring.AddValue(CompileNode(m.Value, ctx));
 
         if (resolved?.LifetimeModifier == LifetimeModifier.Static) {
+            if (resolved is AstFieldDefinition storedField && IsStoredStaticField(storedField))
+                return Block([.. ring.Steps, EmitStaticFieldRead(storedField, ctx)]);
+            if (resolved is AstPropertyDefinition staticProperty) {
+                if (!HasComputedGetter(staticProperty))
+                    throw new VmCompileRejectedException(
+                        $"static property '{staticProperty.Name}' has no executable getter body on the VM.");
+                return Block([.. ring.Steps,
+                    EmitComputedPropertyRead(staticProperty, null, ring.Base, ctx, Empty())]);
+            }
             return EmitResolvedMember(resolved, null, ring.Base, ctx, Block(ring.Steps));
+        }
+
+        if (resolved is AstPropertyDefinition computedProperty && HasComputedGetter(computedProperty)) {
+            var receiverObject = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(instanceSlot.Read, typeof(int)));
+            var getterGuard = IfThen(
+                Equal(receiverObject, Constant(null, typeof(object))),
+                Throw(New(InvalidOperationExceptionStringCtor,
+                    Constant($"Member '{m.MemberName}' requires a non-null instance."))));
+            var prelude = Block([.. ring.Steps, getterGuard]);
+            return EmitComputedPropertyRead(computedProperty, instanceSlot.Read, ring.Base, ctx, prelude);
         }
 
         if (resolved is not null) {
@@ -473,11 +585,140 @@ public static partial class AbiEmitter {
                     Equal(instanceObj, Constant(null, typeof(object))),
                     Throw(New(InvalidOperationExceptionStringCtor,
                         Constant($"Member '{m.MemberName}' requires a non-null instance.")))));
+            if (resolved is AstPropertyDefinition interfaceProperty
+                && interfaceProperty.DeclaringTypeDefinition is AstTypeDefinition { Form: TypeDeclarationForm.Interface } interfaceType)
+                return EmitInterfacePropertyRead(
+                    interfaceProperty, interfaceType, instanceObj, instanceSlot.Read, ring.Base, ctx, prelude);
             return EmitResolvedMember(resolved, instanceObj, ring.Base, ctx, prelude);
         }
 
         throw new InvalidOperationException(
             $"Member '{m.MemberName}' is not resolved.");
+    }
+
+    /// <summary>A property read through a Syntax-declared interface dispatches on the
+    /// bag's recorded runtime type to the implementing type's property: a computed getter
+    /// runs its body, an auto-property reads its bag storage. A tagged bag with no
+    /// implementation fails closed; an untagged host object keeps the bag-key fallback.</summary>
+    private static Expression EmitInterfacePropertyRead(
+        AstPropertyDefinition interfaceProperty, AstTypeDefinition interfaceType,
+        Expression instanceObj, Expression receiverWord, int resultSlot, Context ctx, Expression prelude) {
+        var branches = new List<(AstTypeDefinition Type, AstPropertyDefinition Property)>();
+        foreach (var source in ctx.Analysis?.TypeSystem.Sources ?? []) {
+            if (source is not ITypeDefinitionNodeProvider provider)
+                continue;
+            foreach (var node in provider.GetTypeDefinitionNodes()) {
+                if (provider.GetTypeDefinition(node) is not AstTypeDefinition declared)
+                    continue;
+                if (declared.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
+                    continue;
+                if (!SyntaxRuntime.IsAssignable(declared, interfaceType))
+                    continue;
+                var matches = declared.Properties
+                    .OfType<AstPropertyDefinition>()
+                    .Where(candidate =>
+                        !candidate.IsStatic
+                        && candidate.AccessModifier == AccessModifier.Public
+                        && candidate.Kind == MemberKind.Property
+                        && string.Equals(candidate.Name, interfaceProperty.Name, StringComparison.Ordinal)
+                        && candidate.Parameters.Count() == 0)
+                    .ToArray();
+                if (matches.Length > 1)
+                    throw new VmCompileRejectedException(
+                        $"interface property implementation '{declared.Name}.{interfaceProperty.Name}' is ambiguous: {matches.Length} properties match.");
+                if (matches.Length == 1)
+                    branches.Add((declared, matches[0]));
+            }
+        }
+
+        Expression noImplementation = Throw(
+            New(InvalidOperationExceptionStringCtor,
+                Constant($"Type '{interfaceType.FullName}' has no Syntax implementation of property '{interfaceProperty.Name}' for this instance.")),
+            typeof(long));
+
+        Expression dispatch = noImplementation;
+        for (int i = branches.Count - 1; i >= 0; i--) {
+            var (candidateType, property) = branches[i];
+            Expression readWord;
+            if (HasComputedGetter(property)) {
+                var getter = property.Definition.Getter!;
+                var table = TryCompileAstCallable(
+                    getter, getter.Body!, [], ctx, instanceSlot: true, rejection: out var rejection);
+                if (table is null)
+                    throw new VmCompileRejectedException(
+                        $"interface property getter '{candidateType.Name}.{property.Name}' could not be compiled. {Reason(rejection)}");
+                readWord = EmitCallFrame(
+                    ArrayIndex(Constant(table), Constant(0)), [receiverWord], ctx);
+            }
+            else {
+                var readExpr = BagKeyRead(
+                    instanceObj, property.Name, interfaceProperty.MemberTypeDefinition,
+                    interfaceProperty.Definition.DefaultValue);
+                readWord = ConvertMemberResult(readExpr, interfaceProperty, ctx);
+            }
+            dispatch = Condition(
+                Call(SyntaxIsRuntimeTypeInfo, instanceObj, Constant(candidateType, typeof(AstTypeDefinition))),
+                readWord,
+                dispatch);
+        }
+
+        // An untagged bag has no recorded Syntax type to dispatch on. Reading its key
+        // by the interface property's name is sound only when every implementer in the
+        // analysed type set stores that property as an auto-property; a computed getter
+        // has no readable key, so fail closed instead of returning the key default.
+        var allAutoProperties = branches.Count > 0
+            && branches.All(branch => !HasComputedGetter(branch.Property));
+        Expression fallback = allAutoProperties
+            ? ConvertMemberResult(
+                BagKeyRead(
+                    instanceObj, interfaceProperty.Name, interfaceProperty.MemberTypeDefinition,
+                    interfaceProperty.Definition.DefaultValue),
+                interfaceProperty, ctx)
+            : Throw(
+                New(InvalidOperationExceptionStringCtor,
+                    Constant($"Interface property '{interfaceType.FullName}.{interfaceProperty.Name}' cannot be read from an untagged bag: its implementation is not an auto-property.")),
+                typeof(long));
+        var dispatchExpr = Condition(
+            Call(SyntaxHasTypeInfo, instanceObj),
+            dispatch,
+            fallback);
+        return Block(prelude, Assign(ctx.RingVar(resultSlot), dispatchExpr));
+    }
+
+    /// <summary>A computed getter body runs on the VM as its own frame, with the receiver
+    /// handle at frame slot 0 when the property is instance. Its result is written at
+    /// <paramref name="resultSlot"/>; a closed generic getter returning a value type is
+    /// unboxed from the erased handle shape.</summary>
+    private static Expression EmitComputedPropertyRead(
+        AstPropertyDefinition property, Expression? receiverWord, int resultSlot, Context ctx, Expression prelude) {
+        var getter = property.Definition.Getter
+            ?? throw new VmCompileRejectedException($"property '{property.Name}' has no getter on the VM.");
+        var body = getter.Body
+            ?? throw new VmCompileRejectedException($"property '{property.Name}' has no executable getter body on the VM.");
+        var table = TryCompileAstCallable(
+            getter, body, [], ctx, instanceSlot: !property.IsStatic, rejection: out var rejection);
+        if (table is null)
+            throw new VmCompileRejectedException(
+                $"property getter '{property.Name}' could not be compiled. {Reason(rejection)}");
+        var inits = new List<Expression>();
+        if (!property.IsStatic) {
+            if (receiverWord is null)
+                throw new VmCompileRejectedException($"instance property '{property.Name}' has no receiver.");
+            inits.Add(receiverWord);
+        }
+        var steps = new List<Expression> {
+            prelude,
+            Assign(ctx.RingVar(resultSlot),
+                EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx))
+        };
+        if (IsErasedGeneric(property.Definition.MemberType, property.DeclaringTypeDefinition as AstTypeDefinition)
+            && property.MemberTypeDefinition.GetRuntimeType() is { IsValueType: true } returnClr) {
+            var raw = ctx.RingVar(resultSlot);
+            var boxed = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(raw, typeof(int)));
+            steps.Add(Assign(raw, RingCodec.ToFrame(
+                Convert(boxed, returnClr), returnClr, ctx.HeapLocal)));
+        }
+        return Block(steps);
     }
 
     /// <summary>Emit the resolved member access expression and store the result
@@ -541,7 +782,7 @@ public static partial class AbiEmitter {
     private static Expression TemporalMemberWord(Expression read, Type clr, string name, Context ctx) {
         var box = Variable(typeof(object), "_temporal");
         var word = LocalType.Encode(Convert(box, clr), clr, ctx.HeapLocal);
-        var ctor = typeof(Poly.Runtime.ConstraintFailureException)
+        var ctor = typeof(ConstraintFailureException)
             .GetConstructor([typeof(string)]);
         if (ctor is null)
             throw new VmCompileRejectedException(
@@ -580,6 +821,9 @@ public static partial class AbiEmitter {
     /// answered from its static type; a heap operand is tested against the target CLR
     /// type at runtime (so a null handle is false). An unresolvable target fails closed.</summary>
     private static Expression EmitTypeIs(TypeIs t, Context ctx) {
+        if (TargetSyntaxType(t.TargetTypeReference, t, ctx) is { } syntaxTarget)
+            return EmitSyntaxTypeIs(t, syntaxTarget, ctx);
+
         var ring = ctx.OpenRing();
         var resultSlot = ring.AddValue(CompileNode(t.Operand, ctx));
 
@@ -618,6 +862,32 @@ public static partial class AbiEmitter {
                 throw new VmCompileRejectedException(
                     $"cannot tell whether '{t.Operand}' is a scalar or a reference in '{t}'.");
         }
+    }
+
+    /// <summary><c>is T</c> against a Syntax-declared class or interface over a bag:
+    /// the bag's recorded Syntax type answers through its declared base/interface lineage.
+    /// A scalar operand is never a Syntax instance; an untagged bag fails closed at run time.</summary>
+    private static Expression EmitSyntaxTypeIs(TypeIs t, AstTypeDefinition target, Context ctx) {
+        var ring = ctx.OpenRing();
+        var operandSlot = ring.Add(CompileNode(t.Operand, ctx));
+        var outSlot = ctx.Reserve();
+        ctx.RingDepth = outSlot.RingSlot + 1;
+        var steps = new List<Expression>();
+        var kind = ctx.RepresentationOf(t.Operand).Kind;
+        if (kind is not (ValueRepresentationKind.HeapRef or ValueRepresentationKind.StackScalar))
+            throw new VmCompileRejectedException(
+                $"cannot tell whether '{t.Operand}' is a scalar or a reference in '{t}'.");
+        Expression result = Constant(0L);
+        if (kind == ValueRepresentationKind.HeapRef) {
+            var handle = ctx.RingVar(operandSlot);
+            var obj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(handle, typeof(int)));
+            var test = Call(SyntaxIsInstanceInfo, obj, Constant(target, typeof(AstTypeDefinition)));
+            if (ctx.Analysis?.GetMetadata<TypeIsPatternMetadata>(t)?.Declaration is { } pattern)
+                steps.Add(ctx.VariableWrite(pattern, handle));
+            result = Condition(test, Constant(1L), Constant(0L));
+        }
+        steps.Add(Assign(outSlot.Read, result));
+        return ring.Then(Block(steps));
     }
 
     private static Type? ResolveClrType(Node? typeRef, Node typedNode, Context ctx) =>
@@ -710,8 +980,44 @@ public static partial class AbiEmitter {
             Assign(slot.Read, RingCodec.ToFrame(result, binding.GetResult.ReturnType, ctx.HeapLocal)));
     }
 
+    /// <summary><c>x as T</c> for a Syntax-declared T: the same handle when the
+    /// bag's recorded Syntax type is assignable to T, otherwise the ABI null handle.</summary>
+    private static Expression EmitSyntaxTypeAs(TypeAs t, AstTypeDefinition target, Context ctx) {
+        var ring = ctx.OpenRing();
+        int slot = ring.Add(CompileNode(t.Operand, ctx));
+        var kind = ctx.RepresentationOf(t.Operand).Kind;
+        if (kind == ValueRepresentationKind.StackScalar)
+            return ring.Then(Assign(ctx.RingVar(slot), Constant(0L)));
+        if (kind != ValueRepresentationKind.HeapRef)
+            throw new VmCompileRejectedException(
+                $"cannot tell whether '{t.Operand}' is a scalar or a reference in '{t}'.");
+        return ring.Then(Assign(ctx.RingVar(slot),
+            Call(SyntaxTypeAsHandleInfo, ctx.HeapLocal, ctx.RingVar(slot), Constant(target, typeof(AstTypeDefinition)))));
+    }
+
+    /// <summary><c>(T)x</c> for a Syntax-declared T: a non-null bag keeps its handle
+    /// when its recorded Syntax type is assignable to T, otherwise the cast throws
+    /// <see cref="InvalidCastException"/> at run time (as C# does).</summary>
+    private static Expression EmitSyntaxTypeCast(TypeCast t, AstTypeDefinition target, Context ctx) {
+        var ring = ctx.OpenRing();
+        int slot = ring.Add(CompileNode(t.Operand, ctx));
+        var kind = ctx.RepresentationOf(t.Operand).Kind;
+        if (kind == ValueRepresentationKind.StackScalar)
+            return ring.Then(Throw(
+                New(InvalidCastExceptionStringCtor,
+                    Constant($"Cannot convert a scalar to '{target.FullName}'.")),
+                typeof(long)));
+        if (kind != ValueRepresentationKind.HeapRef)
+            throw new VmCompileRejectedException(
+                $"cannot tell whether '{t.Operand}' is a scalar or a reference in '{t}'.");
+        return ring.Then(Assign(ctx.RingVar(slot),
+            Call(SyntaxCastHandleInfo, ctx.HeapLocal, ctx.RingVar(slot), Constant(target, typeof(AstTypeDefinition)))));
+    }
+
     /// <summary>TypeAs: heap object assignable to T keeps the handle; otherwise ABI null.</summary>
     private static Expression EmitTypeAs(TypeAs t, Context ctx) {
+        if (TargetSyntaxType(t.TargetTypeReference, t, ctx) is { } syntaxTarget)
+            return EmitSyntaxTypeAs(t, syntaxTarget, ctx);
         var targetType = ResolveClrType(t.TargetTypeReference, t.TargetTypeReference, ctx)
             ?? throw new VmCompileRejectedException("TypeAs target type is unresolved.");
         if (targetType.IsValueType)
@@ -726,6 +1032,8 @@ public static partial class AbiEmitter {
     /// <summary>TypeCast after analysis rewrites: identity, reference downcast, or unbox.
     /// Numeric and operator conversions are <c>Invoke</c> replacements.</summary>
     private static Expression EmitTypeCast(TypeCast t, Context ctx) {
+        if (TargetSyntaxType(t.TargetTypeReference, t, ctx) is { } syntaxTarget)
+            return EmitSyntaxTypeCast(t, syntaxTarget, ctx);
         var targetType = ResolveClrType(t.TargetTypeReference, t, ctx)
             ?? throw new VmCompileRejectedException("TypeCast target type is unresolved.");
         Type? sourceType = ctx.ClrTypeOf(t.Operand);

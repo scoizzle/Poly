@@ -1,0 +1,183 @@
+using System.Linq.Expressions;
+using System.Reflection;
+
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
+using Poly.Interpretation.Analysis.Semantics;
+using Poly.Introspection.CommonLanguageRuntime;
+
+using static System.Linq.Expressions.Expression;
+
+namespace Poly.Interpretation.Vm.Abi;
+
+public static partial class AbiEmitter {
+    private static readonly MethodInfo StaticGetInfo =
+        typeof(VmStaticStorage).GetMethod(nameof(VmStaticStorage.Get), BindingFlags.Instance | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo StaticSetInfo =
+        typeof(VmStaticStorage).GetMethod(nameof(VmStaticStorage.Set), BindingFlags.Instance | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo StaticTryEnterTypeInitializationInfo =
+        typeof(VmStaticStorage).GetMethod(nameof(VmStaticStorage.TryEnterTypeInitialization), BindingFlags.Instance | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo StaticFinishTypeInitializationInfo =
+        typeof(VmStaticStorage).GetMethod(nameof(VmStaticStorage.FinishTypeInitialization), BindingFlags.Instance | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo StaticFailTypeInitializationInfo =
+        typeof(VmStaticStorage).GetMethod(nameof(VmStaticStorage.FailTypeInitialization), BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+    /// <summary>True when <paramref name="syntaxType"/> is, or contains, one of the
+    /// declaring generic type's type parameters — such a member's frame word is the
+    /// erased <c>object</c> shape in the open body, while the closed call site sees the
+    /// substituted argument type.</summary>
+    private static bool IsErasedGeneric(Node? syntaxType, AstTypeDefinition? owner) {
+        if (owner?.Syntax.GenericParameters is not { Count: > 0 } genericParameters)
+            return false;
+        var names = new HashSet<string>(
+            genericParameters.Select(static parameter => parameter.Name), StringComparer.Ordinal);
+        return ReferencesGenericParameter(syntaxType, names);
+    }
+
+    private static bool ReferencesGenericParameter(Node? node, HashSet<string> names) {
+        if (node is null)
+            return false;
+        if (node is NamedTypeReference named) {
+            if (named.Namespace is null
+                && named.TypeArguments is null or { Count: 0 }
+                && names.Contains(named.TypeName))
+                return true;
+            return named.TypeArguments?.Any(argument => ReferencesGenericParameter(argument, names)) ?? false;
+        }
+        if (node is TypeReference reference)
+            return names.Contains(reference.TypeName);
+        // Type containers (Optional/Collection/Map/Union) carry their type parts as
+        // children; any other node in a type position holds no generic parameter.
+        foreach (var child in node.Children) {
+            if (ReferencesGenericParameter(child, names))
+                return true;
+        }
+        return false;
+    }
+
+    private static StaticState RequireStaticState(Context ctx) =>
+        ctx.StaticState ?? throw new VmCompileRejectedException(
+            "VM compile rejected: the emitter has no per-program static state.");
+
+    /// <summary>The static field's CLR storage type, from the analyzed field type node
+    /// (which carries the Syntax-argument erasure of a CLR generic) or its definition.</summary>
+    private static Type FieldClrType(AstFieldDefinition field, Context ctx) {
+        if (ctx.Analysis?.GetResolvedType(field.Definition.FieldType) is { } resolved
+            && resolved.GetRuntimeType() is { } runtimeType)
+            return runtimeType;
+        return field.MemberTypeDefinition.GetRuntimeType() ?? typeof(object);
+    }
+
+    private static bool IsStoredStaticField(ITypeMember? member) =>
+        member is AstFieldDefinition field
+        && field.IsStatic
+        && StorageOf(field.DeclaringTypeDefinition) == MemberStorage.Bag
+        && !(field.Definition.IsConst
+            && field.Definition.DefaultValue is Poly.AbstractSyntax.Nodes.Constant);
+
+    private static Expression EmitStaticFieldRead(AstFieldDefinition field, Context ctx) {
+        var state = RequireStaticState(ctx);
+        var declaring = (AstTypeDefinition)field.DeclaringTypeDefinition;
+        var storage = Constant(state.Storage, typeof(VmStaticStorage));
+        int slot = state.FieldSlot(field);
+        int resultSlot = ctx.AllocSlot();
+        var fieldClr = FieldClrType(field, ctx);
+        if (fieldClr == typeof(void))
+            throw new VmCompileRejectedException($"static field '{field.Name}' has type void.");
+        var raw = Call(storage, StaticGetInfo, Constant(slot));
+        Expression value = fieldClr == typeof(object) ? raw : Convert(raw, fieldClr);
+        var word = RingCodec.ToFrame(value, fieldClr, ctx.HeapLocal);
+        return Block(
+            EmitStaticTypeInitialization(declaring, ctx),
+            StoreOnRing(ctx, resultSlot, word));
+    }
+
+    private static Expression EmitStaticFieldAssignment(
+        Assignment assignment, Member member, AstFieldDefinition field, Context ctx) {
+        if (field.Definition.IsReadOnly || field.Definition.IsConst)
+            throw new VmCompileRejectedException(
+                $"static field '{field.Name}' is readonly and cannot be assigned.");
+        var state = RequireStaticState(ctx);
+        var declaring = (AstTypeDefinition)field.DeclaringTypeDefinition;
+        var storage = Constant(state.Storage, typeof(VmStaticStorage));
+        int slot = state.FieldSlot(field);
+        var fieldClr = FieldClrType(field, ctx);
+        if (fieldClr == typeof(void))
+            throw new VmCompileRejectedException($"static field '{field.Name}' has type void.");
+
+        var ring = ctx.OpenRing();
+        int valueSlot = ring.Add(CompileNode(assignment.Value, ctx));
+        var stored = Convert(
+            RingCodec.ToClr(
+                ctx.RingVar(valueSlot), fieldClr, assignment.Value, ctx.Analysis, ctx.HeapLocal),
+            typeof(object));
+        var outSlot = ctx.Reserve();
+        ctx.RingDepth = outSlot.RingSlot + 1;
+        var write = Block(
+            EmitStaticTypeInitialization(declaring, ctx),
+            Call(storage, StaticSetInfo, Constant(slot), stored));
+        return ring.Then(Block(
+            write,
+            Assign(outSlot.Read, ctx.RingVar(valueSlot))));
+    }
+
+    /// <summary>The one type-initializer wrapper: the first access to a type's static
+    /// fields under a scope acquires the storage's initialization gate, runs every static
+    /// field initializer in declaration order, then marks the type initialized. A throwing
+    /// initializer records the original failure and faults the type, so every later access
+    /// in that scope throws <see cref="TypeInitializationException"/> with that inner.
+    /// Re-entry on the compiling thread is skipped (the runtime gate also skips re-entry).</summary>
+    private static Expression EmitStaticTypeInitialization(AstTypeDefinition type, Context ctx) {
+        var state = RequireStaticState(ctx);
+        int id = state.TypeId(type);
+        var storage = Constant(state.Storage, typeof(VmStaticStorage));
+        if (state.CompilingInitializers.Contains(type))
+            return Empty();
+        state.CompilingInitializers.Add(type);
+        try {
+            var steps = new List<Expression>();
+            var staticFields = type.Fields.OfType<AstFieldDefinition>()
+                .Where(static field => field.IsStatic)
+                .ToArray();
+            // Every static field starts at default(T) before any initializer runs, so a
+            // cyclic initializer re-entering this type reads the default (C#'s rule).
+            foreach (var field in staticFields) {
+                int slot = state.FieldSlot(field);
+                var fieldClr = FieldClrType(field, ctx);
+                steps.Add(Call(
+                    storage, StaticSetInfo, Constant(slot),
+                    Convert(Default(fieldClr), typeof(object))));
+            }
+            foreach (var field in staticFields) {
+                if (field.Definition.DefaultValue is not { } initializer)
+                    continue;
+                int slot = state.FieldSlot(field);
+                var fieldClr = FieldClrType(field, ctx);
+                using var scope = ctx.OpenRingScope();
+                var compiled = Compile(initializer, ctx);
+                var read = compiled.RequireResult(initializer).Read(ctx);
+                var word = RingCodec.ToWord(read);
+                var stored = Block(
+                    compiled.Code,
+                    Convert(
+                        RingCodec.ToClr(word, fieldClr, initializer, ctx.Analysis, ctx.HeapLocal),
+                        typeof(object)));
+                steps.Add(Call(storage, StaticSetInfo, Constant(slot), stored));
+            }
+            steps.Add(Call(storage, StaticFinishTypeInitializationInfo, Constant(id)));
+            var failure = Variable(typeof(Exception), "_typeInitFailure");
+            var guarded = IfThen(
+                Call(storage, StaticTryEnterTypeInitializationInfo, Constant(id)),
+                TryCatch(
+                    Block(steps),
+                    Catch(failure, Block(
+                        Call(storage, StaticFailTypeInitializationInfo, Constant(id), failure),
+                        Rethrow()))));
+            return guarded;
+        }
+        finally {
+            state.CompilingInitializers.Remove(type);
+        }
+    }
+}

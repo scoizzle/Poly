@@ -296,6 +296,36 @@ public static class Interpreter {
     }
 
     /// <summary>
+    /// Compile a previously-analyzed node into a program that shares <paramref name="staticScope"/>
+    /// with every other program compiled for the same simulation/module instance.
+    /// </summary>
+    public static VmProgram Compile(
+        Node node,
+        AnalysisResult analysis,
+        CompilationMode mode,
+        VmStaticScope staticScope) {
+        ArgumentNullException.ThrowIfNull(staticScope);
+        FailLoudOnAnalysisErrors(analysis, node);
+        return AbiEmitter.EmitWithScope(node, analysis, mode, null, staticScope);
+    }
+
+    /// <summary>
+    /// Compile a root module body (parameters after <c>this</c>) into a program that shares
+    /// <paramref name="staticScope"/> with the simulation's other bodies.
+    /// </summary>
+    public static VmProgram Compile(
+        Node node,
+        AnalysisResult analysis,
+        IReadOnlyList<Parameter> rootParameters,
+        CompilationMode mode,
+        VmStaticScope staticScope) {
+        ArgumentNullException.ThrowIfNull(rootParameters);
+        ArgumentNullException.ThrowIfNull(staticScope);
+        FailLoudOnAnalysisErrors(analysis, node);
+        return AbiEmitter.EmitWithScope(node, analysis, mode, rootParameters, staticScope);
+    }
+
+    /// <summary>
     /// Compile a root module body whose declared parameters sit after <c>this</c>
     /// (SetArgs slot 0). <paramref name="rootParameters"/> are pre-declared in order
     /// at slots 1+ so they match <c>SetArgs(this, …)</c>.
@@ -328,7 +358,31 @@ public static class Interpreter {
         IReadOnlyList<ITypeSource> sources,
         ITypeSystem typeSystem,
         Action<AnalysisContext>? setup,
-        IReadOnlyList<Parameter> rootParameters) {
+        IReadOnlyList<Parameter> rootParameters) =>
+        TryCompileCore(node, sources, typeSystem, setup, rootParameters, staticScope: null);
+
+    /// <summary>
+    /// <see cref="TryCompile(Node, IReadOnlyList{ITypeSource}, ITypeSystem, Action{AnalysisContext}?, IReadOnlyList{Parameter})"/>
+    /// with an explicit static scope shared by the simulation's other compiled bodies.
+    /// </summary>
+    public static CompileResult TryCompile(
+        Node node,
+        IReadOnlyList<ITypeSource> sources,
+        ITypeSystem typeSystem,
+        Action<AnalysisContext>? setup,
+        IReadOnlyList<Parameter> rootParameters,
+        VmStaticScope staticScope) {
+        ArgumentNullException.ThrowIfNull(staticScope);
+        return TryCompileCore(node, sources, typeSystem, setup, rootParameters, staticScope);
+    }
+
+    private static CompileResult TryCompileCore(
+        Node node,
+        IReadOnlyList<ITypeSource> sources,
+        ITypeSystem typeSystem,
+        Action<AnalysisContext>? setup,
+        IReadOnlyList<Parameter> rootParameters,
+        VmStaticScope? staticScope) {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(typeSystem);
@@ -336,8 +390,9 @@ public static class Interpreter {
         try {
             var analysis = Analyze(node, sources, typeSystem, setup);
             FailLoudOnAnalysisErrors(analysis, node);
-            return AbiEmitter.Emit(
-                node, analysis, CompilationMode.Normal, rootParameters.Count == 0 ? null : rootParameters);
+            return AbiEmitter.EmitWithScope(
+                node, analysis, CompilationMode.Normal,
+                rootParameters.Count == 0 ? null : rootParameters, staticScope);
         }
         catch (Exception ex) when (
             ex is InvalidOperationException or NotSupportedException or InsufficientExecutionStackException) {

@@ -21,6 +21,10 @@ internal record VariableAnalysisMetadata(
 /// created for its variable, so the type pass can stamp the exception type.</summary>
 internal sealed record CatchBindingMetadata(Variable Declaration) : IAnalysisMetadata;
 
+/// <summary>Links a TypeIs declaration pattern to the synthetic variable that carries
+/// the matched operand inside the guarded branch.</summary>
+internal sealed record TypeIsPatternMetadata(Variable Declaration) : IAnalysisMetadata;
+
 /// <summary>A <see cref="Parameter"/> use that is a different instance from the
 /// parameter in scope. The emitter follows this edge; it does not scan names.</summary>
 public sealed record ParameterBindingMetadata(Parameter Declaration) : IAnalysisMetadata;
@@ -112,6 +116,10 @@ internal sealed class ScopeValidator : INodeAnalyzer {
                 AnalyzeTryCatchFinally(context, state, tcf);
                 break;
 
+            case IfStatement ifStatement when ifStatement.Condition is TypeIs { VariableName: { Length: > 0 } patternName } typeIs:
+                AnalyzePatternIf(context, state, ifStatement, typeIs, patternName);
+                break;
+
             case Lambda lambda:
                 AnalyzeLambda(context, state, lambda);
                 break;
@@ -181,6 +189,20 @@ internal sealed class ScopeValidator : INodeAnalyzer {
                 AnalyzeChildrenWithState(context, state, node);
                 break;
         }
+    }
+
+    private void AnalyzePatternIf(
+        AnalysisContext context, ScopeState state, IfStatement ifStatement, TypeIs typeIs, string patternName) {
+        AnalyzeNode(context, state, ifStatement.Condition);
+        var declaration = new Variable(patternName);
+        RegisterScopedVariable(context, state, declaration);
+        state.Meta.VariableDeclarationScope[declaration] =
+            state.ScopeStack.Count > 0 ? state.ScopeStack[^1] : ifStatement;
+        context.SetMetadata(typeIs, new TypeIsPatternMetadata(declaration));
+        AnalyzeNode(context, state, ifStatement.ThenBranch);
+        UnregisterVariable(state, patternName);
+        if (ifStatement.ElseBranch is not null)
+            AnalyzeNode(context, state, ifStatement.ElseBranch);
     }
 
     private void AnalyzeTryCatchFinally(AnalysisContext context, ScopeState state, TryCatchFinally tcf) {

@@ -51,6 +51,17 @@ public static partial class AbiEmitter {
             if (resolved is null)
                 throw new NotSupportedException(
                     $"Assignment to unresolved member '{member.MemberName}'");
+            if (resolved is AstFieldDefinition staticField
+                && IsStoredStaticField(staticField)
+                && (IsTypeNameReceiver(member.Value, ctx)
+                    || resolved.LifetimeModifier == LifetimeModifier.Static))
+                return EmitStaticFieldAssignment(a, member, staticField, ctx);
+            if (resolved is AstPropertyDefinition astProperty
+                && (astProperty.IsStatic
+                    || HasComputedGetter(astProperty)
+                    || astProperty.Definition.Setter?.Body is not null))
+                throw new VmCompileRejectedException(
+                    $"property '{astProperty.Name}' has a setter the VM does not execute; the assignment fails closed.");
 
             var ring = ctx.OpenRing();
             var instanceSlot = ring.AddValue(CompileNode(member.Value, ctx));
@@ -421,23 +432,37 @@ public static partial class AbiEmitter {
             || string.Equals(use.Name, variable.Name, StringComparison.Ordinal));
 
     private static Expression EmitIfStatement(IfStatement ifStmt, Context ctx) {
-        // Every arm starts from the same depth and its slots are dead afterwards, so
-        // the scope restores it instead of a remembered reset after each arm.
-        Expression test;
-        using (ctx.OpenRingScope()) {
-            test = CompileConditionAsBool(ifStmt.Condition, ctx);
+        // A declaration pattern's synthetic variable lives only across the then-branch.
+        Variable? pattern = ifStmt.Condition is TypeIs typeIs
+            ? ctx.Analysis?.GetMetadata<TypeIsPatternMetadata>(typeIs)?.Declaration
+            : null;
+        if (pattern is not null) {
+            ctx.PushScope();
+            ctx.DeclareVariable(pattern);
         }
-        Expression thenBody;
-        using (ctx.OpenRingScope()) {
-            thenBody = CompileNode(ifStmt.ThenBranch, ctx);
-        }
-        Expression elseBody = Empty();
-        if (ifStmt.ElseBranch is not null) {
+        try {
+            // Every arm starts from the same depth and its slots are dead afterwards, so
+            // the scope restores it instead of a remembered reset after each arm.
+            Expression test;
             using (ctx.OpenRingScope()) {
-                elseBody = CompileNode(ifStmt.ElseBranch, ctx);
+                test = CompileConditionAsBool(ifStmt.Condition, ctx);
             }
+            Expression thenBody;
+            using (ctx.OpenRingScope()) {
+                thenBody = CompileNode(ifStmt.ThenBranch, ctx);
+            }
+            Expression elseBody = Empty();
+            if (ifStmt.ElseBranch is not null) {
+                using (ctx.OpenRingScope()) {
+                    elseBody = CompileNode(ifStmt.ElseBranch, ctx);
+                }
+            }
+            return IfThenElse(test, thenBody, elseBody);
         }
-        return IfThenElse(test, thenBody, elseBody);
+        finally {
+            if (pattern is not null)
+                ctx.PopScope();
+        }
     }
 
     private static Expression EmitConditional(Conditional c, Context ctx) =>

@@ -92,7 +92,7 @@ public static partial class AbiEmitter {
     private static Expression? BagFieldRead(ITypeMember member, Expression? instance) {
         if (member is not AstFieldDefinition field) return null;
         var definition = field.Definition;
-        if ((definition.IsStatic || definition.IsConst)
+        if (definition.IsConst
             && definition.DefaultValue is Poly.AbstractSyntax.Nodes.Constant constant)
             return Constant(constant.Value, typeof(object));
         if (instance is null) return null;
@@ -133,6 +133,11 @@ public static partial class AbiEmitter {
     /// copy getter <c>get =&gt; new List&lt;T&gt;(this.field)</c> a collection navigation prints (#556, #541):
     /// the bag read answers from the backing field, copying it for a copy getter.
     /// </summary>
+    /// <summary>True when a Syntax-declared property has a getter body that is not the
+    /// bag-backed field/copy-getter shape: its body runs on the VM.</summary>
+    internal static bool HasComputedGetter(AstPropertyDefinition property) =>
+        property.Definition.Getter?.Body is not null && GetterBackingField(property) is null;
+
     private static GetterBacking? GetterBackingField(AstPropertyDefinition property) {
         var (name, copies) = property.Definition.Getter?.Body switch {
             Member { Value: ThisReference, MemberName: var fieldName } => (fieldName, false),

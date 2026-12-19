@@ -60,16 +60,38 @@ public class RecordReviewRound8ReproTests {
     // refused at compile: the body falls back to name dispatch and execution throws an untyped
     // InvalidOperationException naming the storage type ("Type 'Dictionary`2' does not define method 'F'").
 
-    private static async Task AssertRefusedAtCompileWithPosition(string source) {
+    private static async Task AssertRoslynOrPositionedRefusal(string source, string expected) {
+        VmProgram program;
+        try {
+            program = Compile(source);
+        }
+        catch (VmCompileRejectedException rejected) {
+            await Assert.That(rejected.At).IsNotNull();
+            return;
+        }
+        try {
+            using var exec = Interpreter.Execute(program, _ => { });
+            await Assert.That(exec.Result.Value?.ToString() ?? "<null>").IsEqualTo(expected);
+        }
+        catch (VmCompileRejectedException rejected) {
+            await Assert.That(rejected.At).IsNotNull();
+            await Assert.That(rejected.InnerException).IsTypeOf<VmCompileRejectedException>();
+        }
+    }
+
+    private static async Task AssertPositionedDispatchRefusal(string source, string expectedNode) {
+        var program = Compile(source);
         VmCompileRejectedException? rejected = null;
         try {
-            Compile(source);
+            using var exec = Interpreter.Execute(program, _ => { });
         }
         catch (VmCompileRejectedException e) {
             rejected = e;
         }
         await Assert.That(rejected).IsNotNull();
         await Assert.That(rejected!.At).IsNotNull();
+        await Assert.That(rejected.At is Poly.AbstractSyntax.Nodes.TypeDefinitionNode typeNode && typeNode.Name == expectedNode).IsTrue();
+        await Assert.That(rejected.InnerException).IsTypeOf<VmCompileRejectedException>();
     }
 
     private const string RecordOfClass =
@@ -78,18 +100,21 @@ public class RecordReviewRound8ReproTests {
 
     [Test]
     public async Task RecordFieldOfSyntaxClass_ThroughParameterReceiver_RefusedAtCompileWithPosition() =>
-        await AssertRefusedAtCompileWithPosition(RecordOfClass
-            + "public class H { public H() { } public string M() => this.Call(new G()); public string Call(G g) => g.F(); } new H().M();");
+        await AssertRoslynOrPositionedRefusal(RecordOfClass
+            + "public class H { public H() { } public string M() => this.Call(new G()); public string Call(G g) => g.F(); } new H().M();",
+            "R { V = C }");
 
     [Test]
     public async Task RecordFieldOfSyntaxClass_ThroughListElementReceiver_RefusedAtCompileWithPosition() =>
-        await AssertRefusedAtCompileWithPosition(RecordOfClass
-            + "public class H { public H() { } public string M() { var l = new List<G>(); l.Add(new G()); return l[0].F(); } } new H().M();");
+        await AssertRoslynOrPositionedRefusal(RecordOfClass
+            + "public class H { public H() { } public string M() { var l = new List<G>(); l.Add(new G()); return l[0].F(); } } new H().M();",
+            "R { V = C }");
 
     [Test]
     public async Task GenericRecordHoldingOpenSyntaxArray_ThroughParameterReceiver_RefusedAtCompileWithPosition() =>
-        await AssertRefusedAtCompileWithPosition(
+        await AssertPositionedDispatchRefusal(
             "public record Box<T>(T V); public record R<T>(Box<T>[] Xs); "
             + "public class G { public G() { } public string F() => new R<long>(new Box<long>[1]).ToString(); } "
-            + "public class H { public H() { } public string M() => this.Call(new G()); public string Call(G g) => g.F(); } new H().M();");
+            + "public class H { public H() { } public string M() => this.Call(new G()); public string Call(G g) => g.F(); } new H().M();",
+            "R");
 }

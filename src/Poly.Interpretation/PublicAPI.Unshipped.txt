@@ -938,3 +938,8 @@ static Poly.Interpretation.Interpreter.Execute(Poly.Interpretation.Vm.VmState! s
 
 Poly.Interpretation.ConstraintFailureException
 Poly.Interpretation.ConstraintFailureException.ConstraintFailureException(string! message) -> void
+Poly.Interpretation.Vm.VmStaticScope
+Poly.Interpretation.Vm.VmStaticScope.VmStaticScope() -> void
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, Poly.Interpretation.Vm.CompilationMode mode, Poly.Interpretation.Vm.VmStaticScope! staticScope) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>! rootParameters, Poly.Interpretation.Vm.CompilationMode mode, Poly.Interpretation.Vm.VmStaticScope! staticScope) -> Poly.Interpretation.Vm.VmProgram!
+static Poly.Interpretation.Interpreter.TryCompile(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, Poly.Introspection.ITypeSystem! typeSystem, System.Action<Poly.AbstractSyntax.Analysis.AnalysisContext!>? setup, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>! rootParameters, Poly.Interpretation.Vm.VmStaticScope! staticScope) -> Poly.Interpretation.CompileResult

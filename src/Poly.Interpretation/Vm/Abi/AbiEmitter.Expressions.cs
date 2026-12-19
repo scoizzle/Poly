@@ -3,6 +3,7 @@ using System.Reflection;
 
 using Poly.Interpretation.Analysis;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using static System.Linq.Expressions.Expression;
@@ -56,6 +57,9 @@ public static partial class AbiEmitter {
         Node left, Node right,
         Func<Expression, Expression, BinaryExpression> cf,
         Context ctx) {
+        if ((cf == Equal || cf == NotEqual)
+            && EmitUserDefinedEquality(left, right, cf == Equal ? OperatorKind.Equal : OperatorKind.NotEqual, ctx) is { } declared)
+            return declared;
         var lv = ValueOf(left, ctx);
         var rv = ValueOf(right, ctx);
         bool eq = cf == Equal || cf == NotEqual;
@@ -134,6 +138,47 @@ public static partial class AbiEmitter {
             : lv.Type == typeof(int) || rv.Type == typeof(int) ? typeof(long)
             : lv.Type;
         return cf(RingCodec.AsRepresentation(lv, width), RingCodec.AsRepresentation(rv, width));
+    }
+
+    /// <summary>A user-defined <c>==</c> / <c>!=</c> operator declared on a Syntax class
+    /// (for example <c>DomainResult</c> / <c>DomainFailure</c>): run its static operator
+    /// method body instead of comparing bag references. Only a Syntax-declared operator is
+    /// taken here; CLR operators keep their existing comparison path.</summary>
+    private static Expression? EmitUserDefinedEquality(
+        Node left, Node right, OperatorKind kind, Context ctx) {
+        if (ctx.Analysis is not { } analysis)
+            return null;
+        var leftDef = analysis.GetResolvedType(analysis.GetEffectiveNode(left));
+        var rightDef = analysis.GetResolvedType(analysis.GetEffectiveNode(right));
+        if (leftDef is null || rightDef is null)
+            return null;
+        var resolution = ctx.TypeSystem.Operator(kind, leftDef, rightDef);
+        if (resolution?.Method is null || resolution.Method.DeclaringTypeDefinition is not AstTypeDefinition)
+            return null;
+        if (resolution.Method is not AstMethodDefinition method || !HasExecutableBody(method.DefinitionNode.Body))
+            throw new VmCompileRejectedException(
+                $"user-defined operator '{kind}' on '{leftDef.Name}' has no executable body.");
+        var table = TryCompileAstCallable(
+            method.DefinitionNode,
+            method.DefinitionNode.Body!,
+            method.DefinitionNode.Parameters ?? [],
+            ctx,
+            instanceSlot: false,
+            rejection: out var rejection);
+        if (table is null)
+            throw new VmCompileRejectedException(
+                $"user-defined operator '{kind}' on '{leftDef.Name}' could not be compiled. {Reason(rejection)}");
+        var seq = new List<Expression>();
+        var parameters = method.DefinitionNode.Parameters ?? [];
+        var args = EmitAstArguments(
+            new Constant(0L), [left, right], parameters, method.Parameters.ToArray(),
+            $"operator '{kind}' on '{leftDef.Name}'", seq, ctx,
+            method.DeclaringTypeDefinition as AstTypeDefinition);
+        int resultSlot = ctx.AllocSlot();
+        ctx.RingDepth = resultSlot + 1;
+        seq.Add(Assign(ctx.RingVar(resultSlot), EmitCallFrame(
+            ArrayIndex(Constant(table), Constant(0)), args, ctx)));
+        return Block([.. seq, NotEqual(ctx.RingVar(resultSlot), Constant(0L))]);
     }
 
     /// <summary>Two operands of the same enum type compare as C# compares them: at the underlying
@@ -477,6 +522,13 @@ public static partial class AbiEmitter {
                     $"Member '{m.MemberName}' on a type name must resolve as a static member.");
             if (resolved is AstFieldDefinition storedField && IsStoredStaticField(storedField))
                 return EmitStaticFieldRead(storedField, ctx);
+            if (resolved is AstPropertyDefinition staticProperty) {
+                if (!HasComputedGetter(staticProperty))
+                    throw new VmCompileRejectedException(
+                        $"static property '{staticProperty.Name}' has no executable getter body on the VM.");
+                int propertySlot = ctx.AllocSlot();
+                return EmitComputedPropertyRead(staticProperty, null, propertySlot, ctx, Empty());
+            }
             int slot = ctx.AllocSlot();
             return EmitResolvedMember(resolved, null, slot, ctx, Empty());
         }
@@ -486,7 +538,24 @@ public static partial class AbiEmitter {
         if (resolved?.LifetimeModifier == LifetimeModifier.Static) {
             if (resolved is AstFieldDefinition storedField && IsStoredStaticField(storedField))
                 return Block([.. ring.Steps, EmitStaticFieldRead(storedField, ctx)]);
+            if (resolved is AstPropertyDefinition staticProperty) {
+                if (!HasComputedGetter(staticProperty))
+                    throw new VmCompileRejectedException(
+                        $"static property '{staticProperty.Name}' has no executable getter body on the VM.");
+                return Block([.. ring.Steps,
+                    EmitComputedPropertyRead(staticProperty, null, ring.Base, ctx, Empty())]);
+            }
             return EmitResolvedMember(resolved, null, ring.Base, ctx, Block(ring.Steps));
+        }
+
+        if (resolved is AstPropertyDefinition computedProperty && HasComputedGetter(computedProperty)) {
+            var receiverObject = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(instanceSlot.Read, typeof(int)));
+            var getterGuard = IfThen(
+                Equal(receiverObject, Constant(null, typeof(object))),
+                Throw(New(InvalidOperationExceptionStringCtor,
+                    Constant($"Member '{m.MemberName}' requires a non-null instance."))));
+            var prelude = Block([.. ring.Steps, getterGuard]);
+            return EmitComputedPropertyRead(computedProperty, instanceSlot.Read, ring.Base, ctx, prelude);
         }
 
         if (resolved is not null) {
@@ -521,6 +590,42 @@ public static partial class AbiEmitter {
 
         throw new InvalidOperationException(
             $"Member '{m.MemberName}' is not resolved.");
+    }
+
+    /// <summary>A computed getter body runs on the VM as its own frame, with the receiver
+    /// handle at frame slot 0 when the property is instance. Its result is written at
+    /// <paramref name="resultSlot"/>; a closed generic getter returning a value type is
+    /// unboxed from the erased handle shape.</summary>
+    private static Expression EmitComputedPropertyRead(
+        AstPropertyDefinition property, Expression? receiverWord, int resultSlot, Context ctx, Expression prelude) {
+        var getter = property.Definition.Getter
+            ?? throw new VmCompileRejectedException($"property '{property.Name}' has no getter on the VM.");
+        var body = getter.Body
+            ?? throw new VmCompileRejectedException($"property '{property.Name}' has no executable getter body on the VM.");
+        var table = TryCompileAstCallable(
+            getter, body, [], ctx, instanceSlot: !property.IsStatic, rejection: out var rejection);
+        if (table is null)
+            throw new VmCompileRejectedException(
+                $"property getter '{property.Name}' could not be compiled. {Reason(rejection)}");
+        var inits = new List<Expression>();
+        if (!property.IsStatic) {
+            if (receiverWord is null)
+                throw new VmCompileRejectedException($"instance property '{property.Name}' has no receiver.");
+            inits.Add(receiverWord);
+        }
+        var steps = new List<Expression> {
+            prelude,
+            Assign(ctx.RingVar(resultSlot),
+                EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx))
+        };
+        if (IsErasedGeneric(property.Definition.MemberType, property.DeclaringTypeDefinition as AstTypeDefinition)
+            && property.MemberTypeDefinition.GetRuntimeType() is { IsValueType: true } returnClr) {
+            var raw = ctx.RingVar(resultSlot);
+            var boxed = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(raw, typeof(int)));
+            steps.Add(Assign(raw, RingCodec.ToFrame(
+                Convert(boxed, returnClr), returnClr, ctx.HeapLocal)));
+        }
+        return Block(steps);
     }
 
     /// <summary>Emit the resolved member access expression and store the result

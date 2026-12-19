@@ -58,6 +58,95 @@ public class VmSupportCapabilitiesRound2Tests {
             await Assert.That(second.GetValue<long>()).IsEqualTo(99L);
     }
 
+    [Test]
+    public async Task B1_ExplicitScope_SharesAcrossIndependentCompiles() {
+        var counter = new TypeDefinitionNode(
+            "Counter",
+            "Sample",
+            Fields: [
+                new FieldDefinitionNode(
+                    "Value",
+                    TypeReference.To(typeof(long)),
+                    DefaultValue: new Constant(5L),
+                    IsStatic: true)
+            ]);
+        var source = Declare(counter);
+        var scope = new VmStaticScope();
+        var writeNode = new Assignment(new Member(Type("Sample.Counter"), "Value"), new Constant(99L));
+        var readNode = new Member(Type("Sample.Counter"), "Value");
+        var write = Interpreter.Compile(
+            writeNode, CSharpInterpreter.Analyze(writeNode, source), CompilationMode.Normal, scope);
+        var read = Interpreter.Compile(
+            readNode, CSharpInterpreter.Analyze(readNode, source), CompilationMode.Normal, scope);
+
+        using (var first = CSharpInterpreter.Execute(write))
+            await Assert.That(first.GetValue<long>()).IsEqualTo(99L);
+        using (var second = CSharpInterpreter.Execute(read))
+            await Assert.That(second.GetValue<long>()).IsEqualTo(99L);
+    }
+
+    [Test]
+    public async Task B1_ExplicitScopes_AreIsolated() {
+        var counter = new TypeDefinitionNode(
+            "Counter",
+            "Sample",
+            Fields: [
+                new FieldDefinitionNode(
+                    "Value",
+                    TypeReference.To(typeof(long)),
+                    DefaultValue: new Constant(5L),
+                    IsStatic: true)
+            ]);
+        var source = Declare(counter);
+        var firstScope = new VmStaticScope();
+        var secondScope = new VmStaticScope();
+        var writeNode = new Assignment(new Member(Type("Sample.Counter"), "Value"), new Constant(99L));
+        var readNode = new Member(Type("Sample.Counter"), "Value");
+        var write = Interpreter.Compile(
+            writeNode, CSharpInterpreter.Analyze(writeNode, source), CompilationMode.Normal, firstScope);
+        var read = Interpreter.Compile(
+            readNode, CSharpInterpreter.Analyze(readNode, source), CompilationMode.Normal, secondScope);
+
+        using (var first = CSharpInterpreter.Execute(write))
+            await Assert.That(first.GetValue<long>()).IsEqualTo(99L);
+        using (var second = CSharpInterpreter.Execute(read))
+            await Assert.That(second.GetValue<long>()).IsEqualTo(5L);
+    }
+
+    [Test]
+    public async Task B1_TryCompileWithScope_ShareAcrossBodies() {
+        var counter = new TypeDefinitionNode(
+            "Counter",
+            "Sample",
+            Fields: [
+                new FieldDefinitionNode(
+                    "Value",
+                    TypeReference.To(typeof(long)),
+                    DefaultValue: new Constant(5L),
+                    IsStatic: true)
+            ]);
+        var source = Declare(counter);
+        var scope = new VmStaticScope();
+        var writeNode = new Assignment(new Member(Type("Sample.Counter"), "Value"), new Constant(99L));
+        var readNode = new Member(Type("Sample.Counter"), "Value");
+        static VmProgram RequireProgram(CompileResult result) => result switch {
+            VmProgram program => program,
+            CompileRejected rejection => throw new InvalidOperationException(rejection.Message),
+            InvokeChainTooDeep refusal => throw new InvalidOperationException(refusal.Message),
+            StackBudgetSpent spent => throw new InvalidOperationException(spent.Message),
+            _ => throw new InvalidOperationException("unexpected compile result")
+        };
+        var write = RequireProgram(Interpreter.TryCompile(
+            writeNode, [source], CSharpTypeSystem.Shared, null, [], scope));
+        var read = RequireProgram(Interpreter.TryCompile(
+            readNode, [source], CSharpTypeSystem.Shared, null, [], scope));
+
+        using (var first = CSharpInterpreter.Execute(write))
+            await Assert.That(first.GetValue<long>()).IsEqualTo(99L);
+        using (var second = CSharpInterpreter.Execute(read))
+            await Assert.That(second.GetValue<long>()).IsEqualTo(99L);
+    }
+
     // ── B2: Syntax property getters (instance and static) ────────────
 
     private static TypeDefinitionNode ComputedBox() => new(
@@ -181,6 +270,9 @@ public class VmSupportCapabilitiesRound2Tests {
         using (var okFlag = CSharpInterpreter.Execute(CSharpInterpreter.Compile(
             new Member(ok, "IsSuccess"), source)))
             await Assert.That(okFlag.GetValue<bool>()).IsTrue();
+        using (var okValue = CSharpInterpreter.Execute(CSharpInterpreter.Compile(
+            new Member(ok, "Value"), source)))
+            await Assert.That(okValue.GetValue<long>()).IsEqualTo(42L);
         using (var badFlag = CSharpInterpreter.Execute(CSharpInterpreter.Compile(
             new Member(failed, "IsSuccess"), source)))
             await Assert.That(badFlag.GetValue<bool>()).IsFalse();
@@ -299,6 +391,45 @@ public class VmSupportCapabilitiesRound2Tests {
             ]));
         var program = new Invoke(new Member(Type("Sample.Holder"), "Run"));
         using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program, source));
+        await Assert.That(exec.GetValue<string>()).IsEqualTo("inst:Entity");
+    }
+
+    [Test]
+    public async Task Tuple_IReadOnlyListOfTuples_RunsForeach() {
+        var tupleType = TupleType();
+        var bag = new TypeDefinitionNode(
+            "Bag",
+            "Sample",
+            Properties: [new PropertyDefinitionNode("Entries", Named("System.Collections.Generic.IReadOnlyList", tupleType))],
+            Constructors: [
+                new ConstructorDefinitionNode(
+                    [new Parameter("entries", Named("System.Collections.Generic.IReadOnlyList", tupleType))],
+                    new Block([
+                        new Assignment(new Member(new ThisReference(), "Entries"), new Parameter("entries"))
+                    ]))
+            ]);
+        var source = Declare(bag);
+        var list = new Variable("entries");
+        var entries = new Variable("bag");
+        var item = new Variable("item");
+        var text = new Variable("text");
+        var program = new Block([
+            new Assignment(list, new New(Named("List", tupleType))),
+            new Invoke(
+                new Member(list, "Add"),
+                new New(tupleType, new Constant("inst"), new Constant("Entity"))),
+            new Assignment(entries, new New(new NamedTypeReference("Bag", "Sample"), list)),
+            new Assignment(text, new Constant("")),
+            new ForEachLoop(item, new Member(entries, "Entries"), new Block([
+                new Assignment(
+                    text,
+                    new Add(new Add(new Member(item, "Item1"), new Constant(":")), new Member(item, "Item2")))
+            ])),
+            text
+        ], [list, entries, text]);
+
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program, source));
+
         await Assert.That(exec.GetValue<string>()).IsEqualTo("inst:Entity");
     }
 

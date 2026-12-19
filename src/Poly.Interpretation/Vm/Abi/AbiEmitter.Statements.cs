@@ -56,6 +56,12 @@ public static partial class AbiEmitter {
                 && (IsTypeNameReceiver(member.Value, ctx)
                     || resolved.LifetimeModifier == LifetimeModifier.Static))
                 return EmitStaticFieldAssignment(a, member, staticField, ctx);
+            if (resolved is AstPropertyDefinition astProperty
+                && (astProperty.IsStatic
+                    || HasComputedGetter(astProperty)
+                    || astProperty.Definition.Setter?.Body is not null))
+                throw new VmCompileRejectedException(
+                    $"property '{astProperty.Name}' has a setter the VM does not execute; the assignment fails closed.");
 
             var ring = ctx.OpenRing();
             var instanceSlot = ring.AddValue(CompileNode(member.Value, ctx));

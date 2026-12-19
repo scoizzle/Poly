@@ -53,10 +53,10 @@ public class RecordReviewRound5ReproTests {
     [Test]
     public async Task Record_HoldingSyntaxArray_ToString() =>
         await Assert.That(Outcome("public record R(A[] Xs); " + A1, "public string M() { var xs = new A[1]; return new R(xs).ToString(); }"))
-            .IsEqualTo("R { Xs = Sample.A[] }").Or.IsEqualTo(Refused);
+            .IsEqualTo("R { Xs = A[] }").Or.IsEqualTo(Refused);
 
     [Test]
     public async Task Record_HoldingSyntaxList_ToString() =>
         await Assert.That(Outcome("public record R(List<A> Xs); " + A1, "public string M() => new R(new List<A>()).ToString();"))
-            .IsEqualTo("R { Xs = System.Collections.Generic.List`1[Sample.A] }").Or.IsEqualTo(Refused);
+            .IsEqualTo("R { Xs = System.Collections.Generic.List`1[A] }").Or.IsEqualTo(Refused);
 }

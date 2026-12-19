@@ -46,6 +46,20 @@ The lowered operation module is the domain. Depth: [`docs/decisions/2026-09-05-l
 
 Compilation unit = library. Interpreter sim and C# print share the Syntax module body. When they diverge, fix Lower. Put meaning in the operation AST. Prove it on that body (VM on bound `This`, or generated CLR). Lower subs, OnEntry/OnExit, and entity policies into the module. Simulation is the interpreter host on the module dictionary; there is no instance runtime type. A bag handle (`ModuleInstance`, id + entity + dictionary) is the host's index into that dictionary, not a runtime type: it carries no behaviour.
 
+## Platform rules
+
+Each rule's reason is in `LESSONS.md`.
+
+| Rule | Enforced by |
+|------|-------------|
+| Modules never reference one to their right (`Runtime` → `Grammar` → `Introspection` → `AbstractSyntax` → `Interpretation` → `DomainModeling` → extensions → `Compilation` → hosts → `poly`); DomainModeling stays platform-neutral | `ModuleArchitectureTests`; `ProjectReference` graph |
+| Every host is reached through `poly <subcommand>`; no other executable ships | `PolyCommandTests.RootCommand_Subcommands_EqualHostList`; packaging builds one tool |
+| A model change the running software's database cannot follow is refused at build time or ships with a generated migration | Migration test on `hotel.poly`: v1 data survives a v2 image |
+| Runtime errors and traces name the `ElementPath` of the DSL element that caused them | Test: a violated rule in the built app reports its `ElementPath` |
+| The Interpreter simulation and the shipped binary agree | Decision-table test run on both for each corpus domain |
+| Analysis answers state their coverage; nothing claims completeness it does not have | Totality test per index walk: every node and effect kind is walked or listed as excluded |
+| Imported source may load with a per-member "not understood" ledger; nothing in the ledger is ever executed or generated | Ledger test per front end: every unsupported construct is a ledger entry, never a silent skip |
+
 ## Ops
 
 - **TFM:** `net11.0`, nullable on.
@@ -66,7 +80,7 @@ Compilation unit = library. Interpreter sim and C# print share the Syntax module
 
 ## C# surface
 
-`Poly/Interpretation/CSharp/` is a reader *and* a writer, and everything it accepts must execute on the VM.
+`src/Poly.Extensions.CSharp/` is a reader *and* a writer, and everything it accepts must execute on the VM.
 
 - One grammar table drives reader and writer. A pattern-shape change updates the writer's positional fills in the same change.
 - Closed hierarchies are enforced by the compiler: `Node` (and its AST abstract bases), `Constraint` and `Effect` are `closed`, and every classification switch is exhaustive with no discard arm, so a new case is CS8509. A new `Node` must land in `NodeFacts.FactFor` and `DirectVmAbiEmitter.CompileNodeInner` (plus `CompileValue` if it is a value); a new `Constraint` in `ConstraintKinds.Of` and `ConstraintCheckWriter.CoverageOf`; a new `Effect` in `EffectDispatch`'s abstract methods and `Route`; a new `OperatorKind` in `OperatorShape.ArityOf`, `ClrSpecialNames.OperatorName` and `OperatorTable.KindOf`.

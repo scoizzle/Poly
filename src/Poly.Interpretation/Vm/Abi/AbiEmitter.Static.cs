@@ -137,27 +137,32 @@ public static partial class AbiEmitter {
         state.CompilingInitializers.Add(type);
         try {
             var steps = new List<Expression>();
-            var fields = type.Fields.OfType<AstFieldDefinition>().ToArray();
-            foreach (var field in fields) {
-                if (!field.IsStatic)
+            var staticFields = type.Fields.OfType<AstFieldDefinition>()
+                .Where(static field => field.IsStatic)
+                .ToArray();
+            // Every static field starts at default(T) before any initializer runs, so a
+            // cyclic initializer re-entering this type reads the default (C#'s rule).
+            foreach (var field in staticFields) {
+                int slot = state.FieldSlot(field);
+                var fieldClr = FieldClrType(field, ctx);
+                steps.Add(Call(
+                    storage, StaticSetInfo, Constant(slot),
+                    Convert(Default(fieldClr), typeof(object))));
+            }
+            foreach (var field in staticFields) {
+                if (field.Definition.DefaultValue is not { } initializer)
                     continue;
                 int slot = state.FieldSlot(field);
                 var fieldClr = FieldClrType(field, ctx);
-                Expression stored;
-                if (field.Definition.DefaultValue is { } initializer) {
-                    using var scope = ctx.OpenRingScope();
-                    var compiled = Compile(initializer, ctx);
-                    var read = compiled.RequireResult(initializer).Read(ctx);
-                    var word = RingCodec.ToWord(read);
-                    stored = Block(
-                        compiled.Code,
-                        Convert(
-                            RingCodec.ToClr(word, fieldClr, initializer, ctx.Analysis, ctx.HeapLocal),
-                            typeof(object)));
-                }
-                else {
-                    stored = Convert(Default(fieldClr), typeof(object));
-                }
+                using var scope = ctx.OpenRingScope();
+                var compiled = Compile(initializer, ctx);
+                var read = compiled.RequireResult(initializer).Read(ctx);
+                var word = RingCodec.ToWord(read);
+                var stored = Block(
+                    compiled.Code,
+                    Convert(
+                        RingCodec.ToClr(word, fieldClr, initializer, ctx.Analysis, ctx.HeapLocal),
+                        typeof(object)));
                 steps.Add(Call(storage, StaticSetInfo, Constant(slot), stored));
             }
             steps.Add(Call(storage, StaticFinishTypeInitializationInfo, Constant(id)));

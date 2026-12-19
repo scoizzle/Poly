@@ -662,11 +662,22 @@ public static partial class AbiEmitter {
                 dispatch);
         }
 
-        var fallback = ConvertMemberResult(
-            BagKeyRead(
-                instanceObj, interfaceProperty.Name, interfaceProperty.MemberTypeDefinition,
-                interfaceProperty.Definition.DefaultValue),
-            interfaceProperty, ctx);
+        // An untagged bag has no recorded Syntax type to dispatch on. Reading its key
+        // by the interface property's name is sound only when every implementer in the
+        // analysed type set stores that property as an auto-property; a computed getter
+        // has no readable key, so fail closed instead of returning the key default.
+        var allAutoProperties = branches.Count > 0
+            && branches.All(branch => !HasComputedGetter(branch.Property));
+        Expression fallback = allAutoProperties
+            ? ConvertMemberResult(
+                BagKeyRead(
+                    instanceObj, interfaceProperty.Name, interfaceProperty.MemberTypeDefinition,
+                    interfaceProperty.Definition.DefaultValue),
+                interfaceProperty, ctx)
+            : Throw(
+                New(InvalidOperationExceptionStringCtor,
+                    Constant($"Interface property '{interfaceType.FullName}.{interfaceProperty.Name}' cannot be read from an untagged bag: its implementation is not an auto-property.")),
+                typeof(long));
         var dispatchExpr = Condition(
             Call(SyntaxHasTypeInfo, instanceObj),
             dispatch,

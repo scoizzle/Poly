@@ -265,7 +265,7 @@ public class ParameterModifiersVmTests {
             new IndexAccess(new Variable("a") { IsOut = true }, new Constant(0L)));
         foreach (var argument in new Node[] { memberTarget, indexTarget }) {
             var setTo = new MethodDefinitionNode("SetTo", new TypeReference("void"),
-                [new Parameter("value", TypeReference.To(typeof(int))) { IsOut = true }], new Block([]));
+                [new Parameter("value", TypeReference.To(typeof(int))) { Modifier = ParameterModifier.Out }], new Block([]));
             var caller = new MethodDefinitionNode("Run", new TypeReference("void"), [],
                 new Block([argument]));
             var type = new TypeDefinitionNode("Ops", "Sample",
@@ -423,30 +423,30 @@ public class ParameterModifiersVmTests {
         await Assert.That(diagnostics).IsEmpty().Because(string.Join("\n", diagnostics));
     }
 
-    // ── refused modifiers fail closed at reader and VM ───────────────────
+    // ── refused modifiers fail closed at the reader ──────────────────────
 
-    public static IEnumerable<(string Label, ParameterModifier Modifier, string ParameterSource, string ArgumentSource)> RefusedModifiers() {
-        yield return ("ref", ParameterModifier.Ref,
+    public static IEnumerable<(string Label, string ParameterSource, string? ArgumentSource)> RefusedModifiers() {
+        yield return ("ref",
             "public class C { void M(ref int x) { } }",
             "public class C { void M(int x) { F(ref x); } }");
-        yield return ("in", ParameterModifier.In,
+        yield return ("in",
             "public class C { void M(in int x) { } }",
             "public class C { void M(int x) { F(in x); } }");
-        yield return ("ref readonly", ParameterModifier.RefReadonly,
+        yield return ("ref readonly",
             "public class C { void M(ref readonly int x) { } }",
             "public class C { void M(int x) { F(ref readonly x); } }");
-        yield return ("scoped", ParameterModifier.Scoped,
+        yield return ("scoped",
             "public class C { void M(scoped int x) { } }",
             "public class C { void M(int x) { F(scoped x); } }");
-        yield return ("this", ParameterModifier.This,
+        yield return ("this",
             "public class C { void M(this int x) { } }",
-            null!);
+            null);
     }
 
     [Test]
     [MethodDataSource(nameof(RefusedModifiers))]
-    public async Task RefusedModifier_Parameter_ReaderAndVmFailClosedPositioned(
-        string label, ParameterModifier modifier, string parameterSource, string argumentSource) {
+    public async Task RefusedModifier_Parameter_ReaderFailClosedPositioned(
+        string label, string parameterSource, string? argumentSource) {
         _ = label;
         _ = argumentSource;
         var readerError = Assert.Throws<FormatException>(() => CSharpLanguage.Read(parameterSource));
@@ -454,38 +454,443 @@ public class ParameterModifiersVmTests {
         var grammar = (GrammarException)readerError!;
         await Assert.That(grammar.Line).IsGreaterThan(0);
         await Assert.That(grammar.Column).IsGreaterThan(0);
-
-        var parameter = new Parameter("x", TypeReference.To(typeof(int))) { Modifier = modifier };
-        var type = new TypeDefinitionNode("C", "Sample",
-            Constructors: [new ConstructorDefinitionNode([], new Block([]))],
-            Methods: [new MethodDefinitionNode("M", new TypeReference("void"), [parameter], new Block([]))]);
-        await AssertVmPositionedRefusal(type);
     }
 
     [Test]
     [MethodDataSource(nameof(RefusedModifiers))]
-    public async Task RefusedModifier_Argument_ReaderAndVmFailClosedPositioned(
-        string label, ParameterModifier modifier, string parameterSource, string argumentSource) {
+    public async Task RefusedModifier_Argument_ReaderFailClosedPositioned(
+        string label, string parameterSource, string? argumentSource) {
         _ = label;
         _ = parameterSource;
-        if (argumentSource is not null) {
-            var readerError = Assert.Throws<FormatException>(() => CSharpLanguage.Read(argumentSource));
-            await Assert.That(readerError).IsTypeOf<GrammarException>();
-            var grammar = (GrammarException)readerError!;
-            await Assert.That(grammar.Line).IsGreaterThan(0);
-            await Assert.That(grammar.Column).IsGreaterThan(0);
+        if (argumentSource is null)
+            return;
+        var readerError = Assert.Throws<FormatException>(() => CSharpLanguage.Read(argumentSource));
+        await Assert.That(readerError).IsTypeOf<GrammarException>();
+        var grammar = (GrammarException)readerError!;
+        await Assert.That(grammar.Line).IsGreaterThan(0);
+        await Assert.That(grammar.Column).IsGreaterThan(0);
+    }
+
+    // ── review round 1 red tests ─────────────────────────────────────────
+
+    [Test]
+    public async Task Record_OmittedOptionalArgument_StoresEveryPositionalValue() {
+        const string source = """
+            public record P(int X, int Y = 5);
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public static string Run()
+                {
+                    var p = new P(1);
+                    return p.X.ToString() + ":" + p.Y.ToString();
+                }
+            }
+            """;
+        await AssertBothSides(source, "1:5");
+    }
+
+    [Test]
+    public async Task Out_CalleeWritesThenThrows_CallerSeesTheWrite() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public void SetThenThrow(out int value)
+                {
+                    value = 7;
+                    throw new System.InvalidOperationException();
+                }
+
+                public static string Run()
+                {
+                    var ops = new Ops();
+                    var x = 1;
+                    try
+                    {
+                        ops.SetThenThrow(out x);
+                    }
+                    catch (System.InvalidOperationException)
+                    {
+                    }
+                    return x.ToString();
+                }
+            }
+            """;
+        await AssertBothSides(source, "7");
+    }
+
+    [Test]
+    public async Task Out_SameVariableToTwoOutParameters_LastCalleeWriteWins() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public void Two(out int a, out int b)
+                {
+                    b = 2;
+                    a = 1;
+                }
+
+                public static string Run()
+                {
+                    var ops = new Ops();
+                    var x = 0;
+                    ops.Two(out x, out x);
+                    return x.ToString();
+                }
+            }
+            """;
+        await AssertBothSides(source, "1");
+    }
+
+    [Test]
+    public async Task Out_GenericTypeParameterBoundToInt_CallerSeesTheValue() {
+        const string source = """
+            public class Box<T>
+            {
+                public T Item;
+
+                public Box(T item)
+                {
+                    this.Item = item;
+                }
+
+                public bool TryGet(out T value)
+                {
+                    value = this.Item;
+                    return true;
+                }
+            }
+
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public static string Run()
+                {
+                    var box = new Box<int>(41);
+                    box.TryGet(out var v);
+                    var w = v + 1;
+                    return w.ToString();
+                }
+            }
+            """;
+        await AssertBothSides(source, "42");
+    }
+
+    [Test]
+    public async Task Out_GenericTypeParameterBoundToDouble_CallerSeesTheValue() {
+        const string source = """
+            public class Box<T>
+            {
+                public T Item;
+
+                public Box(T item)
+                {
+                    this.Item = item;
+                }
+
+                public bool TryGet(out T value)
+                {
+                    value = this.Item;
+                    return true;
+                }
+            }
+
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public static string Run()
+                {
+                    var box = new Box<double>(1.5);
+                    box.TryGet(out var v);
+                    var ok = v == 1.5;
+                    return ok.ToString();
+                }
+            }
+            """;
+        await AssertBothSides(source, "True");
+    }
+
+    [Test]
+    public async Task Params_ExpandedIdentityConversion_BeatsNormalFormBoxing() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public string M(object o) => "object";
+
+                public string M(params int[] xs) => "params";
+
+                public static string Run()
+                {
+                    var ops = new Ops();
+                    return ops.M(1);
+                }
+            }
+            """;
+        await AssertBothSides(source, "params");
+    }
+
+    [Test]
+    public async Task Params_AmbiguousExpandedCandidates_IsCS0121AtCall() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public string M(int a, params object[] xs) => "A";
+
+                public string M(object a, params int[] xs) => "B";
+
+                public static long Run()
+                {
+                    var ops = new Ops();
+                    return ops.M(1, 2).Length;
+                }
+            }
+            """;
+        var errors = Errors(source);
+        var diagnostic = errors.Single(d => d.Code == "CS0121");
+        await Assert.That(diagnostic.Node).IsTypeOf<Invoke>();
+        await Assert.That(((Invoke)diagnostic.Node!).Arguments.Length).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task OutParameter_ReadBeforeAssignment_IsCS0269() {
+        const string source = """
+            public class Ops
+            {
+                public static int Bad(out int value)
+                {
+                    var seen = value;
+                    value = 1;
+                    return seen;
+                }
+
+                public static long Run() => 0;
+            }
+            """;
+        await Assert.That(Errors(source).Any(d => d.Code == "CS0269")).IsTrue();
+    }
+
+    [Test]
+    public async Task OutParameter_AssignedOnlyInShortCircuitOperand_IsCS0177() {
+        foreach (var expression in new[] { "flag && this.Inner(out value)", "flag ? this.Inner(out value) : false" }) {
+            var source = "public class Ops\n{\n    public Ops()\n    {\n    }\n\n    public bool Inner(out int v)\n    {\n        v = 1;\n        return true;\n    }\n\n    public bool Bad(bool flag, out int value)\n    {\n        var ok = " + expression + ";\n        return ok;\n    }\n\n    public static long Run() => 0;\n}";
+            await Assert.That(Errors(source).Any(d => d.Code == "CS0177")).IsTrue().Because(expression);
+        }
+    }
+
+    [Test]
+    public async Task OutParameter_GotoPastAssignment_IsCS0177() {
+        const string source = """
+            public class Ops
+            {
+                public static void Bad(bool flag, out int value)
+                {
+                    if (flag)
+                    {
+                        goto done;
+                    }
+                    value = 1;
+                    done:
+                    return;
+                }
+
+                public static long Run() => 0;
+            }
+            """;
+        await Assert.That(Errors(source).Any(d => d.Code == "CS0177")).IsTrue();
+    }
+
+    // ── valid C# that must run and accepted definite-assignment shapes ───
+
+    [Test]
+    public async Task Out_Discard_RunsOnBothSides() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public bool G(out int v)
+                {
+                    v = 1;
+                    return true;
+                }
+
+                public static string Run()
+                {
+                    var o = new Ops();
+                    return o.G(out _).ToString();
+                }
+            }
+            """;
+        await AssertBothSides(source, "True");
+    }
+
+    [Test]
+    public async Task Out_Constructor_RunsOnBothSides() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public Ops(out int v)
+                {
+                    v = 3;
+                }
+
+                public static string Run()
+                {
+                    var o = new Ops();
+                    var p = new Ops(out var v);
+                    var w = v + 1;
+                    return w.ToString();
+                }
+            }
+            """;
+        await AssertBothSides(source, "4");
+    }
+
+    [Test]
+    public async Task Params_OptionalFixedWithEmptyParams_RunsOnBothSides() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public string M(int a = 1, params int[] xs) => a.ToString() + ":" + xs.Length.ToString();
+
+                public static string Run()
+                {
+                    var o = new Ops();
+                    return o.M() + "|" + o.M(2) + "|" + o.M(2, 3, 4);
+                }
+            }
+            """;
+        await AssertBothSides(source, "1:0|2:0|2:2");
+    }
+
+    [Test]
+    public async Task Out_VariableCapturedByLambda_SharesTheCell() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public bool G(out int x)
+                {
+                    x = 3;
+                    return true;
+                }
+
+                public static string Run()
+                {
+                    var o = new Ops();
+                    o.G(out var x);
+                    var read = () => x;
+                    var write = () => { x = 5; };
+                    write();
+                    return read().ToString();
+                }
+            }
+            """;
+        await AssertBothSides(source, "5");
+    }
+
+    [Test]
+    public async Task Out_ValidThrowOnlyLoopBreakAndFinallyAssignment_NoCS0177() {
+        foreach (var source in new[] {
+            "public class Ops { public void M(out int x) => throw new System.Exception(); public static long Run() => 0; }",
+            "public class Ops { public void M(out int x) { while (true) { x = 1; break; } } public static long Run() => 0; }",
+            "public class Ops { public void M(out int x) { try { return; } finally { x = 1; } } public static long Run() => 0; }",
+        }) {
+            await Assert.That(Errors(source).Any(d => d.Code == "CS0177")).IsFalse().Because(source);
         }
 
-        var variable = new Variable("x");
-        var argument = new Variable("x") { Modifier = modifier };
-        var call = new Invoke(new Member(new ThisReference(), "Target"), argument);
-        var target = new MethodDefinitionNode("Target", new TypeReference("void"),
-            [new Parameter("v", TypeReference.To(typeof(long)))], new Block([]));
-        var caller = new MethodDefinitionNode("Run", new TypeReference("void"), [],
-            new Block([new Assignment(variable, new Constant(1L)), call], [variable]));
-        var type = new TypeDefinitionNode("C", "Sample",
-            Constructors: [new ConstructorDefinitionNode([], new Block([]))],
-            Methods: [target, caller]);
-        await AssertVmPositionedRefusal(type);
+        const string loopSource = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public int M(out int x)
+                {
+                    while (true)
+                    {
+                        x = 1;
+                        break;
+                    }
+                    return x;
+                }
+
+                public static string Run()
+                {
+                    var o = new Ops();
+                    var r = o.M(out var v);
+                    return r.ToString() + ":" + v.ToString();
+                }
+            }
+            """;
+        await AssertBothSides(loopSource, "1:1");
+
+        const string finallySource = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public int M(out int x)
+                {
+                    try
+                    {
+                        return 7;
+                    }
+                    finally
+                    {
+                        x = 9;
+                    }
+                }
+
+                public static string Run()
+                {
+                    var o = new Ops();
+                    var r = o.M(out var v);
+                    return r.ToString() + ":" + v.ToString();
+                }
+            }
+            """;
+        await AssertBothSides(finallySource, "7:9");
     }
 }

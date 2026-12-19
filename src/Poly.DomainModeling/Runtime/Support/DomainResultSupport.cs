@@ -179,7 +179,7 @@ internal static class DomainResultSupport {
                     new Constant("A failed DomainResult has no Value."))));
 
         var outValue = new Parameter("value", t) {
-            IsOut = true,
+            Modifier = ParameterModifier.Out,
             Attributes = [new AttributeNode("MaybeNullWhen", [new Constant(false)])],
         };
         var tryGetValue = Method("TryGetValue", BoolType, [outValue], new Block([

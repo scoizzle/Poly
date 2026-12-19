@@ -677,6 +677,7 @@ public static partial class AbiEmitter {
         fnCtx.AsyncReturn = asyncReturn;
         fnCtx.IsCompiledFunctionBody = true;
         fnCtx.CapturedBindings = capturedBindings;
+        fnCtx.RegisterOutTargets(body, parameters);
         if (quoteOnlyLambdas is not null)
             fnCtx.QuoteOnlyLambdas = quoteOnlyLambdas;
         // Instance calls pass the receiver handle at frame slot 0. User
@@ -711,6 +712,7 @@ public static partial class AbiEmitter {
         foreach (var param in parameters)
             fnCtx.DeclareParameter(param);
         fnCtx.ReserveFrameSlots(parameters.Count + (instanceSlot ? 1 : 0));
+        bodyExprs.AddRange(fnCtx.EmitParameterCellInits(parameters));
 
         if (constructorDefinition is not null
             && constructorOwner is not null
@@ -988,16 +990,7 @@ public static partial class AbiEmitter {
     private static bool IsInterfaceDefinition(ITypeDefinition definition) =>
         definition is AstTypeDefinition { Form: TypeDeclarationForm.Interface };
 
-    private static bool HasOutParameter(MethodDefinitionNode method) {
-        if (method.Parameters is not { } parameters)
-            return false;
-        foreach (var parameter in parameters)
-            if (parameter.IsOut)
-                return true;
-        return false;
-    }
-
-    private sealed record AstArguments(IReadOnlyList<Expression> Words, IReadOnlyList<Expression> WriteBacks);
+    private sealed record AstArguments(IReadOnlyList<Expression> Words);
 
     /// <summary>
     /// Compiles the arguments of an AST constructor or method call (appended to
@@ -1019,39 +1012,33 @@ public static partial class AbiEmitter {
             throw new VmCompileRejectedException(
                 $"{callee} parameter metadata does not match its declaration.");
         if (paramsExpanded && (parameters.Count == 0
-            || !(parameters[^1].Modifier == ParameterModifier.Params || parameters[^1].IsParams)))
+            || parameters[^1].Modifier != ParameterModifier.Params))
             throw new VmCompileRejectedException(
                 $"{callee} was resolved as an expanded params call but its last parameter is not params.");
 
         var values = new List<Expression>(parameters.Count);
-        var writeBacks = new List<Expression>();
         var ring = ctx.OpenRing();
         var fixedCount = paramsExpanded ? parameters.Count - 1 : parameters.Count;
         var providedFixed = paramsExpanded ? Math.Min(arguments.Count, fixedCount) : arguments.Count;
         for (int i = 0; i < providedFixed; i++) {
             var parameter = parameters[i];
             var argument = arguments[i];
-            var modifier = argument is Variable variable ? ParameterModifierAnalyzer.EffectiveModifier(variable) : ParameterModifier.None;
-            if (modifier is ParameterModifier.Ref or ParameterModifier.In or ParameterModifier.RefReadonly
-                or ParameterModifier.Scoped or ParameterModifier.This or ParameterModifier.Params)
-                throw new VmCompileRejectedException(
-                    $"argument modifier '{modifier}' is not supported by the VM.", at: argument);
             if (IsOutParameter(parameter)) {
-                if (argument is not Variable outVariable || modifier != ParameterModifier.Out)
+                if (argument is not Variable { IsOut: true } outVariable)
                     throw new VmCompileRejectedException(
                         $"out parameter '{parameter.Name}' of {callee} requires an out argument.", at: argument);
-                var destination = ctx.Resolve(outVariable)
-                    ?? throw new VmCompileRejectedException(
-                        $"out argument '{outVariable.Name}' is not declared in any scope.", at: outVariable);
-                var cell = ctx.DeclareTemporary(typeof(int), "outCell");
-                seq.Add(Assign(cell, Call(ctx.HeapLocal, HeapAllocate,
-                    Convert(NewArrayBounds(typeof(long), Constant(1)), typeof(object)))));
-                values.Add(Convert(cell, typeof(long)));
-                writeBacks.Add(destination.Write(ctx,
-                    ArrayAccess(RingCodec.CellArray(ctx.HeapLocal, cell), Constant(0))));
+                if (outVariable.Name == "_") {
+                    var discardCell = ctx.DeclareTemporary(typeof(int), "discardCell");
+                    seq.Add(Assign(discardCell, Call(ctx.HeapLocal, HeapAllocate,
+                        Convert(NewArrayBounds(typeof(long), Constant(1)), typeof(object)))));
+                    values.Add(Convert(discardCell, typeof(long)));
+                }
+                else {
+                    values.Add(ctx.OutCellHandle(outVariable));
+                }
                 continue;
             }
-            if (modifier == ParameterModifier.Out)
+            if (argument is Variable { IsOut: true })
                 throw new VmCompileRejectedException(
                     $"parameter '{parameter.Name}' of {callee} is not an out parameter.", at: argument);
             var parameterType = CallParameterType(call, i, ctx.Analysis);
@@ -1097,8 +1084,7 @@ public static partial class AbiEmitter {
             var trailing = new List<Node>();
             for (int i = fixedCount; i < arguments.Count; i++) {
                 var argument = arguments[i];
-                if (argument is Variable variable
-                    && ParameterModifierAnalyzer.EffectiveModifier(variable) == ParameterModifier.Out)
+                if (argument is Variable { IsOut: true })
                     throw new VmCompileRejectedException(
                         $"an out argument cannot be passed to params parameter '{parameters[paramsIndex].Name}' of {callee}.",
                         at: argument);
@@ -1106,31 +1092,9 @@ public static partial class AbiEmitter {
             }
             values.Add(PackParamsArray(parameters[paramsIndex], declaredParameters[paramsIndex], trailing, callee, ring, ctx));
         }
-        else {
-            for (int i = providedFixed; i < parameters.Count; i++) {
-                if (IsOutParameter(parameters[i]))
-                    throw new VmCompileRejectedException(
-                        $"out parameter '{parameters[i].Name}' of {callee} requires an out argument.");
-                if (IsErasedGeneric(parameters[i].TypeReference, erasedOwner)) {
-                    var defaultValue = parameters[i].DefaultValue is Constant constant ? constant.Value : null;
-                    values.Add(defaultValue is null
-                        ? Constant(0L)
-                        : Convert(
-                            Call(ctx.HeapLocal, HeapAllocate, Constant(defaultValue, typeof(object))),
-                            typeof(long)));
-                }
-                else {
-                    values.Add(DefaultArgument(parameters[i], declaredParameters[i], ctx));
-                }
-            }
-        }
         seq.AddRange(ring.Steps);
-        return new AstArguments(values, writeBacks);
+        return new AstArguments(values);
     }
-
-    private static bool IsOutParameter(Parameter parameter) =>
-        parameter.Modifier == ParameterModifier.Out
-        || (parameter.Modifier == ParameterModifier.None && parameter.IsOut);
 
     private static Expression PackParamsArray(
         Parameter parameter, IParameter declared, IReadOnlyList<Node> trailing,
@@ -1310,7 +1274,6 @@ public static partial class AbiEmitter {
         // contract, void included), so the caller only moves it into its own slot.
         seq.Add(Assign(ctx.RingVar(result), EmitCallFrame(
             ArrayIndex(Constant(table), Constant(0)), inits, ctx)));
-        seq.AddRange(argumentPlan.WriteBacks);
         if (IsErasedGeneric(definition.ReturnType, method.DeclaringTypeDefinition as AstTypeDefinition)
             && method.MemberTypeDefinition.GetRuntimeType() is { IsValueType: true } returnClr) {
             var raw = ctx.RingVar(result);
@@ -1618,7 +1581,6 @@ public static partial class AbiEmitter {
             inits.AddRange(args);
             seq.Add(Assign(ctx.RingVar(resultSlot),
                 EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx)));
-            seq.AddRange(interfacePlan.WriteBacks);
             seq.Add(ctx.RingVar(resultSlot));
             return Block(seq);
         }
@@ -1706,7 +1668,6 @@ public static partial class AbiEmitter {
             dispatch,
             fallback);
         seq.Add(Assign(ctx.RingVar(resultSlot), dispatchExpr));
-        seq.AddRange(interfacePlan.WriteBacks);
         seq.Add(ctx.RingVar(resultSlot));
         return Block(seq);
     }

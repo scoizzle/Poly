@@ -9,7 +9,6 @@ using static System.Linq.Expressions.Expression;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
-using ParameterModifier = Poly.AbstractSyntax.Nodes.ParameterModifier;
 
 namespace Poly.Interpretation.Vm.Abi;
 
@@ -894,10 +893,6 @@ public static partial class AbiEmitter {
     }
 
     private static Expression EmitParameter(Parameter p, Context ctx) {
-        if (p.Modifier is ParameterModifier.Ref or ParameterModifier.In or ParameterModifier.RefReadonly
-            or ParameterModifier.Scoped or ParameterModifier.This)
-            throw new VmCompileRejectedException(
-                $"parameter modifier '{p.Modifier}' is not supported by the VM.", at: p);
         int slot = ctx.AllocSlot();
         if (ctx.TryGetCapture(p, out int capIndex)) {
             return Assign(ctx.RingVar(slot), EmitCaptureCellValue(ctx, capIndex));
@@ -981,6 +976,8 @@ public static partial class AbiEmitter {
             if (ctx.BoundParameter(v) is { } bound) {
                 if (ctx.TryGetCapture(bound, out int boundCap))
                     return Assign(cellVar, EmitCaptureCell(ctx, boundCap));
+                if (IsOutParameter(bound) || ctx.IsCellBackedParameter(bound))
+                    return Assign(cellVar, ctx.ParameterCellHandle(bound));
                 return Block(
                     Assign(cellVar, NewArrayBounds(typeof(long), Constant(1))),
                     Assign(ArrayAccess(cellVar, Constant(0)), ParameterValue(bound, ctx)));

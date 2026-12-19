@@ -104,4 +104,40 @@ internal abstract record SlotLocation {
         protected override Expression Store(Context ctx, Expression value) =>
             Assign(ArrayAccess(Array, Constant(0)), value);
     }
+
+    /// <summary>A shared <c>out</c> cell whose word is stored in the caller's closed
+    /// type representation. Inside an open generic body the out parameter is seen as
+    /// <c>object</c> (erased <c>T</c>), so a value-type <c>T</c> converts at this
+    /// access boundary: reads box the closed value, writes unbox it back to the
+    /// closed word.</summary>
+    internal sealed record OutCell(Expression Array, Type ClosedClr, Type BodyClr) : SlotLocation {
+        public override Type Representation => LocalType.Of(BodyClr).SlotType;
+
+        public override Expression Read(Context ctx) {
+            var cellWord = ArrayAccess(Array, Constant(0));
+            var closedValue = LocalType.Of(ClosedClr).FromWord(cellWord, ClosedClr, ctx.HeapLocal);
+            if (BodyClr == typeof(object)) {
+                var boxed = Convert(closedValue, typeof(object));
+                return LocalType.Encode(boxed, typeof(object), ctx.HeapLocal);
+            }
+            var bodyValue = Convert(closedValue, BodyClr);
+            return Representation == typeof(long)
+                ? LocalType.Encode(bodyValue, BodyClr, ctx.HeapLocal)
+                : bodyValue;
+        }
+
+        protected override Expression Store(Context ctx, Expression value) {
+            Expression bodyValue = value;
+            if (Representation == typeof(long) && BodyClr == typeof(object))
+                bodyValue = LocalType.Of(typeof(object)).FromWord(value, typeof(object), ctx.HeapLocal);
+            else if (value.Type != BodyClr)
+                bodyValue = Convert(value, BodyClr);
+            var closedValue = Condition(
+                Equal(bodyValue, Constant(null, typeof(object))),
+                Default(ClosedClr),
+                Convert(bodyValue, ClosedClr));
+            var closedWord = LocalType.Encode(closedValue, ClosedClr, ctx.HeapLocal);
+            return Assign(ArrayAccess(Array, Constant(0)), closedWord);
+        }
+    }
 }

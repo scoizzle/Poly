@@ -49,7 +49,7 @@ internal static class PortSupport {
     }
 
     private static MethodDefinitionNode CanonicalArrayMethod() {
-        var parts = new Parameter("parts", ArrayOf(Optional(ObjType))) { IsParams = true };
+        var parts = new Parameter("parts", ArrayOf(Optional(ObjType))) { Modifier = ParameterModifier.Params };
         var builder = new Variable("builder");
         var part = new Variable("part");
         return Method("Canonical", StrType, [parts], new Block([

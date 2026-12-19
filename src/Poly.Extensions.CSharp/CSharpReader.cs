@@ -533,8 +533,11 @@ public static class CSharpReader {
                     throw ModifierRefusal(match, "this", "parameters on a non-extension method");
             }
             return new Parameter(Capture(match, "name"), type, defaultValue) {
-                IsOut = match.PatternName == "param-out",
-                IsParams = match.PatternName == "param-params",
+                Modifier = match.PatternName switch {
+                    "param-out" => ParameterModifier.Out,
+                    "param-params" => ParameterModifier.Params,
+                    _ => ParameterModifier.None,
+                },
                 Attributes = attributes,
             };
         }
@@ -1015,7 +1018,7 @@ public static class CSharpReader {
             if (index >= tails.Count)
                 return acc;
             var tail = tails[index];
-            if (acc is Variable { IsOut: true } or Variable { Modifier: ParameterModifier.Out } && tail.Tokens.Count > 0)
+            if (acc is Variable { IsOut: true } && tail.Tokens.Count > 0)
                 throw GrammarError.Error(
                     "An out argument must be a local variable or parameter; fields and array elements are not supported.",
                     tail.Tokens[0].Line, tail.Tokens[0].Col);

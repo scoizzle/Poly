@@ -9,7 +9,6 @@ using Poly.Introspection.CommonLanguageRuntime;
 using static System.Linq.Expressions.Expression;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
-using ParameterModifier = Poly.AbstractSyntax.Nodes.ParameterModifier;
 using Poly.AbstractSyntax.Analysis;
 
 namespace Poly.Interpretation.Vm.Abi;
@@ -191,7 +190,6 @@ public static partial class AbiEmitter {
         ctx.RingDepth = resultSlot + 1;
         seq.Add(Assign(ctx.RingVar(resultSlot), EmitCallFrame(
             ArrayIndex(Constant(table), Constant(0)), argumentPlan.Words, ctx)));
-        seq.AddRange(argumentPlan.WriteBacks);
         return Block([.. seq, NotEqual(ctx.RingVar(resultSlot), Constant(0L))]);
     }
 
@@ -1332,10 +1330,6 @@ public static partial class AbiEmitter {
     /// here, at the storage boundary, instead of once per use inside the expression that
     /// follows.</summary>
     private static Expression EmitVariable(Variable v, Context ctx) {
-        if (v.Modifier is ParameterModifier.Ref or ParameterModifier.In or ParameterModifier.RefReadonly
-            or ParameterModifier.Scoped or ParameterModifier.This or ParameterModifier.Params)
-            throw new VmCompileRejectedException(
-                $"argument modifier '{v.Modifier}' is not supported by the VM.", at: v);
         if (ctx.Resolve(v) is null)
             throw new VmCompileRejectedException(
                 $"variable '{v.Name}' is not declared in any scope.");

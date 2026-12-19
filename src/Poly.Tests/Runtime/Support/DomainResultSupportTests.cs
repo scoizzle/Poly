@@ -382,6 +382,18 @@ public class DomainResultSupportTests {
     }
 
     [Test]
+    public async Task TryGetValue_OnSuccess_IntValue_ReturnsTrueAndValue() {
+        var run = SupportSides.Start();
+        foreach (var side in new[] { run.A, run.B }) {
+            var result = (side.ResultInt("Success", 41)).Value!;
+            var outcome = result.TryGetValueInt();
+            await Assert.That(outcome.Threw).IsFalse().Because(side.Name + ": " + (outcome.Message ?? ""));
+            await Assert.That(outcome.Value!.Ok).IsTrue().Because(side.Name);
+            await Assert.That(outcome.Value!.Value).IsEqualTo(41).Because(side.Name);
+        }
+    }
+
+    [Test]
     public async Task TryGetValue_PrintsMaybeNullWhenAnnotation_OnParameter() {
         var printed = SupportSides.SupportAssembly.GetType("Poly.Runtime.DomainResult`1")!;
         var parameter = printed.GetMethod("TryGetValue", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)!

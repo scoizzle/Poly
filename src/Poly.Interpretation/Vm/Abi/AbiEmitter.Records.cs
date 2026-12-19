@@ -686,8 +686,12 @@ public static partial class AbiEmitter {
                     && !ReferenceEquals(declared.Syntax, staticType.Syntax)
                     && !SyntaxRuntime.IsAssignable(declared, staticType))
                     continue;
+                var candidate = staticType is { IsClosedGeneric: true }
+                    && ReferenceEquals(declared.Syntax, staticType.Syntax)
+                    ? staticType
+                    : declared;
                 if (!candidates.Any(existing => ReferenceEquals(existing.Syntax, declared.Syntax)))
-                    candidates.Add(declared);
+                    candidates.Add(candidate);
             }
         }
         candidates.Sort((left, right) => InheritanceDepth(right).CompareTo(InheritanceDepth(left)));
@@ -920,7 +924,8 @@ public static partial class AbiEmitter {
                         method.DefinitionNode.Parameters ?? [],
                         caller,
                         instanceSlot: true,
-                        rejection: out _);
+                        rejection: out _,
+                        closedOwner: runtimeType);
                 }
                 catch (Exception) {
                     table = null;

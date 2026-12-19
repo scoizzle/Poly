@@ -281,13 +281,115 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
     /// <summary>Structural identity of this definition, including closed generic arguments.</summary>
     public string TypeIdentity => InterningKey;
 
-    /// <summary>Returns this generic definition closed over <paramref name="arguments"/>, interned on
-    /// its open declaration; returns this definition when the arity is not its own.</summary>
-    public AstTypeDefinition CloseWithArguments(IReadOnlyList<ITypeDefinition> arguments) {
-        var parameters = _node.GenericParameters;
-        if (parameters is null || parameters.Count == 0 || arguments.Count != parameters.Count)
-            return this;
-        return _openDefinition.Close(arguments);
+    /// <summary>Closes this open generic declaration so that it implements the closed interface
+    /// <paramref name="closedInterface"/>: structurally unifies each interface the declaration
+    /// (through its base list) implements against the closed interface to solve this declaration's
+    /// generic parameters. Returns null when no single substitution is solved.</summary>
+    public AstTypeDefinition? CloseToImplement(AstTypeDefinition closedInterface) {
+        if (IsClosedGeneric
+            || !closedInterface.IsClosedGeneric
+            || _node.GenericParameters is not { Count: > 0 } parameters
+            || closedInterface.ClosedTypeArguments is not { } targetArguments)
+            return null;
+        var solutions = new Dictionary<string, AstTypeDefinition>(StringComparer.Ordinal);
+        foreach (var pattern in ImplementedInterfacePatterns(this)) {
+            if (!ReferenceEquals(pattern.Syntax, closedInterface.Syntax)
+                || pattern.ClosedTypeArguments is not { } patternArguments
+                || patternArguments.Count != targetArguments.Count)
+                continue;
+            var substitutions = new Dictionary<string, ITypeDefinition>(StringComparer.Ordinal);
+            var matched = true;
+            for (var i = 0; i < patternArguments.Count && matched; i++)
+                matched = UnifyInterfaceArgument(patternArguments[i], targetArguments[i], parameters, this, substitutions);
+            if (!matched || substitutions.Count != parameters.Count)
+                continue;
+            var arguments = new ITypeDefinition[parameters.Count];
+            for (var i = 0; i < parameters.Count; i++) {
+                if (!substitutions.TryGetValue(parameters[i].Name, out var argument)) {
+                    matched = false;
+                    break;
+                }
+                arguments[i] = argument;
+            }
+            if (!matched)
+                continue;
+            var closed = Close(arguments);
+            solutions[closed.TypeIdentity] = closed;
+        }
+        return solutions.Count == 1 ? solutions.Values.First() : null;
+    }
+
+    private static List<AstTypeDefinition> ImplementedInterfacePatterns(AstTypeDefinition type) {
+        var seen = new HashSet<ITypeDefinition>();
+        var result = new List<AstTypeDefinition>();
+        void Visit(AstTypeDefinition iface) {
+            if (!seen.Add(iface))
+                return;
+            result.Add(iface);
+            if (iface.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Interface } baseInterface)
+                Visit(baseInterface);
+            foreach (var parent in iface.Interfaces.OfType<AstTypeDefinition>())
+                Visit(parent);
+        }
+        for (var current = type; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (current.Form == TypeDeclarationForm.Interface) {
+                Visit(current);
+                break;
+            }
+            if (current.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Interface } directInterface)
+                Visit(directInterface);
+            foreach (var iface in current.Interfaces.OfType<AstTypeDefinition>())
+                Visit(iface);
+        }
+        return result;
+    }
+
+    private static bool UnifyInterfaceArgument(
+        ITypeDefinition pattern, ITypeDefinition target, IReadOnlyList<Parameter> parameters,
+        AstTypeDefinition owner, Dictionary<string, ITypeDefinition> substitutions) {
+        if (pattern is AstGenericParameterTypeDefinition parameter
+            && parameter.DeclaringType is AstTypeDefinition parameterOwner
+            && ReferenceEquals(parameterOwner.Syntax, owner.Syntax)
+            && parameters.Any(own => string.Equals(own.Name, parameter.Name, StringComparison.Ordinal))) {
+            if (substitutions.TryGetValue(parameter.Name, out var existing))
+                return TypeDefinitionExtensions.IsSameType(existing, target);
+            substitutions[parameter.Name] = target;
+            return true;
+        }
+        if (pattern is AstCollectionTypeDefinition patternCollection) {
+            if (!TryCollectionShape(target, out _, out var element)
+                || !TypeDefinitionExtensions.IsSameType(
+                    AstTypeReferenceResolver.CloseCollection(element, patternCollection.Kind), target))
+                return false;
+            return UnifyInterfaceArgument(patternCollection.ElementType, element, parameters, owner, substitutions);
+        }
+        if (pattern is AstTypeDefinition patternType && patternType.GenericParameters.Any()) {
+            if (target is not AstTypeDefinition targetType
+                || !ReferenceEquals(patternType.Syntax, targetType.Syntax)
+                || patternType.ClosedTypeArguments is not { } patternArguments
+                || targetType.ClosedTypeArguments is not { } targetArguments
+                || patternArguments.Count != targetArguments.Count)
+                return false;
+            for (var i = 0; i < patternArguments.Count; i++)
+                if (!UnifyInterfaceArgument(patternArguments[i], targetArguments[i], parameters, owner, substitutions))
+                    return false;
+            return true;
+        }
+        return TypeDefinitionExtensions.IsSameType(pattern, target);
+    }
+
+    private static bool TryCollectionShape(ITypeDefinition type, out CollectionKind kind, out ITypeDefinition element) {
+        if (type is AstCollectionTypeDefinition collection) {
+            kind = collection.Kind;
+            element = collection.ElementType;
+            return true;
+        }
+        kind = default;
+        element = null!;
+        if (type.System.ElementType(type) is not { } sequenceElement)
+            return false;
+        element = sequenceElement;
+        return true;
     }
 
     /// <summary>Substitutes the generic parameters of <paramref name="closedOwner"/> with its closed

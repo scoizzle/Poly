@@ -173,7 +173,8 @@ public static partial class AbiEmitter {
             method.DefinitionNode.Parameters ?? [],
             ctx,
             instanceSlot: false,
-            rejection: out var rejection);
+            rejection: out var rejection,
+            closedOwner: ClosedOwnerForType(method.DeclaringTypeDefinition as AstTypeDefinition, ctx));
         if (table is null)
             throw new VmCompileRejectedException(
                 $"user-defined operator '{kind}' on '{leftDef.Name}' could not be compiled. {Reason(rejection)}");
@@ -566,7 +567,7 @@ public static partial class AbiEmitter {
                     Constant($"Member '{m.MemberName}' requires a non-null instance."))));
             var interfacePrelude = Block(ring.Steps.Count > 0 ? [.. ring.Steps, interfaceGuard] : [interfaceGuard]);
             return EmitInterfacePropertyRead(
-                interfaceProperty, interfaceType, interfaceReceiver, instanceSlot.Read, ring.Base, ctx, interfacePrelude);
+                interfaceProperty, interfaceType, interfaceReceiver, instanceSlot.Read, ring.Base, ctx, interfacePrelude, m);
         }
 
         if (resolved is AstPropertyDefinition computedProperty && HasComputedGetter(computedProperty)) {
@@ -620,7 +621,7 @@ public static partial class AbiEmitter {
     /// always runs its interface body. Diamond ambiguity fails closed.</summary>
     private static Expression EmitInterfacePropertyRead(
         AstPropertyDefinition interfaceProperty, AstTypeDefinition interfaceType,
-        Expression instanceObj, Expression receiverWord, int resultSlot, Context ctx, Expression prelude) {
+        Expression instanceObj, Expression receiverWord, int resultSlot, Context ctx, Expression prelude, Node at) {
         if (interfaceProperty.Definition.IsSealed) {
             if (interfaceProperty.Definition.Getter?.Body is null)
                 throw new VmCompileRejectedException(
@@ -637,23 +638,27 @@ public static partial class AbiEmitter {
                     continue;
                 if (declared.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
                     continue;
-                if (!SyntaxRuntime.IsAssignable(declared, interfaceType))
+                var candidate = ClosedInterfaceCandidate(declared, interfaceType);
+                if (candidate is null)
                     continue;
-                var concrete = FindConcreteProperty(declared, interfaceProperty.Name, interfaceType);
+                var concrete = FindConcreteProperty(candidate, interfaceProperty.Name, interfaceType);
                 if (concrete is not null) {
-                    branches.Add((declared, concrete, null, null));
+                    branches.Add((candidate, concrete, null, null));
                     continue;
                 }
-                var defaults = DefaultInterfaceProperties(declared, interfaceProperty, interfaceType);
+                var defaults = DefaultInterfaceProperties(candidate, interfaceProperty, interfaceType);
                 if (defaults.Count > 1)
                     throw new VmCompileRejectedException(
-                        $"interface property implementation '{declared.Name}.{interfaceProperty.Name}' is ambiguous: {defaults.Count} default implementations match.");
+                        $"interface property implementation '{candidate.Name}.{interfaceProperty.Name}' is ambiguous: {defaults.Count} default implementations match.");
                 if (defaults.Count == 1)
-                    branches.Add((declared, null, defaults[0].Interface, defaults[0].Property));
+                    branches.Add((candidate, null, defaults[0].Interface, defaults[0].Property));
                 else
-                    branches.Add((declared, null, null, null));
+                    branches.Add((candidate, null, null, null));
             }
         }
+        if (branches.Count == 0 && interfaceType.IsClosedGeneric)
+            throw new VmCompileRejectedException(
+                $"interface property '{interfaceType.Name}.{interfaceProperty.Name}' has no closed Syntax implementation in this program.", at: at);
         branches.Sort((a, b) => InheritanceDepth(b.Type).CompareTo(InheritanceDepth(a.Type)));
 
         Expression noImplementation = Throw(

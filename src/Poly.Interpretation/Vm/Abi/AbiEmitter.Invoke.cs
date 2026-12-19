@@ -1508,6 +1508,9 @@ public static partial class AbiEmitter {
                 branchTypes.Add((candidate, null, defaults.Count == 1 ? defaults[0] : null));
             }
         }
+        if (branchTypes.Count == 0 && interfaceType.IsClosedGeneric)
+            throw new VmCompileRejectedException(
+                $"interface method '{interfaceType.Name}.{interfaceMethod.Name}' has no closed Syntax implementation in this program.", at: member);
         branchTypes.Sort((a, b) => InheritanceDepth(b.Type).CompareTo(InheritanceDepth(a.Type)));
 
         var instanceObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(receiverWord, typeof(int)));
@@ -1563,14 +1566,12 @@ public static partial class AbiEmitter {
     }
 
     private static AstTypeDefinition? ClosedInterfaceCandidate(AstTypeDefinition declared, AstTypeDefinition interfaceType) {
-        if (SyntaxRuntime.IsAssignable(declared, interfaceType))
-            return declared;
-        if (!interfaceType.IsClosedGeneric
-            || interfaceType.ClosedTypeArguments is not { } arguments
-            || declared.GenericParameters.Count() != arguments.Count)
-            return null;
-        var closed = declared.CloseWithArguments(arguments);
-        return SyntaxRuntime.IsAssignable(closed, interfaceType) ? closed : null;
+        if (interfaceType.IsClosedGeneric && declared.GenericParameters.Any()) {
+            var closed = declared.CloseToImplement(interfaceType);
+            if (closed is not null && SyntaxRuntime.IsAssignable(closed, interfaceType))
+                return closed;
+        }
+        return SyntaxRuntime.IsAssignable(declared, interfaceType) ? declared : null;
     }
 
     private static Expression CompileInterfaceCall(

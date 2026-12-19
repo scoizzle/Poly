@@ -46,6 +46,21 @@ public class DecisionTableAgreementTests {
     }
 
     [Test]
+    [MethodDataSource(nameof(DomainNames))]
+    public async Task DecisionTable_RowsAgreeBetweenSimulationAndPrintedModule_WithTraceListener(string domainName) {
+        var table = Table(domainName);
+        using var capture = VmTraceCapture.Start();
+        var problems = new List<string>();
+        foreach (var result in table.Scenario.RunRows(table.Rows))
+            problems.AddRange(DecisionTable.DivergenceProblems(result));
+        await Assert.That(string.Join("\n", problems)).IsEmpty()
+            .Because($"decision table with trace listener for '{domainName}' ({table.Rows.Count} rows) diverged:\n"
+                + string.Join("\n", problems));
+        await Assert.That(capture.All.Any(activity => activity.Name == "vm.run")).IsTrue()
+            .Because(capture.Dump());
+    }
+
+    [Test]
     public async Task Coverage_EveryEntityAndAction_HasARowOrStatedExclusion() {
         var problems = new List<string>();
         var tables = Tables.Value;

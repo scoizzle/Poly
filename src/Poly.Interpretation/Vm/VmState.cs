@@ -40,11 +40,50 @@ public sealed class VmState : IDisposable {
     /// <see cref="DebugHook"/>. Kept for API compatibility.</summary>
     public Action<VmState>? DebugInterrupt { get; set; }
 
+    private Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? _debugHook;
+    private Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? _traceHook;
+    private Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? _combinedHook;
+
     /// <summary>Invoked before each AST statement in Normal mode when non-null.
     /// Receives the current <see cref="Node"/>, a <see cref="ReadOnlySpan{T}"/>
     /// over the current frame's slots, and the <see cref="Heap"/>. The span is
-    /// built at compile time; the guard is a single null check.</summary>
-    public Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? DebugHook { get; set; }
+    /// built at compile time; the guard is a single null check.
+    /// <para>Composes with <see cref="VmTracer"/>: the tracer attaches through a
+    /// separate slot, and this property reads the chained hook so a debugger and
+    /// a tracer observe the same run without either clobbering the other.</para></summary>
+    public Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? DebugHook {
+        get => _combinedHook;
+        set {
+            _debugHook = value;
+            RebuildCombinedHook();
+        }
+    }
+
+    /// <summary>The tracer's own statement slot. Kept separate from
+    /// <see cref="DebugHook"/> so attaching a tracer never clobbers a debugger
+    /// hook and detaching a debugger never silences the tracer.</summary>
+    internal Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? TraceHook {
+        get => _traceHook;
+        set {
+            _traceHook = value;
+            RebuildCombinedHook();
+        }
+    }
+
+    /// <summary>The domain element path inherited from an enclosing simulation
+    /// activity, tagged onto VM trace activities when a node carries none.</summary>
+    internal string? TraceElementPath { get; set; }
+
+    private void RebuildCombinedHook() {
+        var debug = _debugHook;
+        var trace = _traceHook;
+        _combinedHook = debug is null ? trace
+            : trace is null ? debug
+            : (node, locals, heap) => {
+                debug(node, locals, heap);
+                trace(node, locals, heap);
+            };
+    }
 
     /// <summary>Maximum number of loop iterations before the VM throws.
     /// Set to -1 (default) for unlimited iterations. Honored only in

@@ -445,11 +445,13 @@ public class ContributedMethodTests {
 
     private static void CompileGenerated(string source) {
         var references = RoslynReferences.PlatformAndTestOutput;
-        var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(
-            "#nullable enable\n" + source);
+        var trees = new[] {
+            Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("#nullable enable\n" + source),
+            Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(SupportSides.SupportUnitText()),
+        };
         var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
             "GeneratedDbContextPort",
-            [tree],
+            trees,
             references,
             new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(
                 Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
@@ -579,7 +581,7 @@ public class ContributedMethodTests {
 
         public ConstraintContribution Compile(ConstraintCompileRequest request) {
             var storage = _requireStorage ? request.RequireStorage() : null;
-            var dbType = TypeReference.To(typeof(IStoragePort));
+            var dbType = new NamedTypeReference("Poly.Runtime.IStoragePort");
             var text = TypeReference.To(typeof(string));
             var existsDb = new Parameter("db", dbType);
             var existsCode = new Parameter("code", text);
@@ -721,7 +723,7 @@ public class ContributedMethodTests {
 
         public ConstraintContribution Compile(ConstraintCompileRequest request) {
             var type = request.Property.Name == "Code"
-                ? TypeReference.To(typeof(IStoragePort))
+                ? new NamedTypeReference("Poly.Runtime.IStoragePort")
                 : TypeReference.To(typeof(string));
             var db = new Parameter("db", type);
             var value = request.ParameterOn("Create")

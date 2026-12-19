@@ -7,7 +7,7 @@ namespace Poly.Tests.Interpretation;
 
 /// <summary>
 /// The Poly.Runtime result family as Syntax: DomainFailureKind, DomainFailure, IDomainResult,
-/// DomainResult and DomainResult&lt;T&gt;, matching src/Poly.Runtime/*.cs (sealed records, private
+/// DomainResult and DomainResult&lt;T&gt;, matching the generated support scaffold (sealed records, private
 /// constructors, static factories, get-only/computed properties, PrintMembers, and the sealed
 /// default interface property). 16c owns the real RuntimeSupport; this is the proof's builder.
 /// </summary>

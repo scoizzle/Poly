@@ -3,7 +3,6 @@ using Poly.Compilation;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.Product;
 using Poly.Extensions.Storage;
-using Poly.Runtime;
 using Poly.Tests.TestHelpers;
 
 namespace Poly.Tests.DomainModeling.Lowering;
@@ -61,7 +60,7 @@ public class CreateNullElementTests {
         // The reporter's call: Shipment.Create(5m, "SHIP-6", …, legs: new Leg?[] { null }).
         var legs = Array.CreateInstance(leg, 1);
         var result = ExportedCSharp.InvokeCreate(shipment,
-            ("weightKg", 5L), ("reference", "SHIP-6"), ("legs", legs), ("db", new InMemoryStoragePort()));
+            ("weightKg", 5L), ("reference", "SHIP-6"), ("legs", legs), ("db", PrintedSupport.New(assembly, "InMemoryStoragePort")));
 
         var isSuccess = (bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!;
         await Assert.That(isSuccess).IsFalse();
@@ -73,13 +72,13 @@ public class CreateNullElementTests {
 
         // An omitted collection is still no element at all: the constructor's empty list, not a refusal.
         var omitted = ExportedCSharp.InvokeCreate(shipment,
-            ("weightKg", 5L), ("reference", "SHIP-7"), ("db", new InMemoryStoragePort()));
+            ("weightKg", 5L), ("reference", "SHIP-7"), ("db", PrintedSupport.New(assembly, "InMemoryStoragePort")));
         await Assert.That((bool)omitted.GetType().GetProperty("IsSuccess")!.GetValue(omitted)!).IsTrue();
 
         // An empty collection is the same answer, so the guard tests elements and not the collection.
         var empty = ExportedCSharp.InvokeCreate(shipment,
             ("weightKg", 5L), ("reference", "SHIP-8"), ("legs", Array.CreateInstance(leg, 0)),
-            ("db", new InMemoryStoragePort()));
+            ("db", PrintedSupport.New(assembly, "InMemoryStoragePort")));
         await Assert.That((bool)empty.GetType().GetProperty("IsSuccess")!.GetValue(empty)!).IsTrue();
     }
 

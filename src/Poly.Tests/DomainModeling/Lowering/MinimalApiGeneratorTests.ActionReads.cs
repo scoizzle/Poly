@@ -766,10 +766,10 @@ public partial class MinimalApiGeneratorTests {
     [MethodDataSource(nameof(WhitelistEntries))]
     public async Task ActionReads_WhitelistEntry_IsTheOnlyReasonTheCallIsFollowed(string entry) {
         var customer = new Member(new ThisReference(), "Customer");
-        var policy = new Invoke(new Member(TypeReference.To(typeof(DomainFailure)), "Policy"), new Constant("m"), customer);
+        var policy = new Invoke(new Member(new TypeReference("Poly.Runtime.DomainFailure"), "Policy"), new Constant("m"), customer);
         var resultOfCustomer = new NamedTypeReference("DomainResult", TypeArguments: [new NamedTypeReference("Customer")]);
         var (call, expected) = entry switch {
-            "Poly.Runtime.ActionScope.*" => ((Node)new Invoke(new Member(TypeReference.To(typeof(ActionScope)), "Touch"), customer), "this{Customer}"),
+            "Poly.Runtime.ActionScope.*" => ((Node)new Invoke(new Member(new TypeReference("Poly.Runtime.ActionScope"), "Touch"), customer), "this{Customer}"),
             "System.Object.ReferenceEquals" => (new Invoke(new Member(TypeReference.To(typeof(object)), "ReferenceEquals"), customer, customer), "this{Customer}"),
             "Poly.Runtime.DomainResult.Success" => (new Assignment(new Variable("n"),
                 new Member(new Member(new Member(new Invoke(new Member(resultOfCustomer, "Success"), customer), "Value"), "Region"), "Name")),
@@ -777,7 +777,7 @@ public partial class MinimalApiGeneratorTests {
             "Poly.Runtime.DomainResult.Failure" => (new Invoke(new Member(resultOfCustomer, "Failure"), customer), "this{Customer}"),
             "Poly.Runtime.DomainFailure.*" => (policy, "this{Customer}"),
             "Poly.Runtime.DomainFailure.At" => (new Invoke(new Member(
-                new Invoke(new Member(TypeReference.To(typeof(DomainFailure)), "Policy"), new Constant("m"), new Constant("p")), "At"), customer),
+                new Invoke(new Member(new TypeReference("Poly.Runtime.DomainFailure"), "Policy"), new Constant("m"), new Constant("p")), "At"), customer),
                 "this{Customer}"),
             "Poly.Runtime.IStoragePort.*" => (new Invoke(new Member(new Parameter("db"), "Exists"), new Constant("Widget"), new Constant("Code"), new Constant("x")), "this{}"),
             _ => throw new InvalidOperationException($"No test for whitelist entry '{entry}'."),
@@ -876,7 +876,7 @@ public partial class MinimalApiGeneratorTests {
                 typeof(Node).Assembly, typeof(MinimalApiGenerator).Assembly, typeof(PolyCompiler).Assembly,
                 typeof(Poly.DslCompiler.DslCompiler).Assembly, typeof(Poly.Extensions.Storage.Sqlite.SqliteLibrary).Assembly,
                 typeof(Poly.Extensions.Storage.SqlServer.SqlServerLibrary).Assembly, typeof(Poly.Extensions.Storage.MySql.MySqlLibrary).Assembly,
-                typeof(Poly.Mcp.Surface.PolySurfaceTools).Assembly, typeof(IStoragePort).Assembly,
+                typeof(Poly.Mcp.Surface.PolySurfaceTools).Assembly,
             }
             .Distinct()
             .SelectMany(a => a.GetTypes())

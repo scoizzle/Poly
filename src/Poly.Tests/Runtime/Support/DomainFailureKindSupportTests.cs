@@ -5,8 +5,26 @@ namespace Poly.Tests.Runtime.Support;
 /// <summary>
 /// The support <c>DomainFailureKind</c> enum is generated from the single DomainModeling
 /// <see cref="FailureKind"/> source; both sides name the same closed members in contract order.
+/// The contract values are pinned independently of the enum so a reorder is a visible diff.
 /// </summary>
 public class DomainFailureKindSupportTests {
+    static readonly (string Name, int Value)[] ContractKinds = [
+        ("Required", 0),
+        ("Range", 1),
+        ("Length", 2),
+        ("Pattern", 3),
+        ("Enum", 4),
+        ("Unique", 5),
+        ("Stage", 6),
+        ("Policy", 7),
+        ("Link", 8),
+        ("Arithmetic", 9),
+        ("Argument", 10),
+        ("Cascade", 11),
+        ("Conflict", 12),
+        ("Constraint", 13),
+    ];
+
     [Test]
     public async Task Enum_MembersMatchTheSingleSource_OnBothSides() {
         var expected = string.Join(",", Enum.GetNames<FailureKind>());
@@ -19,20 +37,21 @@ public class DomainFailureKindSupportTests {
     }
 
     [Test]
-    public async Task Enum_FullNameValueSets_MatchTheClrContract() {
-        static string Set<T>() where T : struct, Enum =>
-            string.Join(",", Enum.GetValues<T>().Select(static v => $"{v}={(int)(object)v}").OrderBy(static s => s, StringComparer.Ordinal));
-        await Assert.That(Set<FailureKind>()).IsEqualTo(Set<Poly.Runtime.DomainFailureKind>());
-    }
-
-    [Test]
-    public async Task Enum_NumericValues_MatchTheSingleSourceAndClrContract() {
+    public async Task Enum_NumericValues_MatchTheContractValues_OnBothSides() {
         var printed = SupportSides.SupportAssembly.GetType("Poly.Runtime.DomainFailureKind")!;
-        foreach (var kind in Enum.GetValues<FailureKind>()) {
-            var name = kind.ToString();
-            var printedValue = Convert.ToInt32(Enum.Parse(printed, name));
-            await Assert.That(printedValue).IsEqualTo((int)kind).Because(name);
-            await Assert.That((int)Enum.Parse<Poly.Runtime.DomainFailureKind>(name)).IsEqualTo((int)kind).Because(name);
+        await Assert.That(string.Join(",", Enum.GetNames(printed)))
+            .IsEqualTo(string.Join(",", ContractKinds.Select(static row => row.Name)));
+        foreach (var (name, value) in ContractKinds) {
+            await Assert.That((int)Enum.Parse(printed, name)).IsEqualTo(value).Because(name);
+            await Assert.That((int)Enum.Parse<FailureKind>(name)).IsEqualTo(value).Because(name);
+        }
+
+        var run = SupportSides.Start();
+        foreach (var (name, value) in ContractKinds) {
+            var numeric = run.B.EnumMemberName("DomainFailureKind", name);
+            await Assert.That(numeric.Threw).IsFalse().Because(numeric.Message ?? "");
+            await Assert.That(numeric.Value).IsEqualTo(name);
+            await Assert.That((int)Enum.Parse<FailureKind>(name)).IsEqualTo(value);
         }
     }
 

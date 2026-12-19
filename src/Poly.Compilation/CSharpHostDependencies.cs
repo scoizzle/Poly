@@ -3,8 +3,8 @@ namespace Poly.Compilation;
 /// <summary>
 /// What printed C# needs from the project that compiles it (#490): the target framework the
 /// generated support and entity code target, and EF Core when a generated DbContext is included.
-/// The support code (<c>Poly.Runtime</c>) is part of the emitted files, so no runtime package or
-/// project reference is needed.
+/// The support source is part of the emitted files, so no runtime package or project reference
+/// is needed.
 /// </summary>
 public static class CSharpHostDependencies {
     /// <summary>The target framework the generated code targets.</summary>

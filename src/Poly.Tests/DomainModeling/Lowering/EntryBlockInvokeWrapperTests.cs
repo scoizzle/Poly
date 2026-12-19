@@ -38,11 +38,11 @@ public class EntryBlockInvokeWrapperTests {
         await Assert.That(make.Failure!.Guard).IsEqualTo("Never");
         await Assert.That(make.Failure.ElementPath).IsEqualTo("Holder.Make.Kid.Fails");
         await Assert.That(ModuleReads.Related(exec, "kids", holder).Count).IsEqualTo(0);
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(exec.ActionScopeHasOpenScope).IsFalse();
         // The executor is not left broken: an ordinary action on the same instance still commits.
         await Assert.That(exec.Invoke(holder, "Touch").Succeeded).IsTrue();
         await Assert.That(holder.Bag["Note"]).IsEqualTo("touched");
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(exec.ActionScopeHasOpenScope).IsFalse();
     }
 
     // #825's simulator half: a bare Create used to succeed with the failure dropped.
@@ -55,7 +55,7 @@ public class EntryBlockInvokeWrapperTests {
         await Assert.That(created.Succeeded).IsFalse();
         await Assert.That(created.Failure!.Guard).IsEqualTo("Never");
         await Assert.That(created.Failure.ElementPath).IsEqualTo("Kid.Fails");
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(exec.ActionScopeHasOpenScope).IsFalse();
     }
 
     // #825's generated C# half: it compiles with warnings as errors (it was CS0127) and agrees with the simulator on
@@ -97,6 +97,6 @@ public class EntryBlockInvokeWrapperTests {
         await Assert.That(make.Succeeded).IsTrue();
         var kid = ModuleReads.Related(exec, "kids", holder).Single();
         await Assert.That(kid.Bag["Count"]).IsEqualTo(1L);
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(exec.ActionScopeHasOpenScope).IsFalse();
     }
 }

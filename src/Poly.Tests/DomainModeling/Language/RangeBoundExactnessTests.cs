@@ -62,7 +62,7 @@ public class RangeBoundExactnessTests {
         await Assert.That(source).Contains("9223372036854775806");
 
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(source, "RangeExactParity");
-        var port = new InMemoryStoragePort();
+        var port = PrintedSupport.New(assembly, "InMemoryStoragePort");
         var p = TryCreate(assembly, "Bnd", ("P", (object?)9007199254740993L), ("db", (object?)port));
         var q = TryCreate(assembly, "Bnd", ("Q", (object?)9223372036854775807L), ("db", (object?)port));
 
@@ -244,7 +244,7 @@ public class RangeBoundExactnessTests {
 
         var source = new CSharpGenerator().Generate(session.Lower(domain, analysis.RequireClean()));
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(source, "DecimalBoundGuard");
-        var printed = TryCreate(assembly, "D", ("db", (object?)new InMemoryStoragePort()));
+        var printed = TryCreate(assembly, "D", ("db", (object?)PrintedSupport.New(assembly, "InMemoryStoragePort")));
         var printedBump = TryInvoke(printed.Instance!, "Bump", ("v", 9223372036854775807L));
 
         await Assert.That(simulated.Succeeded).IsFalse();

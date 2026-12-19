@@ -91,7 +91,7 @@ These override AGENTS.md's temporary charter where they differ:
 | Platform neutrality | DomainModeling may name CLR types through the neutral CLR type system; it hard-codes no C#, SQL or target semantics | 4, 6, 8 |
 | Core library list | Core keeps no storage. The composition root (`poly` command, MCP host) registers StorageFacet, PersistenceEmit and Tests as the default library set, so a domain with no `uses` line behaves exactly as today (CORE.md:107) | 11 |
 | Front-end contract | `IFrontEnd` is defined in the slice that moves the DSL out, with the `.poly` DSL as its first real consumer. Facets stay on entities/members through the existing `SessionBuilder.Annotations`; no new facet kinds (actions/stages/relationships) until a front end needs them | 9, 10 |
-| Runtime | No Poly runtime library ships with customer code. The split keeps `Poly.Runtime` as a BCL-only leaf; slice 16 dissolves it right after the split, in this stream | 16 |
+| Runtime | No Poly runtime library ships with customer code. Slice 16 deleted the CLR `Poly.Runtime` leaf; generated apps carry the support scaffold emitted from `Poly.DomainModeling.Runtime.Support` | 16 |
 | Storage proof | Oracle is **not** in this stream; the existing SQLite/SQL Server/MySQL modules prove the storage seams. Oracle is its own later issue | — |
 | Charter exit | Approved: the final slice edits AGENTS.md — deletes the platform refactor charter section, rewrites Placement/Build/Test for the `src/` modules | 15 |
 
@@ -105,7 +105,6 @@ renamed `DomainModuleLowering`.
 Lowest first; **a project may reference only projects to its left**.
 
 ```text
-leaf:         Poly.Runtime (BCL-only generated-code contract; stays until slice 16)
 core:         Poly.Grammar
               → Poly.Introspection (type/member/type-system contracts + CLR provider)
               → Poly.AbstractSyntax (AST + analysis in one module;
@@ -139,9 +138,9 @@ Rules:
   seam, never by changing a core node meaning.
 - No shared helper project (`Poly.Extensions` helper folder is retired, not a
   `Poly.Utilities`/`Poly.Core` library).
-- **No Poly runtime library ships with customer code** is the end goal; the
-  split itself keeps `Poly.Runtime` as a leaf (it is outside all cycles), and
-  slice 16 is the owner-approved runtime-elimination row.
+- **No Poly runtime library ships with customer code**: the CLR `Poly.Runtime`
+  leaf is deleted and generated apps carry the support scaffold emitted from
+  `src/Poly.DomainModeling/Runtime/Support/`.
 
 ## Naming and structure changes
 
@@ -176,11 +175,11 @@ Rules:
   → `LibraryCatalog`, `AddDomainExtensionChange` → `AddDomainLibraryChange`,
   docs and MCP tool text say "library". "Extension" then means only a
   `Poly.Extensions.*` module project. The DSL keyword `uses` is unchanged.
-- **`Poly.Runtime`** stays a 17-file BCL-only leaf for the split. Its one
-  wrong-way namespace (`ConstraintFailureException` in
-  `Poly.DomainModeling.Runtime`) is renamed to `Poly.Runtime` in slice 3. The
-  package is not shipped to customer code in the end state; dissolving it is
-  slice 16 (see below), not a rushed step inside the split.
+- **`Poly.Runtime`** is deleted (slice 16). The generated-app support scaffold
+  (`DomainFailure`, `DomainResult`, `ActionScope`, `KeyCodec`,
+  `InMemoryStoragePort`, `IStoragePort`, ...) is built once as Syntax in
+  `src/Poly.DomainModeling/Runtime/Support/` and printed as `Poly.Runtime.cs`;
+  the Product HTTP status table prints as `Poly.Runtime.Http.cs`.
 
 ## Current project inventory (master @ `8323bf18`)
 
@@ -234,7 +233,7 @@ namespace/module graph has one large cycle and many two-way axes.
 `Ast → Introspection` is 10 files (not one) and is leftward/allowed. Other map
 edges that look wrong are allowed by order: `Analysis → Ast/Introspection` is
 leftward; `Interpretation → Analysis/Ast/Introspection` and `DomainModeling →
-Interpretation/Ast/Introspection/Analysis/Grammar/Runtime` are leftward;
+Interpretation/Ast/Introspection/Analysis/Grammar` are leftward;
 `CSharp → Ast/Introspection/Grammar/Analysis/Interpretation` is leftward for
 the extension module; host/pack downward edges stay.
 
@@ -298,10 +297,10 @@ existing projects (slice 1) and to each later extraction slice.
 
 ### Leaf and core (low → high)
 
-- **`Poly.Runtime`** (17 files, BCL-only, no Poly refs) — moves to
-  `src/Poly.Runtime` in slice 1 and stays a leaf until slice 16; slice 3 renames
-  its one namespace outlier. End state: no runtime library shipped; generated
-  apps emit their own support (slice 16 detail).
+- **`Poly.Runtime`** — deleted in slice 16e; no runtime library ships, and
+  generated apps emit the support scaffold from
+  `src/Poly.DomainModeling/Runtime/Support/` as `Poly.Runtime.cs` (plus
+  `Poly.Runtime.Http.cs` for HTTP domains).
 - **`Poly.Grammar`** (`src/Poly.Grammar`) — move `Poly/Grammar/` (20 files).
   No Poly dependencies. It is the foundational, format-neutral IO grammar
   engine **and port definition for both reading/parsing and writing/emitting**:
@@ -710,25 +709,23 @@ green, and its diff is confined to the slice paths; a red slice never merges.
     allow-list entries and guard exceptions; delete the AGENTS.md platform
     refactor charter section and rewrite its Placement/Build/Test lines for the
     `src/` modules (owner approved 2026-12-17).
-16. **Dissolve `Poly.Runtime` (owner approved 2026-12-17; runs right after
-    slice 15 in this stream).** Not part of the 15 split slices; required to reach the owner's "no runtime library
-    shipped" end state but needs its own design:
-    - single source for the support scaffold (no twin executable copies of
-      `ActionScope`/`KeyCodec`/`InMemoryStoragePort`); simulation and shipped
-      binary must agree, with the LESSONS.md:13 decision-table test landing first;
-    - choose an app/server namespace without colliding with user types
-      (`Principal`, `ActionScope`, `DomainFailure`, `KeyCodec`, etc.) or prove
-      reserved-name coverage; no print-time emitter patch;
-    - replace CLR-type-identity lowering (`TypeReference.To<ActionScope>()`
-      in 10 files) and `NamedTypeReference("Poly.Runtime.IActionScoped")` with
-      the single-source scaffold model; update `Poly.Extensions.Product` (7
-      files, whitelist strings), `demo/Poly.RestApi` (7), `CSharpHostDependencies`,
-      `CSharpWriter`, `scripts/run-probe.sh`, DSL guide, CORE;
-    - replace/remove the 5 `PolyRuntimePackageTests` that pin the assembly as a
-      stated test change; delete `Poly.Runtime.csproj`/PackageId;
-    - fresh-context review by another model family because it touches the auth
-      contract (`Principal`, `PolicyRequest`, `IPolicyEvaluator`) and generated
-      public contracts; add simulation-vs-binary agreement tests.
+16. **Dissolve `Poly.Runtime` (shipped, owner approved 2026-12-17).** The CLR
+    `Poly.Runtime` leaf is deleted and no runtime library ships:
+    - the single source for the support scaffold is `RuntimeSupport` Syntax in
+      `src/Poly.DomainModeling/Runtime/Support/`, printed as `Poly.Runtime.cs`
+      and executed on the VM, with the simulation-vs-binary decision-table
+      tests agreeing;
+    - lowering, emit and the simulation host reference the scaffold Syntax
+      and generated `Poly.Runtime` names; `Poly.Extensions.Product` emits the
+      HTTP status table as `Poly.Runtime.Http.cs`; `CSharpHostDependencies`
+      names no runtime package; the shared `Poly.Runtime` namespace stays with
+      the reserved-name coverage;
+    - the `PolyRuntimePackageTests` moved to the two-sided support tests and
+      the module architecture guard (which rejects any reintroduced
+      `Poly.Runtime` project or reference); the CLR-only tests for `Principal`,
+      `PolicyRequest`, `IPolicyEvaluator`, `IVersioned`, `AsyncDomainResult`
+      and `IStorageJournal`/`Begin(journal)` were removed per owner decision 3
+      (those types are dropped).
 
 Slice count: **15 split slices + 1 post-split runtime row**, Grammar first.
 Slices 11–13 may split into smaller PRs if diff too large; order is core

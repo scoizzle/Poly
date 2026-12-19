@@ -1,6 +1,3 @@
-using PortContract = Poly.Runtime.IStoragePort;
-using RuntimePort = Poly.Runtime.InMemoryStoragePort;
-
 namespace Poly.Tests.Runtime.Support;
 
 /// <summary>
@@ -111,23 +108,4 @@ public class StoragePortSupportTests {
         }
     }
 
-    [Test]
-    public async Task Port_ReferenceImplementation_MatchesTheContract() {
-        PortContract clr = new RuntimePort();
-        var run = SupportSides.Start();
-        var printed = run.A.NewPort();
-        var vm = run.B.NewPort();
-
-        await Assert.That(clr.Exists("Patron", "Email", "a@b.c")).IsFalse();
-        await Assert.That(printed.Exists("Patron", "Email", "a@b.c").Value).IsFalse();
-        await Assert.That(vm.Exists("Patron", "Email", "a@b.c").Value).IsFalse();
-
-        await Assert.That(clr.TryReserve("Patron", "Email", "a@b.c")).IsTrue();
-        await Assert.That(printed.TryReserve("Patron", "Email", "a@b.c").Value).IsTrue();
-        await Assert.That(vm.TryReserve("Patron", "Email", "a@b.c").Value).IsTrue();
-
-        await Assert.That(clr.TryReserve("Patron", "Email", "a@b.c")).IsFalse();
-        await Assert.That(printed.TryReserve("Patron", "Email", "a@b.c").Value).IsFalse();
-        await Assert.That(vm.TryReserve("Patron", "Email", "a@b.c").Value).IsFalse();
-    }
 }

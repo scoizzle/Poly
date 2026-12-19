@@ -197,7 +197,7 @@ public sealed class CreateDeclarationOrderTests {
 
         var asm = ExportedCSharp.CompileAndLoad(Print(domain, analysis));
         var parameters = CreateMethodInfo(asm.GetType("Pet")!).GetParameters()
-            .Where(p => p.ParameterType != typeof(Poly.Runtime.IStoragePort))
+            .Where(p => p.ParameterType != PrintedSupport.Type(asm, "IStoragePort"))
             .ToArray();
         var nullability = new NullabilityInfoContext();
 

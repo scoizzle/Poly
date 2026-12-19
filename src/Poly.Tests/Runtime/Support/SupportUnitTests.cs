@@ -52,6 +52,37 @@ public class SupportUnitTests {
     }
 
     [Test]
+    public async Task PrintedSupport_DeclaresTheStoragePortAndItsInMemoryImplementation() {
+        var port = PrintedSupport.Type(SupportSides.SupportAssembly, "IStoragePort");
+        var memory = PrintedSupport.Type(SupportSides.SupportAssembly, "InMemoryStoragePort");
+
+        await Assert.That(port.FullName).IsEqualTo("Poly.Runtime.IStoragePort");
+        await Assert.That(memory.GetInterfaces().Any(type => type == port)).IsTrue();
+    }
+
+    [Test]
+    public async Task NoClrPolyRuntimeAssembly_IsLoadedInTheTestProcess() {
+        // Replaces the assembly-load pin: with the Poly.Runtime project deleted, no shipped or
+        // test assembly carries a Poly.Runtime.dll; the support types are source in each app.
+        var loaded = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(static assembly => assembly.GetName().Name)
+            .Where(static name => string.Equals(name, "Poly.Runtime", StringComparison.Ordinal))
+            .ToArray();
+        await Assert.That(loaded).IsEmpty();
+    }
+
+    [Test]
+    public async Task CSharpHostDependencies_TargetTheSupportScaffoldFramework() {
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.TargetFramework).IsEqualTo("net11.0");
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(["Widget.cs"]))
+            .IsEqualTo("a net11.0 project");
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.RequiresEntityFrameworkCore(["Widget.cs"])).IsFalse();
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(["src/ShopDbContext.cs", "Widget.cs"]))
+            .IsEqualTo("a net11.0 project (+ Microsoft.EntityFrameworkCore for ShopDbContext.cs)");
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.RequiresEntityFrameworkCore(["src/ShopDbContext.cs", "Widget.cs"])).IsTrue();
+    }
+
+    [Test]
     public async Task RuntimeSupport_TypeLookup_UsesGenericArity() {
         var nonGeneric = RuntimeSupport.Type("DomainResult");
         var generic = RuntimeSupport.Type("DomainResult", 1);

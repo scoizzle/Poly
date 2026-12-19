@@ -36,7 +36,6 @@ src/Poly.Extensions.Storage/   Generic storage facet/analyzer/model/libraries an
 src/Poly.Tests/                Test suite (TUnit)
 src/Poly.Mcp/                  MCP tool surface (class library; the host is `poly mcp`)
 src/Poly.Benchmarks/           BenchmarkDotNet benchmarks
-src/Poly.Runtime/              BCL-only contract the emitted C# names (storage port, constraint failure)
 
 src/                       Extension packs
   Poly.DslCompiler/        DSL compiler

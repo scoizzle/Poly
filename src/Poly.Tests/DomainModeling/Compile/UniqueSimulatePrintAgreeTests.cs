@@ -47,7 +47,7 @@ public class UniqueSimulatePrintAgreeTests {
         var module = session.Lower(domain, analysis.RequireClean());
         var source = new CSharpGenerator().Generate(module);
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(source, "UniqueParity");
-        var port = new InMemoryStoragePort();
+        var port = PrintedSupport.New(assembly, "InMemoryStoragePort");
         var printedLot = WhenAnySimulatePrintAgreeTests.CreateEntity(assembly, "Lot", ("db", port));
         var printedFirst = Invoke(printedLot, "Issue", ("code", "A"), ("db", port));
         var printedSecond = Invoke(printedLot, "Issue", ("code", "A"), ("db", port));
@@ -75,7 +75,7 @@ public class UniqueSimulatePrintAgreeTests {
         var module = session.Lower(domain, analysis.RequireClean());
         var source = new CSharpGenerator().Generate(module);
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(source, "UniqueParityNested");
-        var port = new InMemoryStoragePort();
+        var port = PrintedSupport.New(assembly, "InMemoryStoragePort");
         var printedLot = WhenAnySimulatePrintAgreeTests.CreateEntity(assembly, "Lot", ("db", port));
         var printed = Invoke(printedLot, "Double", ("code", "A"), ("db", port));
 
@@ -123,7 +123,7 @@ public class UniqueSimulatePrintAgreeTests {
         var module = session.Lower(domain, analysis.RequireClean());
         var source = new CSharpGenerator().Generate(module);
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(source, "UniqueAssignParity");
-        var port = new InMemoryStoragePort();
+        var port = PrintedSupport.New(assembly, "InMemoryStoragePort");
         var printedFirst = WhenAnySimulatePrintAgreeTests.CreateEntity(assembly, "Widget", ("code", "A"), ("db", port));
         var printedSecond = WhenAnySimulatePrintAgreeTests.CreateEntity(assembly, "Widget", ("code", "B"), ("db", port));
         var printedMoved = Invoke(printedFirst, "Relabel", ("code", "C"), ("db", port));

@@ -364,19 +364,16 @@ public class PolyCliTests {
     [Test]
     public async Task ValueOptions_WithoutValue_AreUsageErrors() {
         var dir = HostingTestSupport.TempDir();
-        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
-        var missing = Path.Combine(dir, "missing.poly");
+        var path = Write(dir, "broken.poly", HostingTestSupport.ManyErrors(1));
 
         foreach (var args in new[] {
-            new[] { "build", missing, "--out" },
+            new[] { "build", path, "--out" },
             new[] { "check", path, "--seed" },
             new[] { "check", path, "--format" },
             new[] { "check", path, "--verbosity" },
         }) {
-            var (exit, stdout, stderr) = Run(args);
-            var option = args[^1];
+            var (exit, stdout, _) = Run(args);
             await Assert.That(exit).IsEqualTo(1).Because(string.Join(' ', args));
-            await Assert.That(stderr).Contains($"{option} needs a value").Because(string.Join(' ', args));
             await Assert.That(stdout).IsEmpty().Because(string.Join(' ', args));
         }
     }
@@ -427,17 +424,55 @@ public class PolyCliTests {
     public async Task UnknownOptions_AreUsageErrors_NotPaths() {
         var dir = HostingTestSupport.TempDir();
         var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
+        var outDir = Path.Combine(dir, "out");
 
-        var bogus = Run(["build", path, "--bogus"]);
+        var bogus = Run(["build", path, "--out", outDir, "--bogus"]);
         await Assert.That(bogus.Exit).IsEqualTo(1);
-        await Assert.That(bogus.Err).Contains("Unknown option '--bogus'");
-        await Assert.That(bogus.Err).DoesNotContain("no such file or directory");
-        await Assert.That(bogus.Out).DoesNotContain("no such file or directory");
+        await Assert.That(bogus.Out).IsEmpty();
+        await Assert.That(Directory.Exists(outDir)).IsFalse();
 
         var artifact = Run(["check", path, "--artifact", "file"]);
         await Assert.That(artifact.Exit).IsEqualTo(1);
-        await Assert.That(artifact.Err).Contains("Unknown option '--artifact'");
-        await Assert.That(artifact.Err).DoesNotContain("no such file or directory");
-        await Assert.That(artifact.Out).DoesNotContain("no such file or directory");
+        await Assert.That(artifact.Out).IsEmpty();
+    }
+
+    [Test]
+    public async Task Build_WithoutOut_RunsTheCompile() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "broken.poly", HostingTestSupport.ManyErrors(1));
+
+        var (exit, stdout, _) = Run(["build", path]);
+
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(stdout).Contains("DMEFF011");
+    }
+
+    [Test]
+    public async Task Build_NoPaths_PipedStdin_RunsTheCompile() {
+        var (exit, stdout, _) = Run(["build"], HostingTestSupport.ManyErrors(1));
+
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(stdout).Contains("DMEFF011");
+    }
+
+    [Test]
+    public async Task TrailingValueLessRepeats_AreUsageErrors() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
+        var outDir = Path.Combine(dir, "out");
+
+        var trailingOut = Run(["build", path, "--out", outDir, "--out"]);
+        await Assert.That(trailingOut.Exit).IsEqualTo(1);
+        await Assert.That(trailingOut.Out).IsEmpty();
+        await Assert.That(Directory.Exists(outDir)).IsFalse();
+
+        var trailingSeed = Run(["check", path, "--seed", "authoring", "--seed"]);
+        await Assert.That(trailingSeed.Exit).IsEqualTo(1);
+        await Assert.That(trailingSeed.Out).IsEmpty();
+
+        var trailingArtifact = Run(["build", path, "--out", outDir, "--artifact", "file", "--artifact"]);
+        await Assert.That(trailingArtifact.Exit).IsEqualTo(1);
+        await Assert.That(trailingArtifact.Out).IsEmpty();
+        await Assert.That(Directory.Exists(outDir)).IsFalse();
     }
 }

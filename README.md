@@ -117,7 +117,8 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   the server keeps serving; a broken frame exits 2. **`poly mcp`** serves the seven tools below.
 - **Install:** from the repo root, pack the local tool and install only that package; a
   temporary `nuget.config` with `<clear/>` keeps nuget.org's older `Poly` package out of
-  resolution:
+  resolution. This is a throwaway smoke install in a temp directory; for a lasting install,
+  point `--tool-path` at a directory on your `PATH`:
 
   ```bash
   NUPKG=$(cd "$(mktemp -d)" && pwd -P)

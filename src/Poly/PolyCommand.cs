@@ -107,7 +107,9 @@ internal static class PolyCommand {
                 AllowMultipleArgumentsPerToken = false,
             };
             artifactOption.Validators.Add(result => {
-                if (result.Tokens.Count == 0)
+                if (result.Implicit)
+                    return;
+                if (result.Tokens.Count < result.IdentifierTokenCount)
                     result.AddError("--artifact needs a value.");
             });
             command.Options.Add(artifactOption);
@@ -171,7 +173,9 @@ internal static class PolyCommand {
             AllowMultipleArgumentsPerToken = false,
         };
         option.Validators.Add(result => {
-            if (result.Tokens.Count == 0)
+            if (result.Implicit)
+                return;
+            if (result.Tokens.Count < result.IdentifierTokenCount)
                 result.AddError($"{name} needs a value.");
         });
         return option;

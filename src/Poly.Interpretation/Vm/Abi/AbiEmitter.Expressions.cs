@@ -1253,7 +1253,9 @@ public static partial class AbiEmitter {
                 && Nullable.GetUnderlyingType(identity.Type) is null)
                 identity = AsNullableOperand(t.Operand, identity, targetType, ctx);
             else if (identity.Type != targetType
-                && targetType.IsValueType && identity.Type.IsValueType)
+                && targetType.IsValueType && identity.Type.IsValueType
+                && IsNumericCast(LocalType.WordTypeOf(Nullable.GetUnderlyingType(targetType) ?? targetType))
+                && IsNumericCast(LocalType.WordTypeOf(Nullable.GetUnderlyingType(identity.Type) ?? identity.Type)))
                 identity = Convert(identity, targetType);
             return SpillToRing(identity, ctx);
         }

@@ -59,8 +59,6 @@ public static partial class AbiEmitter {
     private static readonly MethodInfo RecordGuardBoundaryInfo =
         Ref.Method((Expression<Func<object?, string, object?>>)(
             (value, boundary) => RecordRuntime.GuardRecordToClr(value, boundary)));
-    private static readonly MethodInfo RecordWrapEqualityInfo =
-        Ref.Method((Expression<Func<object?, object?>>)(value => RecordRuntime.WrapRecordForEquality(value)));
     private static readonly MethodInfo ObjectToStringInfo =
         typeof(object).GetMethod(nameof(object.ToString), Type.EmptyTypes)!;
 

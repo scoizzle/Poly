@@ -15,6 +15,14 @@ public class RecordReviewRound3ReproTests {
     private static string Run(string types, string body) =>
         CSharpScript.Run(Source(types, body)) is { Success: true } r ? r.Value! : "FAILED";
 
+    private static void RunExecuting(string types, string body) {
+        var unit = CSharpScript.ReadUnit(Source(types, body));
+        var node = CSharpScript.ProgramBlock(unit);
+        var analysis = Interpreter.Analyze(unit, CSharpTypeSystem.Shared);
+        var program = Interpreter.Compile(node, analysis, CompilationMode.Normal);
+        using var exec = Interpreter.Execute(program, state => { });
+    }
+
     private static string RunOrRefused(string types, string body) {
         try {
             var unit = CSharpScript.ReadUnit(Source(types, body));
@@ -87,18 +95,18 @@ public class RecordReviewRound3ReproTests {
 
     [Test]
     public async Task Record_ThroughObjectLocal_StringFormat() =>
-        await Assert.That(RunOrRefused(A1, "public string M() { object o = new A(1); return string.Format(\"{0}\", o); }"))
-            .IsEqualTo("\"A { X = 1 }\"").Or.IsEqualTo(Refused);
+        await Assert.That(() => RunExecuting(A1, "public string M() { object o = new A(1); return string.Format(\"{0}\", o); }"))
+            .Throws<RecordClrBoundaryException>();
 
     [Test]
     public async Task Record_ThroughObjectLocal_ObjectEquals() =>
-        await Assert.That(RunOrRefused(A1, "public bool M() { object o = new A(1); object p = new A(1); return object.Equals(o, p); }"))
-            .IsEqualTo("true").Or.IsEqualTo(Refused);
+        await Assert.That(() => RunExecuting(A1, "public bool M() { object o = new A(1); object p = new A(1); return object.Equals(o, p); }"))
+            .Throws<RecordClrBoundaryException>();
 
     [Test]
     public async Task Record_ThroughObjectLocal_HashSetOfObject() =>
-        await Assert.That(RunOrRefused(A1, "public long M() { object o = new A(1); object p = new A(1); var h = new HashSet<object>(); h.Add(o); h.Add(p); return h.Count; }"))
-            .IsEqualTo("1").Or.IsEqualTo(Refused);
+        await Assert.That(() => RunExecuting(A1, "public long M() { object o = new A(1); object p = new A(1); var h = new HashSet<object>(); h.Add(o); h.Add(p); return h.Count; }"))
+            .Throws<RecordClrBoundaryException>();
 
     [Test]
     public async Task Record_ThroughObjectLocal_StringConcat() =>
@@ -107,8 +115,8 @@ public class RecordReviewRound3ReproTests {
 
     [Test]
     public async Task Record_ThroughObjectParameter_StringFormat() =>
-        await Assert.That(RunOrRefused(A1, "public string M() => this.F(new A(1)); public string F(object o) => string.Format(\"{0}\", o);"))
-            .IsEqualTo("\"A { X = 1 }\"").Or.IsEqualTo(Refused);
+        await Assert.That(() => RunExecuting(A1, "public string M() => this.F(new A(1)); public string F(object o) => string.Format(\"{0}\", o);"))
+            .Throws<RecordClrBoundaryException>();
 
     [Test]
     public async Task Record_HashSetOfRecord_Add() =>

@@ -1762,10 +1762,6 @@ public static partial class AbiEmitter {
         new($"record-typed value passed to CLR member '{declaring?.Name}.{member}'; records have no CLR-side value semantics on the VM.",
             at: at);
 
-    private static bool IsHashSetType(Type? declaring) =>
-        declaring is { IsGenericType: true }
-        && declaring.GetGenericTypeDefinition() == typeof(HashSet<>);
-
     private static bool CarriesRecordFlow(Node node, Context ctx) {
         if (ctx.Analysis is not { } analysis)
             return false;
@@ -1830,12 +1826,6 @@ public static partial class AbiEmitter {
                 return Convert(EmitRecordToStringFromObject(Convert(value, typeof(object)), argumentType, ctx), typeof(object));
             return EmitRuntimeRecordStringOrSelf(Convert(value, typeof(object)), ctx);
         }
-        if (declaring == typeof(string) && name == "Format" && parameterType == typeof(object))
-            return EmitRuntimeRecordStringOrSelf(Convert(value, typeof(object)), ctx);
-        if (declaring == typeof(object) && name == "Equals" && isStatic && parameterType == typeof(object))
-            return Convert(Call(RecordWrapEqualityInfo, Convert(value, typeof(object))), typeof(object));
-        if (IsHashSetType(declaring) && parameterType == typeof(object))
-            return Convert(Call(RecordWrapEqualityInfo, Convert(value, typeof(object))), typeof(object));
         if (parameterType.IsValueType)
             return value;
         var rawObject = RecordWordToObject(argument, ctx.RingVar(slot), ctx);

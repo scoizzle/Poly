@@ -394,4 +394,15 @@ public class RecordReviewFollowupTests {
         const string types = "public interface ICheck { long Value { get; } long Tag() => 9; } public record R(long Value) : ICheck;";
         await Assert.That(Run(types, "public long M() { ICheck c = new R(3); return c.Value + c.Tag(); }")).IsEqualTo("12");
     }
+
+    [Test]
+    public async Task ListOfObject_RecordElement_IndexReturnsSameInstance() =>
+        await Assert.That(Run("public record A(long X);",
+            "public bool M() { object a = new A(1); var l = new List<object>(); l.Add(a); return object.ReferenceEquals(l[0], a); }")).IsEqualTo("true");
+
+    [Test]
+    public async Task Record_SupportCode_ListCopyAddToArrayForeachAndAppend() =>
+        await Assert.That(Run("using System.Text; public record A(long X);",
+            "public string M() { var src = new List<A>(); src.Add(new A(1)); src.Add(new A(2)); var copy = new List<A>(src); var arr = copy.ToArray(); var sb = new StringBuilder(); foreach (var x in copy) sb.Append(x); return copy.Count + \"|\" + arr.Length + \"|\" + sb.ToString(); }"))
+            .IsEqualTo("\"2|2|A { X = 1 }A { X = 2 }\"");
 }

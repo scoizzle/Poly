@@ -1424,21 +1424,28 @@ internal static class DeclaredTypeVocabulary {
 public sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefinition, IClrCollectionTypeDefinition {
     private readonly AstCollectionItemProperty _item;
     private readonly ITypeProperty? _count;
+    private readonly ITypeProperty? _length;
     private readonly ITypeConstructor _ctor;
     private readonly ITypeConstructor _copy;
     private readonly ITypeMethod _add;
+    private readonly ITypeMethod _toArray;
 
     internal AstCollectionTypeDefinition(ITypeDefinition element, CollectionKind kind) {
         ElementType = element;
         Kind = kind;
         _item = new AstCollectionItemProperty(this, element);
+        var listType = typeof(System.Collections.IList);
         _count = ClrTypeDefinitionRegistry.Shared
-            .GetTypeDefinition(typeof(System.Collections.IList))
+            .GetTypeDefinition(listType)
             ?.Properties.FirstOrDefault(p => string.Equals(p.Name, "Count", StringComparison.Ordinal));
+        _length = ClrTypeDefinitionRegistry.Shared
+            .GetTypeDefinition(listType.MakeArrayType())
+            ?.Properties.FirstOrDefault(p => string.Equals(p.Name, "Length", StringComparison.Ordinal));
         _ctor = new AstCollectionParameterlessConstructor(this);
         // new List<T>(items ?? new List<T>()) on a printed entity constructor.
         _copy = new AstCollectionCopyConstructor(this);
         _add = new AstCollectionAddMethod(this);
+        _toArray = new AstCollectionToArrayMethod(this);
     }
 
     public ITypeDefinition ElementType { get; }
@@ -1449,12 +1456,33 @@ public sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefin
     public ITypeDefinition? BaseType => null;
     public IEnumerable<ITypeDefinition> Interfaces => [];
     public IEnumerable<IParameter> GenericParameters => [];
-    public IEnumerable<ITypeMember> Members => _count is null
-        ? [_item, _ctor, _copy, _add]
-        : [_item, _count, _ctor, _copy, _add];
+    public IEnumerable<ITypeMember> Members {
+        get {
+            var members = new List<ITypeMember> { _item };
+            if (_count is not null)
+                members.Add(_count);
+            if (Kind == CollectionKind.Array && _length is not null)
+                members.Add(_length);
+            members.Add(_ctor);
+            members.Add(_copy);
+            members.Add(_add);
+            if (Kind != CollectionKind.Array)
+                members.Add(_toArray);
+            return members;
+        }
+    }
     public IEnumerable<ITypeField> Fields => [];
-    public IEnumerable<ITypeProperty> Properties => _count is null ? [_item] : [_item, _count];
-    public IEnumerable<ITypeMethod> Methods => [_add];
+    public IEnumerable<ITypeProperty> Properties {
+        get {
+            var properties = new List<ITypeProperty> { _item };
+            if (_count is not null)
+                properties.Add(_count);
+            if (Kind == CollectionKind.Array && _length is not null)
+                properties.Add(_length);
+            return properties;
+        }
+    }
+    public IEnumerable<ITypeMethod> Methods => Kind == CollectionKind.Array ? [_add] : [_add, _toArray];
     public IEnumerable<ITypeConstructor> Constructors => [_ctor, _copy];
     public IEnumerable<ITypeOperator> Operators => [];
     IEnumerable<ITypeConversion> ITypeDefinition.Conversions => [];
@@ -1532,6 +1560,22 @@ internal sealed class AstCollectionAddMethod(AstCollectionTypeDefinition declari
     public ITypeDefinition DeclaringTypeDefinition => declaring;
     public MemberKind Kind => MemberKind.Method;
     public IEnumerable<IParameter> Parameters => [_parameter.Value];
+    public AccessModifier AccessModifier => AccessModifier.Public;
+    public LifetimeModifier LifetimeModifier => LifetimeModifier.Instance;
+    public bool IsStatic => false;
+    public Mutability Mutability => Mutability.Mutable;
+}
+
+/// <summary><c>ToArray()</c> on a synthetic collection type.</summary>
+internal sealed class AstCollectionToArrayMethod(AstCollectionTypeDefinition declaring) : ITypeMethod {
+    private readonly Lazy<ITypeDefinition> _returnType =
+        new(() => new AstCollectionTypeDefinition(declaring.ElementType, CollectionKind.Array));
+
+    public string Name => "ToArray";
+    public ITypeDefinition MemberTypeDefinition => _returnType.Value;
+    public ITypeDefinition DeclaringTypeDefinition => declaring;
+    public MemberKind Kind => MemberKind.Method;
+    public IEnumerable<IParameter> Parameters => [];
     public AccessModifier AccessModifier => AccessModifier.Public;
     public LifetimeModifier LifetimeModifier => LifetimeModifier.Instance;
     public bool IsStatic => false;

@@ -191,24 +191,9 @@ internal static class RecordRuntime {
         return value;
     }
 
-    internal static object? WrapRecordForEquality(object? value) =>
-        value is not null && SyntaxRuntime.TypeOf(value) is { Form: TypeDeclarationForm.Record } type
-            ? new RecordValueKey(value, type)
-            : value;
-
     internal static void RejectObjectTypedRecordDispatch(object? instance, string member) {
         if (instance is not null && SyntaxRuntime.TypeOf(instance) is { Form: TypeDeclarationForm.Record } type)
             throw new RecordClrBoundaryException(type.FullName, $"object.{member}");
-    }
-
-    private sealed class RecordValueKey(object value, AstTypeDefinition type) {
-        public object Value { get; } = value;
-        public AstTypeDefinition Type { get; } = type;
-
-        public override bool Equals(object? obj) =>
-            obj is RecordValueKey other && EqualsObject(Value, other.Value, Type);
-
-        public override int GetHashCode() => RecordRuntime.GetHashCode(Value, Type);
     }
 
     internal static object? ReadMember(object? instance, string name) =>

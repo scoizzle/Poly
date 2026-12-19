@@ -414,8 +414,9 @@ public static partial class AbiEmitter {
             StridedSetBits ssb => EmitStridedSetBits(ssb, ctx),
             SwitchStatement sw => EmitSwitch(sw, ctx),
             WithExpression withExpression => EmitWith(withExpression, ctx),
-            BaseConstructorInvocationNode baseCtor when baseCtor.Arguments.Count == 0 => CompileNode(new ThisReference(), ctx),
-            AttributeNode or AttributedNode or BaseConstructorInvocationNode or CollectionTypeReference
+            BaseConstructorInvocationNode baseCtor => throw new VmCompileRejectedException(
+                "'base' is valid only as a member access receiver or in a constructor initializer (CS0175).", at: baseCtor),
+            AttributeNode or AttributedNode or CollectionTypeReference
                 or CompilationUnitNode or ConstructorDefinitionNode or FieldDefinitionNode
                 or MapTypeReference or MethodDefinitionNode or OptionalTypeReference
                 or PropertyDefinitionNode or PropertyGetterDefinitionNode
@@ -450,9 +451,20 @@ public static partial class AbiEmitter {
             RingCodec.Box(Convert(Constant(c.Value), typeof(object)), ctx.HeapLocal));
     }
 
+    private static bool IsOwnGenericFactoryForwarding(New n, AstTypeDefinition created, Context ctx) =>
+        n.Arguments.Length > 0
+        && created.Syntax.GenericParameters is { Count: > 0 } parameters
+        && n.Arguments.All(argument => argument is Parameter parameter
+            && ctx.Analysis?.GetResolvedType(parameter) is { } parameterType
+            && parameters.Any(generic => string.Equals(generic.Name, parameterType.Name, StringComparison.Ordinal)));
+
+    private static Value CompileMemberReceiver(Node receiver, Context ctx) =>
+        receiver is BaseConstructorInvocationNode ? CompileNode(new ThisReference(), ctx) : CompileNode(receiver, ctx);
+
     private static Expression EmitNew(New n, Context ctx) {
         if (ctx.Analysis?.GetResolvedType(n) is AstTypeDefinition { Form: TypeDeclarationForm.Class } created
-            && (created.HasForeignOpenTypeArguments || (created.HasOpenTypeArguments && n.Arguments.Length == 0)))
+            && (created.HasForeignOpenTypeArguments
+                || (created.HasOpenTypeArguments && !IsOwnGenericFactoryForwarding(n, created, ctx))))
             throw new VmCompileRejectedException(
                 $"cannot construct '{created.FullName}' over an open type parameter.", at: n);
         var resolved = ctx.Analysis?.GetResolvedMember(n);

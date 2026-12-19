@@ -542,7 +542,7 @@ public static partial class AbiEmitter {
             return EmitResolvedMember(resolved, null, slot, ctx, Empty());
         }
 
-        var instanceSlot = ring.AddValue(CompileNode(m.Value, ctx));
+        var instanceSlot = ring.AddValue(CompileMemberReceiver(m.Value, ctx));
 
         if (resolved?.LifetimeModifier == LifetimeModifier.Static) {
             if (resolved is AstFieldDefinition storedField && IsStoredStaticField(storedField))

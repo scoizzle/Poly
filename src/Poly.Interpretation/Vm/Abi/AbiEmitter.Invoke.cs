@@ -60,7 +60,7 @@ public static partial class AbiEmitter {
                         if (IsTypeNameReceiver(member.Value, ctx))
                             throw new InvalidOperationException(
                                 $"Instance method '{member.MemberName}' cannot be invoked on a type name.");
-                        instanceSlot = receiver.Add(CompileNode(member.Value, ctx));
+                        instanceSlot = receiver.Add(CompileMemberReceiver(member.Value, ctx));
                     }
 
                     var methodParams = methodInfo.GetParameters();
@@ -211,7 +211,7 @@ public static partial class AbiEmitter {
             }
 
             var astReceiver = ctx.OpenRing();
-            var astInstanceSlot = astReceiver.AddValue(CompileNode(member.Value, ctx));
+            var astInstanceSlot = astReceiver.AddValue(CompileMemberReceiver(member.Value, ctx));
 
             var astArgs = ctx.OpenRing();
             var astArgSlots = new Value[invoke.Arguments.Length];
@@ -459,11 +459,6 @@ public static partial class AbiEmitter {
     /// the reserved handle 0 as null, which Concat renders as the empty string.
     /// </summary>
     private static Expression HoleToClrObject(Node hole, Expression ringVal, Context ctx) {
-        if (ctx.Analysis?.GetResolvedType(hole) is AstTypeDefinition holeType
-            && holeType.Form == TypeDeclarationForm.Record) {
-            var obj = Convert(Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ringVal, typeof(int))), typeof(object));
-            return Convert(EmitRecordToStringFromObject(obj, holeType, ctx), typeof(object));
-        }
         var (kind, clrType) = ctx.RepresentationOf(hole);
         if (clrType is null) {
             if (kind is ValueRepresentationKind.StackScalar)
@@ -1147,7 +1142,7 @@ public static partial class AbiEmitter {
                 throw new InvalidOperationException(
                     $"Instance method '{member.MemberName}' cannot be invoked on a type name.");
             var receiverRing = ctx.OpenRing();
-            var instanceSlot = receiverRing.AddValue(CompileNode(member.Value, ctx));
+            var instanceSlot = receiverRing.AddValue(CompileMemberReceiver(member.Value, ctx));
             seq.AddRange(receiverRing.Steps);
             receiver = instanceSlot.Read;
         }
@@ -1428,7 +1423,7 @@ public static partial class AbiEmitter {
                 $"static interface method '{interfaceMethod.Name}' is not supported on the VM.");
         var seq = new List<Expression>();
         var receiverRing = ctx.OpenRing();
-        var receiverSlot = receiverRing.AddValue(CompileNode(member.Value, ctx));
+        var receiverSlot = receiverRing.AddValue(CompileMemberReceiver(member.Value, ctx));
         seq.AddRange(receiverRing.Steps);
 
         var interfaceParameters = interfaceMethod.DefinitionNode.Parameters ?? [];
@@ -1874,17 +1869,10 @@ public static partial class AbiEmitter {
             return value;
         if (declaring == typeof(object) && name == "ReferenceEquals")
             return value;
-        if (declaring == typeof(StringBuilder) && name == "Append" && parameterType == typeof(object)) {
-            var argumentType = ctx.Analysis?.GetResolvedType(argument) as AstTypeDefinition;
-            if (argumentType is { Form: TypeDeclarationForm.Record })
-                return Convert(EmitRecordToStringFromObject(Convert(value, typeof(object)), argumentType, ctx), typeof(object));
+        if (declaring == typeof(StringBuilder) && name == "Append" && parameterType == typeof(object))
             return EmitRuntimeRecordStringOrSelf(Convert(value, typeof(object)), ctx);
-        }
         if (declaring == typeof(string) && name == "Concat") {
             if (parameterType == typeof(object)) {
-                var argumentType = ctx.Analysis?.GetResolvedType(argument) as AstTypeDefinition;
-                if (argumentType is { Form: TypeDeclarationForm.Record })
-                    return Convert(EmitRecordToStringFromObject(Convert(value, typeof(object)), argumentType, ctx), typeof(object));
                 if (method.GetParameters().Length == 1 && IsCollectionStaticType(argument, ctx)) {
                     var rawEnumerable = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
                     var materialized = IsCharCollection(argument, ctx)

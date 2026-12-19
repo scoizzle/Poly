@@ -36,7 +36,7 @@ public static partial class AbiEmitter {
                     $"property '{astProperty.Name}' has a setter the VM does not execute; the assignment fails closed.");
 
             var ring = ctx.OpenRing();
-            var instanceSlot = ring.AddValue(CompileNode(member.Value, ctx));
+            var instanceSlot = ring.AddValue(CompileMemberReceiver(member.Value, ctx));
             var valueSlot = ring.AddValue(CompileNode(a.Value, ctx));
 
             Expression instanceObj;

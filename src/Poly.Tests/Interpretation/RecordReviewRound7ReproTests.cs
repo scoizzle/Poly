@@ -119,10 +119,11 @@ public class RecordReviewRound7ReproTests {
             .IsEqualTo("xSystem.Object[]");
 
     [Test]
-    public async Task GenericRecordHoldingOpenSyntaxArray_RefusalIsPositioned() =>
-        await AssertRefusalPositioned(
+    public async Task GenericRecordHoldingOpenSyntaxArray_PrintsRoslynName() =>
+        await Assert.That(Outcome(
             "public record Box<T>(T V); public record R<T>(Box<T>[] Xs); "
-            + "public class H { public H() { } public string M() => new R<long>(new Box<long>[1]).ToString(); } new H().M();");
+            + "public class H { public H() { } public string M() => new R<long>(new Box<long>[1]).ToString(); } new H().M();"))
+            .IsEqualTo("R { Xs = Box`1[System.Int64][] }");
 
     [Test]
     public async Task RecordFieldOfSyntaxClass_ToStringInMethod_PrintsTypeName() =>

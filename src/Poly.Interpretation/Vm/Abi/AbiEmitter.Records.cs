@@ -67,6 +67,9 @@ public static partial class AbiEmitter {
     private static readonly MethodInfo SyntaxDispatcherFormatForAppendInfo =
         Ref.Method((Expression<Func<SyntaxToStringDispatcher, VmState, object?, string>>)(
             (dispatcher, state, value) => dispatcher.FormatForAppend(state, value)));
+    private static readonly MethodInfo SyntaxDispatcherFormatBaseRecordInfo =
+        Ref.Method((Expression<Func<SyntaxToStringDispatcher, VmState, object?, AstTypeDefinition, string?>>)(
+            (dispatcher, state, value, baseType) => dispatcher.FormatBaseRecord(state, value, baseType)));
     private static readonly MethodInfo RecordGuardBoundaryInfo =
         Ref.Method((Expression<Func<object?, string, Type?, object?>>)(
             (value, boundary, elementType) => RecordRuntime.GuardRecordToClr(value, boundary, elementType)));
@@ -376,7 +379,7 @@ public static partial class AbiEmitter {
         var recordType = method.DeclaringTypeDefinition;
         var seq = new List<Expression>();
         var ring = ctx.OpenRing();
-        var receiverSlot = ring.AddValue(CompileNode(member.Value, ctx));
+        var receiverSlot = ring.AddValue(CompileMemberReceiver(member.Value, ctx));
         var argSlots = new List<Value>();
         foreach (var argument in invoke.Arguments)
             argSlots.Add(ring.AddValue(CompileNode(argument, ctx)));
@@ -430,7 +433,7 @@ public static partial class AbiEmitter {
                     break;
                 }
             case AstSynthesizedRecordMemberKind.ToString: {
-                    var text = EmitVirtualRecordToString(receiverObj, receiverWord, recordType, ctx, []);
+                    var text = EmitSyntaxFormatOrClrString(receiverObj, ctx);
                     seq.Add(Assign(ctx.RingVar(resultSlot), EmitResult(text, typeof(string), ctx)));
                     break;
                 }
@@ -451,7 +454,7 @@ public static partial class AbiEmitter {
                 $"Deconstruct has {parameters.Length} parameter(s) but the call has {invoke.Arguments.Length} argument(s).");
         var seq = new List<Expression>();
         var ring = ctx.OpenRing();
-        var receiverSlot = ring.AddValue(CompileNode(member.Value, ctx));
+        var receiverSlot = ring.AddValue(CompileMemberReceiver(member.Value, ctx));
         seq.AddRange(ring.Steps);
         var receiverObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(receiverSlot.Read, typeof(int)));
         seq.Add(RecordNullGuard(receiverObj));
@@ -486,13 +489,13 @@ public static partial class AbiEmitter {
 
     private static Expression EmitRecordToString(
         AstTypeDefinition recordType, Expression receiverObj, Expression receiverWord, Context ctx,
-        HashSet<AstTypeDefinition>? active = null) {
+        HashSet<AstTypeDefinition>? active = null, string? displayName = null) {
         active ??= [];
         if (!active.Add(recordType))
             throw new VmCompileRejectedException(
                 $"record '{recordType.Name}' recursively formats itself in ToString; the VM does not support recursive synthesized formatting.");
         try {
-            return EmitRecordToStringCore(recordType, receiverObj, receiverWord, ctx, active);
+            return EmitRecordToStringCore(recordType, receiverObj, receiverWord, ctx, active, displayName);
         }
         finally {
             active.Remove(recordType);
@@ -501,11 +504,11 @@ public static partial class AbiEmitter {
 
     private static Expression EmitRecordToStringCore(
         AstTypeDefinition recordType, Expression receiverObj, Expression receiverWord, Context ctx,
-        HashSet<AstTypeDefinition> active) {
+        HashSet<AstTypeDefinition> active, string? displayName) {
         var sb = Variable(typeof(StringBuilder), "_recSb");
         var steps = new List<Expression> {
             Assign(sb, New(StringBuilderCtor)),
-            Call(sb, StringBuilderAppendString, Constant(recordType.Name + " { ")),
+            Call(sb, StringBuilderAppendString, Constant((displayName ?? recordType.Name) + " { ")),
         };
         var variables = new List<ParameterExpression> { sb };
         var userPrint = RecordRuntime.UserPrintMembers(recordType);
@@ -583,15 +586,22 @@ public static partial class AbiEmitter {
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static Expression? TryEmitRecordVirtualInvoke(
         ITypeMethod method, Invoke invoke, Member member, Context ctx) {
-        if (method is AstSynthesizedRecordMethod synthesizedRecord)
+        if (method is AstSynthesizedRecordMethod synthesizedRecord) {
+            if (synthesizedRecord.Kind == AstSynthesizedRecordMemberKind.ToString) {
+                if (member.Value is BaseConstructorInvocationNode)
+                    return EmitBaseRecordSynthesizedToStringInvoke(
+                        member, synthesizedRecord.DeclaringTypeDefinition, ctx);
+                return EmitRecordHelperToStringInvoke(member, ctx);
+            }
             return EmitSynthesizedRecordInvoke(invoke, member, synthesizedRecord, ctx);
+        }
         if (method is AstMethodDefinition astMethod
             && !astMethod.IsStatic
             && string.Equals(astMethod.Name, "ToString", StringComparison.Ordinal)
             && astMethod.Parameters.Count() == 0
             && invoke.Arguments.Length == 0
-            && astMethod.DeclaringTypeDefinition is AstTypeDefinition { Form: TypeDeclarationForm.Record } recordToStringType)
-            return EmitRecordVirtualToStringInvoke(member, recordToStringType, ctx);
+            && astMethod.DeclaringTypeDefinition is AstTypeDefinition { Form: TypeDeclarationForm.Record })
+            return EmitRecordHelperToStringInvoke(member, ctx);
         if (method is ClrMethod { MethodInfo: { } clrMethod }
             && clrMethod.DeclaringType == typeof(object)
             && !clrMethod.IsStatic
@@ -619,20 +629,41 @@ public static partial class AbiEmitter {
         return Block(seq);
     }
 
-    private static Expression EmitRecordVirtualToStringInvoke(
-        Member member, AstTypeDefinition staticType, Context ctx) {
+    private static Expression EmitRecordHelperToStringInvoke(Member member, Context ctx) {
         var seq = new List<Expression>();
         var ring = ctx.OpenRing();
-        var receiverSlot = ring.AddValue(CompileNode(member.Value, ctx));
+        var receiverSlot = ring.AddValue(CompileMemberReceiver(member.Value, ctx));
         seq.AddRange(ring.Steps);
         var receiverObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(receiverSlot.Read, typeof(int)));
-        seq.Add(RecordNullGuard(receiverObj));
         int resultSlot = ctx.AllocSlot();
         ctx.RingDepth = resultSlot + 1;
-        var text = EmitVirtualRecordToString(receiverObj, receiverSlot.Read, staticType, ctx, []);
+        var text = EmitSyntaxFormatOrClrString(receiverObj, ctx);
         seq.Add(Assign(ctx.RingVar(resultSlot), EmitResult(text, typeof(string), ctx)));
         return Block(seq);
     }
+
+    private static Expression EmitBaseRecordSynthesizedToStringInvoke(
+        Member member, AstTypeDefinition baseType, Context ctx) {
+        var seq = new List<Expression>();
+        var ring = ctx.OpenRing();
+        var receiverSlot = ring.AddValue(CompileMemberReceiver(member.Value, ctx));
+        seq.AddRange(ring.Steps);
+        var receiverObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(receiverSlot.Read, typeof(int)));
+        int resultSlot = ctx.AllocSlot();
+        ctx.RingDepth = resultSlot + 1;
+        var dispatcher = SyntaxToStringFor(ctx);
+        var text = Call(Constant(dispatcher, typeof(SyntaxToStringDispatcher)),
+            SyntaxDispatcherFormatBaseRecordInfo, ctx.State, receiverObj,
+            Constant(baseType, typeof(AstTypeDefinition)));
+        seq.Add(Assign(ctx.RingVar(resultSlot), EmitResult(text, typeof(string), ctx)));
+        return Block(seq);
+    }
+
+    private static Expression EmitRuntimeRecordStringOrSelf(Expression valueExpr, Context ctx) =>
+        Convert(EmitSyntaxFormatOrSelf(Convert(valueExpr, typeof(object)), ctx), typeof(object));
+
+    private static Expression EmitRuntimeRecordToStringOrClrString(Expression valueExpr, Context ctx) =>
+        EmitSyntaxFormatOrClrString(Convert(valueExpr, typeof(object)), ctx);
 
     private static List<AstTypeDefinition> RecordDispatchCandidates(AstTypeDefinition? staticType, Context ctx) {
         var candidates = new List<AstTypeDefinition>();
@@ -719,7 +750,7 @@ public static partial class AbiEmitter {
         private readonly AnalysisResult _analysis;
         private readonly CompilationMode _mode;
         private readonly Dictionary<AstTypeDefinition, Action<VmState>[]?> _compiled = new(ReferenceEqualityComparer.Instance);
-        private readonly Dictionary<AstTypeDefinition, RecordFormatterEntry> _recordFormatters = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<(AstTypeDefinition RuntimeType, string? DisplayName), RecordFormatterEntry> _recordFormatters = new();
         private readonly object _gate = new();
 
         private sealed record RecordFormatterEntry(Func<VmState, object?, string>? Formatter, Exception? Error);
@@ -772,9 +803,20 @@ public static partial class AbiEmitter {
             return value.ToString() ?? "";
         }
 
+        internal string? FormatBaseRecord(VmState state, object? value, AstTypeDefinition baseType) {
+            if (value is null)
+                throw new NullReferenceException();
+            if (SyntaxRuntime.TypeOf(value) is not { Form: TypeDeclarationForm.Record } runtime)
+                return FormatOrClrToString(state, value);
+            var entry = GetRecordFormatter(runtime, baseType.Name);
+            return entry.Formatter is null ? value.ToString() : entry.Formatter(state, value);
+        }
+
         private bool TryFormatRecord(VmState state, object value, AstTypeDefinition type, out string? text) {
-            var entry = GetRecordFormatter(type);
+            var entry = GetRecordFormatter(type, null);
             if (entry.Formatter is null) {
+                if (entry.Error is VmCompileRejectedException rejected)
+                    throw PositionedRecordError(rejected, type);
                 text = null;
                 return false;
             }
@@ -782,13 +824,19 @@ public static partial class AbiEmitter {
             return true;
         }
 
-        private RecordFormatterEntry GetRecordFormatter(AstTypeDefinition runtimeType) {
+        private static VmCompileRejectedException PositionedRecordError(VmCompileRejectedException error, AstTypeDefinition type) =>
+            error.At is not null
+                ? error
+                : new VmCompileRejectedException(VmCompileRejectedException.ReasonOf(error), error, type.Syntax);
+
+        private RecordFormatterEntry GetRecordFormatter(AstTypeDefinition runtimeType, string? displayName) {
             lock (_gate) {
-                if (_recordFormatters.TryGetValue(runtimeType, out var cached))
+                var key = (runtimeType, displayName);
+                if (_recordFormatters.TryGetValue(key, out var cached))
                     return cached;
                 RecordFormatterEntry entry;
                 try {
-                    var user = FindUserToString(runtimeType);
+                    var user = displayName is null ? FindUserToString(runtimeType) : null;
                     if (user is not null) {
                         var table = GetToStringTable(runtimeType, user);
                         if (table is null)
@@ -808,7 +856,7 @@ public static partial class AbiEmitter {
                         };
                         var receiverObj = Parameter(typeof(object), "_recordObj");
                         var receiverWord = Parameter(typeof(long), "_recordWord");
-                        var body = EmitRecordToString(runtimeType, receiverObj, receiverWord, compileCtx, []);
+                        var body = EmitRecordToString(runtimeType, receiverObj, receiverWord, compileCtx, [], displayName);
                         var heap = compileCtx.HeapLocal;
                         var bound = Block([heap],
                             Assign(heap, Property(compileCtx.State, nameof(VmState.Heap))),
@@ -824,7 +872,7 @@ public static partial class AbiEmitter {
                 catch (Exception ex) {
                     entry = new RecordFormatterEntry(null, ex);
                 }
-                _recordFormatters[runtimeType] = entry;
+                _recordFormatters[key] = entry;
                 return entry;
             }
         }
@@ -874,81 +922,34 @@ public static partial class AbiEmitter {
         }
 
         private static AstMethodDefinition? FindUserToString(AstTypeDefinition type) {
+            if (type.Form == TypeDeclarationForm.Record) {
+                if (DeclaredUserToString(type) is { } own)
+                    return own;
+                for (var current = type.BaseType as AstTypeDefinition;
+                     current is not null && current.Form == TypeDeclarationForm.Record;
+                     current = current.BaseType as AstTypeDefinition) {
+                    var inherited = DeclaredUserToString(current);
+                    if (inherited is not null)
+                        return inherited.DefinitionNode.IsSealed ? inherited : null;
+                }
+                return null;
+            }
             for (var current = type; current is not null; current = current.BaseType as AstTypeDefinition) {
-                if (current.Form is not (TypeDeclarationForm.Record or TypeDeclarationForm.Class or TypeDeclarationForm.Struct))
+                if (current.Form is not (TypeDeclarationForm.Class or TypeDeclarationForm.Struct))
                     break;
-                var method = current.Methods.OfType<AstMethodDefinition>().FirstOrDefault(m =>
-                    !m.IsStatic
-                    && string.Equals(m.Name, "ToString", StringComparison.Ordinal)
-                    && m.Parameters.Count() == 0
-                    && ReferenceEquals(m.DeclaringTypeDefinition, current)
-                    && HasExecutableBody(m.DefinitionNode.Body));
-                if (method is not null)
+                if (DeclaredUserToString(current) is { } method)
                     return method;
             }
             return null;
         }
-    }
 
-    /// <summary>Runtime-type virtual ToString: dispatch to the runtime record's user ToString, else its synthesized one.</summary>
-    private static Expression EmitVirtualRecordToString(
-        Expression receiverObj, Expression receiverWord, AstTypeDefinition? staticType, Context ctx,
-        HashSet<AstTypeDefinition> active) {
-        var candidates = RecordDispatchCandidates(staticType, ctx);
-        var dispatch = staticType is not null
-            ? RecordToStringBranch(staticType, receiverObj, receiverWord, ctx, active)
-            : Throw(New(InvalidOperationExceptionStringCtor,
-                Constant("tagged record has no known record declaration in this analysis.")), typeof(string));
-        for (int i = candidates.Count - 1; i >= 0; i--) {
-            var candidate = candidates[i];
-            var branch = RecordToStringBranch(candidate, receiverObj, receiverWord, ctx, active);
-            dispatch = Condition(
-                Call(RecordIsRuntimeSyntaxInfo, receiverObj, Constant(candidate, typeof(AstTypeDefinition))),
-                branch,
-                dispatch);
-        }
-        return dispatch;
-    }
-
-    private static Expression EmitRuntimeRecordStringOrSelf(Expression valueExpr, Context ctx) =>
-        Convert(EmitSyntaxFormatOrSelf(Convert(valueExpr, typeof(object)), ctx), typeof(object));
-
-    private static Expression EmitRuntimeRecordToStringOrClrString(Expression valueExpr, Context ctx) =>
-        EmitSyntaxFormatOrClrString(Convert(valueExpr, typeof(object)), ctx);
-
-    private static Expression RecordToStringBranch(
-        AstTypeDefinition type, Expression receiverObj, Expression receiverWord, Context ctx,
-        HashSet<AstTypeDefinition> active) {
-        var method = type.Methods.FirstOrDefault(m =>
-            !m.IsStatic && string.Equals(m.Name, "ToString", StringComparison.Ordinal)
-            && m.Parameters.Count() == 0);
-        if (method is AstMethodDefinition user && HasExecutableBody(user.DefinitionNode.Body)) {
-            var table = TryCompileAstCallable(
-                user.DefinitionNode, user.DefinitionNode.Body!,
-                user.DefinitionNode.Parameters ?? [], ctx, instanceSlot: true,
-                rejection: out var rejection)
-                ?? throw new VmCompileRejectedException(
-                    $"record ToString body could not be compiled. {Reason(rejection)}");
-            var word = Variable(typeof(long), "_recText");
-            return Block([word],
-                Assign(word, EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), [receiverWord], ctx)),
-                Convert(Call(ctx.HeapLocal, HeapUnsafeGet, Convert(word, typeof(int))), typeof(string)));
-        }
-        return EmitRecordToString(type, receiverObj, receiverWord, ctx, active);
-    }
-
-    /// <summary>Converts a record object (boxed bag) to its string by its runtime record type's ToString.</summary>
-    private static Expression EmitRecordToStringFromObject(
-        Expression valueObj, AstTypeDefinition staticType, Context ctx,
-        HashSet<AstTypeDefinition>? active = null) {
-        active ??= [];
-        var handle = Variable(typeof(long), "_recHandle");
-        var handleAssign = Assign(handle, Convert(Call(ctx.HeapLocal, HeapAllocate, valueObj), typeof(long)));
-        var dispatch = EmitVirtualRecordToString(valueObj, handle, staticType, ctx, active);
-        return Condition(
-            Equal(valueObj, Constant(null, typeof(object))),
-            Constant("", typeof(string)),
-            Block([handle], handleAssign, dispatch));
+        private static AstMethodDefinition? DeclaredUserToString(AstTypeDefinition type) =>
+            type.Methods.OfType<AstMethodDefinition>().FirstOrDefault(m =>
+                !m.IsStatic
+                && string.Equals(m.Name, "ToString", StringComparison.Ordinal)
+                && m.Parameters.Count() == 0
+                && ReferenceEquals(m.DeclaringTypeDefinition, type)
+                && HasExecutableBody(m.DefinitionNode.Body));
     }
 
     /// <summary>Builds a new object[] from a CLR array/enumerable expression, converting tagged

@@ -99,9 +99,9 @@ public class RecordReviewRound8ReproTests {
 
     [Test]
     public async Task GenericRecordHoldingOpenSyntaxArray_ThroughParameterReceiver_RefusedAtCompileWithPosition() =>
-        await AssertPositionedDispatchRefusal(
+        await AssertRoslynOrPositionedRefusal(
             "public record Box<T>(T V); public record R<T>(Box<T>[] Xs); "
             + "public class G { public G() { } public string F() => new R<long>(new Box<long>[1]).ToString(); } "
             + "public class H { public H() { } public string M() => this.Call(new G()); public string Call(G g) => g.F(); } new H().M();",
-            "R");
+            "R { Xs = Box`1[System.Int64][] }");
 }

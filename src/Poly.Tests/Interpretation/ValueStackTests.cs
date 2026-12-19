@@ -58,4 +58,19 @@ public class ValueStackTests {
         stack.Push(7L);
         await Assert.That(stack.Pop()).IsEqualTo(7L);
     }
+
+    [Test]
+    public async Task Limit_KeepsUnwindReserve_AndRestoresOnReset() {
+        using var stack = new VmValueStack(256);
+        // The normal bound is master's pool capacity (256); extra rented slots are unwind-only.
+        var normal = stack.Limit;
+        await Assert.That(normal).IsEqualTo(256);
+        await Assert.That(stack.RawSlots.Length - normal).IsGreaterThan(16);
+
+        stack.AllowUnwind();
+        await Assert.That(stack.Limit).IsEqualTo(stack.RawSlots.Length);
+
+        stack.Reset();
+        await Assert.That(stack.Limit).IsEqualTo(normal);
+    }
 }

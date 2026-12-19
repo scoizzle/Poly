@@ -33,15 +33,39 @@ public class DecisionTableAgreementTests {
     static DomainTable Table(string domainName) =>
         Tables.Value.Single(table => string.Equals(table.Golden.Name, domainName, StringComparison.Ordinal));
 
+    internal static IReadOnlyList<DecisionTableResult> RunRows(string domainName) {
+        var table = Table(domainName);
+        return table.Scenario.RunRows(table.Rows);
+    }
+
+    internal static IReadOnlyList<DecisionTableResult> RunRowsTraced(string domainName) {
+        var table = Table(domainName);
+        using var capture = VmTraceCapture.Start();
+        var results = table.Scenario.RunRows(table.Rows);
+        if (!capture.All.Any(activity => activity.Name == "vm.run"))
+            throw new InvalidOperationException($"decision table for '{domainName}' produced no vm.run activity.");
+        return results;
+    }
+
     [Test]
     [MethodDataSource(nameof(DomainNames))]
     public async Task DecisionTable_RowsAgreeBetweenSimulationAndPrintedModule(string domainName) {
-        var table = Table(domainName);
         var problems = new List<string>();
-        foreach (var result in table.Scenario.RunRows(table.Rows))
+        foreach (var result in RunRows(domainName))
             problems.AddRange(DecisionTable.DivergenceProblems(result));
         await Assert.That(string.Join("\n", problems)).IsEmpty()
-            .Because($"decision table for '{domainName}' ({table.Rows.Count} rows) diverged:\n"
+            .Because($"decision table for '{domainName}' diverged:\n"
+                + string.Join("\n", problems));
+    }
+
+    [Test]
+    [MethodDataSource(nameof(DomainNames))]
+    public async Task DecisionTable_RowsAgreeBetweenSimulationAndPrintedModule_WithTraceListener(string domainName) {
+        var problems = new List<string>();
+        foreach (var result in RunRowsTraced(domainName))
+            problems.AddRange(DecisionTable.DivergenceProblems(result));
+        await Assert.That(string.Join("\n", problems)).IsEmpty()
+            .Because($"decision table with trace listener for '{domainName}' diverged:\n"
                 + string.Join("\n", problems));
     }
 

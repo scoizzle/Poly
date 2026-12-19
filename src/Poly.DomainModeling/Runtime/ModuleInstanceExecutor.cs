@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
@@ -85,6 +87,69 @@ public sealed partial class ModuleInstanceExecutor {
         _moduleTypeSystem = RuntimeAnalysisCache.Session(domain).ModuleTypeSystem;
         (_types, _declarations) = BuildTypes(_module, _moduleTypeSystem);
         _port = new ModuleStoragePort(_staticScope, _moduleTypeSystem, _declarations);
+    }
+
+    private static Activity? BeginOperationTrace(string kind, string entity, string method) {
+        if (!VmTracer.Source.HasListeners())
+            return null;
+        var activity = VmTracer.Source.StartActivity($"module.{kind}", ActivityKind.Internal);
+        if (activity is null)
+            return null;
+        if (!activity.IsAllDataRequested) {
+            activity.Dispose();
+            return null;
+        }
+        activity.SetTag("kind", kind);
+        activity.SetTag("entity", entity);
+        activity.SetTag("method", method);
+        activity.SetTag("element.path", $"{entity}.{method}");
+        return activity;
+    }
+
+    private ModuleOutcome TracedOperation(
+        string kind, string entity, string method, Func<ModuleOutcome> operation,
+        bool constraintThrows = false, bool keepConstraintMutations = false) {
+        var trace = BeginOperationTrace(kind, entity, method);
+        try {
+            var outcome = Transact(operation, constraintThrows, keepConstraintMutations);
+            FinishOperationTrace(trace, outcome);
+            return outcome;
+        }
+        catch (Exception ex) {
+            FailOperationTrace(trace, ex);
+            throw;
+        }
+        finally {
+            trace?.Dispose();
+        }
+    }
+
+    private static void FinishOperationTrace(Activity? activity, ModuleOutcome outcome) {
+        if (activity is null)
+            return;
+        if (!outcome.Succeeded && outcome.Failure is { } failure) {
+            activity.SetTag("outcome", "failure");
+            activity.SetStatus(ActivityStatusCode.Error, failure.Message);
+            activity.AddEvent(new ActivityEvent("failure", tags: new ActivityTagsCollection {
+                ["failure.kind"] = failure.Kind.ToString(),
+                ["failure.path"] = failure.ElementPath ?? "",
+                ["failure.message"] = failure.Message,
+            }));
+        }
+        else {
+            activity.SetTag("outcome", "ok");
+        }
+    }
+
+    private static void FailOperationTrace(Activity? activity, Exception exception) {
+        if (activity is null)
+            return;
+        activity.SetTag("outcome", "exception");
+        activity.SetStatus(ActivityStatusCode.Error, exception.Message);
+        activity.AddEvent(new ActivityEvent("exception", tags: new ActivityTagsCollection {
+            ["exception.type"] = exception.GetType().FullName ?? exception.GetType().Name,
+            ["exception.message"] = exception.Message,
+        }));
     }
 
     private static (IReadOnlyList<ITypeSource> Sources, AstTypeRegistry Declarations) BuildTypes(

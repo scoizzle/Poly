@@ -7,37 +7,8 @@ namespace Poly.Tests.DomainModeling.Lowering;
 public class SubscriptionEnumCreateInParityTests {
     [Test]
     public async Task SubscriptionCreateIn_WhenEnumMemberInitializer_SimAndCSharpAgree() {
-        var outcomes = await ParityScenario.FromDsl("""
-            domain Probe
-            Reason: enum { Late, Broken }
-            Fine: entity {
-              Why: Reason
-            }
-            Loan: entity {
-              Active: stage {
-                Slip: action { transition to Done }
-              }
-              Done: stage { }
-            }
-            Member: entity {
-              fines: many Fine
-              loans: many Loan
-              Mk: action { create in loans { } }
-              when loans Done {
-                create in fines { Why: Late }
-              }
-            }
-            """, "ParitySubscriptionEnumCreateIn")
-            .AssertAgree(side => {
-                var member = side.Create("Member");
-                side.Invoke("Mk");
-                side.UseLinked("loans");
-                side.Invoke("Slip");
-                if (side.Outcomes[^1].Success) {
-                    side.Use(member);
-                    side.UseLinked("fines");
-                }
-            });
+        var parityCase = DomainModelingParityCases.SubscriptionEnumCreateIn;
+        var outcomes = await parityCase.Scenario().AssertAgree(parityCase.Steps);
 
         await Assert.That(outcomes[3].Success).IsTrue()
             .Because($"the transition failed: {outcomes[3].ExceptionType} {outcomes[3].Message}");

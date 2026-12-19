@@ -8,8 +8,20 @@ namespace Poly.Interpretation.Vm;
 /// by doubling when full and returns its buffer to the pool on <see cref="Dispose"/>.
 /// </remarks>
 public sealed class VmValueStack : IDisposable {
+    /// <summary>Extra slots requested beyond the caller's capacity so the
+    /// <see cref="ArrayPool{T}"/> bucket has room above the normal call-frame limit for
+    /// unwind: the typed overflow is thrown before a call frame is written, and the
+    /// guest finally blocks (an action-scope rollback) then run with the reserve free.</summary>
+    internal const int UnwindReserve = 32;
+
     private long[] _slots;
     private bool _disposed;
+    private int _normalLimit;
+
+    /// <summary>Highest stack pointer a call frame may use. Normally the pool capacity
+    /// (master's value-stack bound); a depth refusal raises it to the array length so
+    /// unwind can spend the extra rented reserve, until the stack resets or the run ends.</summary>
+    internal int Limit { get; private set; }
 
     /// <summary>True once <see cref="Dispose"/> has returned the backing array to the pool.</summary>
     public bool IsDisposed => _disposed;
@@ -17,8 +29,23 @@ public sealed class VmValueStack : IDisposable {
     public VmValueStack() : this(256) { }
     public VmValueStack(int initialSlots) {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(initialSlots, nameof(initialSlots));
-        _slots = Rent(initialSlots);
+        _slots = Rent(initialSlots + UnwindReserve);
+        _normalLimit = Math.Max(0, PoolCapacity(initialSlots));
+        RestoreLimit();
     }
+
+    /// <summary>Raises the call-frame limit to the whole backing array for one unwind.
+    /// Returns true when this call opened the reserve (the limit was below the array
+    /// length), false when it was already open or at the array bound.</summary>
+    internal bool AllowUnwind() {
+        if (Limit == _slots.Length)
+            return false;
+        Limit = _slots.Length;
+        return true;
+    }
+
+    /// <summary>Returns the call-frame limit to the normal reserve after a run or reset.</summary>
+    internal void RestoreLimit() => Limit = Math.Min(_slots.Length, _normalLimit);
 
     /// <summary>Current stack height (number of elements).</summary>
     public int StackPointer { get; private set; }
@@ -81,9 +108,13 @@ public sealed class VmValueStack : IDisposable {
         StackPointer = value;
     }
 
-    /// <summary>Resets the stack pointer to 0 without clearing the backing array.
-    /// Does not return the buffer to the pool — call <see cref="Dispose"/> for that.</summary>
-    public void Reset() => StackPointer = 0;
+    /// <summary>Resets the stack pointer to 0 without clearing the backing array, and
+    /// returns the call-frame limit to its normal unwind reserve. Does not return the
+    /// buffer to the pool — call <see cref="Dispose"/> for that.</summary>
+    public void Reset() {
+        StackPointer = 0;
+        RestoreLimit();
+    }
 
     /// <summary>Returns the backing array to the shared <see cref="ArrayPool{long}"/>.
     /// After disposal the stack must not be used.</summary>
@@ -97,10 +128,12 @@ public sealed class VmValueStack : IDisposable {
     private void EnsureCapacity(int required) {
         if (required <= _slots.Length)
             return;
-        var grown = Rent(Math.Max(required, _slots.Length * 2));
+        var grown = Rent(Math.Max(required + UnwindReserve, _slots.Length * 2));
         Array.Copy(_slots, grown, StackPointer);
         var previous = _slots;
         _slots = grown;
+        _normalLimit = Math.Max(0, PoolCapacity(required));
+        RestoreLimit();
         ArrayPool<long>.Shared.Return(previous, clearArray: true);
     }
 
@@ -108,5 +141,12 @@ public sealed class VmValueStack : IDisposable {
         var buffer = ArrayPool<long>.Shared.Rent(size);
         Array.Clear(buffer);
         return buffer;
+    }
+
+    /// <summary>The capacity <see cref="ArrayPool{T}.Shared"/> returns for a request: the
+    /// next power of two at least 16.</summary>
+    private static int PoolCapacity(int requested) {
+        var rounded = System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(16, requested));
+        return rounded > int.MaxValue ? int.MaxValue : (int)rounded;
     }
 }

@@ -50,23 +50,6 @@ public class NestedStageTransitionTests {
         }
         """;
 
-    // A5: a for body that transitions, no entry/exit transition anywhere (no loop guard).
-    private const string ForBody = """
-        domain Loop
-        Parent: entity {
-          ACount: Number default(0)
-          BCount: Number default(0)
-          Items: many Item
-          A: stage {
-            exit { assign ACount to ACount + 1 }
-            Spawn: action { create in Items { } }
-            Go: action { for i in Items { transition to B } }
-          }
-          B: stage { exit { assign BCount to BCount + 1 } }
-        }
-        Item: entity { }
-        """;
-
     [Test]
     public async Task Create_NestedEntryChain_ExitsEachStageOnce() {
         var outcomes = await ParityScenario.FromDsl(EntryChain, "NestedChain")
@@ -95,13 +78,8 @@ public class NestedStageTransitionTests {
 
     [Test]
     public async Task For_TransitionInBody_ExitsCurrentStageEachIteration() {
-        var outcomes = await ParityScenario.FromDsl(ForBody, "ForEachHop")
-            .AssertAgree(side => {
-                side.Create("Parent");
-                side.Invoke("Spawn");
-                side.Invoke("Spawn");
-                side.Invoke("Go");
-            });
+        var parityCase = DomainModelingParityCases.ForTransitionInBody;
+        var outcomes = await parityCase.Scenario().AssertAgree(parityCase.Steps);
 
         await Assert.That(outcomes[3].State["ACount"]).IsEqualTo("1");
         await Assert.That(outcomes[3].State["BCount"]).IsEqualTo("1");
@@ -110,42 +88,15 @@ public class NestedStageTransitionTests {
 
     [Test]
     public async Task Invoke_PostLoopTransition_ExitsRuntimeStage() {
-        const string dsl = """
-            domain LoopThen
-            Parent: entity {
-              ACount: Number default(0)
-              BCount: Number default(0)
-              Items: many Item
-              A: stage {
-                exit { assign ACount to ACount + 1 }
-                Spawn: action { create in Items { } }
-                Go: action {
-                  for i in Items { transition to B }
-                  transition to C
-                }
-              }
-              B: stage { exit { assign BCount to BCount + 1 } }
-              C: stage { }
-            }
-            Item: entity { }
-            """;
-        var two = await ParityScenario.FromDsl(dsl, "LoopThenTwo")
-            .AssertAgree(side => {
-                side.Create("Parent");
-                side.Invoke("Spawn");
-                side.Invoke("Spawn");
-                side.Invoke("Go");
-            });
+        var twoCase = DomainModelingParityCases.LoopThenTwo;
+        var two = await twoCase.Scenario().AssertAgree(twoCase.Steps);
         await Assert.That(two[3].State["ACount"]).IsEqualTo("1");
         await Assert.That(two[3].State["BCount"]).IsEqualTo("2");
         await Assert.That(two[3].State["Stage"]).IsEqualTo("C");
 
         // Zero iterations: the loop never runs, so the post-loop hop sees the declaring stage.
-        var zero = await ParityScenario.FromDsl(dsl, "LoopThenZero")
-            .AssertAgree(side => {
-                side.Create("Parent");
-                side.Invoke("Go");
-            });
+        var zeroCase = DomainModelingParityCases.LoopThenZero;
+        var zero = await zeroCase.Scenario().AssertAgree(zeroCase.Steps);
         await Assert.That(zero[1].State["ACount"]).IsEqualTo("1");
         await Assert.That(zero[1].State["BCount"]).IsEqualTo("0");
         await Assert.That(zero[1].State["Stage"]).IsEqualTo("C");
@@ -443,32 +394,8 @@ public class GuardedHopCursorTests {
 
     [Test]
     public async Task For_SelfInvokeThatTransitions_ThenHop_ExitsRuntimeStage() {
-        const string dsl = """
-            domain LoopInvoke
-            Parent: entity {
-              ACount: Number default(0)
-              BCount: Number default(0)
-              Items: many Item
-              A: stage {
-                exit { assign ACount to ACount + 1 }
-                Spawn: action { create in Items { } }
-                Step: action { transition to B }
-                Go: action {
-                  for i in Items { invoke Step }
-                  transition to C
-                }
-              }
-              B: stage { exit { assign BCount to BCount + 1 } }
-              C: stage { }
-            }
-            Item: entity { }
-            """;
-        var o = await ParityScenario.FromDsl(dsl, "ForInvokeHop")
-            .AssertAgree(side => {
-                side.Create("Parent");
-                side.Invoke("Spawn");
-                side.Invoke("Go");
-            });
+        var parityCase = DomainModelingParityCases.ForSelfInvokeThenHop;
+        var o = await parityCase.Scenario().AssertAgree(parityCase.Steps);
         await Assert.That(o[2].State["ACount"]).IsEqualTo("1");
         await Assert.That(o[2].State["BCount"]).IsEqualTo("1");
         await Assert.That(o[2].State["Stage"]).IsEqualTo("C");

@@ -424,7 +424,7 @@ public static class Interpreter {
             FailLoudOnAnalysisErrors(analysis, node);
             return AbiEmitter.EmitWithScope(
                 node, analysis, CompilationMode.Normal,
-                rootParameters.Count == 0 ? null : rootParameters, staticScope);
+                rootParameters, staticScope);
         }
         catch (Exception ex) when (
             ex is InvalidOperationException or NotSupportedException or InsufficientExecutionStackException) {
@@ -494,14 +494,26 @@ public static class Interpreter {
     /// restored by that emitted catch handler instead.
     /// </summary>
     internal static void RunDelegate(VmState state) {
+        var trace = VmTracer.IsEnabled() ? VmTracer.StartRun(state) : null;
+        var previousTraceActive = state.TraceActive;
+        if (trace is not null)
+            state.TraceActive = true;
         try {
             state.Program.Delegate(state);
         }
-        catch {
+        catch (Exception ex) {
+            VmTracer.RecordException(trace, ex);
             state.FramePos = 0;
             state.ClosureHandle = 0;
             state.Stack.Reset();
             throw;
+        }
+        finally {
+            state.Stack.RestoreLimit();
+            if (trace is not null) {
+                state.TraceActive = previousTraceActive;
+                VmTracer.ExitRun(state, trace);
+            }
         }
     }
 

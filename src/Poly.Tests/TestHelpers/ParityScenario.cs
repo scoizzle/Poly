@@ -86,7 +86,7 @@ public static class ParitySessions {
 /// Runs one scenario twice, once on the interpreter and once on the Roslyn-compiled printed C#,
 /// and compares what every step did. The scenario is written once, against <see cref="ParitySide"/>.
 /// </summary>
-public sealed class ParityScenario {
+public sealed partial class ParityScenario {
     readonly Domain _domain;
     readonly Domain _printedDomain;
     readonly Assembly _assembly;
@@ -166,7 +166,8 @@ public sealed class ParityScenario {
         return new(domain, domain, PrintedModule.CompileForTest(cs), new HashSet<string>(StringComparer.Ordinal), false);
     }
 
-    public (IReadOnlyList<ParityOutcome> Simulate, IReadOnlyList<ParityOutcome> Printed) Run(Action<ParitySide> steps) {
+    public (IReadOnlyList<ParityOutcome> Simulate, IReadOnlyList<ParityOutcome> Printed) Run(
+        Action<ParitySide> steps) {
         var simulate = new SimulateSide(_domain, _recordedExceptions, _recordPostThrowState, _recordGraph);
         var printed = new PrintedSide(_domain, _assembly, _recordedExceptions, _recordPostThrowState, _recordGraph);
         Sides = [simulate.Name, printed.Name];

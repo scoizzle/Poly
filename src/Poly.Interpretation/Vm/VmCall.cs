@@ -18,6 +18,14 @@ namespace Poly.Interpretation.Vm;
 /// catch-and-rethrow in this frame would make a deep unwind cost thousands of bytes
 /// per live level, so the refusal thrown for a chain too deep could overflow the very
 /// stack it protects (#1115).
+///
+/// The depth guard checks <see cref="VmValueStack.Limit"/>, which normally keeps
+/// <see cref="VmValueStack.UnwindReserve"/> slots below the backing array for
+/// unwind. On a refusal the guard raises the limit to the whole array before throwing
+/// <see cref="VmStackOverflowException"/>, so a guest finally (an action-scope
+/// rollback) can still make its own calls and restore touched objects while the stack
+/// pointer sits at the refused frame's parent. The stack's reset and the entry
+/// point's finally restore the normal limit.
 /// </remarks>
 internal static class VmCall {
     /// <summary>Previous FP and saved SP precede the argument slots.</summary>
@@ -104,6 +112,25 @@ internal static class VmCall {
     /// handles is restored by that emitted catch handler.</summary>
     public static long Invoke(
         VmState state, Action<VmState> function, ReadOnlySpan<long> args, int closureHandle = 0) {
+        if (state.TraceActive)
+            return InvokeTraced(state, function, args, closureHandle);
+        return InvokeCore(state, function, args, closureHandle);
+    }
+
+    /// <summary>Fails closed with the typed value-stack refusal when the frame
+    /// slots a Normal-mode hook observation would copy sit past the stack's
+    /// backing array; called only inside the emitted hook guard.</summary>
+    internal static void EnsureFrameSlots(long[] slots, int framePos, int frameSlots) {
+        if (framePos < 0 || frameSlots < 0 || (long)framePos + frameSlots > slots.Length)
+            throw new VmStackOverflowException("VM: value stack overflow.");
+    }
+
+    /// <summary>The untraced frame path, shared by the fast and traced entries.
+    /// Inlined into the untraced entry so a call off the trace has the same stack
+    /// shape as before tracing existed.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long InvokeCore(
+        VmState state, Action<VmState> function, ReadOnlySpan<long> args, int closureHandle) {
         // A nested call recurses on the CLR stack, so an invoke chain's depth is bounded by what the calling
         // thread has left. A frame's slots cannot grow the backing array here: every live frame caches the
         // array it was entered with. The calling host sizes the stack for the chain up front (VmState's
@@ -115,8 +142,13 @@ internal static class VmCall {
         var stack = state.Stack;
         int callSp = stack.StackPointer;
         int need = callSp + Extent(args.Length);
-        if (need > stack.RawSlots.Length)
+        if (need > stack.Limit) {
+            // Release the reserve before the typed refusal propagates: guest finally blocks
+            // (an action-scope rollback) still run and may make their own calls while the
+            // stack pointer is parked at the refused frame's parent.
+            stack.AllowUnwind();
             throw new VmStackOverflowException("VM: value stack overflow.");
+        }
         stack.SetStackPointer(need);
 
         var slots = stack.RawSlots;
@@ -140,5 +172,24 @@ internal static class VmCall {
         state.ClosureHandle = savedClosure;
         stack.SetStackPointer(callSp);
         return result;
+    }
+
+    /// <summary>The traced call path: a child <c>vm.call</c> Activity around the
+    /// frame, Error status and an exception event recorded from an exception
+    /// filter that returns false (no catch-and-rethrow per live frame, #1115), and
+    /// disposal in finally. Kept out of line so the untraced path stays as it was.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long InvokeTraced(
+        VmState state, Action<VmState> function, ReadOnlySpan<long> args, int closureHandle) {
+        var activity = VmTracer.EnterCall(state, function, args);
+        try {
+            return InvokeCore(state, function, args, closureHandle);
+        }
+        catch (Exception exception) when (VmTracer.RecordFault(activity, exception)) {
+            throw;
+        }
+        finally {
+            VmTracer.ExitCall(activity);
+        }
     }
 }

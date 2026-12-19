@@ -193,6 +193,92 @@ Visible in TUnit via `--show-stderr`:
 dotnet run --project Poly.Tests/Poly.Tests.csproj -- --show-stderr
 ```
 
+## Tracing the VM (System.Diagnostics.Activity)
+
+`VmTracer` (`src/Poly.Interpretation/Vm/VmTracer.cs`) exposes one `ActivitySource`,
+`Poly.Interpretation.Vm`, so tests and agents can see what a simulation did.
+`VmTracer.SourceName` is the public source name for a host to subscribe to.
+
+### Capturing a trace
+
+A host subscribes a standard `ActivityListener` to `VmTracer.SourceName`
+(`Poly.Interpretation.Vm`). Tracing turns on only when `StartActivity` returns an
+Activity with `IsAllDataRequested` true (`AllData` or `AllDataAndRecorded`); a
+listener returning only `PropagationData` gets no statement/call events and the
+VM stays on its untraced path. A VM run follows normal `Activity.Current`
+parenting: nested under another VM/simulation activity, or under any ambient
+Activity otherwise. In tests, `VmTraceCapture` wraps the listener and returns
+`None` outside its own `AsyncLocal` test context so parallel tests stay isolated:
+
+```csharp
+using var capture = VmTraceCapture.Start();
+using var result = CSharpInterpreter.Execute(program);
+Console.WriteLine(capture.Dump());
+```
+
+With no listener the VM stays on its untraced call path (`VmState.TraceActive` is
+false) and its statement hook stays null; the emitter emits no tracing code, and
+`CompilationMode.NoDebug` never creates trace activities. One `vm.run` root
+Activity is started per traced Normal-mode VM run. The shape is:
+
+| Activity / event | Tags |
+|------------------|-------|
+| `vm.run` | `element.path` inherited from the enclosing simulation operation, when present |
+| `vm.call` child | `method` (name or `<lambda>`), `arg.<parameter>` frame words, inherited `element.path` |
+| `statement` event | `node.kind` (type name), `node.id`, `source.position` (`line:column` from a positional `NodeId`), operation `element.path` when inside a simulation, `local.<name>` for decoded root-frame locals |
+
+Nodes do not carry per-node ElementPath. In a domain simulation the
+`element.path` tag is the operation-level `Entity.Method` path inherited from
+`ModuleInstanceExecutor`.
+
+A thrown exception marks the call and run Activities with `ActivityStatusCode.Error`
+and adds an `exception` event tagged `exception.type` and `exception.message`;
+the exception still propagates unchanged.
+
+Tracing composes with `VmDebugger`: the tracer keeps a separate hook beside
+`VmState.DebugHook`, read by the emitted statement guard as the stored internal
+combined hook, so both observe the same run without clobbering each other and
+`DebugHook` remains the debugger's own hook. Hook-guarded frame copies check
+`FP + FrameSlotHighWater <= slots.Length` and fail closed with
+`VmStackOverflowException` instead of an index error. A callable frame's locals
+start after `VmCall.ArgumentSlots`, so a hook frame copy never overwrites the
+callee's argument/result word; at the root, `Interpreter.TryCompileCore` always
+passes the root parameter list (even an empty one) to the emitter, so a
+zero-parameter body reserves slot 0 and parks the stack pointer past the root
+frame. `VmValueStack.Limit` keeps the pool capacity (master's bound) as the normal
+call-frame bound, with the backing array rented extra `UnwindReserve` slots for
+unwind only; a depth refusal opens `Limit` to the whole array so a guest
+action-scope rollback can complete and restore touched objects, and
+`VmValueStack.Reset`/`Interpreter.RunDelegate` restore the normal limit
+(`VmIterator.RunBody` restores a reserve it opened when the host enumerates a
+returned iterator outside a run); a rollback past the array still fails closed.
+
+### Domain simulations
+
+`ModuleInstanceExecutor` emits `module.invoke` and `module.create` Activities on
+the same `Poly.Interpretation.Vm` source, tagged with `kind`, `entity`, `method`
+and `element.path` (`Entity.Method`). The VM's `vm.run` and its call/statement
+children nest under the operation Activity, so every statement event in a
+simulation carries the operation's `element.path` as well.
+
+### Test helper
+
+Use `VmTraceCapture` (`src/Poly.Tests/TestHelpers/VmTraceCapture.cs`) in tests:
+
+```csharp
+using var capture = VmTraceCapture.Start();
+using var exec = CSharpInterpreter.Execute(program);
+
+Console.WriteLine(capture.Dump()); // indented Activity / event / tag tree
+```
+
+`VmTraceCapture` adds an `ActivityListener` for `Poly.Interpretation.Vm` and
+gates sampling with an `AsyncLocal` capture marker so parallel tests never
+capture each other's activities or enable tracing in another test's context. `capture.Activities` and
+`capture.All` expose the typed tree (`TracedActivity`, `TracedEvent`, `TracedTag`)
+for assertions on names, tag values and `ElementPath`; `ToString()` returns the
+same indented dump as `Dump()`.
+
 ## Configuring Compilation Mode
 
 ```csharp

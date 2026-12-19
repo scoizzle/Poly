@@ -697,7 +697,7 @@ public static partial class AbiEmitter {
         }
 
         if (mode != CompilationMode.NoDebug) {
-            fnCtx.DebugHookProp = Property(fnCtx.State, nameof(VmState.DebugHook));
+            fnCtx.DebugHookProp = Property(fnCtx.State, nameof(VmState.CombinedHook));
         }
 
         // Register captures so EmitVariable/EmitAssignment can route to heap reads
@@ -711,7 +711,11 @@ public static partial class AbiEmitter {
         fnCtx.PushScope();
         foreach (var param in parameters)
             fnCtx.DeclareParameter(param);
-        fnCtx.ReserveFrameSlots(parameters.Count + (instanceSlot ? 1 : 0));
+        // The frame protocol reserves ArgumentSlots words: slot 0 is always the
+        // argument/result word, even for a static parameterless callable. Locals must
+        // start after that word, or a hook/finally frame copy writes a local over the
+        // callee's result (and any live argument word) before the caller reads it.
+        fnCtx.ReserveFrameSlots(VmCall.ArgumentSlots(parameters.Count + (instanceSlot ? 1 : 0)));
         bodyExprs.AddRange(fnCtx.EmitParameterCellInits(parameters));
 
         if (constructorDefinition is not null
@@ -1404,6 +1408,8 @@ public static partial class AbiEmitter {
                 closedOwner: closedKey,
                 constructorDefinition: constructorDefinition,
                 constructorOwner: constructorOwner);
+            if (mode != CompilationMode.NoDebug)
+                VmTracer.RegisterCallable(slot[0], key, parameters, instanceSlot);
         }
         catch (Exception ex) when (
             ex is (InvalidOperationException or NotSupportedException)

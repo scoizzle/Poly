@@ -1122,7 +1122,7 @@ public sealed class CSharpWriter {
             case Not not:
                 return Render("expr-unary", "not", PrefixOperandText(not.Value));
             case NullForgiving nf:
-                return Expr(nf.Operand) + Render("postfix-tail", "forgiving");
+                return ReceiverText(nf.Operand) + Render("postfix-tail", "forgiving");
             case Default def:
                 return def.TargetType is not null
                     ? Render("expr-primary", "default-typed", TypeText(def.TargetType))
@@ -1178,7 +1178,7 @@ public sealed class CSharpWriter {
             case Member member:
                 return MemberAccessText(member);
             case IndexAccess index:
-                return Expr(index.Value) + Render("postfix-tail", "index",
+                return ReceiverText(index.Value) + Render("postfix-tail", "index",
                     Fills.Of(("open", "["), ("close", "]")), ArgListText(index.Arguments));
             case Await awaitNode:
                 return Render("expr-unary", "await", Expr(awaitNode.Operand));
@@ -1251,8 +1251,10 @@ public sealed class CSharpWriter {
     /// <summary>Fails closed for a kind with no faithful C# surface form: naming the kind and
     /// its id beats printing the type name as source.</summary>
     private static string Unprintable(Node node, string? reason = null) =>
-        throw new InvalidOperationException(
-            $"CSharpWriter rejected {node.GetType().Name} (NodeId {node.Id}): {reason ?? "no C# surface form"}.");
+        throw UnprintableError(node, reason);
+
+    private static InvalidOperationException UnprintableError(Node node, string? reason = null) =>
+        new($"CSharpWriter rejected {node.GetType().Name} (NodeId {node.Id}): {reason ?? "no C# surface form"}.");
 
     private static string IdentText(string name) =>
         Render("expr-primary", "ident", Fills.Of(("name", EscapeIdent(name))));
@@ -1273,10 +1275,7 @@ public sealed class CSharpWriter {
     private string MemberAccessText(Member member) {
         if (member.Value is ParameterReference)
             return IdentText(member.MemberName);
-        var value = Expr(member.Value);
-        if (member.Value is TypeCast or TypeAs or Conditional or Coalesce)
-            value = "(" + value + ")";
-        return value + Render("postfix-tail", "member", Fills.Of(("name", EscapeIdent(member.MemberName))));
+        return ReceiverText(member.Value) + Render("postfix-tail", "member", Fills.Of(("name", EscapeIdent(member.MemberName))));
     }
 
     private string LambdaText(Lambda lambda) {
@@ -1406,7 +1405,7 @@ public sealed class CSharpWriter {
     /// type its parameters and resolved result describe.</summary>
     private string InvokeCalleeText(Invoke invoke) => invoke.Delegate is Lambda lambda
         ? LambdaCalleeText(lambda, invoke)
-        : CalleeText(invoke.Delegate);
+        : ReceiverText(invoke.Delegate);
 
     private string LambdaCalleeText(Lambda lambda, Invoke invoke) {
         var arguments = new List<string>();
@@ -1427,11 +1426,40 @@ public sealed class CSharpWriter {
         return "((" + delegateType + ")(" + Expr(lambda) + "))";
     }
 
-    /// <summary>A callee that is not a primary expression needs brackets: <c>(f ?? g)(1)</c> is not
-    /// <c>f ?? g(1)</c>.</summary>
-    private string CalleeText(Node node) => node switch {
-        Coalesce or Assignment or TypeCast or TypeAs => "(" + Expr(node) + ")",
-        _ => Expr(node),
+    /// <summary>A primary-position receiver whose expression precedence is lower than a
+    /// primary needs parentheses, or the postfix tail attaches to the wrong subexpression.</summary>
+    private string ReceiverText(Node receiver) {
+        if (receiver is Conditional or WithExpression)
+            return Expr(receiver);
+        if (receiver is BaseConstructorInvocationNode { Arguments.Count: > 0 })
+            return Unprintable(receiver, "a base constructor call has no C# expression form as a receiver");
+        return ExpressionPrecedence(receiver) >= PrimaryPrecedence
+            ? Expr(receiver)
+            : "(" + Expr(receiver) + ")";
+    }
+
+    private const int PrimaryPrecedence = 100;
+
+    /// <summary>C# expression precedence, high to low, for primary-position receivers.
+    /// A cast, await, prefix operator, binary operator, conditional, assignment, lambda
+    /// or throw expression all print at or below the printed form's own parens; only
+    /// primary/postfix forms — and forms that already print enclosed in parentheses —
+    /// bind at primary precedence.</summary>
+    private static int ExpressionPrecedence(Node node) => node switch {
+        UnaryMinus or Not or BitwiseNot or TypeCast or Await => 90,
+        Multiply or Divide or Modulo or Add or Subtract or ShiftLeft or ShiftRight
+            or LessThan or LessThanOrEqual or GreaterThan or GreaterThanOrEqual
+            or Equal or NotEqual or BitwiseAnd or BitwiseOr or BitwiseXor
+            or And or Or or Coalesce or Conditional => BinaryNodePrecedence(node) + 80,
+        TypeIs or TypeAs => 86,
+        Assignment or Lambda or ThrowExpression => 77,
+        SuspendNode suspend => ExpressionPrecedence(suspend.Inner),
+        Constant or InterpolatedString or Variable or Parameter or ThisReference or TypeOf
+            or TypeDefinitionReference or TypeReference or NamedTypeReference or OptionalTypeReference
+            or CollectionTypeReference or MapTypeReference or Default or NullForgiving or Member
+            or IndexAccess or Invoke or New or NewArray or PopCount or BaseConstructorInvocationNode
+            => PrimaryPrecedence,
+        _ => throw UnprintableError(node, "no expression form as a primary receiver"),
     };
 
     /// <summary>

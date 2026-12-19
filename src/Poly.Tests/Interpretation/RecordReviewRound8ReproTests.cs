@@ -98,10 +98,13 @@ public class RecordReviewRound8ReproTests {
             "R { V = C }");
 
     [Test]
-    public async Task GenericRecordHoldingOpenSyntaxArray_ThroughParameterReceiver_RefusedAtCompileWithPosition() =>
-        await AssertRoslynOrPositionedRefusal(
+    public async Task GenericRecordHoldingOpenSyntaxArray_ThroughParameterReceiver_RefusedAtCompileWithPosition() {
+        var program = Compile(
             "public record Box<T>(T V); public record R<T>(Box<T>[] Xs); "
             + "public class G { public G() { } public string F() => new R<long>(new Box<long>[1]).ToString(); } "
-            + "public class H { public H() { } public string M() => this.Call(new G()); public string Call(G g) => g.F(); } new H().M();",
-            "R { Xs = Box`1[System.Int64][] }");
+            + "public class H { public H() { } public string M() => this.Call(new G()); public string Call(G g) => g.F(); } new H().M();");
+        using var exec = Interpreter.Execute(program, _ => { });
+        await Assert.That(exec.Result.Value?.ToString() ?? "<null>")
+            .IsEqualTo("R { Xs = Box`1[System.Int64][] }");
+    }
 }

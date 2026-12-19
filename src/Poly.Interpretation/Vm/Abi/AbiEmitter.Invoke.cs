@@ -161,7 +161,8 @@ public static partial class AbiEmitter {
                         instanceSlot: !astMethod.IsStatic,
                         rejection: out var rejection,
                         asyncReturn: asyncReturn,
-                        iteratorElement: iteratorElement);
+                        iteratorElement: iteratorElement,
+                        closedOwner: astMethod.DeclaringTypeDefinition as AstTypeDefinition);
                     if (table is not null)
                         return EmitAstInvoke(invoke, member, astMethod, table, ctx, iteratorElement);
                     // The body exists and resolved to this AST method, so a name-dispatched
@@ -660,10 +661,12 @@ public static partial class AbiEmitter {
         Type? asyncReturn = null,
         Type? iteratorElement = null,
         HashSet<Lambda>? quoteOnlyLambdas = null,
-        StaticState? staticState = null) {
+        StaticState? staticState = null,
+        AstTypeDefinition? closedOwner = null) {
 
         var fnCtx = new Context();
         fnCtx.StaticState = staticState ?? new StaticState();
+        fnCtx.ClosedOwnerType = closedOwner;
         if (iteratorElement is not null) {
             fnCtx.IsIteratorBody = true;
             fnCtx.IteratorElement = iteratorElement;
@@ -1213,12 +1216,20 @@ public static partial class AbiEmitter {
         bool instanceSlot,
         out Exception? rejection,
         Type? asyncReturn = null,
-        Type? iteratorElement = null) {
+        Type? iteratorElement = null,
+        AstTypeDefinition? closedOwner = null) {
         rejection = null;
         var mode = caller.Mode;
         var state = caller.StaticState ?? throw new VmCompileRejectedException(
             "AST member compile requires the program's static state.");
-        if (state.Callables.TryGetValue(key, out var byMode) && byMode.TryGetValue(mode, out var done))
+        var closedKey = closedOwner is { IsClosedGeneric: true } ? closedOwner : null;
+        if (closedKey is not null) {
+            foreach (var entry in state.ClosedCallables) {
+                if (ReferenceEquals(entry.Key, key) && entry.Mode == mode && ReferenceEquals(entry.Owner, closedKey))
+                    return entry.Slot;
+            }
+        }
+        else if (state.Callables.TryGetValue(key, out var byMode) && byMode.TryGetValue(mode, out var done))
             return done;
         var pending = state.Pending;
         foreach (var entry in pending) {
@@ -1271,7 +1282,8 @@ public static partial class AbiEmitter {
                 instanceSlot,
                 asyncReturn,
                 iteratorElement,
-                staticState: state);
+                staticState: state,
+                closedOwner: closedKey);
         }
         catch (Exception ex) when (
             ex is (InvalidOperationException or NotSupportedException)
@@ -1310,8 +1322,11 @@ public static partial class AbiEmitter {
         }
 
         if (outermost) {
-            foreach (var (k, m, s) in pending)
-                state.Callables.GetOrCreateValue(k)[m] = s;
+            if (closedKey is not null)
+                state.ClosedCallables.Add((key, mode, closedKey, slot));
+            else
+                foreach (var (k, m, s) in pending)
+                    state.Callables.GetOrCreateValue(k)[m] = s;
             pending.Clear();
         }
         return slot;

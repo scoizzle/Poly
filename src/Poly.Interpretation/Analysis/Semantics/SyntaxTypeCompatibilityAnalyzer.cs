@@ -174,9 +174,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     /// </summary>
     private void CheckOperator(AnalysisContext context, Node parent, Node leftNode, Node rightNode, OperatorKind kind) {
         if (kind is OperatorKind.Add
-            && CanParticipateInStringConcat(context, leftNode)
-            && CanParticipateInStringConcat(context, rightNode)
-            && (ContainsStringConcatenation(context, leftNode) || ContainsStringConcatenation(context, rightNode))) {
+            && (IsStringConcatenationOperand(context, leftNode) || IsStringConcatenationOperand(context, rightNode))) {
             if (!RewriteStringConcat(context, parent, leftNode, rightNode))
                 Report(context, leftNode, "string concatenation could not be resolved to String.Concat");
             return;
@@ -957,21 +955,15 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         return true;
     }
 
-    private static bool CanParticipateInStringConcat(AnalysisContext context, Node node) {
-        var effective = context.GetEffectiveNode(node);
-        if (effective is Add add)
-            return CanParticipateInStringConcat(context, add.LeftHandValue)
-                && CanParticipateInStringConcat(context, add.RightHandValue);
-        return OperandDefinition(context, node) is not null;
-    }
-
-    private static bool ContainsStringConcatenation(AnalysisContext context, Node node) {
+    private static bool IsStringConcatenationOperand(AnalysisContext context, Node node) {
         var effective = context.GetEffectiveNode(node);
         if (IsStringConcatInvoke(context.TypeSystem, effective))
             return true;
         if (effective is Add add)
-            return ContainsStringConcatenation(context, add.LeftHandValue)
-                || ContainsStringConcatenation(context, add.RightHandValue);
+            return IsStringConcatenationOperand(context, add.LeftHandValue)
+                || IsStringConcatenationOperand(context, add.RightHandValue);
+        if (effective is Constant { Value: null })
+            return false;
         return OperandDefinition(context, node) is { } definition && IsString(context.TypeSystem, definition);
     }
 

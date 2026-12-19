@@ -263,6 +263,7 @@ public static partial class AbiEmitter {
         public CompilationMode Mode { get; set; }
         /// <summary>The per-program static state (storage and callable cache), shared by nested bodies.</summary>
         internal StaticState? StaticState { get; set; }
+        internal AstTypeDefinition? ClosedOwnerType { get; set; }
         public Expression? FunctionTableExpr { get; set; }
         public bool IsCompiledFunctionBody { get; set; }
         /// <summary>True only while emitting the compilation-unit body, the one body that

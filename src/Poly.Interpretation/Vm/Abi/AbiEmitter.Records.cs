@@ -600,7 +600,8 @@ public static partial class AbiEmitter {
             && string.Equals(astMethod.Name, "ToString", StringComparison.Ordinal)
             && astMethod.Parameters.Count() == 0
             && invoke.Arguments.Length == 0
-            && astMethod.DeclaringTypeDefinition is AstTypeDefinition { Form: TypeDeclarationForm.Record })
+            && astMethod.DeclaringTypeDefinition is AstTypeDefinition { Form: TypeDeclarationForm.Record or TypeDeclarationForm.Class or TypeDeclarationForm.Struct }
+            && member.Value is not BaseConstructorInvocationNode)
             return EmitRecordHelperToStringInvoke(member, ctx);
         if (method is ClrMethod { MethodInfo: { } clrMethod }
             && clrMethod.DeclaringType == typeof(object)

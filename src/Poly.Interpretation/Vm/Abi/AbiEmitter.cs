@@ -649,6 +649,10 @@ public static partial class AbiEmitter {
         seq.Add(Assign(ctx.RingVar(slot), Convert(handle, typeof(long))));
         var syntaxType = astCtor.DeclaringTypeDefinition as AstTypeDefinition
             ?? ctx.Analysis?.GetResolvedType(n) as AstTypeDefinition;
+        if (syntaxType is { HasOpenTypeArguments: true }
+            && ctx.ClosedOwnerType is { IsClosedGeneric: true } closedOwner
+            && ReferenceEquals(closedOwner.Syntax, syntaxType.Syntax))
+            syntaxType = closedOwner;
         if (syntaxType is not null) {
             seq.Add(Call(null, SyntaxTagHandleInfo, ctx.HeapLocal, ctx.RingVar(slot), Constant(syntaxType, typeof(AstTypeDefinition))));
             if (syntaxType.Form is TypeDeclarationForm.Record or TypeDeclarationForm.Class) {

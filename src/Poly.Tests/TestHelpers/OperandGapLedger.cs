@@ -64,7 +64,7 @@ public sealed record KnownInterimCell(string Owner, string Rule, string Kind, st
 public static class KnownInterimRules {
     public static IReadOnlyList<KnownInterimCell> All { get; } = [
         new("T-22b", "null and unresolved operand skip", "Add", "NullWithNumber", "analysis=unchanged;compile=backstop;type=none;csharp=differs"),
-        new("T-22b", "null and unresolved operand skip", "Add", "TextWithUnresolved", "analysis=unchanged;compile=backstop;type=none;csharp=differs"),
+        new("T-22b", "text operand keeps string beside unresolved leaf", "Add", "TextWithUnresolved", "analysis=converted;compile=ok;type=String;csharp=differs"),
         new("T-29", "EnumBitwiseRule", "BitwiseAnd", "EnumEnum", "analysis=unchanged;compile=ok;type=AttributeTargets;csharp=agrees"),
         new("T-29", "EnumBitwiseRule", "BitwiseAnd", "EnumNumber", "analysis=rejected;compile=rejected-by-analysis;type=none;csharp=agrees"),
         new("T-29", "EnumBitwiseRule", "BitwiseAnd", "OptionalEnumEnum", "analysis=unchanged;compile=backstop;type=Nullable`1;csharp=differs"),

@@ -162,8 +162,9 @@ public class PolyCliTests {
     [Test]
     public async Task NoPaths_TtyStdin_PrintsUsageWithoutReadingStdin() {
         var (exit, _, err) = Run(["check"]);
+        var help = Run(["check", "--help"]).Out;
         await Assert.That(exit).IsEqualTo(1);
-        await Assert.That(err).Contains("Usage:");
+        await Assert.That(err).Contains(help);
     }
 
     [Test]
@@ -211,7 +212,7 @@ public class PolyCliTests {
         await Assert.That(bogus.Exit).IsEqualTo(1);
         await Assert.That(bogus.Out).Contains("error DSL0005: Unknown host target 'bogus'. Known targets: posix.");
         await Assert.That(bogus.Out).Contains($"{path}:1:1: error DSL0005");
-        await Assert.That(bogus.Err).DoesNotContain("Usage:");
+        await Assert.That(bogus.Err).DoesNotContain(Run(["check", "--help"]).Out);
     }
 
     [Test]
@@ -264,11 +265,13 @@ public class PolyCliTests {
     [Test]
     public async Task Usage_NamesTargetFlag_AndNoUnshippedTarget() {
         var (rootExit, _, rootErr) = Run([]);
+        var rootHelp = Run(["--help"]).Out;
         var (checkExit, checkOut, _) = Run(["check", "--help"]);
         var (buildExit, buildOut, _) = Run(["build", "--help"]);
 
         await Assert.That(rootExit).IsEqualTo(1);
-        await Assert.That(rootErr).Contains("Usage:");
+        await Assert.That(rootHelp).IsNotEmpty();
+        await Assert.That(rootErr).Contains(rootHelp);
         await Assert.That(rootErr).Contains("build");
         await Assert.That(checkExit).IsEqualTo(0);
         await Assert.That(buildExit).IsEqualTo(0);
@@ -426,16 +429,18 @@ public class PolyCliTests {
         var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
         var outDir = Path.Combine(dir, "out");
 
+        var buildHelp = Run(["build", "--help"]).Out;
+        var checkHelp = Run(["check", "--help"]).Out;
         var bogus = Run(["build", path, "--out", outDir, "--bogus"]);
         await Assert.That(bogus.Exit).IsEqualTo(1);
         await Assert.That(bogus.Out).IsEmpty();
-        await Assert.That(bogus.Err).Contains("Usage:");
+        await Assert.That(bogus.Err).Contains(buildHelp);
         await Assert.That(Directory.Exists(outDir)).IsFalse();
 
         var artifact = Run(["check", path, "--artifact", "file"]);
         await Assert.That(artifact.Exit).IsEqualTo(1);
         await Assert.That(artifact.Out).IsEmpty();
-        await Assert.That(artifact.Err).Contains("Usage:");
+        await Assert.That(artifact.Err).Contains(checkHelp);
 
         // A real file named like an option is still a usage error, never a path.
         const string dashedName = "--bogus.poly";
@@ -444,7 +449,7 @@ public class PolyCliTests {
             var dashed = Run(["check", dashedName]);
             await Assert.That(dashed.Exit).IsEqualTo(1);
             await Assert.That(dashed.Out).IsEmpty();
-            await Assert.That(dashed.Err).Contains("Usage:");
+            await Assert.That(dashed.Err).Contains(checkHelp);
         }
         finally {
             File.Delete(dashedName);

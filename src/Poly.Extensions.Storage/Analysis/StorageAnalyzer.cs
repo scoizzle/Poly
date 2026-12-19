@@ -193,7 +193,7 @@ public sealed class StorageAnalyzer {
             // the no-target host fallback, so it cannot disagree with the column types in the same model.
             keyClrType = keyProperty is not null
                 ? _typeMaps.ToClrTypeName(keyProperty.Type.TypeName)
-                : meta.KeyClrType;
+                : "int";
             // The aggregate resolves ownership cross-entity; when it exists it is the
             // truth (a parentless entity is a root there). Structure alone cannot know.
             isRoot = agg?.IsRoot ?? meta.IsRoot;

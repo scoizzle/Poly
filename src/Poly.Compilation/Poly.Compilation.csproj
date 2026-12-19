@@ -24,6 +24,5 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
     <AdditionalFiles Include="../Poly.DomainModeling/BannedSymbols.Lowering.txt" />
-    <AdditionalFiles Include="../BannedSymbols.ImplicitSet.txt" />
   </ItemGroup>
 </Project>

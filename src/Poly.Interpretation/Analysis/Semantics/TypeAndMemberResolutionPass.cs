@@ -1436,8 +1436,8 @@ internal static class MethodInvocationSemanticResolver {
     }
 
     /// <summary>C# better function member (§12.6.4.3): better conversions per argument,
-    /// then the tie-breakers in order: non-generic, normal form, more declared
-    /// parameters when both expanded, no default-argument use, more specific parameter types.</summary>
+    /// then the tie-breakers in order: non-generic, normal form, no default-argument use,
+    /// more declared parameters when both expanded without defaults, more specific parameter types.</summary>
     internal static bool IsBetterFunctionMember(
         AnalysisContext context, IReadOnlyList<Node> arguments, ITypeDefinition?[] argumentTypes,
         ITypeDefinition[] firstParameters, bool firstExpanded, bool firstGeneric, int firstDeclaredCount,
@@ -1468,7 +1468,8 @@ internal static class MethodInvocationSemanticResolver {
             return !firstExpanded;
         if (firstUsesDefaultArguments != secondUsesDefaultArguments)
             return !firstUsesDefaultArguments;
-        if (firstExpanded && secondExpanded && firstDeclaredCount != secondDeclaredCount)
+        if (firstExpanded && secondExpanded && !firstUsesDefaultArguments && !secondUsesDefaultArguments
+            && firstDeclaredCount != secondDeclaredCount)
             return firstDeclaredCount > secondDeclaredCount;
         var firstMoreSpecific = true;
         var secondMoreSpecific = true;

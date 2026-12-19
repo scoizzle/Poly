@@ -1270,40 +1270,54 @@ internal static class MethodInvocationSemanticResolver {
         }
 
         if (hasUnresolved) {
-            var outMatch = targetType.Methods.WithName(memberAccess.MemberName)
-                .FirstOrDefault(candidate => OutAwareArgumentsFit(context, candidate, methodInv, argumentTypes));
-            return outMatch;
+            var outApplicable = targetType.Methods.WithName(memberAccess.MemberName)
+                .Where(candidate => OutAwareArgumentsFit(context, candidate, methodInv, argumentTypes));
+            return MostDerivedApplicableMethods(outApplicable, context.TypeSystem).FirstOrDefault();
         }
 
         var completeArgumentTypes = new ITypeDefinition[argumentTypes.Length];
         for (var i = 0; i < argumentTypes.Length; i++)
             completeArgumentTypes[i] = argumentTypes[i]!;
-        var allMatches = targetType
-            .FindMatchingMethodOverloads(memberAccess.MemberName, completeArgumentTypes, context.TypeSystem)
-            .ToList();
-        var normalMatches = allMatches.Where(method => OutShapeMatches(method, methodInv)).ToList();
         List<ITypeMethod> matches;
         bool paramsExpansion = false;
         var hasParamsOverload = targetType.Methods.WithName(memberAccess.MemberName)
             .Any(method => IsAstParamsMethod(method, out _));
         if (!hasParamsOverload) {
-            // Non-params calls keep the existing target-type-system resolver exactly.
-            matches = normalMatches;
+            // Non-params calls keep the existing target-type-system resolver, over the
+            // applicable methods from the most derived declaring type first (§12.8.10.2).
+            var applicable = new List<ITypeMethod>();
+            foreach (var method in targetType.Methods.WithName(memberAccess.MemberName)) {
+                if (TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out _))
+                    applicable.Add(method);
+            }
+            var mostDerived = MostDerivedApplicableMethods(applicable, context.TypeSystem);
+            matches = mostDerived
+                .WithParameterTypes(context.TypeSystem, completeArgumentTypes)
+                .Where(method => OutShapeMatches(method, methodInv))
+                .ToList();
         }
         else {
+            var candidatesByMethod = new List<(ITypeMethod Method, List<CallCandidate> Candidates)>();
+            foreach (var method in targetType.Methods.WithName(memberAccess.MemberName)) {
+                var forms = new List<CallCandidate>();
+                if (method is AstMethodDefinition astMethod)
+                    forms.AddRange(CSharpMethodCandidates(context, astMethod, methodInv, argumentTypes));
+                else if (TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out var normal))
+                    forms.Add(normal);
+                if (forms.Count > 0)
+                    candidatesByMethod.Add((method, forms));
+            }
+            var mostDerived = MostDerivedApplicableMethods(
+                candidatesByMethod.Select(static item => item.Method), context.TypeSystem);
             var csharpCandidates = new List<CallCandidate>();
-            foreach (var method in targetType.Methods.WithName(memberAccess.MemberName).OfType<AstMethodDefinition>()) {
-                foreach (var candidate in CSharpMethodCandidates(context, method, methodInv, argumentTypes)) {
+            foreach (var (method, forms) in candidatesByMethod) {
+                if (!mostDerived.Any(surviving => ReferenceEquals(surviving, method)))
+                    continue;
+                foreach (var candidate in forms) {
                     if (!csharpCandidates.Any(existing =>
                         ReferenceEquals(existing.Method, candidate.Method) && existing.Expanded == candidate.Expanded))
                         csharpCandidates.Add(candidate);
                 }
-            }
-            foreach (var method in allMatches.Where(method => method is not AstMethodDefinition)) {
-                if (TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out var candidate)
-                    && !csharpCandidates.Any(existing =>
-                        ReferenceEquals(existing.Method, candidate.Method) && existing.Expanded == candidate.Expanded))
-                    csharpCandidates.Add(candidate);
             }
             var winners = BestCSharpCandidates(context, methodInv, argumentTypes, csharpCandidates);
             if (winners.Count == 1) {
@@ -1367,6 +1381,129 @@ internal static class MethodInvocationSemanticResolver {
             return method;
         }
     }
+
+    /// <summary>C# method invocation (§12.8.10.2): the applicable candidate methods from
+    /// the most derived declaring types win; base-declared candidates are removed whenever an
+    /// applicable candidate is declared in a more derived type. An <c>override</c> is attributed
+    /// to the base declaration it overrides, not to the type that writes it.</summary>
+    private static List<ITypeMethod> MostDerivedApplicableMethods(
+        IEnumerable<ITypeMethod> applicable, ITypeSystem system) {
+        var list = applicable.ToList();
+        if (list.Count <= 1)
+            return list;
+        var declaring = new ITypeDefinition[list.Count];
+        for (var i = 0; i < list.Count; i++)
+            declaring[i] = EffectiveDeclaringType(list[i], system);
+        var hasClassDeclaringType = declaring.Any(type => !IsInterfaceType(type) && !IsObjectType(type));
+        var keep = new bool[list.Count];
+        for (var i = 0; i < list.Count; i++) {
+            var survives = true;
+            for (var j = 0; j < list.Count && survives; j++) {
+                if (i == j)
+                    continue;
+                if (IsStrictDerivedFrom(declaring[j], declaring[i], system))
+                    survives = false;
+            }
+            if (survives && hasClassDeclaringType && IsInterfaceType(declaring[i]))
+                survives = false;
+            keep[i] = survives;
+        }
+        var result = new List<ITypeMethod>(list.Count);
+        for (var i = 0; i < list.Count; i++) {
+            if (keep[i])
+                result.Add(list[i]);
+        }
+        return result;
+    }
+
+    private static ITypeDefinition EffectiveDeclaringType(ITypeMethod method, ITypeSystem system) {
+        if (method is AstMethodDefinition { DefinitionNode.IsOverride: true } astOverride) {
+            // Each step moves strictly up the base chain, and analysis rejects circular
+            // inheritance before this pass, so the walk ends without a depth bound.
+            var current = astOverride;
+            while (true) {
+                if (!current.DefinitionNode.IsOverride)
+                    return current.DeclaringTypeDefinition;
+                // The overridden declaration may sit any number of levels up: a class between
+                // them need not redeclare it.
+                ITypeMethod? overridden = null;
+                for (var baseType = BaseTypeOf(current.DeclaringTypeDefinition, system);
+                     baseType is not null && overridden is null;
+                     baseType = BaseTypeOf(baseType, system))
+                    overridden = FindDeclaredMethod(baseType, current, system);
+                if (overridden is null)
+                    return current.DeclaringTypeDefinition;
+                if (overridden is AstMethodDefinition nextOverride) {
+                    current = nextOverride;
+                    continue;
+                }
+                return overridden.DeclaringTypeDefinition;
+            }
+        }
+        if (method is ClrMethod clrMethod) {
+            var baseDefinition = clrMethod.MethodInfo.GetBaseDefinition();
+            if (baseDefinition != clrMethod.MethodInfo
+                && baseDefinition.DeclaringType is { } declaringType
+                && system.ClrDefinitionOf(declaringType) is { } definition)
+                return definition;
+        }
+        return method.DeclaringTypeDefinition;
+    }
+
+    private static ITypeDefinition? BaseTypeOf(ITypeDefinition type, ITypeSystem system) {
+        if (type.BaseType is { } declaredBase)
+            return declaredBase;
+        if (type is AstTypeDefinition)
+            return system.Bind("object") ?? system.Resolve("System.Object");
+        return null;
+    }
+
+    private static ITypeMethod? FindDeclaredMethod(
+        ITypeDefinition baseType, AstMethodDefinition method, ITypeSystem system) {
+        var parameters = method.Parameters.ToArray();
+        foreach (var candidate in baseType.Methods) {
+            if (candidate.IsStatic
+                || !string.Equals(candidate.Name, method.Name, StringComparison.Ordinal)
+                || !TypeDefinitionExtensions.IsSameType(candidate.DeclaringTypeDefinition, baseType))
+                continue;
+            var candidateParameters = candidate.Parameters.ToArray();
+            if (candidateParameters.Length != parameters.Length)
+                continue;
+            var matches = true;
+            for (var i = 0; i < parameters.Length; i++) {
+                if (!TypeDefinitionExtensions.IsSameType(
+                        candidateParameters[i].ParameterTypeDefinition, parameters[i].ParameterTypeDefinition)) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (matches)
+                return candidate;
+        }
+        return null;
+    }
+
+    private static bool IsStrictDerivedFrom(
+        ITypeDefinition candidateDerived, ITypeDefinition candidateBase, ITypeSystem system) {
+        if (TypeDefinitionExtensions.IsSameType(candidateDerived, candidateBase))
+            return false;
+        for (var current = BaseTypeOf(candidateDerived, system); current is not null; current = BaseTypeOf(current, system)) {
+            if (TypeDefinitionExtensions.IsSameType(current, candidateBase))
+                return true;
+        }
+        foreach (var implemented in candidateDerived.Interfaces) {
+            if (TypeDefinitionExtensions.IsSameType(implemented, candidateBase)
+                || IsStrictDerivedFrom(implemented, candidateBase, system))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsInterfaceType(ITypeDefinition type) =>
+        type is AstTypeDefinition { Form: TypeDeclarationForm.Interface };
+
+    private static bool IsObjectType(ITypeDefinition type) =>
+        string.Equals(type.FullName, "System.Object", StringComparison.Ordinal);
 
     private sealed record CallCandidate(
         ITypeMethod Method, bool Expanded, ITypeDefinition[] ArgumentParameterTypes,
@@ -1711,11 +1848,17 @@ internal static class MethodInvocationSemanticResolver {
         ITypeDefinition targetType,
         string name,
         IReadOnlyList<Node> arguments) {
+        var applicable = new List<(ITypeMethod Candidate, int Score)>();
+        foreach (var candidate in targetType.Methods.WithName(name)) {
+            if (LambdaOverloadScore(context, candidate, arguments) is { } score)
+                applicable.Add((candidate, score));
+        }
+        var mostDerived = MostDerivedApplicableMethods(
+            applicable.Select(static item => item.Candidate), context.TypeSystem);
         int? bestScore = null;
         var best = new List<ITypeMethod>();
-        foreach (var candidate in targetType.Methods.WithName(name)) {
-            int? score = LambdaOverloadScore(context, candidate, arguments);
-            if (score is null)
+        foreach (var (candidate, score) in applicable) {
+            if (!mostDerived.Any(surviving => ReferenceEquals(surviving, candidate)))
                 continue;
             if (bestScore is null || score < bestScore) {
                 bestScore = score;

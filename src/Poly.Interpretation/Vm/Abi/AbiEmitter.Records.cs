@@ -324,8 +324,8 @@ public static partial class AbiEmitter {
     private static void AppendDefaultStoredMembers(
         AstTypeDefinition type, Expression bagObj, List<Expression> seq) {
         foreach (var (name, member) in StoredMembers(type))
-            if (StoredMemberDefault(member) is { } defaultValue)
-                seq.Add(Call(RecordSetMemberInfo, bagObj, Constant(name), defaultValue));
+            seq.Add(Call(RecordSetMemberInfo, bagObj, Constant(name),
+                StoredMemberDefault(member) ?? Constant(null, typeof(object))));
     }
 
     private static ITypeMember? ResolveWithMember(AstTypeDefinition type, string name) {

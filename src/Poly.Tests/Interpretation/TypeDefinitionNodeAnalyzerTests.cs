@@ -396,4 +396,16 @@ public class TypeDefinitionNodeAnalyzerTests {
         await Assert.That(closedProp).IsNotSameReferenceAs(genericDef);
         await Assert.That(closedProp.Methods.WithName("Success").Single().Parameters.Single().ParameterTypeDefinition.GetRuntimeType()).IsEqualTo(typeof(string));
     }
+
+    // AstTypeRegistry.GetTypeDefinition(bare name): same-named generic arities with no non-generic are ambiguous.
+    [Test]
+    public async Task AstTypeRegistry_BareName_ThreeGenericArities_IsAmbiguous() {
+        static TypeDefinitionNode Box(int arity) => new("Box", "Sample",
+            GenericParameters: [.. Enumerable.Range(0, arity).Select(i => new Parameter($"T{i}"))]);
+        var unit = new CompilationUnitNode([], null, [Box(1), Box(2), Box(3)], null);
+        var analysis = Interpreter.Analyze(unit, CSharpTypeSystem.Shared);
+        var registry = analysis.TypeSystem.Sources.OfType<AstTypeRegistry>().Single();
+        await Assert.That(registry.GetTypeDefinition("Box")).IsNull();
+        await Assert.That(registry.GetTypeDefinition("Sample.Box")).IsNull();
+    }
 }

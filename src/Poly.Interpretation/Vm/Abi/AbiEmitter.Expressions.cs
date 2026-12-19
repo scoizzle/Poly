@@ -1000,8 +1000,18 @@ public static partial class AbiEmitter {
                     var heapObj = Call(ctx.HeapLocal,
                         HeapUnsafeGet,
                         Convert(resultSlot.Read, typeof(int)));
+                    var pattern = ctx.Analysis?.GetMetadata<TypeIsPatternMetadata>(t)?.Declaration;
+                    if (pattern is not null && targetType.IsValueType) {
+                        // C# binds a value-type declaration pattern to the unboxed value, not the
+                        // boxed handle; the unbox runs only when the type test matched.
+                        var matched = Condition(
+                            Expression.TypeIs(heapObj, targetType),
+                            Block(ctx.VariableWrite(pattern, Convert(heapObj, targetType)), Constant(1L)),
+                            Constant(0L));
+                        return ring.Then(Assign(resultSlot.Read, matched));
+                    }
                     var result = Condition(Expression.TypeIs(heapObj, targetType), Constant(1L), Constant(0L));
-                    if (ctx.Analysis?.GetMetadata<TypeIsPatternMetadata>(t)?.Declaration is { } pattern) {
+                    if (pattern is not null) {
                         var bind = ctx.VariableWrite(pattern, resultSlot.Read);
                         return ring.Then(Block(bind, Assign(resultSlot.Read, result)));
                     }

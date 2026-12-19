@@ -103,6 +103,7 @@ public sealed class AstTypeRegistry : IQualifiedNameSource, ITypeDefinitionNodeP
         var arity = TryReadArity(typeName, out var bareName);
         AstTypeDefinition? match = null;
         AstTypeDefinition? nonGeneric = null;
+        var ambiguous = false;
         foreach (var type in _types.Values) {
             if (!string.Equals(type.Name, bareName, StringComparison.Ordinal)
                 && !string.Equals(type.FullName, bareName, StringComparison.Ordinal))
@@ -112,24 +113,29 @@ public sealed class AstTypeRegistry : IQualifiedNameSource, ITypeDefinitionNodeP
                 if (genericCount != required)
                     continue;
                 if (match is not null)
-                    return null;
-                match = type;
+                    ambiguous = true;
+                else
+                    match = type;
                 continue;
             }
             // A bare name is an arity-zero lookup: a non-generic declaration beside same-named
-            // generic arities wins (DomainResult beside DomainResult<T>).
+            // generic arities wins (DomainResult beside DomainResult<T>); several of one kind
+            // with no winner are ambiguous.
             if (genericCount == 0) {
                 if (nonGeneric is not null)
-                    return null;
-                nonGeneric = type;
+                    ambiguous = true;
+                else
+                    nonGeneric = type;
             }
             else if (match is not null) {
-                match = null;
+                ambiguous = true;
             }
-            else if (match is null) {
+            else {
                 match = type;
             }
         }
+        if (ambiguous)
+            return null;
         if (arity is null && nonGeneric is not null)
             return nonGeneric;
         return match;
@@ -1674,7 +1680,7 @@ public sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefin
         ElementType = element;
         Kind = kind;
         _item = new AstCollectionItemProperty(this, element);
-        var listType = typeof(System.Collections.IList);
+        var listType = Type.GetType("System.Collections.IList")!;
         _count = ClrTypeDefinitionRegistry.Shared
             .GetTypeDefinition(listType)
             ?.Properties.FirstOrDefault(p => string.Equals(p.Name, "Count", StringComparison.Ordinal));
@@ -1860,7 +1866,7 @@ internal sealed class AstGenericParameterTypeDefinition : ITypeDefinition, IClrT
     /// <summary>A generic parameter belongs to the system its declaring type does (#998 T12c, owner ruling 13).</summary>
     public ITypeSystem System => DeclaringType.System;
 
-    public Type RuntimeType => Type.GetType("System.Object")!;
+    public Type RuntimeType => typeof(object);
 }
 
 internal sealed class AstCollectionItemProperty : ITypeProperty {

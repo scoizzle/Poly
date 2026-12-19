@@ -55,6 +55,46 @@ public sealed partial class ModuleInstanceExecutor {
         }
     }
 
+
+    private VmProgram? _storagePortTest;
+
+    /// <summary>A supplied storage-port argument is honoured only when this host can dispatch
+    /// it: the executor's own <see cref="IPort"/>, or a Syntax bag tagged as implementing
+    /// <c>Poly.Runtime.IStoragePort</c>. Anything else falls back to the session port.</summary>
+    private bool IsRecognizedStoragePort(object? value) {
+        if (value is IPort)
+            return true;
+        if (value is not IDictionary<string, object?>)
+            return false;
+        var program = _storagePortTest ??= CompileStoragePortTest();
+        var execArgs = new object?[] { null, value };
+        try {
+            using var exec = Interpreter.Execute(program, s => s.SetArgs(execArgs));
+            return exec.Result.Value switch {
+                bool matched => matched,
+                long word => word != 0L,
+                _ => false,
+            };
+        }
+        catch (InvalidOperationException) {
+            // An untagged host dictionary has no Syntax type; it is not a recognisable port.
+            return false;
+        }
+    }
+
+    private VmProgram CompileStoragePortTest() {
+        var parameter = new Parameter("value", TypeReference.To(typeof(object)));
+        var test = new TypeIs(parameter, new NamedTypeReference("IStoragePort", "Poly.Runtime"));
+        return Interpreter.TryCompile(
+            test, _types, _moduleTypeSystem, setup: null, [parameter], _staticScope, ["Poly.Runtime"]) switch {
+                VmProgram program => program,
+                InvokeChainTooDeep refusal => throw Rethrown(refusal.Exception),
+                StackBudgetSpent => throw new InvalidOperationException("The storage-port test spent the compile stack budget."),
+                CompileRejected refusal => throw Rethrown(refusal.Exception),
+                _ => throw new InvalidOperationException("The storage-port test was not compiled."),
+            };
+    }
+
     private object? RunSupport(Node body, Parameter[]? parameters = null, params object?[] args) {
         var compiled = Interpreter.TryCompile(
             body, _types, _moduleTypeSystem, setup: null, parameters ?? [], _staticScope, ["Poly.Runtime"]) switch {

@@ -96,7 +96,7 @@ public class AstMemberVmTests {
         await Assert.That(bag).IsNotNull();
         var nested = bag!["Child"] as Dictionary<string, object?>;
         await Assert.That(nested).IsNotNull();
-        await Assert.That(nested!.Count).IsEqualTo(0);
+        await Assert.That(nested!["Child"]).IsNull();
     }
 
     [Test]

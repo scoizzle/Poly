@@ -1050,7 +1050,30 @@ public partial class MinimalApiGeneratorTests {
         return count;
     }
 
-    private static string[] CompileHost(IReadOnlyList<(string FileName, string Source)> files) {
+    [Test]
+    public async Task SupportTypeNamedEntities_HttpHost_CompilesWithWarningsAsErrors() {
+        // A generated app imports Poly.Runtime; an entity named after every support type must not
+        // collide with the support scaffold the app also compiles.
+        var names = new[] {
+            "KeyCodec", "ActionScope", "ActionScopeToken", "DomainFailure", "DomainFailureKind",
+            "DomainFailureStatus", "IDomainResult", "IActionScoped", "IStoragePort",
+            "InMemoryStoragePort", "CreatedInstance", "Frame",
+        };
+        var poly = new System.Text.StringBuilder("domain Collide\nuses http\nuses storage\nuses sqlite\n\n");
+        foreach (var name in names) {
+            poly.Append(name).Append(": entity {\n")
+                .Append("  Code: Text unique\n")
+                .Append("  Qty: Number range(0, 10) default(0)\n")
+                .Append("  Bump: action { assign Qty to 3 }\n")
+                .Append("}\n");
+        }
+        var result = CompilerWithHttpHost().Compile(poly.ToString(), CompileMode.All, DbmsPack.Sqlite);
+        await Assert.That(result.Success).IsTrue().Because(string.Join("; ", result.Errors ?? []));
+        var errors = CompileHost(result.Files!, warningsAsErrors: true);
+        await Assert.That(errors).IsEmpty().Because(string.Join("\n", errors));
+    }
+
+    private static string[] CompileHost(IReadOnlyList<(string FileName, string Source)> files, bool warningsAsErrors = false) {
         var implicitUsings = CSharpSyntaxTree.ParseText("""
             global using System;
             global using System.Linq;
@@ -1071,11 +1094,14 @@ public partial class MinimalApiGeneratorTests {
             .Where(f => f.FileName.EndsWith(".cs", StringComparison.Ordinal))
             .Select(f => CSharpSyntaxTree.ParseText(f.Source, path: f.FileName))
             .Append(implicitUsings);
+        var options = new CSharpCompilationOptions(OutputKind.ConsoleApplication);
+        if (warningsAsErrors)
+            options = options.WithGeneralDiagnosticOption(ReportDiagnostic.Error);
         var compilation = CSharpCompilation.Create(
             "ProgramEntityHost",
             trees,
             RoslynReferences.Host,
-            new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+            options);
         return compilation.GetDiagnostics()
             .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
             .Select(d => $"{d.Location.SourceTree?.FilePath}: {d}")

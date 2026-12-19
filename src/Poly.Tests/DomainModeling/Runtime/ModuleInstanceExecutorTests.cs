@@ -1164,4 +1164,33 @@ public sealed class ModuleInstanceExecutorTests {
 
     /// <summary>Analyzed domain with the storage library loaded and the module cached.</summary>
 
+
+    // A non-port value supplied under the implied storage-port parameter must not reach the VM as the port.
+    [Test]
+    public async Task Invoke_NonPortValueForImpliedPort_DoesNotReachTheVm() {
+        var (_, _, exec) = EvolvedDomain.Executable("""
+            domain U
+            Tag: entity {
+              Code: Text unique
+              N: Number default(0)
+              Rename: action (code: Text, n: Number) {
+                assign Code to code
+                assign N to n
+              }
+            }
+            """);
+        var tag = exec.Create("Tag", new Dictionary<string, object?> { ["Code"] = "a" });
+        await Assert.That(tag.Succeeded).IsTrue();
+        Exception? thrown = null;
+        Poly.DomainModeling.Runtime.ModuleOutcome? outcome = null;
+        try {
+            outcome = exec.Invoke(tag.Instance!, "Rename",
+                new Dictionary<string, object?> { ["code"] = "b", ["n"] = 1L, ["db"] = "junk" });
+        }
+        catch (Exception e) { thrown = e; }
+        await Assert.That(thrown is null || thrown.GetType().Name == "HostException").IsTrue()
+            .Because(thrown?.ToString() ?? "");
+        if (outcome is not null)
+            await Assert.That(outcome.Succeeded).IsTrue().Because(outcome.Error ?? "");
+    }
 }

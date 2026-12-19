@@ -34,7 +34,8 @@ public sealed partial class ModuleInstanceExecutor {
                     var parameter = parameters[i];
                     if (IsStoragePort(parameter)) {
                         known.Add(parameter.Name);
-                        callArgs[i] = TryValue(supplied, parameter.Name, out var given) && given is not null
+                        callArgs[i] = TryValue(supplied, parameter.Name, out var given)
+                            && IsRecognizedStoragePort(given)
                             ? given
                             : _port;
                         continue;

@@ -88,7 +88,7 @@ public static class PrintedSupport {
         ArgumentNullException.ThrowIfNull(target);
         if (value is null || target.IsInstanceOfType(value))
             return value;
-        if (target.FullName == "Poly.Runtime.IStoragePort" && value is Poly.Runtime.IStoragePort)
+        if (target.FullName == "Poly.Runtime.IStoragePort")
             return AdaptPort(target.Assembly, value);
         return value;
     }

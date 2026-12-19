@@ -223,24 +223,14 @@ public static class ActionScope
             }
             if (instance is Poly.Runtime.IActionScoped @scoped)
             {
-                var snapshot = (object)Poly.Runtime.ActionScope.SnapshotScoped(instance);
+                var snapshot = (object)@scoped.__Snapshot();
                 frame.TouchedSet.Add(instance);
                 frame.Touched.Add(instance);
                 frame.Snapshots.Add(snapshot);
             }
             else
             {
-                if (instance is System.Collections.Generic.IDictionary<string, object?> bag)
-                {
-                    var snapshot = (object)Poly.Runtime.ActionScope.SnapshotBag(bag);
-                    frame.TouchedSet.Add(instance);
-                    frame.Touched.Add(instance);
-                    frame.Snapshots.Add(snapshot);
-                }
-                else
-                {
-                    throw new System.ArgumentException("ActionScope.Touch cannot snapshot " + instance.GetType().FullName + ": an entity must implement Poly.Runtime.IActionScoped, and a simulator bag must be an IDictionary<string, object?>." + "", "instance");
-                }
+                throw new System.ArgumentException("ActionScope.Touch cannot snapshot " + instance.GetType().FullName + ": an entity must implement Poly.Runtime.IActionScoped." + "", "instance");
             }
         }
         finally
@@ -375,109 +365,10 @@ public static class ActionScope
     {
         if (instance is Poly.Runtime.IActionScoped @scoped)
         {
-            if (instance is System.Collections.Generic.IDictionary<string, object?> bag2)
-            {
-                var saved = (System.Collections.Generic.List<object>)(System.Collections.Generic.List<object>)snapshot;
-                @scoped.__Restore(saved[0]!);
-                var keys = (System.Collections.Generic.List<object>)(System.Collections.Generic.List<object>)saved[1]!;
-                var @remove = (System.Collections.Generic.List<object>)new System.Collections.Generic.List<object>();
-                foreach (var key in bag2.Keys)
-                {
-                    if (!keys.Contains(key))
-                    {
-                        @remove.Add(key);
-                    }
-                }
-                foreach (var key in @remove)
-                {
-                    bag2.Remove((string)key);
-                }
-                return;
-            }
             @scoped.__Restore(snapshot);
             return;
         }
-        if (instance is System.Collections.Generic.IDictionary<string, object?> bag)
-        {
-            Poly.Runtime.ActionScope.RestoreBag(bag, snapshot);
-            return;
-        }
         throw new System.InvalidOperationException("ActionScope cannot restore " + instance.GetType().FullName);
-    }
-    private static object SnapshotScoped(object instance)
-    {
-        var state = default(object);
-        var wrapped = default(List<object>);
-        var keys = default(List<object>);
-        if (instance is Poly.Runtime.IActionScoped @scoped)
-        {
-            state = (object)@scoped.__Snapshot();
-            if (instance is System.Collections.Generic.IDictionary<string, object?> bag)
-            {
-                keys = (System.Collections.Generic.List<object>)new System.Collections.Generic.List<object>();
-                foreach (var key in bag.Keys)
-                {
-                    keys.Add(key);
-                }
-                wrapped = (System.Collections.Generic.List<object>)new System.Collections.Generic.List<object>();
-                wrapped.Add(state);
-                wrapped.Add(keys);
-                return wrapped;
-            }
-            return state;
-        }
-        throw new System.ArgumentException("ActionScope.SnapshotScoped requires an IActionScoped instance: " + instance.GetType().FullName, "instance");
-    }
-    private static object SnapshotBag(System.Collections.Generic.IDictionary<string, object?> bag)
-    {
-        var items = default(List<object>);
-        var saved = (System.Collections.Generic.List<object>)new System.Collections.Generic.List<object>();
-        var entries = (System.Collections.Generic.IDictionary<string, object?>)new System.Collections.Generic.Dictionary<string, object?>(bag);
-        saved.Add(entries);
-        var lists = (System.Collections.Generic.List<object>)new System.Collections.Generic.List<object>();
-        saved.Add(lists);
-        foreach (var entry in entries)
-        {
-            if (entry.Value is System.Collections.IList list)
-            {
-                if (!list.IsFixedSize && !list.IsReadOnly)
-                {
-                    lists.Add(list);
-                    items = (System.Collections.Generic.List<object>)new System.Collections.Generic.List<object>();
-                    foreach (var item in list)
-                    {
-                        items.Add(item!);
-                    }
-                    lists.Add(items);
-                }
-            }
-        }
-        return saved;
-    }
-    private static void RestoreBag(System.Collections.Generic.IDictionary<string, object?> bag, object snapshot)
-    {
-        var list = default(System.Collections.IList);
-        var items = default(List<object>);
-        var saved = (System.Collections.Generic.List<object>)(System.Collections.Generic.List<object>)snapshot;
-        var entries = (System.Collections.Generic.IDictionary<string, object?>)(System.Collections.Generic.IDictionary<string, object?>)saved[0];
-        bag.Clear();
-        foreach (var entry in entries)
-        {
-            bag.Add(entry.Key, entry.Value);
-        }
-        var lists = (System.Collections.Generic.List<object>)(System.Collections.Generic.List<object>)saved[1];
-        var i = (int)0;
-        while (i < lists.Count)
-        {
-            list = (System.Collections.IList)(System.Collections.IList)lists[i];
-            items = (System.Collections.Generic.List<object>)(System.Collections.Generic.List<object>)lists[i + 1];
-            list.Clear();
-            foreach (var item in items)
-            {
-                list.Add(item!);
-            }
-            i = i + 2;
-        }
     }
     private static IReadOnlyList<Poly.Runtime.CreatedInstance> CreatedInstancesCore()
     {

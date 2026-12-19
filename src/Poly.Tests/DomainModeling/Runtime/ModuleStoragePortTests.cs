@@ -190,7 +190,7 @@ public class ModuleStoragePortTests {
 
     // Delegates to the thread-safe reference port, and parks the first Release of one armed
     // key so a test can hold the adapter inside its critical section.
-    private sealed class BlockingStoragePort : Port {
+    private sealed class BlockingStoragePort : IPort {
         private readonly InMemoryStoragePort _inner = new();
         private readonly ManualResetEventSlim _entered = new(false);
         private readonly ManualResetEventSlim _gate = new(false);
@@ -221,9 +221,6 @@ public class ModuleStoragePortTests {
             }
             _inner.Release(entity, property, value);
         }
-
-        public void Record(string entity, string property, string value) =>
-            _inner.Record(entity, property, value);
 
         public bool HoldsKey(string entity, string property, string value) =>
             _inner.Exists(entity, property, value);

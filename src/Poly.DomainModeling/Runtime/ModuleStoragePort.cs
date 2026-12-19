@@ -11,13 +11,12 @@ namespace Poly.DomainModeling.Runtime;
 /// <summary>
 /// An internal key set the simulation host's journaled <see cref="ModuleStoragePort"/> is built
 /// on. The default implementation runs the generated support <c>InMemoryStoragePort</c> on the VM;
-/// a test double can substitute the same four operations plus <see cref="HoldsKey"/>.
+/// a test double can substitute the same three operations plus <see cref="HoldsKey"/>.
 /// </summary>
-internal interface Port {
+internal interface IPort {
     bool Exists(string entity, string property, string value);
     bool TryReserve(string entity, string property, string value);
     void Release(string entity, string property, string value);
-    void Record(string entity, string property, string value);
     bool HoldsKey(string entity, string property, string value);
 }
 
@@ -34,9 +33,9 @@ internal interface Port {
 /// before it changes anything, and it drives the inner port directly, so replaying the journal
 /// never writes new journal entries. The journal is flat, so one mark is in flight per port.
 /// </remarks>
-internal sealed class ModuleStoragePort : Port {
+internal sealed class ModuleStoragePort : IPort {
     private readonly object _gate = new();
-    private readonly Port _keys;
+    private readonly IPort _keys;
     private readonly List<(bool Added, string Entity, string Property, string Value)> _journal = [];
 
     /// <summary>The executor's port: the VM-run key set shares the executor's static scope.</summary>
@@ -47,7 +46,7 @@ internal sealed class ModuleStoragePort : Port {
     internal ModuleStoragePort(ITypeSystem typeSystem)
         : this(new VmStaticScope(), typeSystem, SupportDeclarations(typeSystem)) { }
 
-    internal ModuleStoragePort(Port keys) => _keys = keys;
+    internal ModuleStoragePort(IPort keys) => _keys = keys;
 
     private static AstTypeRegistry SupportDeclarations(ITypeSystem typeSystem) {
         var ctx = AnalysisContext.CreateDefault(typeSystem);
@@ -131,10 +130,10 @@ internal sealed class ModuleStoragePort : Port {
 }
 
 /// <summary>
-/// The default <see cref="Port"/>: runs the single-source <c>Poly.Runtime.InMemoryStoragePort</c>
+/// The default <see cref="IPort"/>: runs the single-source <c>Poly.Runtime.InMemoryStoragePort</c>
 /// support type on the VM, using the simulation's shared <see cref="VmStaticScope"/>.
 /// </summary>
-internal sealed class VmInMemoryStoragePort : Port {
+internal sealed class VmInMemoryStoragePort : IPort {
     private static readonly Node StrType = TypeReference.To(typeof(string));
     private readonly VmStaticScope _scope;
     private readonly ITypeSystem _typeSystem;
@@ -144,7 +143,6 @@ internal sealed class VmInMemoryStoragePort : Port {
     private VmProgram? _exists;
     private VmProgram? _tryReserve;
     private VmProgram? _release;
-    private VmProgram? _record;
 
     internal VmInMemoryStoragePort(VmStaticScope scope, ITypeSystem typeSystem, AstTypeRegistry declarations) {
         _scope = scope;
@@ -163,9 +161,6 @@ internal sealed class VmInMemoryStoragePort : Port {
 
     public void Release(string entity, string property, string value) =>
         RunVoid(ref _release, "Release", entity, property, value);
-
-    public void Record(string entity, string property, string value) =>
-        RunVoid(ref _record, "Record", entity, property, value);
 
     private bool RunBool(ref VmProgram? program, string method, string entity, string property, string value) {
         var compiled = ProgramFor(ref program, method, returnsBool: true);

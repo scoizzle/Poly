@@ -128,37 +128,75 @@ public class ModuleArchitectureTests {
         await Assert.That(string.Join("\n", offenders)).IsEmpty();
     }
 
+    private static readonly HashSet<string> ClrRuntimeTypes = new(StringComparer.Ordinal) {
+        "ActionScope", "ActionScopeToken", "AsyncDomainResult",
+        "DomainFailure", "DomainFailureKind", "DomainFailureStatus", "DomainResult",
+        "IActionScoped", "IDomainResult", "InMemoryStoragePort", "IPolicyEvaluator",
+        "IStorageJournal", "IStoragePort", "IVersioned", "KeyCodec", "PolicyRequest", "Principal",
+    };
+
+    private static readonly Regex RuntimeTypeofPattern = new(
+        @"\btypeof\s*\(\s*(?:Poly\.Runtime\.)?([A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled);
+
+    private static readonly Regex RuntimeToPattern = new(
+        @"\.To\s*<\s*(?:Poly\.Runtime\.)?([A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled);
+
+    private static readonly Regex RuntimeRegistryLookupPattern = new(
+        @"\b(?:GetTypeDefinition|ByQualifiedName|Lookup|Resolve|TypeIn)\s*(?:<[^>]*>)?\s*\(\s*""Poly\.Runtime\.",
+        RegexOptions.Compiled);
+
+    private static readonly Regex RuntimeGetTypeLookupPattern = new(
+        @"\.GetType\s*\(\s*""Poly\.Runtime\.", RegexOptions.Compiled);
+
+    private static List<string> RuntimeReferenceOffenders(string logical, string text) {
+        var offenders = new List<string>();
+        var code = StripCommentsAndStrings(text);
+        var commentsRemoved = StripCommentsPreservingStrings(text);
+        foreach (Match match in RuntimeTypeofPattern.Matches(code)) {
+            if (ClrRuntimeTypes.Contains(match.Groups[1].Value))
+                offenders.Add($"{logical}: {match.Value}");
+        }
+        foreach (Match match in RuntimeToPattern.Matches(code)) {
+            if (ClrRuntimeTypes.Contains(match.Groups[1].Value))
+                offenders.Add($"{logical}: {match.Value}");
+        }
+        if (RuntimeRegistryLookupPattern.IsMatch(commentsRemoved))
+            offenders.Add($"{logical}: Poly.Runtime registry string lookup");
+        if (RuntimeGetTypeLookupPattern.IsMatch(commentsRemoved))
+            offenders.Add($"{logical}: Poly.Runtime GetType lookup");
+        return offenders;
+    }
+
+    [Test]
+    public async Task Guard_RuntimeReferencePatterns_CatchEachShapeAndIgnoreComments() {
+        var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["typeof-qualified"] = "class P { object M() => typeof(Poly.Runtime.DomainResult); }",
+            ["typeof-bare"] = "class P { object M() => typeof(DomainResult); }",
+            ["to-generic"] = "class P { object M() => TypeReference.To<Poly.Runtime.ActionScope>(); }",
+            ["registry-string"] = "class P { object? M() => registry.GetTypeDefinition(\"Poly.Runtime.DomainResult\"); }",
+            ["type-gettype"] = "class P { object? M() => Type.GetType(\"Poly.Runtime.DomainResult\"); }",
+            ["assembly-gettype"] = "class P { object? M() => typeof(P).Assembly.GetType(\"Poly.Runtime.ActionScope\"); }",
+        };
+        foreach (var (name, source) in probes) {
+            var caught = RuntimeReferenceOffenders(name, source);
+            await Assert.That(caught.Count).IsGreaterThan(0).Because(name);
+        }
+        const string commentsOnly = """
+            // typeof(Poly.Runtime.DomainResult) and TypeReference.To<DomainResult>()
+            /* Type.GetType("Poly.Runtime.ActionScope")
+               registry.GetTypeDefinition("Poly.Runtime.DomainResult") */
+            class P { }
+            """;
+        await Assert.That(RuntimeReferenceOffenders("comments", commentsOnly)).IsEmpty();
+    }
+
     [Test]
     public async Task Guard_NonTestProjectsUseNoClrPolyRuntimeType() {
-        // The generated app's support code is Syntax (RuntimeSupport); no production project may name a
-        // CLR Poly.Runtime type through typeof/TypeReference.To<> or look one up as a CLR registry string.
-        var runtimeTypes = new HashSet<string>(StringComparer.Ordinal) {
-            "ActionScope", "ActionScopeToken", "AsyncDomainResult",
-            "DomainFailure", "DomainFailureKind", "DomainFailureStatus", "DomainResult",
-            "IActionScoped", "IDomainResult", "InMemoryStoragePort", "IPolicyEvaluator",
-            "IStorageJournal", "IStoragePort", "IVersioned", "KeyCodec", "PolicyRequest", "Principal",
-        };
-        var typeofPattern = new Regex(@"\btypeof\s*\(\s*(?:Poly\.Runtime\.)?([A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled);
-        var toPattern = new Regex(@"\.To\s*<\s*(?:Poly\.Runtime\.)?([A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled);
-        var registryPattern = new Regex(
-            @"\b(?:GetTypeDefinition|ByQualifiedName|Lookup|Resolve|TypeIn)\s*(?:<[^>]*>)?\s*\(\s*""Poly\.Runtime\.",
-            RegexOptions.Compiled);
         var offenders = new List<string>();
         foreach (var project in SolutionProjects().Where(project => project.Module != "Tests")) {
             foreach (var file in SourceFiles(project.Directory)) {
                 var text = await File.ReadAllTextAsync(file);
-                var code = StripCommentsAndStrings(text);
-                var logical = LogicalPath(file);
-                foreach (Match match in typeofPattern.Matches(text)) {
-                    if (runtimeTypes.Contains(match.Groups[1].Value))
-                        offenders.Add($"{logical}: {match.Value}");
-                }
-                foreach (Match match in toPattern.Matches(text)) {
-                    if (runtimeTypes.Contains(match.Groups[1].Value))
-                        offenders.Add($"{logical}: {match.Value}");
-                }
-                if (registryPattern.IsMatch(text) || registryPattern.IsMatch(code))
-                    offenders.Add($"{logical}: Poly.Runtime registry lookup");
+                offenders.AddRange(RuntimeReferenceOffenders(LogicalPath(file), text));
             }
         }
         await Assert.That(string.Join("\n", offenders)).IsEmpty()
@@ -1277,6 +1315,49 @@ public class ModuleArchitectureTests {
     /// remain. Code inside <c>{...}</c> interpolation holes of regular, verbatim and raw
     /// interpolated strings is preserved and scanned; escaped <c>{{</c>/<c>}}</c> stay literal.
     /// </summary>
+    private static string StripCommentsPreservingStrings(string text) {
+        var output = new StringBuilder(text.Length);
+        var at = 0;
+        while (at < text.Length) {
+            var current = text[at];
+            if (current == '/' && at + 1 < text.Length && text[at + 1] == '/') {
+                while (at < text.Length && text[at] != '\n') at++;
+                output.Append('\n');
+                continue;
+            }
+            if (current == '/' && at + 1 < text.Length && text[at + 1] == '*') {
+                at += 2;
+                while (at + 1 < text.Length && !(text[at] == '*' && text[at + 1] == '/')) at++;
+                at = Math.Min(text.Length, at + 2);
+                output.Append(' ');
+                continue;
+            }
+            if (current == '"' || current == '@' || current == '$') {
+                var start = at;
+                var scratch = new StringBuilder();
+                var probe = at;
+                if (TryReadString(text, ref probe, scratch)) {
+                    at = probe;
+                    output.Append(text, start, at - start);
+                    continue;
+                }
+            }
+            if (current == '\'') {
+                output.Append(current);
+                at++;
+                while (at < text.Length && text[at] != '\'') {
+                    if (text[at] == '\\') { output.Append(text[at]); at++; }
+                    if (at < text.Length) { output.Append(text[at]); at++; }
+                }
+                if (at < text.Length) { output.Append(text[at]); at++; }
+                continue;
+            }
+            output.Append(current);
+            at++;
+        }
+        return output.ToString();
+    }
+
     private static string StripCommentsAndStrings(string text) {
         var output = new StringBuilder(text.Length);
         var at = 0;

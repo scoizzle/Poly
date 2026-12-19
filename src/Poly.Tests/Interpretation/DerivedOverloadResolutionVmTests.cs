@@ -98,6 +98,63 @@ public class DerivedOverloadResolutionVmTests {
     }
 
     [Test]
+    public async Task OverrideOfGrandparentMethod_ThroughClassThatDoesNotRedeclareIt_IsAttributedToGrandparent_OnVm() {
+        // Roslyn, with A's methods virtual: new D().M(1) binds A.M(int).
+        const string source = """
+            public class A
+            {
+                public A() { }
+                public string M(int x) { return "A.M(int)"; }
+                public string M(long x) { return "A.M(long)"; }
+            }
+            public class B : A
+            {
+                public B() { }
+            }
+            public class D : B
+            {
+                public D() { }
+                public override string M(long x) { return "D.M(long)"; }
+            }
+            public class Ops
+            {
+                public Ops() { }
+                public static string Run() { return new D().M(1); }
+            }
+            """;
+        await AssertVm(source, "A.M(int)");
+    }
+
+    [Test]
+    public async Task OverrideChain_EachOverrideAttributedToItsOriginalDeclaration_OnVm() {
+        // Roslyn, with A's methods virtual: new D().M(1) binds B's override of A.M(int).
+        const string source = """
+            public class A
+            {
+                public A() { }
+                public string M(int x) { return "A.M(int)"; }
+                public string M(long x) { return "A.M(long)"; }
+            }
+            public class B : A
+            {
+                public B() { }
+                public override string M(int x) { return "B.M(int)"; }
+            }
+            public class D : B
+            {
+                public D() { }
+                public override string M(long x) { return "D.M(long)"; }
+            }
+            public class Ops
+            {
+                public Ops() { }
+                public static string Run() { return new D().M(1); }
+            }
+            """;
+        await AssertVm(source, "B.M(int)");
+    }
+
+    [Test]
     public async Task DerivedOverride_AttributedToBaseDeclaringType_AndDerivedObjectOverloadWins_OnVm() {
         // The Poly C# reader has no `virtual` modifier, so the printed side cannot be
         // compiled by Roslyn for this shape; the expected binding was verified against

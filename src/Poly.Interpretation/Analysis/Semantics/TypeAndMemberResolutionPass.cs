@@ -1422,10 +1422,13 @@ internal static class MethodInvocationSemanticResolver {
             for (var depth = 0; depth < 64; depth++) {
                 if (!current.DefinitionNode.IsOverride)
                     return current.DeclaringTypeDefinition;
-                var baseType = BaseTypeOf(current.DeclaringTypeDefinition, system);
-                if (baseType is null)
-                    return current.DeclaringTypeDefinition;
-                var overridden = FindDeclaredMethod(baseType, current, system);
+                // The overridden declaration may sit any number of levels up: a class between
+                // them need not redeclare it.
+                ITypeMethod? overridden = null;
+                for (var baseType = BaseTypeOf(current.DeclaringTypeDefinition, system);
+                     baseType is not null && overridden is null;
+                     baseType = BaseTypeOf(baseType, system))
+                    overridden = FindDeclaredMethod(baseType, current, system);
                 if (overridden is null)
                     return current.DeclaringTypeDefinition;
                 if (overridden is AstMethodDefinition nextOverride) {

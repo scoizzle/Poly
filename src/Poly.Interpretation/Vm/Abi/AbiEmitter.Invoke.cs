@@ -10,6 +10,7 @@ using static System.Linq.Expressions.Expression;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
+using ParameterModifier = Poly.AbstractSyntax.Nodes.ParameterModifier;
 
 namespace Poly.Interpretation.Vm.Abi;
 
@@ -142,9 +143,6 @@ public static partial class AbiEmitter {
                 if (method is AstMethodDefinition astMethod && HasExecutableBody(astMethod.DefinitionNode.Body)) {
                     if (IsInterfaceDefinition(astMethod.DeclaringTypeDefinition))
                         return EmitInterfaceDispatch(invoke, member, astMethod, (AstTypeDefinition)astMethod.DeclaringTypeDefinition, ctx);
-                    if (HasOutParameter(astMethod.DefinitionNode))
-                        throw new VmCompileRejectedException(
-                            $"out parameters on method '{astMethod.Name}' are not supported on the VM.");
                     var asyncReturn = AsyncReturnType(astMethod);
                     // C# rejects `await` in a method that is not `async` with a Task return type.
                     // Reject it here so the failure is a deterministic compile reject, not a
@@ -999,6 +997,8 @@ public static partial class AbiEmitter {
         return false;
     }
 
+    private sealed record AstArguments(IReadOnlyList<Expression> Words, IReadOnlyList<Expression> WriteBacks);
+
     /// <summary>
     /// Compiles the arguments of an AST constructor or method call (appended to
     /// <paramref name="seq"/>) and returns one callee frame value per parameter.
@@ -1007,25 +1007,57 @@ public static partial class AbiEmitter {
     /// definition's (<paramref name="declaredParameters"/>); the value comes from
     /// the caller's analysis of the argument node.
     /// </summary>
-    private static List<Expression> EmitAstArguments(
+    private static AstArguments EmitAstArguments(
         Node call, IReadOnlyList<Node> arguments, IReadOnlyList<Parameter> parameters,
         IReadOnlyList<IParameter> declaredParameters,
         string callee, List<Expression> seq, Context ctx,
-        AstTypeDefinition? erasedOwner = null) {
-        if (arguments.Count > parameters.Count)
+        AstTypeDefinition? erasedOwner = null, bool paramsExpanded = false) {
+        if (!paramsExpanded && arguments.Count > parameters.Count)
             throw new VmCompileRejectedException(
                 $"{callee} has {parameters.Count} parameter(s) but the call has {arguments.Count} argument(s).");
         if (declaredParameters.Count != parameters.Count)
             throw new VmCompileRejectedException(
                 $"{callee} parameter metadata does not match its declaration.");
+        if (paramsExpanded && (parameters.Count == 0
+            || !(parameters[^1].Modifier == ParameterModifier.Params || parameters[^1].IsParams)))
+            throw new VmCompileRejectedException(
+                $"{callee} was resolved as an expanded params call but its last parameter is not params.");
 
         var values = new List<Expression>(parameters.Count);
+        var writeBacks = new List<Expression>();
         var ring = ctx.OpenRing();
-        for (int i = 0; i < arguments.Count; i++) {
+        var fixedCount = paramsExpanded ? parameters.Count - 1 : parameters.Count;
+        var providedFixed = paramsExpanded ? Math.Min(arguments.Count, fixedCount) : arguments.Count;
+        for (int i = 0; i < providedFixed; i++) {
+            var parameter = parameters[i];
+            var argument = arguments[i];
+            var modifier = argument is Variable variable ? ParameterModifierAnalyzer.EffectiveModifier(variable) : ParameterModifier.None;
+            if (modifier is ParameterModifier.Ref or ParameterModifier.In or ParameterModifier.RefReadonly
+                or ParameterModifier.Scoped or ParameterModifier.This or ParameterModifier.Params)
+                throw new VmCompileRejectedException(
+                    $"argument modifier '{modifier}' is not supported by the VM.", at: argument);
+            if (IsOutParameter(parameter)) {
+                if (argument is not Variable outVariable || modifier != ParameterModifier.Out)
+                    throw new VmCompileRejectedException(
+                        $"out parameter '{parameter.Name}' of {callee} requires an out argument.", at: argument);
+                var destination = ctx.Resolve(outVariable)
+                    ?? throw new VmCompileRejectedException(
+                        $"out argument '{outVariable.Name}' is not declared in any scope.", at: outVariable);
+                var cell = ctx.DeclareTemporary(typeof(int), "outCell");
+                seq.Add(Assign(cell, Call(ctx.HeapLocal, HeapAllocate,
+                    Convert(NewArrayBounds(typeof(long), Constant(1)), typeof(object)))));
+                values.Add(Convert(cell, typeof(long)));
+                writeBacks.Add(destination.Write(ctx,
+                    ArrayAccess(RingCodec.CellArray(ctx.HeapLocal, cell), Constant(0))));
+                continue;
+            }
+            if (modifier == ParameterModifier.Out)
+                throw new VmCompileRejectedException(
+                    $"parameter '{parameter.Name}' of {callee} is not an out parameter.", at: argument);
             var parameterType = CallParameterType(call, i, ctx.Analysis);
             if (IsExpressionBridgeParameter(parameterType)
                 && TryBuildLambdaBridgeArgument(
-                    arguments[i], parameterType, ctx,
+                    argument, parameterType, ctx,
                     out var bridgePrelude, out var bridgeArgument)) {
                 ring.AddUncounted(bridgePrelude);
                 int bridged = ring.AddValue(
@@ -1033,12 +1065,18 @@ public static partial class AbiEmitter {
                 values.Add(ctx.RingVar(bridged));
                 continue;
             }
-            int got = ring.Add(CompileNode(arguments[i], ctx));
+            int got = ring.Add(CompileNode(argument, ctx));
             values.Add(IsErasedGeneric(parameters[i].TypeReference, erasedOwner)
-                ? AdaptArgumentToErased(arguments[i], ctx.RingVar(got), ctx)
-                : ArgumentFrameWord(arguments[i], ctx.RingVar(got), declaredParameters[i], callee, ctx));
+                ? AdaptArgumentToErased(argument, ctx.RingVar(got), ctx)
+                : ArgumentFrameWord(argument, ctx.RingVar(got), declaredParameters[i], callee, ctx));
         }
-        for (int i = arguments.Count; i < parameters.Count; i++) {
+        for (int i = providedFixed; i < fixedCount; i++) {
+            if (IsOutParameter(parameters[i]))
+                throw new VmCompileRejectedException(
+                    $"out parameter '{parameters[i].Name}' of {callee} requires an out argument.");
+            if (!declaredParameters[i].IsOptional)
+                throw new VmCompileRejectedException(
+                    $"{callee} has {parameters.Count} parameter(s) but the call has {arguments.Count} argument(s).");
             if (IsErasedGeneric(parameters[i].TypeReference, erasedOwner)) {
                 var defaultValue = parameters[i].DefaultValue is Constant constant ? constant.Value : null;
                 values.Add(defaultValue is null
@@ -1051,8 +1089,77 @@ public static partial class AbiEmitter {
                 values.Add(DefaultArgument(parameters[i], declaredParameters[i], ctx));
             }
         }
+        if (paramsExpanded) {
+            var paramsIndex = parameters.Count - 1;
+            if (IsOutParameter(parameters[paramsIndex]))
+                throw new VmCompileRejectedException(
+                    $"params parameter '{parameters[paramsIndex].Name}' of {callee} cannot be out.");
+            var trailing = new List<Node>();
+            for (int i = fixedCount; i < arguments.Count; i++) {
+                var argument = arguments[i];
+                if (argument is Variable variable
+                    && ParameterModifierAnalyzer.EffectiveModifier(variable) == ParameterModifier.Out)
+                    throw new VmCompileRejectedException(
+                        $"an out argument cannot be passed to params parameter '{parameters[paramsIndex].Name}' of {callee}.",
+                        at: argument);
+                trailing.Add(argument);
+            }
+            values.Add(PackParamsArray(parameters[paramsIndex], declaredParameters[paramsIndex], trailing, callee, ring, ctx));
+        }
+        else {
+            for (int i = providedFixed; i < parameters.Count; i++) {
+                if (IsOutParameter(parameters[i]))
+                    throw new VmCompileRejectedException(
+                        $"out parameter '{parameters[i].Name}' of {callee} requires an out argument.");
+                if (IsErasedGeneric(parameters[i].TypeReference, erasedOwner)) {
+                    var defaultValue = parameters[i].DefaultValue is Constant constant ? constant.Value : null;
+                    values.Add(defaultValue is null
+                        ? Constant(0L)
+                        : Convert(
+                            Call(ctx.HeapLocal, HeapAllocate, Constant(defaultValue, typeof(object))),
+                            typeof(long)));
+                }
+                else {
+                    values.Add(DefaultArgument(parameters[i], declaredParameters[i], ctx));
+                }
+            }
+        }
         seq.AddRange(ring.Steps);
-        return values;
+        return new AstArguments(values, writeBacks);
+    }
+
+    private static bool IsOutParameter(Parameter parameter) =>
+        parameter.Modifier == ParameterModifier.Out
+        || (parameter.Modifier == ParameterModifier.None && parameter.IsOut);
+
+    private static Expression PackParamsArray(
+        Parameter parameter, IParameter declared, IReadOnlyList<Node> trailing,
+        string callee, Context.RingRegion ring, Context ctx) {
+        var elementDefinition = ctx.Analysis?.TypeSystem.ElementType(declared.ParameterTypeDefinition);
+        var elementClr = elementDefinition?.GetRuntimeType();
+        if (elementDefinition is null || elementClr is null)
+            throw new VmCompileRejectedException(
+                $"cannot resolve the element type of params parameter '{parameter.Name}' of {callee}.");
+        if (Nullable.GetUnderlyingType(elementClr) is not null)
+            throw new VmCompileRejectedException(
+                $"params parameter '{parameter.Name}' of {callee} has a nullable value element, which the VM does not pack.");
+        var slotElement = RingCodec.ArraySlotElementType(elementClr);
+        var elements = new List<Expression>(trailing.Count);
+        foreach (var argument in trailing) {
+            int slot = ring.Add(CompileNode(argument, ctx));
+            if (slotElement == typeof(object)) {
+                elements.Add(Convert(RecordWordToObject(argument, ctx.RingVar(slot), ctx), typeof(object)));
+            }
+            else {
+                var word = ConvertArgumentWord(argument, ctx.RingVar(slot), elementClr, callee, ctx);
+                elements.Add(word.Type == typeof(long) ? word : Convert(word, typeof(long)));
+            }
+        }
+        var array = slotElement == typeof(object)
+            ? NewArrayInit(typeof(object), elements)
+            : NewArrayInit(typeof(long), elements);
+        var handle = Call(ctx.HeapLocal, HeapAllocate, Convert(array, typeof(object)));
+        return Convert(handle, typeof(long));
     }
 
     /// <summary>A closed generic method's <c>T</c> parameter is erased to the open body's
@@ -1079,14 +1186,19 @@ public static partial class AbiEmitter {
     /// </summary>
     private static Expression ArgumentFrameWord(
         Node argument, Expression ringVar, IParameter declared, string callee, Context ctx) {
+        var parameterClr = declared.ParameterTypeDefinition.GetRuntimeType();
+        return ConvertArgumentWord(argument, ringVar, parameterClr, callee, ctx);
+    }
+
+    private static Expression ConvertArgumentWord(
+        Node argument, Expression ringVar, Type? parameterClr, string callee, Context ctx) {
         if (!RingCodec.IsStackScalar(argument, ctx.Analysis))
             return ringVar;
-        var parameterClr = declared.ParameterTypeDefinition.GetRuntimeType();
         if (parameterClr is null)
             return Convert(Call(ctx.HeapLocal, HeapAllocate, Convert(ringVar, typeof(object))), typeof(long));
         var argumentClr = ctx.ClrTypeOf(argument)
             ?? throw new VmCompileRejectedException(
-                $"cannot resolve the type of the argument for parameter '{declared.Name}' of {callee}.");
+                $"cannot resolve the type of the argument for {callee}.");
         return argumentClr == parameterClr
             ? ringVar
             : RingCodec.ToFrame(RingCodec.FromFrame(ringVar, argumentClr, parameterClr, ctx.HeapLocal), parameterClr, ctx.HeapLocal);
@@ -1178,8 +1290,10 @@ public static partial class AbiEmitter {
         }
 
         var parameters = definition.Parameters ?? [];
-        var args = EmitAstArguments(invoke, invoke.Arguments, parameters, method.Parameters.ToArray(),
-            $"method '{method.Name}'", seq, ctx, method.DeclaringTypeDefinition as AstTypeDefinition);
+        var expanded = ctx.Analysis?.GetMetadata<ParamsExpansionMetadata>(invoke)?.Expanded ?? false;
+        var argumentPlan = EmitAstArguments(invoke, invoke.Arguments, parameters, method.Parameters.ToArray(),
+            $"method '{method.Name}'", seq, ctx, method.DeclaringTypeDefinition as AstTypeDefinition, expanded);
+        var args = argumentPlan.Words;
         var inits = new List<Expression>(parameters.Count + 1);
         if (receiver is not null)
             inits.Add(receiver);
@@ -1196,6 +1310,7 @@ public static partial class AbiEmitter {
         // contract, void included), so the caller only moves it into its own slot.
         seq.Add(Assign(ctx.RingVar(result), EmitCallFrame(
             ArrayIndex(Constant(table), Constant(0)), inits, ctx)));
+        seq.AddRange(argumentPlan.WriteBacks);
         if (IsErasedGeneric(definition.ReturnType, method.DeclaringTypeDefinition as AstTypeDefinition)
             && method.MemberTypeDefinition.GetRuntimeType() is { IsValueType: true } returnClr) {
             var raw = ctx.RingVar(result);
@@ -1203,6 +1318,7 @@ public static partial class AbiEmitter {
             seq.Add(Assign(raw, RingCodec.ToFrame(
                 Convert(boxed, returnClr), returnClr, ctx.HeapLocal)));
         }
+        seq.Add(ctx.RingVar(result));
         return Block(seq);
     }
 
@@ -1475,8 +1591,11 @@ public static partial class AbiEmitter {
         seq.AddRange(receiverRing.Steps);
 
         var interfaceParameters = interfaceMethod.DefinitionNode.Parameters ?? [];
-        var args = EmitAstArguments(invoke, invoke.Arguments, interfaceParameters,
-            interfaceMethod.Parameters.ToArray(), $"method '{interfaceMethod.Name}'", seq, ctx);
+        var interfaceExpanded = ctx.Analysis?.GetMetadata<ParamsExpansionMetadata>(invoke)?.Expanded ?? false;
+        var interfacePlan = EmitAstArguments(invoke, invoke.Arguments, interfaceParameters,
+            interfaceMethod.Parameters.ToArray(), $"method '{interfaceMethod.Name}'", seq, ctx,
+            paramsExpanded: interfaceExpanded);
+        var args = interfacePlan.Words;
         var receiverWord = receiverSlot.Read;
 
         var resultSlot = ctx.AllocSlot();
@@ -1499,6 +1618,8 @@ public static partial class AbiEmitter {
             inits.AddRange(args);
             seq.Add(Assign(ctx.RingVar(resultSlot),
                 EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx)));
+            seq.AddRange(interfacePlan.WriteBacks);
+            seq.Add(ctx.RingVar(resultSlot));
             return Block(seq);
         }
 
@@ -1585,6 +1706,8 @@ public static partial class AbiEmitter {
             dispatch,
             fallback);
         seq.Add(Assign(ctx.RingVar(resultSlot), dispatchExpr));
+        seq.AddRange(interfacePlan.WriteBacks);
+        seq.Add(ctx.RingVar(resultSlot));
         return Block(seq);
     }
 

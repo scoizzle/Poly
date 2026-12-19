@@ -92,6 +92,12 @@ internal sealed class LocalPool {
         return variable;
     }
 
+    internal ParameterExpression Temporary(Type type, string stem) {
+        var variable = Variable(type, $"_{stem}_{_bridgeLocalCounter++}");
+        _locals.Add(variable);
+        return variable;
+    }
+
     internal ParameterExpression ArrayLocal((bool Register, int Index) slot, Type elementType, string name) {
         var key = (slot.Register, slot.Index, elementType);
         if (!_arrayLocals.TryGetValue(key, out var local)) {

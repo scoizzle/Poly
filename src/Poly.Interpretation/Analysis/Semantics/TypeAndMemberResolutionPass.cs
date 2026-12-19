@@ -1232,6 +1232,9 @@ public static class TypeResolutionMetadataExtensions {
 
 // ── Shared resolvers (used by TypeAndMemberResolver) ──
 
+/// <summary>Whether analysis resolved an invoke through a <c>params</c> parameter's expanded form.</summary>
+internal sealed record ParamsExpansionMetadata(bool Expanded) : IAnalysisMetadata;
+
 internal static class MethodInvocationSemanticResolver {
     public static ITypeMethod? ResolveMethod(AnalysisContext context, Invoke methodInv) {
         ArgumentNullException.ThrowIfNull(context);
@@ -1268,6 +1271,19 @@ internal static class MethodInvocationSemanticResolver {
             .FindMatchingMethodOverloads(memberAccess.MemberName, completeArgumentTypes, context.TypeSystem)
             .ToList();
         var matches = allMatches.Where(method => OutShapeMatches(method, methodInv)).ToList();
+        var paramsExpansion = false;
+        if (matches.Count == 0) {
+            var nullParams = FindNormalParamsNullMatches(
+                context, targetType, memberAccess.MemberName, methodInv, completeArgumentTypes);
+            if (nullParams.Count > 0) {
+                matches = nullParams.Where(method => OutShapeMatches(method, methodInv)).ToList();
+            }
+            else if (FindExpandedParamsMatch(
+                    context, targetType, memberAccess.MemberName, methodInv, completeArgumentTypes) is { } expanded) {
+                matches = [expanded];
+                paramsExpansion = true;
+            }
+        }
         if (matches.Count == 0 && allMatches.Count > 0) {
             context.ReportError(methodInv,
                 $"no overload of '{memberAccess.MemberName}' matches the out argument shape (C# CS1620).");
@@ -1294,7 +1310,7 @@ internal static class MethodInvocationSemanticResolver {
         if (matches.Count > 1 && IsTypeName(context.GetNodeReplacement(memberAccess.Value) ?? memberAccess.Value)) {
             var staticMatch = matches.FirstOrDefault(static method => method.IsStatic);
             if (staticMatch is not null)
-                return staticMatch;
+                return Selected(staticMatch);
         }
         if (matches.Any(method => !HasByRefLikeParameter(method))) {
             matches = matches.Where(method => !HasByRefLikeParameter(method)).ToList();
@@ -1305,7 +1321,171 @@ internal static class MethodInvocationSemanticResolver {
             if (FindParamsOverload(targetType, memberAccess.MemberName, completeArgumentTypes, context.TypeSystem) is { } paramsOverload)
                 matches = [paramsOverload];
         }
-        return matches.FirstOrDefault();
+        return Selected(matches.FirstOrDefault());
+
+        ITypeMethod? Selected(ITypeMethod? method) {
+            if (method is not null && paramsExpansion)
+                context.SetMetadata(methodInv, new ParamsExpansionMetadata(true));
+            return method;
+        }
+    }
+
+    private static bool IsAstParamsMethod(ITypeMethod method, out IReadOnlyList<Parameter> parameters) {
+        if (method is AstMethodDefinition ast && ast.DefinitionNode.Parameters is { Count: > 0 } list
+            && ParameterModifierAnalyzer.EffectiveModifier(list[^1]) == ParameterModifier.Params) {
+            parameters = list;
+            return true;
+        }
+        parameters = [];
+        return false;
+    }
+
+    private static int? ScoreParameter(
+        AnalysisContext context, IParameter parameter, Node argument, ITypeDefinition? argumentType) {
+        if (argument is Constant { Value: null }) {
+            var parameterType = parameter.ParameterTypeDefinition;
+            return SyntaxTypeCompatibilityAnalyzer.AcceptsNull(parameterType) ? 1 : null;
+        }
+        if (argumentType is null)
+            return null;
+        var parameterTypeDefinition = parameter.ParameterTypeDefinition;
+        if (TypeDefinitionExtensions.IsSameType(parameterTypeDefinition, argumentType))
+            return 0;
+        if (parameterTypeDefinition.IsAssignableFrom(argumentType, context.TypeSystem))
+            return 1;
+        if (TypeDefinitionExtensions.ConversionInto(parameterTypeDefinition, argumentType, context.TypeSystem)
+            is { Kind: ConversionOperatorKind.Implicit })
+            return 2;
+        return null;
+    }
+
+    private static List<ITypeMethod> FindNormalParamsNullMatches(
+        AnalysisContext context, ITypeDefinition targetType, string name,
+        Invoke invoke, ITypeDefinition[] argumentTypes) {
+        var matches = new List<ITypeMethod>();
+        foreach (var method in targetType.Methods.WithName(name)) {
+            if (!IsAstParamsMethod(method, out _))
+                continue;
+            var parameters = method.Parameters.ToArray();
+            if (invoke.Arguments.Length != parameters.Length || parameters.Length == 0)
+                continue;
+            if (invoke.Arguments[^1] is not Constant { Value: null })
+                continue;
+            var score = 0;
+            var ok = true;
+            for (var i = 0; i < parameters.Length; i++) {
+                if (i == parameters.Length - 1) {
+                    if (!SyntaxTypeCompatibilityAnalyzer.AcceptsNull(parameters[i].ParameterTypeDefinition))
+                        ok = false;
+                    else
+                        score++;
+                    continue;
+                }
+                if (!OutShapeMatchesAt(method, invoke, i)) {
+                    ok = false;
+                    break;
+                }
+                var s = ScoreParameter(context, parameters[i], invoke.Arguments[i], argumentTypes[i]);
+                if (s is null) {
+                    ok = false;
+                    break;
+                }
+                score += s.Value;
+            }
+            if (ok)
+                matches.Add(method);
+        }
+        return matches;
+    }
+
+    private static bool OutShapeMatchesAt(ITypeMethod method, Invoke invoke, int index) {
+        bool expectsOut = IsOutParameter(method, index);
+        bool argumentIsOut = EffectiveArgumentModifier(invoke.Arguments[index]) == ParameterModifier.Out;
+        return expectsOut == argumentIsOut;
+    }
+
+    private static ParameterModifier EffectiveArgumentModifier(Node argument) => argument switch {
+        Variable variable => ParameterModifierAnalyzer.EffectiveModifier(variable),
+        _ => ParameterModifier.None,
+    };
+
+    private static ITypeMethod? FindExpandedParamsMatch(
+        AnalysisContext context, ITypeDefinition targetType, string name,
+        Invoke invoke, ITypeDefinition[] argumentTypes) {
+        ITypeMethod? best = null;
+        int? bestScore = null;
+        foreach (var method in targetType.Methods.WithName(name).OfType<AstMethodDefinition>()) {
+            if (!IsAstParamsMethod(method, out _))
+                continue;
+            var declared = method.Parameters.ToArray();
+            var fixedCount = declared.Length - 1;
+            if (fixedCount < 0 || invoke.Arguments.Length < fixedCount)
+                continue;
+            var paramsParameter = declared[^1];
+            var elementDefinition = context.TypeSystem.ElementType(paramsParameter.ParameterTypeDefinition);
+            if (elementDefinition is null)
+                continue;
+            var score = 0;
+            var ok = true;
+            for (var i = 0; i < fixedCount; i++) {
+                if (!OutShapeMatchesAt(method, invoke, i)) {
+                    ok = false;
+                    break;
+                }
+                if (i >= invoke.Arguments.Length) {
+                    if (!declared[i].IsOptional) {
+                        ok = false;
+                        break;
+                    }
+                    continue;
+                }
+                var s = ScoreParameter(context, declared[i], invoke.Arguments[i], argumentTypes[i]);
+                if (s is null) {
+                    ok = false;
+                    break;
+                }
+                score += s.Value;
+            }
+            if (!ok)
+                continue;
+            for (var i = fixedCount; i < invoke.Arguments.Length; i++) {
+                var argument = invoke.Arguments[i];
+                if (EffectiveArgumentModifier(argument) == ParameterModifier.Out) {
+                    ok = false;
+                    break;
+                }
+                int? elementScore;
+                if (argument is Constant { Value: null }) {
+                    elementScore = SyntaxTypeCompatibilityAnalyzer.AcceptsNull(elementDefinition) ? 1 : null;
+                }
+                else if (argumentTypes[i] is { } argumentType) {
+                    if (TypeDefinitionExtensions.IsSameType(elementDefinition, argumentType))
+                        elementScore = 0;
+                    else if (elementDefinition.IsAssignableFrom(argumentType, context.TypeSystem))
+                        elementScore = 1;
+                    else if (TypeDefinitionExtensions.ConversionInto(elementDefinition, argumentType, context.TypeSystem)
+                        is { Kind: ConversionOperatorKind.Implicit })
+                        elementScore = 2;
+                    else
+                        elementScore = null;
+                }
+                else {
+                    elementScore = null;
+                }
+                if (elementScore is null) {
+                    ok = false;
+                    break;
+                }
+                score += elementScore.Value;
+            }
+            if (!ok)
+                continue;
+            if (bestScore is null || score < bestScore) {
+                bestScore = score;
+                best = method;
+            }
+        }
+        return best;
     }
 
     private static bool HasByRefLikeParameter(ITypeMethod method) =>
@@ -1368,7 +1548,7 @@ internal static class MethodInvocationSemanticResolver {
                 return false;
         for (var i = 0; i < invoke.Arguments.Length; i++) {
             bool expectsOut = IsOutParameter(candidate, i);
-            bool argumentIsOut = invoke.Arguments[i] is Variable { IsOut: true };
+            bool argumentIsOut = EffectiveArgumentModifier(invoke.Arguments[i]) == ParameterModifier.Out;
             if (expectsOut != argumentIsOut)
                 return false;
             var argType = argumentTypes[i];
@@ -1388,7 +1568,7 @@ internal static class MethodInvocationSemanticResolver {
         var parameters = candidate.Parameters.ToArray();
         for (var i = 0; i < invoke.Arguments.Length; i++) {
             bool expectsOut = i < parameters.Length && IsOutParameter(candidate, i);
-            bool argumentIsOut = invoke.Arguments[i] is Variable { IsOut: true };
+            bool argumentIsOut = EffectiveArgumentModifier(invoke.Arguments[i]) == ParameterModifier.Out;
             if (expectsOut != argumentIsOut)
                 return false;
         }
@@ -1533,7 +1713,128 @@ internal static class ConstructorInvocationSemanticResolver {
     public static ITypeConstructor? ResolveConstructor(AnalysisContext context, New @new) {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(@new);
-        return ResolveConstructor(context, context.GetResolvedType(@new.Type), @new.Arguments);
+        var targetType = context.GetResolvedType(@new.Type);
+        var normal = ResolveConstructor(context, targetType, @new.Arguments);
+        if (normal is not null || targetType is null)
+            return normal;
+        var argumentTypes = new ITypeDefinition?[@new.Arguments.Length];
+        for (var i = 0; i < argumentTypes.Length; i++)
+            argumentTypes[i] = context.GetResolvedType(@new.Arguments[i]);
+        var parameters = MatchParamsConstructor(context, targetType, @new.Arguments, argumentTypes);
+        if (parameters is not null) {
+            context.SetMetadata(@new, new ParamsExpansionMetadata(parameters.Value.Expanded));
+            return parameters.Value.Constructor;
+        }
+        return null;
+    }
+
+    private static (ITypeConstructor Constructor, bool Expanded)? MatchParamsConstructor(
+        AnalysisContext context, ITypeDefinition targetType, IReadOnlyList<Node> arguments,
+        ITypeDefinition?[] argumentTypes) {
+        (ITypeConstructor Constructor, bool Expanded)? best = null;
+        int? bestScore = null;
+        foreach (var candidate in targetType.Constructors.OfType<AstConstructorDefinition>()) {
+            var syntaxParameters = candidate.Definition.Parameters;
+            if (syntaxParameters is not { Count: > 0 }
+                || ParameterModifierAnalyzer.EffectiveModifier(syntaxParameters[^1]) != ParameterModifier.Params)
+                continue;
+            var parameters = candidate.Parameters.ToArray();
+            var fixedCount = parameters.Length - 1;
+            var elementDefinition = context.TypeSystem.ElementType(parameters[^1].ParameterTypeDefinition);
+            if (elementDefinition is null)
+                continue;
+
+            // A null literal in the last position is normal-form (the array itself is null),
+            // never an expanded single null element.
+            if (arguments.Count == parameters.Length && arguments[^1] is Constant { Value: null }
+                && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(parameters[^1].ParameterTypeDefinition)) {
+                if (TryScoreFixed(context, candidate, parameters, arguments, argumentTypes, fixedCount) is { } nullScore
+                    && (bestScore is null || nullScore < bestScore)) {
+                    bestScore = nullScore;
+                    best = (candidate, false);
+                }
+                continue;
+            }
+            if (arguments.Count < fixedCount)
+                continue;
+            var score = TryScoreFixed(context, candidate, parameters, arguments, argumentTypes, fixedCount);
+            if (score is null)
+                continue;
+            var ok = true;
+            for (var i = fixedCount; i < arguments.Count; i++) {
+                var argument = arguments[i];
+                int? elementScore;
+                if (argument is Constant { Value: null })
+                    elementScore = SyntaxTypeCompatibilityAnalyzer.AcceptsNull(elementDefinition) ? 1 : null;
+                else if (argumentTypes[i] is { } argumentType) {
+                    if (TypeDefinitionExtensions.IsSameType(elementDefinition, argumentType))
+                        elementScore = 0;
+                    else if (elementDefinition.IsAssignableFrom(argumentType, context.TypeSystem))
+                        elementScore = 1;
+                    else if (TypeDefinitionExtensions.ConversionInto(elementDefinition, argumentType, context.TypeSystem)
+                        is { Kind: ConversionOperatorKind.Implicit })
+                        elementScore = 2;
+                    else
+                        elementScore = null;
+                }
+                else
+                    elementScore = null;
+                if (elementScore is null) {
+                    ok = false;
+                    break;
+                }
+                score += elementScore.Value;
+            }
+            if (!ok)
+                continue;
+            if (bestScore is null || score < bestScore) {
+                bestScore = score;
+                best = (candidate, true);
+            }
+        }
+        return best;
+    }
+
+    private static int? TryScoreFixed(
+        AnalysisContext context, AstConstructorDefinition candidate, IParameter[] parameters,
+        IReadOnlyList<Node> arguments, ITypeDefinition?[] argumentTypes, int fixedCount) {
+        var score = 0;
+        for (var i = 0; i < fixedCount; i++) {
+            var syntaxParameter = candidate.Definition.Parameters![i];
+            bool expectsOut = syntaxParameter.Modifier == ParameterModifier.Out
+                || (syntaxParameter.Modifier == ParameterModifier.None && syntaxParameter.IsOut);
+            bool argumentIsOut = arguments[i] is Variable variable
+                && ParameterModifierAnalyzer.EffectiveModifier(variable) == ParameterModifier.Out;
+            if (expectsOut != argumentIsOut)
+                return null;
+            if (i >= arguments.Count) {
+                if (!parameters[i].IsOptional)
+                    return null;
+                continue;
+            }
+            if (arguments[i] is Constant { Value: null }) {
+                if (!SyntaxTypeCompatibilityAnalyzer.AcceptsNull(parameters[i].ParameterTypeDefinition))
+                    return null;
+                score++;
+                continue;
+            }
+            if (argumentTypes[i] is not { } argumentType)
+                return null;
+            var parameterType = parameters[i].ParameterTypeDefinition;
+            if (TypeDefinitionExtensions.IsSameType(parameterType, argumentType))
+                continue;
+            if (parameterType.IsAssignableFrom(argumentType, context.TypeSystem)) {
+                score++;
+                continue;
+            }
+            if (TypeDefinitionExtensions.ConversionInto(parameterType, argumentType, context.TypeSystem)
+                is { Kind: ConversionOperatorKind.Implicit }) {
+                score += 2;
+                continue;
+            }
+            return null;
+        }
+        return score;
     }
 
     public static ITypeConstructor? ResolveConstructor(

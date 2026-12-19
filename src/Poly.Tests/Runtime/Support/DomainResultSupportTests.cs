@@ -1,3 +1,5 @@
+using System.Reflection;
+
 using Poly.DomainModeling.Lowering;
 
 using ClrFailure = Poly.Runtime.DomainFailure;
@@ -10,8 +12,7 @@ namespace Poly.Tests.Runtime.Support;
 /// <summary>
 /// Ports the behavioural assertions of <c>Poly.Tests.Runtime.DomainResultTests</c> onto the
 /// two-sided harness, plus a table proving both sides agree with the CLR implementation for
-/// <c>DomainFailure.At</c>. TryGetValue is held by owner ruling and the pure reflection shape
-/// pins remain with the existing suite until 16e.
+/// <c>DomainFailure.At</c>. The pure reflection shape pins remain with the existing suite until 16e.
 /// </summary>
 public class DomainResultSupportTests {
     static readonly string[] Factories = Enum.GetNames<FailureKind>();
@@ -333,6 +334,61 @@ public class DomainResultSupportTests {
             var generic = (side.ResultInt("Success", value: 7)).Value!;
             await Assert.That((generic.IsSuccessViaInterface).Value).IsTrue().Because(side.Name);
         }
+    }
+
+
+    [Test]
+    public async Task TryGetValue_OnFailure_ReturnsFalse() {
+        var run = SupportSides.Start();
+        foreach (var side in new[] { run.A, run.B }) {
+            var failure = (side.ResultString("FailureError", failure: (side.Failure("Required", "missing name")).Value!)).Value!;
+            var outcome = failure.TryGetValueString();
+            await Assert.That(outcome.Threw).IsFalse().Because(side.Name + ": " + (outcome.Message ?? ""));
+            await Assert.That(outcome.Value!.Ok).IsFalse().Because(side.Name);
+            await Assert.That(outcome.Value!.Value).IsNull().Because(side.Name);
+            var thrown = failure.ValueString;
+            await Assert.That(thrown.ExceptionType).IsEqualTo("InvalidOperationException").Because(side.Name);
+        }
+    }
+
+    [Test]
+    public async Task TryGetValue_OnFailure_LeavesDefault() {
+        var run = SupportSides.Start();
+        foreach (var side in new[] { run.A, run.B }) {
+            var number = (side.ResultInt("FailureString", message: "out of range")).Value!;
+            var numberOutcome = number.TryGetValueInt();
+            await Assert.That(numberOutcome.Threw).IsFalse().Because(side.Name + ": " + (numberOutcome.Message ?? ""));
+            await Assert.That(numberOutcome.Value!.Ok).IsFalse().Because(side.Name);
+            await Assert.That(numberOutcome.Value!.Value).IsEqualTo(0).Because(side.Name);
+
+            var booleanResult = (side.ResultBool("FailureString", message: "not allowed")).Value!;
+            var boolOutcome = booleanResult.TryGetValueBool();
+            await Assert.That(boolOutcome.Threw).IsFalse().Because(side.Name + ": " + (boolOutcome.Message ?? ""));
+            await Assert.That(boolOutcome.Value!.Ok).IsFalse().Because(side.Name);
+            await Assert.That(boolOutcome.Value!.Value).IsFalse().Because(side.Name);
+        }
+    }
+
+    [Test]
+    public async Task TryGetValue_OnSuccess_ReturnsTrueAndValue() {
+        var run = SupportSides.Start();
+        foreach (var side in new[] { run.A, run.B }) {
+            var result = (side.ResultString("Success", value: "ok")).Value!;
+            var outcome = result.TryGetValueString();
+            await Assert.That(outcome.Threw).IsFalse().Because(side.Name + ": " + (outcome.Message ?? ""));
+            await Assert.That(outcome.Value!.Ok).IsTrue().Because(side.Name);
+            await Assert.That(outcome.Value!.Value).IsEqualTo("ok").Because(side.Name);
+        }
+    }
+
+    [Test]
+    public async Task TryGetValue_PrintsMaybeNullWhenAnnotation_OnParameter() {
+        var printed = SupportSides.SupportAssembly.GetType("Poly.Runtime.DomainResult`1")!;
+        var parameter = printed.GetMethod("TryGetValue", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)!
+            .GetParameters()[0];
+        var annotation = parameter.GetCustomAttribute<System.Diagnostics.CodeAnalysis.MaybeNullWhenAttribute>();
+        await Assert.That(annotation).IsNotNull().Because("TryGetValue(out T value) is annotated [MaybeNullWhen(false)]");
+        await Assert.That(annotation!.ReturnValue).IsFalse();
     }
 
     [Test]

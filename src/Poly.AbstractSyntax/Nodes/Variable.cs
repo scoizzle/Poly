@@ -18,6 +18,10 @@ public sealed record Variable(string Name) : Expression {
     /// <summary>The explicit type of an <c>out T x</c> declaration, or null.</summary>
     public Node? OutType { get; init; }
 
+    /// <summary>An argument modifier read from source. The supported <c>out</c> form is carried by
+    /// <see cref="IsOut"/>; a refused modifier is recorded here so the reader and VM fail closed.</summary>
+    public ParameterModifier Modifier { get; init; } = ParameterModifier.None;
+
     public override IEnumerable<Node> Children => Present(OutType);
 
     /// <inheritdoc />

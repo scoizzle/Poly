@@ -423,6 +423,10 @@ public static partial class AbiEmitter {
         public ParameterExpression DeclareBridgeLocal(Type type, string name) =>
             _pool.Bridge(type, name);
 
+        /// <summary>A per-call-site local, never recycled into another emitted expression.</summary>
+        internal ParameterExpression DeclareTemporary(Type type, string stem) =>
+            _pool.Temporary(type, stem);
+
         public ParameterExpression RingVar(int absoluteIndex) =>
             RingVar(absoluteIndex, typeof(long));
 
@@ -848,6 +852,19 @@ public static partial class AbiEmitter {
         /// <summary>Resolve a parameter's storage, declaring its slot on first use.
         /// A pre-C1a root aliases parameter 0 to the instance handle.</summary>
         internal SlotLocation Resolve(Parameter p) {
+            var declared = BoundDeclaredParameter(p) ?? p;
+            if (declared.Modifier is ParameterModifier.Ref or ParameterModifier.In or ParameterModifier.RefReadonly
+                or ParameterModifier.Scoped or ParameterModifier.This)
+                throw new VmCompileRejectedException(
+                    $"parameter modifier '{declared.Modifier}' is not supported by the VM.", at: declared);
+            if (IsOutParameter(declared)) {
+                if (TryGetInlineParameter(p, out _) || HasInlineParameters)
+                    throw new VmCompileRejectedException(
+                        $"out parameter '{declared.Name}' is not supported in an inline lambda.", at: declared);
+                if (!TryGetParameterSlot(p, out int outIndex))
+                    outIndex = DeclareParameter(p);
+                return new SlotLocation.Cell(RingCodec.CellArray(HeapLocal, FrameSlotRead(outIndex - ParamSlotOffset)));
+            }
             if (TryGetInlineParameter(p, out int inlineSlot))
                 return new SlotLocation.Ring(inlineSlot);
             if (!TryGetParameterSlot(p, out int paramIndex))
@@ -858,9 +875,15 @@ public static partial class AbiEmitter {
             return new SlotLocation.Frame(paramIndex - ParamSlotOffset);
         }
 
+        internal static bool IsOutParameter(Parameter parameter) =>
+            parameter.Modifier == ParameterModifier.Out || (parameter.Modifier == ParameterModifier.None && parameter.IsOut);
+
         /// <summary>The binding's own storage, before any cell indirection.</summary>
         internal SlotLocation? ResolveRaw(Variable v) {
             if (BoundParameter(v) is { } parameter) {
+                var declared = BoundDeclaredParameter(parameter) ?? parameter;
+                if (IsOutParameter(declared))
+                    return Resolve(parameter);
                 if (TryGetInlineParameter(parameter, out int inlineSlot))
                     return new SlotLocation.Ring(inlineSlot);
                 return TryGetParameterSlot(parameter, out int paramIndex)

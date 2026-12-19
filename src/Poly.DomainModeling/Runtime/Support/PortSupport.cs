@@ -8,8 +8,8 @@ namespace Poly.DomainModeling.Runtime.Support;
 
 /// <summary>
 /// Builds the storage port interface, the canonical key codec and the thread-safe in-memory
-/// reference port as Syntax trees. <c>KeyCodec.Canonical(params object?[])</c> is reshaped to
-/// a plain array parameter (parameter modifiers are not part of the Syntax surface).
+/// reference port as Syntax trees, with <c>KeyCodec.Canonical(params object?[])</c> declared
+/// as the CLR does.
 /// </summary>
 internal static class PortSupport {
     internal static IEnumerable<TypeDefinitionNode> Build() {
@@ -49,7 +49,7 @@ internal static class PortSupport {
     }
 
     private static MethodDefinitionNode CanonicalArrayMethod() {
-        var parts = new Parameter("parts", ArrayOf(Optional(ObjType)));
+        var parts = new Parameter("parts", ArrayOf(Optional(ObjType))) { IsParams = true };
         var builder = new Variable("builder");
         var part = new Variable("part");
         return Method("Canonical", StrType, [parts], new Block([
@@ -65,14 +65,11 @@ internal static class PortSupport {
         var entity = new Parameter("entity", StrType);
         var property = new Parameter("property", StrType);
         var value = new Parameter("value", StrType);
-        var parts = new Variable("parts");
-        return Method("Canonical", StrType, [entity, property, value], new Block([
-            Set(parts, new NewArray(ObjType, new Constant(3))),
-            Set(new IndexAccess(parts, new Constant(0)), entity),
-            Set(new IndexAccess(parts, new Constant(1)), property),
-            Set(new IndexAccess(parts, new Constant(2)), value),
-            Ret(Call(N("KeyCodec"), "Canonical", parts))
-        ], [parts]), isStatic: true);
+        // The (object?) cast makes the triple overload inapplicable, so this binds the
+        // params overload's expanded form and packs the three parts into its new array.
+        return Method("Canonical", StrType, [entity, property, value], B(
+            Ret(Call(N("KeyCodec"), "Canonical",
+                new TypeCast(entity, Optional(ObjType)), property, value))), isStatic: true);
     }
 
     private static MethodDefinitionNode AppendPartMethod(Node builderType) {

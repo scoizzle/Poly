@@ -28,6 +28,7 @@ public static class Interpreter {
         // declaration; the bind pass resolves dotted type names against the scope.
         .UseVariableScopeValidator()
         .UseTypeAndMemberResolver()
+        .UseParameterModifiers()
         .UseLambdaReturnTypeResolution()
         .UseSideEffectAnalysis()
         .UseConstantFolding()

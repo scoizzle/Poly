@@ -1045,6 +1045,9 @@ public sealed class CSharpWriter {
                 return ConstantText(constant);
             case InterpolatedString interpolated:
                 return InterpolatedText(interpolated);
+            case Variable variable when variable.Modifier is ParameterModifier.Ref or ParameterModifier.In
+                or ParameterModifier.RefReadonly or ParameterModifier.Scoped or ParameterModifier.This:
+                return Unprintable(variable, $"argument modifier '{variable.Modifier}' is not supported by the exported C# subset");
             case Variable variable when variable.IsOut:
                 return "out "
                     + (variable.OutVar ? "var " : variable.OutType is not null ? TypeText(variable.OutType) + " " : "")
@@ -1702,11 +1705,26 @@ public sealed class CSharpWriter {
     private string ParamListText(IReadOnlyList<Parameter>? parameters) =>
         parameters is null ? "" : string.Join(", ", parameters.Select(ParamText));
 
-    private string ParamText(Parameter param) =>
-        (param.IsOut ? "out " : "")
-        + (param.TypeReference != null ? TypeText(param.TypeReference) + " " : "")
-        + EscapeIdent(LocalText(param.Name))
-        + (param.DefaultValue != null ? " = " + Expr(param.DefaultValue) : "");
+    private string ParamText(Parameter param) {
+        var modifier = param.Modifier;
+        if (modifier is not ParameterModifier.None and not ParameterModifier.Out and not ParameterModifier.Params)
+            throw new InvalidOperationException(
+                $"CSharpWriter rejected parameter '{param.Name}' (NodeId {param.Id}): modifier '{modifier}' is not supported by the exported C# subset.");
+        bool isOut = modifier == ParameterModifier.Out || param.IsOut;
+        bool isParams = modifier == ParameterModifier.Params || param.IsParams;
+        if (isOut && isParams)
+            throw new InvalidOperationException(
+                $"CSharpWriter rejected parameter '{param.Name}' (NodeId {param.Id}): both out and params were set.");
+        var attributes = param.Attributes.Count == 0
+            ? ""
+            : string.Concat(param.Attributes.Select(attribute => AttributeText(attribute, 0))) + " ";
+        var modifierText = isOut ? "out " : isParams ? "params " : "";
+        return attributes
+            + modifierText
+            + (param.TypeReference != null ? TypeText(param.TypeReference) + " " : "")
+            + EscapeIdent(LocalText(param.Name))
+            + (param.DefaultValue != null ? " = " + Expr(param.DefaultValue) : "");
+    }
 
     private string ArgsText(IReadOnlyList<Node> arguments) =>
         Render("args", "list", ArgListText(arguments));

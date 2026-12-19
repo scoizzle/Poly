@@ -9,6 +9,7 @@ using Poly.Introspection.CommonLanguageRuntime;
 using static System.Linq.Expressions.Expression;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
+using ParameterModifier = Poly.AbstractSyntax.Nodes.ParameterModifier;
 using Poly.AbstractSyntax.Analysis;
 
 namespace Poly.Interpretation.Vm.Abi;
@@ -182,14 +183,15 @@ public static partial class AbiEmitter {
                 $"user-defined operator '{kind}' on '{leftDef.Name}' could not be compiled. {Reason(rejection)}");
         var seq = new List<Expression>();
         var parameters = method.DefinitionNode.Parameters ?? [];
-        var args = EmitAstArguments(
+        var argumentPlan = EmitAstArguments(
             new Constant(0L), [left, right], parameters, method.Parameters.ToArray(),
             $"operator '{kind}' on '{leftDef.Name}'", seq, ctx,
             method.DeclaringTypeDefinition as AstTypeDefinition);
         int resultSlot = ctx.AllocSlot();
         ctx.RingDepth = resultSlot + 1;
         seq.Add(Assign(ctx.RingVar(resultSlot), EmitCallFrame(
-            ArrayIndex(Constant(table), Constant(0)), args, ctx)));
+            ArrayIndex(Constant(table), Constant(0)), argumentPlan.Words, ctx)));
+        seq.AddRange(argumentPlan.WriteBacks);
         return Block([.. seq, NotEqual(ctx.RingVar(resultSlot), Constant(0L))]);
     }
 
@@ -1330,6 +1332,10 @@ public static partial class AbiEmitter {
     /// here, at the storage boundary, instead of once per use inside the expression that
     /// follows.</summary>
     private static Expression EmitVariable(Variable v, Context ctx) {
+        if (v.Modifier is ParameterModifier.Ref or ParameterModifier.In or ParameterModifier.RefReadonly
+            or ParameterModifier.Scoped or ParameterModifier.This or ParameterModifier.Params)
+            throw new VmCompileRejectedException(
+                $"argument modifier '{v.Modifier}' is not supported by the VM.", at: v);
         if (ctx.Resolve(v) is null)
             throw new VmCompileRejectedException(
                 $"variable '{v.Name}' is not declared in any scope.");

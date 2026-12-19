@@ -70,7 +70,14 @@ public interface ISupportResult {
     SupportOutcome<bool> OperatorEquals(ISupportResult other);
     SupportOutcome<bool> OperatorNotEquals(ISupportResult other);
     SupportOutcome<int> Hash { get; }
+    SupportOutcome<TryGetStringResult> TryGetValueString();
+    SupportOutcome<TryGetIntResult> TryGetValueInt();
+    SupportOutcome<TryGetBoolResult> TryGetValueBool();
 }
+
+public sealed record TryGetStringResult(bool Ok, string? Value);
+public sealed record TryGetIntResult(bool Ok, int Value);
+public sealed record TryGetBoolResult(bool Ok, bool Value);
 
 /// <summary>One storage port instance on a side.</summary>
 public interface ISupportPortSide {
@@ -141,10 +148,10 @@ public static class SupportSides {
 
     /// <summary>The support unit's printed C# (the golden source).</summary>
     public static string SupportUnitText() =>
-        new CSharpWriter().Write(new CompilationUnitNode([], "Poly.Runtime", RuntimeSupport.Types, null));
+        new CSharpWriter().Write(new CompilationUnitNode(["System.Diagnostics.CodeAnalysis"], "Poly.Runtime", RuntimeSupport.Types, null));
 
     public static string HarnessUnitText() =>
-        new CSharpWriter().Write(new CompilationUnitNode([], "Poly.Runtime",
+        new CSharpWriter().Write(new CompilationUnitNode(["System.Diagnostics.CodeAnalysis"], "Poly.Runtime",
             [.. RuntimeSupport.Types, ScopedEntityType()], null));
 
     /// <summary>The Roslyn diagnostics of the support unit, BCL-only and warnings as errors.</summary>
@@ -710,6 +717,45 @@ public static class SupportSides {
                         throw exception.InnerException!;
                     }
                 });
+
+            private SupportOutcome<(bool Ok, object? Value)> InvokeTryGetValue() =>
+                Capture(() => {
+                    var method = _resultType.GetMethod("TryGetValue", BindingFlags.Public | BindingFlags.Instance)!;
+                    var parameter = method.GetParameters()[0];
+                    var defaultValue = parameter.ParameterType.IsValueType
+                        ? Activator.CreateInstance(parameter.ParameterType)
+                        : null;
+                    var args = new object?[] { defaultValue };
+                    object? result;
+                    try {
+                        result = method.Invoke(_instance, args);
+                    }
+                    catch (TargetInvocationException exception) {
+                        throw exception.InnerException!;
+                    }
+                    return ((bool)result!, args[0]);
+                });
+
+            public SupportOutcome<TryGetStringResult> TryGetValueString() {
+                var outcome = InvokeTryGetValue();
+                if (outcome.Threw)
+                    return SupportOutcome<TryGetStringResult>.Fail(outcome.Exception!);
+                return SupportOutcome<TryGetStringResult>.Ok(new TryGetStringResult(outcome.Value.Ok, (string?)outcome.Value.Value));
+            }
+
+            public SupportOutcome<TryGetIntResult> TryGetValueInt() {
+                var outcome = InvokeTryGetValue();
+                if (outcome.Threw)
+                    return SupportOutcome<TryGetIntResult>.Fail(outcome.Exception!);
+                return SupportOutcome<TryGetIntResult>.Ok(new TryGetIntResult(outcome.Value.Ok, (int)outcome.Value.Value!));
+            }
+
+            public SupportOutcome<TryGetBoolResult> TryGetValueBool() {
+                var outcome = InvokeTryGetValue();
+                if (outcome.Threw)
+                    return SupportOutcome<TryGetBoolResult>.Fail(outcome.Exception!);
+                return SupportOutcome<TryGetBoolResult>.Ok(new TryGetBoolResult(outcome.Value.Ok, (bool)outcome.Value.Value!));
+            }
         }
     }
 
@@ -738,6 +784,9 @@ public static class SupportSides {
                 fields.Add(new FieldDefinitionNode("ResultInt" + i, N("DomainResult", IntType), IsStatic: true));
                 fields.Add(new FieldDefinitionNode("ResultBool" + i, N("DomainResult", BoolType), IsStatic: true));
             }
+            fields.Add(new FieldDefinitionNode("OutString", StrType, IsStatic: true));
+            fields.Add(new FieldDefinitionNode("OutInt", IntType, IsStatic: true));
+            fields.Add(new FieldDefinitionNode("OutBool", BoolType, IsStatic: true));
             var stateType = new TypeDefinitionNode("SupportTestState", Ns, Fields: fields);
             _source = Declare([.. RuntimeSupport.Types, ScopedEntityType(), stateType]);
         }
@@ -992,6 +1041,47 @@ public static class SupportSides {
                 side.Eval<bool>(new NotEqual(Field, ((VmResult)other).Field));
 
             public SupportOutcome<int> Hash => side.Eval<int>(Call(Field, "GetHashCode"));
+
+            private SupportOutcome<bool> InvokeTryGetValue(Node outputField) {
+                var outVar = new Variable("outValue") { IsOut = true, OutVar = true };
+                var okVar = new Variable("ok");
+                var block = new Block([
+                    new Assignment(okVar, Call(Field, "TryGetValue", outVar)),
+                    Set(outputField, outVar),
+                    okVar,
+                ], [outVar, okVar]);
+                return side.Eval<bool>(block);
+            }
+
+            public SupportOutcome<TryGetStringResult> TryGetValueString() {
+                var ok = InvokeTryGetValue(StateMember("OutString"));
+                if (ok.Threw)
+                    return SupportOutcome<TryGetStringResult>.Fail(ok.Exception!);
+                var value = side.Eval<string?>(StateMember("OutString"));
+                if (value.Threw)
+                    return SupportOutcome<TryGetStringResult>.Fail(value.Exception!);
+                return SupportOutcome<TryGetStringResult>.Ok(new TryGetStringResult(ok.Value, value.Value));
+            }
+
+            public SupportOutcome<TryGetIntResult> TryGetValueInt() {
+                var ok = InvokeTryGetValue(StateMember("OutInt"));
+                if (ok.Threw)
+                    return SupportOutcome<TryGetIntResult>.Fail(ok.Exception!);
+                var value = side.Eval<int>(StateMember("OutInt"));
+                if (value.Threw)
+                    return SupportOutcome<TryGetIntResult>.Fail(value.Exception!);
+                return SupportOutcome<TryGetIntResult>.Ok(new TryGetIntResult(ok.Value, value.Value));
+            }
+
+            public SupportOutcome<TryGetBoolResult> TryGetValueBool() {
+                var ok = InvokeTryGetValue(StateMember("OutBool"));
+                if (ok.Threw)
+                    return SupportOutcome<TryGetBoolResult>.Fail(ok.Exception!);
+                var value = side.Eval<bool>(StateMember("OutBool"));
+                if (value.Threw)
+                    return SupportOutcome<TryGetBoolResult>.Fail(value.Exception!);
+                return SupportOutcome<TryGetBoolResult>.Ok(new TryGetBoolResult(ok.Value, value.Value));
+            }
         }
 
         public SupportOutcome<IScopedHandle> NewScoped(string name, string value = "a", bool throwOnRestore = false) {

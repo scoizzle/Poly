@@ -1932,3 +1932,20 @@ Poly.AbstractSyntax.Nodes.Variable.OutVar.init -> void
 Poly.AbstractSyntax.Analysis.RecordFlowAnalysis
 static Poly.AbstractSyntax.Analysis.RecordFlowAnalysis.IsRecordFlowType(Poly.Introspection.ITypeDefinition? type, Poly.AbstractSyntax.Analysis.AnalysisContext! context) -> bool
 static Poly.AbstractSyntax.Analysis.RecordFlowAnalysis.IsRecordFlowType(Poly.Introspection.ITypeDefinition? type, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis) -> bool
+Poly.AbstractSyntax.Nodes.ParameterModifier
+Poly.AbstractSyntax.Nodes.ParameterModifier.None = 0 -> Poly.AbstractSyntax.Nodes.ParameterModifier
+Poly.AbstractSyntax.Nodes.ParameterModifier.Out = 1 -> Poly.AbstractSyntax.Nodes.ParameterModifier
+Poly.AbstractSyntax.Nodes.ParameterModifier.Params = 2 -> Poly.AbstractSyntax.Nodes.ParameterModifier
+Poly.AbstractSyntax.Nodes.ParameterModifier.Ref = 3 -> Poly.AbstractSyntax.Nodes.ParameterModifier
+Poly.AbstractSyntax.Nodes.ParameterModifier.In = 4 -> Poly.AbstractSyntax.Nodes.ParameterModifier
+Poly.AbstractSyntax.Nodes.ParameterModifier.RefReadonly = 5 -> Poly.AbstractSyntax.Nodes.ParameterModifier
+Poly.AbstractSyntax.Nodes.ParameterModifier.Scoped = 6 -> Poly.AbstractSyntax.Nodes.ParameterModifier
+Poly.AbstractSyntax.Nodes.ParameterModifier.This = 7 -> Poly.AbstractSyntax.Nodes.ParameterModifier
+Poly.AbstractSyntax.Nodes.Parameter.Attributes.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.AttributeNode!>!
+Poly.AbstractSyntax.Nodes.Parameter.Attributes.init -> void
+Poly.AbstractSyntax.Nodes.Parameter.IsParams.get -> bool
+Poly.AbstractSyntax.Nodes.Parameter.IsParams.init -> void
+Poly.AbstractSyntax.Nodes.Parameter.Modifier.get -> Poly.AbstractSyntax.Nodes.ParameterModifier
+Poly.AbstractSyntax.Nodes.Parameter.Modifier.init -> void
+Poly.AbstractSyntax.Nodes.Variable.Modifier.get -> Poly.AbstractSyntax.Nodes.ParameterModifier
+Poly.AbstractSyntax.Nodes.Variable.Modifier.init -> void

@@ -178,6 +178,18 @@ internal static class DomainResultSupport {
                 ThrowNewExpr(typeof(InvalidOperationException),
                     new Constant("A failed DomainResult has no Value."))));
 
+        var outValue = new Parameter("value", t) {
+            IsOut = true,
+            Attributes = [new AttributeNode("MaybeNullWhen", [new Constant(false)])],
+        };
+        var tryGetValue = Method("TryGetValue", BoolType, [outValue], new Block([
+            If(ThisMember("IsSuccess"), B(
+                Set(outValue, ThisMember("_value")),
+                Ret(True))),
+            Set(outValue, new NullForgiving(new Default(t))),
+            Ret(False),
+        ]));
+
         var printMembers = PrintMembersMethod();
 
         return new TypeDefinitionNode(
@@ -214,6 +226,7 @@ internal static class DomainResultSupport {
                         new NullForgiving(new Default(t)),
                         StaticCallOf("DomainFailure", "Constraint", failMessage)))),
                     isStatic: true),
+                tryGetValue,
                 printMembers,
             ],
             Form: TypeDeclarationForm.Record,

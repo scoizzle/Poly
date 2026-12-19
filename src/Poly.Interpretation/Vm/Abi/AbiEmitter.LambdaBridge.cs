@@ -603,6 +603,10 @@ public static partial class AbiEmitter {
             instance = CompilePureNode(member.Value, ctx);
         }
 
+        if (resolved is AstPropertyDefinition property
+            && (HasComputedGetter(property)
+                || property.DeclaringTypeDefinition is AstTypeDefinition { Form: TypeDeclarationForm.Interface }))
+            throw RejectPure(member, $"property '{member.MemberName}' is not a pure CLR member");
         if (EmitMemberRead(resolved, instance) is { } read)
             return read;
         if (resolved is ClrMethod { MethodInfo: { } method }

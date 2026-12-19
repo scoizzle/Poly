@@ -1374,16 +1374,19 @@ public static partial class AbiEmitter {
                     continue;
                 if (!SyntaxRuntime.IsAssignable(declared, interfaceType))
                     continue;
-                var implementation = declared.Methods
-                    .FirstOrDefault(candidate =>
+                var matching = declared.Methods
+                    .OfType<AstMethodDefinition>()
+                    .Where(candidate =>
                         !candidate.IsStatic
                         && candidate.AccessModifier == AccessModifier.Public
                         && string.Equals(candidate.Name, interfaceMethod.Name, StringComparison.Ordinal)
-                        && candidate.Parameters.Count() == interfaceMethod.Parameters.Count());
-                if (implementation is AstMethodDefinition astImplementation
-                    && HasExecutableBody(astImplementation.DefinitionNode.Body)) {
-                    branchTypes.Add((declared, astImplementation));
-                }
+                        && MatchesInterfaceSignature(candidate.Parameters, interfaceMethod.Parameters))
+                    .ToArray();
+                if (matching.Length > 1)
+                    throw new VmCompileRejectedException(
+                        $"interface implementation '{declared.Name}.{interfaceMethod.Name}' is ambiguous: {matching.Length} methods match the interface signature.");
+                if (matching.Length == 1 && HasExecutableBody(matching[0].DefinitionNode.Body))
+                    branchTypes.Add((declared, matching[0]));
             }
         }
 
@@ -1444,6 +1447,20 @@ public static partial class AbiEmitter {
             fallback);
         seq.Add(Assign(ctx.RingVar(resultSlot), dispatchExpr));
         return Block(seq);
+    }
+
+    private static bool MatchesInterfaceSignature(
+        IEnumerable<IParameter> implementation, IEnumerable<IParameter> contract) {
+        var left = implementation.ToArray();
+        var right = contract.ToArray();
+        if (left.Length != right.Length)
+            return false;
+        for (int i = 0; i < left.Length; i++) {
+            if (!TypeDefinitionExtensions.IsSameType(
+                    left[i].ParameterTypeDefinition, right[i].ParameterTypeDefinition))
+                return false;
+        }
+        return true;
     }
 
     /// <summary>

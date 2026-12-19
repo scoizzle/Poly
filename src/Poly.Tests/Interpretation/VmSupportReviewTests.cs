@@ -215,6 +215,56 @@ public class VmSupportReviewTests {
     }
 
     [Test]
+    public async Task StaticInitializer_ConcurrentAccess_RunsOnce() {
+        var k = new TypeDefinitionNode(
+            "K",
+            "Sample",
+            Fields: [
+                new FieldDefinitionNode(
+                    "Hits",
+                    TypeReference.To(typeof(long)),
+                    DefaultValue: new Constant(0L),
+                    IsStatic: true),
+                new FieldDefinitionNode(
+                    "Seed",
+                    TypeReference.To(typeof(long)),
+                    DefaultValue: new Invoke(new Member(new TypeReference("Sample.K"), "Bump")),
+                    IsStatic: true)
+            ],
+            Methods: [
+                new MethodDefinitionNode(
+                    "Bump",
+                    TypeReference.To(typeof(long)),
+                    Body: new Block([
+                        new Assignment(
+                            new Member(new TypeReference("Sample.K"), "Hits"),
+                            new Add(new Member(new TypeReference("Sample.K"), "Hits"), new Constant(1L))),
+                        new Return(new Constant(10L))
+                    ]),
+                    IsStatic: true)
+            ]);
+        var source = Declare(k);
+        var scope = new VmStaticScope();
+        Node readSeed = new Member(new TypeReference("Sample.K"), "Seed");
+        Node readHits = new Member(new TypeReference("Sample.K"), "Hits");
+
+        var compiled = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() => (
+            Seed: Interpreter.Compile(
+                readSeed, CSharpInterpreter.Analyze(readSeed, source), CompilationMode.Normal, scope),
+            Hits: Interpreter.Compile(
+                readHits, CSharpInterpreter.Analyze(readHits, source), CompilationMode.Normal, scope)))));
+
+        var reads = await Task.WhenAll(compiled.SelectMany(pair => new[] {
+            Task.Run(() => { using var e = CSharpInterpreter.Execute(pair.Seed); return e.GetValue<long>(); }),
+            Task.Run(() => { using var e = CSharpInterpreter.Execute(pair.Hits); return e.GetValue<long>(); })
+        }));
+
+        using var final = CSharpInterpreter.Execute(compiled[0].Hits);
+        await Assert.That(final.GetValue<long>()).IsEqualTo(1L);
+        await Assert.That(reads.Contains(99L)).IsFalse();
+    }
+
+    [Test]
     public async Task StaticInitializer_RepeatedReadsInOneScope_RunsOnce() {
         var k = new TypeDefinitionNode(
             "K",

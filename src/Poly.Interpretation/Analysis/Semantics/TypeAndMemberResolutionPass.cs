@@ -16,22 +16,29 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     public const string Id = "TypeAndMember";
     public string PassName => Id;
 
-    [ThreadStatic]
-    private static Stack<AstTypeDefinition>? _enclosingTypes;
+    private sealed class EnclosingTypeStack : IAnalysisMetadata {
+        public Stack<AstTypeDefinition> Types { get; } = new();
+    }
 
-    private static AstTypeDefinition? CurrentEnclosing =>
-        _enclosingTypes is { Count: > 0 } stack ? stack.Peek() : null;
+    private static AstTypeDefinition? CurrentEnclosing(AnalysisContext context) =>
+        context.GetMetadata<EnclosingTypeStack>(default) is { Types.Count: > 0 } stack
+            ? stack.Types.Peek()
+            : null;
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is TypeDefinitionNode typeDefinition
             && context.GetMetadata<TypeDefinitionMetadata>(typeDefinition)?.TypeDefinition is AstTypeDefinition definition) {
-            var stack = _enclosingTypes ??= new Stack<AstTypeDefinition>();
-            stack.Push(definition);
+            var stack = context.GetMetadata<EnclosingTypeStack>(default);
+            if (stack is null) {
+                stack = new EnclosingTypeStack();
+                context.SetMetadata(default, stack);
+            }
+            stack.Types.Push(definition);
             try {
                 AnalyzeNode(context, node);
             }
             finally {
-                stack.Pop();
+                stack.Types.Pop();
             }
             return;
         }
@@ -274,17 +281,19 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         };
     }
 
-    /// <summary>A named type reference, with CLR generics closed over Syntax-declared
-    /// types erased to <c>object</c>. The VM's bag representation has no CLR type of its
-    /// own, so <c>AsyncLocal&lt;Frame&gt;</c> / <c>List&lt;Frame&gt;</c> close over
-    /// <c>object</c>; a constraint the erased closure cannot satisfy (for example
-    /// <c>Nullable&lt;Frame&gt;</c>) is an analysis error, never an internal crash.
-    /// A Syntax-declared generic keeps its own substitution.</summary>
-    private static ITypeDefinition? TryErase(ITypeDefinition? definition) {
-        if (definition is null)
-            return null;
+    /// <summary>Erase a CLR generic's Syntax-declared type arguments to <c>object</c>,
+    /// deciding from the syntax type reference (never from runtime type matching).</summary>
+    private static ITypeDefinition? EraseSyntaxType(
+        AnalysisContext context, Node? syntaxType, ITypeDefinition? definition) {
+        if (definition is null || syntaxType is null)
+            return definition;
         try {
-            return ClrGenericErasure.Erase(definition);
+            return syntaxType switch {
+                NamedTypeReference { TypeArguments: { Count: > 0 } arguments } =>
+                    ClrGenericErasure.Erase(definition, arguments, argument => ResolveNodeType(context, argument)),
+                OptionalTypeReference optional => EraseSyntaxType(context, optional.InnerType, definition),
+                _ => definition
+            };
         }
         catch (ArgumentException) {
             return definition;
@@ -294,23 +303,18 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     private static ITypeDefinition? ResolveNamedReference(AnalysisContext context, NamedTypeReference named) {
         ITypeDefinition? resolved;
         try {
-            resolved = AstTypeReferenceResolver.TryResolve(named, context.Layer, context.TypeSystem, CurrentEnclosing);
+            resolved = AstTypeReferenceResolver.TryResolve(named, context.Layer, context.TypeSystem, CurrentEnclosing(context));
+            if (resolved is not null && named.TypeArguments is { Count: > 0 } arguments) {
+                resolved = ClrGenericErasure.Erase(
+                    resolved, arguments, argument => ResolveNodeType(context, argument));
+            }
         }
         catch (ArgumentException ex) {
             context.ReportError(named,
                 $"generic type argument of '{named}' is not valid: {ex.Message}");
             return null;
         }
-        if (resolved is null)
-            return null;
-        try {
-            return ClrGenericErasure.Erase(resolved);
-        }
-        catch (ArgumentException ex) {
-            context.ReportError(named,
-                $"generic type argument of '{named}' is not valid: {ex.Message}");
-            return null;
-        }
+        return resolved;
     }
 
     private static ITypeDefinition? ResolveAsType(AnalysisContext context, Node targetTypeReference) {
@@ -491,12 +495,13 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             context.SetResolvedMember(memberAccess, member);
         if (member?.MemberTypeDefinition is not { } memberType)
             return null;
-        try {
-            return ClrGenericErasure.Erase(memberType);
-        }
-        catch (ArgumentException) {
-            return memberType;
-        }
+        var syntaxType = member switch {
+            AstFieldDefinition field => field.Definition.FieldType,
+            AstPropertyDefinition property => property.Definition.MemberType,
+            AstMethodDefinition method => method.DefinitionNode.ReturnType,
+            _ => null
+        };
+        return EraseSyntaxType(context, syntaxType, memberType);
     }
 
     private static ITypeDefinition? ResolveMethodInvocationType(
@@ -537,7 +542,12 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         var method = MethodInvocationSemanticResolver.ResolveMethod(context, invoke);
         if (method is not null)
             context.SetResolvedMember(invoke, method);
-        return TryErase(method?.MemberTypeDefinition);
+        if (method is null)
+            return null;
+        return EraseSyntaxType(
+            context,
+            method is AstMethodDefinition astMethod ? astMethod.DefinitionNode.ReturnType : null,
+            method.MemberTypeDefinition);
     }
 
     private static ITypeDefinition? ResolveConstructorInvocationType(
@@ -558,7 +568,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         var constructor = ConstructorInvocationSemanticResolver.ResolveConstructor(context, @new);
         if (constructor is not null)
             context.SetResolvedMember(@new, constructor);
-        return TryErase(constructor?.MemberTypeDefinition) ?? targetType;
+        return constructor?.MemberTypeDefinition ?? targetType;
     }
 
     private static ITypeDefinition? ResolveNewArrayType(AnalysisContext context, NewArray newArr) {

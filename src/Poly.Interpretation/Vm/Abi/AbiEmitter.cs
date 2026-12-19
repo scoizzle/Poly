@@ -118,12 +118,24 @@ public static partial class AbiEmitter {
         CompilationMode mode = CompilationMode.Normal,
         IReadOnlyList<Parameter>? rootParameters = null,
         VmStaticScope? staticScope = null) {
+        var state = staticScope?.State
+            ?? AnalysisStaticScopes.GetValue(analysis, static _ => new StaticState());
+        lock (state.CompileGate) {
+            return BuildWithState(root, analysis, mode, rootParameters, state);
+        }
+    }
+
+    private static BuiltVmProgram BuildWithState(
+        Node root,
+        AnalysisResult analysis,
+        CompilationMode mode,
+        IReadOnlyList<Parameter>? rootParameters,
+        StaticState state) {
 
         var ctx = new Context {
             Mode = mode,
             Analysis = analysis,
-            StaticState = staticScope?.State
-                ?? AnalysisStaticScopes.GetValue(analysis, static _ => new StaticState())
+            StaticState = state
         };
         // C1a root module bodies (SetArgs(this, params…)): slot 0 = this, params at 1+.
         // Nested CompileFunctionBody uses a fresh Context and keeps slots from 0.

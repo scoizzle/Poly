@@ -35,7 +35,9 @@ internal static class SyntaxRuntime {
     internal static bool HasRecordedType(object? instance) => TypeOf(instance) is not null;
 
     internal static bool IsRuntimeType(object? instance, AstTypeDefinition type) =>
-        TypeOf(instance) is { } runtime && TypeDefinitionExtensions.IsSameType(runtime, type);
+        TypeOf(instance) is { } runtime
+        && (TypeDefinitionExtensions.IsSameType(runtime, type)
+            || ReferenceEquals(runtime.Syntax, type.Syntax));
 
     internal static bool IsInstance(object? instance, AstTypeDefinition target) {
         if (instance is null)

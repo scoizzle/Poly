@@ -4,6 +4,7 @@ using System.Reflection;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using static System.Linq.Expressions.Expression;
@@ -15,10 +16,12 @@ public static partial class AbiEmitter {
         typeof(VmStaticStorage).GetMethod(nameof(VmStaticStorage.Get), BindingFlags.Instance | BindingFlags.NonPublic)!;
     private static readonly MethodInfo StaticSetInfo =
         typeof(VmStaticStorage).GetMethod(nameof(VmStaticStorage.Set), BindingFlags.Instance | BindingFlags.NonPublic)!;
-    private static readonly MethodInfo StaticIsTypeInitializedInfo =
-        typeof(VmStaticStorage).GetMethod(nameof(VmStaticStorage.IsTypeInitialized), BindingFlags.Instance | BindingFlags.NonPublic)!;
-    private static readonly MethodInfo StaticMarkTypeInitializedInfo =
-        typeof(VmStaticStorage).GetMethod(nameof(VmStaticStorage.MarkTypeInitialized), BindingFlags.Instance | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo StaticTryEnterTypeInitializationInfo =
+        typeof(VmStaticStorage).GetMethod(nameof(VmStaticStorage.TryEnterTypeInitialization), BindingFlags.Instance | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo StaticFinishTypeInitializationInfo =
+        typeof(VmStaticStorage).GetMethod(nameof(VmStaticStorage.FinishTypeInitialization), BindingFlags.Instance | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo StaticFailTypeInitializationInfo =
+        typeof(VmStaticStorage).GetMethod(nameof(VmStaticStorage.FailTypeInitialization), BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     /// <summary>True when <paramref name="syntaxType"/> is, or contains, one of the
     /// declaring generic type's type parameters — such a member's frame word is the
@@ -32,30 +35,39 @@ public static partial class AbiEmitter {
         return ReferencesGenericParameter(syntaxType, names);
     }
 
-    private static bool ReferencesGenericParameter(Node? node, HashSet<string> names) => node switch {
-        null => false,
-        NamedTypeReference named =>
-            (named.Namespace is null
+    private static bool ReferencesGenericParameter(Node? node, HashSet<string> names) {
+        if (node is null)
+            return false;
+        if (node is NamedTypeReference named) {
+            if (named.Namespace is null
                 && named.TypeArguments is null or { Count: 0 }
                 && names.Contains(named.TypeName))
-            || (named.TypeArguments?.Any(argument => ReferencesGenericParameter(argument, names)) ?? false),
-        TypeReference reference => names.Contains(reference.TypeName),
-        OptionalTypeReference optional => ReferencesGenericParameter(optional.InnerType, names),
-        CollectionTypeReference collection => ReferencesGenericParameter(collection.ElementType, names),
-        MapTypeReference map => ReferencesGenericParameter(map.KeyType, names)
-            || ReferencesGenericParameter(map.ValueType, names),
-        UnionTypeReference union => union.Options.Any(option => ReferencesGenericParameter(option, names)),
-        _ => false
-    };
+                return true;
+            return named.TypeArguments?.Any(argument => ReferencesGenericParameter(argument, names)) ?? false;
+        }
+        if (node is TypeReference reference)
+            return names.Contains(reference.TypeName);
+        // Type containers (Optional/Collection/Map/Union) carry their type parts as
+        // children; any other node in a type position holds no generic parameter.
+        foreach (var child in node.Children) {
+            if (ReferencesGenericParameter(child, names))
+                return true;
+        }
+        return false;
+    }
 
     private static StaticState RequireStaticState(Context ctx) =>
         ctx.StaticState ?? throw new VmCompileRejectedException(
             "VM compile rejected: the emitter has no per-program static state.");
 
-    /// <summary>A Syntax-declared static field stored in the program's static storage
-    /// (not a compile-time const).</summary>
-    private static Type ErasedClrType(ITypeDefinition definition) =>
-        ClrGenericErasure.Erase(definition).GetRuntimeType() ?? typeof(object);
+    /// <summary>The static field's CLR storage type, from the analyzed field type node
+    /// (which carries the Syntax-argument erasure of a CLR generic) or its definition.</summary>
+    private static Type FieldClrType(AstFieldDefinition field, Context ctx) {
+        if (ctx.Analysis?.GetResolvedType(field.Definition.FieldType) is { } resolved
+            && resolved.GetRuntimeType() is { } runtimeType)
+            return runtimeType;
+        return field.MemberTypeDefinition.GetRuntimeType() ?? typeof(object);
+    }
 
     private static bool IsStoredStaticField(ITypeMember? member) =>
         member is AstFieldDefinition field
@@ -70,7 +82,7 @@ public static partial class AbiEmitter {
         var storage = Constant(state.Storage, typeof(VmStaticStorage));
         int slot = state.FieldSlot(field);
         int resultSlot = ctx.AllocSlot();
-        var fieldClr = ErasedClrType(field.MemberTypeDefinition);
+        var fieldClr = FieldClrType(field, ctx);
         if (fieldClr == typeof(void))
             throw new VmCompileRejectedException($"static field '{field.Name}' has type void.");
         var raw = Call(storage, StaticGetInfo, Constant(slot));
@@ -90,7 +102,7 @@ public static partial class AbiEmitter {
         var declaring = (AstTypeDefinition)field.DeclaringTypeDefinition;
         var storage = Constant(state.Storage, typeof(VmStaticStorage));
         int slot = state.FieldSlot(field);
-        var fieldClr = ErasedClrType(field.MemberTypeDefinition);
+        var fieldClr = FieldClrType(field, ctx);
         if (fieldClr == typeof(void))
             throw new VmCompileRejectedException($"static field '{field.Name}' has type void.");
 
@@ -110,28 +122,27 @@ public static partial class AbiEmitter {
             Assign(outSlot.Read, ctx.RingVar(valueSlot))));
     }
 
-    /// <summary>The one type-initializer wrapper: when this program has not yet
-    /// initialized <paramref name="type"/>'s static fields, run each declaration's
-    /// initializer in order and mark it initialized. The mark is set before the
-    /// initializers run so a re-entrant read cannot start initialization twice.</summary>
+    /// <summary>The one type-initializer wrapper: the first access to a type's static
+    /// fields under a scope acquires the storage's initialization gate, runs every static
+    /// field initializer in declaration order, then marks the type initialized. A throwing
+    /// initializer records the original failure and faults the type, so every later access
+    /// in that scope throws <see cref="TypeInitializationException"/> with that inner.
+    /// Re-entry on the compiling thread is skipped (the runtime gate also skips re-entry).</summary>
     private static Expression EmitStaticTypeInitialization(AstTypeDefinition type, Context ctx) {
         var state = RequireStaticState(ctx);
         int id = state.TypeId(type);
         var storage = Constant(state.Storage, typeof(VmStaticStorage));
-        var already = Call(storage, StaticIsTypeInitializedInfo, Constant(id));
         if (state.CompilingInitializers.Contains(type))
             return Empty();
         state.CompilingInitializers.Add(type);
         try {
-            var steps = new List<Expression> {
-                Call(storage, StaticMarkTypeInitializedInfo, Constant(id))
-            };
+            var steps = new List<Expression>();
             var fields = type.Fields.OfType<AstFieldDefinition>().ToArray();
             foreach (var field in fields) {
                 if (!field.IsStatic)
                     continue;
                 int slot = state.FieldSlot(field);
-                var fieldClr = ErasedClrType(field.MemberTypeDefinition);
+                var fieldClr = FieldClrType(field, ctx);
                 Expression stored;
                 if (field.Definition.DefaultValue is { } initializer) {
                     using var scope = ctx.OpenRingScope();
@@ -149,7 +160,16 @@ public static partial class AbiEmitter {
                 }
                 steps.Add(Call(storage, StaticSetInfo, Constant(slot), stored));
             }
-            return IfThen(Not(already), Block(steps));
+            steps.Add(Call(storage, StaticFinishTypeInitializationInfo, Constant(id)));
+            var failure = Variable(typeof(Exception), "_typeInitFailure");
+            var guarded = IfThen(
+                Call(storage, StaticTryEnterTypeInitializationInfo, Constant(id)),
+                TryCatch(
+                    Block(steps),
+                    Catch(failure, Block(
+                        Call(storage, StaticFailTypeInitializationInfo, Constant(id), failure),
+                        Rethrow()))));
+            return guarded;
         }
         finally {
             state.CompilingInitializers.Remove(type);

@@ -585,11 +585,93 @@ public static partial class AbiEmitter {
                     Equal(instanceObj, Constant(null, typeof(object))),
                     Throw(New(InvalidOperationExceptionStringCtor,
                         Constant($"Member '{m.MemberName}' requires a non-null instance.")))));
+            if (resolved is AstPropertyDefinition interfaceProperty
+                && interfaceProperty.DeclaringTypeDefinition is AstTypeDefinition { Form: TypeDeclarationForm.Interface } interfaceType)
+                return EmitInterfacePropertyRead(
+                    interfaceProperty, interfaceType, instanceObj, instanceSlot.Read, ring.Base, ctx, prelude);
             return EmitResolvedMember(resolved, instanceObj, ring.Base, ctx, prelude);
         }
 
         throw new InvalidOperationException(
             $"Member '{m.MemberName}' is not resolved.");
+    }
+
+    /// <summary>A property read through a Syntax-declared interface dispatches on the
+    /// bag's recorded runtime type to the implementing type's property: a computed getter
+    /// runs its body, an auto-property reads its bag storage. A tagged bag with no
+    /// implementation fails closed; an untagged host object keeps the bag-key fallback.</summary>
+    private static Expression EmitInterfacePropertyRead(
+        AstPropertyDefinition interfaceProperty, AstTypeDefinition interfaceType,
+        Expression instanceObj, Expression receiverWord, int resultSlot, Context ctx, Expression prelude) {
+        var branches = new List<(AstTypeDefinition Type, AstPropertyDefinition Property)>();
+        foreach (var source in ctx.Analysis?.TypeSystem.Sources ?? []) {
+            if (source is not ITypeDefinitionNodeProvider provider)
+                continue;
+            foreach (var node in provider.GetTypeDefinitionNodes()) {
+                if (provider.GetTypeDefinition(node) is not AstTypeDefinition declared)
+                    continue;
+                if (declared.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
+                    continue;
+                if (!SyntaxRuntime.IsAssignable(declared, interfaceType))
+                    continue;
+                var matches = declared.Properties
+                    .OfType<AstPropertyDefinition>()
+                    .Where(candidate =>
+                        !candidate.IsStatic
+                        && candidate.AccessModifier == AccessModifier.Public
+                        && candidate.Kind == MemberKind.Property
+                        && string.Equals(candidate.Name, interfaceProperty.Name, StringComparison.Ordinal)
+                        && candidate.Parameters.Count() == 0)
+                    .ToArray();
+                if (matches.Length > 1)
+                    throw new VmCompileRejectedException(
+                        $"interface property implementation '{declared.Name}.{interfaceProperty.Name}' is ambiguous: {matches.Length} properties match.");
+                if (matches.Length == 1)
+                    branches.Add((declared, matches[0]));
+            }
+        }
+
+        Expression noImplementation = Throw(
+            New(InvalidOperationExceptionStringCtor,
+                Constant($"Type '{interfaceType.FullName}' has no Syntax implementation of property '{interfaceProperty.Name}' for this instance.")),
+            typeof(long));
+
+        Expression dispatch = noImplementation;
+        for (int i = branches.Count - 1; i >= 0; i--) {
+            var (candidateType, property) = branches[i];
+            Expression readWord;
+            if (HasComputedGetter(property)) {
+                var getter = property.Definition.Getter!;
+                var table = TryCompileAstCallable(
+                    getter, getter.Body!, [], ctx, instanceSlot: true, rejection: out var rejection);
+                if (table is null)
+                    throw new VmCompileRejectedException(
+                        $"interface property getter '{candidateType.Name}.{property.Name}' could not be compiled. {Reason(rejection)}");
+                readWord = EmitCallFrame(
+                    ArrayIndex(Constant(table), Constant(0)), [receiverWord], ctx);
+            }
+            else {
+                var readExpr = BagKeyRead(
+                    instanceObj, property.Name, interfaceProperty.MemberTypeDefinition,
+                    interfaceProperty.Definition.DefaultValue);
+                readWord = ConvertMemberResult(readExpr, interfaceProperty, ctx);
+            }
+            dispatch = Condition(
+                Call(SyntaxIsRuntimeTypeInfo, instanceObj, Constant(candidateType, typeof(AstTypeDefinition))),
+                readWord,
+                dispatch);
+        }
+
+        var fallback = ConvertMemberResult(
+            BagKeyRead(
+                instanceObj, interfaceProperty.Name, interfaceProperty.MemberTypeDefinition,
+                interfaceProperty.Definition.DefaultValue),
+            interfaceProperty, ctx);
+        var dispatchExpr = Condition(
+            Call(SyntaxHasTypeInfo, instanceObj),
+            dispatch,
+            fallback);
+        return Block(prelude, Assign(ctx.RingVar(resultSlot), dispatchExpr));
     }
 
     /// <summary>A computed getter body runs on the VM as its own frame, with the receiver

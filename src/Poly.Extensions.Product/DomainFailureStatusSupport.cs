@@ -1,5 +1,6 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
+using Poly.DomainModeling.Lowering;
 using Poly.Extensions.CSharp;
 using Poly.Interpretation;
 
@@ -21,27 +22,29 @@ internal static class DomainFailureStatusSupport {
 
     private static TypeDefinitionNode Definition() {
         var kind = new Parameter("kind", SupportType("DomainFailureKind"));
-        var arms = new (string Kind, int Status)[] {
-            ("Link", 409),
-            ("Conflict", 409),
-            ("Unique", 409),
-            ("Cascade", 500),
-            ("Required", 400),
-            ("Stage", 409),
-            ("Policy", 422),
-            ("Range", 400),
-            ("Length", 400),
-            ("Pattern", 400),
-            ("Enum", 400),
-            ("Arithmetic", 400),
-            ("Argument", 400),
-            ("Constraint", 400),
+        var arms = new (FailureKind Kind, int Status)[] {
+            (FailureKind.Link, 409),
+            (FailureKind.Conflict, 409),
+            (FailureKind.Unique, 409),
+            (FailureKind.Cascade, 500),
+            (FailureKind.Required, 400),
+            (FailureKind.Stage, 409),
+            (FailureKind.Policy, 422),
+            (FailureKind.Range, 400),
+            (FailureKind.Length, 400),
+            (FailureKind.Pattern, 400),
+            (FailureKind.Enum, 400),
+            (FailureKind.Arithmetic, 400),
+            (FailureKind.Argument, 400),
+            (FailureKind.Constraint, 400),
         };
         var body = new List<Node>();
-        foreach (var (name, status) in arms)
+        foreach (var (failureKind, status) in arms) {
+            var name = failureKind.ToString();
             body.Add(new IfStatement(
                 new Equal(kind, new Member(SupportType("DomainFailureKind"), name)),
                 new Block([new Return(new Constant(status))])));
+        }
         body.Add(new ThrowStatement(new New(
             new NamedTypeReference("System.ArgumentOutOfRangeException"),
             new Constant("kind"),

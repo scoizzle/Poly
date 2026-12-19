@@ -519,24 +519,42 @@ public class RecordReviewFollowupTests {
             .IsEqualTo("\"A { X = 1 }\"");
 
     [Test]
-    public async Task BlockNamespace_PropagatesToTypesAndRecordFormatsQualified() {
-        var unit = CSharpLanguage.Read("namespace Foo { public record A(long X); public record R(A[] Xs); }");
+    public async Task FileScopedNamespace_PropagatesToTypesAndRecordFormatsQualified() {
+        const string source = """
+            using System;
+            namespace Foo;
+            public record A(long X);
+            public record R(A[] Xs);
+            public class H { public H() { } public string M() { var xs = new A[1]; return new R(xs).ToString(); } }
+            new H().M();
+            """;
+        var unit = CSharpLanguage.Read(source);
         await Assert.That(unit.Namespace).IsEqualTo("Foo");
         await Assert.That(unit.Types.All(t => t.Namespace == "Foo")).IsTrue();
         var text = CSharpLanguage.Write(unit);
         await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(text))).IsEqualTo(text);
-        var result = CSharpScript.Run("""
-            using System;
-            namespace Foo {
-                public record A(long X);
-                public record R(A[] Xs);
-                public class H { public H() { } public string M() { var xs = new A[1]; return new R(xs).ToString(); } }
-            }
-            new Foo.H().M();
-            """);
+        var result = CSharpScript.Run(source);
         await Assert.That(result.Success).IsTrue();
         await Assert.That(result.Value?.ToString()).IsEqualTo("\"R { Xs = Foo.A[] }\"");
     }
+
+    [Test]
+    public async Task StringConcat_MoreThanThreeArguments_PrintsRoslynValue() =>
+        await Assert.That(Run("public record A(long X);",
+            "public string M() { var xs = new A[1]; return string.Concat(\"a\", \"b\", \"c\", xs); }"))
+            .IsEqualTo("\"abcA[]\"");
+
+    [Test]
+    public async Task OpenGenericClassArray_InGenericClassMethod_PrintsMasterRuntimeType() =>
+        await Assert.That(Run("public class Box<T> { public Box() { } } public class W<T> { public W() { } public string F() { var a = new Box<T>[1]; object o = a; return \"x\" + o; } }",
+            "public string M() => new W<long>().F();"))
+            .IsEqualTo("\"xSystem.Object[]\"");
+
+    [Test]
+    public async Task OpenGenericRecordArray_InGenericMethod_PrintsMasterRuntimeType() =>
+        await Assert.That(Run("public record Box<T>(T V); public class G { public G() { } public string F<T>() { object o = new Box<T>[1]; return \"x\" + o; } }",
+            "public string M() { var g = new G(); return g.F<long>(); }"))
+            .IsEqualTo("\"xSystem.Object[]\"");
 
     [Test]
     public async Task StringConcat_SingleCollectionArgument_JoinsElements() =>

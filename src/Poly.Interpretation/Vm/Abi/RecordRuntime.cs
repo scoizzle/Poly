@@ -21,12 +21,12 @@ internal static class RecordRuntime {
 
     internal static string? CollectionTypeName(object? value) =>
         value is not null && SyntaxRuntime.CollectionTypeOf(value) is { } collection
-            ? ClrTypeDisplayName(collection)
+            ? RuntimeCollectionTypeName(value, collection)
             : null;
 
     internal static object? DisplayTaggedCollectionOrSelf(object? value) =>
         value is not null && SyntaxRuntime.CollectionTypeOf(value) is { } collection
-            ? ClrTypeDisplayName(collection)
+            ? RuntimeCollectionTypeName(value, collection)
             : value;
 
     internal static object? StringConversionArgument(object? value, string boundary) {
@@ -35,9 +35,33 @@ internal static class RecordRuntime {
         if (SyntaxRuntime.TypeOf(value) is { Form: TypeDeclarationForm.Record } type)
             throw new RecordClrBoundaryException(type.FullName, boundary);
         if (SyntaxRuntime.CollectionTypeOf(value) is { } collection)
-            return ClrTypeDisplayName(collection);
+            return RuntimeCollectionTypeName(value, collection);
         return value;
     }
+
+    /// <summary>An erased/open generic collection cannot be named from the Syntax type
+    /// alone; its runtime CLR object (for example an <c>object[]</c>) gives the master
+    /// fallback name instead of refusing a program that ran before.</summary>
+    private static string RuntimeCollectionTypeName(object value, ITypeDefinition collection) =>
+        TryClrTypeDisplayName(collection) ?? value.GetType().ToString();
+
+    internal static string? TryClrTypeDisplayName(ITypeDefinition type) {
+        try {
+            return ClrTypeDisplayName(type);
+        }
+        catch (VmCompileRejectedException) {
+            return null;
+        }
+    }
+
+    /// <summary>True when the type is or contains a Syntax record declaration.</summary>
+    internal static bool ContainsSyntaxRecord(ITypeDefinition type) => type switch {
+        AstCollectionTypeDefinition collection => ContainsSyntaxRecord(collection.ElementType),
+        AstTypeDefinition ast when ast.Form == TypeDeclarationForm.Record => true,
+        AstTypeDefinition ast when ast.GenericParameters.Any() =>
+            ast.ClosedTypeArguments?.Any(ContainsSyntaxRecord) == true,
+        _ => false
+    };
 
     internal static object?[] EnumerableToObjectArray(object? value) {
         if (value is null)
@@ -402,7 +426,7 @@ internal static class RecordRuntime {
         if (type is not null && IsRecord(type))
             sb.Append(FormatSynthesized(value, type));
         else if (SyntaxRuntime.CollectionTypeOf(value) is { } collection)
-            sb.Append(ClrTypeDisplayName(collection));
+            sb.Append(RuntimeCollectionTypeName(value, collection));
         else
             sb.Append(value);
     }
@@ -414,7 +438,7 @@ internal static class RecordRuntime {
         if (type is not null && IsRecord(type))
             return FormatSynthesized(value, type);
         if (SyntaxRuntime.CollectionTypeOf(value) is { } collection)
-            return ClrTypeDisplayName(collection);
+            return RuntimeCollectionTypeName(value, collection);
         return value;
     }
 }

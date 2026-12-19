@@ -88,7 +88,11 @@ public static partial class AbiEmitter {
 
                     var methodArgs = new Expression[methodParams.Length];
                     if (TryPackEnumerableArgs(methodParams, invoke, argSlots, ctx, out var packed)) {
-                        methodArgs[0] = packed;
+                        methodArgs[0] = methodInfo.DeclaringType == typeof(string)
+                            && methodInfo.Name == "Concat"
+                            && methodParams[0].ParameterType == typeof(object[])
+                            ? EmitConcatArrayTransform(packed, ctx)
+                            : packed;
                     }
                     else {
                         for (int i = 0; i < methodParams.Length; i++) {
@@ -165,10 +169,10 @@ public static partial class AbiEmitter {
                     // nothing and reject here, while the reason is still in hand, rather
                     // than fail at runtime naming the storage type.
                     if (IsVmConstructedInstance(member.Value, ctx))
-                        throw new VmCompileRejectedException(
+                        throw WrappedBodyRejection(
                             $"AST method '{astMethod.Name}' has no compilable body and "
                             + "its receiver is an instance the VM constructs, so there is no host method to "
-                            + $"dispatch to. {Reason(rejection)}");
+                            + $"dispatch to. {Reason(rejection)}", rejection, invoke);
                     // `this` in a module body is that same dictionary: an AST method that resolved on
                     // it and did not compile is reported as its own compile failure, never as a
                     // missing host method (an action wrapper calls its `__BodyOf` method through here).
@@ -176,7 +180,7 @@ public static partial class AbiEmitter {
                     // to compile too, where it used to run until the call site was reached; strictly more
                     // fail-closed. T-09 makes such bodies compile.
                     if (member.Value is ThisReference && rejection is not null)
-                        throw new VmCompileRejectedException(VmCompileRejectedException.ReasonOf(rejection));
+                        throw WrappedBodyRejection(VmCompileRejectedException.ReasonOf(rejection), rejection, invoke);
                     astBodyReject = rejection is null ? null : Reason(rejection);
                 }
                 else if (method is AstMethodDefinition interfaceMethod
@@ -1666,6 +1670,15 @@ public static partial class AbiEmitter {
     private static string Reason(Exception? rejection) =>
         rejection is null ? "" : VmCompileRejectedException.ReasonOf(rejection).TrimEnd('.');
 
+    /// <summary>A method-body refusal carries the inner refusal's node (or the invoke node
+    /// when it named none) and keeps the inner exception for the caller's diagnosis.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static VmCompileRejectedException WrappedBodyRejection(string reason, Exception? rejection, Node invoke) =>
+        new(reason,
+            rejection,
+            rejection is VmCompileRejectedException { At: { } at } ? at : invoke);
+
+
     private static System.Collections.IEnumerator GetEnumeratorOrThrow(object? collection) {
         if (collection is null)
             throw new InvalidOperationException("foreach collection is null.");
@@ -1909,7 +1922,7 @@ public static partial class AbiEmitter {
     private static Expression WrapFallbackCollectionResult(Expression call, ITypeMethod? method, Node at) {
         if (method?.MemberTypeDefinition is not AstCollectionTypeDefinition collection)
             return call;
-        DisplayableCollectionName(collection, at);
+        ValidateRecordCollectionName(collection, at);
         return Call(SyntaxTagCollectionInfo, Convert(call, typeof(object)),
             Constant(collection, typeof(AstCollectionTypeDefinition)));
     }

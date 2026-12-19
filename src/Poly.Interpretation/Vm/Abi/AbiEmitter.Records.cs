@@ -584,6 +584,22 @@ public static partial class AbiEmitter {
         }
     }
 
+    /// <summary>At collection creation, an erased/open generic name is refused only when
+    /// a Syntax record is involved; non-record generic arrays keep master's runtime CLR
+    /// type fallback (<c>System.Object[]</c>) instead of being newly refused.</summary>
+    private static void ValidateRecordCollectionName(AstCollectionTypeDefinition collection, Node at) {
+        if (RecordRuntime.TryClrTypeDisplayName(collection) is not null)
+            return;
+        if (!RecordRuntime.ContainsSyntaxRecord(collection))
+            return;
+        try {
+            _ = RecordRuntime.ClrTypeDisplayName(collection);
+        }
+        catch (VmCompileRejectedException ex) {
+            throw new VmCompileRejectedException(ex.Reason, ex, at);
+        }
+    }
+
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static Expression? TryEmitRecordVirtualInvoke(
         ITypeMethod method, Invoke invoke, Member member, Context ctx) {

@@ -515,7 +515,7 @@ public static partial class AbiEmitter {
             var source = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ctx.RingVar(got), typeof(int)));
             created = Call(null, CopyCollectionInfo, Constant((int)collection.Kind), source);
         }
-        DisplayableCollectionName(collection, n);
+        ValidateRecordCollectionName(collection, n);
         created = Call(SyntaxTagCollectionInfo, Convert(created, typeof(object)),
             Constant(collection, typeof(AstCollectionTypeDefinition)));
         int slot = ctx.AllocSlot();
@@ -709,7 +709,7 @@ public static partial class AbiEmitter {
             ring.AddUncounted(Assign(cacheLocal, arr));
         Expression source = cacheLocal is null ? arr : cacheLocal;
         if (ctx.Analysis?.GetResolvedType(n) is AstCollectionTypeDefinition arraySyntax) {
-            DisplayableCollectionName(arraySyntax, n);
+            ValidateRecordCollectionName(arraySyntax, n);
             source = Call(SyntaxTagCollectionInfo, Convert(source, typeof(object)),
                 Constant(arraySyntax, typeof(AstCollectionTypeDefinition)));
         }

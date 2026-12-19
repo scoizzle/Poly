@@ -1238,8 +1238,23 @@ internal static class MethodInvocationSemanticResolver {
             if (staticMatch is not null)
                 return staticMatch;
         }
-        return matches.FirstOrDefault();
+        var winner = matches.FirstOrDefault();
+        if (winner is null
+            && memberAccess.MemberName == "Concat"
+            && methodInv.Arguments.Length > 1
+            && string.Equals(targetType.FullName, "System.String", StringComparison.Ordinal))
+            return FindStringConcatParamsObjectOverload(targetType);
+        return winner;
     }
+
+    /// <summary>The <c>string.Concat(params object?[])</c> overload needs params expansion
+    /// for more arguments than fixed overloads; the VM packs those arguments itself.</summary>
+    private static ITypeMethod? FindStringConcatParamsObjectOverload(ITypeDefinition stringType) =>
+        stringType.Methods.WithName("Concat").OfType<ClrMethod>().FirstOrDefault(method => {
+            var parameters = method.Parameters.ToArray();
+            return parameters.Length == 1
+                && string.Equals(parameters[0].ParameterTypeDefinition.FullName, "System.Object[]", StringComparison.Ordinal);
+        });
 
     private static bool OutAwareArgumentsFit(
         AnalysisContext context, ITypeMethod candidate, Invoke invoke, ITypeDefinition?[] argumentTypes) {

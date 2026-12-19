@@ -273,6 +273,24 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
     /// <summary>True when this is a closed generic view over <see cref="Syntax"/> with concrete arguments.</summary>
     public bool IsClosedGeneric => _substitutions is not null;
 
+    /// <summary>The concrete closed type arguments of a closed generic view, or null for an open declaration.</summary>
+    public IReadOnlyList<ITypeDefinition>? ClosedTypeArguments {
+        get {
+            if (_substitutions is null)
+                return null;
+            var parameters = _node.GenericParameters;
+            if (parameters is null)
+                return [];
+            var arguments = new ITypeDefinition[parameters.Count];
+            for (int i = 0; i < parameters.Count; i++) {
+                if (!_substitutions.TryGetValue(parameters[i].Name, out var argument))
+                    return null;
+                arguments[i] = argument;
+            }
+            return arguments;
+        }
+    }
+
     /// <summary>True when a closed view's type arguments include an open type parameter.</summary>
     public bool HasOpenTypeArguments =>
         _substitutions is not null && _substitutions.Values.Any(IsOpenTypeArgument);

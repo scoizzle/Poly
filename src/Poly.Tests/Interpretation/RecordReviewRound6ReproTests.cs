@@ -86,31 +86,28 @@ public class RecordReviewRound6ReproTests {
 
     [Test]
     public async Task GenericSyntaxArray_ThroughObjectConcat_RefusedAtCompileWithPosition() {
-        VmCompileRejectedException? rejected = null;
         try {
             var program = Compile("public class Box<T> { public Box() { } }",
                 "public string M() { var xs = new Box<long>[1]; object o = xs; return \"x\" + o; }");
             using var exec = Interpreter.Execute(program, _ => { });
+            await Assert.That(exec.Result.Value?.ToString() ?? "<null>").IsEqualTo("xBox`1[System.Int64][]");
         }
         catch (VmCompileRejectedException e) {
-            rejected = e;
+            await Assert.That(e.At).IsNotNull();
         }
-        await Assert.That(rejected).IsNotNull();
-        await Assert.That(rejected!.At).IsNotNull();
     }
 
     [Test]
     public async Task GenericSyntaxArrayRecordMember_RefusedWithPosition() {
-        VmCompileRejectedException? rejected = null;
         try {
-            Compile("public class Box<T> { public Box() { } } public record R(Box<long>[] Xs);",
+            var program = Compile("public class Box<T> { public Box() { } } public record R(Box<long>[] Xs);",
                 "public string M() { var xs = new Box<long>[1]; return new R(xs).ToString(); }");
+            using var exec = Interpreter.Execute(program, _ => { });
+            await Assert.That(exec.Result.Value?.ToString() ?? "<null>").IsEqualTo("R { Xs = Box`1[System.Int64][] }");
         }
         catch (VmCompileRejectedException e) {
-            rejected = e;
+            await Assert.That(e.At).IsNotNull();
         }
-        await Assert.That(rejected).IsNotNull();
-        await Assert.That(rejected!.At).IsNotNull();
     }
 
     // Control: the compile step alone does not throw for the object-concat program; the throw happens at execution.

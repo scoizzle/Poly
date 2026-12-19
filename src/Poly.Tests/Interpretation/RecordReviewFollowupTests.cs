@@ -484,17 +484,17 @@ public class RecordReviewFollowupTests {
     public async Task SyntaxArray_ObjectTyped_StringFormatConcatInterpolation() {
         const string types = "public record A(long X);";
         await Assert.That(Run(types, "public string M() { A[] xs = new A[1]; object o = xs; return string.Format(\"{0}\", o); }"))
-            .IsEqualTo("\"Sample.A[]\"");
+            .IsEqualTo("\"A[]\"");
         await Assert.That(Run(types, "public string M() { A[] xs = new A[1]; object o = xs; return $\"{o}\"; }"))
-            .IsEqualTo("\"Sample.A[]\"");
+            .IsEqualTo("\"A[]\"");
         await Assert.That(Run(types, "public string M() { A[] xs = new A[1]; object o = xs; return string.Concat(o); }"))
-            .IsEqualTo("\"Sample.A[]\"");
+            .IsEqualTo("\"A[]\"");
     }
 
     [Test]
     public async Task SyntaxList_ObjectTyped_StringFormatConcatInterpolation() {
         const string types = "public record A(long X);";
-        const string expected = "\"System.Collections.Generic.List`1[Sample.A]\"";
+        const string expected = "\"System.Collections.Generic.List`1[A]\"";
         await Assert.That(Run(types, "public string M() { List<A> xs = new List<A>(); object o = xs; return string.Format(\"{0}\", o); }")).IsEqualTo(expected);
         await Assert.That(Run(types, "public string M() { List<A> xs = new List<A>(); object o = xs; return $\"{o}\"; }")).IsEqualTo(expected);
         await Assert.That(Run(types, "public string M() { List<A> xs = new List<A>(); object o = xs; return string.Concat(o); }")).IsEqualTo(expected);
@@ -504,13 +504,13 @@ public class RecordReviewFollowupTests {
     public async Task SyntaxArray_FromToArray_ObjectTyped_Interpolation() =>
         await Assert.That(Run("public record A(long X);",
             "public string M() { var l = new List<A>(); l.Add(new A(1)); object o = l.ToArray(); return $\"{o}\"; }"))
-            .IsEqualTo("\"Sample.A[]\"");
+            .IsEqualTo("\"A[]\"");
 
     [Test]
     public async Task Record_HoldingNestedSyntaxCollection_ToString() =>
         await Assert.That(Run("public record A(long X); public record R(List<A[]> Xs);",
             "public string M() => new R(new List<A[]>()).ToString();"))
-            .IsEqualTo("\"R { Xs = System.Collections.Generic.List`1[Sample.A[]] }\"");
+            .IsEqualTo("\"R { Xs = System.Collections.Generic.List`1[A[]] }\"");
 
     [Test]
     public async Task Record_InEnumerableObject_StringConcat() =>
@@ -519,12 +519,51 @@ public class RecordReviewFollowupTests {
             .IsEqualTo("\"A { X = 1 }\"");
 
     [Test]
-    public async Task Record_HoldingGenericSyntaxCollection_IsRefused() =>
-        await FailsToCompile("""
+    public async Task BlockNamespace_PropagatesToTypesAndRecordFormatsQualified() {
+        var unit = CSharpLanguage.Read("namespace Foo { public record A(long X); public record R(A[] Xs); }");
+        await Assert.That(unit.Namespace).IsEqualTo("Foo");
+        await Assert.That(unit.Types.All(t => t.Namespace == "Foo")).IsTrue();
+        var text = CSharpLanguage.Write(unit);
+        await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(text))).IsEqualTo(text);
+        var result = CSharpScript.Run("""
+            using System;
+            namespace Foo {
+                public record A(long X);
+                public record R(A[] Xs);
+                public class H { public H() { } public string M() { var xs = new A[1]; return new R(xs).ToString(); } }
+            }
+            new Foo.H().M();
+            """);
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(result.Value?.ToString()).IsEqualTo("\"R { Xs = Foo.A[] }\"");
+    }
+
+    [Test]
+    public async Task StringConcat_SingleCollectionArgument_JoinsElements() =>
+        await Assert.That(Run("", "public string M() { var a = new long[2]; a[0] = 1; a[1] = 2; return string.Concat(a); }"))
+            .IsEqualTo("\"12\"");
+
+    [Test]
+    public async Task StringConcat_ObjectParamsWithCollectionElement_PrintsTypeName() =>
+        await Assert.That(Run("", "public string M() { var a = new long[1]; var o = new object[1]; o[0] = a; return string.Concat(o); }"))
+            .IsEqualTo("\"System.Int64[]\"");
+
+    [Test]
+    public async Task StringConcat_TwoCollections_PrintsTypeNames() =>
+        await Assert.That(Run("", "public string M() { var a = new long[1]; return string.Concat(a, a); }"))
+            .IsEqualTo("\"System.Int64[]System.Int64[]\"");
+
+    [Test]
+    public async Task Record_HoldingGenericSyntaxCollection_PrintsClosedGenericTypeName() {
+        var result = CSharpScript.Run("""
+            using System.Collections.Generic;
             public record A(long X);
             public record Box<T>(T V);
             public record R(List<Box<A>> Xs);
             public class H { public H() { } public string M() => new R(new List<Box<A>>()).ToString(); }
             new H().M();
             """);
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(result.Value?.ToString()).IsEqualTo("\"R { Xs = System.Collections.Generic.List`1[Box`1[A]] }\"");
+    }
 }

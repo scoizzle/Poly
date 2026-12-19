@@ -52,6 +52,8 @@ public static class CSharpReader {
             var types = new List<TypeDefinitionNode>();
             var statements = new List<Node>();
             string? ns = null;
+            var blockNamespaces = new List<string>();
+            var typeNamespaces = new HashSet<string>(StringComparer.Ordinal);
 
             // The writer's generated-file banner is header trivia, not file content.
             // Folding it like a normal comment would attach it to the first block and
@@ -72,13 +74,58 @@ public static class CSharpReader {
                     ns = FoldName(Child(nsMatch, "name"));
                     continue;
                 }
+                if (Current.Kind == CSharpTokenKind.KwNamespace) {
+                    blockNamespaces.Add(ReadBlockNamespace());
+                    continue;
+                }
+                if (Current.Kind == CSharpTokenKind.RBrace && blockNamespaces.Count > 0) {
+                    _reader.Consume(1);
+                    blockNamespaces.RemoveAt(blockNamespaces.Count - 1);
+                    continue;
+                }
                 if (AtTypeDeclaration()) {
-                    types.Add(FoldTypeDecl(Take("type-decl", "type declaration")));
+                    var type = FoldTypeDecl(Take("type-decl", "type declaration"));
+                    var currentNamespace = CurrentNamespace(ns, blockNamespaces);
+                    if (currentNamespace is not null) {
+                        type = type with { Namespace = type.Namespace ?? currentNamespace };
+                        typeNamespaces.Add(currentNamespace);
+                    }
+                    types.Add(type);
                     continue;
                 }
                 statements.Add(FoldStatement(Take("statement", "statement")));
             }
-            return new CompilationUnitNode(_usings, ns, types, statements.Count > 0 ? statements : null);
+            var unitNamespace = ns ?? (typeNamespaces.Count == 1 ? typeNamespaces.First() : null);
+            return new CompilationUnitNode(_usings, unitNamespace, types, statements.Count > 0 ? statements : null);
+        }
+
+        private static string? CurrentNamespace(string? fileNamespace, List<string> blockNamespaces) {
+            if (blockNamespaces.Count > 0) {
+                var block = string.Join(".", blockNamespaces);
+                return fileNamespace is null ? block : $"{fileNamespace}.{block}";
+            }
+            return fileNamespace;
+        }
+
+        /// <summary>Reads <c>namespace Name {</c> at the current token; the matching
+        /// <c>}</c> is consumed by <see cref="ReadUnit"/>.</summary>
+        private string ReadBlockNamespace() {
+            _reader.Consume(1);
+            if (Current.Kind != CSharpTokenKind.Identifier)
+                throw Error($"Expected namespace name, got '{Current.Text}'.");
+            var name = Current.Text;
+            _reader.Consume(1);
+            while (Current.Kind == CSharpTokenKind.Dot) {
+                _reader.Consume(1);
+                if (Current.Kind != CSharpTokenKind.Identifier)
+                    throw Error($"Expected namespace name after '.', got '{Current.Text}'.");
+                name += "." + Current.Text;
+                _reader.Consume(1);
+            }
+            if (Current.Kind != CSharpTokenKind.LBrace)
+                throw Error($"Expected '{{' after namespace '{name}', got '{Current.Text}'.");
+            _reader.Consume(1);
+            return name;
         }
 
         private bool AtTypeDeclaration() => Current.Kind is

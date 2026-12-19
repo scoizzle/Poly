@@ -61,11 +61,21 @@ internal static class RecordRuntime {
             CollectionKind.Set => $"System.Collections.Generic.HashSet`1[{ClrTypeDisplayName(collection.ElementType)}]",
             _ => throw VmUnsupportedTypeName(type)
         },
-        AstTypeDefinition ast when ast.GenericParameters.Any() => throw VmUnsupportedTypeName(type),
-        AstTypeDefinition ast => $"{ast.Namespace ?? "Sample"}.{ast.Name}",
+        AstTypeDefinition ast => FormatSyntaxTypeName(ast),
         ClrTypeDefinition clr => clr.RuntimeType.ToString(),
         _ => throw VmUnsupportedTypeName(type)
     };
+
+    private static string FormatSyntaxTypeName(AstTypeDefinition ast) {
+        var name = ast.Namespace is null ? ast.Name : $"{ast.Namespace}.{ast.Name}";
+        var parameters = ast.GenericParameters.ToArray();
+        if (parameters.Length == 0)
+            return name;
+        var arguments = ast.ClosedTypeArguments;
+        if (arguments is null || arguments.Count != parameters.Length)
+            throw VmUnsupportedTypeName(ast);
+        return $"{name}`{parameters.Length}[{string.Join(",", arguments.Select(ClrTypeDisplayName))}]";
+    }
 
     private static VmCompileRejectedException VmUnsupportedTypeName(ITypeDefinition type) =>
         new($"array/list type with element '{type.FullName}' has no C# Type.ToString formatting the VM can match.");

@@ -545,7 +545,7 @@ public static partial class AbiEmitter {
             else {
                 valueObj = Call(RecordReadMemberInfo, receiverObj, Constant(members[i].Name));
             }
-            steps.Add(AppendRecordMember(sb, valueObj, members[i].MemberType, ctx, active));
+            steps.Add(AppendRecordMember(sb, valueObj, members[i].MemberType, ctx, active, recordType.Syntax));
         }
         if (members.Count > 0)
             steps.Add(Call(sb, StringBuilderAppendString, Constant(" ")));
@@ -556,20 +556,32 @@ public static partial class AbiEmitter {
 
     private static Expression AppendRecordMember(
         Expression sb, Expression valueObj, ITypeDefinition? memberType, Context ctx,
-        HashSet<AstTypeDefinition> active) {
+        HashSet<AstTypeDefinition> active, Node at) {
         if (memberType is AstTypeDefinition { Form: TypeDeclarationForm.Record } recordMember)
             return Call(sb, StringBuilderAppendString,
                 EmitRecordToStringFromObject(valueObj, recordMember, ctx, active));
         if (memberType is AstTypeDefinition { Form: TypeDeclarationForm.Class or TypeDeclarationForm.Interface or TypeDeclarationForm.Struct })
             throw new VmCompileRejectedException(
-                $"record field of Syntax type '{memberType.Name}' has no ToString the VM can format.");
+                $"record field of Syntax type '{memberType.Name}' has no ToString the VM can format.", at: at);
         if (memberType is AstCollectionTypeDefinition collection) {
-            var display = RecordRuntime.ClrTypeDisplayName(collection);
+            var display = DisplayableCollectionName(collection, at);
             return Call(sb, StringBuilderAppendString,
                 Condition(Equal(valueObj, Constant(null, typeof(object))),
                     Constant("", typeof(string)), Constant(display, typeof(string))));
         }
         return Call(RecordAppendValueInfo, sb, valueObj);
+    }
+
+    /// <summary>The CLR type name a tagged Syntax collection prints as, refused at compile
+    /// time with the node that creates or formats it when an erased type argument makes
+    /// the name unknowable.</summary>
+    private static string DisplayableCollectionName(AstCollectionTypeDefinition collection, Node at) {
+        try {
+            return RecordRuntime.ClrTypeDisplayName(collection);
+        }
+        catch (VmCompileRejectedException ex) {
+            throw new VmCompileRejectedException(ex.Reason, ex, at);
+        }
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

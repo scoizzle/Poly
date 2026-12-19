@@ -230,7 +230,7 @@ public static partial class AbiEmitter {
                 astInstanceObj,
                 Constant(member.MemberName),
                 NewArrayInit(typeof(object), argObjs),
-                Constant(astBodyReject, typeof(string))), method);
+                Constant(astBodyReject, typeof(string))), method, invoke);
 
             var astSlot = ctx.Reserve();
             ctx.RingDepth = astSlot.RingSlot + 1;
@@ -1830,7 +1830,7 @@ public static partial class AbiEmitter {
                 var argumentType = ctx.Analysis?.GetResolvedType(argument) as AstTypeDefinition;
                 if (argumentType is { Form: TypeDeclarationForm.Record })
                     return Convert(EmitRecordToStringFromObject(Convert(value, typeof(object)), argumentType, ctx), typeof(object));
-                if (IsCollectionStaticType(argument, ctx)) {
+                if (method.GetParameters().Length == 1 && IsCollectionStaticType(argument, ctx)) {
                     var rawEnumerable = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
                     var materialized = Call(RecordEnumerableToObjectArrayInfo, Convert(rawEnumerable, typeof(object)));
                     var transformed = EmitConcatArrayTransform(materialized, ctx);
@@ -1906,11 +1906,13 @@ public static partial class AbiEmitter {
 
     /// <summary>A scalar argument of a name-dispatched call: the word read as its own type, then boxed, so a
     /// <c>bool</c> arrives as a bool and a <c>double</c> as the double, not its IEEE bits.</summary>
-    private static Expression WrapFallbackCollectionResult(Expression call, ITypeMethod? method) =>
-        method?.MemberTypeDefinition is AstCollectionTypeDefinition collection
-            ? Call(SyntaxTagCollectionInfo, Convert(call, typeof(object)),
-                Constant(collection, typeof(AstCollectionTypeDefinition)))
-            : call;
+    private static Expression WrapFallbackCollectionResult(Expression call, ITypeMethod? method, Node at) {
+        if (method?.MemberTypeDefinition is not AstCollectionTypeDefinition collection)
+            return call;
+        DisplayableCollectionName(collection, at);
+        return Call(SyntaxTagCollectionInfo, Convert(call, typeof(object)),
+            Constant(collection, typeof(AstCollectionTypeDefinition)));
+    }
 
     private static Expression ScalarArgument(Expression word, Type? clr, Context ctx) =>
         clr is null

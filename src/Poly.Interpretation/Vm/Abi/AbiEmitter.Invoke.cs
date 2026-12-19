@@ -224,13 +224,13 @@ public static partial class AbiEmitter {
                         Convert(astArgSlots[i].Read, typeof(int)));
             }
 
-            var invokeCall = Call(
+            var invokeCall = WrapFallbackCollectionResult(Call(
                 null,
                 InvokeInstanceMethodInfo,
                 astInstanceObj,
                 Constant(member.MemberName),
                 NewArrayInit(typeof(object), argObjs),
-                Constant(astBodyReject, typeof(string)));
+                Constant(astBodyReject, typeof(string))), method);
 
             var astSlot = ctx.Reserve();
             ctx.RingDepth = astSlot.RingSlot + 1;
@@ -1759,6 +1759,17 @@ public static partial class AbiEmitter {
                 && parameterType.GetGenericTypeDefinition() == typeof(IEnumerable<>));
     }
 
+    private static bool IsCollectionStaticType(Node argument, Context ctx) {
+        if (ctx.Analysis is not { } analysis)
+            return false;
+        return analysis.GetResolvedType(analysis.GetNodeReplacement(argument) ?? argument) switch {
+            AstCollectionTypeDefinition => true,
+            ClrTypeDefinition clr => clr.RuntimeType != typeof(string)
+                && typeof(System.Collections.IEnumerable).IsAssignableFrom(clr.RuntimeType),
+            _ => false
+        };
+    }
+
     private static Type? EnumerableGuardElementType(Type parameterType) {
         if (parameterType == typeof(System.Collections.IEnumerable))
             return typeof(object);
@@ -1815,13 +1826,37 @@ public static partial class AbiEmitter {
             return EmitRuntimeRecordStringOrSelf(Convert(value, typeof(object)), ctx);
         }
         if (declaring == typeof(string) && name == "Concat") {
-            if (parameterType != typeof(object))
-                return value;
-            var argumentType = ctx.Analysis?.GetResolvedType(argument) as AstTypeDefinition;
-            if (argumentType is { Form: TypeDeclarationForm.Record })
-                return Convert(EmitRecordToStringFromObject(Convert(value, typeof(object)), argumentType, ctx), typeof(object));
-            return EmitRuntimeRecordStringOrSelf(Convert(value, typeof(object)), ctx);
+            if (parameterType == typeof(object)) {
+                var argumentType = ctx.Analysis?.GetResolvedType(argument) as AstTypeDefinition;
+                if (argumentType is { Form: TypeDeclarationForm.Record })
+                    return Convert(EmitRecordToStringFromObject(Convert(value, typeof(object)), argumentType, ctx), typeof(object));
+                if (IsCollectionStaticType(argument, ctx)) {
+                    var rawEnumerable = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
+                    var materialized = Call(RecordEnumerableToObjectArrayInfo, Convert(rawEnumerable, typeof(object)));
+                    var transformed = EmitConcatArrayTransform(materialized, ctx);
+                    return Convert(Call(null, StringConcatObjectArrayInfo, transformed), typeof(object));
+                }
+                return EmitRuntimeRecordStringOrSelf(Convert(value, typeof(object)), ctx);
+            }
+            if (parameterType == typeof(object[])) {
+                var rawArray = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
+                return EmitConcatArrayTransform(rawArray, ctx);
+            }
+            if (parameterType.IsGenericType
+                && parameterType.GetGenericTypeDefinition() == typeof(IEnumerable<>)) {
+                var rawEnumerable = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
+                var materialized = Call(RecordEnumerableToObjectArrayInfo, Convert(rawEnumerable, typeof(object)));
+                var transformed = EmitConcatArrayTransform(materialized, ctx);
+                if (parameterType.IsAssignableFrom(typeof(object[])))
+                    return Convert(transformed, parameterType);
+                throw new VmCompileRejectedException(
+                    $"string.Concat over '{parameterType}' cannot carry converted record elements on the VM.", at: argument);
+            }
+            return value;
         }
+        if (declaring == typeof(string) && name == "Format" && parameterType == typeof(object))
+            return Call(RecordStringConversionArgumentInfo, Convert(value, typeof(object)),
+                Constant("String.Format"));
         if (parameterType.IsValueType)
             return value;
         var rawObject = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
@@ -1871,6 +1906,12 @@ public static partial class AbiEmitter {
 
     /// <summary>A scalar argument of a name-dispatched call: the word read as its own type, then boxed, so a
     /// <c>bool</c> arrives as a bool and a <c>double</c> as the double, not its IEEE bits.</summary>
+    private static Expression WrapFallbackCollectionResult(Expression call, ITypeMethod? method) =>
+        method?.MemberTypeDefinition is AstCollectionTypeDefinition collection
+            ? Call(SyntaxTagCollectionInfo, Convert(call, typeof(object)),
+                Constant(collection, typeof(AstCollectionTypeDefinition)))
+            : call;
+
     private static Expression ScalarArgument(Expression word, Type? clr, Context ctx) =>
         clr is null
             ? throw new VmCompileRejectedException("cannot resolve the type of a name-dispatched argument.")

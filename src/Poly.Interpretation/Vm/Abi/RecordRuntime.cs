@@ -8,7 +8,7 @@ using Poly.Introspection.CommonLanguageRuntime;
 namespace Poly.Interpretation.Vm.Abi;
 
 /// <summary>One member a record's synthesized <c>PrintMembers</c> prints.</summary>
-internal sealed record RecordPrintMember(string Name, AstPropertyDefinition? ComputedProperty, Type? MemberClrType, AstTypeDefinition? MemberType);
+internal sealed record RecordPrintMember(string Name, AstPropertyDefinition? ComputedProperty, Type? MemberClrType, ITypeDefinition? MemberType);
 
 /// <summary>
 /// Value semantics for record bags, shared by the emitter's synthesized record members.
@@ -16,6 +16,60 @@ internal sealed record RecordPrintMember(string Name, AstPropertyDefinition? Com
 /// auto-properties; computed getters are not stored and are not compared or hashed.
 /// </summary>
 internal static class RecordRuntime {
+    internal static bool IsTaggedCollection(object? value) =>
+        value is not null && SyntaxRuntime.CollectionTypeOf(value) is not null;
+
+    internal static string? CollectionTypeName(object? value) =>
+        value is not null && SyntaxRuntime.CollectionTypeOf(value) is { } collection
+            ? ClrTypeDisplayName(collection)
+            : null;
+
+    internal static object? DisplayTaggedCollectionOrSelf(object? value) =>
+        value is not null && SyntaxRuntime.CollectionTypeOf(value) is { } collection
+            ? ClrTypeDisplayName(collection)
+            : value;
+
+    internal static object? StringConversionArgument(object? value, string boundary) {
+        if (value is null)
+            return null;
+        if (SyntaxRuntime.TypeOf(value) is { Form: TypeDeclarationForm.Record } type)
+            throw new RecordClrBoundaryException(type.FullName, boundary);
+        if (SyntaxRuntime.CollectionTypeOf(value) is { } collection)
+            return ClrTypeDisplayName(collection);
+        return value;
+    }
+
+    internal static object?[] EnumerableToObjectArray(object? value) {
+        if (value is null)
+            return [];
+        if (value is object?[] array)
+            return array;
+        if (value is System.Collections.IEnumerable enumerable) {
+            var items = new List<object?>();
+            foreach (var item in enumerable)
+                items.Add(item);
+            return items.ToArray();
+        }
+        throw new InvalidOperationException(
+            $"value of type '{value.GetType().Name}' is not enumerable.");
+    }
+
+    internal static string ClrTypeDisplayName(ITypeDefinition type) => type switch {
+        AstCollectionTypeDefinition collection => collection.Kind switch {
+            CollectionKind.Array => ClrTypeDisplayName(collection.ElementType) + "[]",
+            CollectionKind.List => $"System.Collections.Generic.List`1[{ClrTypeDisplayName(collection.ElementType)}]",
+            CollectionKind.Set => $"System.Collections.Generic.HashSet`1[{ClrTypeDisplayName(collection.ElementType)}]",
+            _ => throw VmUnsupportedTypeName(type)
+        },
+        AstTypeDefinition ast when ast.GenericParameters.Any() => throw VmUnsupportedTypeName(type),
+        AstTypeDefinition ast => $"{ast.Namespace ?? "Sample"}.{ast.Name}",
+        ClrTypeDefinition clr => clr.RuntimeType.ToString(),
+        _ => throw VmUnsupportedTypeName(type)
+    };
+
+    private static VmCompileRejectedException VmUnsupportedTypeName(ITypeDefinition type) =>
+        new($"array/list type with element '{type.FullName}' has no C# Type.ToString formatting the VM can match.");
+
     internal static bool IsRecord(AstTypeDefinition? type) =>
         type is { Form: TypeDeclarationForm.Record };
 
@@ -70,7 +124,7 @@ internal static class RecordRuntime {
                 members.Add(new RecordPrintMember(parameter.Name,
                     property is not null && HasComputedGetter(property) ? property : null,
                     property?.MemberTypeDefinition.GetRuntimeType(),
-                    property?.MemberTypeDefinition as AstTypeDefinition));
+                    property?.MemberTypeDefinition));
             }
         }
         if (syntax.DeclarationOrder is { Count: > 0 } declarationOrder) {
@@ -84,7 +138,7 @@ internal static class RecordRuntime {
                         .FirstOrDefault(f => string.Equals(f.Name, field.Name, StringComparison.Ordinal)
                             && ReferenceEquals(f.DeclaringTypeDefinition, type));
                     members.Add(new RecordPrintMember(field.Name, null, null,
-                        astField?.MemberTypeDefinition as AstTypeDefinition));
+                        astField?.MemberTypeDefinition));
                 }
                 else if (member is PropertyDefinitionNode property) {
                     if (property.IsStatic || property.AccessModifier != AccessModifier.Public
@@ -98,7 +152,7 @@ internal static class RecordRuntime {
                     members.Add(new RecordPrintMember(property.Name,
                         ast is not null && HasComputedGetter(ast) ? ast : null,
                         ast?.MemberTypeDefinition.GetRuntimeType(),
-                        ast?.MemberTypeDefinition as AstTypeDefinition));
+                        ast?.MemberTypeDefinition));
                 }
             }
             return members;
@@ -112,7 +166,7 @@ internal static class RecordRuntime {
                 .FirstOrDefault(f => string.Equals(f.Name, field.Name, StringComparison.Ordinal)
                     && ReferenceEquals(f.DeclaringTypeDefinition, type));
             members.Add(new RecordPrintMember(field.Name, null, null,
-                astField?.MemberTypeDefinition as AstTypeDefinition));
+                astField?.MemberTypeDefinition));
         }
         foreach (var property in syntax.Properties ?? []) {
             if (property.IsStatic || property.AccessModifier != AccessModifier.Public
@@ -126,7 +180,7 @@ internal static class RecordRuntime {
             members.Add(new RecordPrintMember(property.Name,
                 ast is not null && HasComputedGetter(ast) ? ast : null,
                 ast?.MemberTypeDefinition.GetRuntimeType(),
-                ast?.MemberTypeDefinition as AstTypeDefinition));
+                ast?.MemberTypeDefinition));
         }
         return members;
     }
@@ -337,6 +391,8 @@ internal static class RecordRuntime {
         var type = SyntaxRuntime.TypeOf(value);
         if (type is not null && IsRecord(type))
             sb.Append(FormatSynthesized(value, type));
+        else if (SyntaxRuntime.CollectionTypeOf(value) is { } collection)
+            sb.Append(ClrTypeDisplayName(collection));
         else
             sb.Append(value);
     }
@@ -345,7 +401,11 @@ internal static class RecordRuntime {
         if (value is null)
             return null;
         var type = SyntaxRuntime.TypeOf(value);
-        return type is not null && IsRecord(type) ? FormatSynthesized(value, type) : value;
+        if (type is not null && IsRecord(type))
+            return FormatSynthesized(value, type);
+        if (SyntaxRuntime.CollectionTypeOf(value) is { } collection)
+            return ClrTypeDisplayName(collection);
+        return value;
     }
 }
 

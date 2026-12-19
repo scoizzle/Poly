@@ -61,6 +61,25 @@ public static partial class AbiEmitter {
             (value, boundary, elementType) => RecordRuntime.GuardRecordToClr(value, boundary, elementType)));
     private static readonly MethodInfo ObjectToStringInfo =
         typeof(object).GetMethod(nameof(object.ToString), Type.EmptyTypes)!;
+    private static readonly MethodInfo SyntaxTagCollectionInfo =
+        Ref.Method((Expression<Func<object?, AstCollectionTypeDefinition, object?>>)(
+            (value, type) => TagCollectionSyntax(value, type)));
+    private static readonly MethodInfo RecordIsTaggedCollectionInfo =
+        Ref.Method((Expression<Func<object?, bool>>)(value => RecordRuntime.IsTaggedCollection(value)));
+    private static readonly MethodInfo RecordCollectionTypeNameInfo =
+        Ref.Method((Expression<Func<object?, string?>>)(value => RecordRuntime.CollectionTypeName(value)));
+    private static readonly MethodInfo RecordDisplayCollectionOrSelfInfo =
+        Ref.Method((Expression<Func<object?, object?>>)(value => RecordRuntime.DisplayTaggedCollectionOrSelf(value)));
+    private static readonly MethodInfo RecordStringConversionArgumentInfo =
+        Ref.Method((Expression<Func<object?, string, object?>>)(
+            (value, boundary) => RecordRuntime.StringConversionArgument(value, boundary)));
+    private static readonly MethodInfo RecordEnumerableToObjectArrayInfo =
+        Ref.Method((Expression<Func<object?, object?[]>>)(value => RecordRuntime.EnumerableToObjectArray(value)));
+
+    private static object? TagCollectionSyntax(object? value, AstCollectionTypeDefinition type) {
+        SyntaxRuntime.TagCollection(value, type);
+        return value;
+    }
 
     private static object? SetRecordMember(object instance, string name, object? value) {
         RecordRuntime.SetMember(instance, name, value);
@@ -536,14 +555,20 @@ public static partial class AbiEmitter {
     }
 
     private static Expression AppendRecordMember(
-        Expression sb, Expression valueObj, AstTypeDefinition? memberType, Context ctx,
+        Expression sb, Expression valueObj, ITypeDefinition? memberType, Context ctx,
         HashSet<AstTypeDefinition> active) {
-        if (memberType is { Form: TypeDeclarationForm.Record })
+        if (memberType is AstTypeDefinition { Form: TypeDeclarationForm.Record } recordMember)
             return Call(sb, StringBuilderAppendString,
-                EmitRecordToStringFromObject(valueObj, memberType, ctx, active));
-        if (memberType is { Form: TypeDeclarationForm.Class or TypeDeclarationForm.Interface or TypeDeclarationForm.Struct })
+                EmitRecordToStringFromObject(valueObj, recordMember, ctx, active));
+        if (memberType is AstTypeDefinition { Form: TypeDeclarationForm.Class or TypeDeclarationForm.Interface or TypeDeclarationForm.Struct })
             throw new VmCompileRejectedException(
                 $"record field of Syntax type '{memberType.Name}' has no ToString the VM can format.");
+        if (memberType is AstCollectionTypeDefinition collection) {
+            var display = RecordRuntime.ClrTypeDisplayName(collection);
+            return Call(sb, StringBuilderAppendString,
+                Condition(Equal(valueObj, Constant(null, typeof(object))),
+                    Constant("", typeof(string)), Constant(display, typeof(string))));
+        }
         return Call(RecordAppendValueInfo, sb, valueObj);
     }
 
@@ -648,7 +673,8 @@ public static partial class AbiEmitter {
             Convert(recordText, typeof(object)));
         return Block([obj],
             Assign(obj, Convert(valueExpr, typeof(object))),
-            Condition(Call(RecordIsTaggedRecordInfo, obj), recordBranch, obj));
+            Condition(Call(RecordIsTaggedRecordInfo, obj), recordBranch,
+                Call(RecordDisplayCollectionOrSelfInfo, obj)));
     }
 
     private static Expression EmitRuntimeRecordToStringOrClrString(Expression valueExpr, Context ctx) {
@@ -661,7 +687,9 @@ public static partial class AbiEmitter {
         return Block([obj],
             Assign(obj, Convert(valueExpr, typeof(object))),
             Condition(Call(RecordIsTaggedRecordInfo, obj), recordBranch,
-                Call(obj, ObjectToStringInfo)));
+                Condition(Call(RecordIsTaggedCollectionInfo, obj),
+                    Call(RecordCollectionTypeNameInfo, obj),
+                    Call(obj, ObjectToStringInfo))));
     }
 
     private static Expression RecordToStringBranch(
@@ -697,6 +725,31 @@ public static partial class AbiEmitter {
             Equal(valueObj, Constant(null, typeof(object))),
             Constant("", typeof(string)),
             Block([handle], handleAssign, dispatch));
+    }
+
+    /// <summary>Builds a new object[] from a CLR array/enumerable expression, converting tagged
+    /// record elements to their runtime ToString and Syntax collection elements to their type name.</summary>
+    private static Expression EmitConcatArrayTransform(Expression sourceObject, Context ctx) {
+        var src = Variable(typeof(object[]), "_concatSrc");
+        var dst = Variable(typeof(object[]), "_concatDst");
+        var index = Variable(typeof(int), "_concatIndex");
+        var breakLabel = Label("_concatBreak");
+        var loop = Loop(
+            Block(typeof(void),
+                IfThen(GreaterThanOrEqual(index, ArrayLength(src)), Break(breakLabel)),
+                Assign(ArrayAccess(dst, index),
+                    EmitRuntimeRecordStringOrSelf(ArrayAccess(src, index), ctx)),
+                Assign(index, Add(index, Constant(1)))),
+            breakLabel);
+        return Block([src, dst, index],
+            Assign(src, Convert(sourceObject, typeof(object[]))),
+            Assign(dst, Condition(
+                Equal(src, Constant(null, typeof(object[]))),
+                NewArrayInit(typeof(object)),
+                NewArrayBounds(typeof(object), ArrayLength(src)))),
+            Assign(index, Constant(0)),
+            IfThen(NotEqual(src, Constant(null, typeof(object[]))), loop),
+            dst);
     }
 
     /// <summary>A frame result (a long word) as the CLR object its declared type denotes.</summary>

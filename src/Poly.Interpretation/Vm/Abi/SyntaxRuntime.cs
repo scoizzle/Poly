@@ -15,6 +15,15 @@ namespace Poly.Interpretation.Vm.Abi;
 /// </summary>
 internal static class SyntaxRuntime {
     private static readonly ConditionalWeakTable<object, AstTypeDefinition> InstanceTypes = new();
+    private static readonly ConditionalWeakTable<object, AstCollectionTypeDefinition> CollectionTypes = new();
+
+    internal static void TagCollection(object? instance, AstCollectionTypeDefinition type) {
+        if (instance is not null)
+            CollectionTypes.GetValue(instance, _ => type);
+    }
+
+    internal static AstCollectionTypeDefinition? CollectionTypeOf(object? instance) =>
+        instance is not null && CollectionTypes.TryGetValue(instance, out var type) ? type : null;
 
     internal static void Tag(object? instance, AstTypeDefinition type) {
         if (instance is IDictionary<string, object?>)

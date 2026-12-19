@@ -49,6 +49,9 @@ public sealed record TypeDefinitionNode(
     /// <summary>True when the declaration carries <c>static</c> (a static class: no instances, no derivation).</summary>
     public bool IsStatic { get; init; }
 
+    /// <summary>The members in source declaration order, when the reader recorded it (interleaves fields and properties).</summary>
+    public IReadOnlyList<Node>? DeclarationOrder { get; init; }
+
     public TypeDefinitionSemantics EffectiveSemantics => Semantics ?? TypeDefinitionSemantics.MutableReference;
 
     /// <summary>

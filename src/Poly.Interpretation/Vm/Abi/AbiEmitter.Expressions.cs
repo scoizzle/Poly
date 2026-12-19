@@ -635,7 +635,7 @@ public static partial class AbiEmitter {
                     continue;
                 if (!SyntaxRuntime.IsAssignable(declared, interfaceType))
                     continue;
-                var concrete = FindConcreteProperty(declared, interfaceProperty.Name);
+                var concrete = FindConcreteProperty(declared, interfaceProperty.Name, interfaceType);
                 if (concrete is not null) {
                     branches.Add((declared, concrete, null, null));
                     continue;
@@ -731,8 +731,10 @@ public static partial class AbiEmitter {
         return Block(prelude, Assign(ctx.RingVar(resultSlot), dispatchExpr));
     }
 
-    private static AstPropertyDefinition? FindConcreteProperty(AstTypeDefinition type, string name) {
-        for (var current = type; current is not null; current = current.BaseType as AstTypeDefinition) {
+    private static AstPropertyDefinition? FindConcreteProperty(
+        AstTypeDefinition type, string name, AstTypeDefinition contractInterface) {
+        var start = InterfaceMappingStart(type, contractInterface);
+        for (var current = start; current is not null; current = current.BaseType as AstTypeDefinition) {
             if (current.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
                 break;
             var matches = current.Properties.OfType<AstPropertyDefinition>()
@@ -756,7 +758,7 @@ public static partial class AbiEmitter {
     private static List<(AstTypeDefinition Interface, AstPropertyDefinition Property)> DefaultInterfaceProperties(
         AstTypeDefinition concrete, AstPropertyDefinition contract, AstTypeDefinition contractInterface) {
         var result = new List<(AstTypeDefinition Interface, AstPropertyDefinition Property)>();
-        foreach (var iface in InterfaceClosure(concrete, contractInterface)) {
+        foreach (var iface in ContractInterfaceClosure(contractInterface)) {
             foreach (var property in iface.Properties.OfType<AstPropertyDefinition>()) {
                 if (!ReferenceEquals(property.DeclaringTypeDefinition, iface)
                     || property.IsStatic

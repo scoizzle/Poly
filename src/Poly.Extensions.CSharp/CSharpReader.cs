@@ -207,32 +207,71 @@ public static class CSharpReader {
                     GenericParameters: genericParameters,
                     Form: TypeDeclarationForm.Interface,
                     AccessModifier: modifiers.Access),
-                "record-semi" or "record" => new TypeDefinitionNode(name,
-                    Constructors: FoldConstructors(body),
-                    Properties: FoldProperties(body),
-                    Methods: FoldMethods(body),
-                    Fields: FoldFields(body),
-                    BaseType: baseType,
-                    Interfaces: interfaces,
-                    GenericParameters: genericParameters,
-                    PrimaryConstructorParameters: primaryParameters,
-                    Form: TypeDeclarationForm.Record,
-                    Semantics: TypeDefinitionSemantics.ImmutableValue,
-                    AccessModifier: modifiers.Access) { IsSealed = modifiers.Sealed, IsStatic = modifiers.Static },
+                "record-semi" or "record" => BuildRecordOrClassBody(body, name, baseType, interfaces, genericParameters, primaryParameters, TypeDeclarationForm.Record, Semantics: TypeDefinitionSemantics.ImmutableValue, modifiers),
                 "record-struct" or "record-struct-semi" => throw Error(
                     "record struct is not supported; only a record class is part of the exported subset."),
-                "class" => new TypeDefinitionNode(name,
-                    Constructors: FoldConstructors(body),
-                    Properties: FoldProperties(body),
-                    Methods: FoldMethods(body),
-                    Fields: FoldFields(body),
-                    BaseType: baseType,
-                    Interfaces: interfaces,
-                    GenericParameters: genericParameters,
-                    AccessModifier: modifiers.Access) { IsSealed = modifiers.Sealed, IsStatic = modifiers.Static },
+                "class" => BuildRecordOrClassBody(body, name, baseType, interfaces, genericParameters, null, TypeDeclarationForm.Class, Semantics: null, modifiers),
                 _ => throw new InvalidOperationException($"Cannot fold type-decl '{match.PatternName}'."),
             };
             return typeDef with { Attributes = attributes };
+        }
+
+        private TypeDefinitionNode BuildRecordOrClassBody(
+            MatchResult<CSharpToken, CSharpTokenKind>? body, string name,
+            Node? baseType, IReadOnlyList<Node>? interfaces, IReadOnlyList<Parameter>? genericParameters,
+            IReadOnlyList<Parameter>? primaryParameters, TypeDeclarationForm form,
+            TypeDefinitionSemantics? Semantics, ModifierSet modifiers) {
+            var fields = new List<FieldDefinitionNode>();
+            var constructors = new List<ConstructorDefinitionNode>();
+            var properties = new List<PropertyDefinitionNode>();
+            var methods = new List<MethodDefinitionNode>();
+            var order = new List<Node>();
+            if (body is not null) {
+                foreach (var member in Children(body, "member")) {
+                    switch (member.PatternName) {
+                        case "field": {
+                                var folded = FoldField(member);
+                                fields.Add(folded);
+                                order.Add(folded);
+                                break;
+                            }
+                        case "ctor": {
+                                var folded = FoldConstructor(member);
+                                constructors.Add(folded);
+                                order.Add(folded);
+                                break;
+                            }
+                        case "property": {
+                                var folded = FoldProperty(member);
+                                properties.Add(folded);
+                                order.Add(folded);
+                                break;
+                            }
+                        case "method": {
+                                var folded = FoldMethod(member);
+                                methods.Add(folded);
+                                order.Add(folded);
+                                break;
+                            }
+                    }
+                }
+            }
+            return new TypeDefinitionNode(name,
+                Constructors: constructors,
+                Properties: properties,
+                Methods: methods,
+                Fields: fields,
+                BaseType: baseType,
+                Interfaces: interfaces,
+                GenericParameters: genericParameters,
+                PrimaryConstructorParameters: primaryParameters,
+                Form: form,
+                Semantics: Semantics,
+                AccessModifier: modifiers.Access) {
+                IsSealed = modifiers.Sealed,
+                IsStatic = modifiers.Static,
+                DeclarationOrder = order.Count > 0 ? order : null,
+            };
         }
 
         private IReadOnlyList<Parameter> FoldLambdaParams(MatchResult<CSharpToken, CSharpTokenKind>? list) {
@@ -950,10 +989,18 @@ public static class CSharpReader {
                     return FoldConditionalMember(acc, tails, index, tail);
                 case "conditional-index":
                     return FoldConditionalIndex(acc, tails, index, tail);
-                case "with":
-                    return FoldPostfixTails(
-                        new WithExpression(acc, FoldWithAssignments(MaybeChild(tail, "with-list"))),
-                        tails, index + 1);
+                case "with": {
+                        if (index + 1 < tails.Count) {
+                            var next = tails[index + 1];
+                            var token = next.Tokens.Count > 0 ? next.Tokens[0] : Current;
+                            throw GrammarError.Error(
+                                "A 'with' expression must be parenthesized before a postfix operator.",
+                                token.Line, token.Col);
+                        }
+                        return FoldPostfixTails(
+                            new WithExpression(acc, FoldWithAssignments(MaybeChild(tail, "with-list"))),
+                            tails, index + 1);
+                    }
                 default:
                     throw new InvalidOperationException($"Cannot fold postfix '{tail.PatternName}'.");
             }

@@ -674,7 +674,7 @@ public class RecordAndDimTests {
     }
 
     [Test]
-    public async Task Dim_ClassImplementation_Wins_And_DiamondFailsClosed() {
+    public async Task Dim_ClassImplementation_Wins_And_IndependentDefaultsSelectByCast() {
         var iface = new TypeDefinitionNode(
             "IThing", "Sample", Form: TypeDeclarationForm.Interface,
             Methods: [new MethodDefinitionNode("Tag", Lng, Body: ExprBody(new Constant(1L)))]);
@@ -693,7 +693,7 @@ public class RecordAndDimTests {
             new Invoke(new Member(T("Caller"), "Read"), new New(T("Impl"))), source)))
             await Assert.That(r.GetValue<long>()).IsEqualTo(2L);
 
-        // Diamond: a class implements two interfaces with default bodies and provides none itself.
+        // Two unrelated interfaces with default bodies: each cast interface selects its own default (Roslyn).
         var i1 = new TypeDefinitionNode("I1", "Sample", Form: TypeDeclarationForm.Interface,
             Methods: [new MethodDefinitionNode("Tag", Lng, Body: ExprBody(new Constant(1L)))]);
         var i2 = new TypeDefinitionNode("I2", "Sample", Form: TypeDeclarationForm.Interface,
@@ -703,12 +703,18 @@ public class RecordAndDimTests {
         var caller2 = new TypeDefinitionNode("Caller2", "Sample", Methods: [
             new MethodDefinitionNode("Read", Lng,
                 Parameters: [new Parameter("t", T("I1"))],
-                Body: new Invoke(new Member(new Parameter("t", T("I1")), "Tag")), IsStatic: true)
+                Body: new Invoke(new Member(new Parameter("t", T("I1")), "Tag")), IsStatic: true),
+            new MethodDefinitionNode("Read2", Lng,
+                Parameters: [new Parameter("t", T("I2"))],
+                Body: new Invoke(new Member(new Parameter("t", T("I2")), "Tag")), IsStatic: true)
         ]);
         var s2 = Declare(i1, i2, diamond, caller2);
-        await Assert.That(() => CSharpInterpreter.Compile(
-                new Invoke(new Member(T("Caller2"), "Read"), new New(T("Diamond"))), s2))
-            .Throws<InvalidOperationException>();
+        using (var r = CSharpInterpreter.Execute(CSharpInterpreter.Compile(
+            new Invoke(new Member(T("Caller2"), "Read"), new New(T("Diamond"))), s2)))
+            await Assert.That(r.GetValue<long>()).IsEqualTo(1L);
+        using (var r = CSharpInterpreter.Execute(CSharpInterpreter.Compile(
+            new Invoke(new Member(T("Caller2"), "Read2"), new New(T("Diamond"))), s2)))
+            await Assert.That(r.GetValue<long>()).IsEqualTo(2L);
     }
 
     private static Block ExprBody(Node value) => new([new Return(value)]);

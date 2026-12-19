@@ -35,6 +35,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             }
             stack.Types.Push(definition);
             try {
+                TypeDefinitionNodeAnalyzer.ValidateInterfaceImplementation(context, typeDefinition, definition);
                 AnalyzeNode(context, node);
             }
             finally {
@@ -1199,9 +1200,14 @@ internal static class MethodInvocationSemanticResolver {
         var completeArgumentTypes = new ITypeDefinition[argumentTypes.Length];
         for (var i = 0; i < argumentTypes.Length; i++)
             completeArgumentTypes[i] = argumentTypes[i]!;
-        var matches = targetType
+        var allMatches = targetType
             .FindMatchingMethodOverloads(memberAccess.MemberName, completeArgumentTypes, context.TypeSystem)
             .ToList();
+        var matches = allMatches.Where(method => OutShapeMatches(method, methodInv)).ToList();
+        if (matches.Count == 0 && allMatches.Count > 0) {
+            context.ReportError(methodInv,
+                $"no overload of '{memberAccess.MemberName}' matches the out argument shape (C# CS1620).");
+        }
         // A lambda argument's natural type is its Func/Action shape, not the
         // delegate or Expression<D> the parameter declares. Ordinary matching may
         // find nothing, or may bind the lambda to a wider non-delegate parameter
@@ -1238,12 +1244,29 @@ internal static class MethodInvocationSemanticResolver {
             if (!parameters[i].IsOptional)
                 return false;
         for (var i = 0; i < invoke.Arguments.Length; i++) {
+            bool expectsOut = IsOutParameter(candidate, i);
+            bool argumentIsOut = invoke.Arguments[i] is Variable { IsOut: true };
+            if (expectsOut != argumentIsOut)
+                return false;
             var argType = argumentTypes[i];
-            if (argType is null)
-                return IsOutParameter(candidate, i)
-                    && invoke.Arguments[i] is Variable { IsOut: true };
+            if (argType is null) {
+                if (!expectsOut)
+                    return false;
+                continue;
+            }
             if (!parameters[i].ParameterTypeDefinition.IsAssignableFrom(argType, context.TypeSystem)
                 && !context.TypeSystem.IsSame(parameters[i].ParameterTypeDefinition, argType))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool OutShapeMatches(ITypeMethod candidate, Invoke invoke) {
+        var parameters = candidate.Parameters.ToArray();
+        for (var i = 0; i < invoke.Arguments.Length; i++) {
+            bool expectsOut = i < parameters.Length && IsOutParameter(candidate, i);
+            bool argumentIsOut = invoke.Arguments[i] is Variable { IsOut: true };
+            if (expectsOut != argumentIsOut)
                 return false;
         }
         return true;

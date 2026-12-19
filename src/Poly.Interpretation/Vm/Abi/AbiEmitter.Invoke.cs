@@ -124,9 +124,9 @@ public static partial class AbiEmitter {
 
                     // A null heap receiver (unset DateOnly/DateTime) must not NRE inside AddDays.
                     if (!isStatic) {
-                        var unset = UnsetReceiverGuard(member.Value, ctx.RingVar(instanceSlot), ctx);
-                        if (unset is not null)
-                            fullBody.Add(unset);
+                        var guard = ClrMethodReceiverGuard(member.Value, ctx.RingVar(instanceSlot), methodInfo, ctx);
+                        if (guard is not null)
+                            fullBody.Add(guard);
                     }
 
                     fullBody.Add(Assign(ctx.RingVar(slot),
@@ -413,6 +413,14 @@ public static partial class AbiEmitter {
     /// the reserved handle 0 as null, which Concat renders as the empty string.
     /// </summary>
     private static Expression HoleToClrObject(Node hole, Expression ringVal, Context ctx) {
+        if (ctx.Analysis?.GetResolvedType(hole) is AstTypeDefinition holeType
+            && holeType.Form is TypeDeclarationForm.Record or TypeDeclarationForm.Class or TypeDeclarationForm.Struct) {
+            if (holeType.Form is not TypeDeclarationForm.Record)
+                throw new VmCompileRejectedException(
+                    $"interpolation hole of Syntax type '{holeType.Name}' has no ToString the VM can format.", at: hole);
+            var obj = Convert(Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ringVal, typeof(int))), typeof(object));
+            return Convert(EmitRecordToStringFromObject(obj, holeType, ctx), typeof(object));
+        }
         var (kind, clrType) = ctx.RepresentationOf(hole);
         if (clrType is null) {
             if (kind is ValueRepresentationKind.StackScalar)
@@ -1415,7 +1423,7 @@ public static partial class AbiEmitter {
                     continue;
                 if (!SyntaxRuntime.IsAssignable(declared, interfaceType))
                     continue;
-                var concrete = FindConcreteMethodImplementation(declared, interfaceMethod);
+                var concrete = FindConcreteMethodImplementation(declared, interfaceMethod, interfaceType);
                 if (concrete is not null) {
                     branchTypes.Add((declared, concrete, null));
                     continue;
@@ -1497,9 +1505,25 @@ public static partial class AbiEmitter {
         return EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx);
     }
 
+    /// <summary>Most-derived class that lists the interface in its own base list; interface mapping walks up from there.</summary>
+    private static AstTypeDefinition InterfaceMappingStart(AstTypeDefinition declared, AstTypeDefinition interfaceType) {
+        for (var current = declared; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (current.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
+                break;
+            if ((current.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Interface } baseInterface
+                    && (ReferenceEquals(baseInterface, interfaceType)
+                        || TypeDefinitionExtensions.IsSameType(baseInterface, interfaceType)))
+                || current.Interfaces.Any(iface => ReferenceEquals(iface, interfaceType)
+                    || TypeDefinitionExtensions.IsSameType(iface, interfaceType)))
+                return current;
+        }
+        return declared;
+    }
+
     private static AstMethodDefinition? FindConcreteMethodImplementation(
-        AstTypeDefinition type, AstMethodDefinition contract) {
-        for (var current = type; current is not null; current = current.BaseType as AstTypeDefinition) {
+        AstTypeDefinition type, AstMethodDefinition contract, AstTypeDefinition contractInterface) {
+        var start = InterfaceMappingStart(type, contractInterface);
+        for (var current = start; current is not null; current = current.BaseType as AstTypeDefinition) {
             if (current.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
                 break;
             var matching = current.Methods
@@ -1520,10 +1544,27 @@ public static partial class AbiEmitter {
         return null;
     }
 
+    private static IEnumerable<AstTypeDefinition> ContractInterfaceClosure(AstTypeDefinition contractInterface) {
+        var seen = new HashSet<ITypeDefinition>();
+        var list = new List<AstTypeDefinition>();
+        void Visit(AstTypeDefinition iface) {
+            if (!seen.Add(iface))
+                return;
+            list.Add(iface);
+            if (iface.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Interface } baseInterface)
+                Visit(baseInterface);
+            foreach (var parent in iface.Interfaces)
+                if (parent is AstTypeDefinition parentInterface)
+                    Visit(parentInterface);
+        }
+        Visit(contractInterface);
+        return list;
+    }
+
     private static List<AstMethodDefinition> DefaultInterfaceMethods(
         AstTypeDefinition concrete, AstMethodDefinition contract, AstTypeDefinition contractInterface) {
         var result = new List<AstMethodDefinition>();
-        foreach (var iface in InterfaceClosure(concrete, contractInterface)) {
+        foreach (var iface in ContractInterfaceClosure(contractInterface)) {
             foreach (var method in iface.Methods.OfType<AstMethodDefinition>()) {
                 if (!ReferenceEquals(method.DeclaringTypeDefinition, iface)
                     || method.IsStatic
@@ -1631,6 +1672,24 @@ public static partial class AbiEmitter {
             $"foreach collection type '{collection.GetType().Name}' is not IEnumerable.");
     }
 
+    /// <summary>Receiver guards for a CLR instance call: an unset heap receiver, and a record
+    /// reached through an object-typed ToString/Equals/GetHashCode (typed fail-closed).</summary>
+    private static Expression? ClrMethodReceiverGuard(
+        Node receiver, Expression handle, MethodInfo method, Context ctx) {
+        var unset = UnsetReceiverGuard(receiver, handle, ctx);
+        Expression? recordGuard = null;
+        if (method.DeclaringType == typeof(object)
+            && method.Name is "ToString" or "Equals" or "GetHashCode") {
+            var receiverClr = ctx.ClrTypeOf(receiver) ?? typeof(object);
+            var receiverObject = MemberReceiver(receiver, handle, receiverClr, typeof(object), ctx);
+            recordGuard = Call(RecordRejectObjectDispatchInfo,
+                Convert(receiverObject, typeof(object)), Constant(method.Name));
+        }
+        if (unset is null)
+            return recordGuard;
+        return recordGuard is null ? unset : Block(unset, recordGuard);
+    }
+
     /// <summary>
     /// Instance call on a heap value whose handle is null. Names the member
     /// (<c>'Expiry' is not set</c>) instead of a raw null dereference.
@@ -1654,13 +1713,25 @@ public static partial class AbiEmitter {
     /// <paramref name="parameterType"/> by the meaning of the argument's own type.</summary>
     private static Expression ClrCallArgument(
         int slot, Node argument, Type parameterType, MethodInfo method, bool isStatic, Context ctx) {
+        if (parameterType.IsByRef)
+            throw new VmCompileRejectedException(
+                $"CLR method '{method.DeclaringType?.Name}.{method.Name}' has a by-ref parameter, which the VM does not support.", at: argument);
         var value = ClrArgument(slot, argument, parameterType, ctx);
-        if (!isStatic && method.DeclaringType == typeof(System.Text.StringBuilder)
-            && method.Name == "Append"
-            && parameterType == typeof(object)) {
-            return Call(RecordDisplayValueInfo, Convert(value, typeof(object)));
-        }
-        return value;
+        if (parameterType != typeof(object))
+            return value;
+        var appendStringBuilder = !isStatic && method.DeclaringType == typeof(System.Text.StringBuilder)
+            && method.Name == "Append";
+        var concatString = isStatic && method.DeclaringType == typeof(string)
+            && method.Name == "Concat";
+        if (!appendStringBuilder && !concatString)
+            return value;
+        var argumentType = ctx.Analysis?.GetResolvedType(argument) as AstTypeDefinition;
+        if (argumentType is { Form: TypeDeclarationForm.Record })
+            return Convert(EmitRecordToStringFromObject(
+                Convert(value, typeof(object)), argumentType, ctx), typeof(object));
+        return appendStringBuilder
+            ? Call(RecordDisplayValueInfo, Convert(value, typeof(object)))
+            : value;
     }
 
     private static Expression ClrArgument(int slot, Node argument, Type parameterType, Context ctx) {

@@ -17,6 +17,7 @@ namespace Poly.Interpretation.Vm.Abi;
 
 public static partial class AbiEmitter {
     private static readonly ConstructorInfo StringBuilderCtor = Ref.Constructor(() => new StringBuilder());
+    private static readonly ConstructorInfo NullReferenceExceptionCtor = Ref.Constructor(() => new NullReferenceException());
     private static readonly MethodInfo StringBuilderAppendString =
         Ref.Method((Expression<Func<StringBuilder, string, StringBuilder>>)((sb, s) => sb.Append(s)));
     private static readonly MethodInfo StringBuilderAppendObject =
@@ -24,6 +25,9 @@ public static partial class AbiEmitter {
     private static readonly MethodInfo StringBuilderToString =
         Ref.Method((Expression<Func<StringBuilder, string>>)(sb => sb.ToString()));
 
+    private static readonly MethodInfo RecordRejectObjectDispatchInfo =
+        Ref.Method((Expression<Action<object?, string>>)(
+            (value, member) => RecordRuntime.RejectObjectTypedRecordDispatch(value, member)));
     private static readonly MethodInfo RecordEqualsObjectInfo =
         Ref.Method((Expression<Func<object?, object?, AstTypeDefinition, bool>>)(
             (left, right, type) => RecordRuntime.EqualsObject(left, right, type)));
@@ -94,9 +98,7 @@ public static partial class AbiEmitter {
             if (clr == typeof(bool))
                 return Condition(Equal(word, Constant(0L)),
                     Constant(false, typeof(object)), Constant(true, typeof(object)));
-            if (LocalType.Of(clr) is LocalType.TemporalLocal { IsWord: true })
-                return Convert(LocalType.Decode(word, clr, clr, ctx.HeapLocal), typeof(object));
-            return Convert(Convert(word, clr), typeof(object));
+            return Convert(LocalType.Decode(word, clr, clr, ctx.HeapLocal), typeof(object));
         }
         return Call(ctx.HeapLocal, HeapUnsafeGet, Convert(word, typeof(int)));
     }
@@ -105,14 +107,16 @@ public static partial class AbiEmitter {
     private static Expression RecordArgumentObject(Node argument, Expression word, Context ctx) =>
         RecordWordToObject(argument, word, ctx);
 
-    /// <summary>Emit <c>with</c>: clone the receiver's bag and set the named init/set members.</summary>
+    /// <summary>Emit <c>with</c>: clone the receiver's bag (or run its user copy constructor) and set the named init/set members.</summary>
     private static Expression EmitWith(WithExpression expression, Context ctx) {
         var seq = new List<Expression>();
         var receiverRing = ctx.OpenRing();
         var receiverSlot = receiverRing.AddValue(CompileNode(expression.Target, ctx));
         seq.AddRange(receiverRing.Steps);
         var receiverObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(receiverSlot.Read, typeof(int)));
-        seq.Add(RecordNullGuard(receiverObj));
+        seq.Add(IfThen(
+            Equal(receiverObj, Constant(null, typeof(object))),
+            Throw(New(NullReferenceExceptionCtor))));
 
         var targetType = ctx.Analysis?.GetResolvedType(expression) as AstTypeDefinition
             ?? ctx.Analysis?.GetResolvedType(expression.Target) as AstTypeDefinition
@@ -122,10 +126,32 @@ public static partial class AbiEmitter {
         int resultSlot = ctx.AllocSlot();
         ctx.RingDepth = resultSlot + 1;
 
-        seq.Add(Assign(ctx.RingVar(resultSlot), Convert(
-            Call(ctx.HeapLocal, HeapAllocate,
-                Call(RecordCloneInfo, receiverObj, Constant(targetType, typeof(AstTypeDefinition)))),
-            typeof(long))));
+        var copyConstructor = FindUserCopyConstructor(targetType);
+        if (copyConstructor is not null) {
+            var dict = New(AstDictionaryCtor, Constant(StringComparer.Ordinal));
+            var handle = Call(ctx.HeapLocal, HeapAllocate, Convert(dict, typeof(object)));
+            seq.Add(Assign(ctx.RingVar(resultSlot), Convert(handle, typeof(long))));
+            seq.Add(Call(null, SyntaxTagHandleInfo, ctx.HeapLocal, ctx.RingVar(resultSlot),
+                Constant(targetType, typeof(AstTypeDefinition))));
+            if (HasExecutableBody(copyConstructor.Definition.Body)) {
+                var table = TryCompileAstCallable(
+                    copyConstructor.Definition, copyConstructor.Definition.Body!,
+                    copyConstructor.Definition.Parameters ?? [], ctx, instanceSlot: true,
+                    rejection: out var rejection)
+                    ?? throw new VmCompileRejectedException(
+                        $"record copy constructor could not be compiled. {Reason(rejection)}");
+                var ignored = Variable(typeof(long), "_astCopyCtor");
+                seq.Add(Assign(ignored, EmitCallFrame(
+                    ArrayIndex(Constant(table), Constant(0)),
+                    [ctx.RingVar(resultSlot), receiverSlot.Read], ctx)));
+            }
+        }
+        else {
+            seq.Add(Assign(ctx.RingVar(resultSlot), Convert(
+                Call(ctx.HeapLocal, HeapAllocate,
+                    Call(RecordCloneInfo, receiverObj, Constant(targetType, typeof(AstTypeDefinition)))),
+                typeof(long))));
+        }
 
         var cloneWord = ctx.RingVar(resultSlot);
         for (int i = 0; i < expression.Assignments.Count; i++) {
@@ -142,7 +168,22 @@ public static partial class AbiEmitter {
             seq.Add(Call(RecordSetMemberInfo, cloneObjAtStep, Constant(assignment.Name), valueObj));
             ctx.RingDepth = resultSlot + 1;
         }
+        seq.Add(ctx.RingVar(resultSlot));
         return Block(seq);
+    }
+
+    private static AstConstructorDefinition? FindUserCopyConstructor(AstTypeDefinition type) {
+        if (type.Syntax.Constructors is not { Count: > 0 } declared)
+            return null;
+        foreach (var constructor in type.Constructors.OfType<AstConstructorDefinition>()) {
+            if (!declared.Any(node => ReferenceEquals(node, constructor.Definition)))
+                continue;
+            var parameters = constructor.Parameters.ToArray();
+            if (parameters.Length == 1
+                && TypeDefinitionExtensions.IsSameType(parameters[0].ParameterTypeDefinition, type))
+                return constructor;
+        }
+        return null;
     }
 
     private static ITypeMember? ResolveWithMember(AstTypeDefinition type, string name) {
@@ -308,7 +349,23 @@ public static partial class AbiEmitter {
     }
 
     private static Expression EmitRecordToString(
-        AstTypeDefinition recordType, Expression receiverObj, Expression receiverWord, Context ctx) {
+        AstTypeDefinition recordType, Expression receiverObj, Expression receiverWord, Context ctx,
+        HashSet<AstTypeDefinition>? active = null) {
+        active ??= [];
+        if (!active.Add(recordType))
+            throw new VmCompileRejectedException(
+                $"record '{recordType.Name}' recursively formats itself in ToString; the VM does not support recursive synthesized formatting.");
+        try {
+            return EmitRecordToStringCore(recordType, receiverObj, receiverWord, ctx, active);
+        }
+        finally {
+            active.Remove(recordType);
+        }
+    }
+
+    private static Expression EmitRecordToStringCore(
+        AstTypeDefinition recordType, Expression receiverObj, Expression receiverWord, Context ctx,
+        HashSet<AstTypeDefinition> active) {
         var sb = Variable(typeof(StringBuilder), "_recSb");
         var steps = new List<Expression> {
             Assign(sb, New(StringBuilderCtor)),
@@ -354,13 +411,58 @@ public static partial class AbiEmitter {
             else {
                 valueObj = Call(RecordReadMemberInfo, receiverObj, Constant(members[i].Name));
             }
-            steps.Add(Call(RecordAppendValueInfo, sb, valueObj));
+            steps.Add(AppendRecordMember(sb, valueObj, members[i].MemberType, ctx, active));
         }
         if (members.Count > 0)
             steps.Add(Call(sb, StringBuilderAppendString, Constant(" ")));
         steps.Add(Call(sb, StringBuilderAppendString, Constant("}")));
         steps.Add(Call(sb, StringBuilderToString));
         return Block(variables, steps);
+    }
+
+    private static Expression AppendRecordMember(
+        Expression sb, Expression valueObj, AstTypeDefinition? memberType, Context ctx,
+        HashSet<AstTypeDefinition> active) {
+        if (memberType is { Form: TypeDeclarationForm.Record })
+            return Call(sb, StringBuilderAppendString,
+                EmitRecordToStringFromObject(valueObj, memberType, ctx, active));
+        if (memberType is { Form: TypeDeclarationForm.Class or TypeDeclarationForm.Interface or TypeDeclarationForm.Struct })
+            throw new VmCompileRejectedException(
+                $"record field of Syntax type '{memberType.Name}' has no ToString the VM can format.");
+        return Call(RecordAppendValueInfo, sb, valueObj);
+    }
+
+    /// <summary>Converts a record object (boxed bag) to its string by its ToString method, synthesized or user-declared.</summary>
+    private static Expression EmitRecordToStringFromObject(
+        Expression valueObj, AstTypeDefinition recordType, Context ctx,
+        HashSet<AstTypeDefinition>? active = null) {
+        active ??= [];
+        Expression body;
+        var handle = Variable(typeof(long), "_recHandle");
+        var handleAssign = Assign(handle, Convert(Call(ctx.HeapLocal, HeapAllocate, valueObj), typeof(long)));
+        var userToString = RecordRuntime.UserToString(recordType);
+        if (userToString is not null && userToString.DeclaringTypeDefinition is not null) {
+            var table = TryCompileAstCallable(
+                userToString.DefinitionNode, userToString.DefinitionNode.Body!,
+                userToString.DefinitionNode.Parameters ?? [], ctx, instanceSlot: true,
+                rejection: out var rejection)
+                ?? throw new VmCompileRejectedException(
+                    $"record ToString body could not be compiled. {Reason(rejection)}");
+            var word = Variable(typeof(long), "_recText");
+            body = Block([handle, word],
+                handleAssign,
+                Assign(word, EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), [handle], ctx)),
+                Convert(Call(ctx.HeapLocal, HeapUnsafeGet, Convert(word, typeof(int))), typeof(string)));
+        }
+        else {
+            body = Block([handle],
+                handleAssign,
+                EmitRecordToString(recordType, valueObj, handle, ctx, active));
+        }
+        return Condition(
+            Equal(valueObj, Constant(null, typeof(object))),
+            Constant("", typeof(string)),
+            body);
     }
 
     /// <summary>A frame result (a long word) as the CLR object its declared type denotes.</summary>

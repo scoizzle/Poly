@@ -813,14 +813,19 @@ public sealed class CSharpWriter {
         }
 
         var bodyMembers = new List<(Node Member, string? CtorName)>();
-        foreach (var field in typeDef.Fields ?? [])
-            bodyMembers.Add((field, null));
-        foreach (var ctor in typeDef.Constructors ?? [])
-            bodyMembers.Add((ctor, typeDef.Name));
-        foreach (var prop in GetBodyProperties(typeDef))
-            bodyMembers.Add((prop, null));
-        foreach (var method in typeDef.Methods ?? [])
-            bodyMembers.Add((method, null));
+        if (typeDef.DeclarationOrder is { Count: > 0 } declarationOrder)
+            foreach (var member in declarationOrder)
+                bodyMembers.Add(member is ConstructorDefinitionNode ? (member, typeDef.Name) : (member, null));
+        else {
+            foreach (var field in typeDef.Fields ?? [])
+                bodyMembers.Add((field, null));
+            foreach (var ctor in typeDef.Constructors ?? [])
+                bodyMembers.Add((ctor, typeDef.Name));
+            foreach (var prop in GetBodyProperties(typeDef))
+                bodyMembers.Add((prop, null));
+            foreach (var method in typeDef.Methods ?? [])
+                bodyMembers.Add((method, null));
+        }
         var bodyText = TypeBodyText(bodyMembers, indent);
 
         sb.Append(Pad(indent));
@@ -1181,12 +1186,16 @@ public sealed class CSharpWriter {
             case NewArray newArray:
                 return Render("expr-primary", "new-array", Fills.Of(("open", "["), ("close", "]")),
                     TypeText(newArray.ElementType), Expr(newArray.Length));
-            case WithExpression withExpression:
-                return Expr(withExpression.Target) + " " + Render("postfix-tail", "with",
-                    Fills.Of(("open", " {"), ("close", "}")),
-                    withExpression.Assignments.Count == 0
-                        ? null
-                        : " " + string.Join(", ", withExpression.Assignments.Select(a => EscapeIdent(a.Name) + " = " + Expr(a.Value))) + " ");
+            case WithExpression withExpression: {
+                    var target = IsWithTargetPrimaryOrUnary(withExpression.Target)
+                        ? Expr(withExpression.Target)
+                        : "(" + Expr(withExpression.Target) + ")";
+                    return "(" + target + " " + Render("postfix-tail", "with",
+                        Fills.Of(("open", " {"), ("close", "}")),
+                        withExpression.Assignments.Count == 0
+                            ? null
+                            : " " + string.Join(", ", withExpression.Assignments.Select(a => EscapeIdent(a.Name) + " = " + Expr(a.Value))) + " ") + ")";
+                }
             case SuspendNode suspend:
                 return Expr(suspend.Inner);
             case BaseConstructorInvocationNode baseCtor:
@@ -1340,6 +1349,11 @@ public sealed class CSharpWriter {
             ? text
             : "(" + text + ")";
     }
+
+    private static bool IsWithTargetPrimaryOrUnary(Node node) => node is
+        Constant or Variable or Parameter or ThisReference or Member or IndexAccess or Invoke
+        or New or NewArray or TypeOf or Default or Await or NullForgiving or TypeCast
+        or UnaryMinus or Not or BitwiseNot or Lambda;
 
     private static bool BindsTighterThanAPrefix(Node node) => node is
         Constant or Variable or Parameter or ThisReference or Member or IndexAccess or Invoke

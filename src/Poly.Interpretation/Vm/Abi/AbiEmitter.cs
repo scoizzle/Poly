@@ -582,10 +582,12 @@ public static partial class AbiEmitter {
             seq.Add(Call(null, SyntaxTagHandleInfo, ctx.HeapLocal, ctx.RingVar(slot), Constant(syntaxType, typeof(AstTypeDefinition))));
 
         // A positional record's synthesized primary constructor stores each parameter into its property.
+        var recordPrimaryInit = false;
         if (syntaxType is { Form: TypeDeclarationForm.Record }
             && definition.Body is null
             && ReferenceEquals(definition.Parameters, syntaxType.Syntax.PrimaryConstructorParameters)
             && parameters.Count == args.Count) {
+            recordPrimaryInit = true;
             var bagObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ctx.RingVar(slot), typeof(int)));
             var declaredParameters = astCtor.Parameters.ToArray();
             for (int i = 0; i < parameters.Count; i++) {
@@ -599,8 +601,11 @@ public static partial class AbiEmitter {
             }
         }
 
-        if (!HasExecutableBody(definition.Body))
+        if (!HasExecutableBody(definition.Body)) {
+            if (recordPrimaryInit)
+                seq.Add(ctx.RingVar(slot));
             return Block(seq);
+        }
 
         var table = TryCompileAstCallable(
             definition, definition.Body!, parameters, ctx, instanceSlot: true, rejection: out var rejection)

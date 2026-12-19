@@ -260,6 +260,7 @@ Poly.AbstractSyntax.Analysis.TypeDefinitionMetadata.TypeDefinition.init -> void
 Poly.AbstractSyntax.Analysis.TypeDefinitionMetadata.TypeDefinitionMetadata(Poly.Introspection.ITypeDefinition! TypeDefinition) -> void
 Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzer
 Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzer.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
+static Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzer.ValidateInterfaceImplementation(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Nodes.TypeDefinitionNode! node, Poly.AbstractSyntax.Analysis.AstTypeDefinition! definition) -> void
 Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzer.PassName.get -> string!
 Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzer.TypeDefinitionNodeAnalyzer() -> void
 Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzerExtensions
@@ -1911,6 +1912,8 @@ Poly.AbstractSyntax.Analysis.AstSynthesizedRecordParameter.IsOut.get -> bool
 Poly.AbstractSyntax.Analysis.AstSynthesizedRecordParameter.Name.get -> string!
 Poly.AbstractSyntax.Analysis.AstSynthesizedRecordParameter.ParameterTypeDefinition.get -> Poly.Introspection.ITypeDefinition!
 Poly.AbstractSyntax.Analysis.AstSynthesizedRecordParameter.Position.get -> int
+Poly.AbstractSyntax.Nodes.TypeDefinitionNode.DeclarationOrder.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>?
+Poly.AbstractSyntax.Nodes.TypeDefinitionNode.DeclarationOrder.init -> void
 Poly.AbstractSyntax.Nodes.TypeDefinitionNode.IsStatic.get -> bool
 Poly.AbstractSyntax.Nodes.TypeDefinitionNode.IsStatic.init -> void
 Poly.AbstractSyntax.Nodes.Variable.IsOut.get -> bool

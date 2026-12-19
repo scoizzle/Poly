@@ -451,7 +451,9 @@ public static class CSharpGrammar {
             .Pattern("generic-invoke").Ref("type-args").Ref("args").Commit()
             .Pattern("index").Value(CSharpTokenKind.LBracket, "open").Optional(R("arg-list")).Value(CSharpTokenKind.RBracket, "close").Commit()
             .Pattern("forgiving").Kind(CSharpTokenKind.Bang).Commit()
-            .Pattern("with").Kind(CSharpTokenKind.KwWith).Value(CSharpTokenKind.LBrace, "open")
+            .Pattern("with").Word(CSharpTokenKind.Identifier, "with",
+                    static token => string.Equals(token.Text, "with", StringComparison.Ordinal))
+                .Value(CSharpTokenKind.LBrace, "open")
                 .Optional(R("with-list")).Value(CSharpTokenKind.RBrace, "close").Commit();
         b.Define("with-list")
             .Pattern("list").Ref("with-assignment").Repeat("with-tail").Commit();

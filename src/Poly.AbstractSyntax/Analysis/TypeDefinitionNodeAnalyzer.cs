@@ -15,6 +15,11 @@ public sealed class TypeDefinitionNodeAnalyzer : INodeAnalyzer {
     public const string Id = "TypeDefinitionNode";
     public string PassName => Id;
 
+    /// <summary>Validates interface implementation for a type definition node (called during type analysis).</summary>
+    public static void ValidateInterfaceImplementation(
+        AnalysisContext context, TypeDefinitionNode node, AstTypeDefinition definition) =>
+        RecordDeclarationValidator.ValidateInterfaceImplementation(context, node, definition);
+
     public void Analyze(AnalysisContext context, Node node) {
         var registry = context.GetMetadata<AstTypeRegistry>(default);
         if (registry is null) {
@@ -424,7 +429,7 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
             methods.Add(new AstSynthesizedRecordMethod(
                 AstSynthesizedRecordMemberKind.GetHashCode, this, "GetHashCode",
                 DeclaredTypeVocabulary.Int(_system, $"GetHashCode of record '{Name}'"), []));
-        if (!HasInstance("ToString", m => m.Parameters.Count() == 0))
+        if (!HasInstance("ToString", m => m.Parameters.Count() == 0) && !BaseSealsToString())
             methods.Add(new AstSynthesizedRecordMethod(
                 AstSynthesizedRecordMemberKind.ToString, this, "ToString",
                 DeclaredTypeVocabulary.Word(_system, "string") ?? DeclaredTypeVocabulary.Word(_system, "object") ?? this, []));
@@ -448,6 +453,18 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
                 AstSynthesizedRecordMemberKind.Deconstruct, this, "Deconstruct",
                 DeclaredTypeVocabulary.Void(_system, $"Deconstruct of record '{Name}'"), parameters));
         }
+    }
+
+    private bool BaseSealsToString() {
+        for (var current = BaseType as AstTypeDefinition; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (current.Syntax.Methods is { } methods
+                && methods.Any(m => !m.IsStatic
+                    && string.Equals(m.Name, "ToString", StringComparison.Ordinal)
+                    && (m.Parameters?.Count ?? 0) == 0
+                    && m.IsSealed))
+                return true;
+        }
+        return false;
     }
 
     private List<AstFieldDefinition> BuildDeclaredFields() {
@@ -708,6 +725,20 @@ public sealed class AstSynthesizedRecordParameter : IParameter {
 /// <summary>Validates the record declarations C# rejects so the analysis fails closed.</summary>
 internal static class RecordDeclarationValidator {
     public static void Validate(AnalysisContext context, TypeDefinitionNode node, AstTypeDefinition definition) {
+        if (node.IsSealed && node.Form == TypeDeclarationForm.Interface)
+            context.ReportError(node, $"interface '{node.Name}' cannot be sealed.");
+        if (node.IsStatic && node.IsSealed)
+            context.ReportError(node, $"static class '{node.Name}' cannot be sealed.");
+        if (node.Form != TypeDeclarationForm.Interface) {
+            foreach (var method in node.Methods ?? []) {
+                if (method.IsSealed && !method.IsOverride)
+                    context.ReportError(node, $"member '{node.Name}.{method.Name}' cannot be sealed because it is not an override.");
+            }
+            foreach (var property in node.Properties ?? []) {
+                if (property.IsSealed)
+                    context.ReportError(node, $"member '{node.Name}.{property.Name}' cannot be sealed because it is not an override.");
+            }
+        }
         if (node.IsStatic) {
             if (node.Form != TypeDeclarationForm.Class)
                 context.ReportError(node, $"only a class can be declared static; '{node.Name}' is a {node.Form.ToString().ToLowerInvariant()}.");
@@ -716,11 +747,13 @@ internal static class RecordDeclarationValidator {
             if (node.PrimaryConstructorParameters is { Count: > 0 })
                 context.ReportError(node, $"static class '{node.Name}' cannot declare instance constructors.");
             foreach (var member in node.Members) {
-                bool isStatic = member switch {
-                    MemberDefinitionNode m => m.IsStatic,
-                    ConstructorDefinitionNode => false,
-                    _ => true,
-                };
+                bool isStatic;
+                if (member is MemberDefinitionNode memberNode)
+                    isStatic = memberNode.IsStatic;
+                else if (member is ConstructorDefinitionNode)
+                    isStatic = false;
+                else
+                    throw new InvalidOperationException($"unexpected member kind '{member.GetType().Name}' on '{node.Name}'.");
                 if (!isStatic)
                     context.ReportError(node, $"static class '{node.Name}' cannot declare instance member.");
             }
@@ -761,6 +794,8 @@ internal static class RecordDeclarationValidator {
             else if (name == "Equals" && paramCount == 1) {
                 if (!IsNamed(method.ReturnType, "bool") && !IsNamed(method.ReturnType, "Boolean"))
                     context.ReportError(node, $"record member 'Equals' must return bool.");
+                if (IsNamed(method.Parameters![0].TypeReference!, "object"))
+                    context.ReportError(node, $"record '{node.Name}' may not declare 'Equals(object)'; the compiler synthesizes it (C# CS0111).");
             }
             else if (name == "PrintMembers" && paramCount == 1) {
                 if (!IsNamed(method.ReturnType, "bool"))
@@ -779,19 +814,171 @@ internal static class RecordDeclarationValidator {
             context.ReportError(node, $"record '{node.Name}' must declare both 'operator ==' and 'operator !=', or neither.");
     }
 
+    /// <summary>
+    /// A class/record cannot satisfy an abstract interface member through an unrelated interface's
+    /// default implementation (C# CS0535); diagnostics are reported on the declaring type node.
+    /// </summary>
+    public static void ValidateInterfaceImplementation(
+        AnalysisContext context, TypeDefinitionNode node, AstTypeDefinition definition) {
+        if (definition.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
+            return;
+        AstTypeDefinition[] interfaces;
+        try {
+            interfaces = ImplementedInterfaces(definition).ToArray();
+        }
+        catch (InvalidOperationException) {
+            // A forward or cyclic base reference is settled by the type pass; nothing to validate here.
+            return;
+        }
+        foreach (var interfaceDef in interfaces) {
+            foreach (var contract in interfaceDef.Methods.OfType<AstMethodDefinition>()) {
+                if (!ReferenceEquals(contract.DeclaringTypeDefinition, interfaceDef)
+                    || contract.IsStatic || contract.AccessModifier != AccessModifier.Public
+                    || HasExecutableBody(contract.DefinitionNode.Body))
+                    continue;
+                if (HasConcreteMethod(definition, contract.Name, contract.Parameters.ToArray()))
+                    continue;
+                if (HasDefaultElsewhere(definition, interfaceDef, contract.Name, contract.Parameters.ToArray()))
+                    context.ReportError(node,
+                        $"class '{node.Name}' does not implement interface member '{interfaceDef.Name}.{contract.Name}' (C# CS0535); another interface's default member does not satisfy it.");
+            }
+            foreach (var contractProperty in interfaceDef.Properties.OfType<AstPropertyDefinition>()) {
+                if (!ReferenceEquals(contractProperty.DeclaringTypeDefinition, interfaceDef)
+                    || contractProperty.IsStatic || contractProperty.AccessModifier != AccessModifier.Public
+                    || contractProperty.Definition.Getter?.Body is not null
+                    || contractProperty.Definition.Getter is null)
+                    continue;
+                if (HasConcreteProperty(definition, contractProperty.Name))
+                    continue;
+                if (HasDefaultPropertyElsewhere(definition, interfaceDef, contractProperty.Name))
+                    context.ReportError(node,
+                        $"class '{node.Name}' does not implement interface member '{interfaceDef.Name}.{contractProperty.Name}' (C# CS0535); another interface's default member does not satisfy it.");
+            }
+        }
+    }
+
+    private static IEnumerable<AstTypeDefinition> ImplementedInterfaces(AstTypeDefinition definition) {
+        if (definition.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Interface } baseInterface)
+            yield return baseInterface;
+        foreach (var implemented in definition.Interfaces)
+            if (implemented is AstTypeDefinition interfaceDef)
+                yield return interfaceDef;
+    }
+
+    private static bool HasExecutableBody(Node? body) =>
+        body is not null && body is not Block { Nodes.Count: 0 };
+
+    private static bool HasConcreteMethod(AstTypeDefinition type, string name, IParameter[] parameters) {
+        for (var current = type; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (current.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
+                break;
+            foreach (var method in current.Methods.OfType<AstMethodDefinition>()) {
+                if (ReferenceEquals(method.DeclaringTypeDefinition, current)
+                    && !method.IsStatic && method.AccessModifier == AccessModifier.Public
+                    && string.Equals(method.Name, name, StringComparison.Ordinal)
+                    && ParametersMatch(method.Parameters.ToArray(), parameters)
+                    && HasExecutableBody(method.DefinitionNode.Body))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool ParametersMatch(IParameter[] left, IParameter[] right) {
+        if (left.Length != right.Length)
+            return false;
+        for (var i = 0; i < left.Length; i++)
+            if (!TypeDefinitionExtensions.IsSameType(left[i].ParameterTypeDefinition, right[i].ParameterTypeDefinition))
+                return false;
+        return true;
+    }
+
+    private static bool HasConcreteProperty(AstTypeDefinition type, string name) {
+        for (var current = type; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (current.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
+                break;
+            if (current.Properties.OfType<AstPropertyDefinition>().Any(p =>
+                ReferenceEquals(p.DeclaringTypeDefinition, current) && !p.IsStatic
+                && p.AccessModifier == AccessModifier.Public
+                && string.Equals(p.Name, name, StringComparison.Ordinal)))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool HasDefaultElsewhere(
+        AstTypeDefinition type, AstTypeDefinition contract, string name, IParameter[] parameters) {
+        var seen = new HashSet<AstTypeDefinition>();
+        foreach (var iface in AllInterfaces(type)) {
+            if (ReferenceEquals(iface, contract) || !seen.Add(iface))
+                continue;
+            foreach (var method in iface.Methods.OfType<AstMethodDefinition>()) {
+                if (ReferenceEquals(method.DeclaringTypeDefinition, iface)
+                    && !method.IsStatic && method.AccessModifier == AccessModifier.Public
+                    && string.Equals(method.Name, name, StringComparison.Ordinal)
+                    && ParametersMatch(method.Parameters.ToArray(), parameters)
+                    && HasExecutableBody(method.DefinitionNode.Body))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool HasDefaultPropertyElsewhere(
+        AstTypeDefinition type, AstTypeDefinition contract, string name) {
+        var seen = new HashSet<AstTypeDefinition>();
+        foreach (var iface in AllInterfaces(type)) {
+            if (ReferenceEquals(iface, contract) || !seen.Add(iface))
+                continue;
+            if (iface.Properties.OfType<AstPropertyDefinition>().Any(p =>
+                ReferenceEquals(p.DeclaringTypeDefinition, iface) && !p.IsStatic
+                && p.AccessModifier == AccessModifier.Public
+                && string.Equals(p.Name, name, StringComparison.Ordinal)
+                && p.Definition.Getter?.Body is not null))
+                return true;
+        }
+        return false;
+    }
+
+    private static IEnumerable<AstTypeDefinition> AllInterfaces(AstTypeDefinition type) {
+        var seen = new HashSet<AstTypeDefinition>();
+        var list = new List<AstTypeDefinition>();
+        void Visit(ITypeDefinition definition) {
+            if (definition is not AstTypeDefinition iface || !seen.Add(iface))
+                return;
+            list.Add(iface);
+            if (iface.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Interface } baseInterface)
+                Visit(baseInterface);
+            foreach (var parent in iface.Interfaces)
+                Visit(parent);
+        }
+        for (var current = type; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (current.Form is TypeDeclarationForm.Interface)
+                break;
+            if (current.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Interface } baseInterface)
+                Visit(baseInterface);
+            foreach (var iface in current.Interfaces)
+                Visit(iface);
+        }
+        return list;
+    }
+
     private static bool IsVoidReturn(Node returnType, string fullName) => IsNamed(returnType, fullName);
     private static bool IsNamed(Node node, string name) {
-        string? spelled = node switch {
-            NamedTypeReference nr => nr.FullName,
-            TypeReference tr => tr.TypeName,
-            _ => null,
-        };
+        string? spelled;
+        if (node is NamedTypeReference named)
+            spelled = named.FullName;
+        else if (node is TypeReference reference)
+            spelled = reference.TypeName;
+        else
+            spelled = null;
         if (spelled is null)
             return false;
         var alias = name switch {
             "bool" => "Boolean",
             "int" => "Int32",
             "string" => "String",
+            "object" => "Object",
             _ => name,
         };
         return spelled == name || spelled == "System." + alias || spelled.EndsWith("." + name, StringComparison.Ordinal)
@@ -881,8 +1068,17 @@ public static class AstTypeReferenceResolver {
             return ResolveNamed(named, resolver, system, enclosing);
         if (typeNode is TypeDefinitionReference declared)
             return declared.TypeDefinition;
-        if (typeNode is TypeReference reference)
+        if (typeNode is TypeReference reference) {
+            if (enclosing is AstTypeDefinition enclosingType) {
+                if (enclosingType.TrySubstitute(reference.TypeName) is { } substituted)
+                    return substituted;
+                foreach (var genericParameter in enclosingType.GenericParameters) {
+                    if (string.Equals(genericParameter.Name, reference.TypeName, StringComparison.Ordinal))
+                        return new AstGenericParameterTypeDefinition(genericParameter, enclosingType);
+                }
+            }
             return ResolveByName(reference.TypeName, resolver, system);
+        }
         return DeclaredTypeVocabulary.Word(system, "object");
     }
 

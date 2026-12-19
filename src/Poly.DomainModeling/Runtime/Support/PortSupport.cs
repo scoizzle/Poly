@@ -11,7 +11,7 @@ namespace Poly.DomainModeling.Runtime.Support;
 /// reference port as Syntax trees. <c>KeyCodec.Canonical(params object?[])</c> is reshaped to
 /// a plain array parameter (parameter modifiers are not part of the Syntax surface).
 /// </summary>
-internal static class StorageSupport {
+internal static class PortSupport {
     internal static IEnumerable<TypeDefinitionNode> Build() {
         yield return IStoragePort();
         yield return KeyCodec();
@@ -23,13 +23,13 @@ internal static class StorageSupport {
         RuntimeNamespace,
         Form: TypeDeclarationForm.Interface,
         Methods: [
-            Method("Exists", BoolType, StorageParameters()),
-            Method("TryReserve", BoolType, StorageParameters()),
-            Method("Release", VoidType, StorageParameters()),
-            Method("Record", VoidType, StorageParameters()),
+            Method("Exists", BoolType, EntityPropertyValueParameters()),
+            Method("TryReserve", BoolType, EntityPropertyValueParameters()),
+            Method("Release", VoidType, EntityPropertyValueParameters()),
+            Method("Record", VoidType, EntityPropertyValueParameters()),
         ]);
 
-    private static IReadOnlyList<Parameter> StorageParameters() => [
+    private static IReadOnlyList<Parameter> EntityPropertyValueParameters() => [
         Param("entity", StrType),
         Param("property", StrType),
         Param("value", StrType),

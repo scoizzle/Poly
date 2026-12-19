@@ -14,7 +14,7 @@ internal static class RuntimeSupport {
             DomainFailureKindSupport.Definition(),
             .. DomainResultSupport.Build(),
             .. ActionScopeSupport.Build(),
-            .. StorageSupport.Build(),
+            .. PortSupport.Build(),
         ]);
 
     /// <summary>Every support type definition, in dependency-neutral declaration order.</summary>

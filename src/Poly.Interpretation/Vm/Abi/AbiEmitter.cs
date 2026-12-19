@@ -655,6 +655,9 @@ public static partial class AbiEmitter {
             && !closedSyntax.HasOpenTypeArguments
             && !(closedSyntax.GenericParameters.Any() && !closedSyntax.IsClosedGeneric))
             syntaxType = closedSyntax;
+        if (syntaxType is not null && IsOpenGenericReference(syntaxType))
+            throw new VmCompileRejectedException(
+                $"cannot construct '{syntaxType.FullName}' without a closed owner type.", at: n);
         if (syntaxType is not null) {
             seq.Add(Call(null, SyntaxTagHandleInfo, ctx.HeapLocal, ctx.RingVar(slot), Constant(syntaxType, typeof(AstTypeDefinition))));
             if (syntaxType.Form is TypeDeclarationForm.Record or TypeDeclarationForm.Class) {
@@ -690,7 +693,8 @@ public static partial class AbiEmitter {
         }
 
         var table = TryCompileAstCallable(
-            definition, definition.Body!, parameters, ctx, instanceSlot: true, rejection: out var rejection)
+            definition, definition.Body!, parameters, ctx, instanceSlot: true, rejection: out var rejection,
+            closedOwner: syntaxType)
             ?? throw new VmCompileRejectedException(
                 "AST constructor body could not be compiled. " + (rejection is null ? "" : VmCompileRejectedException.ReasonOf(rejection)));
         var inits = new List<Expression>(parameters.Count + 1) { ctx.RingVar(slot) };

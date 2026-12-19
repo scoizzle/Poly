@@ -669,7 +669,8 @@ public static partial class AbiEmitter {
                 if (HasComputedGetter(concrete)) {
                     var getter = concrete.Definition.Getter!;
                     var table = TryCompileAstCallable(
-                        getter, getter.Body!, [], ctx, instanceSlot: true, rejection: out var rejection);
+                        getter, getter.Body!, [], ctx, instanceSlot: true, rejection: out var rejection,
+                        closedOwner: ClosedOwnerForType(candidateType, ctx));
                     if (table is null)
                         throw new VmCompileRejectedException(
                             $"interface property getter '{candidateType.Name}.{concrete.Name}' could not be compiled. {Reason(rejection)}");
@@ -685,7 +686,8 @@ public static partial class AbiEmitter {
             else if (defaultProperty is not null) {
                 var getter = defaultProperty.Definition.Getter!;
                 var table = TryCompileAstCallable(
-                    getter, getter.Body!, [], ctx, instanceSlot: true, rejection: out var rejection);
+                    getter, getter.Body!, [], ctx, instanceSlot: true, rejection: out var rejection,
+                    closedOwner: ClosedOwnerForType(defaultInterface ?? candidateType, ctx));
                 if (table is null)
                     throw new VmCompileRejectedException(
                         $"interface default property getter '{defaultInterface!.Name}.{defaultProperty.Name}' could not be compiled. {Reason(rejection)}");
@@ -709,7 +711,8 @@ public static partial class AbiEmitter {
         if (interfaceProperty.Definition.Getter?.Body is not null) {
             var getter = interfaceProperty.Definition.Getter;
             var table = TryCompileAstCallable(
-                getter, getter.Body!, [], ctx, instanceSlot: true, rejection: out var rejection);
+                getter, getter.Body!, [], ctx, instanceSlot: true, rejection: out var rejection,
+                closedOwner: interfaceType.IsClosedGeneric ? interfaceType : ClosedOwnerForType(interfaceType, ctx));
             if (table is null)
                 throw new VmCompileRejectedException(
                     $"interface default property getter '{interfaceType.Name}.{interfaceProperty.Name}' could not be compiled. {Reason(rejection)}");
@@ -826,7 +829,8 @@ public static partial class AbiEmitter {
         var body = getter.Body
             ?? throw new VmCompileRejectedException($"property '{property.Name}' has no executable getter body on the VM.");
         var table = TryCompileAstCallable(
-            getter, body, [], ctx, instanceSlot: !property.IsStatic, rejection: out var rejection);
+            getter, body, [], ctx, instanceSlot: !property.IsStatic, rejection: out var rejection,
+            closedOwner: ClosedOwnerForType(property.DeclaringTypeDefinition as AstTypeDefinition, ctx));
         if (table is null)
             throw new VmCompileRejectedException(
                 $"property getter '{property.Name}' could not be compiled. {Reason(rejection)}");

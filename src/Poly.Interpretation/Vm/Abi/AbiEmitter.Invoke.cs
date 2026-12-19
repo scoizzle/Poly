@@ -1143,8 +1143,7 @@ public static partial class AbiEmitter {
             && !closed.HasOpenTypeArguments
             && !(closed.GenericParameters.Any() && !closed.IsClosedGeneric))
             return closed;
-        throw new VmCompileRejectedException(
-            $"method owner '{declaring.FullName}' remains open without a closed owner.", at: at);
+        return declaring;
     }
 
     private static Expression EmitAstInvoke(
@@ -1472,7 +1471,8 @@ public static partial class AbiEmitter {
                     $"sealed interface method '{interfaceType.Name}.{interfaceMethod.Name}' has no default body.");
             var table = TryCompileAstCallable(
                 interfaceMethod.DefinitionNode, body!, interfaceParameters, ctx,
-                instanceSlot: true, rejection: out var rejection)
+                instanceSlot: true, rejection: out var rejection,
+                closedOwner: interfaceType.IsClosedGeneric ? interfaceType : ClosedOwnerForType(interfaceType, ctx))
                 ?? throw new VmCompileRejectedException(
                     $"interface default method '{interfaceType.Name}.{interfaceMethod.Name}' could not be compiled. {Reason(rejection)}");
             var inits = new List<Expression>(args.Count + 1) { receiverWord };
@@ -1493,18 +1493,19 @@ public static partial class AbiEmitter {
                     continue;
                 if (declared.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
                     continue;
-                if (!SyntaxRuntime.IsAssignable(declared, interfaceType))
+                var candidate = ClosedInterfaceCandidate(declared, interfaceType);
+                if (candidate is null)
                     continue;
-                var concrete = FindConcreteMethodImplementation(declared, interfaceMethod, interfaceType);
+                var concrete = FindConcreteMethodImplementation(candidate, interfaceMethod, interfaceType);
                 if (concrete is not null) {
-                    branchTypes.Add((declared, concrete, null));
+                    branchTypes.Add((candidate, concrete, null));
                     continue;
                 }
-                var defaults = DefaultInterfaceMethods(declared, interfaceMethod, interfaceType);
+                var defaults = DefaultInterfaceMethods(candidate, interfaceMethod, interfaceType);
                 if (defaults.Count > 1)
                     throw new VmCompileRejectedException(
                         $"interface implementation '{declared.Name}.{interfaceMethod.Name}' is ambiguous: {defaults.Count} default implementations match.");
-                branchTypes.Add((declared, null, defaults.Count == 1 ? defaults[0] : null));
+                branchTypes.Add((candidate, null, defaults.Count == 1 ? defaults[0] : null));
             }
         }
         branchTypes.Sort((a, b) => InheritanceDepth(b.Type).CompareTo(InheritanceDepth(a.Type)));
@@ -1520,9 +1521,10 @@ public static partial class AbiEmitter {
             var (candidateType, concrete, defaultMethod) = branchTypes[i];
             Expression call;
             if (concrete is not null)
-                call = CompileInterfaceCall(candidateType, concrete, receiverWord, args, ctx);
+                call = CompileInterfaceCall(candidateType, concrete, receiverWord, args, ctx, candidateType);
             else if (defaultMethod is not null)
-                call = CompileInterfaceCall(defaultMethod.DeclaringTypeDefinition as AstTypeDefinition ?? candidateType, defaultMethod, receiverWord, args, ctx);
+                call = CompileInterfaceCall(candidateType, defaultMethod, receiverWord, args, ctx,
+                    interfaceType.IsClosedGeneric ? interfaceType : ClosedOwnerForType(candidateType, ctx));
             else
                 call = noImplementation;
             dispatch = Condition(
@@ -1560,16 +1562,29 @@ public static partial class AbiEmitter {
         return Block(seq);
     }
 
+    private static AstTypeDefinition? ClosedInterfaceCandidate(AstTypeDefinition declared, AstTypeDefinition interfaceType) {
+        if (SyntaxRuntime.IsAssignable(declared, interfaceType))
+            return declared;
+        if (!interfaceType.IsClosedGeneric
+            || interfaceType.ClosedTypeArguments is not { } arguments
+            || declared.GenericParameters.Count() != arguments.Count)
+            return null;
+        var closed = declared.CloseWithArguments(arguments);
+        return SyntaxRuntime.IsAssignable(closed, interfaceType) ? closed : null;
+    }
+
     private static Expression CompileInterfaceCall(
         AstTypeDefinition candidateType, AstMethodDefinition implementation,
-        Expression receiverWord, IReadOnlyList<Expression> args, Context ctx) {
+        Expression receiverWord, IReadOnlyList<Expression> args, Context ctx,
+        AstTypeDefinition? closedOwner = null) {
         var table = TryCompileAstCallable(
             implementation.DefinitionNode,
             implementation.DefinitionNode.Body!,
             implementation.DefinitionNode.Parameters ?? [],
             ctx,
             instanceSlot: true,
-            rejection: out var rejection);
+            rejection: out var rejection,
+            closedOwner: closedOwner);
         if (table is null)
             throw new VmCompileRejectedException(
                 $"interface implementation '{candidateType.Name}.{implementation.Name}' could not be compiled. {Reason(rejection)}");

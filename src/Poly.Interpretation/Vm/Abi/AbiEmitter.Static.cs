@@ -91,6 +91,18 @@ public static partial class AbiEmitter {
             $"generic type reference '{reference.FullName}' remains open without a closed owner.", at: at);
     }
 
+    private static AstTypeDefinition? ClosedOwnerForType(AstTypeDefinition? declaring, Context ctx) {
+        if (declaring is null)
+            return ctx.ClosedOwnerType;
+        if (!IsOpenGenericReference(declaring))
+            return declaring;
+        if (ctx.ClosedOwnerType is { IsClosedGeneric: true } owner
+            && declaring.CloseWithOwner(owner) is AstTypeDefinition closed
+            && !IsOpenGenericReference(closed))
+            return closed;
+        return ctx.ClosedOwnerType;
+    }
+
     private static AstTypeDefinition StaticOwner(AstFieldDefinition field, Context ctx, Node at) {
         var declaring = (AstTypeDefinition)field.DeclaringTypeDefinition;
         return CloseOwnerReference(declaring, ctx, at);
@@ -176,7 +188,15 @@ public static partial class AbiEmitter {
                 int slot = state.FieldSlot(field, type);
                 var fieldClr = FieldClrType(field, ctx);
                 using var scope = ctx.OpenRingScope();
-                var compiled = Compile(initializer, ctx);
+                var savedOwner = ctx.ClosedOwnerType;
+                ctx.ClosedOwnerType = type;
+                CompiledNode compiled;
+                try {
+                    compiled = Compile(initializer, ctx);
+                }
+                finally {
+                    ctx.ClosedOwnerType = savedOwner;
+                }
                 var read = compiled.RequireResult(initializer).Read(ctx);
                 var word = RingCodec.ToWord(read);
                 var stored = Block(

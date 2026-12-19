@@ -177,6 +177,7 @@ Poly.AbstractSyntax.Analysis.AstPropertyDefinition.TryGetCollectionElementType()
 Poly.AbstractSyntax.Analysis.AstTypeDefinition
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.AccessModifier.get -> Poly.Introspection.AccessModifier
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.ClosedTypeArguments.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeDefinition!>?
+Poly.AbstractSyntax.Analysis.AstTypeDefinition.CloseWithArguments(System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeDefinition!>! arguments) -> Poly.AbstractSyntax.Analysis.AstTypeDefinition!
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.CloseWithOwner(Poly.AbstractSyntax.Analysis.AstTypeDefinition? closedOwner) -> Poly.Introspection.ITypeDefinition?
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.HasForeignOpenTypeArguments.get -> bool
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.HasOpenTypeArguments.get -> bool

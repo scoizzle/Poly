@@ -237,7 +237,8 @@ public static partial class AbiEmitter {
                 var table = TryCompileAstCallable(
                     user.Definition, user.Definition.Body!,
                     user.Definition.Parameters ?? [], ctx, instanceSlot: true,
-                    rejection: out var rejection)
+                    rejection: out var rejection,
+                    closedOwner: ClosedOwnerForType(type, ctx))
                     ?? throw new VmCompileRejectedException(
                         $"record copy constructor could not be compiled. {Reason(rejection)}");
                 seq.Add(EmitCallFrame(
@@ -349,7 +350,8 @@ public static partial class AbiEmitter {
             var table = TryCompileAstCallable(
                 userTyped.DefinitionNode, userTyped.DefinitionNode.Body!,
                 userTyped.DefinitionNode.Parameters ?? [], ctx, instanceSlot: true,
-                rejection: out var rejection)
+                rejection: out var rejection,
+                closedOwner: ClosedOwnerForType(recordType, ctx))
                 ?? throw new VmCompileRejectedException(
                     $"record Equals body could not be compiled. {Reason(rejection)}");
             var isMatch = Call(RecordIsInstanceInfo, rightObj, Constant(recordType, typeof(AstTypeDefinition)));
@@ -403,7 +405,8 @@ public static partial class AbiEmitter {
                         var table = TryCompileAstCallable(
                             userTyped.DefinitionNode, userTyped.DefinitionNode.Body!,
                             userTyped.DefinitionNode.Parameters ?? [], ctx, instanceSlot: true,
-                            rejection: out var rejection)
+                            rejection: out var rejection,
+                            closedOwner: ClosedOwnerForType(recordType, ctx))
                             ?? throw new VmCompileRejectedException(
                                 $"record Equals body could not be compiled. {Reason(rejection)}");
                         var isMatch = Call(RecordIsInstanceInfo, argObj, Constant(recordType, typeof(AstTypeDefinition)));
@@ -520,7 +523,8 @@ public static partial class AbiEmitter {
             var table = TryCompileAstCallable(
                 userPrint.DefinitionNode, userPrint.DefinitionNode.Body!,
                 userPrint.DefinitionNode.Parameters ?? [], ctx, instanceSlot: true,
-                rejection: out var rejection)
+                rejection: out var rejection,
+                closedOwner: ClosedOwnerForType(recordType, ctx))
                 ?? throw new VmCompileRejectedException(
                     $"record PrintMembers body could not be compiled. {Reason(rejection)}");
             steps.Add(Assign(sbHandle, Convert(Call(ctx.HeapLocal, HeapAllocate, Convert(sb, typeof(object))), typeof(long))));
@@ -541,7 +545,8 @@ public static partial class AbiEmitter {
             if (members[i].ComputedProperty is { } computed) {
                 var getter = computed.Definition.Getter!;
                 var table = TryCompileAstCallable(
-                    getter, getter.Body!, [], ctx, instanceSlot: true, rejection: out var rejection)
+                    getter, getter.Body!, [], ctx, instanceSlot: true, rejection: out var rejection,
+                    closedOwner: ClosedOwnerForType(recordType, ctx))
                     ?? throw new VmCompileRejectedException(
                         $"record property getter '{computed.Name}' could not be compiled. {Reason(rejection)}");
                 var raw = EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), [receiverWord], ctx);
@@ -855,6 +860,7 @@ public static partial class AbiEmitter {
                             Mode = _mode,
                             Analysis = _analysis,
                             StaticState = _state,
+                            ClosedOwnerType = runtimeType,
                         };
                         var receiverObj = Parameter(typeof(object), "_recordObj");
                         var receiverWord = Parameter(typeof(long), "_recordWord");
@@ -906,6 +912,7 @@ public static partial class AbiEmitter {
                         Mode = _mode,
                         Analysis = _analysis,
                         StaticState = _state,
+                        ClosedOwnerType = runtimeType,
                     };
                     table = TryCompileAstCallable(
                         method.DefinitionNode,

@@ -281,6 +281,15 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
     /// <summary>Structural identity of this definition, including closed generic arguments.</summary>
     public string TypeIdentity => InterningKey;
 
+    /// <summary>Returns this generic definition closed over <paramref name="arguments"/>, interned on
+    /// its open declaration; returns this definition when the arity is not its own.</summary>
+    public AstTypeDefinition CloseWithArguments(IReadOnlyList<ITypeDefinition> arguments) {
+        var parameters = _node.GenericParameters;
+        if (parameters is null || parameters.Count == 0 || arguments.Count != parameters.Count)
+            return this;
+        return _openDefinition.Close(arguments);
+    }
+
     /// <summary>Substitutes the generic parameters of <paramref name="closedOwner"/> with its closed
     /// arguments throughout this type reference. Returns null when a type parameter from another owner
     /// (or an open generic declaration) remains.</summary>

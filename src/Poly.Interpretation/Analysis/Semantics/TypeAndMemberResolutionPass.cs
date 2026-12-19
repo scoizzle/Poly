@@ -1370,7 +1370,7 @@ internal static class MethodInvocationSemanticResolver {
 
     private sealed record CallCandidate(
         ITypeMethod Method, bool Expanded, ITypeDefinition[] ArgumentParameterTypes,
-        bool IsGeneric, int DeclaredParameterCount);
+        bool IsGeneric, int DeclaredParameterCount, bool UsesDefaultArguments);
     private sealed record AmbiguousCallMarker : IAnalysisMetadata {
         public static readonly AmbiguousCallMarker Instance = new();
     }
@@ -1435,13 +1435,15 @@ internal static class MethodInvocationSemanticResolver {
         return BetterConversionTarget(context, first, second);
     }
 
-    /// <summary>C# better function member (§12.6.4): better conversions per argument,
+    /// <summary>C# better function member (§12.6.4.3): better conversions per argument,
     /// then the tie-breakers in order: non-generic, normal form, more declared
-    /// parameters when both expanded, more specific parameter types.</summary>
+    /// parameters when both expanded, no default-argument use, more specific parameter types.</summary>
     internal static bool IsBetterFunctionMember(
         AnalysisContext context, IReadOnlyList<Node> arguments, ITypeDefinition?[] argumentTypes,
         ITypeDefinition[] firstParameters, bool firstExpanded, bool firstGeneric, int firstDeclaredCount,
-        ITypeDefinition[] secondParameters, bool secondExpanded, bool secondGeneric, int secondDeclaredCount) {
+        bool firstUsesDefaultArguments,
+        ITypeDefinition[] secondParameters, bool secondExpanded, bool secondGeneric, int secondDeclaredCount,
+        bool secondUsesDefaultArguments) {
         var firstBetter = false;
         var secondBetter = false;
         for (var i = 0; i < arguments.Count; i++) {
@@ -1466,6 +1468,8 @@ internal static class MethodInvocationSemanticResolver {
             return !firstExpanded;
         if (firstExpanded && secondExpanded && firstDeclaredCount != secondDeclaredCount)
             return firstDeclaredCount > secondDeclaredCount;
+        if (firstUsesDefaultArguments != secondUsesDefaultArguments)
+            return !firstUsesDefaultArguments;
         var firstMoreSpecific = true;
         var secondMoreSpecific = true;
         for (var i = 0; i < arguments.Count; i++) {
@@ -1504,7 +1508,8 @@ internal static class MethodInvocationSemanticResolver {
                 return false;
             parameterTypes[i] = parameterType;
         }
-        candidate = new CallCandidate(method, Expanded: false, parameterTypes, IsGenericMethod(method), parameters.Length);
+        candidate = new CallCandidate(method, Expanded: false, parameterTypes, IsGenericMethod(method),
+            parameters.Length, UsesDefaultArguments: invoke.Arguments.Length < parameters.Length);
         return true;
     }
 
@@ -1555,7 +1560,7 @@ internal static class MethodInvocationSemanticResolver {
         }
         if (fits)
             yield return new CallCandidate(method, Expanded: true, parameterTypes,
-                IsGenericMethod(method), parameters.Length);
+                IsGenericMethod(method), parameters.Length, UsesDefaultArguments: invoke.Arguments.Length < fixedCount);
     }
 
     private static List<CallCandidate> BestCSharpCandidates(
@@ -1566,7 +1571,9 @@ internal static class MethodInvocationSemanticResolver {
                 && IsBetterFunctionMember(
                     context, invoke.Arguments, argumentTypes,
                     other.ArgumentParameterTypes, other.Expanded, other.IsGeneric, other.DeclaredParameterCount,
-                    candidate.ArgumentParameterTypes, candidate.Expanded, candidate.IsGeneric, candidate.DeclaredParameterCount)))
+                    other.UsesDefaultArguments,
+                    candidate.ArgumentParameterTypes, candidate.Expanded, candidate.IsGeneric, candidate.DeclaredParameterCount,
+                    candidate.UsesDefaultArguments)))
             .ToList();
     }
 
@@ -1800,7 +1807,7 @@ internal static class MethodInvocationSemanticResolver {
 internal static class ConstructorInvocationSemanticResolver {
     private sealed record ConstructorCandidate(
         ITypeConstructor Constructor, bool Expanded, ITypeDefinition[] ArgumentParameterTypes,
-        int DeclaredParameterCount);
+        int DeclaredParameterCount, bool UsesDefaultArguments);
     private sealed record AmbiguousConstructorMarker : IAnalysisMetadata {
         public static readonly AmbiguousConstructorMarker Instance = new();
     }
@@ -1862,7 +1869,9 @@ internal static class ConstructorInvocationSemanticResolver {
                 && MethodInvocationSemanticResolver.IsBetterFunctionMember(
                     context, arguments, argumentTypes,
                     other.ArgumentParameterTypes, other.Expanded, false, other.DeclaredParameterCount,
-                    candidate.ArgumentParameterTypes, candidate.Expanded, false, candidate.DeclaredParameterCount)))
+                    other.UsesDefaultArguments,
+                    candidate.ArgumentParameterTypes, candidate.Expanded, false, candidate.DeclaredParameterCount,
+                    candidate.UsesDefaultArguments)))
             .ToList();
         if (winners.Count == 1) {
             paramsExpanded = winners[0].Expanded;
@@ -1918,7 +1927,8 @@ internal static class ConstructorInvocationSemanticResolver {
                 return false;
             parameterTypes[i] = parameterType;
         }
-        candidate = new ConstructorCandidate(constructor, Expanded: false, parameterTypes, parameters.Length);
+        candidate = new ConstructorCandidate(constructor, Expanded: false, parameterTypes, parameters.Length,
+            UsesDefaultArguments: arguments.Count < parameters.Length);
         return true;
     }
 
@@ -1973,7 +1983,8 @@ internal static class ConstructorInvocationSemanticResolver {
             }
         }
         if (fits)
-            yield return new ConstructorCandidate(constructor, Expanded: true, parameterTypes, parameters.Length);
+            yield return new ConstructorCandidate(constructor, Expanded: true, parameterTypes, parameters.Length,
+                UsesDefaultArguments: arguments.Count < fixedCount);
     }
 
     /// <summary>

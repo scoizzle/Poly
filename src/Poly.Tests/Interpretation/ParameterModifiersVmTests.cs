@@ -1313,4 +1313,67 @@ public class ParameterModifiersVmTests {
         var write = Errors(writeSource).Single(d => d.Code == "CS1628");
         await Assert.That(write.Node).IsTypeOf<Lambda>();
     }
+
+    [Test]
+    public async Task Params_NoDefaultArguments_BeatsDefaultArguments_Method() {
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public string M(int a) => "one";
+
+                public string M(int a, int b = 0) => "two";
+
+                public string M(params string[] xs) => "params";
+
+                public static string Run()
+                {
+                    var ops = new Ops();
+                    return ops.M(1);
+                }
+            }
+            """;
+        await AssertBothSides(source, "one");
+    }
+
+    [Test]
+    public async Task Params_NoDefaultArguments_BeatsDefaultArguments_Constructor() {
+        const string source = """
+            public class C
+            {
+                public string S;
+
+                public C(int a)
+                {
+                    this.S = "one";
+                }
+
+                public C(int a, int b = 0)
+                {
+                    this.S = "two";
+                }
+
+                public C(params string[] xs)
+                {
+                    this.S = "params";
+                }
+            }
+
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public static string Run()
+                {
+                    return new C(1).S;
+                }
+            }
+            """;
+        await AssertBothSides(source, "one");
+    }
 }

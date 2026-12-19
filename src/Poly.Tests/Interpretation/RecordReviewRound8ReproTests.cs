@@ -61,22 +61,9 @@ public class RecordReviewRound8ReproTests {
     // InvalidOperationException naming the storage type ("Type 'Dictionary`2' does not define method 'F'").
 
     private static async Task AssertRoslynOrPositionedRefusal(string source, string expected) {
-        VmProgram program;
-        try {
-            program = Compile(source);
-        }
-        catch (VmCompileRejectedException rejected) {
-            await Assert.That(rejected.At).IsNotNull();
-            return;
-        }
-        try {
-            using var exec = Interpreter.Execute(program, _ => { });
-            await Assert.That(exec.Result.Value?.ToString() ?? "<null>").IsEqualTo(expected);
-        }
-        catch (VmCompileRejectedException rejected) {
-            await Assert.That(rejected.At).IsNotNull();
-            await Assert.That(rejected.InnerException).IsTypeOf<VmCompileRejectedException>();
-        }
+        var program = Compile(source);
+        using var exec = Interpreter.Execute(program, _ => { });
+        await Assert.That(exec.Result.Value?.ToString() ?? "<null>").IsEqualTo(expected);
     }
 
     private static async Task AssertPositionedDispatchRefusal(string source, string expectedNode) {

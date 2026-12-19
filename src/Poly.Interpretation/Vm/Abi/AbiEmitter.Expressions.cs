@@ -530,7 +530,7 @@ public static partial class AbiEmitter {
                 throw new InvalidOperationException(
                     $"Member '{m.MemberName}' on a type name must resolve as a static member.");
             if (resolved is AstFieldDefinition storedField && IsStoredStaticField(storedField))
-                return EmitStaticFieldRead(storedField, ctx);
+                return EmitStaticFieldRead(storedField, ctx, m);
             if (resolved is AstPropertyDefinition staticProperty) {
                 if (!HasComputedGetter(staticProperty))
                     throw new VmCompileRejectedException(
@@ -546,7 +546,7 @@ public static partial class AbiEmitter {
 
         if (resolved?.LifetimeModifier == LifetimeModifier.Static) {
             if (resolved is AstFieldDefinition storedField && IsStoredStaticField(storedField))
-                return Block([.. ring.Steps, EmitStaticFieldRead(storedField, ctx)]);
+                return Block([.. ring.Steps, EmitStaticFieldRead(storedField, ctx, m)]);
             if (resolved is AstPropertyDefinition staticProperty) {
                 if (!HasComputedGetter(staticProperty))
                     throw new VmCompileRejectedException(

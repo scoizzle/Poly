@@ -162,7 +162,7 @@ public static partial class AbiEmitter {
                         rejection: out var rejection,
                         asyncReturn: asyncReturn,
                         iteratorElement: iteratorElement,
-                        closedOwner: astMethod.DeclaringTypeDefinition as AstTypeDefinition);
+                        closedOwner: ClosedCallOwner(astMethod.DeclaringTypeDefinition as AstTypeDefinition, ctx, invoke));
                     if (table is not null)
                         return EmitAstInvoke(invoke, member, astMethod, table, ctx, iteratorElement);
                     // The body exists and resolved to this AST method, so a name-dispatched
@@ -1133,6 +1133,20 @@ public static partial class AbiEmitter {
         return node.AnyChild(ContainsYield);
     }
 
+    private static AstTypeDefinition? ClosedCallOwner(AstTypeDefinition? declaring, Context ctx, Node at) {
+        if (declaring is null)
+            return null;
+        if (!declaring.HasOpenTypeArguments && !(declaring.GenericParameters.Any() && !declaring.IsClosedGeneric))
+            return declaring;
+        if (ctx.ClosedOwnerType is { IsClosedGeneric: true } currentOwner
+            && declaring.CloseWithOwner(currentOwner) is AstTypeDefinition closed
+            && !closed.HasOpenTypeArguments
+            && !(closed.GenericParameters.Any() && !closed.IsClosedGeneric))
+            return closed;
+        throw new VmCompileRejectedException(
+            $"method owner '{declaring.FullName}' remains open without a closed owner.", at: at);
+    }
+
     private static Expression EmitAstInvoke(
         Invoke invoke, Member member, AstMethodDefinition method, Action<VmState>[] table, Context ctx,
         Type? iteratorElement = null) {
@@ -1225,7 +1239,7 @@ public static partial class AbiEmitter {
         var closedKey = closedOwner is { IsClosedGeneric: true } ? closedOwner : null;
         if (closedKey is not null) {
             foreach (var entry in state.ClosedCallables) {
-                if (ReferenceEquals(entry.Key, key) && entry.Mode == mode && ReferenceEquals(entry.Owner, closedKey))
+                if (ReferenceEquals(entry.Key, key) && entry.Mode == mode && string.Equals(entry.Owner?.TypeIdentity, closedKey?.TypeIdentity, StringComparison.Ordinal))
                     return entry.Slot;
             }
         }
@@ -1233,7 +1247,7 @@ public static partial class AbiEmitter {
             return done;
         var pending = state.Pending;
         foreach (var entry in pending) {
-            if (ReferenceEquals(entry.Key, key) && entry.Mode == mode && ReferenceEquals(entry.Owner, closedKey))
+            if (ReferenceEquals(entry.Key, key) && entry.Mode == mode && string.Equals(entry.Owner?.TypeIdentity, closedKey?.TypeIdentity, StringComparison.Ordinal))
                 return entry.Slot;
         }
         // The compile started from link 1, so this callee is link _astInlineDepth + 1. Depth, not the

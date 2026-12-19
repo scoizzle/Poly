@@ -175,7 +175,7 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
 
     public AstTypeDefinition(TypeDefinitionNode node, ITypeNameLookup resolver, ITypeSystem system)
         : this(node, resolver, system, substitutions: null,
-            openId: global::System.Threading.Interlocked.Increment(ref _nextOpenId)) {
+            openId: global::System.Threading.Interlocked.Increment(ref _nextOpenId), openDefinition: null) {
     }
 
     private AstTypeDefinition(
@@ -183,12 +183,14 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
         ITypeNameLookup resolver,
         ITypeSystem system,
         IReadOnlyDictionary<string, ITypeDefinition>? substitutions,
-        long openId) {
+        long openId,
+        AstTypeDefinition? openDefinition) {
         _node = node;
         _resolver = resolver;
         _system = system;
         _substitutions = substitutions;
         _openId = openId;
+        _openDefinition = openDefinition ?? this;
         _baseType = new(() => _node.BaseType is null ? null : ResolveType(_node.BaseType));
         _interfaces = new(() => _node.Interfaces?.Select(ResolveType).ToArray() ?? []);
         _genericParameters = new(() => MapParameters(_node.GenericParameters));
@@ -227,7 +229,7 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
             var substitutions = new Dictionary<string, ITypeDefinition>(StringComparer.Ordinal);
             for (var i = 0; i < parameters.Count; i++)
                 substitutions[parameters[i].Name] = arguments[i];
-            var closed = new AstTypeDefinition(_node, _resolver, _system, substitutions, _openId);
+            var closed = new AstTypeDefinition(_node, _resolver, _system, substitutions, _openId, _openDefinition);
             _closures[key] = closed;
             return closed;
         }
@@ -270,8 +272,76 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
             ? ast.InterningKey
             : $"clr:{declaring.GetRuntimeTypeOrThrow()}";
 
+    /// <summary>Closed owner this definition was interned from (itself for an open declaration).</summary>
+    private readonly AstTypeDefinition _openDefinition;
+
     /// <summary>True when this is a closed generic view over <see cref="Syntax"/> with concrete arguments.</summary>
     public bool IsClosedGeneric => _substitutions is not null;
+
+    /// <summary>Structural identity of this definition, including closed generic arguments.</summary>
+    public string TypeIdentity => InterningKey;
+
+    /// <summary>Substitutes the generic parameters of <paramref name="closedOwner"/> with its closed
+    /// arguments throughout this type reference. Returns null when a type parameter from another owner
+    /// (or an open generic declaration) remains.</summary>
+    public ITypeDefinition? CloseWithOwner(AstTypeDefinition? closedOwner) {
+        Dictionary<string, ITypeDefinition>? map = null;
+        if (closedOwner is { IsClosedGeneric: true }
+            && closedOwner.Syntax.GenericParameters is { Count: > 0 } ownerParameters
+            && closedOwner.ClosedTypeArguments is { } ownerArguments
+            && ownerArguments.Count == ownerParameters.Count) {
+            map = new Dictionary<string, ITypeDefinition>(StringComparer.Ordinal);
+            for (var i = 0; i < ownerParameters.Count; i++)
+                map[ownerParameters[i].Name] = ownerArguments[i];
+        }
+        return SubstituteOwnerParameters(this, map, closedOwner);
+    }
+
+    private static ITypeDefinition? SubstituteOwnerParameters(
+        ITypeDefinition type, Dictionary<string, ITypeDefinition>? map, AstTypeDefinition? closedOwner) {
+        switch (type) {
+            case AstGenericParameterTypeDefinition parameter:
+                if (map is not null
+                    && parameter.DeclaringType is AstTypeDefinition declaring
+                    && closedOwner is not null
+                    && ReferenceEquals(declaring.Syntax, closedOwner.Syntax)
+                    && map.TryGetValue(parameter.Name, out var mapped))
+                    return mapped;
+                return null;
+            case AstCollectionTypeDefinition collection: {
+                    var element = SubstituteOwnerParameters(collection.ElementType, map, closedOwner);
+                    if (element is null)
+                        return null;
+                    return ReferenceEquals(element, collection.ElementType)
+                        ? collection
+                        : AstTypeReferenceResolver.CloseCollection(element, collection.Kind);
+                }
+            case AstTypeDefinition ast: {
+                    if (!ast.GenericParameters.Any())
+                        return ast;
+                    if (closedOwner is not null
+                        && !ast.IsClosedGeneric
+                        && ReferenceEquals(ast.Syntax, closedOwner.Syntax))
+                        return closedOwner;
+                    if (!ast.IsClosedGeneric || ast.ClosedTypeArguments is not { } arguments)
+                        return null;
+                    var substituted = new ITypeDefinition[arguments.Count];
+                    var changed = false;
+                    for (var i = 0; i < arguments.Count; i++) {
+                        var argument = SubstituteOwnerParameters(arguments[i], map, closedOwner);
+                        if (argument is null)
+                            return null;
+                        substituted[i] = argument;
+                        changed |= !ReferenceEquals(argument, arguments[i]);
+                    }
+                    if (!changed)
+                        return ast;
+                    return ast._openDefinition.Close(substituted);
+                }
+            default:
+                return type;
+        }
+    }
 
     /// <summary>The concrete closed type arguments of a closed generic view, or null for an open declaration.</summary>
     public IReadOnlyList<ITypeDefinition>? ClosedTypeArguments {
@@ -1320,7 +1390,7 @@ public static class AstTypeReferenceResolver {
         }
     }
 
-    private static ITypeDefinition CloseCollection(
+    internal static ITypeDefinition CloseCollection(
         ITypeDefinition element,
         CollectionKind kind) {
         if (element is AstTypeDefinition or AstCollectionTypeDefinition or AstGenericParameterTypeDefinition)

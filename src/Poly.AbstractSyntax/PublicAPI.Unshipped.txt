@@ -177,6 +177,7 @@ Poly.AbstractSyntax.Analysis.AstPropertyDefinition.TryGetCollectionElementType()
 Poly.AbstractSyntax.Analysis.AstTypeDefinition
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.AccessModifier.get -> Poly.Introspection.AccessModifier
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.ClosedTypeArguments.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeDefinition!>?
+Poly.AbstractSyntax.Analysis.AstTypeDefinition.CloseWithOwner(Poly.AbstractSyntax.Analysis.AstTypeDefinition? closedOwner) -> Poly.Introspection.ITypeDefinition?
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.HasForeignOpenTypeArguments.get -> bool
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.HasOpenTypeArguments.get -> bool
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.IsClosedGeneric.get -> bool
@@ -197,6 +198,7 @@ Poly.AbstractSyntax.Analysis.AstTypeDefinition.Properties.get -> System.Collecti
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.RuntimeType.get -> System.Type!
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.Syntax.get -> Poly.AbstractSyntax.Nodes.TypeDefinitionNode!
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.System.get -> Poly.Introspection.ITypeSystem!
+Poly.AbstractSyntax.Analysis.AstTypeDefinition.TypeIdentity.get -> string!
 Poly.AbstractSyntax.Analysis.AstTypeIdentity
 Poly.AbstractSyntax.Analysis.AstTypeReferenceResolver
 Poly.AbstractSyntax.Analysis.AstTypeRegistry

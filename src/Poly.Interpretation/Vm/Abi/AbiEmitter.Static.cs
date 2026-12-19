@@ -76,18 +76,29 @@ public static partial class AbiEmitter {
         && !(field.Definition.IsConst
             && field.Definition.DefaultValue is Poly.AbstractSyntax.Nodes.Constant);
 
-    private static AstTypeDefinition StaticOwner(AstFieldDefinition field, Context ctx) {
-        var declaring = (AstTypeDefinition)field.DeclaringTypeDefinition;
-        return declaring.HasOpenTypeArguments
-            && ctx.ClosedOwnerType is { IsClosedGeneric: true } closed
-            && ReferenceEquals(closed.Syntax, declaring.Syntax)
-            ? closed
-            : declaring;
+    private static bool IsOpenGenericReference(AstTypeDefinition type) =>
+        type.HasOpenTypeArguments
+        || (type.GenericParameters.Any() && !type.IsClosedGeneric);
+
+    private static AstTypeDefinition CloseOwnerReference(AstTypeDefinition reference, Context ctx, Node at) {
+        if (!IsOpenGenericReference(reference))
+            return reference;
+        if (ctx.ClosedOwnerType is { IsClosedGeneric: true } currentOwner
+            && reference.CloseWithOwner(currentOwner) is AstTypeDefinition closed
+            && !IsOpenGenericReference(closed))
+            return closed;
+        throw new VmCompileRejectedException(
+            $"generic type reference '{reference.FullName}' remains open without a closed owner.", at: at);
     }
 
-    private static Expression EmitStaticFieldRead(AstFieldDefinition field, Context ctx) {
+    private static AstTypeDefinition StaticOwner(AstFieldDefinition field, Context ctx, Node at) {
+        var declaring = (AstTypeDefinition)field.DeclaringTypeDefinition;
+        return CloseOwnerReference(declaring, ctx, at);
+    }
+
+    private static Expression EmitStaticFieldRead(AstFieldDefinition field, Context ctx, Node at) {
         var state = RequireStaticState(ctx);
-        var declaring = StaticOwner(field, ctx);
+        var declaring = StaticOwner(field, ctx, at);
         var storage = Constant(state.Storage, typeof(VmStaticStorage));
         int slot = state.FieldSlot(field, declaring);
         int resultSlot = ctx.AllocSlot();
@@ -108,7 +119,7 @@ public static partial class AbiEmitter {
             throw new VmCompileRejectedException(
                 $"static field '{field.Name}' is readonly and cannot be assigned.");
         var state = RequireStaticState(ctx);
-        var declaring = StaticOwner(field, ctx);
+        var declaring = StaticOwner(field, ctx, member);
         var storage = Constant(state.Storage, typeof(VmStaticStorage));
         int slot = state.FieldSlot(field, declaring);
         var fieldClr = FieldClrType(field, ctx);
@@ -141,9 +152,10 @@ public static partial class AbiEmitter {
         var state = RequireStaticState(ctx);
         int id = state.TypeId(type);
         var storage = Constant(state.Storage, typeof(VmStaticStorage));
-        if (state.CompilingInitializers.Contains(type))
+        var identity = type.TypeIdentity;
+        if (state.CompilingInitializers.Contains(identity))
             return Empty();
-        state.CompilingInitializers.Add(type);
+        state.CompilingInitializers.Add(identity);
         try {
             var steps = new List<Expression>();
             var staticFields = type.Fields.OfType<AstFieldDefinition>()
@@ -186,7 +198,7 @@ public static partial class AbiEmitter {
             return guarded;
         }
         finally {
-            state.CompilingInitializers.Remove(type);
+            state.CompilingInitializers.Remove(identity);
         }
     }
 }

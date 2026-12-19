@@ -1378,6 +1378,11 @@ public static partial class AbiEmitter {
         var ring = ctx.OpenRing();
         var result = ring.AddValue(CompileNode(ret.Value, ctx));
         Expression value = result.Read;
+        if (ctx.DeclaredReturn is { } declaredReturn
+            && Nullable.GetUnderlyingType(declaredReturn) is not null)
+            value = RingCodec.ToFrame(
+                AsNullableOperand(ret.Value, value, declaredReturn, ctx),
+                declaredReturn, ctx.HeapLocal);
         if (ctx.AsyncReturn is not null)
             value = WrapAsyncResult(value, ctx.AsyncReturn, ctx, ret.Value);
 

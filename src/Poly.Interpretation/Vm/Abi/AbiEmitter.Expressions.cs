@@ -584,31 +584,43 @@ public static partial class AbiEmitter {
 
         if (resolved is not null) {
             var declaringTypeDef = resolved.DeclaringTypeDefinition;
-            var inlineClr = declaringTypeDef is ClrTypeDefinition clrDef
-                && clrDef.RuntimeType.IsValueType
-                && RingCodec.IsInline(clrDef.RuntimeType)
-                ? clrDef.RuntimeType
+            var declaringClr = declaringTypeDef is ClrTypeDefinition declaringDefinition
+                ? declaringDefinition.RuntimeType
+                : null;
+            // A Nullable<T> receiver is a value, not a reference: an absent value still
+            // has HasValue / GetValueOrDefault, so it is decoded, never null-guarded.
+            var nullableReceiver = declaringClr is not null
+                && Nullable.GetUnderlyingType(declaringClr) is not null;
+            var inlineClr = declaringClr is not null
+                && (RingCodec.IsInline(declaringClr) || nullableReceiver)
+                ? declaringClr
                 : null;
 
             Expression instanceObj;
             if (inlineClr is not null) {
                 // A temporal word is not a boxed long. DateTime.Year needs the value.
-                instanceObj = LocalType.Of(inlineClr) is LocalType.TemporalLocal { IsWord: true }
+                instanceObj = nullableReceiver
                     ? Convert(
-                        LocalType.Decode(instanceSlot.Read, inlineClr, inlineClr, ctx.HeapLocal),
+                        LocalType.Of(inlineClr).FromWord(instanceSlot.Read, inlineClr, ctx.HeapLocal),
                         typeof(object))
-                    : Convert(instanceSlot.Read, typeof(object));
+                    : LocalType.Of(inlineClr) is LocalType.TemporalLocal { IsWord: true }
+                        ? Convert(
+                            LocalType.Decode(instanceSlot.Read, inlineClr, inlineClr, ctx.HeapLocal),
+                            typeof(object))
+                        : Convert(instanceSlot.Read, typeof(object));
             }
             else {
                 instanceObj = Call(ctx.HeapLocal,
                     HeapUnsafeGet,
                     Convert(instanceSlot.Read, typeof(int)));
             }
-            var prelude = ring.Then(
-                IfThen(
-                    Equal(instanceObj, Constant(null, typeof(object))),
-                    Throw(New(InvalidOperationExceptionStringCtor,
-                        Constant($"Member '{m.MemberName}' requires a non-null instance.")))));
+            var prelude = nullableReceiver
+                ? ring.Then(Empty())
+                : ring.Then(
+                    IfThen(
+                        Equal(instanceObj, Constant(null, typeof(object))),
+                        Throw(New(InvalidOperationExceptionStringCtor,
+                            Constant($"Member '{m.MemberName}' requires a non-null instance.")))));
             return EmitResolvedMember(resolved, instanceObj, ring.Base, ctx, prelude);
         }
 

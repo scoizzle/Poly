@@ -98,15 +98,23 @@ public sealed class DecisionTableScenario {
 
 /// <summary>
 /// Generic generator of the decision-table rows for a domain: a neutral Create per entity, one
-/// violating Create per declared constraint, an unknown enum value per enum property, and one
-/// Invoke per action. The generator reads only ontology facts and synthesises plain host data;
-/// it never predicts outcomes.
+/// violating Create per declared constraint on a Create input, an unknown enum value per enum
+/// property, and one Invoke per action. Rows come from ontology facts only; policies, subscriptions
+/// and OnEntry/OnExit effects get no rows of their own. The generator synthesises plain host data
+/// and never predicts outcomes; a value it cannot synthesise throws rather than silently dropping
+/// a row, and <see cref="DecisionTableExclusions.All"/> removes rows explicitly recorded as excluded.
 /// </summary>
 public static class DecisionTable {
     public static IReadOnlyList<DecisionTableRow> Rows(string domainName, Domain domain) {
         ArgumentException.ThrowIfNullOrWhiteSpace(domainName);
         ArgumentNullException.ThrowIfNull(domain);
         var facts = new DecisionTableFacts(domain);
+        var excluded = DecisionTableExclusions.All
+            .Where(entry => string.Equals(entry.Domain, domainName, StringComparison.Ordinal))
+            .ToList();
+        bool IsExcluded(string entityName, string action) => excluded.Any(entry =>
+            string.Equals(entry.Entity, entityName, StringComparison.Ordinal)
+            && string.Equals(entry.Action, action, StringComparison.Ordinal));
         var rows = new List<DecisionTableRow>();
         foreach (var entity in domain.Types.OfType<Entity>()) {
             var used = new HashSet<string>(StringComparer.Ordinal);
@@ -120,11 +128,15 @@ public static class DecisionTable {
             }
             int NextSeed() => rows.Count * 11 + 1;
 
-            var createSeed = NextSeed();
-            Add("create", "create",
-                side => new CreationRun(side, facts, createSeed).CreateEntity(entity.Name));
+            if (!IsExcluded(entity.Name, "")) {
+                var createSeed = NextSeed();
+                Add("create", "create",
+                    side => new CreationRun(side, facts, createSeed).CreateEntity(entity.Name));
+            }
 
             foreach (var property in entity.Properties) {
+                if (DecisionTableFacts.IsEntryAssigned(entity, property))
+                    continue;
                 var name = property.Name;
                 foreach (var range in property.Constraints.OfType<RangeConstraint>()) {
                     if (range.Minimum is not null) {
@@ -174,6 +186,8 @@ public static class DecisionTable {
             }
 
             foreach (var action in ActionsOf(entity)) {
+                if (IsExcluded(entity.Name, action.Name))
+                    continue;
                 var seed = NextSeed();
                 Add($"action:{action.Name}", "action", side => {
                     var run = new CreationRun(side, facts, seed);
@@ -189,12 +203,6 @@ public static class DecisionTable {
         return rows;
     }
 
-    /// <summary>Every entity name in declaration order.</summary>
-    public static IReadOnlyList<string> Entities(Domain domain) {
-        ArgumentNullException.ThrowIfNull(domain);
-        return [.. domain.Types.OfType<Entity>().Select(e => e.Name)];
-    }
-
     /// <summary>Every distinct action name an entity declares at entity or stage level, in declaration order.</summary>
     public static IReadOnlyList<string> ActionNames(Entity entity) {
         ArgumentNullException.ThrowIfNull(entity);
@@ -205,6 +213,48 @@ public static class DecisionTable {
         DecisionTableFacts facts, Entity entity, string property, object? value, int seed) =>
         side => new CreationRun(side, facts, seed).CreateEntity(
             entity.Name, new Dictionary<string, object?> { [property] = value });
+
+    /// <summary>
+    /// The divergence messages for one row: the typed outcome differences that are neither empty
+    /// nor covered exactly by a <see cref="KnownDomainDivergences"/> entry. Empty when the sides agree.
+    /// </summary>
+    public static IReadOnlyList<string> DivergenceProblems(DecisionTableResult result) {
+        ArgumentNullException.ThrowIfNull(result);
+        var differences = TypedDifferences(result.Simulate, result.Printed);
+        if (differences.Count == 0)
+            return [];
+        var listed = KnownDomainDivergences.All
+            .Where(entry => string.Equals(entry.Scenario, result.Row.Scenario, StringComparison.Ordinal)
+                && entry.Sides.SequenceEqual(["simulate", "printed"], StringComparer.Ordinal))
+            .ToList();
+        if (listed.Count == 0)
+            return [$"{result.Row.Scenario}: unlisted divergence: {Describe(result.Simulate, result.Printed, differences)}"];
+        var expected = listed[0].ExpectedDifference.Where(difference => IsCompared(difference.Field)).ToList();
+        return [.. ParityDifferenceSet.Compare(expected, differences)
+            .Select(drift => $"{result.Row.Scenario}: {drift.Kind}: {drift.Detail}")];
+    }
+
+    static IReadOnlyList<ParityDifference> TypedDifferences(
+        IReadOnlyList<ParityOutcome> simulate, IReadOnlyList<ParityOutcome> printed) =>
+        [.. ParityScenario.DifferenceSet(simulate, printed).Where(difference => IsCompared(difference.Field))];
+
+    static bool IsCompared(string field) =>
+        field is "stepCount" or "success" or "exceptionType" or "failureKind" or "failurePath" or "failureGuard"
+        || field.StartsWith("state:", StringComparison.Ordinal);
+
+    static string Describe(
+        IReadOnlyList<ParityOutcome> simulate, IReadOnlyList<ParityOutcome> printed,
+        IReadOnlyList<ParityDifference> differences) =>
+        string.Join("; ", differences.Select(difference => difference.ToString()))
+        + "\n  simulate: " + string.Join(" | ", simulate.Select(outcome =>
+            $"{outcome.Step}: ok={outcome.Success} kind={outcome.FailureKind} path={outcome.FailurePath} "
+            + $"guard={outcome.FailureGuard} ex={outcome.ExceptionType} state={FormatState(outcome.State)}"))
+        + "\n  printed: " + string.Join(" | ", printed.Select(outcome =>
+            $"{outcome.Step}: ok={outcome.Success} kind={outcome.FailureKind} path={outcome.FailurePath} "
+            + $"guard={outcome.FailureGuard} ex={outcome.ExceptionType} state={FormatState(outcome.State)}"));
+
+    static string FormatState(IReadOnlyDictionary<string, string?> state) =>
+        string.Join(",", state.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
 
     static IReadOnlyList<Poly.DomainModeling.Ontology.Action> ActionsOf(Entity entity) {
         var seen = new HashSet<string>(StringComparer.Ordinal);

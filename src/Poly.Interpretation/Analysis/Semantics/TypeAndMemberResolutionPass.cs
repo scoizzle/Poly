@@ -35,6 +35,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             }
             stack.Types.Push(definition);
             try {
+                TypeDefinitionNodeAnalyzer.ValidateInterfaceImplementation(context, typeDefinition, definition);
                 AnalyzeNode(context, node);
             }
             finally {
@@ -247,10 +248,13 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             Member memberAccess => ResolveMemberAccessType(context, memberAccess),
             Invoke methodInv => ResolveMethodInvocationType(context, methodInv),
             New @new => ResolveConstructorInvocationType(context, @new),
+            WithExpression withExpression => ResolveWithExpressionType(context, withExpression),
             NewArray newArr => ResolveNewArrayType(context, newArr),
             IndexAccess indexAccess => ResolveIndexAccessType(context, indexAccess),
             TypeDefinitionReference typeDefRef => typeDefRef.TypeDefinition,
+            BaseConstructorInvocationNode baseInvocation => ResolveBaseConstructorInvocation(context, baseInvocation),
             NamedTypeReference named => ResolveNamedReference(context, named),
+            CollectionTypeReference collection => ResolveCollectionReference(context, collection),
             OptionalTypeReference optional => ResolveOptionalType(context, optional),
             TypeReference typeRef => context.TypeSystem.Resolve(typeRef.TypeName),
             TypeCast cast => ResolveNodeType(context, cast.TargetTypeReference),
@@ -297,6 +301,18 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         }
         catch (ArgumentException) {
             return definition;
+        }
+    }
+
+    private static ITypeDefinition? ResolveCollectionReference(AnalysisContext context, CollectionTypeReference collection) {
+        var element = ResolveNodeType(context, collection.ElementType);
+        if (element is null)
+            return null;
+        try {
+            return AstTypeReferenceResolver.TryResolve(collection, context.Layer, context.TypeSystem, CurrentEnclosing(context));
+        }
+        catch (InvalidOperationException) {
+            return null;
         }
     }
 
@@ -462,6 +478,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     private static ITypeDefinition? ResolveMemberAccessType(
         AnalysisContext context,
         Member memberAccess) {
+        var isBaseAccess = memberAccess.Value is BaseConstructorInvocationNode;
         var instanceType = ResolveNodeType(context, memberAccess.Value);
         if (instanceType == null) {
             // A dotted CLR type name (`System.String`, `System.Threading.Tasks.Task`) is
@@ -488,7 +505,21 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         }
 
         // A constructor is a member (#998 T11) named after its type, but member access never reaches one.
-        var member = instanceType.Members.WithName(memberAccess.MemberName).FirstOrDefault(static m => m is not ITypeConstructor);
+        ITypeMember? member;
+        if (isBaseAccess) {
+            member = FindBaseMember(instanceType, memberAccess.MemberName);
+            if (member is null) {
+                var objectType = ObjectDefinition(context);
+                member = objectType?.Members.WithName(memberAccess.MemberName)
+                    .FirstOrDefault(static m => m is not ITypeConstructor);
+                if (member is not null && objectType is not null)
+                    instanceType = objectType;
+            }
+        }
+        else {
+            member = instanceType.Members.WithName(memberAccess.MemberName)
+                .FirstOrDefault(static m => m is not ITypeConstructor);
+        }
         if (member is null)
             context.ReportError(memberAccess, $"Type '{instanceType.Name}' does not contain a member named '{memberAccess.MemberName}'.");
         else
@@ -540,14 +571,89 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         }
 
         var method = MethodInvocationSemanticResolver.ResolveMethod(context, invoke);
-        if (method is not null)
+        if (method is not null) {
             context.SetResolvedMember(invoke, method);
+            if (method.DeclaringTypeDefinition is AstCollectionTypeDefinition { Kind: CollectionKind.Set }) {
+                foreach (var argument in invoke.Arguments) {
+                    var argumentType = ResolveNodeType(context, argument);
+                    if (RecordFlowAnalysis.IsRecordFlowType(argumentType, context))
+                        context.ReportError(argument,
+                            $"a record-typed value cannot cross into a HashSet on the VM ({method.Name}).");
+                }
+            }
+            var parameters = method.Parameters.ToArray();
+            for (var i = 0; i < invoke.Arguments.Length && i < parameters.Length; i++) {
+                if (MethodInvocationSemanticResolver.IsOutParameter(method, i)
+                    && invoke.Arguments[i] is Variable outVariable
+                    && context.GetResolvedType(outVariable) is null) {
+                    context.SetResolvedType(outVariable, parameters[i].ParameterTypeDefinition);
+                }
+            }
+        }
         if (method is null)
             return null;
         return EraseSyntaxType(
             context,
             method is AstMethodDefinition astMethod ? astMethod.DefinitionNode.ReturnType : null,
             method.MemberTypeDefinition);
+    }
+
+    private static ITypeDefinition? ResolveWithExpressionType(
+        AnalysisContext context, WithExpression withExpression) {
+        var targetType = ResolveNodeType(context, withExpression.Target);
+        if (targetType is null)
+            return null;
+        context.SetResolvedType(withExpression.Target, targetType);
+        if (targetType is not AstTypeDefinition { Form: TypeDeclarationForm.Record } recordType) {
+            context.ReportError(withExpression,
+                "'with' expression requires a record type.");
+            return targetType;
+        }
+        var members = new Dictionary<string, ITypeMember>(StringComparer.Ordinal);
+        foreach (var assignment in withExpression.Assignments) {
+            var valueType = ResolveNodeType(context, assignment.Value);
+            if (valueType is not null)
+                context.SetResolvedType(assignment.Value, valueType);
+            ITypeMember? member = recordType.Properties.OfType<AstPropertyDefinition>()
+                .FirstOrDefault(p => !p.IsStatic && string.Equals(p.Name, assignment.Name, StringComparison.Ordinal));
+            if (member is null)
+                member = recordType.Fields.FirstOrDefault(f => !f.IsStatic && string.Equals(f.Name, assignment.Name, StringComparison.Ordinal));
+            if (member is null) {
+                context.ReportError(withExpression,
+                    $"record '{recordType.Name}' has no initializable member named '{assignment.Name}'.");
+                continue;
+            }
+            var writable = member switch {
+                AstPropertyDefinition property => property.AccessModifier == AccessModifier.Public
+                    && (property.Definition.Setter?.Body is null)
+                    && (property.Definition.Setter is not null || property.Definition.Initializer is not null),
+                AstFieldDefinition field => field.AccessModifier == AccessModifier.Public
+                    && !field.Definition.IsReadOnly && !field.Definition.IsConst,
+                _ => false,
+            };
+            if (!writable) {
+                context.ReportError(withExpression,
+                    $"member '{recordType.Name}.{assignment.Name}' cannot be set in a 'with' expression.");
+                continue;
+            }
+            if (valueType is not null) {
+                var destination = member.MemberTypeDefinition;
+                if (assignment.Value is Constant { Value: null }) {
+                    if (!SyntaxTypeCompatibilityAnalyzer.AcceptsNull(destination))
+                        context.ReportError(withExpression,
+                            $"cannot assign 'null' to '{member.Name}' in a 'with' expression.");
+                }
+                else if (!context.TypeSystem.IsSame(destination, valueType)
+                    && !context.TypeSystem.IsAssignableWithoutConversion(destination, valueType)
+                    && context.TypeSystem.Conversion(valueType, destination) is not { Kind: ConversionOperatorKind.Implicit }) {
+                    context.ReportError(withExpression,
+                        $"cannot assign '{valueType.Name}' to '{member.Name}' in a 'with' expression.");
+                }
+            }
+            members[assignment.Name] = member;
+        }
+        context.SetMetadata(withExpression, new WithExpressionMembersMetadata(members));
+        return targetType;
     }
 
     private static ITypeDefinition? ResolveConstructorInvocationType(
@@ -571,11 +677,30 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         return constructor?.MemberTypeDefinition ?? targetType;
     }
 
+    private static ITypeDefinition? ResolveBaseConstructorInvocation(
+        AnalysisContext context, BaseConstructorInvocationNode baseInvocation) {
+        var baseType = ResolveBaseType(context);
+        foreach (var argument in baseInvocation.Arguments) {
+            var argumentType = ResolveNodeType(context, argument);
+            if (argumentType is not null)
+                context.SetResolvedType(argument, argumentType);
+        }
+        var constructor = ConstructorInvocationSemanticResolver.ResolveConstructor(
+            context, baseType, baseInvocation.Arguments);
+        if (constructor is not null)
+            context.SetResolvedMember(baseInvocation, constructor);
+        return baseType;
+    }
+
     private static ITypeDefinition? ResolveNewArrayType(AnalysisContext context, NewArray newArr) {
         var elemType = ResolveNodeType(context, newArr.ElementType);
         var lengthType = ResolveNodeType(context, newArr.Length);
         if (elemType is Introspection.CommonLanguageRuntime.ClrTypeDefinition elemClr)
             return context.TypeSystem.ClrDefinitionOf(elemClr.RuntimeType.MakeArrayType());
+        if (elemType is not null && elemType is not Introspection.CommonLanguageRuntime.ClrTypeDefinition)
+            return AstTypeReferenceResolver.TryResolve(
+                new CollectionTypeReference(newArr.ElementType, CollectionKind.Array),
+                context.Layer, context.TypeSystem, CurrentEnclosing(context));
         if (elemType?.FullName is { } fn)
             return context.TypeSystem.Resolve(fn + "[]");
         return null;
@@ -900,8 +1025,35 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         var yieldClr = yieldType?.GetRuntimeType();
         return ClrDelegateTypes.TryOf(paramClr, yieldClr) switch {
             ClrDelegateType found => context.TypeSystem.ClrDefinitionOf(found.Value),
-            ClrDelegateTypeUnavailable => context.TypeSystem.ClrDefinitionOf(typeof(object)),
+            ClrDelegateTypeUnavailable => ObjectDefinition(context),
         };
+    }
+
+    private static ITypeDefinition? ObjectDefinition(AnalysisContext context) =>
+        context.TypeSystem.ClrDefinitionOf(typeof(object));
+
+    private static ITypeDefinition? ResolveBaseType(AnalysisContext context) {
+        var baseType = CurrentEnclosing(context)?.BaseType;
+        return baseType is AstTypeDefinition { Form: TypeDeclarationForm.Record or TypeDeclarationForm.Class or TypeDeclarationForm.Struct }
+            ? baseType
+            : ObjectDefinition(context);
+    }
+
+    private static ITypeMember? FindBaseMember(ITypeDefinition? baseType, string name) {
+        if (baseType is AstTypeDefinition ast) {
+            for (var current = ast; current is not null; current = current.BaseType as AstTypeDefinition) {
+                if (current.Form is not (TypeDeclarationForm.Record or TypeDeclarationForm.Class or TypeDeclarationForm.Struct))
+                    break;
+                var member = current.Members.WithName(name)
+                    .FirstOrDefault(candidate => candidate is not ITypeConstructor
+                        && candidate.DeclaringTypeDefinition is AstTypeDefinition declaring
+                        && ReferenceEquals(declaring.Syntax, current.Syntax));
+                if (member is not null)
+                    return member;
+            }
+            return null;
+        }
+        return baseType?.Members.WithName(name).FirstOrDefault(static member => member is not ITypeConstructor);
     }
 
     private static Type? RuntimeTypeOf(AnalysisContext context, Node node) =>
@@ -1049,6 +1201,9 @@ internal static class StoredLambdaBinding {
 /// </summary>
 internal sealed record DomainResultValueMetadata(ITypeDefinition Type) : IAnalysisMetadata;
 
+/// <summary>The record members each clause of a <see cref="WithExpression"/> sets.</summary>
+internal sealed record WithExpressionMembersMetadata(IReadOnlyDictionary<string, ITypeMember> Members) : IAnalysisMetadata;
+
 public static class TypeResolutionMetadataExtensions {
     private sealed record TypeResolutionMetadata : IAnalysisMetadata {
         public ITypeDefinition? ResolvedTypeDefinition { get; set; }
@@ -1089,18 +1244,34 @@ internal static class MethodInvocationSemanticResolver {
         if (targetType == null)
             return null;
 
-        var argumentTypes = new ITypeDefinition[methodInv.Arguments.Length];
+        var argumentTypes = new ITypeDefinition?[methodInv.Arguments.Length];
+        var hasUnresolved = false;
         for (var i = 0; i < methodInv.Arguments.Length; i++) {
             var argumentType = context.GetResolvedType(methodInv.Arguments[i]);
-            if (argumentType == null)
-                return null;
-
+            if (argumentType == null) {
+                hasUnresolved = true;
+                continue;
+            }
             argumentTypes[i] = argumentType;
         }
 
-        var matches = targetType
-            .FindMatchingMethodOverloads(memberAccess.MemberName, argumentTypes, context.TypeSystem)
+        if (hasUnresolved) {
+            var outMatch = targetType.Methods.WithName(memberAccess.MemberName)
+                .FirstOrDefault(candidate => OutAwareArgumentsFit(context, candidate, methodInv, argumentTypes));
+            return outMatch;
+        }
+
+        var completeArgumentTypes = new ITypeDefinition[argumentTypes.Length];
+        for (var i = 0; i < argumentTypes.Length; i++)
+            completeArgumentTypes[i] = argumentTypes[i]!;
+        var allMatches = targetType
+            .FindMatchingMethodOverloads(memberAccess.MemberName, completeArgumentTypes, context.TypeSystem)
             .ToList();
+        var matches = allMatches.Where(method => OutShapeMatches(method, methodInv)).ToList();
+        if (matches.Count == 0 && allMatches.Count > 0) {
+            context.ReportError(methodInv,
+                $"no overload of '{memberAccess.MemberName}' matches the out argument shape (C# CS1620).");
+        }
         // A lambda argument's natural type is its Func/Action shape, not the
         // delegate or Expression<D> the parameter declares. Ordinary matching may
         // find nothing, or may bind the lambda to a wider non-delegate parameter
@@ -1125,8 +1296,112 @@ internal static class MethodInvocationSemanticResolver {
             if (staticMatch is not null)
                 return staticMatch;
         }
+        if (matches.Any(method => !HasByRefLikeParameter(method))) {
+            matches = matches.Where(method => !HasByRefLikeParameter(method)).ToList();
+        }
+        else if ((matches.Count == 0 || matches.All(HasByRefLikeParameter))
+            && memberAccess.MemberName == "Concat"
+            && string.Equals(targetType.FullName, "System.String", StringComparison.Ordinal)) {
+            if (FindParamsOverload(targetType, memberAccess.MemberName, completeArgumentTypes, context.TypeSystem) is { } paramsOverload)
+                matches = [paramsOverload];
+        }
         return matches.FirstOrDefault();
     }
+
+    private static bool HasByRefLikeParameter(ITypeMethod method) =>
+        method.Parameters.Any(parameter =>
+            parameter.ParameterTypeDefinition.FullName.StartsWith("System.ReadOnlySpan", StringComparison.Ordinal)
+            || parameter.ParameterTypeDefinition.FullName.StartsWith("System.Span", StringComparison.Ordinal));
+
+    /// <summary>A params-array overload the fixed-arity scorer does not expand; the VM
+    /// packs a single params call itself. Used when no non-ref-struct overload matches.</summary>
+    private static ITypeMethod? FindParamsOverload(
+        ITypeDefinition targetType, string name, ITypeDefinition[] argumentTypes, ITypeSystem typeSystem) {
+        if (argumentTypes.Length < 1)
+            return null;
+        foreach (var method in targetType.Methods.WithName(name).OfType<ClrMethod>()) {
+            var reflectionParameters = method.MethodInfo.GetParameters();
+            if (reflectionParameters.Length == 0)
+                continue;
+            var lastReflection = reflectionParameters[^1];
+            if (!lastReflection.ParameterType.IsArray)
+                continue;
+            if (!lastReflection.GetCustomAttributes(false).Any(attribute =>
+                    string.Equals(attribute.GetType().FullName, "System.ParamArrayAttribute", StringComparison.Ordinal)))
+                continue;
+            var fixedCount = reflectionParameters.Length - 1;
+            if (argumentTypes.Length < fixedCount)
+                continue;
+            var elementReflection = lastReflection.ParameterType.GetElementType();
+            var elementDefinition = elementReflection is null ? null : typeSystem.ClrDefinitionOf(elementReflection);
+            if (elementDefinition is null)
+                continue;
+            var parameters = method.Parameters.ToArray();
+            var applicable = true;
+            for (int i = 0; i < argumentTypes.Length; i++) {
+                var parameter = i < fixedCount
+                    ? parameters[i].ParameterTypeDefinition
+                    : elementDefinition;
+                if (!ParameterAccepts(parameter, argumentTypes[i], typeSystem)) {
+                    applicable = false;
+                    break;
+                }
+            }
+            if (applicable)
+                return method;
+        }
+        return null;
+    }
+
+    private static bool ParameterAccepts(ITypeDefinition parameter, ITypeDefinition argument, ITypeSystem system) =>
+        TypeDefinitionExtensions.IsSameType(parameter, argument)
+        || parameter.IsAssignableFrom(argument, system)
+        || TypeDefinitionExtensions.ConversionInto(parameter, argument, system) is { Kind: ConversionOperatorKind.Implicit };
+
+    private static bool OutAwareArgumentsFit(
+        AnalysisContext context, ITypeMethod candidate, Invoke invoke, ITypeDefinition?[] argumentTypes) {
+        var parameters = candidate.Parameters.ToArray();
+        if (invoke.Arguments.Length > parameters.Length)
+            return false;
+        for (var i = invoke.Arguments.Length; i < parameters.Length; i++)
+            if (!parameters[i].IsOptional)
+                return false;
+        for (var i = 0; i < invoke.Arguments.Length; i++) {
+            bool expectsOut = IsOutParameter(candidate, i);
+            bool argumentIsOut = invoke.Arguments[i] is Variable { IsOut: true };
+            if (expectsOut != argumentIsOut)
+                return false;
+            var argType = argumentTypes[i];
+            if (argType is null) {
+                if (!expectsOut)
+                    return false;
+                continue;
+            }
+            if (!parameters[i].ParameterTypeDefinition.IsAssignableFrom(argType, context.TypeSystem)
+                && !context.TypeSystem.IsSame(parameters[i].ParameterTypeDefinition, argType))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool OutShapeMatches(ITypeMethod candidate, Invoke invoke) {
+        var parameters = candidate.Parameters.ToArray();
+        for (var i = 0; i < invoke.Arguments.Length; i++) {
+            bool expectsOut = i < parameters.Length && IsOutParameter(candidate, i);
+            bool argumentIsOut = invoke.Arguments[i] is Variable { IsOut: true };
+            if (expectsOut != argumentIsOut)
+                return false;
+        }
+        return true;
+    }
+
+    public static bool IsOutParameter(ITypeMethod method, int index) => method switch {
+        AstMethodDefinition ast => ast.DefinitionNode.Parameters is { } ps
+            && index < ps.Count && ps[index].IsOut,
+        AstSynthesizedRecordMethod synth => synth.Kind == AstSynthesizedRecordMemberKind.Deconstruct
+            && index < synth.Parameters.Count(),
+        _ => false,
+    };
 
     private static bool IsTypeName(Node node) => node is
         NamedTypeReference or TypeReference;
@@ -1258,22 +1533,27 @@ internal static class ConstructorInvocationSemanticResolver {
     public static ITypeConstructor? ResolveConstructor(AnalysisContext context, New @new) {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(@new);
+        return ResolveConstructor(context, context.GetResolvedType(@new.Type), @new.Arguments);
+    }
 
-        var targetType = context.GetResolvedType(@new.Type);
+    public static ITypeConstructor? ResolveConstructor(
+        AnalysisContext context, ITypeDefinition? targetType, IReadOnlyList<Node> arguments) {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(arguments);
         if (targetType == null)
             return null;
 
-        var argumentTypes = new ITypeDefinition?[@new.Arguments.Length];
+        var argumentTypes = new ITypeDefinition?[arguments.Count];
         var incomplete = false;
-        for (var i = 0; i < @new.Arguments.Length; i++) {
+        for (var i = 0; i < arguments.Count; i++) {
             // A null literal's resolved type is object, which rejects string? / entity?.
-            if (@new.Arguments[i] is Constant { Value: null }) {
+            if (arguments[i] is Constant { Value: null }) {
                 argumentTypes[i] = null;
                 incomplete = true;
                 continue;
             }
 
-            argumentTypes[i] = context.GetResolvedType(@new.Arguments[i]);
+            argumentTypes[i] = context.GetResolvedType(arguments[i]);
             if (argumentTypes[i] is null)
                 incomplete = true;
         }
@@ -1285,7 +1565,7 @@ internal static class ConstructorInvocationSemanticResolver {
             return targetType.FindMatchingConstructors(complete, context.TypeSystem).FirstOrDefault();
         }
 
-        return MatchIncompleteConstructor(context.TypeSystem, targetType, @new, argumentTypes);
+        return MatchIncompleteConstructor(context.TypeSystem, targetType, arguments, argumentTypes);
     }
 
     /// <summary>
@@ -1294,12 +1574,12 @@ internal static class ConstructorInvocationSemanticResolver {
     /// and whose null literals fit a reference or <c>Nullable&lt;T&gt;</c> parameter.
     /// </summary>
     private static ITypeConstructor? MatchIncompleteConstructor(
-        ITypeSystem system, ITypeDefinition targetType, New @new, ITypeDefinition?[] argumentTypes) {
+        ITypeSystem system, ITypeDefinition targetType, IReadOnlyList<Node> arguments, ITypeDefinition?[] argumentTypes) {
         ITypeConstructor? best = null;
         var bestScore = int.MaxValue;
         var ties = 0;
         foreach (var constructor in targetType.Constructors) {
-            if (!TryScoreConstructor(system, constructor, @new, argumentTypes, out var score))
+            if (!TryScoreConstructor(system, constructor, arguments, argumentTypes, out var score))
                 continue;
             if (score < bestScore) {
                 bestScore = score;
@@ -1315,7 +1595,8 @@ internal static class ConstructorInvocationSemanticResolver {
     }
 
     private static bool TryScoreConstructor(
-        ITypeSystem system, ITypeConstructor constructor, New @new, ITypeDefinition?[] argumentTypes, out int score) {
+        ITypeSystem system, ITypeConstructor constructor, IReadOnlyList<Node> arguments,
+        ITypeDefinition?[] argumentTypes, out int score) {
         score = 0;
         var parameters = constructor.Parameters?.ToArray() ?? [];
         if (!SyntaxTypeCompatibilityAnalyzer.CallFits(parameters, argumentTypes.Length))
@@ -1326,7 +1607,7 @@ internal static class ConstructorInvocationSemanticResolver {
 
         for (var i = 0; i < argumentTypes.Length; i++) {
             var paramType = parameters[i].ParameterTypeDefinition;
-            if (@new.Arguments[i] is Constant { Value: null }) {
+            if (arguments[i] is Constant { Value: null }) {
                 if (!SyntaxTypeCompatibilityAnalyzer.AcceptsNull(paramType))
                     return false;
                 score++;

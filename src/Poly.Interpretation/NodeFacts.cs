@@ -185,6 +185,8 @@ public static class NodeFacts {
             Variable => Inert<Variable>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
             YieldStatement => Fact<YieldStatement>(Producers.Vm | Producers.Writer | Producers.Reader, NodeEffect.Write),
             WhileLoop => Fact<WhileLoop>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
+            WithExpression => Fact<WithExpression>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid,
+                NodeEffect.Allocate | NodeEffect.Write | NodeEffect.Throws),
             ExtensionNode => ExtensionNodeFact,
         };
     }

@@ -651,8 +651,8 @@ public class CSharpScriptTests {
 
     [Test]
     public async Task Run_Is_UnresolvableTarget_FailsClosed() {
-        // An array type reference has no CLR mapping; the emitter must throw, not answer false.
-        var r = CSharpScript.Run("var x = \"hi\";\nx is int[]");
+        // An unknown type reference has no CLR mapping; the emitter must throw, not answer false.
+        var r = CSharpScript.Run("var x = \"hi\";\nx is MissingType");
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.Diagnostics.Any(d => d.Contains("cannot resolve the type"))).IsTrue();
     }

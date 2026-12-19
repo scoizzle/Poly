@@ -123,7 +123,8 @@ internal sealed class ActionReadsWalker {
             typeof(ThisReference), typeof(Parameter), typeof(Variable), typeof(Member), typeof(Invoke), typeof(New),
             typeof(Assignment), typeof(NullForgiving), typeof(Conditional), typeof(Coalesce), typeof(TypeCast),
             typeof(TypeAs), typeof(Default), typeof(NewArray), typeof(IndexAccess), typeof(ThrowExpression), typeof(Await),
-            typeof(Lambda), typeof(SuspendNode), typeof(ParameterReference)
+            typeof(Lambda), typeof(SuspendNode), typeof(ParameterReference),
+            typeof(Poly.AbstractSyntax.Nodes.WithExpression)
         ]),
         (NodeKindClass.Structural, [
             typeof(Block), typeof(IfStatement), typeof(ForEachLoop), typeof(Return), typeof(TryCatchFinally),
@@ -758,6 +759,8 @@ internal sealed class ActionReadsWalker {
             case ThrowExpression thrown:
                 Eval(thrown.Value, frame);
                 return UnreachableValue.Instance;
+            case Poly.AbstractSyntax.Nodes.WithExpression withExpression:
+                throw Refused(withExpression, "a 'with' expression, which the walk does not follow");
             case NewArray array:
                 if (Classify(array.ElementType) is not ScalarType)
                     throw Refused(node, "an array of entity-capable elements");

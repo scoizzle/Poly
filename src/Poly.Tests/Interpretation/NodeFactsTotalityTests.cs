@@ -40,7 +40,7 @@ public class NodeFactsTotalityTests {
             nameof(Multiply), nameof(New), nameof(NewArray), nameof(Not), nameof(NotEqual),
             nameof(ShiftLeft), nameof(ShiftRight), nameof(StridedSetBits), nameof(Subtract),
             nameof(ThrowExpression), nameof(ThrowStatement), nameof(TypeCast), nameof(UnaryMinus),
-            nameof(UsingStatement), nameof(ForEachLoop),
+            nameof(UsingStatement), nameof(ForEachLoop), nameof(WithExpression),
         ];
         var actual = Ordered().Where(kv => (kv.Value.Effects & NodeEffect.Throws) != 0).Select(kv => kv.Value.Label);
         await Assert.That(string.Join(", ", actual.OrderBy(n => n, StringComparer.Ordinal)))
@@ -59,7 +59,7 @@ public class NodeFactsTotalityTests {
             nameof(LabelDeclaration), nameof(IndexAccess), nameof(Member), nameof(New),
             nameof(NewArray), nameof(StridedSetBits), nameof(ForEachLoop), nameof(Invoke),
             nameof(Await), nameof(UsingStatement), nameof(IfStatement),
-            nameof(SwitchStatement), nameof(SuspendNode), nameof(YieldStatement),
+            nameof(SwitchStatement), nameof(SuspendNode), nameof(YieldStatement), nameof(WithExpression),
         ];
         var actual = Ordered()
             .Where(kv => (kv.Value.Effects & ~NodeEffect.Throws) != NodeEffect.None)

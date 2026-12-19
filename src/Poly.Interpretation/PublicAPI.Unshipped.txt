@@ -943,3 +943,7 @@ Poly.Interpretation.Vm.VmStaticScope.VmStaticScope() -> void
 static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, Poly.Interpretation.Vm.CompilationMode mode, Poly.Interpretation.Vm.VmStaticScope! staticScope) -> Poly.Interpretation.Vm.VmProgram!
 static Poly.Interpretation.Interpreter.Compile(Poly.AbstractSyntax.Node! node, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>! rootParameters, Poly.Interpretation.Vm.CompilationMode mode, Poly.Interpretation.Vm.VmStaticScope! staticScope) -> Poly.Interpretation.Vm.VmProgram!
 static Poly.Interpretation.Interpreter.TryCompile(Poly.AbstractSyntax.Node! node, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>! sources, Poly.Introspection.ITypeSystem! typeSystem, System.Action<Poly.AbstractSyntax.Analysis.AnalysisContext!>? setup, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>! rootParameters, Poly.Interpretation.Vm.VmStaticScope! staticScope) -> Poly.Interpretation.CompileResult
+Poly.Interpretation.RecordClrBoundaryException
+Poly.Interpretation.RecordClrBoundaryException.Boundary.get -> string!
+Poly.Interpretation.RecordClrBoundaryException.RecordClrBoundaryException(string! recordType, string! boundary) -> void
+Poly.Interpretation.RecordClrBoundaryException.RecordType.get -> string!

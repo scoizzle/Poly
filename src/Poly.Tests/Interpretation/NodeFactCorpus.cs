@@ -176,6 +176,8 @@ internal static class NodeFactCorpus {
         var root = GoldenDomains.RepoRoot;
         foreach (var (kind, text) in AddedTexts)
             yield return ($"added corpus case for {kind}: {text}", text);
+        foreach (var (kind, text) in ExtraTexts())
+            yield return ($"added corpus case for {kind}: {text}", text);
         var goldenRoot = Path.Combine(root, "src", "Poly.Tests", "DomainModeling", "Compile", "EmitGolden");
         foreach (var path in Files(goldenRoot, "*.cs.golden"))
             yield return (Relative(root, path), File.ReadAllText(path));
@@ -289,6 +291,20 @@ internal static class NodeFactCorpus {
         yield return Sample<UsingStatement>("UsingStatementVmTests.Using_NonIDisposable_SkipsDispose_Completes",
             new UsingStatement(new Constant("not-disposable"), new Constant(42L)));
 
+        var withRecord = new TypeDefinitionNode(
+            "R", "Sample",
+            Form: TypeDeclarationForm.Record,
+            Semantics: TypeDefinitionSemantics.ImmutableValue,
+            PrimaryConstructorParameters: [new Parameter("X", TypeReference.To<long>())]);
+        var withR = new Variable("r");
+        var withBlock = new Block([
+            new Assignment(withR, new New(new NamedTypeReference("R", "Sample"), new Constant(1L))),
+            new WithExpression(withR, [new WithMemberAssignment("X", new Constant(2L))]),
+        ], [withR]);
+        var withUnit = new CompilationUnitNode([], null, [withRecord], [withBlock]);
+        yield return (typeof(WithExpression), "sample: RecordAndDimTests.Record_Positional_Equality_ToString_With_HashCode",
+            withUnit, CSharpScript.ProgramBlock(withUnit));
+
         yield return Sample<AttributedNode>("LanguageSurfaceTests.AnalysisOnlyKinds_AreNotScriptEntry",
             new AttributedNode(new Constant(1L), [new AttributeNode("Key", [])]));
         yield return Sample<ParameterReference>("LanguageSurfaceTests.CompileRejectKinds_FailLoud",
@@ -309,4 +325,8 @@ internal static class NodeFactCorpus {
     private sealed class Awaitable {
         public Task<long> Completed() => Task.FromResult(42L);
     }
+
+    private static (string Kind, string Text)[] ExtraTexts() => [
+        ("WithExpression", "sealed record R(long X); var r = new R(1); var q = r with { X = 2 };"),
+    ];
 }

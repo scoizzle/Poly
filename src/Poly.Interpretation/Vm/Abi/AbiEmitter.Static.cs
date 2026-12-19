@@ -76,11 +76,94 @@ public static partial class AbiEmitter {
         && !(field.Definition.IsConst
             && field.Definition.DefaultValue is Poly.AbstractSyntax.Nodes.Constant);
 
-    private static Expression EmitStaticFieldRead(AstFieldDefinition field, Context ctx) {
-        var state = RequireStaticState(ctx);
+    private static bool IsOpenGenericReference(AstTypeDefinition type) =>
+        type.HasOpenTypeArguments
+        || (type.GenericParameters.Any() && !type.IsClosedGeneric);
+
+    private static AstTypeDefinition CloseOwnerReference(AstTypeDefinition reference, Context ctx, Node at) {
+        if (!IsOpenGenericReference(reference))
+            return reference;
+        if (ctx.ClosedOwnerType is { IsClosedGeneric: true } currentOwner
+            && reference.CloseWithOwner(currentOwner) is AstTypeDefinition closed
+            && !IsOpenGenericReference(closed))
+            return closed;
+        throw new VmCompileRejectedException(
+            $"generic type reference '{reference.FullName}' remains open without a closed owner.", at: at);
+    }
+
+    /// <summary>The closed owner view whose syntax declares a member: when <paramref name="owner"/> is a
+    /// runtime or candidate type and the member is declared on a base class, walk <paramref name="owner"/>'s
+    /// closed base chain to the view whose syntax matches <paramref name="memberDeclaringType"/> and whose
+    /// <see cref="AstTypeDefinition.TypeIdentity"/> equals that declaring reference substituted through
+    /// <paramref name="owner"/> (or the declaring reference is the open declaration with its own generic
+    /// parameters). A different closure of the same generic (<c>Box&lt;List&lt;T&gt;&gt;</c> in
+    /// <c>Box&lt;long&gt;</c>) substitutes to <c>Box&lt;List&lt;long&gt;&gt;</c> instead of the owner's view.</summary>
+    private static AstTypeDefinition? ClosedMemberOwner(AstTypeDefinition? owner, AstTypeDefinition? memberDeclaringType) {
+        if (owner is null)
+            return null;
+        if (memberDeclaringType is null)
+            return owner;
+        var substituted = memberDeclaringType.CloseWithOwner(owner) as AstTypeDefinition;
+        var ownOpen = IsOwnOpenGenericReference(memberDeclaringType);
+        for (var current = owner; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (!ReferenceEquals(current.Syntax, memberDeclaringType.Syntax))
+                continue;
+            if (ownOpen)
+                return current;
+            if (substituted is not null
+                && string.Equals(current.TypeIdentity, substituted.TypeIdentity, StringComparison.Ordinal))
+                return current;
+            return substituted ?? owner;
+        }
+        return substituted ?? owner;
+    }
+
+    private static bool IsOwnOpenGenericReference(AstTypeDefinition type) {
+        if (!type.IsClosedGeneric)
+            return true;
+        if (!type.HasOpenTypeArguments || type.HasForeignOpenTypeArguments)
+            return false;
+        var arguments = type.ClosedTypeArguments;
+        var parameters = type.GenericParameters.ToArray();
+        if (arguments is null || arguments.Count != parameters.Length)
+            return false;
+        for (var i = 0; i < arguments.Count; i++) {
+            if (arguments[i] is AstCollectionTypeDefinition
+                || !string.Equals(arguments[i].Name, parameters[i].Name, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
+    }
+
+    private static AstTypeDefinition? ClosedOwnerForType(AstTypeDefinition? declaring, Context ctx) {
+        if (declaring is null)
+            return ctx.ClosedOwnerType;
+        if (!IsOpenGenericReference(declaring))
+            return declaring;
+        if (ctx.ClosedOwnerType is { } owner) {
+            var baseView = ClosedMemberOwner(owner, declaring);
+            if (baseView is not null
+                && ReferenceEquals(baseView.Syntax, declaring.Syntax)
+                && !IsOpenGenericReference(baseView))
+                return baseView;
+            if (owner is { IsClosedGeneric: true }
+                && declaring.CloseWithOwner(owner) is AstTypeDefinition closed
+                && !IsOpenGenericReference(closed))
+                return closed;
+        }
+        return ctx.ClosedOwnerType;
+    }
+
+    private static AstTypeDefinition StaticOwner(AstFieldDefinition field, Context ctx, Node at) {
         var declaring = (AstTypeDefinition)field.DeclaringTypeDefinition;
+        return CloseOwnerReference(declaring, ctx, at);
+    }
+
+    private static Expression EmitStaticFieldRead(AstFieldDefinition field, Context ctx, Node at) {
+        var state = RequireStaticState(ctx);
+        var declaring = StaticOwner(field, ctx, at);
         var storage = Constant(state.Storage, typeof(VmStaticStorage));
-        int slot = state.FieldSlot(field);
+        int slot = state.FieldSlot(field, declaring);
         int resultSlot = ctx.AllocSlot();
         var fieldClr = FieldClrType(field, ctx);
         if (fieldClr == typeof(void))
@@ -99,9 +182,9 @@ public static partial class AbiEmitter {
             throw new VmCompileRejectedException(
                 $"static field '{field.Name}' is readonly and cannot be assigned.");
         var state = RequireStaticState(ctx);
-        var declaring = (AstTypeDefinition)field.DeclaringTypeDefinition;
+        var declaring = StaticOwner(field, ctx, member);
         var storage = Constant(state.Storage, typeof(VmStaticStorage));
-        int slot = state.FieldSlot(field);
+        int slot = state.FieldSlot(field, declaring);
         var fieldClr = FieldClrType(field, ctx);
         if (fieldClr == typeof(void))
             throw new VmCompileRejectedException($"static field '{field.Name}' has type void.");
@@ -132,9 +215,10 @@ public static partial class AbiEmitter {
         var state = RequireStaticState(ctx);
         int id = state.TypeId(type);
         var storage = Constant(state.Storage, typeof(VmStaticStorage));
-        if (state.CompilingInitializers.Contains(type))
+        var identity = type.TypeIdentity;
+        if (state.CompilingInitializers.Contains(identity))
             return Empty();
-        state.CompilingInitializers.Add(type);
+        state.CompilingInitializers.Add(identity);
         try {
             var steps = new List<Expression>();
             var staticFields = type.Fields.OfType<AstFieldDefinition>()
@@ -143,7 +227,7 @@ public static partial class AbiEmitter {
             // Every static field starts at default(T) before any initializer runs, so a
             // cyclic initializer re-entering this type reads the default (C#'s rule).
             foreach (var field in staticFields) {
-                int slot = state.FieldSlot(field);
+                int slot = state.FieldSlot(field, type);
                 var fieldClr = FieldClrType(field, ctx);
                 steps.Add(Call(
                     storage, StaticSetInfo, Constant(slot),
@@ -152,10 +236,18 @@ public static partial class AbiEmitter {
             foreach (var field in staticFields) {
                 if (field.Definition.DefaultValue is not { } initializer)
                     continue;
-                int slot = state.FieldSlot(field);
+                int slot = state.FieldSlot(field, type);
                 var fieldClr = FieldClrType(field, ctx);
                 using var scope = ctx.OpenRingScope();
-                var compiled = Compile(initializer, ctx);
+                var savedOwner = ctx.ClosedOwnerType;
+                ctx.ClosedOwnerType = type;
+                CompiledNode compiled;
+                try {
+                    compiled = Compile(initializer, ctx);
+                }
+                finally {
+                    ctx.ClosedOwnerType = savedOwner;
+                }
                 var read = compiled.RequireResult(initializer).Read(ctx);
                 var word = RingCodec.ToWord(read);
                 var stored = Block(
@@ -177,7 +269,7 @@ public static partial class AbiEmitter {
             return guarded;
         }
         finally {
-            state.CompilingInitializers.Remove(type);
+            state.CompilingInitializers.Remove(identity);
         }
     }
 }

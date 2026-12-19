@@ -138,6 +138,7 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             MethodDefinitionNode or NamedTypeReference or New or NewArray => FoldResult.NotFoldable,
             NullForgiving or OptionalTypeReference or ParameterReference or PopCount => FoldResult.NotFoldable,
             PropertyDefinitionNode or PropertyGetterDefinitionNode or PropertyInitializerDefinitionNode or PropertySetterDefinitionNode => FoldResult.NotFoldable,
+            WithExpression => FoldResult.NotFoldable,
             ResolvedTypeReference or Return or StridedSetBits or SuspendNode => FoldResult.NotFoldable,
             SwitchStatement or ThisReference or ThrowExpression or ThrowStatement => FoldResult.NotFoldable,
             TryCatchFinally or TypeAs or TypeCast or TypeDefinitionNode => FoldResult.NotFoldable,

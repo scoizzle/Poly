@@ -40,6 +40,7 @@ public static partial class AbiEmitter {
             // Set when an AST method body fails to compile and the call falls through to
             // name dispatch, so the runtime failure can name the compile reject.
             string? astBodyReject = null;
+            Exception? astBodyRejection = null;
             // The invoke carries the overload match. The member node keeps the
             // first same-named member, which is the wrong MethodInfo when the
             // callee is overloaded.
@@ -47,6 +48,8 @@ public static partial class AbiEmitter {
                 ?? ctx.Analysis?.GetResolvedMember(member);
             var method = resolved as ITypeMethod;
             if (method is not null) {
+                if (TryEmitRecordVirtualInvoke(method, invoke, member, ctx) is { } recordInvoke)
+                    return recordInvoke;
                 var methodInfo = (method as ClrMethod)?.MethodInfo;
                 if (methodInfo is not null) {
                     var receiver = ctx.OpenRing();
@@ -57,7 +60,7 @@ public static partial class AbiEmitter {
                         if (IsTypeNameReceiver(member.Value, ctx))
                             throw new InvalidOperationException(
                                 $"Instance method '{member.MemberName}' cannot be invoked on a type name.");
-                        instanceSlot = receiver.Add(CompileNode(member.Value, ctx));
+                        instanceSlot = receiver.Add(CompileMemberReceiver(member.Value, ctx));
                     }
 
                     var methodParams = methodInfo.GetParameters();
@@ -86,7 +89,11 @@ public static partial class AbiEmitter {
 
                     var methodArgs = new Expression[methodParams.Length];
                     if (TryPackEnumerableArgs(methodParams, invoke, argSlots, ctx, out var packed)) {
-                        methodArgs[0] = packed;
+                        methodArgs[0] = methodInfo.DeclaringType == typeof(string)
+                            && methodInfo.Name == "Concat"
+                            && methodParams[0].ParameterType == typeof(object[])
+                            ? EmitStringConcatParamsArray(invoke, argSlots, ctx)
+                            : packed;
                     }
                     else {
                         for (int i = 0; i < methodParams.Length; i++) {
@@ -99,7 +106,7 @@ public static partial class AbiEmitter {
                                 methodArgs[i] = bridgeArgument;
                                 continue;
                             }
-                            methodArgs[i] = ClrArgument(argSlots[i], invoke.Arguments[i], methodParams[i].ParameterType, ctx);
+                            methodArgs[i] = ClrCallArgument(argSlots[i], invoke.Arguments[i], methodParams[i].ParameterType, methodInfo, isStatic, i, ctx);
                         }
                     }
 
@@ -122,9 +129,9 @@ public static partial class AbiEmitter {
 
                     // A null heap receiver (unset DateOnly/DateTime) must not NRE inside AddDays.
                     if (!isStatic) {
-                        var unset = UnsetReceiverGuard(member.Value, ctx.RingVar(instanceSlot), ctx);
-                        if (unset is not null)
-                            fullBody.Add(unset);
+                        var guard = ClrMethodReceiverGuard(member.Value, ctx.RingVar(instanceSlot), methodInfo, ctx);
+                        if (guard is not null)
+                            fullBody.Add(guard);
                     }
 
                     fullBody.Add(Assign(ctx.RingVar(slot),
@@ -133,6 +140,11 @@ public static partial class AbiEmitter {
                 }
 
                 if (method is AstMethodDefinition astMethod && HasExecutableBody(astMethod.DefinitionNode.Body)) {
+                    if (IsInterfaceDefinition(astMethod.DeclaringTypeDefinition))
+                        return EmitInterfaceDispatch(invoke, member, astMethod, (AstTypeDefinition)astMethod.DeclaringTypeDefinition, ctx);
+                    if (HasOutParameter(astMethod.DefinitionNode))
+                        throw new VmCompileRejectedException(
+                            $"out parameters on method '{astMethod.Name}' are not supported on the VM.");
                     var asyncReturn = AsyncReturnType(astMethod);
                     // C# rejects `await` in a method that is not `async` with a Task return type.
                     // Reject it here so the failure is a deterministic compile reject, not a
@@ -149,7 +161,8 @@ public static partial class AbiEmitter {
                         instanceSlot: !astMethod.IsStatic,
                         rejection: out var rejection,
                         asyncReturn: asyncReturn,
-                        iteratorElement: iteratorElement);
+                        iteratorElement: iteratorElement,
+                        closedOwner: ClosedCallOwner(astMethod.DeclaringTypeDefinition as AstTypeDefinition, ctx, invoke));
                     if (table is not null)
                         return EmitAstInvoke(invoke, member, astMethod, table, ctx, iteratorElement);
                     // The body exists and resolved to this AST method, so a name-dispatched
@@ -158,10 +171,10 @@ public static partial class AbiEmitter {
                     // nothing and reject here, while the reason is still in hand, rather
                     // than fail at runtime naming the storage type.
                     if (IsVmConstructedInstance(member.Value, ctx))
-                        throw new VmCompileRejectedException(
+                        throw WrappedBodyRejection(
                             $"AST method '{astMethod.Name}' has no compilable body and "
                             + "its receiver is an instance the VM constructs, so there is no host method to "
-                            + $"dispatch to. {Reason(rejection)}");
+                            + $"dispatch to. {Reason(rejection)}", rejection, invoke);
                     // `this` in a module body is that same dictionary: an AST method that resolved on
                     // it and did not compile is reported as its own compile failure, never as a
                     // missing host method (an action wrapper calls its `__BodyOf` method through here).
@@ -169,8 +182,9 @@ public static partial class AbiEmitter {
                     // to compile too, where it used to run until the call site was reached; strictly more
                     // fail-closed. T-09 makes such bodies compile.
                     if (member.Value is ThisReference && rejection is not null)
-                        throw new VmCompileRejectedException(VmCompileRejectedException.ReasonOf(rejection));
+                        throw WrappedBodyRejection(VmCompileRejectedException.ReasonOf(rejection), rejection, invoke);
                     astBodyReject = rejection is null ? null : Reason(rejection);
+                    astBodyRejection = rejection;
                 }
                 else if (method is AstMethodDefinition interfaceMethod
                     && interfaceMethod.DeclaringTypeDefinition is AstTypeDefinition { Form: TypeDeclarationForm.Interface } interfaceType) {
@@ -198,7 +212,7 @@ public static partial class AbiEmitter {
             }
 
             var astReceiver = ctx.OpenRing();
-            var astInstanceSlot = astReceiver.AddValue(CompileNode(member.Value, ctx));
+            var astInstanceSlot = astReceiver.AddValue(CompileMemberReceiver(member.Value, ctx));
 
             var astArgs = ctx.OpenRing();
             var astArgSlots = new Value[invoke.Arguments.Length];
@@ -217,13 +231,14 @@ public static partial class AbiEmitter {
                         Convert(astArgSlots[i].Read, typeof(int)));
             }
 
-            var invokeCall = Call(
+            var invokeCall = WrapFallbackCollectionResult(Call(
                 null,
                 InvokeInstanceMethodInfo,
                 astInstanceObj,
                 Constant(member.MemberName),
                 NewArrayInit(typeof(object), argObjs),
-                Constant(astBodyReject, typeof(string)));
+                Constant(astBodyRejection, typeof(Exception)),
+                Constant(invoke, typeof(Node))), method);
 
             var astSlot = ctx.Reserve();
             ctx.RingDepth = astSlot.RingSlot + 1;
@@ -365,6 +380,45 @@ public static partial class AbiEmitter {
         return true;
     }
 
+    private static bool IsCharCollection(Node argument, Context ctx) {
+        var type = ctx.Analysis?.GetResolvedType(ctx.Analysis.GetNodeReplacement(argument) ?? argument);
+        return type switch {
+            AstCollectionTypeDefinition collection
+                => collection.ElementType.TryGetRuntimeType(out var element) && element == typeof(char),
+            ClrTypeDefinition { RuntimeType: { IsArray: true } array }
+                => array.GetElementType() == typeof(char),
+            ClrTypeDefinition { RuntimeType: { IsGenericType: true } generic }
+                when generic.GetGenericTypeDefinition() == typeof(List<>)
+                => generic.GetGenericArguments()[0] == typeof(char),
+            _ => false,
+        };
+    }
+
+    private static bool IsDefinitelyNonSyntaxValue(Node argument, Context ctx) {
+        var type = ctx.Analysis?.GetResolvedType(ctx.Analysis.GetNodeReplacement(argument) ?? argument);
+        return type is ClrTypeDefinition clr
+            && (clr.RuntimeType.IsValueType || clr.RuntimeType == typeof(string));
+    }
+
+    /// <summary>Builds the object[] for a params-expanded <c>string.Concat</c> call,
+    /// converting each argument with its static type: char collections become their
+    /// characters, tagged Syntax values their runtime string, and others stay CLR values.</summary>
+    private static Expression EmitStringConcatParamsArray(Invoke invoke, int[] argSlots, Context ctx) {
+        var elems = new Expression[invoke.Arguments.Length];
+        for (int i = 0; i < invoke.Arguments.Length; i++) {
+            var argument = invoke.Arguments[i];
+            if (IsCharCollection(argument, ctx)) {
+                var raw = RecordWordToObject(argument, ctx.RingVar(argSlots[i]), ctx);
+                elems[i] = Convert(Call(RecordCharCollectionToStringInfo, Convert(raw, typeof(object))), typeof(object));
+            }
+            else {
+                var raw = RingCodec.ToClr(ctx.RingVar(argSlots[i]), typeof(object), argument, ctx.Analysis, ctx.HeapLocal);
+                elems[i] = Convert(EmitRuntimeRecordStringOrSelf(raw, ctx), typeof(object));
+            }
+        }
+        return NewArrayInit(typeof(object), elems);
+    }
+
     private static readonly MethodInfo StringConcatObjectArrayInfo =
         Ref.Method((Expression<Func<object?[], string>>)(parts => string.Concat(parts)));
 
@@ -410,14 +464,17 @@ public static partial class AbiEmitter {
         if (clrType is null) {
             if (kind is ValueRepresentationKind.StackScalar)
                 clrType = typeof(long);
-            else if (kind is ValueRepresentationKind.HeapRef)
-                return Convert(
+            else if (kind is ValueRepresentationKind.HeapRef) {
+                var heapHole = Convert(
                     Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ringVal, typeof(int))), typeof(object));
+                return EmitRuntimeRecordStringOrSelf(heapHole, ctx);
+            }
             else
                 throw new VmCompileRejectedException(
                     $"interpolation hole '{hole}' has no value representation.");
         }
-        return Convert(RingCodec.ToClr(ringVal, clrType, hole, ctx.Analysis, ctx.HeapLocal), typeof(object));
+        var clrHole = Convert(RingCodec.ToClr(ringVal, clrType, hole, ctx.Analysis, ctx.HeapLocal), typeof(object));
+        return clrType.IsValueType ? clrHole : EmitRuntimeRecordStringOrSelf(clrHole, ctx);
     }
 
     private static Expression EmitInvokeIndirect(Invoke invoke, Context ctx) {
@@ -604,10 +661,14 @@ public static partial class AbiEmitter {
         Type? asyncReturn = null,
         Type? iteratorElement = null,
         HashSet<Lambda>? quoteOnlyLambdas = null,
-        StaticState? staticState = null) {
+        StaticState? staticState = null,
+        AstTypeDefinition? closedOwner = null,
+        ConstructorDefinitionNode? constructorDefinition = null,
+        AstTypeDefinition? constructorOwner = null) {
 
         var fnCtx = new Context();
         fnCtx.StaticState = staticState ?? new StaticState();
+        fnCtx.ClosedOwnerType = closedOwner;
         if (iteratorElement is not null) {
             fnCtx.IsIteratorBody = true;
             fnCtx.IteratorElement = iteratorElement;
@@ -652,6 +713,11 @@ public static partial class AbiEmitter {
         foreach (var param in parameters)
             fnCtx.DeclareParameter(param);
         fnCtx.ReserveFrameSlots(parameters.Count + (instanceSlot ? 1 : 0));
+
+        if (constructorDefinition is not null
+            && constructorOwner is not null
+            && CompileBaseConstructorPrelude(constructorDefinition, constructorOwner, fnCtx) is { } basePrelude)
+            bodyExprs.Add(basePrelude);
 
         if (iteratorElement is not null) {
             // The iterator's private frame: the arguments, then the resume state and the answer
@@ -921,6 +987,18 @@ public static partial class AbiEmitter {
     private static bool HasExecutableBody(Node? body) =>
         body is not null && body is not Block { Nodes.Count: 0 };
 
+    private static bool IsInterfaceDefinition(ITypeDefinition definition) =>
+        definition is AstTypeDefinition { Form: TypeDeclarationForm.Interface };
+
+    private static bool HasOutParameter(MethodDefinitionNode method) {
+        if (method.Parameters is not { } parameters)
+            return false;
+        foreach (var parameter in parameters)
+            if (parameter.IsOut)
+                return true;
+        return false;
+    }
+
     /// <summary>
     /// Compiles the arguments of an AST constructor or method call (appended to
     /// <paramref name="seq"/>) and returns one callee frame value per parameter.
@@ -1062,6 +1140,26 @@ public static partial class AbiEmitter {
         return node.AnyChild(ContainsYield);
     }
 
+    private static AstTypeDefinition? ClosedCallOwner(AstTypeDefinition? declaring, Context ctx, Node at) {
+        if (declaring is null)
+            return null;
+        if (!declaring.HasOpenTypeArguments && !(declaring.GenericParameters.Any() && !declaring.IsClosedGeneric))
+            return declaring;
+        if (ctx.ClosedOwnerType is { } owner) {
+            var baseView = ClosedMemberOwner(owner, declaring);
+            if (baseView is not null
+                && ReferenceEquals(baseView.Syntax, declaring.Syntax)
+                && !IsOpenGenericReference(baseView))
+                return baseView;
+            if (owner is { IsClosedGeneric: true }
+                && declaring.CloseWithOwner(owner) is AstTypeDefinition closed
+                && !closed.HasOpenTypeArguments
+                && !(closed.GenericParameters.Any() && !closed.IsClosedGeneric))
+                return closed;
+        }
+        return declaring;
+    }
+
     private static Expression EmitAstInvoke(
         Invoke invoke, Member member, AstMethodDefinition method, Action<VmState>[] table, Context ctx,
         Type? iteratorElement = null) {
@@ -1074,7 +1172,7 @@ public static partial class AbiEmitter {
                 throw new InvalidOperationException(
                     $"Instance method '{member.MemberName}' cannot be invoked on a type name.");
             var receiverRing = ctx.OpenRing();
-            var instanceSlot = receiverRing.AddValue(CompileNode(member.Value, ctx));
+            var instanceSlot = receiverRing.AddValue(CompileMemberReceiver(member.Value, ctx));
             seq.AddRange(receiverRing.Steps);
             receiver = instanceSlot.Read;
         }
@@ -1145,16 +1243,26 @@ public static partial class AbiEmitter {
         bool instanceSlot,
         out Exception? rejection,
         Type? asyncReturn = null,
-        Type? iteratorElement = null) {
+        Type? iteratorElement = null,
+        AstTypeDefinition? closedOwner = null,
+        ConstructorDefinitionNode? constructorDefinition = null,
+        AstTypeDefinition? constructorOwner = null) {
         rejection = null;
         var mode = caller.Mode;
         var state = caller.StaticState ?? throw new VmCompileRejectedException(
             "AST member compile requires the program's static state.");
-        if (state.Callables.TryGetValue(key, out var byMode) && byMode.TryGetValue(mode, out var done))
+        var closedKey = closedOwner is { IsClosedGeneric: true } ? closedOwner : null;
+        if (closedKey is not null) {
+            foreach (var entry in state.ClosedCallables) {
+                if (ReferenceEquals(entry.Key, key) && entry.Mode == mode && string.Equals(entry.Owner?.TypeIdentity, closedKey?.TypeIdentity, StringComparison.Ordinal))
+                    return entry.Slot;
+            }
+        }
+        else if (state.Callables.TryGetValue(key, out var byMode) && byMode.TryGetValue(mode, out var done))
             return done;
         var pending = state.Pending;
         foreach (var entry in pending) {
-            if (ReferenceEquals(entry.Key, key) && entry.Mode == mode)
+            if (ReferenceEquals(entry.Key, key) && entry.Mode == mode && string.Equals(entry.Owner?.TypeIdentity, closedKey?.TypeIdentity, StringComparison.Ordinal))
                 return entry.Slot;
         }
         // The compile started from link 1, so this callee is link _astInlineDepth + 1. Depth, not the
@@ -1170,7 +1278,7 @@ public static partial class AbiEmitter {
         var start = pending.Count;
         var outermost = start == 0;
         var slot = new Action<VmState>[1];
-        pending.Add((key, mode, slot));
+        pending.Add((key, mode, closedKey, slot));
         _astInlineDepth = depth;
         try {
             var lambdas = new List<Lambda>();
@@ -1203,7 +1311,10 @@ public static partial class AbiEmitter {
                 instanceSlot,
                 asyncReturn,
                 iteratorElement,
-                staticState: state);
+                staticState: state,
+                closedOwner: closedKey,
+                constructorDefinition: constructorDefinition,
+                constructorOwner: constructorOwner);
         }
         catch (Exception ex) when (
             ex is (InvalidOperationException or NotSupportedException)
@@ -1242,8 +1353,13 @@ public static partial class AbiEmitter {
         }
 
         if (outermost) {
-            foreach (var (k, m, s) in pending)
-                state.Callables.GetOrCreateValue(k)[m] = s;
+            if (closedKey is not null)
+                state.ClosedCallables.Add((key, mode, closedKey, slot));
+            else
+                foreach (var (k, m, owner, s) in pending) {
+                    if (owner is null)
+                        state.Callables.GetOrCreateValue(k)[m] = s;
+                }
             pending.Clear();
         }
         return slot;
@@ -1330,17 +1446,19 @@ public static partial class AbiEmitter {
     // ── Float/double helpers ────────────────────────
 
     private static readonly MethodInfo InvokeInstanceMethodInfo =
-        Ref.Method((Expression<Func<object, string, object?[], string?, object?>>)((instance, name, args, bodyReject) =>
-            InvokeInstanceMethod(instance, name, args, bodyReject)));
+        Ref.Method((Expression<Func<object, string, object?[], Exception?, Node?, object?>>)((instance, name, args, bodyReject, fallbackAt) =>
+            InvokeInstanceMethod(instance, name, args, bodyReject, fallbackAt)));
     private static readonly MethodInfo InvokeHeapClosureInfo =
         typeof(AbiEmitter).GetMethod(nameof(InvokeHeapClosure),
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
 
     /// <summary>
     /// A call through a Syntax-declared interface on a bag: dispatch on the bag's
-    /// recorded Syntax type to the implementing type's lowered body. A host object
-    /// (no recorded Syntax type) keeps the name-dispatch fallback; a tagged bag with
-    /// no implementing body fails closed rather than falling through to reflection.
+    /// recorded Syntax type to the implementing type's lowered body. A type that does not
+    /// provide the method uses the interface's default implementation; a sealed interface
+    /// member always runs its interface body. A host object (no recorded Syntax type) keeps
+    /// the name-dispatch fallback; a tagged bag with no implementing body fails closed
+    /// rather than falling through to reflection. Diamond ambiguity fails closed.
     /// </summary>
     private static Expression EmitInterfaceDispatch(
         Invoke invoke, Member member, AstMethodDefinition interfaceMethod,
@@ -1353,7 +1471,7 @@ public static partial class AbiEmitter {
                 $"static interface method '{interfaceMethod.Name}' is not supported on the VM.");
         var seq = new List<Expression>();
         var receiverRing = ctx.OpenRing();
-        var receiverSlot = receiverRing.AddValue(CompileNode(member.Value, ctx));
+        var receiverSlot = receiverRing.AddValue(CompileMemberReceiver(member.Value, ctx));
         seq.AddRange(receiverRing.Steps);
 
         var interfaceParameters = interfaceMethod.DefinitionNode.Parameters ?? [];
@@ -1361,9 +1479,32 @@ public static partial class AbiEmitter {
             interfaceMethod.Parameters.ToArray(), $"method '{interfaceMethod.Name}'", seq, ctx);
         var receiverWord = receiverSlot.Read;
 
+        var resultSlot = ctx.AllocSlot();
+        ctx.RingDepth = resultSlot + 1;
+
+        if (interfaceMethod.DefinitionNode.IsSealed) {
+            var body = interfaceMethod.DefinitionNode.Body;
+            if (!HasExecutableBody(body))
+                throw new VmCompileRejectedException(
+                    $"sealed interface method '{interfaceType.Name}.{interfaceMethod.Name}' has no default body.");
+            var table = TryCompileAstCallable(
+                interfaceMethod.DefinitionNode, body!, interfaceParameters, ctx,
+                instanceSlot: true, rejection: out var rejection,
+                closedOwner: ClosedMemberOwner(
+                    interfaceType.IsClosedGeneric ? interfaceType : ClosedOwnerForType(interfaceType, ctx),
+                    interfaceMethod.DeclaringTypeDefinition as AstTypeDefinition))
+                ?? throw new VmCompileRejectedException(
+                    $"interface default method '{interfaceType.Name}.{interfaceMethod.Name}' could not be compiled. {Reason(rejection)}");
+            var inits = new List<Expression>(args.Count + 1) { receiverWord };
+            inits.AddRange(args);
+            seq.Add(Assign(ctx.RingVar(resultSlot),
+                EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx)));
+            return Block(seq);
+        }
+
         // Every declared concrete Syntax type that implements the interface and declares
-        // a matching public instance method; exact runtime-type branch per candidate.
-        var branchTypes = new List<(AstTypeDefinition Type, AstMethodDefinition Method)>();
+        // a matching public instance method, or falls back to a unique default interface body.
+        var branchTypes = new List<(AstTypeDefinition Type, AstMethodDefinition? Method, AstMethodDefinition? DefaultMethod)>();
         foreach (var source in ctx.Analysis?.TypeSystem.Sources ?? []) {
             if (source is not ITypeDefinitionNodeProvider provider)
                 continue;
@@ -1372,26 +1513,25 @@ public static partial class AbiEmitter {
                     continue;
                 if (declared.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
                     continue;
-                if (!SyntaxRuntime.IsAssignable(declared, interfaceType))
+                var candidate = ClosedInterfaceCandidate(declared, interfaceType);
+                if (candidate is null)
                     continue;
-                var matching = declared.Methods
-                    .OfType<AstMethodDefinition>()
-                    .Where(candidate =>
-                        !candidate.IsStatic
-                        && candidate.AccessModifier == AccessModifier.Public
-                        && string.Equals(candidate.Name, interfaceMethod.Name, StringComparison.Ordinal)
-                        && MatchesInterfaceSignature(candidate.Parameters, interfaceMethod.Parameters))
-                    .ToArray();
-                if (matching.Length > 1)
+                var concrete = FindConcreteMethodImplementation(candidate, interfaceMethod, interfaceType);
+                if (concrete is not null) {
+                    branchTypes.Add((candidate, concrete, null));
+                    continue;
+                }
+                var defaults = DefaultInterfaceMethods(candidate, interfaceMethod, interfaceType);
+                if (defaults.Count > 1)
                     throw new VmCompileRejectedException(
-                        $"interface implementation '{declared.Name}.{interfaceMethod.Name}' is ambiguous: {matching.Length} methods match the interface signature.");
-                if (matching.Length == 1 && HasExecutableBody(matching[0].DefinitionNode.Body))
-                    branchTypes.Add((declared, matching[0]));
+                        $"interface implementation '{declared.Name}.{interfaceMethod.Name}' is ambiguous: {defaults.Count} default implementations match.");
+                branchTypes.Add((candidate, null, defaults.Count == 1 ? defaults[0] : null));
             }
         }
-
-        var resultSlot = ctx.AllocSlot();
-        ctx.RingDepth = resultSlot + 1;
+        if (branchTypes.Count == 0 && interfaceType.IsClosedGeneric)
+            throw new VmCompileRejectedException(
+                $"interface method '{interfaceType.Name}.{interfaceMethod.Name}' has no closed Syntax implementation in this program.", at: member);
+        branchTypes.Sort((a, b) => InheritanceDepth(b.Type).CompareTo(InheritanceDepth(a.Type)));
 
         var instanceObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(receiverWord, typeof(int)));
         Expression noImplementation = Throw(
@@ -1401,22 +1541,20 @@ public static partial class AbiEmitter {
 
         Expression dispatch = noImplementation;
         for (int i = branchTypes.Count - 1; i >= 0; i--) {
-            var (candidateType, implementation) = branchTypes[i];
-            var table = TryCompileAstCallable(
-                implementation.DefinitionNode,
-                implementation.DefinitionNode.Body!,
-                implementation.DefinitionNode.Parameters ?? [],
-                ctx,
-                instanceSlot: true,
-                rejection: out var rejection);
-            if (table is null)
-                throw new VmCompileRejectedException(
-                    $"interface implementation '{candidateType.Name}.{implementation.Name}' could not be compiled. {Reason(rejection)}");
-            var inits = new List<Expression>(args.Count + 1) { receiverWord };
-            inits.AddRange(args);
-            var call = EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx);
+            var (candidateType, concrete, defaultMethod) = branchTypes[i];
+            Expression call;
+            if (concrete is not null)
+                call = CompileInterfaceCall(candidateType, concrete, receiverWord, args, ctx,
+                    ClosedMemberOwner(candidateType, concrete.DeclaringTypeDefinition as AstTypeDefinition));
+            else if (defaultMethod is not null)
+                call = CompileInterfaceCall(candidateType, defaultMethod, receiverWord, args, ctx,
+                    ClosedMemberOwner(
+                        interfaceType.IsClosedGeneric ? interfaceType : ClosedOwnerForType(candidateType, ctx),
+                        defaultMethod.DeclaringTypeDefinition as AstTypeDefinition));
+            else
+                call = noImplementation;
             dispatch = Condition(
-                Call(SyntaxIsRuntimeTypeInfo, instanceObj, Constant(candidateType, typeof(AstTypeDefinition))),
+                Call(RecordIsInstanceInfo, instanceObj, Constant(candidateType, typeof(AstTypeDefinition))),
                 call,
                 dispatch);
         }
@@ -1438,7 +1576,8 @@ public static partial class AbiEmitter {
                 instanceObj,
                 Constant(interfaceMethod.Name),
                 NewArrayInit(typeof(object), argObjs),
-                Constant((string?)null, typeof(string))),
+                Constant(null, typeof(Exception)),
+                Constant(null, typeof(Node))),
             interfaceMethod.MemberTypeDefinition.GetRuntimeType(),
             ctx);
         var dispatchExpr = Condition(
@@ -1447,6 +1586,110 @@ public static partial class AbiEmitter {
             fallback);
         seq.Add(Assign(ctx.RingVar(resultSlot), dispatchExpr));
         return Block(seq);
+    }
+
+    private static AstTypeDefinition? ClosedInterfaceCandidate(AstTypeDefinition declared, AstTypeDefinition interfaceType) {
+        if (interfaceType.IsClosedGeneric && declared.GenericParameters.Any()) {
+            var closed = declared.CloseToImplement(interfaceType);
+            if (closed is not null && SyntaxRuntime.IsAssignable(closed, interfaceType))
+                return closed;
+        }
+        return SyntaxRuntime.IsAssignable(declared, interfaceType) ? declared : null;
+    }
+
+    private static Expression CompileInterfaceCall(
+        AstTypeDefinition candidateType, AstMethodDefinition implementation,
+        Expression receiverWord, IReadOnlyList<Expression> args, Context ctx,
+        AstTypeDefinition? closedOwner = null) {
+        var table = TryCompileAstCallable(
+            implementation.DefinitionNode,
+            implementation.DefinitionNode.Body!,
+            implementation.DefinitionNode.Parameters ?? [],
+            ctx,
+            instanceSlot: true,
+            rejection: out var rejection,
+            closedOwner: closedOwner);
+        if (table is null)
+            throw new VmCompileRejectedException(
+                $"interface implementation '{candidateType.Name}.{implementation.Name}' could not be compiled. {Reason(rejection)}");
+        var inits = new List<Expression>(args.Count + 1) { receiverWord };
+        inits.AddRange(args);
+        return EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx);
+    }
+
+    /// <summary>Most-derived class that lists the interface in its own base list; interface mapping walks up from there.</summary>
+    private static AstTypeDefinition InterfaceMappingStart(AstTypeDefinition declared, AstTypeDefinition interfaceType) {
+        for (var current = declared; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (current.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
+                break;
+            if ((current.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Interface } baseInterface
+                    && (ReferenceEquals(baseInterface, interfaceType)
+                        || TypeDefinitionExtensions.IsSameType(baseInterface, interfaceType)))
+                || current.Interfaces.Any(iface => ReferenceEquals(iface, interfaceType)
+                    || TypeDefinitionExtensions.IsSameType(iface, interfaceType)))
+                return current;
+        }
+        return declared;
+    }
+
+    private static AstMethodDefinition? FindConcreteMethodImplementation(
+        AstTypeDefinition type, AstMethodDefinition contract, AstTypeDefinition contractInterface) {
+        var start = InterfaceMappingStart(type, contractInterface);
+        for (var current = start; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (current.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
+                break;
+            var matching = current.Methods
+                .OfType<AstMethodDefinition>()
+                .Where(candidate =>
+                    ReferenceEquals(candidate.DeclaringTypeDefinition, current)
+                    && !candidate.IsStatic
+                    && candidate.AccessModifier == AccessModifier.Public
+                    && string.Equals(candidate.Name, contract.Name, StringComparison.Ordinal)
+                    && MatchesInterfaceSignature(candidate.Parameters, contract.Parameters))
+                .ToArray();
+            if (matching.Length > 1)
+                throw new VmCompileRejectedException(
+                    $"interface implementation '{current.Name}.{contract.Name}' is ambiguous: {matching.Length} methods match the interface signature.");
+            if (matching.Length == 1 && HasExecutableBody(matching[0].DefinitionNode.Body))
+                return matching[0];
+        }
+        return null;
+    }
+
+    private static IEnumerable<AstTypeDefinition> ContractInterfaceClosure(AstTypeDefinition contractInterface) {
+        var seen = new HashSet<ITypeDefinition>();
+        var list = new List<AstTypeDefinition>();
+        void Visit(AstTypeDefinition iface) {
+            if (!seen.Add(iface))
+                return;
+            list.Add(iface);
+            if (iface.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Interface } baseInterface)
+                Visit(baseInterface);
+            foreach (var parent in iface.Interfaces)
+                if (parent is AstTypeDefinition parentInterface)
+                    Visit(parentInterface);
+        }
+        Visit(contractInterface);
+        return list;
+    }
+
+    private static List<AstMethodDefinition> DefaultInterfaceMethods(
+        AstTypeDefinition concrete, AstMethodDefinition contract, AstTypeDefinition contractInterface) {
+        var result = new List<AstMethodDefinition>();
+        foreach (var iface in ContractInterfaceClosure(contractInterface)) {
+            foreach (var method in iface.Methods.OfType<AstMethodDefinition>()) {
+                if (!ReferenceEquals(method.DeclaringTypeDefinition, iface)
+                    || method.IsStatic
+                    || method.AccessModifier != AccessModifier.Public
+                    || !string.Equals(method.Name, contract.Name, StringComparison.Ordinal)
+                    || !MatchesInterfaceSignature(method.Parameters, contract.Parameters)
+                    || !HasExecutableBody(method.DefinitionNode.Body))
+                    continue;
+                if (!result.Any(existing => ReferenceEquals(existing.DeclaringTypeDefinition, iface)))
+                    result.Add(method);
+            }
+        }
+        return result;
     }
 
     private static bool MatchesInterfaceSignature(
@@ -1476,11 +1719,13 @@ public static partial class AbiEmitter {
     /// fallback for one. Carried into the failure so a compile reject is not reported as a
     /// missing method on the receiver's storage type.</param>
     private static object? InvokeInstanceMethod(
-        object instance, string methodName, object?[] args, string? bodyReject = null) {
+        object instance, string methodName, object?[] args, Exception? bodyReject = null, Node? fallbackAt = null) {
         if (instance is null)
             throw new InvalidOperationException(
                 $"Invoke '{methodName}' requires a non-null instance."
                 + Because(bodyReject));
+        if (bodyReject is VmCompileRejectedException rejected)
+            throw new VmCompileRejectedException(rejected.Reason, rejected, rejected.At ?? fallbackAt);
 
         var instanceType = instance.GetType();
         const BindingFlags flags =
@@ -1524,13 +1769,22 @@ public static partial class AbiEmitter {
 
     /// <summary>The compile reject behind a name-dispatched fallback, as a sentence to
     /// append to the runtime failure — or nothing at all when there was no reject.</summary>
-    private static string Because(string? bodyReject) =>
-        bodyReject is null ? "" : $" (the AST method body did not compile: {bodyReject})";
+    private static string Because(Exception? bodyReject) =>
+        bodyReject is null ? "" : $" (the AST method body did not compile: {VmCompileRejectedException.ReasonOf(bodyReject)})";
 
     /// <summary>A reject's reason without the prefix its own thrower added, so a message that
     /// wraps another states the prefix once.</summary>
     private static string Reason(Exception? rejection) =>
         rejection is null ? "" : VmCompileRejectedException.ReasonOf(rejection).TrimEnd('.');
+
+    /// <summary>A method-body refusal carries the inner refusal's node (or the invoke node
+    /// when it named none) and keeps the inner exception for the caller's diagnosis.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static VmCompileRejectedException WrappedBodyRejection(string reason, Exception? rejection, Node invoke) =>
+        new(reason,
+            rejection,
+            rejection is VmCompileRejectedException { At: { } at } ? at : invoke);
+
 
     private static System.Collections.IEnumerator GetEnumeratorOrThrow(object? collection) {
         if (collection is null)
@@ -1539,6 +1793,29 @@ public static partial class AbiEmitter {
             return enumerable.GetEnumerator();
         throw new InvalidOperationException(
             $"foreach collection type '{collection.GetType().Name}' is not IEnumerable.");
+    }
+
+    /// <summary>Receiver guards for a CLR instance call: an unset heap receiver, and a record
+    /// reached through an object-typed ToString/Equals/GetHashCode (typed fail-closed).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static Expression? ClrMethodReceiverGuard(
+        Node receiver, Expression handle, MethodInfo method, Context ctx) {
+        if (method.DeclaringType == typeof(Enumerable)
+            && method.Name is "Distinct" or "Contains" or "GroupBy" or "ToHashSet" or "ToDictionary"
+            && CarriesRecordFlow(receiver, ctx))
+            throw RecordFlowRejection(receiver, method.DeclaringType, method.Name);
+        var unset = UnsetReceiverGuard(receiver, handle, ctx);
+        Expression? recordGuard = null;
+        if (method.DeclaringType == typeof(object)
+            && method.Name is "ToString" or "Equals" or "GetHashCode") {
+            var receiverClr = ctx.ClrTypeOf(receiver) ?? typeof(object);
+            var receiverObject = MemberReceiver(receiver, handle, receiverClr, typeof(object), ctx);
+            recordGuard = Call(RecordRejectObjectDispatchInfo,
+                Convert(receiverObject, typeof(object)), Constant(method.Name));
+        }
+        if (unset is null)
+            return recordGuard;
+        return recordGuard is null ? unset : Block(unset, recordGuard);
     }
 
     /// <summary>
@@ -1560,8 +1837,168 @@ public static partial class AbiEmitter {
             Throw(New(ctor, Constant($"'{member.MemberName}' is not set"))));
     }
 
-    /// <summary>A CLR call or constructor argument: the word in <paramref name="slot"/>, read as
-    /// <paramref name="parameterType"/> by the meaning of the argument's own type.</summary>
+    /// <summary>
+    /// Records may cross into CLR code only through the allow-list: List&lt;T&gt; storage and
+    /// iteration, arrays, object.ReferenceEquals, and record string conversions.
+    /// </summary>
+    private static bool IsAllowedRecordCrossing(MethodBase method, bool isStatic, Type? parameterType) {
+        var declaring = method.DeclaringType;
+        var name = method.Name;
+        if (IsAllowedListClrMethod(declaring, name))
+            return true;
+        if (!isStatic && declaring == typeof(StringBuilder) && name == "Append" && parameterType == typeof(object))
+            return true;
+        if (declaring == typeof(string) && name == "Concat")
+            return true;
+        if (declaring == typeof(object) && name == "ReferenceEquals")
+            return true;
+        return false;
+    }
+
+    private static bool IsAllowedListClrMethod(Type? declaring, string name) {
+        if (declaring is null || !declaring.IsGenericType)
+            return false;
+        var definition = declaring.GetGenericTypeDefinition();
+        if (definition == typeof(List<>)
+            || definition == typeof(IList<>)
+            || definition == typeof(ICollection<>)
+            || definition == typeof(IReadOnlyList<>)
+            || definition == typeof(IReadOnlyCollection<>)
+            || definition == typeof(IEnumerable<>))
+            return name is "Add" or "Insert" or "get_Item" or "set_Item" or "get_Count" or "ToArray" or "GetEnumerator";
+        return false;
+    }
+
+    private static bool IsAllowedListCopyConstructor(ConstructorInfo ctor, Type? parameterType) {
+        if (parameterType is null
+            || ctor.DeclaringType is not { IsGenericType: true } declaring
+            || declaring.GetGenericTypeDefinition() != typeof(List<>))
+            return false;
+        return parameterType == typeof(System.Collections.IEnumerable)
+            || (parameterType.IsGenericType
+                && parameterType.GetGenericTypeDefinition() == typeof(IEnumerable<>));
+    }
+
+    private static bool IsCollectionStaticType(Node argument, Context ctx) {
+        if (ctx.Analysis is not { } analysis)
+            return false;
+        return analysis.GetResolvedType(analysis.GetNodeReplacement(argument) ?? argument) switch {
+            AstCollectionTypeDefinition => true,
+            ClrTypeDefinition clr => clr.RuntimeType != typeof(string)
+                && typeof(System.Collections.IEnumerable).IsAssignableFrom(clr.RuntimeType),
+            _ => false
+        };
+    }
+
+    private static Type? EnumerableGuardElementType(Type parameterType) {
+        if (parameterType == typeof(System.Collections.IEnumerable))
+            return typeof(object);
+        if (parameterType.IsGenericType
+            && parameterType.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+            return parameterType.GetGenericArguments()[0];
+        return null;
+    }
+
+    private static void ValidateRecordFlowArgument(
+        Node argument, Type? parameterType, MethodBase method, bool isStatic, int argumentIndex, Context ctx) {
+        if (!CarriesRecordFlow(argument, ctx))
+            return;
+        if (IsAllowedRecordCrossing(method, isStatic, parameterType))
+            return;
+        throw RecordFlowRejection(argument, method.DeclaringType, method.Name);
+    }
+
+    private static VmCompileRejectedException RecordFlowRejection(Node at, Type? declaring, string member) =>
+        new($"record-typed value passed to CLR member '{declaring?.Name}.{member}'; records have no CLR-side value semantics on the VM.",
+            at: at);
+
+    private static bool CarriesRecordFlow(Node node, Context ctx) {
+        if (ctx.Analysis is not { } analysis)
+            return false;
+        var effective = analysis.GetNodeReplacement(node) ?? node;
+        var type = analysis.GetResolvedType(effective) ?? analysis.GetResolvedType(node);
+        if (type is null && effective is Member member)
+            type = analysis.GetResolvedMember(member)?.MemberTypeDefinition;
+        return Poly.AbstractSyntax.Analysis.RecordFlowAnalysis.IsRecordFlowType(type, analysis);
+    }
+
+    /// <summary>A CLR call argument: static record flow obeys the allow-list; object/
+    /// unconstrained/interface flows are guarded at runtime, with the record string
+    /// conversions routed through the runtime record ToString.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static Expression ClrCallArgument(
+        int slot, Node argument, Type parameterType, MethodInfo method, bool isStatic, int argumentIndex, Context ctx) {
+        if (parameterType.IsByRef)
+            throw new VmCompileRejectedException(
+                $"CLR method '{method.DeclaringType?.Name}.{method.Name}' has a by-ref parameter, which the VM does not support.", at: argument);
+        ValidateRecordFlowArgument(argument, parameterType, method, isStatic, argumentIndex, ctx);
+        var declaring = method.DeclaringType;
+        var name = method.Name;
+        var value = ClrArgument(slot, argument, parameterType, ctx);
+        if (IsAllowedListClrMethod(declaring, name))
+            return value;
+        if (declaring == typeof(object) && name == "ReferenceEquals")
+            return value;
+        if (declaring == typeof(StringBuilder) && name == "Append" && parameterType == typeof(object))
+            return EmitRuntimeRecordStringOrSelf(Convert(value, typeof(object)), ctx);
+        if (declaring == typeof(string) && name == "Concat") {
+            if (parameterType == typeof(object)) {
+                if (method.GetParameters().Length == 1 && IsCollectionStaticType(argument, ctx)) {
+                    var rawEnumerable = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
+                    var materialized = IsCharCollection(argument, ctx)
+                        ? Call(RecordCharEnumerableToObjectArrayInfo, Convert(rawEnumerable, typeof(object)))
+                        : Call(RecordEnumerableToObjectArrayInfo, Convert(rawEnumerable, typeof(object)));
+                    var transformed = EmitConcatArrayTransform(materialized, ctx);
+                    return Convert(Call(null, StringConcatObjectArrayInfo, transformed), typeof(object));
+                }
+                if (IsDefinitelyNonSyntaxValue(argument, ctx))
+                    return value;
+                return EmitRuntimeRecordStringOrSelf(Convert(value, typeof(object)), ctx);
+            }
+            if (parameterType == typeof(object[])) {
+                var rawArray = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
+                return EmitConcatArrayTransform(rawArray, ctx);
+            }
+            if (parameterType.IsGenericType
+                && parameterType.GetGenericTypeDefinition() == typeof(IEnumerable<>)) {
+                var rawEnumerable = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
+                var materialized = Call(RecordEnumerableToObjectArrayInfo, Convert(rawEnumerable, typeof(object)));
+                var transformed = EmitConcatArrayTransform(materialized, ctx);
+                if (parameterType.IsAssignableFrom(typeof(object[])))
+                    return Convert(transformed, parameterType);
+                throw new VmCompileRejectedException(
+                    $"string.Concat over '{parameterType}' cannot carry converted record elements on the VM.", at: argument);
+            }
+            return value;
+        }
+        if (declaring == typeof(string) && name == "Format" && parameterType == typeof(object))
+            return Call(RecordStringConversionArgumentInfo, Convert(value, typeof(object)),
+                Constant("String.Format"));
+        if (parameterType.IsValueType)
+            return value;
+        var rawObject = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
+        var elementType = EnumerableGuardElementType(parameterType);
+        var guarded = Call(RecordGuardBoundaryInfo, Convert(rawObject, typeof(object)),
+            Constant($"{declaring?.Name}.{name}"),
+            Constant(elementType, typeof(Type)));
+        return parameterType == typeof(object) ? guarded : Convert(guarded, parameterType);
+    }
+
+    private static Expression ClrConstructorArgument(
+        int slot, Node argument, Type parameterType, ConstructorInfo ctor, int argumentIndex, Context ctx) {
+        if (IsAllowedListCopyConstructor(ctor, parameterType))
+            return ClrArgument(slot, argument, parameterType, ctx);
+        ValidateRecordFlowArgument(argument, parameterType, ctor, isStatic: false, argumentIndex, ctx);
+        if (parameterType.IsValueType)
+            return ClrArgument(slot, argument, parameterType, ctx);
+        var rawObject = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
+        var elementType = EnumerableGuardElementType(parameterType);
+        var guarded = Call(RecordGuardBoundaryInfo, Convert(rawObject, typeof(object)),
+            Constant($"{ctor.DeclaringType?.Name}..ctor"),
+            Constant(elementType, typeof(Type)));
+        return parameterType == typeof(object) ? guarded : Convert(guarded, parameterType);
+    }
+
     private static Expression ClrArgument(int slot, Node argument, Type parameterType, Context ctx) {
         var sourceClr = ctx.ClrTypeOf(argument);
         return Nullable.GetUnderlyingType(parameterType) is not null
@@ -1586,6 +2023,13 @@ public static partial class AbiEmitter {
 
     /// <summary>A scalar argument of a name-dispatched call: the word read as its own type, then boxed, so a
     /// <c>bool</c> arrives as a bool and a <c>double</c> as the double, not its IEEE bits.</summary>
+    private static Expression WrapFallbackCollectionResult(Expression call, ITypeMethod? method) {
+        if (method?.MemberTypeDefinition is not AstCollectionTypeDefinition collection)
+            return call;
+        return Call(SyntaxTagCollectionInfo, Convert(call, typeof(object)),
+            Constant(collection, typeof(AstCollectionTypeDefinition)));
+    }
+
     private static Expression ScalarArgument(Expression word, Type? clr, Context ctx) =>
         clr is null
             ? throw new VmCompileRejectedException("cannot resolve the type of a name-dispatched argument.")

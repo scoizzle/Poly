@@ -94,26 +94,29 @@ internal sealed class VmStaticStorage {
 internal sealed class StaticState {
     internal VmStaticStorage Storage { get; } = new();
     internal object CompileGate { get; } = new();
-    private readonly Dictionary<AstFieldDefinition, int> _fieldSlots = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<AstTypeDefinition, int> _typeIds = new(ReferenceEqualityComparer.Instance);
-    internal HashSet<AstTypeDefinition> CompilingInitializers { get; } = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<(string OwnerIdentity, string FieldName), int> _fieldSlots = new();
+    private readonly Dictionary<string, int> _typeIds = new(StringComparer.Ordinal);
+    internal HashSet<string> CompilingInitializers { get; } = new(StringComparer.Ordinal);
 
-    internal int FieldSlot(AstFieldDefinition field) {
-        if (!_fieldSlots.TryGetValue(field, out int slot)) {
+    internal int FieldSlot(AstFieldDefinition field, AstTypeDefinition owner) {
+        var key = (owner.TypeIdentity, field.Name);
+        if (!_fieldSlots.TryGetValue(key, out int slot)) {
             slot = _fieldSlots.Count;
-            _fieldSlots[field] = slot;
+            _fieldSlots[key] = slot;
         }
         return slot;
     }
 
     internal int TypeId(AstTypeDefinition type) {
-        if (!_typeIds.TryGetValue(type, out int id)) {
+        var identity = type.TypeIdentity;
+        if (!_typeIds.TryGetValue(identity, out int id)) {
             id = _typeIds.Count;
-            _typeIds[type] = id;
+            _typeIds[identity] = id;
         }
         return id;
     }
 
     internal ConditionalWeakTable<Node, Dictionary<CompilationMode, Action<VmState>[]>> Callables { get; } = new();
-    internal List<(Node Key, CompilationMode Mode, Action<VmState>[] Slot)> Pending { get; } = [];
+    internal List<(Node Key, CompilationMode Mode, AstTypeDefinition? Owner, Action<VmState>[] Slot)> Pending { get; } = [];
+    internal List<(Node Key, CompilationMode Mode, AstTypeDefinition Owner, Action<VmState>[] Slot)> ClosedCallables { get; } = [];
 }

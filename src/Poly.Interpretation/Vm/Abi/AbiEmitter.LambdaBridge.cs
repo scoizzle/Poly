@@ -600,7 +600,7 @@ public static partial class AbiEmitter {
             throw RejectPure(member, $"static member '{member.MemberName}' is accessed through a value");
         }
         else {
-            instance = CompilePureNode(member.Value, ctx);
+            instance = member.Value is BaseConstructorInvocationNode ? CompilePureNode(new ThisReference(), ctx) : CompilePureNode(member.Value, ctx);
         }
 
         if (resolved is AstPropertyDefinition property
@@ -635,7 +635,7 @@ public static partial class AbiEmitter {
         else {
             if (IsTypeNameReceiver(member.Value, ctx.Abi))
                 throw RejectPure(invoke, $"instance method '{method.Name}' is invoked on a type name");
-            instance = CompilePureNode(member.Value, ctx);
+            instance = member.Value is BaseConstructorInvocationNode ? CompilePureNode(new ThisReference(), ctx) : CompilePureNode(member.Value, ctx);
         }
 
         var parameters = method.GetParameters();

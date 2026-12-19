@@ -335,6 +335,7 @@ public class LoweredTreeOperandCoverageTests {
         [typeof(TypeOf)] = "the Type object of one type: no operand",
         [typeof(Variable)] = "leaf: a named binding",
         [typeof(YieldStatement)] = "one operand: yields it",
+        [typeof(WithExpression)] = "one target and named member assignments: no operand pair",
         [typeof(AttributeNode)] = Declaration,
         [typeof(AttributedNode)] = Declaration,
         [typeof(BaseConstructorInvocationNode)] = Declaration,

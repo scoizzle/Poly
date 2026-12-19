@@ -413,7 +413,10 @@ public static partial class AbiEmitter {
             IndexAccess n => EmitIndexAccess(n, ctx),
             StridedSetBits ssb => EmitStridedSetBits(ssb, ctx),
             SwitchStatement sw => EmitSwitch(sw, ctx),
-            AttributeNode or AttributedNode or BaseConstructorInvocationNode or CollectionTypeReference
+            WithExpression withExpression => EmitWith(withExpression, ctx),
+            BaseConstructorInvocationNode baseCtor => throw new VmCompileRejectedException(
+                "'base' is valid only as a member access receiver or in a constructor initializer (CS0175).", at: baseCtor),
+            AttributeNode or AttributedNode or CollectionTypeReference
                 or CompilationUnitNode or ConstructorDefinitionNode or FieldDefinitionNode
                 or MapTypeReference or MethodDefinitionNode or OptionalTypeReference
                 or PropertyDefinitionNode or PropertyGetterDefinitionNode
@@ -448,7 +451,22 @@ public static partial class AbiEmitter {
             RingCodec.Box(Convert(Constant(c.Value), typeof(object)), ctx.HeapLocal));
     }
 
+    private static bool IsOwnGenericFactoryForwarding(New n, AstTypeDefinition created, Context ctx) =>
+        n.Arguments.Length > 0
+        && created.Syntax.GenericParameters is { Count: > 0 } parameters
+        && n.Arguments.All(argument => argument is Parameter parameter
+            && ctx.Analysis?.GetResolvedType(parameter) is { } parameterType
+            && parameters.Any(generic => string.Equals(generic.Name, parameterType.Name, StringComparison.Ordinal)));
+
+    private static Value CompileMemberReceiver(Node receiver, Context ctx) =>
+        receiver is BaseConstructorInvocationNode ? CompileNode(new ThisReference(), ctx) : CompileNode(receiver, ctx);
+
     private static Expression EmitNew(New n, Context ctx) {
+        if (ctx.Analysis?.GetResolvedType(n) is AstTypeDefinition { Form: TypeDeclarationForm.Class } created
+            && (created.HasForeignOpenTypeArguments
+                || (created.HasOpenTypeArguments && !IsOwnGenericFactoryForwarding(n, created, ctx))))
+            throw new VmCompileRejectedException(
+                $"cannot construct '{created.FullName}' over an open type parameter.", at: n);
         var resolved = ctx.Analysis?.GetResolvedMember(n);
         if (resolved is AstConstructorDefinition astCtor)
             return EmitAstNew(n, astCtor, ctx);
@@ -467,7 +485,7 @@ public static partial class AbiEmitter {
             for (int i = 0; i < ctorParams.Length; i++) {
                 var paramType = ctorParams[i].ParameterType;
                 if (i < n.Arguments.Length) {
-                    ctorArgs[i] = ClrArgument(argSlots[i], n.Arguments[i], paramType, ctx);
+                    ctorArgs[i] = ClrConstructorArgument(argSlots[i], n.Arguments[i], paramType, ctor, i, ctx);
                 }
                 else if (ctorParams[i].HasDefaultValue) {
                     ctorArgs[i] = Constant(ctorParams[i].DefaultValue, paramType);
@@ -514,6 +532,8 @@ public static partial class AbiEmitter {
             var source = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ctx.RingVar(got), typeof(int)));
             created = Call(null, CopyCollectionInfo, Constant((int)collection.Kind), source);
         }
+        created = Call(SyntaxTagCollectionInfo, Convert(created, typeof(object)),
+            Constant(collection, typeof(AstCollectionTypeDefinition)));
         int slot = ctx.AllocSlot();
         var handle = Call(ctx.HeapLocal, HeapAllocate, created);
         ctx.RingDepth = slot + 1;
@@ -522,6 +542,58 @@ public static partial class AbiEmitter {
     }
 
     private static readonly MethodInfo NewEmptyCollectionInfo = Ref.Method((Expression<Func<int, object>>)(kind => NewEmptyCollection(kind)));
+    private static readonly MethodInfo CollectionItemReadInfo =
+        Ref.Method((Expression<Func<object?, int, object?>>)((collection, index) => ReadCollectionItem(collection, index)));
+    private static readonly MethodInfo CollectionItemWriteInfo =
+        Ref.Method((Expression<Action<object?, int, object?>>)((collection, index, value) => WriteCollectionItem(collection, index, value)));
+
+    private static object? ReadCollectionItem(object? collection, int index) =>
+        collection is System.Collections.IList list
+            ? list[index]
+            : throw new InvalidOperationException(
+                $"collection type '{collection?.GetType().Name ?? "null"}' has no list indexer.");
+
+    private static void WriteCollectionItem(object? collection, int index, object? value) {
+        if (collection is not System.Collections.IList list)
+            throw new InvalidOperationException(
+                $"collection type '{collection?.GetType().Name ?? "null"}' has no list indexer.");
+        list[index] = value;
+    }
+
+    private static bool IsListStorageType(ITypeDefinition? type) => type switch {
+        AstCollectionTypeDefinition { Kind: CollectionKind.List } => true,
+        ClrTypeDefinition clr => !clr.RuntimeType.IsArray
+            && typeof(System.Collections.IList).IsAssignableFrom(clr.RuntimeType),
+        _ => false
+    };
+
+    /// <summary>A compiled value as the CLR object stored in a synthetic list element of <paramref name="elementType"/>.</summary>
+    private static Expression CollectionElementObject(
+        Node node, Expression word, ITypeDefinition elementType, Context ctx) {
+        if (elementType is AstTypeDefinition or AstCollectionTypeDefinition)
+            return RecordWordToObject(node, word, ctx);
+        var clr = elementType.GetRuntimeType();
+        if (clr is { IsValueType: true }) {
+            var source = ctx.ClrTypeOf(node) ?? clr;
+            return Convert(LocalType.Decode(word, source, clr, ctx.HeapLocal), typeof(object));
+        }
+        if (clr is not null && clr != typeof(object))
+            return RecordWordToObject(node, word, ctx);
+        return RingCodec.IsStackScalar(node, ctx.Analysis)
+            ? ScalarArgument(word, ctx.ClrTypeOf(node), ctx)
+            : RecordWordToObject(node, word, ctx);
+    }
+
+    /// <summary>A synthetic list element back as the frame word of <paramref name="elementType"/>.</summary>
+    private static Expression CollectionElementWord(
+        Expression itemObject, ITypeDefinition elementType, Context ctx) {
+        if (elementType is AstTypeDefinition or AstCollectionTypeDefinition)
+            return RingCodec.Box(itemObject, ctx.HeapLocal);
+        var clr = elementType.GetRuntimeType();
+        if (clr is { IsValueType: true })
+            return LocalType.Encode(Convert(itemObject, clr), clr, ctx.HeapLocal);
+        return RingCodec.Box(itemObject, ctx.HeapLocal);
+    }
 
     private static readonly MethodInfo CopyCollectionInfo = Ref.Method((Expression<Func<int, object?, object>>)((kind, source) => CopyCollection(kind, source)));
 
@@ -575,23 +647,154 @@ public static partial class AbiEmitter {
         var dict = New(AstDictionaryCtor, Constant(StringComparer.Ordinal));
         var handle = Call(ctx.HeapLocal, HeapAllocate, Convert(dict, typeof(object)));
         seq.Add(Assign(ctx.RingVar(slot), Convert(handle, typeof(long))));
-        if ((astCtor.DeclaringTypeDefinition as AstTypeDefinition
-                ?? ctx.Analysis?.GetResolvedType(n) as AstTypeDefinition) is { } syntaxType)
+        var syntaxType = astCtor.DeclaringTypeDefinition as AstTypeDefinition
+            ?? ctx.Analysis?.GetResolvedType(n) as AstTypeDefinition;
+        if (syntaxType is not null
+            && ctx.ClosedOwnerType is { IsClosedGeneric: true } closedOwner
+            && syntaxType.CloseWithOwner(closedOwner) is AstTypeDefinition closedSyntax
+            && !closedSyntax.HasOpenTypeArguments
+            && !(closedSyntax.GenericParameters.Any() && !closedSyntax.IsClosedGeneric))
+            syntaxType = closedSyntax;
+        if (syntaxType is not null && IsOpenGenericReference(syntaxType))
+            throw new VmCompileRejectedException(
+                $"cannot construct '{syntaxType.FullName}' without a closed owner type.", at: n);
+        if (syntaxType is not null) {
             seq.Add(Call(null, SyntaxTagHandleInfo, ctx.HeapLocal, ctx.RingVar(slot), Constant(syntaxType, typeof(AstTypeDefinition))));
+            if (syntaxType.Form is TypeDeclarationForm.Record or TypeDeclarationForm.Class) {
+                var defaultBagObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ctx.RingVar(slot), typeof(int)));
+                AppendDefaultStoredMembers(syntaxType, defaultBagObj, seq);
+            }
+        }
 
-        if (!HasExecutableBody(definition.Body))
+        // A positional record's synthesized primary constructor stores each parameter into its property.
+        var recordPrimaryInit = false;
+        if (syntaxType is { Form: TypeDeclarationForm.Record }
+            && definition.Body is null
+            && ReferenceEquals(definition.Parameters, syntaxType.Syntax.PrimaryConstructorParameters)
+            && parameters.Count == args.Count) {
+            recordPrimaryInit = true;
+            var bagObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ctx.RingVar(slot), typeof(int)));
+            var declaredParameters = astCtor.Parameters.ToArray();
+            for (int i = 0; i < parameters.Count; i++) {
+                var declaredClr = declaredParameters[i].ParameterTypeDefinition.GetRuntimeType();
+                Expression obj;
+                if (IsErasedGeneric(parameters[i].TypeReference, syntaxType))
+                    obj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(args[i], typeof(int)));
+                else
+                    obj = RecordFrameWordValue(i < n.Arguments.Length ? n.Arguments[i] : null, args[i], declaredClr, ctx);
+                seq.Add(Call(RecordSetMemberInfo, bagObj, Constant(parameters[i].Name), obj));
+            }
+        }
+
+        var baseCall = syntaxType is null ? null : ResolveBaseConstructor(definition, syntaxType, ctx);
+        if (!HasExecutableBody(definition.Body) && baseCall is null) {
+            if (recordPrimaryInit)
+                seq.Add(ctx.RingVar(slot));
             return Block(seq);
+        }
 
+        var body = definition.Body ?? new Block([]);
         var table = TryCompileAstCallable(
-            definition, definition.Body!, parameters, ctx, instanceSlot: true, rejection: out var rejection)
+            definition, body, parameters, ctx, instanceSlot: true, rejection: out var rejection,
+            closedOwner: ClosedMemberOwner(syntaxType, astCtor.DeclaringTypeDefinition as AstTypeDefinition),
+            constructorDefinition: definition,
+            constructorOwner: syntaxType)
             ?? throw new VmCompileRejectedException(
-                "AST constructor body could not be compiled. " + (rejection is null ? "" : VmCompileRejectedException.ReasonOf(rejection)));
+                "AST constructor body could not be compiled. " + (rejection is null ? "" : VmCompileRejectedException.ReasonOf(rejection)), rejection, n);
         var inits = new List<Expression>(parameters.Count + 1) { ctx.RingVar(slot) };
         inits.AddRange(args);
 
         var ignored = Variable(typeof(long), "_astCtor");
         seq.Add(Assign(ignored, EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx)));
         return Block([ignored], seq);
+    }
+
+    private readonly record struct BaseConstructorCall(
+        AstConstructorDefinition Constructor, IReadOnlyList<Node> Arguments, Node? At);
+
+    /// <summary>The base constructor a derived constructor invokes (explicit <c>: base(args)</c> or
+    /// implicit parameterless <c>base()</c>), resolved on the closed base view. An explicit base call uses
+    /// the analyzer's constructor resolution — the same binding <c>new</c> uses — and maps its resolved
+    /// definition onto the closed base view.</summary>
+    private static BaseConstructorCall? ResolveBaseConstructor(
+        ConstructorDefinitionNode definition, AstTypeDefinition owner, Context ctx) {
+        if (owner.BaseType is not AstTypeDefinition {
+                Form: TypeDeclarationForm.Class or TypeDeclarationForm.Record or TypeDeclarationForm.Struct
+            } baseType)
+            return null;
+        var candidates = baseType.Constructors.OfType<AstConstructorDefinition>().ToArray();
+        if (definition.BaseConstructorInvocation is { } baseInvocation) {
+            IReadOnlyList<Node> arguments = baseInvocation.Arguments.Cast<Node>().ToArray();
+            if (candidates.Length == 0) {
+                if (arguments.Count == 0)
+                    return null;
+                throw new VmCompileRejectedException(
+                    $"base type '{baseType.Name}' has no constructor taking {arguments.Count} argument(s).", at: baseInvocation);
+            }
+            if (ctx.Analysis?.GetResolvedMember(baseInvocation) is not AstConstructorDefinition resolved)
+                throw new VmCompileRejectedException(
+                    $"base type '{baseType.Name}' has no matching constructor for {arguments.Count} argument(s).", at: baseInvocation);
+            var constructor = candidates.FirstOrDefault(candidate =>
+                ReferenceEquals(candidate.Definition, resolved.Definition));
+            if (constructor is null)
+                throw new VmCompileRejectedException(
+                    $"base type '{baseType.Name}' has no matching constructor for {arguments.Count} argument(s).", at: baseInvocation);
+            return new BaseConstructorCall(constructor, arguments, baseInvocation);
+        }
+        if (definition.BaseCall is { } baseCall) {
+            var constructor = candidates.FirstOrDefault(candidate =>
+                candidate.Parameters.Count() == baseCall.Count
+                || (candidate.Parameters.Count() > baseCall.Count && candidate.Parameters.Skip(baseCall.Count).All(parameter => parameter.IsOptional)));
+            if (constructor is null) {
+                if (candidates.Length == 0 && baseCall.Count == 0)
+                    return null;
+                throw new VmCompileRejectedException(
+                    $"base type '{baseType.Name}' has no matching constructor for {baseCall.Count} argument(s).", at: definition);
+            }
+            return new BaseConstructorCall(constructor, baseCall, definition);
+        }
+        var parameterless = candidates.FirstOrDefault(candidate =>
+            candidate.Parameters.All(parameter => parameter.IsOptional));
+        return parameterless is null ? null : new BaseConstructorCall(parameterless, [], definition);
+    }
+
+    /// <summary>Compiles the base constructor call as a prelude inside the derived constructor frame,
+    /// so base initializer arguments can read the derived constructor's parameters and the base body
+    /// runs on the same receiver before the derived body.</summary>
+    private static Expression? CompileBaseConstructorPrelude(
+        ConstructorDefinitionNode definition, AstTypeDefinition owner, Context fnCtx) {
+        if (ResolveBaseConstructor(definition, owner, fnCtx) is not { } call)
+            return null;
+        var baseOwner = owner.BaseType as AstTypeDefinition;
+        if (baseOwner is null)
+            return null;
+        var baseCtor = call.Constructor;
+        var baseBody = baseCtor.Definition.Body ?? new Block([]);
+        var baseTable = TryCompileAstCallable(
+            baseCtor.Definition, baseBody, baseCtor.Definition.Parameters ?? [], fnCtx,
+            instanceSlot: true, rejection: out var rejection,
+            closedOwner: baseOwner,
+            constructorDefinition: baseCtor.Definition,
+            constructorOwner: baseOwner)
+            ?? throw new VmCompileRejectedException(
+                $"base constructor could not be compiled. {VmCompileRejectedException.ReasonOf(rejection ?? new InvalidOperationException())}",
+                rejection, call.At ?? (Node)definition);
+        using var scope = fnCtx.OpenRingScope();
+        var steps = new List<Expression>();
+        var baseWords = EmitAstArguments(
+            call.At ?? (Node)definition,
+            call.Arguments,
+            baseCtor.Definition.Parameters ?? [],
+            baseCtor.Parameters.ToArray(),
+            "base constructor",
+            steps,
+            fnCtx,
+            baseCtor.DeclaringTypeDefinition as AstTypeDefinition);
+        var inits = new List<Expression>(baseWords.Count + 1) { fnCtx.InstanceHandle };
+        inits.AddRange(baseWords);
+        var ignored = Variable(typeof(long), "_baseCtor");
+        steps.Add(Assign(ignored, EmitCallFrame(ArrayIndex(Constant(baseTable), Constant(0)), inits, fnCtx)));
+        return Block([ignored], steps);
     }
 
     private static Expression EmitNewArray(NewArray n, Context ctx) =>
@@ -623,6 +826,9 @@ public static partial class AbiEmitter {
         if (cacheLocal is not null)
             ring.AddUncounted(Assign(cacheLocal, arr));
         Expression source = cacheLocal is null ? arr : cacheLocal;
+        if (ctx.Analysis?.GetResolvedType(n) is AstCollectionTypeDefinition arraySyntax)
+            source = Call(SyntaxTagCollectionInfo, Convert(source, typeof(object)),
+                Constant(arraySyntax, typeof(AstCollectionTypeDefinition)));
         var handle = Call(ctx.HeapLocal, HeapAllocate, Convert(source, typeof(object)));
         return ring.Then(Assign(slot.Read, Convert(handle, typeof(long))));
     }
@@ -651,6 +857,12 @@ public static partial class AbiEmitter {
         var idxSlot = ring.AddValue(CompileNode(
             n.Arguments.Length > 0 ? n.Arguments[0] : new Constant(0), ctx));
         var outSlot = ctx.Reserve();
+        if (IsListStorageType(ctx.Analysis?.GetResolvedType(n.Value)) && n.Arguments.Length == 1
+            && ctx.Analysis?.GetResolvedType(n) is { } listElement) {
+            var listObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(arrSlot.Read, typeof(int)));
+            var item = Call(CollectionItemReadInfo, listObj, Convert(idxSlot.Read, typeof(int)));
+            return ring.Then(Assign(outSlot.Read, CollectionElementWord(item, listElement, ctx)));
+        }
         Type? elementType = ctx.Analysis?.GetResolvedType(n) is ClrTypeDefinition clrElem
             ? clrElem.RuntimeType
             : null;

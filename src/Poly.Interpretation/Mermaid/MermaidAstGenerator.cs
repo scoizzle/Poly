@@ -310,6 +310,10 @@ public sealed class MermaidAstGenerator {
             TypeIs typeIs => [(typeIs.Operand, "")],
             TypeAs typeAs => [(typeAs.Operand, "")],
 
+            // With expression
+            WithExpression with => new[] { (with.Target, "target") }
+                .Concat(with.Assignments.Select((a, i) => (a.Value, $"set:{a.Name}#{i}"))),
+
             // Member access
             Member member => [(member.Value, "")],
             IndexAccess index => new[] { (index.Value, "target") }

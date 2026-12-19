@@ -440,6 +440,8 @@ public sealed class CSharpWriter {
             if (v is not Variable variable)
                 continue;
             var printed = DeclareLocal(variable.Name);
+            if (variable.IsOut && (variable.OutVar || variable.OutType is not null))
+                continue;
             var assignIndex = -1;
             for (var i = 0; i < block.Nodes.Count; i++) {
                 if (block.Nodes[i] is Assignment a && ReferenceEquals(a.Destination, variable)) {
@@ -754,11 +756,13 @@ public sealed class CSharpWriter {
 
     private void WriteTypeDefinition(StringBuilder sb, TypeDefinitionNode typeDef, int indent) {
         var form = typeDef.Form;
-        if (form is not (TypeDeclarationForm.Enum or TypeDeclarationForm.Interface or TypeDeclarationForm.Class))
+        if (form is not (TypeDeclarationForm.Enum or TypeDeclarationForm.Interface or TypeDeclarationForm.Class or TypeDeclarationForm.Record))
             throw new InvalidOperationException($"Cannot print type '{typeDef.Name}' declared as {form}.");
 
         var attrs = AttributesText(typeDef.Attributes, indent);
-        var mods = AccessModifierText(typeDef.AccessModifier).Trim();
+        var mods = (AccessModifierText(typeDef.AccessModifier)
+            + (typeDef.IsStatic ? "static " : "")
+            + (typeDef.IsSealed ? "sealed " : "")).Trim();
         sb.Append(attrs);
 
         if (form is TypeDeclarationForm.Enum) {
@@ -799,7 +803,7 @@ public sealed class CSharpWriter {
             return;
         }
 
-        var isRecord = typeDef.EffectiveSemantics.HasValueEquality;
+        var isRecord = form is TypeDeclarationForm.Record || typeDef.EffectiveSemantics.HasValueEquality;
         if (isRecord && !TypeDefinitionHasBody(typeDef)) {
             sb.Append(Pad(indent));
             sb.AppendLine(Render("type-decl", "record-semi", TypeNameFill(typeDef.Name), null, mods,
@@ -809,14 +813,19 @@ public sealed class CSharpWriter {
         }
 
         var bodyMembers = new List<(Node Member, string? CtorName)>();
-        foreach (var field in typeDef.Fields ?? [])
-            bodyMembers.Add((field, null));
-        foreach (var ctor in typeDef.Constructors ?? [])
-            bodyMembers.Add((ctor, typeDef.Name));
-        foreach (var prop in GetBodyProperties(typeDef))
-            bodyMembers.Add((prop, null));
-        foreach (var method in typeDef.Methods ?? [])
-            bodyMembers.Add((method, null));
+        if (typeDef.DeclarationOrder is { Count: > 0 } declarationOrder)
+            foreach (var member in declarationOrder)
+                bodyMembers.Add(member is ConstructorDefinitionNode ? (member, typeDef.Name) : (member, null));
+        else {
+            foreach (var field in typeDef.Fields ?? [])
+                bodyMembers.Add((field, null));
+            foreach (var ctor in typeDef.Constructors ?? [])
+                bodyMembers.Add((ctor, typeDef.Name));
+            foreach (var prop in GetBodyProperties(typeDef))
+                bodyMembers.Add((prop, null));
+            foreach (var method in typeDef.Methods ?? [])
+                bodyMembers.Add((method, null));
+        }
         var bodyText = TypeBodyText(bodyMembers, indent);
 
         sb.Append(Pad(indent));
@@ -856,7 +865,7 @@ public sealed class CSharpWriter {
         || (typeDef.Methods?.Count ?? 0) > 0;
 
     private static IReadOnlyList<PropertyDefinitionNode> GetBodyProperties(TypeDefinitionNode typeDef) {
-        if (typeDef.Properties is null || !typeDef.EffectiveSemantics.HasValueEquality || typeDef.PrimaryConstructorParameters is not { Count: > 0 })
+        if (typeDef.Properties is null || !(typeDef.Form == TypeDeclarationForm.Record || typeDef.EffectiveSemantics.HasValueEquality) || typeDef.PrimaryConstructorParameters is not { Count: > 0 })
             return typeDef.Properties ?? [];
         var primaryParameterNames = typeDef.PrimaryConstructorParameters
             .Where(static parameter => parameter.TypeReference is not null)
@@ -905,6 +914,7 @@ public sealed class CSharpWriter {
     private string MethodText(MethodDefinitionNode method, int indent) {
         var attrs = AttributesText(method.Attributes, indent);
         var mods = AccessModifierText(method.AccessModifier)
+            + (method.IsSealed ? "sealed " : "")
             + (method.IsOverride ? "override " : "")
             + (method.IsStatic ? "static " : "")
             + (method.IsAsync ? "async " : "");
@@ -953,7 +963,7 @@ public sealed class CSharpWriter {
 
     private string PropertyText(PropertyDefinitionNode prop, int indent) {
         var attrs = AttributesText(prop.Attributes, indent);
-        var mods = (prop.IsStatic ? "static " : "") + AccessModifierText(prop.AccessModifier);
+        var mods = (prop.IsSealed ? "sealed " : "") + (prop.IsStatic ? "static " : "") + AccessModifierText(prop.AccessModifier);
         var init = prop.Initializer?.Value is { } initializerValue ? " = " + Expr(initializerValue) + ";" : null;
         var isAuto = IsAutoProperty(prop);
 
@@ -1035,6 +1045,10 @@ public sealed class CSharpWriter {
                 return ConstantText(constant);
             case InterpolatedString interpolated:
                 return InterpolatedText(interpolated);
+            case Variable variable when variable.IsOut:
+                return "out "
+                    + (variable.OutVar ? "var " : variable.OutType is not null ? TypeText(variable.OutType) + " " : "")
+                    + IdentText(LocalText(variable.Name));
             case Variable variable:
                 return IdentText(LocalText(variable.Name));
             case Parameter parameter:
@@ -1172,8 +1186,20 @@ public sealed class CSharpWriter {
             case NewArray newArray:
                 return Render("expr-primary", "new-array", Fills.Of(("open", "["), ("close", "]")),
                     TypeText(newArray.ElementType), Expr(newArray.Length));
+            case WithExpression withExpression: {
+                    var target = IsWithTargetPrimaryOrUnary(withExpression.Target)
+                        ? Expr(withExpression.Target)
+                        : "(" + Expr(withExpression.Target) + ")";
+                    return "(" + target + " " + Render("postfix-tail", "with",
+                        Fills.Of(("open", " {"), ("close", "}")),
+                        withExpression.Assignments.Count == 0
+                            ? null
+                            : " " + string.Join(", ", withExpression.Assignments.Select(a => EscapeIdent(a.Name) + " = " + Expr(a.Value))) + " ") + ")";
+                }
             case SuspendNode suspend:
                 return Expr(suspend.Inner);
+            case BaseConstructorInvocationNode baseCtor when baseCtor.Arguments.Count == 0:
+                return Render("expr-primary", "base");
             case BaseConstructorInvocationNode baseCtor:
                 return Render("ctor-base", "base", ArgsText(baseCtor.Arguments));
             case Comment comment:
@@ -1325,6 +1351,11 @@ public sealed class CSharpWriter {
             ? text
             : "(" + text + ")";
     }
+
+    private static bool IsWithTargetPrimaryOrUnary(Node node) => node is
+        Constant or Variable or Parameter or ThisReference or Member or IndexAccess or Invoke
+        or New or NewArray or TypeOf or Default or Await or NullForgiving or TypeCast
+        or UnaryMinus or Not or BitwiseNot or Lambda;
 
     private static bool BindsTighterThanAPrefix(Node node) => node is
         Constant or Variable or Parameter or ThisReference or Member or IndexAccess or Invoke
@@ -1672,7 +1703,8 @@ public sealed class CSharpWriter {
         parameters is null ? "" : string.Join(", ", parameters.Select(ParamText));
 
     private string ParamText(Parameter param) =>
-        (param.TypeReference != null ? TypeText(param.TypeReference) + " " : "")
+        (param.IsOut ? "out " : "")
+        + (param.TypeReference != null ? TypeText(param.TypeReference) + " " : "")
         + EscapeIdent(LocalText(param.Name))
         + (param.DefaultValue != null ? " = " + Expr(param.DefaultValue) : "");
 

@@ -15,6 +15,11 @@ public sealed class TypeDefinitionNodeAnalyzer : INodeAnalyzer {
     public const string Id = "TypeDefinitionNode";
     public string PassName => Id;
 
+    /// <summary>Validates interface implementation for a type definition node (called during type analysis).</summary>
+    public static void ValidateInterfaceImplementation(
+        AnalysisContext context, TypeDefinitionNode node, AstTypeDefinition definition) =>
+        RecordDeclarationValidator.ValidateInterfaceImplementation(context, node, definition);
+
     public void Analyze(AnalysisContext context, Node node) {
         var registry = context.GetMetadata<AstTypeRegistry>(default);
         if (registry is null) {
@@ -24,6 +29,7 @@ public sealed class TypeDefinitionNodeAnalyzer : INodeAnalyzer {
         }
 
         if (node is TypeDefinitionNode typeDef) {
+            RecordFlowAnalysis.For(context);
             // A re-analysis of a type the caller already built must keep that
             // instance. A second Patron is not assignable to the first, so
             // this fails to match a Patron parameter. A type registered by the
@@ -37,11 +43,13 @@ public sealed class TypeDefinitionNodeAnalyzer : INodeAnalyzer {
             if (existing is not null) {
                 if (context.GetMetadata<TypeDefinitionMetadata>(typeDef) is null)
                     context.SetMetadata(typeDef, new TypeDefinitionMetadata(existing));
+                RecordDeclarationValidator.Validate(context, typeDef, existing);
             }
             else {
                 var definition = new AstTypeDefinition(typeDef, context.Layer, context.TypeSystem);
                 registry.Add(definition);
                 context.SetMetadata(node, new TypeDefinitionMetadata(definition));
+                RecordDeclarationValidator.Validate(context, typeDef, definition);
             }
         }
 
@@ -158,7 +166,7 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
     private readonly Lazy<IReadOnlyList<IParameter>> _genericParameters;
     private readonly Lazy<IReadOnlyList<AstConstructorDefinition>> _constructors;
     private readonly Lazy<IReadOnlyList<AstPropertyDefinition>> _declaredProperties;
-    private readonly Lazy<IReadOnlyList<AstMethodDefinition>> _declaredMethods;
+    private readonly Lazy<IReadOnlyList<ITypeMethod>> _declaredMethods;
     private readonly Lazy<IReadOnlyList<AstFieldDefinition>> _declaredFields;
     private readonly Lazy<IReadOnlyList<ITypeProperty>> _properties;
     private readonly Lazy<IReadOnlyList<ITypeMethod>> _methods;
@@ -167,7 +175,7 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
 
     public AstTypeDefinition(TypeDefinitionNode node, ITypeNameLookup resolver, ITypeSystem system)
         : this(node, resolver, system, substitutions: null,
-            openId: global::System.Threading.Interlocked.Increment(ref _nextOpenId)) {
+            openId: global::System.Threading.Interlocked.Increment(ref _nextOpenId), openDefinition: null) {
     }
 
     private AstTypeDefinition(
@@ -175,12 +183,14 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
         ITypeNameLookup resolver,
         ITypeSystem system,
         IReadOnlyDictionary<string, ITypeDefinition>? substitutions,
-        long openId) {
+        long openId,
+        AstTypeDefinition? openDefinition) {
         _node = node;
         _resolver = resolver;
         _system = system;
         _substitutions = substitutions;
         _openId = openId;
+        _openDefinition = openDefinition ?? this;
         _baseType = new(() => _node.BaseType is null ? null : ResolveType(_node.BaseType));
         _interfaces = new(() => _node.Interfaces?.Select(ResolveType).ToArray() ?? []);
         _genericParameters = new(() => MapParameters(_node.GenericParameters));
@@ -219,7 +229,7 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
             var substitutions = new Dictionary<string, ITypeDefinition>(StringComparer.Ordinal);
             for (var i = 0; i < parameters.Count; i++)
                 substitutions[parameters[i].Name] = arguments[i];
-            var closed = new AstTypeDefinition(_node, _resolver, _system, substitutions, _openId);
+            var closed = new AstTypeDefinition(_node, _resolver, _system, substitutions, _openId, _openDefinition);
             _closures[key] = closed;
             return closed;
         }
@@ -262,6 +272,230 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
             ? ast.InterningKey
             : $"clr:{declaring.GetRuntimeTypeOrThrow()}";
 
+    /// <summary>Closed owner this definition was interned from (itself for an open declaration).</summary>
+    private readonly AstTypeDefinition _openDefinition;
+
+    /// <summary>True when this is a closed generic view over <see cref="Syntax"/> with concrete arguments.</summary>
+    public bool IsClosedGeneric => _substitutions is not null;
+
+    /// <summary>Structural identity of this definition, including closed generic arguments.</summary>
+    public string TypeIdentity => InterningKey;
+
+    /// <summary>Closes this open generic declaration so that it implements the closed interface
+    /// <paramref name="closedInterface"/>: structurally unifies each interface the declaration
+    /// (through its base list) implements against the closed interface to solve this declaration's
+    /// generic parameters. Returns null when no single substitution is solved.</summary>
+    public AstTypeDefinition? CloseToImplement(AstTypeDefinition closedInterface) {
+        if (IsClosedGeneric
+            || !closedInterface.IsClosedGeneric
+            || _node.GenericParameters is not { Count: > 0 } parameters
+            || closedInterface.ClosedTypeArguments is not { } targetArguments)
+            return null;
+        var solutions = new Dictionary<string, AstTypeDefinition>(StringComparer.Ordinal);
+        foreach (var pattern in ImplementedInterfacePatterns(this)) {
+            if (!ReferenceEquals(pattern.Syntax, closedInterface.Syntax)
+                || pattern.ClosedTypeArguments is not { } patternArguments
+                || patternArguments.Count != targetArguments.Count)
+                continue;
+            var substitutions = new Dictionary<string, ITypeDefinition>(StringComparer.Ordinal);
+            var matched = true;
+            for (var i = 0; i < patternArguments.Count && matched; i++)
+                matched = UnifyInterfaceArgument(patternArguments[i], targetArguments[i], parameters, this, substitutions);
+            if (!matched || substitutions.Count != parameters.Count)
+                continue;
+            var arguments = new ITypeDefinition[parameters.Count];
+            for (var i = 0; i < parameters.Count; i++) {
+                if (!substitutions.TryGetValue(parameters[i].Name, out var argument)) {
+                    matched = false;
+                    break;
+                }
+                arguments[i] = argument;
+            }
+            if (!matched)
+                continue;
+            var closed = Close(arguments);
+            solutions[closed.TypeIdentity] = closed;
+        }
+        return solutions.Count == 1 ? solutions.Values.First() : null;
+    }
+
+    private static List<AstTypeDefinition> ImplementedInterfacePatterns(AstTypeDefinition type) {
+        var seen = new HashSet<ITypeDefinition>();
+        var result = new List<AstTypeDefinition>();
+        void Visit(AstTypeDefinition iface) {
+            if (!seen.Add(iface))
+                return;
+            result.Add(iface);
+            if (iface.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Interface } baseInterface)
+                Visit(baseInterface);
+            foreach (var parent in iface.Interfaces.OfType<AstTypeDefinition>())
+                Visit(parent);
+        }
+        for (var current = type; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (current.Form == TypeDeclarationForm.Interface) {
+                Visit(current);
+                break;
+            }
+            if (current.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Interface } directInterface)
+                Visit(directInterface);
+            foreach (var iface in current.Interfaces.OfType<AstTypeDefinition>())
+                Visit(iface);
+        }
+        return result;
+    }
+
+    private static bool UnifyInterfaceArgument(
+        ITypeDefinition pattern, ITypeDefinition target, IReadOnlyList<Parameter> parameters,
+        AstTypeDefinition owner, Dictionary<string, ITypeDefinition> substitutions) {
+        if (pattern is AstGenericParameterTypeDefinition parameter
+            && parameter.DeclaringType is AstTypeDefinition parameterOwner
+            && ReferenceEquals(parameterOwner.Syntax, owner.Syntax)
+            && parameters.Any(own => string.Equals(own.Name, parameter.Name, StringComparison.Ordinal))) {
+            if (substitutions.TryGetValue(parameter.Name, out var existing))
+                return TypeDefinitionExtensions.IsSameType(existing, target);
+            substitutions[parameter.Name] = target;
+            return true;
+        }
+        if (pattern is AstCollectionTypeDefinition patternCollection) {
+            if (!TryCollectionShape(target, out _, out var element)
+                || !TypeDefinitionExtensions.IsSameType(
+                    AstTypeReferenceResolver.CloseCollection(element, patternCollection.Kind), target))
+                return false;
+            return UnifyInterfaceArgument(patternCollection.ElementType, element, parameters, owner, substitutions);
+        }
+        if (pattern is AstTypeDefinition patternType && patternType.GenericParameters.Any()) {
+            if (target is not AstTypeDefinition targetType
+                || !ReferenceEquals(patternType.Syntax, targetType.Syntax)
+                || patternType.ClosedTypeArguments is not { } patternArguments
+                || targetType.ClosedTypeArguments is not { } targetArguments
+                || patternArguments.Count != targetArguments.Count)
+                return false;
+            for (var i = 0; i < patternArguments.Count; i++)
+                if (!UnifyInterfaceArgument(patternArguments[i], targetArguments[i], parameters, owner, substitutions))
+                    return false;
+            return true;
+        }
+        return TypeDefinitionExtensions.IsSameType(pattern, target);
+    }
+
+    private static bool TryCollectionShape(ITypeDefinition type, out CollectionKind kind, out ITypeDefinition element) {
+        if (type is AstCollectionTypeDefinition collection) {
+            kind = collection.Kind;
+            element = collection.ElementType;
+            return true;
+        }
+        kind = default;
+        element = null!;
+        if (type.System.ElementType(type) is not { } sequenceElement)
+            return false;
+        element = sequenceElement;
+        return true;
+    }
+
+    /// <summary>Substitutes the generic parameters of <paramref name="closedOwner"/> with its closed
+    /// arguments throughout this type reference. Returns null when a type parameter from another owner
+    /// (or an open generic declaration) remains.</summary>
+    public ITypeDefinition? CloseWithOwner(AstTypeDefinition? closedOwner) {
+        Dictionary<string, ITypeDefinition>? map = null;
+        if (closedOwner is { IsClosedGeneric: true }
+            && closedOwner.Syntax.GenericParameters is { Count: > 0 } ownerParameters
+            && closedOwner.ClosedTypeArguments is { } ownerArguments
+            && ownerArguments.Count == ownerParameters.Count) {
+            map = new Dictionary<string, ITypeDefinition>(StringComparer.Ordinal);
+            for (var i = 0; i < ownerParameters.Count; i++)
+                map[ownerParameters[i].Name] = ownerArguments[i];
+        }
+        return SubstituteOwnerParameters(this, map, closedOwner);
+    }
+
+    private static ITypeDefinition? SubstituteOwnerParameters(
+        ITypeDefinition type, Dictionary<string, ITypeDefinition>? map, AstTypeDefinition? closedOwner) {
+        switch (type) {
+            case AstGenericParameterTypeDefinition parameter:
+                if (map is not null
+                    && parameter.DeclaringType is AstTypeDefinition declaring
+                    && closedOwner is not null
+                    && ReferenceEquals(declaring.Syntax, closedOwner.Syntax)
+                    && map.TryGetValue(parameter.Name, out var mapped))
+                    return mapped;
+                return null;
+            case AstCollectionTypeDefinition collection: {
+                    var element = SubstituteOwnerParameters(collection.ElementType, map, closedOwner);
+                    if (element is null)
+                        return null;
+                    return ReferenceEquals(element, collection.ElementType)
+                        ? collection
+                        : AstTypeReferenceResolver.CloseCollection(element, collection.Kind);
+                }
+            case AstTypeDefinition ast: {
+                    if (!ast.GenericParameters.Any())
+                        return ast;
+                    if (closedOwner is not null
+                        && !ast.IsClosedGeneric
+                        && ReferenceEquals(ast.Syntax, closedOwner.Syntax))
+                        return closedOwner;
+                    if (!ast.IsClosedGeneric || ast.ClosedTypeArguments is not { } arguments)
+                        return null;
+                    var substituted = new ITypeDefinition[arguments.Count];
+                    var changed = false;
+                    for (var i = 0; i < arguments.Count; i++) {
+                        var argument = SubstituteOwnerParameters(arguments[i], map, closedOwner);
+                        if (argument is null)
+                            return null;
+                        substituted[i] = argument;
+                        changed |= !ReferenceEquals(argument, arguments[i]);
+                    }
+                    if (!changed)
+                        return ast;
+                    return ast._openDefinition.Close(substituted);
+                }
+            default:
+                return type;
+        }
+    }
+
+    /// <summary>The concrete closed type arguments of a closed generic view, or null for an open declaration.</summary>
+    public IReadOnlyList<ITypeDefinition>? ClosedTypeArguments {
+        get {
+            if (_substitutions is null)
+                return null;
+            var parameters = _node.GenericParameters;
+            if (parameters is null)
+                return [];
+            var arguments = new ITypeDefinition[parameters.Count];
+            for (int i = 0; i < parameters.Count; i++) {
+                if (!_substitutions.TryGetValue(parameters[i].Name, out var argument))
+                    return null;
+                arguments[i] = argument;
+            }
+            return arguments;
+        }
+    }
+
+    /// <summary>True when a closed view's type arguments include an open type parameter.</summary>
+    public bool HasOpenTypeArguments =>
+        _substitutions is not null && _substitutions.Values.Any(IsOpenTypeArgument);
+
+    /// <summary>True when a closed view uses an open type parameter declared by another type.</summary>
+    public bool HasForeignOpenTypeArguments =>
+        _substitutions is not null && _substitutions.Values.Any(IsForeignOpenTypeArgument);
+
+    private bool IsForeignOpenTypeArgument(ITypeDefinition type) => type switch {
+        AstGenericParameterTypeDefinition parameter =>
+            parameter.DeclaringType is not AstTypeDefinition declaring
+            || !ReferenceEquals(declaring.Syntax, Syntax),
+        AstTypeDefinition ast => ast.HasOpenTypeArguments,
+        AstCollectionTypeDefinition collection => IsForeignOpenTypeArgument(collection.ElementType),
+        _ => false
+    };
+
+    private static bool IsOpenTypeArgument(ITypeDefinition type) => type switch {
+        AstGenericParameterTypeDefinition => true,
+        AstTypeDefinition ast => ast.HasOpenTypeArguments,
+        AstCollectionTypeDefinition collection => IsOpenTypeArgument(collection.ElementType),
+        _ => false
+    };
+
     public string Name => _node.Name;
     public string? Namespace => _node.Namespace;
     public string FullName => _node.FullName;
@@ -278,11 +512,36 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
     /// The declared static methods marked as an operator (<see cref="MethodDefinitionNode.Operator"/>) whose parameter
     /// count is the operator's arity. A method's name never makes it an operator.
     /// </summary>
-    public IEnumerable<ITypeOperator> Operators => _declaredMethods.Value
-        .Where(static method => method.IsStatic
-            && method.DefinitionNode.Operator is { } kind
-            && method.Parameters.Count() == OperatorShape.ArityOf(kind))
-        .Select(static method => new AstOperatorDefinition(method.DefinitionNode.Operator!.Value, method));
+    public IEnumerable<ITypeOperator> Operators {
+        get {
+            var declared = _declaredMethods.Value
+                .OfType<AstMethodDefinition>()
+                .Where(static method => method.IsStatic
+                    && method.DefinitionNode.Operator is { } kind
+                    && method.Parameters.Count() == OperatorShape.ArityOf(kind))
+                .Select(static method => new AstOperatorDefinition(method.DefinitionNode.Operator!.Value, method));
+            if (_node.Form != TypeDeclarationForm.Record)
+                return declared;
+            var existing = _declaredMethods.Value
+                .OfType<AstMethodDefinition>()
+                .Where(static method => method.IsStatic && method.DefinitionNode.Operator is OperatorKind.Equal or OperatorKind.NotEqual)
+                .Select(static method => method.DefinitionNode.Operator!.Value)
+                .ToHashSet();
+            var recordOps = new List<ITypeOperator>();
+            foreach (var kind in new[] { OperatorKind.Equal, OperatorKind.NotEqual }) {
+                if (existing.Contains(kind))
+                    continue;
+                var name = kind == OperatorKind.Equal ? "op_Equality" : "op_Inequality";
+                var boolType = DeclaredTypeVocabulary.Word(_system, "bool") ?? DeclaredTypeVocabulary.Word(_system, "object") ?? this;
+                var method = new AstSynthesizedRecordMethod(
+                    kind == OperatorKind.Equal ? AstSynthesizedRecordMemberKind.EqualityOperator : AstSynthesizedRecordMemberKind.InequalityOperator,
+                    this, name, boolType,
+                    [new AstSynthesizedRecordParameter("left", this, false, 0), new AstSynthesizedRecordParameter("right", this, false, 1)]);
+                recordOps.Add(new AstOperatorDefinition(kind, method));
+            }
+            return declared.Concat(recordOps);
+        }
+    }
 
 
     /// <summary>
@@ -291,6 +550,7 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
     /// platform-applied conversions, so there is nothing else to state.
     /// </summary>
     IEnumerable<ITypeConversion> ITypeDefinition.Conversions => _declaredMethods.Value
+        .OfType<AstMethodDefinition>()
         .Where(static method => method.IsStatic
             && method.DefinitionNode.Conversion is { } kind
             && method.Parameters.Count() == 1)
@@ -333,7 +593,10 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
                 properties.Add(new PropertyDefinitionNode(
                     parameter.Name,
                     parameter.TypeReference,
-                    Getter: new PropertyGetterDefinitionNode()));
+                    Getter: new PropertyGetterDefinitionNode(),
+                    Initializer: _node.Form == TypeDeclarationForm.Record
+                        ? new PropertyInitializerDefinitionNode()
+                        : null));
             }
         }
 
@@ -351,13 +614,84 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
             constructors.AddRange(_node.Constructors);
         }
 
+        if (_node.Form == TypeDeclarationForm.Record
+            && constructors.Count == 0
+            && _node.PrimaryConstructorParameters is not { Count: > 0 })
+            constructors.Add(new ConstructorDefinitionNode());
+
         return [.. constructors.Select(constructor => new AstConstructorDefinition(constructor, this))];
     }
 
-    private List<AstMethodDefinition> BuildDeclaredMethods() {
-        return _node.Methods?
-            .Select(m => new AstMethodDefinition(m, this))
+    private List<ITypeMethod> BuildDeclaredMethods() {
+        var methods = _node.Methods?
+            .Select(m => (ITypeMethod)new AstMethodDefinition(m, this))
             .ToList() ?? [];
+        if (_node.Form == TypeDeclarationForm.Record)
+            AddSynthesizedRecordMethods(methods);
+        return methods;
+    }
+
+    private void AddSynthesizedRecordMethods(List<ITypeMethod> methods) {
+        var user = methods.OfType<AstMethodDefinition>().ToArray();
+        bool HasInstance(string name, Func<ITypeMethod, bool> match) =>
+            user.Any(m => string.Equals(m.Name, name, StringComparison.Ordinal)
+                && !m.IsStatic && match(m));
+
+        var objectType = DeclaredTypeVocabulary.Word(_system, "object");
+        var boolType = DeclaredTypeVocabulary.Word(_system, "bool") ?? DeclaredTypeVocabulary.Word(_system, "object") ?? this;
+        bool HasEqualsObject = HasInstance("Equals", m => m.Parameters.Count() == 1
+            && objectType is not null
+            && TypeDefinitionExtensions.IsSameType(m.Parameters.First().ParameterTypeDefinition, objectType));
+        bool HasEqualsTyped = HasInstance("Equals", m => m.Parameters.Count() == 1
+            && TypeDefinitionExtensions.IsSameType(m.Parameters.First().ParameterTypeDefinition, this));
+        if (!HasEqualsObject)
+            methods.Add(new AstSynthesizedRecordMethod(
+                AstSynthesizedRecordMemberKind.EqualsObject, this, "Equals",
+                boolType, [new AstSynthesizedRecordParameter("obj", objectType ?? this, false, 0)]));
+        if (!HasEqualsTyped)
+            methods.Add(new AstSynthesizedRecordMethod(
+                AstSynthesizedRecordMemberKind.EqualsTyped, this, "Equals",
+                boolType, [new AstSynthesizedRecordParameter("other", this, false, 0)]));
+        if (!HasInstance("GetHashCode", m => m.Parameters.Count() == 0))
+            methods.Add(new AstSynthesizedRecordMethod(
+                AstSynthesizedRecordMemberKind.GetHashCode, this, "GetHashCode",
+                DeclaredTypeVocabulary.Int(_system, $"GetHashCode of record '{Name}'"), []));
+        if (!HasInstance("ToString", m => m.Parameters.Count() == 0) && !BaseSealsToString())
+            methods.Add(new AstSynthesizedRecordMethod(
+                AstSynthesizedRecordMemberKind.ToString, this, "ToString",
+                DeclaredTypeVocabulary.Word(_system, "string") ?? DeclaredTypeVocabulary.Word(_system, "object") ?? this, []));
+        var stringBuilder = _resolver.Lookup("System.Text.StringBuilder");
+        bool HasPrintMembers = HasInstance("PrintMembers", m => m.Parameters.Count() == 1
+            && stringBuilder is not null
+            && TypeDefinitionExtensions.IsSameType(m.Parameters.First().ParameterTypeDefinition, stringBuilder));
+        if (!HasPrintMembers)
+            methods.Add(new AstSynthesizedRecordMethod(
+                AstSynthesizedRecordMemberKind.PrintMembers, this, "PrintMembers",
+                boolType, [new AstSynthesizedRecordParameter("builder", stringBuilder ?? objectType ?? this, false, 0)]));
+        if (_node.PrimaryConstructorParameters is { Count: > 0 } primary
+            && !HasInstance("Deconstruct", _ => true)) {
+            var parameters = new List<IParameter>(primary.Count);
+            for (var i = 0; i < primary.Count; i++) {
+                var parameter = primary[i];
+                var type = parameter.TypeReference is null ? objectType ?? this : ResolveType(parameter.TypeReference);
+                parameters.Add(new AstSynthesizedRecordParameter(parameter.Name, type, true, i));
+            }
+            methods.Add(new AstSynthesizedRecordMethod(
+                AstSynthesizedRecordMemberKind.Deconstruct, this, "Deconstruct",
+                DeclaredTypeVocabulary.Void(_system, $"Deconstruct of record '{Name}'"), parameters));
+        }
+    }
+
+    private bool BaseSealsToString() {
+        for (var current = BaseType as AstTypeDefinition; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (current.Syntax.Methods is { } methods
+                && methods.Any(m => !m.IsStatic
+                    && string.Equals(m.Name, "ToString", StringComparison.Ordinal)
+                    && (m.Parameters?.Count ?? 0) == 0
+                    && m.IsSealed))
+                return true;
+        }
+        return false;
     }
 
     private List<AstFieldDefinition> BuildDeclaredFields() {
@@ -557,10 +891,334 @@ public sealed class AstMethodDefinition : ITypeMethod {
     public Mutability Mutability => Mutability.Mutable;
 }
 
+/// <summary>Which record member a synthesized <see cref="AstSynthesizedRecordMethod"/> stands for.</summary>
+public enum AstSynthesizedRecordMemberKind {
+    EqualsObject,
+    EqualsTyped,
+    GetHashCode,
+    ToString,
+    PrintMembers,
+    Deconstruct,
+    EqualityOperator,
+    InequalityOperator,
+}
+
+/// <summary>A record member the VM synthesizes from the declared fields, never written in source.</summary>
+public sealed class AstSynthesizedRecordMethod : ITypeMethod {
+    private readonly IReadOnlyList<IParameter> _parameters;
+
+    internal AstSynthesizedRecordMethod(
+        AstSynthesizedRecordMemberKind kind, AstTypeDefinition declaring, string name,
+        ITypeDefinition returnType, IReadOnlyList<IParameter> parameters) {
+        Kind = kind;
+        DeclaringTypeDefinition = declaring;
+        Name = name;
+        MemberTypeDefinition = returnType;
+        _parameters = parameters;
+    }
+
+    public AstSynthesizedRecordMemberKind Kind { get; }
+    public AstTypeDefinition DeclaringTypeDefinition { get; }
+    ITypeDefinition ITypeMember.DeclaringTypeDefinition => DeclaringTypeDefinition;
+    public string Name { get; }
+    public ITypeDefinition MemberTypeDefinition { get; }
+    public MemberKind KindOf => MemberKind.Method;
+    MemberKind ITypeMember.Kind => MemberKind.Method;
+    public IEnumerable<IParameter> Parameters => _parameters;
+    public AccessModifier AccessModifier => AccessModifier.Public;
+    public LifetimeModifier LifetimeModifier => Kind is AstSynthesizedRecordMemberKind.EqualityOperator or AstSynthesizedRecordMemberKind.InequalityOperator
+        ? LifetimeModifier.Static : LifetimeModifier.Instance;
+    public bool IsStatic => LifetimeModifier == LifetimeModifier.Static;
+    public Mutability Mutability => Mutability.Mutable;
+}
+
+/// <summary>A synthetic record parameter (an <c>out</c> parameter of synthesized <c>Deconstruct</c>, or a value parameter).</summary>
+public sealed class AstSynthesizedRecordParameter : IParameter {
+    public AstSynthesizedRecordParameter(string name, ITypeDefinition type, bool isOut, int position) {
+        Name = name;
+        ParameterTypeDefinition = type;
+        IsOut = isOut;
+        Position = position;
+    }
+
+    public string Name { get; }
+    public ITypeDefinition ParameterTypeDefinition { get; }
+    public bool IsOut { get; }
+    public int Position { get; }
+    public bool IsOptional => false;
+    public object? DefaultValue => null;
+}
+
+/// <summary>Validates the record declarations C# rejects so the analysis fails closed.</summary>
+internal static class RecordDeclarationValidator {
+    public static void Validate(AnalysisContext context, TypeDefinitionNode node, AstTypeDefinition definition) {
+        if (node.IsSealed && node.Form == TypeDeclarationForm.Interface)
+            context.ReportError(node, $"interface '{node.Name}' cannot be sealed.");
+        if (node.IsStatic && node.IsSealed)
+            context.ReportError(node, $"static class '{node.Name}' cannot be sealed.");
+        if (node.Form != TypeDeclarationForm.Interface) {
+            foreach (var method in node.Methods ?? []) {
+                if (method.IsSealed && !method.IsOverride)
+                    context.ReportError(node, $"member '{node.Name}.{method.Name}' cannot be sealed because it is not an override.");
+            }
+            foreach (var property in node.Properties ?? []) {
+                if (property.IsSealed)
+                    context.ReportError(node, $"member '{node.Name}.{property.Name}' cannot be sealed because it is not an override.");
+            }
+        }
+        if (node.IsStatic) {
+            if (node.Form != TypeDeclarationForm.Class)
+                context.ReportError(node, $"only a class can be declared static; '{node.Name}' is a {node.Form.ToString().ToLowerInvariant()}.");
+            if (node.BaseType is not null || node.Interfaces is { Count: > 0 })
+                context.ReportError(node, $"static class '{node.Name}' cannot have a base type or implement interfaces.");
+            if (node.PrimaryConstructorParameters is { Count: > 0 })
+                context.ReportError(node, $"static class '{node.Name}' cannot declare instance constructors.");
+            foreach (var member in node.Members) {
+                bool isStatic;
+                if (member is MemberDefinitionNode memberNode)
+                    isStatic = memberNode.IsStatic;
+                else if (member is ConstructorDefinitionNode)
+                    isStatic = false;
+                else
+                    throw new InvalidOperationException($"unexpected member kind '{member.GetType().Name}' on '{node.Name}'.");
+                if (!isStatic)
+                    context.ReportError(node, $"static class '{node.Name}' cannot declare instance member.");
+            }
+        }
+        // Sealed/static base types cannot be derived from; a record may only derive from a record.
+        AstTypeDefinition? baseDefinition = null;
+        try {
+            baseDefinition = definition.BaseType as AstTypeDefinition;
+        }
+        catch (InvalidOperationException) {
+            // A forward or cyclic base reference is settled by the type pass; nothing to validate here.
+        }
+        if (baseDefinition is { Syntax: var baseSyntax }) {
+            if (baseSyntax.IsSealed)
+                context.ReportError(node, $"'{node.Name}' cannot derive from sealed type '{baseDefinition.Name}'.");
+            if (baseSyntax.IsStatic)
+                context.ReportError(node, $"'{node.Name}' cannot derive from static class '{baseDefinition.Name}'.");
+            if (node.Form == TypeDeclarationForm.Record
+                && baseSyntax.Form is not (TypeDeclarationForm.Record or TypeDeclarationForm.Interface)
+                && baseDefinition.Name is not "Object" and not "object")
+                context.ReportError(node, $"record '{node.Name}' may only inherit from object, another record, or interfaces, not '{baseDefinition.Name}'.");
+        }
+        if (node.Form != TypeDeclarationForm.Record)
+            return;
+        foreach (var method in node.Methods ?? []) {
+            if (method.IsStatic)
+                continue;
+            var paramCount = method.Parameters?.Count ?? 0;
+            var name = method.Name;
+            if (name is "ToString" && paramCount == 0) {
+                if (!IsVoidReturn(method.ReturnType, "System.String") && !IsNamed(method.ReturnType, "string"))
+                    context.ReportError(node, $"record member 'ToString' must return string.");
+            }
+            else if (name == "GetHashCode" && paramCount == 0) {
+                if (!IsNamed(method.ReturnType, "int"))
+                    context.ReportError(node, $"record member 'GetHashCode' must return int.");
+            }
+            else if (name == "Equals" && paramCount == 1) {
+                if (!IsNamed(method.ReturnType, "bool") && !IsNamed(method.ReturnType, "Boolean"))
+                    context.ReportError(node, $"record member 'Equals' must return bool.");
+                if (IsNamed(method.Parameters![0].TypeReference!, "object"))
+                    context.ReportError(node, $"record '{node.Name}' may not declare 'Equals(object)'; the compiler synthesizes it (C# CS0111).");
+            }
+            else if (name == "PrintMembers" && paramCount == 1) {
+                if (!node.IsSealed && !method.IsOverride)
+                    context.ReportError(node, $"record member 'PrintMembers' must be virtual in a non-sealed record (C# CS8872).");
+                if (!IsNamed(method.ReturnType, "bool"))
+                    context.ReportError(node, $"record member 'PrintMembers' must return bool.");
+                var p = method.Parameters![0].TypeReference;
+                var takesBuilder = p is not null && (IsNamed(p, "StringBuilder")
+                    || p.ToString()?.EndsWith("StringBuilder", StringComparison.Ordinal) == true);
+                if (!takesBuilder)
+                    context.ReportError(node, $"record member 'PrintMembers' must take a StringBuilder.");
+            }
+        }
+        // Paired equality operators: C# requires both or neither.
+        bool hasEq = (node.Methods ?? []).Any(m => m.IsStatic && m.Operator == OperatorKind.Equal);
+        bool hasNe = (node.Methods ?? []).Any(m => m.IsStatic && m.Operator == OperatorKind.NotEqual);
+        if (hasEq != hasNe)
+            context.ReportError(node, $"record '{node.Name}' must declare both 'operator ==' and 'operator !=', or neither.");
+    }
+
+    /// <summary>
+    /// A class/record cannot satisfy an abstract interface member through an unrelated interface's
+    /// default implementation (C# CS0535); diagnostics are reported on the declaring type node.
+    /// </summary>
+    public static void ValidateInterfaceImplementation(
+        AnalysisContext context, TypeDefinitionNode node, AstTypeDefinition definition) {
+        if (definition.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
+            return;
+        AstTypeDefinition[] interfaces;
+        try {
+            interfaces = ImplementedInterfaces(definition).ToArray();
+        }
+        catch (InvalidOperationException) {
+            // A forward or cyclic base reference is settled by the type pass; nothing to validate here.
+            return;
+        }
+        foreach (var interfaceDef in interfaces) {
+            foreach (var contract in interfaceDef.Methods.OfType<AstMethodDefinition>()) {
+                if (!ReferenceEquals(contract.DeclaringTypeDefinition, interfaceDef)
+                    || contract.IsStatic || contract.AccessModifier != AccessModifier.Public
+                    || HasExecutableBody(contract.DefinitionNode.Body))
+                    continue;
+                if (HasConcreteMethod(definition, contract.Name, contract.Parameters.ToArray()))
+                    continue;
+                if (HasDefaultElsewhere(definition, interfaceDef, contract.Name, contract.Parameters.ToArray()))
+                    context.ReportError(node,
+                        $"class '{node.Name}' does not implement interface member '{interfaceDef.Name}.{contract.Name}' (C# CS0535); another interface's default member does not satisfy it.");
+            }
+            foreach (var contractProperty in interfaceDef.Properties.OfType<AstPropertyDefinition>()) {
+                if (!ReferenceEquals(contractProperty.DeclaringTypeDefinition, interfaceDef)
+                    || contractProperty.IsStatic || contractProperty.AccessModifier != AccessModifier.Public
+                    || contractProperty.Definition.Getter?.Body is not null
+                    || contractProperty.Definition.Getter is null)
+                    continue;
+                if (HasConcreteProperty(definition, contractProperty.Name))
+                    continue;
+                if (HasDefaultPropertyElsewhere(definition, interfaceDef, contractProperty.Name))
+                    context.ReportError(node,
+                        $"class '{node.Name}' does not implement interface member '{interfaceDef.Name}.{contractProperty.Name}' (C# CS0535); another interface's default member does not satisfy it.");
+            }
+        }
+    }
+
+    private static IEnumerable<AstTypeDefinition> ImplementedInterfaces(AstTypeDefinition definition) {
+        if (definition.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Interface } baseInterface)
+            yield return baseInterface;
+        foreach (var implemented in definition.Interfaces)
+            if (implemented is AstTypeDefinition interfaceDef)
+                yield return interfaceDef;
+    }
+
+    private static bool HasExecutableBody(Node? body) =>
+        body is not null && body is not Block { Nodes.Count: 0 };
+
+    private static bool HasConcreteMethod(AstTypeDefinition type, string name, IParameter[] parameters) {
+        for (var current = type; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (current.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
+                break;
+            foreach (var method in current.Methods.OfType<AstMethodDefinition>()) {
+                if (ReferenceEquals(method.DeclaringTypeDefinition, current)
+                    && !method.IsStatic && method.AccessModifier == AccessModifier.Public
+                    && string.Equals(method.Name, name, StringComparison.Ordinal)
+                    && ParametersMatch(method.Parameters.ToArray(), parameters)
+                    && HasExecutableBody(method.DefinitionNode.Body))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool ParametersMatch(IParameter[] left, IParameter[] right) {
+        if (left.Length != right.Length)
+            return false;
+        for (var i = 0; i < left.Length; i++)
+            if (!TypeDefinitionExtensions.IsSameType(left[i].ParameterTypeDefinition, right[i].ParameterTypeDefinition))
+                return false;
+        return true;
+    }
+
+    private static bool HasConcreteProperty(AstTypeDefinition type, string name) {
+        for (var current = type; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (current.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
+                break;
+            if (current.Properties.OfType<AstPropertyDefinition>().Any(p =>
+                ReferenceEquals(p.DeclaringTypeDefinition, current) && !p.IsStatic
+                && p.AccessModifier == AccessModifier.Public
+                && string.Equals(p.Name, name, StringComparison.Ordinal)))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool HasDefaultElsewhere(
+        AstTypeDefinition type, AstTypeDefinition contract, string name, IParameter[] parameters) {
+        var seen = new HashSet<AstTypeDefinition>();
+        foreach (var iface in AllInterfaces(type)) {
+            if (ReferenceEquals(iface, contract) || !seen.Add(iface))
+                continue;
+            foreach (var method in iface.Methods.OfType<AstMethodDefinition>()) {
+                if (ReferenceEquals(method.DeclaringTypeDefinition, iface)
+                    && !method.IsStatic && method.AccessModifier == AccessModifier.Public
+                    && string.Equals(method.Name, name, StringComparison.Ordinal)
+                    && ParametersMatch(method.Parameters.ToArray(), parameters)
+                    && HasExecutableBody(method.DefinitionNode.Body))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool HasDefaultPropertyElsewhere(
+        AstTypeDefinition type, AstTypeDefinition contract, string name) {
+        var seen = new HashSet<AstTypeDefinition>();
+        foreach (var iface in AllInterfaces(type)) {
+            if (ReferenceEquals(iface, contract) || !seen.Add(iface))
+                continue;
+            if (iface.Properties.OfType<AstPropertyDefinition>().Any(p =>
+                ReferenceEquals(p.DeclaringTypeDefinition, iface) && !p.IsStatic
+                && p.AccessModifier == AccessModifier.Public
+                && string.Equals(p.Name, name, StringComparison.Ordinal)
+                && p.Definition.Getter?.Body is not null))
+                return true;
+        }
+        return false;
+    }
+
+    private static IEnumerable<AstTypeDefinition> AllInterfaces(AstTypeDefinition type) {
+        var seen = new HashSet<AstTypeDefinition>();
+        var list = new List<AstTypeDefinition>();
+        void Visit(ITypeDefinition definition) {
+            if (definition is not AstTypeDefinition iface || !seen.Add(iface))
+                return;
+            list.Add(iface);
+            if (iface.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Interface } baseInterface)
+                Visit(baseInterface);
+            foreach (var parent in iface.Interfaces)
+                Visit(parent);
+        }
+        for (var current = type; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (current.Form is TypeDeclarationForm.Interface)
+                break;
+            if (current.BaseType is AstTypeDefinition { Form: TypeDeclarationForm.Interface } baseInterface)
+                Visit(baseInterface);
+            foreach (var iface in current.Interfaces)
+                Visit(iface);
+        }
+        return list;
+    }
+
+    private static bool IsVoidReturn(Node returnType, string fullName) => IsNamed(returnType, fullName);
+    private static bool IsNamed(Node node, string name) {
+        string? spelled;
+        if (node is NamedTypeReference named)
+            spelled = named.FullName;
+        else if (node is TypeReference reference)
+            spelled = reference.TypeName;
+        else
+            spelled = null;
+        if (spelled is null)
+            return false;
+        var alias = name switch {
+            "bool" => "Boolean",
+            "int" => "Int32",
+            "string" => "String",
+            "object" => "Object",
+            _ => name,
+        };
+        return spelled == name || spelled == "System." + alias || spelled.EndsWith("." + name, StringComparison.Ordinal)
+            || spelled == alias || spelled.EndsWith("." + alias, StringComparison.Ordinal);
+    }
+}
+
 /// <summary>
 /// ITypeOperator implementation backed by a MethodDefinitionNode AST marked as an operator.
 /// </summary>
-internal sealed class AstOperatorDefinition(OperatorKind kind, AstMethodDefinition method) : ITypeOperator {
+internal sealed class AstOperatorDefinition(OperatorKind kind, ITypeMethod method) : ITypeOperator {
     public OperatorKind Kind => kind;
     public ITypeDefinition DeclaringTypeDefinition => method.DeclaringTypeDefinition;
     public IEnumerable<IParameter> Parameters => method.Parameters;
@@ -639,8 +1297,17 @@ public static class AstTypeReferenceResolver {
             return ResolveNamed(named, resolver, system, enclosing);
         if (typeNode is TypeDefinitionReference declared)
             return declared.TypeDefinition;
-        if (typeNode is TypeReference reference)
+        if (typeNode is TypeReference reference) {
+            if (enclosing is AstTypeDefinition enclosingType) {
+                if (enclosingType.TrySubstitute(reference.TypeName) is { } substituted)
+                    return substituted;
+                foreach (var genericParameter in enclosingType.GenericParameters) {
+                    if (string.Equals(genericParameter.Name, reference.TypeName, StringComparison.Ordinal))
+                        return new AstGenericParameterTypeDefinition(genericParameter, enclosingType);
+                }
+            }
             return ResolveByName(reference.TypeName, resolver, system);
+        }
         return DeclaredTypeVocabulary.Word(system, "object");
     }
 
@@ -834,7 +1501,7 @@ public static class AstTypeReferenceResolver {
         }
     }
 
-    private static ITypeDefinition CloseCollection(
+    internal static ITypeDefinition CloseCollection(
         ITypeDefinition element,
         CollectionKind kind) {
         if (element is AstTypeDefinition or AstCollectionTypeDefinition or AstGenericParameterTypeDefinition)
@@ -972,21 +1639,28 @@ internal static class DeclaredTypeVocabulary {
 public sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefinition, IClrCollectionTypeDefinition {
     private readonly AstCollectionItemProperty _item;
     private readonly ITypeProperty? _count;
+    private readonly ITypeProperty? _length;
     private readonly ITypeConstructor _ctor;
     private readonly ITypeConstructor _copy;
     private readonly ITypeMethod _add;
+    private readonly ITypeMethod _toArray;
 
     internal AstCollectionTypeDefinition(ITypeDefinition element, CollectionKind kind) {
         ElementType = element;
         Kind = kind;
         _item = new AstCollectionItemProperty(this, element);
+        var listType = typeof(System.Collections.IList);
         _count = ClrTypeDefinitionRegistry.Shared
-            .GetTypeDefinition(typeof(System.Collections.IList))
+            .GetTypeDefinition(listType)
             ?.Properties.FirstOrDefault(p => string.Equals(p.Name, "Count", StringComparison.Ordinal));
+        _length = ClrTypeDefinitionRegistry.Shared
+            .GetTypeDefinition(listType.MakeArrayType())
+            ?.Properties.FirstOrDefault(p => string.Equals(p.Name, "Length", StringComparison.Ordinal));
         _ctor = new AstCollectionParameterlessConstructor(this);
         // new List<T>(items ?? new List<T>()) on a printed entity constructor.
         _copy = new AstCollectionCopyConstructor(this);
         _add = new AstCollectionAddMethod(this);
+        _toArray = new AstCollectionToArrayMethod(this);
     }
 
     public ITypeDefinition ElementType { get; }
@@ -997,12 +1671,33 @@ public sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefin
     public ITypeDefinition? BaseType => null;
     public IEnumerable<ITypeDefinition> Interfaces => [];
     public IEnumerable<IParameter> GenericParameters => [];
-    public IEnumerable<ITypeMember> Members => _count is null
-        ? [_item, _ctor, _copy, _add]
-        : [_item, _count, _ctor, _copy, _add];
+    public IEnumerable<ITypeMember> Members {
+        get {
+            var members = new List<ITypeMember> { _item };
+            if (_count is not null)
+                members.Add(_count);
+            if (Kind == CollectionKind.Array && _length is not null)
+                members.Add(_length);
+            members.Add(_ctor);
+            members.Add(_copy);
+            members.Add(_add);
+            if (Kind != CollectionKind.Array)
+                members.Add(_toArray);
+            return members;
+        }
+    }
     public IEnumerable<ITypeField> Fields => [];
-    public IEnumerable<ITypeProperty> Properties => _count is null ? [_item] : [_item, _count];
-    public IEnumerable<ITypeMethod> Methods => [_add];
+    public IEnumerable<ITypeProperty> Properties {
+        get {
+            var properties = new List<ITypeProperty> { _item };
+            if (_count is not null)
+                properties.Add(_count);
+            if (Kind == CollectionKind.Array && _length is not null)
+                properties.Add(_length);
+            return properties;
+        }
+    }
+    public IEnumerable<ITypeMethod> Methods => Kind == CollectionKind.Array ? [_add] : [_add, _toArray];
     public IEnumerable<ITypeConstructor> Constructors => [_ctor, _copy];
     public IEnumerable<ITypeOperator> Operators => [];
     IEnumerable<ITypeConversion> ITypeDefinition.Conversions => [];
@@ -1080,6 +1775,22 @@ internal sealed class AstCollectionAddMethod(AstCollectionTypeDefinition declari
     public ITypeDefinition DeclaringTypeDefinition => declaring;
     public MemberKind Kind => MemberKind.Method;
     public IEnumerable<IParameter> Parameters => [_parameter.Value];
+    public AccessModifier AccessModifier => AccessModifier.Public;
+    public LifetimeModifier LifetimeModifier => LifetimeModifier.Instance;
+    public bool IsStatic => false;
+    public Mutability Mutability => Mutability.Mutable;
+}
+
+/// <summary><c>ToArray()</c> on a synthetic collection type.</summary>
+internal sealed class AstCollectionToArrayMethod(AstCollectionTypeDefinition declaring) : ITypeMethod {
+    private readonly Lazy<ITypeDefinition> _returnType =
+        new(() => new AstCollectionTypeDefinition(declaring.ElementType, CollectionKind.Array));
+
+    public string Name => "ToArray";
+    public ITypeDefinition MemberTypeDefinition => _returnType.Value;
+    public ITypeDefinition DeclaringTypeDefinition => declaring;
+    public MemberKind Kind => MemberKind.Method;
+    public IEnumerable<IParameter> Parameters => [];
     public AccessModifier AccessModifier => AccessModifier.Public;
     public LifetimeModifier LifetimeModifier => LifetimeModifier.Instance;
     public bool IsStatic => false;

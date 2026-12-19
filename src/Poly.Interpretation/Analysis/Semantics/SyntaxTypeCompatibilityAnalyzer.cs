@@ -173,6 +173,14 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     /// yet, each named with the row that removes it; the order is part of the verdict.
     /// </summary>
     private void CheckOperator(AnalysisContext context, Node parent, Node leftNode, Node rightNode, OperatorKind kind) {
+        if (kind is OperatorKind.Add
+            && IsAllowedStringChainOperand(context, leftNode)
+            && IsAllowedStringChainOperand(context, rightNode)
+            && (IsStringConcatenationOperand(context, leftNode) || IsStringConcatenationOperand(context, rightNode))) {
+            if (!RewriteStringConcat(context, parent, leftNode, rightNode))
+                Report(context, leftNode, "string concatenation could not be resolved to String.Concat");
+            return;
+        }
         if (OperandDefinition(context, leftNode) is not { } leftDefinition || OperandDefinition(context, rightNode) is not { } rightDefinition)
             return;
         var left = leftDefinition.GetRuntimeType();
@@ -181,14 +189,6 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             or OperatorKind.Divide or OperatorKind.Modulo;
         var comparison = kind is OperatorKind.Equal or OperatorKind.NotEqual or OperatorKind.LessThan
             or OperatorKind.LessThanOrEqual or OperatorKind.GreaterThan or OperatorKind.GreaterThanOrEqual;
-
-        // Add is string concatenation when an operand is exactly a string (`"a" + 1`, `'a' + "b"`); `char + char` is
-        // numeric. The Text + X policy is T-07's, the boxing conversion T-21's.
-        if (kind is OperatorKind.Add && (left == typeof(string) || right == typeof(string))) {
-            if (!RewriteStringConcat(context, parent, leftNode, rightNode))
-                Report(context, leftNode, "string concatenation could not be resolved to String.Concat");
-            return;
-        }
 
         if (ConstantOperandRule.Applies(kind, context.GetEffectiveNode(leftNode), left, context.GetEffectiveNode(rightNode), right))
             return;
@@ -414,10 +414,14 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private void CheckNew(AnalysisContext context, New created) {
-        if (context.GetResolvedMember(created) is ITypeConstructor)
-            return;
         var typeDef = context.GetResolvedType(created)
             ?? context.GetResolvedType(created.Type);
+        if (typeDef is AstTypeDefinition { Syntax.IsStatic: true } staticType) {
+            Report(context, created, $"cannot create an instance of static class '{staticType.Name}'.");
+            return;
+        }
+        if (context.GetResolvedMember(created) is ITypeConstructor)
+            return;
         if (created.Arguments.Length == 0
             && typeDef is IClrTypeDefinition { RuntimeType.IsValueType: true }) {
             var replacement = new Default(created.Type);
@@ -934,11 +938,11 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         }
 
         if (parts.Count <= 4) {
-            // A part that is not a string takes the object overload; the emitter boxes the
-            // integer into the object argument (`"a" + x`, `x` an int).
+            // All-string chains use the string overloads; any other part selects the object
+            // overloads (string boxes to object too, so `"a" + r + "b"` finds Concat(object, object, object)).
             var objectDef = context.TypeSystem.ClrDefinitionOf(typeof(object)) ?? stringDef;
             var argTypes = parts
-                .Select(p => ClrTypeOf(context, p) == typeof(string) ? stringDef : objectDef)
+                .Select(_ => allStrings ? stringDef : objectDef)
                 .ToArray();
             method = stringDef.FindMatchingMethodOverloads("Concat", argTypes, context.TypeSystem).FirstOrDefault();
         }
@@ -951,6 +955,28 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var invoke = StampStaticInvoke(context, method, [.. parts]);
         Replace(context, parent, invoke);
         return true;
+    }
+
+    private static bool IsAllowedStringChainOperand(AnalysisContext context, Node node) {
+        var effective = context.GetEffectiveNode(node);
+        if (effective is Add add)
+            return IsAllowedStringChainOperand(context, add.LeftHandValue)
+                && IsAllowedStringChainOperand(context, add.RightHandValue);
+        if (effective is Constant { Value: null })
+            return true;
+        return OperandDefinition(context, node) is not null;
+    }
+
+    private static bool IsStringConcatenationOperand(AnalysisContext context, Node node) {
+        var effective = context.GetEffectiveNode(node);
+        if (IsStringConcatInvoke(context.TypeSystem, effective))
+            return true;
+        if (effective is Add add)
+            return IsStringConcatenationOperand(context, add.LeftHandValue)
+                || IsStringConcatenationOperand(context, add.RightHandValue);
+        if (effective is Constant { Value: null })
+            return false;
+        return OperandDefinition(context, node) is { } definition && IsString(context.TypeSystem, definition);
     }
 
     private static void CollectStringConcatParts(AnalysisContext context, Node node, List<Node> parts) {

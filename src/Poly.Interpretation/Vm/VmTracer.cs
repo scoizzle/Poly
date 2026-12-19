@@ -2,8 +2,10 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Vm;
 
@@ -12,9 +14,10 @@ namespace Poly.Interpretation.Vm;
 /// receives one <c>vm.run</c> root per Normal-mode run, a <c>vm.call</c> child
 /// per VM method or lambda call, a <c>statement</c> event per statement with
 /// node and decoded-local tags, and an <c>exception</c> event with Error status
-/// when a run or call throws. With no listener the VM takes its existing
-/// DebugHook null check and emits nothing; <see cref="CompilationMode.NoDebug"/>
-/// emits no tracing code at all.</summary>
+/// when a run or call throws. With no listener or attachment the VM's call gate
+/// is a single field check and its statement hook is null; the emitter emits no
+/// tracing code for either mode, and <see cref="CompilationMode.NoDebug"/> never
+/// creates trace activities.</summary>
 public static class VmTracer {
     internal const string SourceName = "Poly.Interpretation.Vm";
 
@@ -49,6 +52,27 @@ public static class VmTracer {
     }
 
     internal static bool IsEnabled() => Attached.Value && Source.HasListeners();
+
+    private sealed record CallableInfo(string Name, string[] ParameterNames, bool HasReceiver);
+
+    private static readonly ConditionalWeakTable<Action<VmState>, CallableInfo> Callables = new();
+
+    internal static void RegisterCallable(
+        Action<VmState> function, Node key, IReadOnlyList<Parameter> parameters, bool hasReceiver) =>
+        RegisterCallable(
+            function, TraceNameOf(key),
+            parameters.Select(static parameter => parameter.Name).ToArray(), hasReceiver);
+
+    internal static void RegisterCallable(
+        Action<VmState> function, string name, string[] parameterNames, bool hasReceiver) =>
+        Callables.AddOrUpdate(function, new CallableInfo(name, parameterNames, hasReceiver));
+
+    private static string TraceNameOf(Node key) => key switch {
+        MethodDefinitionNode method => method.Name,
+        ConstructorDefinitionNode => ".ctor",
+        PropertyGetterDefinitionNode => "get",
+        _ => "<callable>",
+    };
 
     internal static Activity? StartRun(VmState state) {
         if (state.Program.Mode == CompilationMode.NoDebug || !IsEnabled())
@@ -101,23 +125,23 @@ public static class VmTracer {
         activity.AddEvent(new ActivityEvent("statement", tags: tags));
     }
 
-    internal static Activity? EnterCall(
-        VmState state, string methodName, string?[]? parameterNames, object?[]? argumentValues) {
+    internal static Activity? EnterCall(VmState state, Action<VmState> function, ReadOnlySpan<long> args) {
         if (!IsEnabled())
             return null;
+        var info = Callables.TryGetValue(function, out var registered) ? registered : null;
         var tags = new ActivityTagsCollection {
-            ["method"] = methodName,
+            ["method"] = info?.Name ?? "<call>",
         };
         if (state.TraceElementPath is { Length: > 0 } elementPath)
             tags.Add("element.path", elementPath);
-        if (argumentValues is not null) {
-            for (var i = 0; i < argumentValues.Length; i++) {
-                var name = parameterNames is not null && i < parameterNames.Length
-                    && !string.IsNullOrEmpty(parameterNames[i])
-                        ? parameterNames[i]!
-                        : "arg" + i.ToString(CultureInfo.InvariantCulture);
-                tags.Add("arg." + name, FormatValue(argumentValues[i]));
-            }
+        var offset = info?.HasReceiver == true ? 1 : 0;
+        var names = info?.ParameterNames;
+        for (var i = offset; i < args.Length; i++) {
+            var index = i - offset;
+            var name = names is not null && index < names.Length && !string.IsNullOrEmpty(names[index])
+                ? names[index]
+                : "arg" + index.ToString(CultureInfo.InvariantCulture);
+            tags.Add("arg." + name, args[i].ToString(CultureInfo.InvariantCulture));
         }
         var activity = Source.StartActivity("vm.call", ActivityKind.Internal, default(ActivityContext), tags);
         if (activity is not null && !activity.IsAllDataRequested) {
@@ -143,13 +167,6 @@ public static class VmTracer {
     }
 
     internal static void ExitRun(Activity activity) => activity.Dispose();
-
-    private static string FormatValue(object? value) => value switch {
-        null => "null",
-        string text => text,
-        IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
-        _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "",
-    };
 
     private sealed record NodeFacts(string Kind, string? Position, string? ElementPath) {
         private static readonly ConcurrentDictionary<Type, NodeReader> Readers = new();

@@ -74,6 +74,10 @@ public sealed class VmState : IDisposable {
     /// activity, tagged onto VM trace activities when a node carries none.</summary>
     internal string? TraceElementPath { get; set; }
 
+    /// <summary>True while a Normal-mode traced run is active on this state, so
+    /// the call gate is a single field check when tracing is off.</summary>
+    internal bool TraceActive { get; set; }
+
     private void RebuildCombinedHook() {
         var debug = _debugHook;
         var trace = _traceHook;

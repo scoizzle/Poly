@@ -1,5 +1,9 @@
 using System.Diagnostics;
 
+using Poly.DomainModeling;
+using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Lowering;
+using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
 using Poly.Interpretation.Vm;
 using Poly.Tests.TestHelpers;
@@ -58,6 +62,31 @@ public class ModuleTraceTests {
             .Because(capture.Dump());
         await Assert.That(invokeVm.Children.Any(child =>
             child.Name == "vm.call" && Equals(child.Tag("element.path"), "Widget.Relabel"))).IsTrue();
+    }
+
+    [Test]
+    public async Task Trace_RuntimeDepthGuard_WithListener_StillReportsDepthExceeded() {
+        var tick = new Poly.DomainModeling.Ontology.Action("Tick", InvocationResult.Void, [], [], []);
+        var entity = new Entity("Loop", Properties: [], Actions: [tick], Policies: [], Stages: []);
+        var domain = ValidDomain.Create("Loops", [entity]);
+        _ = ModuleExec.For(domain);
+
+        var recursive = new EffectLoweringPass(entity, LoweringFixtures.Context(new ThisReference(), entity))
+            .TryLowerVmNode(new InvokeActionEffect("Tick", []));
+        var module = RuntimeAnalysisCache.GetOrLower(domain);
+        RuntimeAnalysisCache.ReplaceModule(domain, [.. module.Select(type => type.Name != "Loop" ? type : type with {
+            Methods = [.. type.Methods!.Select(m => m.Name == "Tick" ? m with { Body = recursive } : m)],
+        })]);
+
+        var executor = new ModuleInstanceExecutor(domain);
+        var instance = executor.Create("Loop", new Dictionary<string, object?>()).Instance!;
+        using var capture = VmTraceCapture.Start();
+        var result = executor.Invoke(instance, "Tick");
+
+        await Assert.That(result.Succeeded).IsFalse();
+        await Assert.That(result.Error).Contains("depth exceeded");
+        await Assert.That(capture.All.Any(activity =>
+            activity.Name == "vm.call" && activity.Status == ActivityStatusCode.Error)).IsTrue();
     }
 
     [Test]

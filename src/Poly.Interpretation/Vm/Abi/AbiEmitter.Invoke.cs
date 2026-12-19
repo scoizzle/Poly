@@ -492,14 +492,12 @@ public static partial class AbiEmitter {
             argInits[i] = argSlots[i].Read;
         var outSlot = ctx.Reserve();
         ctx.RingDepth = outSlot.RingSlot + 1;
-        var closureCall = Call(null, InvokeHeapClosureInfo,
-            ctx.State,
-            targetSlot.Read,
-            ctx.FunctionTableExpr!,
-            NewArrayInit(typeof(long), argInits));
-        var tracedClosureCall = TraceCall(closureCall, "<lambda>",
-            Enumerable.Repeat<string?>(null, argInits.Length).ToList(), argInits, ctx);
-        var call = Assign(outSlot.Read, tracedClosureCall);
+        var call = Assign(outSlot.Read,
+            Call(null, InvokeHeapClosureInfo,
+                ctx.State,
+                targetSlot.Read,
+                ctx.FunctionTableExpr!,
+                NewArrayInit(typeof(long), argInits)));
         return ring.Then(call);
     }
 
@@ -536,13 +534,7 @@ public static partial class AbiEmitter {
             ctx.MapInlineParameter(lambda.Parameters[i], argSlots[i]);
         var bodyExpr = CompileNode(lambda.Body, ctx);
         ctx.PopInlineParameters();
-        var argumentReads = new List<Expression>(argSlots.Length);
-        for (int i = 0; i < argSlots.Length; i++)
-            argumentReads.Add(ctx.RingVar(argSlots[i]));
-        var tracedBody = TraceCall(bodyExpr, "<lambda>",
-            lambda.Parameters.Select(parameter => (string?)parameter.Name).ToList(),
-            argumentReads, ctx);
-        return ring.Then(tracedBody);
+        return ring.Then(bodyExpr);
     }
 
     /// <summary>
@@ -1290,14 +1282,8 @@ public static partial class AbiEmitter {
         }
         // The callee already left the ring word at slots[FramePos] (VmCall.Invoke's
         // contract, void included), so the caller only moves it into its own slot.
-        var callWords = SpillCallWords(inits, seq, ctx);
-        var callFrame = EmitCallFrame(
-            ArrayIndex(Constant(table), Constant(0)), callWords, ctx);
-        var tracedArguments = isStatic ? callWords : callWords.Skip(1).ToList();
-        var tracedCall = TraceCall(
-            callFrame, method.Name, parameters.Select(parameter => (string?)parameter.Name).ToList(),
-            tracedArguments, ctx);
-        seq.Add(Assign(ctx.RingVar(result), tracedCall));
+        seq.Add(Assign(ctx.RingVar(result), EmitCallFrame(
+            ArrayIndex(Constant(table), Constant(0)), inits, ctx)));
         if (IsErasedGeneric(definition.ReturnType, method.DeclaringTypeDefinition as AstTypeDefinition)
             && method.MemberTypeDefinition.GetRuntimeType() is { IsValueType: true } returnClr) {
             var raw = ctx.RingVar(result);
@@ -1418,6 +1404,7 @@ public static partial class AbiEmitter {
                 closedOwner: closedKey,
                 constructorDefinition: constructorDefinition,
                 constructorOwner: constructorOwner);
+            VmTracer.RegisterCallable(slot[0], key, parameters, instanceSlot);
         }
         catch (Exception ex) when (
             ex is (InvalidOperationException or NotSupportedException)

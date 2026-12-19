@@ -201,8 +201,9 @@ dotnet run --project Poly.Tests/Poly.Tests.csproj -- --show-stderr
 ### Capturing a trace
 
 Pair an `ActivityListener` on the source with `VmTracer.Attach()` (an async-local
-scope). With no listener or attachment the VM takes its existing single null
-check and emits nothing; `CompilationMode.NoDebug` emits no tracing code at all.
+scope). With no listener or attachment the VM's call gate is a single field
+check and its statement hook stays null; the emitter emits no tracing code, and
+`CompilationMode.NoDebug` never creates trace activities.
 
 ```csharp
 using System.Diagnostics;

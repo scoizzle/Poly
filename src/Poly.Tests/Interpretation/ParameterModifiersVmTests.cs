@@ -677,6 +677,56 @@ public class ParameterModifiersVmTests {
     }
 
     [Test]
+    public async Task Params_BothExpandedWithDefaults_DifferentDeclaredCounts_IsCS0121AtCall() {
+        // Roslyn reports CS0121: neither expanded candidate is better when both substitute defaults.
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public string M(int a, int b = 0, params int[] r) => "A";
+
+                public string M(int a, int b = 0, int c = 0, params int[] r) => "B";
+
+                public static long Run()
+                {
+                    var ops = new Ops();
+                    return ops.M(1).Length;
+                }
+            }
+            """;
+        var errors = Errors(source);
+        var diagnostic = errors.Single(d => d.Code == "CS0121");
+        await Assert.That(diagnostic.Node).IsTypeOf<Invoke>();
+    }
+
+    [Test]
+    public async Task Params_ExpandedWithDefault_AgainstNoDefaultExpanded_PicksNoDefault() {
+        // Roslyn resolves this call to M(int, params int[]): it needs no default argument.
+        const string source = """
+            public class Ops
+            {
+                public Ops()
+                {
+                }
+
+                public string M(int a, int b = 0, params int[] r) => "A";
+
+                public string M(int a, params int[] r) => "B";
+
+                public static string Run()
+                {
+                    var ops = new Ops();
+                    return ops.M(1);
+                }
+            }
+            """;
+        await AssertBothSides(source, "B");
+    }
+
+    [Test]
     public async Task OutParameter_ReadBeforeAssignment_IsCS0269() {
         const string source = """
             public class Ops

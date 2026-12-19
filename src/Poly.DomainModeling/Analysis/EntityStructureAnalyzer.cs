@@ -49,10 +49,6 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
             p.Constraints.Any(c => c is UniqueConstraint));
         var hasNaturalKey = uniqueProp is not null;
         var keyPropName = uniqueProp?.Name;
-        // Map domain type → host CLR name for natural keys; shadow keys use int.
-        var keyClrType = hasNaturalKey
-            ? RuntimeAnalysisCache.TargetSpelling(domain, uniqueProp!.Type.TypeName)
-            : "int";
 
         // ── Root detection ────────────────────────────────────
         // An entity is a root unless something owns it: a required reference to
@@ -118,7 +114,7 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
         }
 
         return new EntityStructureMetadata(
-            isRoot, hasNaturalKey, keyPropName, keyClrType,
+            isRoot, hasNaturalKey, keyPropName,
             hasStages, stageEnumTypeName, stageByName, createSlots,
             requiredPropertyNames, enumPropertyNames, entryAssignedPropertyNames,
             lifecyclePropertyName, lifecycleEnumTypeName, assignOnlyPropertyNames,

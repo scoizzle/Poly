@@ -114,11 +114,13 @@ public class DomainTargetTypeSystemTests {
         var neutral = LibraryCatalog.Core.With(new StorageFacetLibrary()).With(new PersistenceEmitLibrary());
         var result = new DomainEvolution(neutral, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
             new PolyDslParser("domain S\nuses storage\nuses persistence\nA: entity {\n  K: Number unique\n  N: Text\n}\n").Parse());
-        var entity = result.Root.Types.OfType<Entity>().Single(e => e.Name == "A");
-        var structure = result.Analysis.GetMetadata<EntityStructureMetadata>(entity)!;
+        var topology = Poly.DomainModeling.Analysis.EffectTopologyPass.Scan(result.Root);
+        var aggregate = Poly.DomainModeling.Analysis.OwnershipAggregatePass.BuildAggregate(result.Root, null, topology);
+        var model = new StorageAnalyzer(result.Root, result.Analysis).Analyze(aggregate, topology);
+        var stored = model.Entities.Single(e => e.Name == "A");
         var storage = RuntimeAnalysisCache.Session(result.Root).StorageTypeMaps.ToClrTypeName("Number");
         await Assert.That(storage).IsEqualTo("long");
-        await Assert.That(structure.KeyClrType).IsEqualTo(storage);
+        await Assert.That(stored.KeyClrType).IsEqualTo(storage);
     }
 
     [Test]

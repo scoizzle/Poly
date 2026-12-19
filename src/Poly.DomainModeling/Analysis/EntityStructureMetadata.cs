@@ -22,9 +22,6 @@ public sealed record EntityStructureMetadata(
     /// <summary>The unique property name (e.g. "ISBN") when <see cref="HasNaturalKey"/> is true.</summary>
     string? KeyPropertyName,
 
-    /// <summary>CLR type string: "string" for natural keys, "int" for shadow keys.</summary>
-    string KeyClrType,
-
     /// <summary>True if this entity has lifecycle stages or a matching stage enum.</summary>
     bool HasStages,
 

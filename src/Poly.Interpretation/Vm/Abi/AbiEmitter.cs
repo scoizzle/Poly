@@ -53,6 +53,13 @@ public static partial class AbiEmitter {
     private static bool IsOutParameter(Parameter parameter) =>
         parameter.Modifier == ParameterModifier.Out;
 
+    private static readonly MethodInfo EnsureTraceFrameSlotsInfo = Ref.Method(
+        (Expression<Action<long[], int, int>>)((slots, framePos, frameSlots) =>
+            VmCall.EnsureFrameSlots(slots, framePos, frameSlots)));
+
+    private static Expression EnsureTraceFrameSlots(Context ctx, int frameSlots) =>
+        Call(null, EnsureTraceFrameSlotsInfo, ctx.SlotsLocal, ctx.FramePosLocal, Constant(frameSlots));
+
     private static readonly MethodInfo HeapUnsafeGet = Ref<VmManagedObjectHeap>.Method(h => h.UnsafeGet(0));
     private static readonly MethodInfo HeapAllocate = Ref<VmManagedObjectHeap>.Method(h => h.Allocate(default!));
     private static readonly MethodInfo HeapRecycle = Ref<VmManagedObjectHeap>.Method(h => h.Recycle(0));
@@ -198,7 +205,8 @@ public static partial class AbiEmitter {
             functionTable[i] = CompileFunctionBody(
                 lam.Body, lam.Parameters, FindBodyCaptures(lam, analysis), functionTable, mode, analysis,
                 capturedBindings, quoteOnlyLambdas: quoteOnly, staticState: ctx.StaticState);
-            VmTracer.RegisterCallable(functionTable[i], "<lambda>", lam.Parameters.Select(p => p.Name).ToArray(), hasReceiver: false);
+            if (mode != CompilationMode.NoDebug)
+                VmTracer.RegisterCallable(functionTable[i], "<lambda>", lam.Parameters.Select(p => p.Name).ToArray(), hasReceiver: false);
         }
 
         body.Add(Label(ctx.EntryLabel));
@@ -338,6 +346,7 @@ public static partial class AbiEmitter {
             : New(ReadOnlySpanLongSliceCtor,
                 ctx.SlotsLocal, ctx.FramePosLocal, Constant(localCount));
         var invoke = Block(
+            EnsureTraceFrameSlots(ctx, localCount),
             Block(stores),
             Assign(Property(ctx.State, nameof(VmState.CurrentAstNode)), Constant(node)),
             Invoke(ctx.DebugHookProp, Constant(node), spanExpr, ctx.HeapLocal));

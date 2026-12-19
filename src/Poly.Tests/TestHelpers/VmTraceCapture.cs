@@ -6,18 +6,18 @@ using Poly.Interpretation.Vm;
 
 namespace Poly.Tests.TestHelpers;
 
-/// <summary>An <see cref="ActivityListener"/> scoped to the VM and simulation
-/// sources for the current test only. Sampling is gated on an <see cref="AsyncLocal{T}"/>
-/// capture marker, so parallel TUnit tests cannot capture each other's activities
-/// (nor cause an activity to be materialised when no capture is active in the
-/// execution context). Call <see cref="Dump"/> for an indented tree of activities,
-/// events and tags.</summary>
+/// <summary>An <see cref="ActivityListener"/> scoped to the VM source for the
+/// current test only. Sampling is gated on an <see cref="AsyncLocal{T}"/> capture
+/// marker and returns <see cref="ActivitySamplingResult.None"/> outside this
+/// test's context, so parallel tests cannot capture each other's activities or
+/// turn on tracing for one another. No Attach call is involved: tracing follows
+/// the standard Activity sampling decision (<c>IsAllDataRequested</c>). Call
+/// <see cref="Dump"/> for an indented tree of activities, events and tags.</summary>
 public sealed class VmTraceCapture : IDisposable {
     private static readonly AsyncLocal<VmTraceCapture?> Current = new();
 
     private readonly object _gate = new();
     private readonly ActivityListener _listener;
-    private readonly IDisposable _attachment;
     private readonly VmTraceCapture? _previous;
     private readonly HashSet<string> _sourceNames;
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
@@ -49,7 +49,6 @@ public sealed class VmTraceCapture : IDisposable {
 
         _previous = Current.Value;
         Current.Value = this;
-        _attachment = VmTracer.Attach();
         _listener = new ActivityListener {
             ShouldListenTo = source => _sourceNames.Contains(source.Name),
             Sample = (ref ActivityCreationOptions<ActivityContext> options) => SampleForCurrent(),
@@ -195,7 +194,6 @@ public sealed class VmTraceCapture : IDisposable {
             _disposed = true;
         }
         _listener.Dispose();
-        _attachment.Dispose();
         if (ReferenceEquals(Current.Value, this))
             Current.Value = _previous;
     }

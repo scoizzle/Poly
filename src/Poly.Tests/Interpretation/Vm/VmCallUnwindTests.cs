@@ -58,6 +58,53 @@ public class VmCallUnwindTests {
         await Assert.That(traced).IsTypeOf<VmStackOverflowException>();
     }
 
+    [Test]
+    public async Task StackLimit_With24Locals_ThrowsTypedStackOverflow_UntracedTracedAndDebugHook() {
+        var locals = string.Join("\n", Enumerable.Range(0, 24).Select(i => $"long v{i} = {i};"));
+        var sum = string.Join(" + ", Enumerable.Range(0, 24).Select(i => $"v{i}"));
+        var source = $$"""
+            class P { P() { } long Down(long n) {
+            {{locals}}
+            return this.Down(n + 1) + {{sum}} + 1; } }
+            { var p = new P(); p.Down(0); }
+            """;
+        var unit = CSharpLanguage.Read(source);
+        var program = CSharpInterpreter.Compile(
+            unit.TopLevelStatements![0], CSharpInterpreter.Analyze(unit), CompilationMode.Normal);
+
+        var untraced = RunOnHugeStack(program, mode: 0);
+        var traced = RunOnHugeStack(program, mode: 1);
+        var debugHook = RunOnHugeStack(program, mode: 2);
+
+        await Assert.That(untraced).IsTypeOf<VmStackOverflowException>();
+        await Assert.That(traced).IsTypeOf<VmStackOverflowException>();
+        await Assert.That(debugHook).IsTypeOf<VmStackOverflowException>();
+    }
+
+    private static Exception? RunOnHugeStack(VmProgram program, int mode) {
+        Exception? failure = null;
+        var thread = new Thread(() => {
+            try {
+                using var state = new VmState(program, 4_000);
+                if (mode == 1) {
+                    using var capture = VmTraceCapture.Start();
+                    Interpreter.Execute(state);
+                }
+                else {
+                    if (mode == 2)
+                        state.DebugHook = (_, _, _) => { };
+                    Interpreter.Execute(state);
+                }
+            }
+            catch (Exception ex) {
+                failure = ex;
+            }
+        }, 256 * 1024 * 1024);
+        thread.Start();
+        thread.Join();
+        return failure;
+    }
+
     private static Exception? RunOnSmallStack(VmProgram program, bool traced) {
         Exception? failure = null;
         var thread = new Thread(() => {

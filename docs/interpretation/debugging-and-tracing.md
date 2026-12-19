@@ -201,12 +201,14 @@ dotnet run --project Poly.Tests/Poly.Tests.csproj -- --show-stderr
 
 ### Capturing a trace
 
-Use `VmTraceCapture` in tests (it attaches the tracer and filters sampling to the
-current test with an `AsyncLocal` capture marker); a host subscribes an
-`ActivityListener` to `VmTracer.SourceName`. With no listener or attachment the
-VM stays on its untraced call path and its statement hook stays null; the emitter
-emits no tracing code, and `CompilationMode.NoDebug` never creates trace
-activities.
+A host subscribes a standard `ActivityListener` to `VmTracer.SourceName`
+(`Poly.Interpretation.Vm`). Tracing turns on only when `StartActivity` returns an
+Activity with `IsAllDataRequested` true (`AllData` or `AllDataAndRecorded`); a
+listener returning only `PropagationData` gets no statement/call events and the
+VM stays on its untraced path. A VM run starts a new root trace unless it is
+nested under another VM/simulation activity. In tests, `VmTraceCapture` wraps the
+listener and returns `None` outside its own `AsyncLocal` test context so parallel
+tests stay isolated:
 
 ```csharp
 using var capture = VmTraceCapture.Start();
@@ -214,7 +216,10 @@ using var result = CSharpInterpreter.Execute(program);
 Console.WriteLine(capture.Dump());
 ```
 
-One `vm.run` root Activity is started per traced Normal-mode VM run. The shape is:
+With no listener the VM stays on its untraced call path (`VmState.TraceActive` is
+false) and its statement hook stays null; the emitter emits no tracing code, and
+`CompilationMode.NoDebug` never creates trace activities. One `vm.run` root
+Activity is started per traced Normal-mode VM run. The shape is:
 
 | Activity / event | Tags |
 |------------------|-------|
@@ -231,9 +236,13 @@ and adds an `exception` event tagged `exception.type` and `exception.message`;
 the exception still propagates unchanged.
 
 Tracing composes with `VmDebugger`: the tracer keeps a separate hook beside
-`VmState.DebugHook`, read by the emitted statement guard as the internal combined
-hook, so both observe the same run without clobbering each other and `DebugHook`
-remains the debugger's own hook.
+`VmState.DebugHook`, read by the emitted statement guard as the stored internal
+combined hook, so both observe the same run without clobbering each other and
+`DebugHook` remains the debugger's own hook. Hook-guarded frame copies check
+`FP + FrameSlotHighWater <= slots.Length` and fail closed with
+`VmStackOverflowException` instead of an index error. A value-stack depth refusal
+reserves 16 slots for unwind so a guest action-scope rollback can complete and
+restore touched objects; a rollback needing more still fails closed.
 
 ### Domain simulations
 
@@ -254,9 +263,9 @@ using var exec = CSharpInterpreter.Execute(program);
 Console.WriteLine(capture.Dump()); // indented Activity / event / tag tree
 ```
 
-`VmTraceCapture` adds an `ActivityListener` for `Poly.Interpretation.Vm`,
-attaches the tracer, and gates sampling with an `AsyncLocal` capture marker so
-parallel tests never capture each other's activities. `capture.Activities` and
+`VmTraceCapture` adds an `ActivityListener` for `Poly.Interpretation.Vm` and
+gates sampling with an `AsyncLocal` capture marker so parallel tests never
+capture each other's activities or enable tracing in another test's context. `capture.Activities` and
 `capture.All` expose the typed tree (`TracedActivity`, `TracedEvent`, `TracedTag`)
 for assertions on names, tag values and `ElementPath`; `ToString()` returns the
 same indented dump as `Dump()`.

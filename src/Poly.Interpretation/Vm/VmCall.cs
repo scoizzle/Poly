@@ -115,6 +115,14 @@ internal static class VmCall {
         return InvokeCore(state, function, args, closureHandle);
     }
 
+    /// <summary>Fails closed with the typed value-stack refusal when the frame
+    /// slots a Normal-mode hook observation would copy sit past the stack's
+    /// backing array; called only inside the emitted hook guard.</summary>
+    internal static void EnsureFrameSlots(long[] slots, int framePos, int frameSlots) {
+        if (framePos < 0 || frameSlots < 0 || (long)framePos + frameSlots > slots.Length)
+            throw new VmStackOverflowException("VM: value stack overflow.");
+    }
+
     /// <summary>The untraced frame path, shared by the fast and traced entries.
     /// Inlined into the untraced entry so a call off the trace has the same stack
     /// shape as before tracing existed.</summary>

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 
 using Poly.AbstractSyntax;
 using Poly.Extensions.CSharp;
@@ -197,6 +198,111 @@ public class VmTracerTests {
         var root = capture.Activities.Single();
         await Assert.That(root.Events.Any(evt => evt.Name == "statement")).IsTrue();
         await Assert.That(root.Children.Any(child => child.Name == "vm.call")).IsTrue();
+    }
+
+    [Test]
+    public async Task PlainHostListener_WithoutTestHelper_SeesRunCallAndStatementEvents() {
+        var activityNames = new List<string>();
+        var eventNames = new List<string>();
+        var captured = new List<Activity>();
+        var current = new AsyncLocal<bool> { Value = true };
+        using var listener = new ActivityListener {
+            ShouldListenTo = source => source.Name == VmTracer.SourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                current.Value ? ActivitySamplingResult.AllDataAndRecorded : ActivitySamplingResult.None,
+            ActivityStarted = activity => {
+                if (!current.Value)
+                    return;
+                activityNames.Add(activity.OperationName);
+                captured.Add(activity);
+            },
+            ActivityStopped = activity => {
+                if (!current.Value)
+                    return;
+                foreach (var evt in activity.Events)
+                    eventNames.Add(activity.OperationName + ":" + evt.Name);
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        var program = Compile(CallProgram);
+        using var exec = CSharpInterpreter.Execute(program);
+
+        await Assert.That(exec.RawValue).IsEqualTo(42L);
+        await Assert.That(activityNames).Contains("vm.run");
+        await Assert.That(activityNames).Contains("vm.call");
+        await Assert.That(eventNames.Any(name => name.EndsWith(":statement", StringComparison.Ordinal))).IsTrue();
+        var dump = DumpHostActivities(captured);
+        await Assert.That(dump).Contains("event statement");
+    }
+
+    private static string DumpHostActivities(IReadOnlyList<Activity> captured) {
+        var bySpan = captured.ToDictionary(a => a.SpanId.ToString(), StringComparer.Ordinal);
+        var children = new Dictionary<string, List<Activity>>(StringComparer.Ordinal);
+        var roots = new List<Activity>();
+        foreach (var activity in captured) {
+            var parent = activity.Parent;
+            if (parent is not null && bySpan.ContainsKey(parent.SpanId.ToString()))
+                (children.TryGetValue(parent.SpanId.ToString(), out var list)
+                    ? list
+                    : children[parent.SpanId.ToString()] = []).Add(activity);
+            else if (parent is not null && parent.Source == VmTracer.Source && bySpan.Count > 0)
+                (children.TryGetValue(bySpan.Keys.First(), out var list)
+                    ? list
+                    : children[bySpan.Keys.First()] = []).Add(activity);
+            else
+                roots.Add(activity);
+        }
+        var text = new StringBuilder();
+        void Append(Activity activity, int depth) {
+            var indent = new string(' ', depth * 2);
+            text.AppendLine($"{indent}{activity.OperationName} [{activity.Status}]");
+            foreach (var tag in activity.TagObjects)
+                text.AppendLine($"{indent}  tag {tag.Key} = {tag.Value}");
+            foreach (var evt in activity.Events) {
+                text.AppendLine($"{indent}  event {evt.Name}");
+                foreach (var tag in evt.Tags)
+                    text.AppendLine($"{indent}    tag {tag.Key} = {tag.Value}");
+            }
+            if (children.TryGetValue(activity.SpanId.ToString(), out var list))
+                foreach (var child in list)
+                    Append(child, depth + 1);
+        }
+        foreach (var root in roots)
+            Append(root, 0);
+        return text.ToString();
+    }
+
+    [Test]
+    public async Task PropagationDataListener_DoesNotEnableTracing() {
+        var eventNames = new List<string>();
+        var current = new AsyncLocal<bool> { Value = true };
+        using var listener = new ActivityListener {
+            ShouldListenTo = source => source.Name == VmTracer.SourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                current.Value ? ActivitySamplingResult.PropagationData : ActivitySamplingResult.None,
+            SampleUsingParentId = (ref ActivityCreationOptions<string> _) =>
+                current.Value ? ActivitySamplingResult.PropagationData : ActivitySamplingResult.None,
+            ActivityStarted = activity => {
+                if (!current.Value)
+                    return;
+                foreach (var evt in activity.Events)
+                    eventNames.Add(evt.Name);
+            },
+            ActivityStopped = activity => {
+                if (!current.Value)
+                    return;
+                foreach (var evt in activity.Events)
+                    eventNames.Add(evt.Name);
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        var program = Compile(CallProgram);
+        VmState? state = null;
+        using var exec = CSharpInterpreter.Execute(program, s => state = s);
+
+        await Assert.That(exec.RawValue).IsEqualTo(42L);
+        await Assert.That(state!.TraceActive).IsFalse();
+        await Assert.That(eventNames).IsEmpty();
     }
 
     [Test]

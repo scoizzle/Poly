@@ -84,7 +84,7 @@ public class ModuleTraceTests {
         var result = executor.Invoke(instance, "Tick");
 
         await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.Error).Contains("depth exceeded");
+        await Assert.That(result.DepthStop).IsEqualTo(ModuleDepthStop.ValueStackSpent);
         await Assert.That(capture.All.Any(activity =>
             activity.Name == "vm.call" && activity.Status == ActivityStatusCode.Error)).IsTrue();
     }

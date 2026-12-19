@@ -1404,7 +1404,8 @@ public static partial class AbiEmitter {
                 closedOwner: closedKey,
                 constructorDefinition: constructorDefinition,
                 constructorOwner: constructorOwner);
-            VmTracer.RegisterCallable(slot[0], key, parameters, instanceSlot);
+            if (mode != CompilationMode.NoDebug)
+                VmTracer.RegisterCallable(slot[0], key, parameters, instanceSlot);
         }
         catch (Exception ex) when (
             ex is (InvalidOperationException or NotSupportedException)

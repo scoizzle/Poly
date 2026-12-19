@@ -790,7 +790,8 @@ public static partial class AbiEmitter {
             return null;
         // IfThen demands a void body. An assignment's type is the stored word, so the
         // copies cannot be the block's tail.
-        var body = new List<Expression>(stores.Count + 1);
+        var body = new List<Expression>(stores.Count + 2);
+        body.Add(EnsureTraceFrameSlots(ctx, ctx.FrameSlotHighWater));
         body.AddRange(stores);
         body.Add(Empty());
         return IfThen(

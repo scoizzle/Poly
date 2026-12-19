@@ -40,9 +40,14 @@ public sealed class VmState : IDisposable {
     /// <see cref="DebugHook"/>. Kept for API compatibility.</summary>
     public Action<VmState>? DebugInterrupt { get; set; }
 
+    private sealed class TraceSession {
+        public Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? TraceHook { get; set; }
+        public string? ElementPath { get; set; }
+    }
+
     private Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? _debugHook;
-    private Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? _traceHook;
     private Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? _combinedHook;
+    private TraceSession? _traceSession;
 
     /// <summary>Invoked before each AST statement in Normal mode when non-null.
     /// Receives the current <see cref="Node"/>, a <see cref="ReadOnlySpan{T}"/>
@@ -59,11 +64,12 @@ public sealed class VmState : IDisposable {
 
     /// <summary>The tracer's hook, kept apart from the debugger's so attaching a
     /// tracer never clobbers a debugger hook and detaching a debugger never
-    /// silences the tracer.</summary>
+    /// silences the tracer. Stored in the lazily created trace session so an
+    /// untraced state carries only one extra reference.</summary>
     internal Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? TraceHook {
-        get => _traceHook;
+        get => _traceSession?.TraceHook;
         set {
-            _traceHook = value;
+            (_traceSession ??= new TraceSession()).TraceHook = value;
             RebuildCombinedHook();
         }
     }
@@ -75,7 +81,10 @@ public sealed class VmState : IDisposable {
 
     /// <summary>The operation-level Entity.Method path inherited from an
     /// enclosing simulation activity, tagged onto VM trace activities.</summary>
-    internal string? TraceElementPath { get; set; }
+    internal string? TraceElementPath {
+        get => _traceSession?.ElementPath;
+        set => (_traceSession ??= new TraceSession()).ElementPath = value;
+    }
 
     /// <summary>True only while a traced Normal-mode run is active on this
     /// state; the untraced call gate is one field read.</summary>
@@ -83,7 +92,7 @@ public sealed class VmState : IDisposable {
 
     private void RebuildCombinedHook() {
         var debug = _debugHook;
-        var trace = _traceHook;
+        var trace = _traceSession?.TraceHook;
         _combinedHook = debug is null ? trace
             : trace is null ? debug
             : (node, locals, heap) => {

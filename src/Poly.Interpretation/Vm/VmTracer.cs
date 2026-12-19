@@ -26,26 +26,7 @@ public static class VmTracer {
     /// VM run nested underneath.</summary>
     public static ActivitySource Source { get; } = new(SourceName);
 
-    private static readonly AsyncLocal<bool> Attached = new();
-
-    internal static bool IsAttached => Attached.Value;
-
-    internal static IDisposable Attach() {
-        var previous = Attached.Value;
-        Attached.Value = true;
-        return new AttachScope(previous);
-    }
-
-    private sealed class AttachScope(bool previous) : IDisposable {
-        private int _disposed;
-
-        public void Dispose() {
-            if (Interlocked.Exchange(ref _disposed, 1) == 0)
-                Attached.Value = previous;
-        }
-    }
-
-    internal static bool IsEnabled() => Source.HasListeners() && Attached.Value;
+    internal static bool IsEnabled() => Source.HasListeners();
 
     private sealed record CallableInfo(string Name, string[] ParameterNames, bool HasReceiver);
 
@@ -71,10 +52,21 @@ public static class VmTracer {
     internal static Activity? StartRun(VmState state) {
         if (state.Program.Mode == CompilationMode.NoDebug || !IsEnabled())
             return null;
-        string? elementPath = Activity.Current?.GetTagItem("element.path") as string;
+        var parent = Activity.Current;
+        var underOwnActivity = parent is not null && parent.Source == Source;
+        string? elementPath = underOwnActivity
+            ? parent!.GetTagItem("element.path") as string
+            : null;
         if (elementPath is { Length: 0 })
             elementPath = null;
-        var activity = Source.StartActivity("vm.run", ActivityKind.Internal);
+        // A run is a root trace unless it is nested under another VM/simulation
+        // activity. Starting a new root with an empty parent id avoids attaching
+        // to an unrelated ambient framework Activity (such as the test host's
+        // ActivityCollector), which would otherwise force recording on hosts
+        // that listen to every ActivitySource.
+        var activity = underOwnActivity
+            ? Source.StartActivity("vm.run", ActivityKind.Internal)
+            : Source.StartActivity("vm.run", ActivityKind.Internal, parentId: string.Empty);
         if (activity is null)
             return null;
         if (!activity.IsAllDataRequested) {

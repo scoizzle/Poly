@@ -264,6 +264,10 @@ public static partial class AbiEmitter {
         /// <summary>The per-program static state (storage and callable cache), shared by nested bodies.</summary>
         internal StaticState? StaticState { get; set; }
         internal AstTypeDefinition? ClosedOwnerType { get; set; }
+        /// <summary>The declared return type of the function body being compiled, when known
+        /// and not an erased generic parameter. A nullable return normalizes its frame word
+        /// to the boxed-handle shape at every return.</summary>
+        internal Type? DeclaredReturn { get; set; }
         public Expression? FunctionTableExpr { get; set; }
         public bool IsCompiledFunctionBody { get; set; }
         /// <summary>True only while emitting the compilation-unit body, the one body that

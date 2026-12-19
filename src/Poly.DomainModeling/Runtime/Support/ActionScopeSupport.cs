@@ -189,27 +189,22 @@ internal static class ActionScopeSupport {
         var token = new Parameter("token", N("ActionScopeToken"));
         var frame = new Variable("frame");
         var errors = new Variable("errors");
-        var touched = new Variable("touched");
-        var snapshots = new Variable("snapshots");
         var i = new Variable("i");
         var exception = new Variable("exception");
-        var objectArray = TypeReference.To(typeof(object[]));
         return new Block([
             SetLocal(frame, N("Frame"), Call(N("ActionScope"), "Resolve", token)),
             If(Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateRolledBack")), Ret()),
             If(Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateCommitted")),
                 ThrowNew(typeof(InvalidOperationException), new Constant("The action scope was committed; it cannot be rolled back."))),
             Set(errors, new New(ListOf(ExcType))),
-            SetLocal(touched, objectArray, Call(Prop(frame, "Touched"), "ToArray")),
-            SetLocal(snapshots, objectArray, Call(Prop(frame, "Snapshots"), "ToArray")),
             Set(i, Cast(new Subtract(Prop(Prop(frame, "Touched"), "Count"), new Constant(1)), IntType)),
             new WhileLoop(
                 new GreaterThanOrEqual(i, new Constant(0)),
                 B(
                     new TryCatchFinally(
                         B(Call(N("ActionScope"), "Restore",
-                            new IndexAccess(touched, i),
-                            new IndexAccess(snapshots, i))),
+                            new IndexAccess(Prop(frame, "Touched"), i),
+                            new IndexAccess(Prop(frame, "Snapshots"), i))),
                         [new CatchClause(ExcType, "exception", B(Call(errors, "Add", exception)))]),
                     Set(i, new Subtract(i, new Constant(1))))),
             Set(Prop(frame, "State"), TypeMember(N("Frame"), "StateRolledBack")),
@@ -221,7 +216,7 @@ internal static class ActionScopeSupport {
             If(new GreaterThan(Prop(errors, "Count"), new Constant(0)),
                 ThrowNew(typeof(AggregateException),
                     new Constant("ActionScope.Rollback could not restore every touched object."), errors))
-        ], [frame, errors, touched, snapshots, i]);
+        ], [frame, errors, i]);
     }
 
     private static Node ResolveBody() {

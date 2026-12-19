@@ -1073,29 +1073,14 @@ public static class SupportSides {
         public SupportOutcome<int> CreatedCount() =>
             Eval<int>(Prop(CreatedCollection, "Count"));
 
-        private Node CreatedFieldAt(int index, string field, bool castInstance) {
-            var result = new Variable("result");
-            var position = new Variable("position");
-            var item = new Variable("item");
-            Node value = Prop(item, field);
-            if (castInstance)
-                value = Prop(new TypeCast(value, N("SupportScopedEntity")), "Name");
-            return new Block([
-                Set(result, new Constant("")),
-                Set(position, new Constant(0)),
-                new ForEachLoop(item, CreatedCollection, B(
-                    new IfStatement(Eq(position, new Constant(index)),
-                        Set(result, new TypeCast(value, StrType))),
-                    Set(position, new Add(position, new Constant(1))))),
-                result,
-            ], [result, position]);
-        }
+        private Node CreatedAt(int index) =>
+            new IndexAccess(CreatedCollection, new Constant(index));
 
         public SupportOutcome<string> CreatedEntityAt(int index) =>
-            Eval<string>(CreatedFieldAt(index, "Entity", castInstance: false));
+            Eval<string>(Prop(CreatedAt(index), "Entity"));
 
         public SupportOutcome<string> CreatedInstanceNameAt(int index) =>
-            Eval<string>(CreatedFieldAt(index, "Instance", castInstance: true));
+            Eval<string>(Prop(new TypeCast(Prop(CreatedAt(index), "Instance"), N("SupportScopedEntity")), "Name"));
 
         public SupportOutcome<bool> ResetLogs() =>
             Exec(new Block([

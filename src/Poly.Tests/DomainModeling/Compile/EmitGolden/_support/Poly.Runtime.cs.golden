@@ -316,14 +316,12 @@ public static class ActionScope
                 throw new System.InvalidOperationException("The action scope was committed; it cannot be rolled back.");
             }
             var errors = new System.Collections.Generic.List<System.Exception>();
-            var touched = (System.Object[])frame.Touched.ToArray();
-            var snapshots = (System.Object[])frame.Snapshots.ToArray();
             var i = (int)(frame.Touched.Count - 1);
             while (i >= 0)
             {
                 try
                 {
-                    Poly.Runtime.ActionScope.Restore(touched[i], snapshots[i]);
+                    Poly.Runtime.ActionScope.Restore(frame.Touched[i], frame.Snapshots[i]);
                 }
                 catch (System.Exception exception)
                 {

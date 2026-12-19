@@ -4921,4 +4921,3 @@ Poly.DomainModeling.Analysis.IReservedNameProvider.Rows.get -> System.Collection
 Poly.DomainModeling.Meaning.IDomainTypeSpelling
 Poly.DomainModeling.Meaning.IDomainTypeSpelling.Spell(string! domainType) -> string!
 *REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.Storage.get -> Poly.Runtime.IStoragePort!
-Poly.DomainModeling.Runtime.ModuleInstanceExecutor.Port.get -> Poly.Runtime.IStoragePort!

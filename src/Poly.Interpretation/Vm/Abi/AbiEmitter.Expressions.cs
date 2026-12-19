@@ -841,9 +841,7 @@ public static partial class AbiEmitter {
             ?? throw new VmCompileRejectedException($"property '{property.Name}' has no executable getter body on the VM.");
         var table = TryCompileAstCallable(
             getter, body, [], ctx, instanceSlot: !property.IsStatic, rejection: out var rejection,
-            closedOwner: ClosedMemberOwner(
-                ClosedOwnerForType(property.DeclaringTypeDefinition as AstTypeDefinition, ctx),
-                property.DeclaringTypeDefinition as AstTypeDefinition));
+            closedOwner: ClosedOwnerForType(property.DeclaringTypeDefinition as AstTypeDefinition, ctx));
         if (table is null)
             throw new VmCompileRejectedException(
                 $"property getter '{property.Name}' could not be compiled. {Reason(rejection)}");

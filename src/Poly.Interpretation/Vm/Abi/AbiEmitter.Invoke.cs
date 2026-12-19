@@ -662,7 +662,9 @@ public static partial class AbiEmitter {
         Type? iteratorElement = null,
         HashSet<Lambda>? quoteOnlyLambdas = null,
         StaticState? staticState = null,
-        AstTypeDefinition? closedOwner = null) {
+        AstTypeDefinition? closedOwner = null,
+        ConstructorDefinitionNode? constructorDefinition = null,
+        AstTypeDefinition? constructorOwner = null) {
 
         var fnCtx = new Context();
         fnCtx.StaticState = staticState ?? new StaticState();
@@ -711,6 +713,11 @@ public static partial class AbiEmitter {
         foreach (var param in parameters)
             fnCtx.DeclareParameter(param);
         fnCtx.ReserveFrameSlots(parameters.Count + (instanceSlot ? 1 : 0));
+
+        if (constructorDefinition is not null
+            && constructorOwner is not null
+            && CompileBaseConstructorPrelude(constructorDefinition, constructorOwner, fnCtx) is { } basePrelude)
+            bodyExprs.Add(basePrelude);
 
         if (iteratorElement is not null) {
             // The iterator's private frame: the arguments, then the resume state and the answer
@@ -1237,7 +1244,9 @@ public static partial class AbiEmitter {
         out Exception? rejection,
         Type? asyncReturn = null,
         Type? iteratorElement = null,
-        AstTypeDefinition? closedOwner = null) {
+        AstTypeDefinition? closedOwner = null,
+        ConstructorDefinitionNode? constructorDefinition = null,
+        AstTypeDefinition? constructorOwner = null) {
         rejection = null;
         var mode = caller.Mode;
         var state = caller.StaticState ?? throw new VmCompileRejectedException(
@@ -1303,7 +1312,9 @@ public static partial class AbiEmitter {
                 asyncReturn,
                 iteratorElement,
                 staticState: state,
-                closedOwner: closedKey);
+                closedOwner: closedKey,
+                constructorDefinition: constructorDefinition,
+                constructorOwner: constructorOwner);
         }
         catch (Exception ex) when (
             ex is (InvalidOperationException or NotSupportedException)

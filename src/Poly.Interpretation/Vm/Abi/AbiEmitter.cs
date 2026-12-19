@@ -686,23 +686,142 @@ public static partial class AbiEmitter {
             }
         }
 
-        if (!HasExecutableBody(definition.Body)) {
+        var baseCall = syntaxType is null ? null : ResolveBaseConstructor(definition, syntaxType, ctx);
+        if (!HasExecutableBody(definition.Body) && baseCall is null) {
             if (recordPrimaryInit)
                 seq.Add(ctx.RingVar(slot));
             return Block(seq);
         }
 
+        var body = definition.Body ?? new Block([]);
         var table = TryCompileAstCallable(
-            definition, definition.Body!, parameters, ctx, instanceSlot: true, rejection: out var rejection,
-            closedOwner: ClosedMemberOwner(syntaxType, astCtor.DeclaringTypeDefinition as AstTypeDefinition))
+            definition, body, parameters, ctx, instanceSlot: true, rejection: out var rejection,
+            closedOwner: ClosedMemberOwner(syntaxType, astCtor.DeclaringTypeDefinition as AstTypeDefinition),
+            constructorDefinition: definition,
+            constructorOwner: syntaxType)
             ?? throw new VmCompileRejectedException(
-                "AST constructor body could not be compiled. " + (rejection is null ? "" : VmCompileRejectedException.ReasonOf(rejection)));
+                "AST constructor body could not be compiled. " + (rejection is null ? "" : VmCompileRejectedException.ReasonOf(rejection)), rejection, n);
         var inits = new List<Expression>(parameters.Count + 1) { ctx.RingVar(slot) };
         inits.AddRange(args);
 
         var ignored = Variable(typeof(long), "_astCtor");
         seq.Add(Assign(ignored, EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx)));
         return Block([ignored], seq);
+    }
+
+    private readonly record struct BaseConstructorCall(
+        AstConstructorDefinition Constructor, IReadOnlyList<Node> Arguments, Node? At);
+
+    /// <summary>The base constructor a derived constructor invokes (explicit <c>: base(args)</c> or
+    /// implicit parameterless <c>base()</c>), resolved on the closed base view.</summary>
+    private static BaseConstructorCall? ResolveBaseConstructor(
+        ConstructorDefinitionNode definition, AstTypeDefinition owner, Context ctx) {
+        if (owner.BaseType is not AstTypeDefinition {
+                Form: TypeDeclarationForm.Class or TypeDeclarationForm.Record or TypeDeclarationForm.Struct
+            } baseType)
+            return null;
+        var candidates = baseType.Constructors.OfType<AstConstructorDefinition>().ToArray();
+        var explicitInvocation = definition.BaseConstructorInvocation is not null || definition.BaseCall is not null;
+        if (!explicitInvocation) {
+            var parameterless = candidates.FirstOrDefault(candidate =>
+                candidate.Parameters.All(parameter => parameter.IsOptional));
+            return parameterless is null ? null : new BaseConstructorCall(parameterless, [], definition);
+        }
+        IReadOnlyList<Node> arguments = definition.BaseConstructorInvocation is not null
+            ? definition.BaseConstructorInvocation.Arguments.Cast<Node>().ToArray()
+            : definition.BaseCall ?? [];
+        Node at = definition.BaseConstructorInvocation is not null
+            ? definition.BaseConstructorInvocation
+            : definition;
+        if (candidates.Length == 0) {
+            if (arguments.Count == 0)
+                return null;
+            throw new VmCompileRejectedException(
+                $"base type '{baseType.Name}' has no constructor taking {arguments.Count} argument(s).", at: at);
+        }
+        AstConstructorDefinition? best = null;
+        var bestScore = -1;
+        foreach (var candidate in candidates) {
+            var score = ScoreBaseConstructor(candidate, arguments, ctx);
+            if (score > bestScore) {
+                best = candidate;
+                bestScore = score;
+            }
+        }
+        if (best is null || bestScore < 0)
+            throw new VmCompileRejectedException(
+                $"base type '{baseType.Name}' has no matching constructor for {arguments.Count} argument(s).", at: at);
+        return new BaseConstructorCall(best, arguments, at);
+    }
+
+    private static int ScoreBaseConstructor(
+        AstConstructorDefinition candidate, IReadOnlyList<Node> arguments, Context ctx) {
+        var parameters = candidate.Parameters.ToArray();
+        if (arguments.Count > parameters.Length)
+            return -1;
+        for (var i = arguments.Count; i < parameters.Length; i++)
+            if (!parameters[i].IsOptional)
+                return -1;
+        var system = ctx.Analysis?.TypeSystem;
+        var score = 0;
+        for (var i = 0; i < arguments.Count; i++) {
+            var argumentType = ctx.Analysis?.GetResolvedType(arguments[i]);
+            if (argumentType is null)
+                continue;
+            var parameterType = parameters[i].ParameterTypeDefinition;
+            if (TypeDefinitionExtensions.IsSameType(parameterType, argumentType)) {
+                score += 100;
+                continue;
+            }
+            if (system is not null
+                && (system.IsSame(parameterType, argumentType)
+                    || system.IsAssignableWithoutConversion(parameterType, argumentType)
+                    || system.Conversion(argumentType, parameterType) is { Kind: ConversionOperatorKind.Implicit })) {
+                score += 10;
+                continue;
+            }
+            return -1;
+        }
+        return score;
+    }
+
+    /// <summary>Compiles the base constructor call as a prelude inside the derived constructor frame,
+    /// so base initializer arguments can read the derived constructor's parameters and the base body
+    /// runs on the same receiver before the derived body.</summary>
+    private static Expression? CompileBaseConstructorPrelude(
+        ConstructorDefinitionNode definition, AstTypeDefinition owner, Context fnCtx) {
+        if (ResolveBaseConstructor(definition, owner, fnCtx) is not { } call)
+            return null;
+        var baseOwner = owner.BaseType as AstTypeDefinition;
+        if (baseOwner is null)
+            return null;
+        var baseCtor = call.Constructor;
+        var baseBody = baseCtor.Definition.Body ?? new Block([]);
+        var baseTable = TryCompileAstCallable(
+            baseCtor.Definition, baseBody, baseCtor.Definition.Parameters ?? [], fnCtx,
+            instanceSlot: true, rejection: out var rejection,
+            closedOwner: baseOwner,
+            constructorDefinition: baseCtor.Definition,
+            constructorOwner: baseOwner)
+            ?? throw new VmCompileRejectedException(
+                $"base constructor could not be compiled. {VmCompileRejectedException.ReasonOf(rejection ?? new InvalidOperationException())}",
+                rejection, call.At ?? (Node)definition);
+        using var scope = fnCtx.OpenRingScope();
+        var steps = new List<Expression>();
+        var baseWords = EmitAstArguments(
+            call.At ?? (Node)definition,
+            call.Arguments,
+            baseCtor.Definition.Parameters ?? [],
+            baseCtor.Parameters.ToArray(),
+            "base constructor",
+            steps,
+            fnCtx,
+            baseCtor.DeclaringTypeDefinition as AstTypeDefinition);
+        var inits = new List<Expression>(baseWords.Count + 1) { fnCtx.InstanceHandle };
+        inits.AddRange(baseWords);
+        var ignored = Variable(typeof(long), "_baseCtor");
+        steps.Add(Assign(ignored, EmitCallFrame(ArrayIndex(Constant(baseTable), Constant(0)), inits, fnCtx)));
+        return Block([ignored], steps);
     }
 
     private static Expression EmitNewArray(NewArray n, Context ctx) =>

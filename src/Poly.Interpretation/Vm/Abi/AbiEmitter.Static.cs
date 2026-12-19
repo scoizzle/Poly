@@ -93,19 +93,46 @@ public static partial class AbiEmitter {
 
     /// <summary>The closed owner view whose syntax declares a member: when <paramref name="owner"/> is a
     /// runtime or candidate type and the member is declared on a base class, walk <paramref name="owner"/>'s
-    /// closed base chain to the view whose syntax matches <paramref name="memberDeclaringType"/>
-    /// (for example <c>D&lt;long&gt; : Bb&lt;long&gt;</c> gives <c>Bb&lt;long&gt;</c> for a member declared on
-    /// <c>Bb&lt;T&gt;</c>), falling back to <paramref name="owner"/>.</summary>
+    /// closed base chain to the view whose syntax matches <paramref name="memberDeclaringType"/> and whose
+    /// <see cref="AstTypeDefinition.TypeIdentity"/> equals that declaring reference substituted through
+    /// <paramref name="owner"/> (or the declaring reference is the open declaration with its own generic
+    /// parameters). A different closure of the same generic (<c>Box&lt;List&lt;T&gt;&gt;</c> in
+    /// <c>Box&lt;long&gt;</c>) substitutes to <c>Box&lt;List&lt;long&gt;&gt;</c> instead of the owner's view.</summary>
     private static AstTypeDefinition? ClosedMemberOwner(AstTypeDefinition? owner, AstTypeDefinition? memberDeclaringType) {
         if (owner is null)
             return null;
-        if (memberDeclaringType is not null) {
-            for (var current = owner; current is not null; current = current.BaseType as AstTypeDefinition) {
-                if (ReferenceEquals(current.Syntax, memberDeclaringType.Syntax))
-                    return current;
-            }
+        if (memberDeclaringType is null)
+            return owner;
+        var substituted = memberDeclaringType.CloseWithOwner(owner) as AstTypeDefinition;
+        var ownOpen = IsOwnOpenGenericReference(memberDeclaringType);
+        for (var current = owner; current is not null; current = current.BaseType as AstTypeDefinition) {
+            if (!ReferenceEquals(current.Syntax, memberDeclaringType.Syntax))
+                continue;
+            if (ownOpen)
+                return current;
+            if (substituted is not null
+                && string.Equals(current.TypeIdentity, substituted.TypeIdentity, StringComparison.Ordinal))
+                return current;
+            return substituted ?? owner;
         }
-        return owner;
+        return substituted ?? owner;
+    }
+
+    private static bool IsOwnOpenGenericReference(AstTypeDefinition type) {
+        if (!type.IsClosedGeneric)
+            return true;
+        if (!type.HasOpenTypeArguments || type.HasForeignOpenTypeArguments)
+            return false;
+        var arguments = type.ClosedTypeArguments;
+        var parameters = type.GenericParameters.ToArray();
+        if (arguments is null || arguments.Count != parameters.Length)
+            return false;
+        for (var i = 0; i < arguments.Count; i++) {
+            if (arguments[i] is AstCollectionTypeDefinition
+                || !string.Equals(arguments[i].Name, parameters[i].Name, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
     }
 
     private static AstTypeDefinition? ClosedOwnerForType(AstTypeDefinition? declaring, Context ctx) {

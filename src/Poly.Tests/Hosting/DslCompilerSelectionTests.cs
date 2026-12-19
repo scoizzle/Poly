@@ -192,7 +192,9 @@ public sealed class DslCompilerSelectionTests {
 
         await Assert.That(shared.Success).IsTrue().Because(string.Join("; ", shared.Errors ?? []));
         await Assert.That(created.Success).IsTrue().Because(string.Join("; ", created.Errors ?? []));
-        await Assert.That(DbContextOf(shared)).IsEqualTo(DbContextOf(created));
+        await Assert.That(Sorted(shared.Files!)).IsEquivalentTo(Sorted(created.Files!));
+        // The host vendor applied: SQLite maps Text to TEXT; generic persistence would write varchar.
+        await Assert.That(DbContextOf(shared)).Contains("HasColumnType(\"TEXT\")");
     }
 
     /// <summary>

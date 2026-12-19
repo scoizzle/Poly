@@ -429,11 +429,26 @@ public class PolyCliTests {
         var bogus = Run(["build", path, "--out", outDir, "--bogus"]);
         await Assert.That(bogus.Exit).IsEqualTo(1);
         await Assert.That(bogus.Out).IsEmpty();
+        await Assert.That(bogus.Err).Contains("Usage:");
         await Assert.That(Directory.Exists(outDir)).IsFalse();
 
         var artifact = Run(["check", path, "--artifact", "file"]);
         await Assert.That(artifact.Exit).IsEqualTo(1);
         await Assert.That(artifact.Out).IsEmpty();
+        await Assert.That(artifact.Err).Contains("Usage:");
+
+        // A real file named like an option is still a usage error, never a path.
+        const string dashedName = "--bogus.poly";
+        File.WriteAllText(dashedName, HostingTestSupport.Orders);
+        try {
+            var dashed = Run(["check", dashedName]);
+            await Assert.That(dashed.Exit).IsEqualTo(1);
+            await Assert.That(dashed.Out).IsEmpty();
+            await Assert.That(dashed.Err).Contains("Usage:");
+        }
+        finally {
+            File.Delete(dashedName);
+        }
     }
 
     [Test]

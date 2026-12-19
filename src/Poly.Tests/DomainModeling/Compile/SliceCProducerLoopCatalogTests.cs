@@ -165,7 +165,7 @@ public class SliceCProducerLoopCatalogTests {
 
     [Test]
     public async Task SliceC_MinimalApiContributor_NoHttpAndNoStorage_NoOps() {
-        // NoOp is both-null only: SampleDomain (ProductAuthoring seed) has neither
+        // NoOp is both-null only: SampleDomain (registered authoring seed) has neither
         // HttpSurfaceMetadata nor StorageMappingMetadata.
         var (domain, analysis, session) = Evolve(SampleDomain);
         _ = session.Lower(domain, analysis.RequireClean());

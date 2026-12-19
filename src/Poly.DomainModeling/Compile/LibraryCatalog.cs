@@ -34,17 +34,13 @@ public sealed class LibraryCatalog {
     /// <summary>Authored language ids. Temporal is implicit at Load, not an extension seed.</summary>
     public static readonly IReadOnlyList<string> ProductLanguage = [];
 
-    /// <summary>Default authoring seed: empty in core. The composition root registers its own
-    /// <c>authoring</c> seed with <see cref="WithSeed"/>.</summary>
-    public static readonly IReadOnlyList<string> ProductAuthoring = [];
-
     /// <summary>Names a seed can be looked up by: <c>authoring</c> and <c>language</c>.</summary>
     public static IReadOnlyList<string> SeedNames { get; } = ["authoring", "language"];
 
     /// <summary>
-    /// Looks up a named seed: <c>authoring</c> is this catalog's registered authoring seed (else
-    /// <see cref="ProductAuthoring"/>), <c>language</c> is <see cref="ProductLanguage"/>. Unknown
-    /// name fails closed.
+    /// Looks up a named seed: <c>authoring</c> is this catalog's registered authoring seed (empty
+    /// when none is registered), <c>language</c> is <see cref="ProductLanguage"/>. Unknown name
+    /// fails closed.
     /// </summary>
     public IReadOnlyList<string> Seed(string name) =>
         TrySeed(name) switch {
@@ -96,7 +92,7 @@ public sealed class LibraryCatalog {
         if (key == "language")
             return ProductLanguage;
         if (key == "authoring")
-            return _seeds.TryGetValue("authoring", out var seed) ? seed : ProductAuthoring;
+            return _seeds.TryGetValue("authoring", out var seed) ? seed : [];
         throw new ArgumentException(
             $"Unknown seed '{name}'. Valid values: {string.Join(", ", SeedNames)}.", nameof(name));
     }

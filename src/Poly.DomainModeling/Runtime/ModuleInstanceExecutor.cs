@@ -144,8 +144,9 @@ public sealed partial class ModuleInstanceExecutor {
         get { lock (_gate) return _compiles; }
     }
 
-    /// <summary>The session's storage port: the one every module call receives.</summary>
-    public IStoragePort Storage => _port;
+    /// <summary>The session's record port: the one every module call receives.</summary>
+    public IStoragePort Port => _port;
+
 
     /// <summary>Registered instances in creation order.</summary>
     public IReadOnlyList<ModuleInstance> Instances {

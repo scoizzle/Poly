@@ -252,7 +252,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             NewArray newArr => ResolveNewArrayType(context, newArr),
             IndexAccess indexAccess => ResolveIndexAccessType(context, indexAccess),
             TypeDefinitionReference typeDefRef => typeDefRef.TypeDefinition,
-            BaseConstructorInvocationNode => ResolveBaseType(context),
+            BaseConstructorInvocationNode baseInvocation => ResolveBaseConstructorInvocation(context, baseInvocation),
             NamedTypeReference named => ResolveNamedReference(context, named),
             CollectionTypeReference collection => ResolveCollectionReference(context, collection),
             OptionalTypeReference optional => ResolveOptionalType(context, optional),
@@ -675,6 +675,21 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         if (constructor is not null)
             context.SetResolvedMember(@new, constructor);
         return constructor?.MemberTypeDefinition ?? targetType;
+    }
+
+    private static ITypeDefinition? ResolveBaseConstructorInvocation(
+        AnalysisContext context, BaseConstructorInvocationNode baseInvocation) {
+        var baseType = ResolveBaseType(context);
+        foreach (var argument in baseInvocation.Arguments) {
+            var argumentType = ResolveNodeType(context, argument);
+            if (argumentType is not null)
+                context.SetResolvedType(argument, argumentType);
+        }
+        var constructor = ConstructorInvocationSemanticResolver.ResolveConstructor(
+            context, baseType, baseInvocation.Arguments);
+        if (constructor is not null)
+            context.SetResolvedMember(baseInvocation, constructor);
+        return baseType;
     }
 
     private static ITypeDefinition? ResolveNewArrayType(AnalysisContext context, NewArray newArr) {
@@ -1518,22 +1533,27 @@ internal static class ConstructorInvocationSemanticResolver {
     public static ITypeConstructor? ResolveConstructor(AnalysisContext context, New @new) {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(@new);
+        return ResolveConstructor(context, context.GetResolvedType(@new.Type), @new.Arguments);
+    }
 
-        var targetType = context.GetResolvedType(@new.Type);
+    public static ITypeConstructor? ResolveConstructor(
+        AnalysisContext context, ITypeDefinition? targetType, IReadOnlyList<Node> arguments) {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(arguments);
         if (targetType == null)
             return null;
 
-        var argumentTypes = new ITypeDefinition?[@new.Arguments.Length];
+        var argumentTypes = new ITypeDefinition?[arguments.Count];
         var incomplete = false;
-        for (var i = 0; i < @new.Arguments.Length; i++) {
+        for (var i = 0; i < arguments.Count; i++) {
             // A null literal's resolved type is object, which rejects string? / entity?.
-            if (@new.Arguments[i] is Constant { Value: null }) {
+            if (arguments[i] is Constant { Value: null }) {
                 argumentTypes[i] = null;
                 incomplete = true;
                 continue;
             }
 
-            argumentTypes[i] = context.GetResolvedType(@new.Arguments[i]);
+            argumentTypes[i] = context.GetResolvedType(arguments[i]);
             if (argumentTypes[i] is null)
                 incomplete = true;
         }
@@ -1545,7 +1565,7 @@ internal static class ConstructorInvocationSemanticResolver {
             return targetType.FindMatchingConstructors(complete, context.TypeSystem).FirstOrDefault();
         }
 
-        return MatchIncompleteConstructor(context.TypeSystem, targetType, @new, argumentTypes);
+        return MatchIncompleteConstructor(context.TypeSystem, targetType, arguments, argumentTypes);
     }
 
     /// <summary>
@@ -1554,12 +1574,12 @@ internal static class ConstructorInvocationSemanticResolver {
     /// and whose null literals fit a reference or <c>Nullable&lt;T&gt;</c> parameter.
     /// </summary>
     private static ITypeConstructor? MatchIncompleteConstructor(
-        ITypeSystem system, ITypeDefinition targetType, New @new, ITypeDefinition?[] argumentTypes) {
+        ITypeSystem system, ITypeDefinition targetType, IReadOnlyList<Node> arguments, ITypeDefinition?[] argumentTypes) {
         ITypeConstructor? best = null;
         var bestScore = int.MaxValue;
         var ties = 0;
         foreach (var constructor in targetType.Constructors) {
-            if (!TryScoreConstructor(system, constructor, @new, argumentTypes, out var score))
+            if (!TryScoreConstructor(system, constructor, arguments, argumentTypes, out var score))
                 continue;
             if (score < bestScore) {
                 bestScore = score;
@@ -1575,7 +1595,8 @@ internal static class ConstructorInvocationSemanticResolver {
     }
 
     private static bool TryScoreConstructor(
-        ITypeSystem system, ITypeConstructor constructor, New @new, ITypeDefinition?[] argumentTypes, out int score) {
+        ITypeSystem system, ITypeConstructor constructor, IReadOnlyList<Node> arguments,
+        ITypeDefinition?[] argumentTypes, out int score) {
         score = 0;
         var parameters = constructor.Parameters?.ToArray() ?? [];
         if (!SyntaxTypeCompatibilityAnalyzer.CallFits(parameters, argumentTypes.Length))
@@ -1586,7 +1607,7 @@ internal static class ConstructorInvocationSemanticResolver {
 
         for (var i = 0; i < argumentTypes.Length; i++) {
             var paramType = parameters[i].ParameterTypeDefinition;
-            if (@new.Arguments[i] is Constant { Value: null }) {
+            if (arguments[i] is Constant { Value: null }) {
                 if (!SyntaxTypeCompatibilityAnalyzer.AcceptsNull(paramType))
                     return false;
                 score++;

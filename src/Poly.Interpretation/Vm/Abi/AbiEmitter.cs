@@ -713,7 +713,9 @@ public static partial class AbiEmitter {
         AstConstructorDefinition Constructor, IReadOnlyList<Node> Arguments, Node? At);
 
     /// <summary>The base constructor a derived constructor invokes (explicit <c>: base(args)</c> or
-    /// implicit parameterless <c>base()</c>), resolved on the closed base view.</summary>
+    /// implicit parameterless <c>base()</c>), resolved on the closed base view. An explicit base call uses
+    /// the analyzer's constructor resolution — the same binding <c>new</c> uses — and maps its resolved
+    /// definition onto the closed base view.</summary>
     private static BaseConstructorCall? ResolveBaseConstructor(
         ConstructorDefinitionNode definition, AstTypeDefinition owner, Context ctx) {
         if (owner.BaseType is not AstTypeDefinition {
@@ -721,68 +723,39 @@ public static partial class AbiEmitter {
             } baseType)
             return null;
         var candidates = baseType.Constructors.OfType<AstConstructorDefinition>().ToArray();
-        var explicitInvocation = definition.BaseConstructorInvocation is not null || definition.BaseCall is not null;
-        if (!explicitInvocation) {
-            var parameterless = candidates.FirstOrDefault(candidate =>
-                candidate.Parameters.All(parameter => parameter.IsOptional));
-            return parameterless is null ? null : new BaseConstructorCall(parameterless, [], definition);
-        }
-        IReadOnlyList<Node> arguments = definition.BaseConstructorInvocation is not null
-            ? definition.BaseConstructorInvocation.Arguments.Cast<Node>().ToArray()
-            : definition.BaseCall ?? [];
-        Node at = definition.BaseConstructorInvocation is not null
-            ? definition.BaseConstructorInvocation
-            : definition;
-        if (candidates.Length == 0) {
-            if (arguments.Count == 0)
-                return null;
-            throw new VmCompileRejectedException(
-                $"base type '{baseType.Name}' has no constructor taking {arguments.Count} argument(s).", at: at);
-        }
-        AstConstructorDefinition? best = null;
-        var bestScore = -1;
-        foreach (var candidate in candidates) {
-            var score = ScoreBaseConstructor(candidate, arguments, ctx);
-            if (score > bestScore) {
-                best = candidate;
-                bestScore = score;
+        if (definition.BaseConstructorInvocation is { } baseInvocation) {
+            IReadOnlyList<Node> arguments = baseInvocation.Arguments.Cast<Node>().ToArray();
+            if (candidates.Length == 0) {
+                if (arguments.Count == 0)
+                    return null;
+                throw new VmCompileRejectedException(
+                    $"base type '{baseType.Name}' has no constructor taking {arguments.Count} argument(s).", at: baseInvocation);
             }
+            if (ctx.Analysis?.GetResolvedMember(baseInvocation) is not AstConstructorDefinition resolved)
+                throw new VmCompileRejectedException(
+                    $"base type '{baseType.Name}' has no matching constructor for {arguments.Count} argument(s).", at: baseInvocation);
+            var constructor = candidates.FirstOrDefault(candidate =>
+                ReferenceEquals(candidate.Definition, resolved.Definition));
+            if (constructor is null)
+                throw new VmCompileRejectedException(
+                    $"base type '{baseType.Name}' has no matching constructor for {arguments.Count} argument(s).", at: baseInvocation);
+            return new BaseConstructorCall(constructor, arguments, baseInvocation);
         }
-        if (best is null || bestScore < 0)
-            throw new VmCompileRejectedException(
-                $"base type '{baseType.Name}' has no matching constructor for {arguments.Count} argument(s).", at: at);
-        return new BaseConstructorCall(best, arguments, at);
-    }
-
-    private static int ScoreBaseConstructor(
-        AstConstructorDefinition candidate, IReadOnlyList<Node> arguments, Context ctx) {
-        var parameters = candidate.Parameters.ToArray();
-        if (arguments.Count > parameters.Length)
-            return -1;
-        for (var i = arguments.Count; i < parameters.Length; i++)
-            if (!parameters[i].IsOptional)
-                return -1;
-        var system = ctx.Analysis?.TypeSystem;
-        var score = 0;
-        for (var i = 0; i < arguments.Count; i++) {
-            var argumentType = ctx.Analysis?.GetResolvedType(arguments[i]);
-            if (argumentType is null)
-                continue;
-            var parameterType = parameters[i].ParameterTypeDefinition;
-            if (TypeDefinitionExtensions.IsSameType(parameterType, argumentType)) {
-                score += 100;
-                continue;
+        if (definition.BaseCall is { } baseCall) {
+            var constructor = candidates.FirstOrDefault(candidate =>
+                candidate.Parameters.Count() == baseCall.Count
+                || (candidate.Parameters.Count() > baseCall.Count && candidate.Parameters.Skip(baseCall.Count).All(parameter => parameter.IsOptional)));
+            if (constructor is null) {
+                if (candidates.Length == 0 && baseCall.Count == 0)
+                    return null;
+                throw new VmCompileRejectedException(
+                    $"base type '{baseType.Name}' has no matching constructor for {baseCall.Count} argument(s).", at: definition);
             }
-            if (system is not null
-                && (system.IsSame(parameterType, argumentType)
-                    || system.IsAssignableWithoutConversion(parameterType, argumentType)
-                    || system.Conversion(argumentType, parameterType) is { Kind: ConversionOperatorKind.Implicit })) {
-                score += 10;
-                continue;
-            }
-            return -1;
+            return new BaseConstructorCall(constructor, baseCall, definition);
         }
-        return score;
+        var parameterless = candidates.FirstOrDefault(candidate =>
+            candidate.Parameters.All(parameter => parameter.IsOptional));
+        return parameterless is null ? null : new BaseConstructorCall(parameterless, [], definition);
     }
 
     /// <summary>Compiles the base constructor call as a prelude inside the derived constructor frame,

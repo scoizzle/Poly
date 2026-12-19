@@ -1198,6 +1198,8 @@ public sealed class CSharpWriter {
                 }
             case SuspendNode suspend:
                 return Expr(suspend.Inner);
+            case BaseConstructorInvocationNode baseCtor when baseCtor.Arguments.Count == 0:
+                return Render("expr-primary", "base");
             case BaseConstructorInvocationNode baseCtor:
                 return Render("ctor-base", "base", ArgsText(baseCtor.Arguments));
             case Comment comment:

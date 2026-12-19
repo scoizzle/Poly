@@ -92,7 +92,7 @@ public static partial class AbiEmitter {
                         methodArgs[0] = methodInfo.DeclaringType == typeof(string)
                             && methodInfo.Name == "Concat"
                             && methodParams[0].ParameterType == typeof(object[])
-                            ? EmitConcatArrayTransform(packed, ctx)
+                            ? EmitStringConcatParamsArray(invoke, argSlots, ctx)
                             : packed;
                     }
                     else {
@@ -377,6 +377,45 @@ public static partial class AbiEmitter {
             elems[i] = RingCodec.ToClr(ctx.RingVar(argSlots[i]), elementType, invoke.Arguments[i], ctx.Analysis, ctx.HeapLocal);
         packed = NewArrayInit(elementType, elems);
         return true;
+    }
+
+    private static bool IsCharCollection(Node argument, Context ctx) {
+        var type = ctx.Analysis?.GetResolvedType(ctx.Analysis.GetNodeReplacement(argument) ?? argument);
+        return type switch {
+            AstCollectionTypeDefinition collection
+                => collection.ElementType.TryGetRuntimeType(out var element) && element == typeof(char),
+            ClrTypeDefinition { RuntimeType: { IsArray: true } array }
+                => array.GetElementType() == typeof(char),
+            ClrTypeDefinition { RuntimeType: { IsGenericType: true } generic }
+                when generic.GetGenericTypeDefinition() == typeof(List<>)
+                => generic.GetGenericArguments()[0] == typeof(char),
+            _ => false,
+        };
+    }
+
+    private static bool IsDefinitelyNonSyntaxValue(Node argument, Context ctx) {
+        var type = ctx.Analysis?.GetResolvedType(ctx.Analysis.GetNodeReplacement(argument) ?? argument);
+        return type is ClrTypeDefinition clr
+            && (clr.RuntimeType.IsValueType || clr.RuntimeType == typeof(string));
+    }
+
+    /// <summary>Builds the object[] for a params-expanded <c>string.Concat</c> call,
+    /// converting each argument with its static type: char collections become their
+    /// characters, tagged Syntax values their runtime string, and others stay CLR values.</summary>
+    private static Expression EmitStringConcatParamsArray(Invoke invoke, int[] argSlots, Context ctx) {
+        var elems = new Expression[invoke.Arguments.Length];
+        for (int i = 0; i < invoke.Arguments.Length; i++) {
+            var argument = invoke.Arguments[i];
+            if (IsCharCollection(argument, ctx)) {
+                var raw = RecordWordToObject(argument, ctx.RingVar(argSlots[i]), ctx);
+                elems[i] = Convert(Call(RecordCharCollectionToStringInfo, Convert(raw, typeof(object))), typeof(object));
+            }
+            else {
+                var raw = RingCodec.ToClr(ctx.RingVar(argSlots[i]), typeof(object), argument, ctx.Analysis, ctx.HeapLocal);
+                elems[i] = Convert(EmitRuntimeRecordStringOrSelf(raw, ctx), typeof(object));
+            }
+        }
+        return NewArrayInit(typeof(object), elems);
     }
 
     private static readonly MethodInfo StringConcatObjectArrayInfo =
@@ -1848,10 +1887,14 @@ public static partial class AbiEmitter {
                     return Convert(EmitRecordToStringFromObject(Convert(value, typeof(object)), argumentType, ctx), typeof(object));
                 if (method.GetParameters().Length == 1 && IsCollectionStaticType(argument, ctx)) {
                     var rawEnumerable = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
-                    var materialized = Call(RecordEnumerableToObjectArrayInfo, Convert(rawEnumerable, typeof(object)));
+                    var materialized = IsCharCollection(argument, ctx)
+                        ? Call(RecordCharEnumerableToObjectArrayInfo, Convert(rawEnumerable, typeof(object)))
+                        : Call(RecordEnumerableToObjectArrayInfo, Convert(rawEnumerable, typeof(object)));
                     var transformed = EmitConcatArrayTransform(materialized, ctx);
                     return Convert(Call(null, StringConcatObjectArrayInfo, transformed), typeof(object));
                 }
+                if (IsDefinitelyNonSyntaxValue(argument, ctx))
+                    return value;
                 return EmitRuntimeRecordStringOrSelf(Convert(value, typeof(object)), ctx);
             }
             if (parameterType == typeof(object[])) {

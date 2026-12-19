@@ -295,6 +295,19 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
     public bool HasOpenTypeArguments =>
         _substitutions is not null && _substitutions.Values.Any(IsOpenTypeArgument);
 
+    /// <summary>True when a closed view uses an open type parameter declared by another type.</summary>
+    public bool HasForeignOpenTypeArguments =>
+        _substitutions is not null && _substitutions.Values.Any(IsForeignOpenTypeArgument);
+
+    private bool IsForeignOpenTypeArgument(ITypeDefinition type) => type switch {
+        AstGenericParameterTypeDefinition parameter =>
+            parameter.DeclaringType is not AstTypeDefinition declaring
+            || !ReferenceEquals(declaring.Syntax, Syntax),
+        AstTypeDefinition ast => ast.HasOpenTypeArguments,
+        AstCollectionTypeDefinition collection => IsForeignOpenTypeArgument(collection.ElementType),
+        _ => false
+    };
+
     private static bool IsOpenTypeArgument(ITypeDefinition type) => type switch {
         AstGenericParameterTypeDefinition => true,
         AstTypeDefinition ast => ast.HasOpenTypeArguments,

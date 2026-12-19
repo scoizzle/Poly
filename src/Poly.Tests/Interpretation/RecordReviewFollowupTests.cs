@@ -564,6 +564,47 @@ public class RecordReviewFollowupTests {
     }
 
     [Test]
+    public async Task StringConcat_SingleCharArray_PrintsRoslynValue() =>
+        await Assert.That(Run("",
+            "public string M() { var a = new char[2]; a[0] = 'p'; a[1] = 'q'; return string.Concat(a); }"))
+            .IsEqualTo("\"pq\"");
+
+    [Test]
+    public async Task StringConcat_FourCharArrays_PrintsRoslynValue() =>
+        await Assert.That(Run("",
+            "public string M() { var a = new char[2]; a[0] = 'p'; a[1] = 'q'; return string.Concat(a, a, a, a); }"))
+            .IsEqualTo("\"pqpqpqpq\"");
+
+    [Test]
+    public async Task ClassWithOverrideCallingBaseToString_PrintsRoslynValue() =>
+        await Assert.That(Run("public class Z { public Z() { } public override string ToString() => \"[\" + base.ToString() + \"]\"; }",
+            "public string M() => \"a\" + new Z();"))
+            .IsEqualTo("\"a[Z]\"");
+
+    [Test]
+    public async Task ClassWithUncompilableOverride_FallsBackToMasterBagText() =>
+        await Assert.That(Run("public class Z { public Z() { } public override string ToString() { var f = (long x) => x + 1; return \"z\"; } }",
+            "public string M() => \"a\" + new Z();"))
+            .IsEqualTo("\"aSystem.Collections.Generic.Dictionary`2[System.String,System.Object]\"");
+
+    [Test]
+    public async Task OpenGenericClassConstruction_IsPositionedCompileRefusal() {
+        VmCompileRejectedException? rejected = null;
+        try {
+            CompileAnalysed("""
+                public class Box<T> { public Box() { } }
+                public class W<T> { public W() { } public object F() => new Box<T>(); }
+                new W<long>().F();
+                """);
+        }
+        catch (VmCompileRejectedException e) {
+            rejected = e;
+        }
+        await Assert.That(rejected).IsNotNull();
+        await Assert.That(rejected!.At).IsNotNull();
+    }
+
+    [Test]
     public async Task StringConcat_MoreThanThreeArguments_PrintsRoslynValue() =>
         await Assert.That(Run("public record A(long X);",
             "public string M() { var xs = new A[1]; return string.Concat(\"a\", \"b\", \"c\", xs); }"))

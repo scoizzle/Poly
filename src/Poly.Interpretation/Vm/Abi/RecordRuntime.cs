@@ -36,7 +36,7 @@ internal static class RecordRuntime {
         if (value is null)
             return null;
         if (SyntaxRuntime.TypeOf(value) is { } type)
-            return TryClrTypeDisplayName(type) ?? type.Name;
+            return TryClrTypeDisplayName(type);
         return value.GetType().ToString();
     }
 
@@ -78,6 +78,41 @@ internal static class RecordRuntime {
         }
         throw new InvalidOperationException(
             $"value of type '{value.GetType().Name}' is not enumerable.");
+    }
+
+    /// <summary>A VM <c>char[]</c> is stored in <c>long[]</c> slots; convert each slot by the
+    /// static element type <c>char</c> for single-argument <c>string.Concat</c>.</summary>
+    internal static object?[] CharEnumerableToObjectArray(object? value) {
+        if (value is null)
+            return [];
+        if (value is char[] chars) {
+            var items = new object?[chars.Length];
+            for (int i = 0; i < chars.Length; i++)
+                items[i] = chars[i];
+            return items;
+        }
+        if (value is long[] longs) {
+            var items = new object?[longs.Length];
+            for (int i = 0; i < longs.Length; i++)
+                items[i] = (char)longs[i];
+            return items;
+        }
+        if (value is System.Collections.IEnumerable enumerable) {
+            var items = new List<object?>();
+            foreach (var item in enumerable)
+                items.Add(item is long code ? (char)code : item is char ch ? ch : Convert.ToChar(item));
+            return items.ToArray();
+        }
+        throw new InvalidOperationException(
+            $"value of type '{value.GetType().Name}' is not a char enumerable.");
+    }
+
+    internal static string CharCollectionToString(object? value) {
+        var items = CharEnumerableToObjectArray(value);
+        var chars = new char[items.Length];
+        for (int i = 0; i < items.Length; i++)
+            chars[i] = items[i] is char ch ? ch : '\0';
+        return new string(chars);
     }
 
     internal static string ClrTypeDisplayName(ITypeDefinition type) => type switch {
@@ -427,8 +462,12 @@ internal static class RecordRuntime {
         var type = SyntaxRuntime.TypeOf(value);
         if (type is not null && IsRecord(type))
             sb.Append(FormatSynthesized(value, type));
-        else if (type is not null)
-            sb.Append(TryClrTypeDisplayName(type) ?? type.Name);
+        else if (type is not null) {
+            if (TryClrTypeDisplayName(type) is { } name)
+                sb.Append(name);
+            else
+                sb.Append(value);
+        }
         else if (SyntaxRuntime.CollectionTypeOf(value) is { } collection)
             sb.Append(RuntimeCollectionTypeName(value, collection));
         else

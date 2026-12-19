@@ -450,6 +450,9 @@ public static partial class AbiEmitter {
     }
 
     private static Expression EmitNew(New n, Context ctx) {
+        if (ctx.Analysis?.GetResolvedType(n) is AstTypeDefinition { Form: TypeDeclarationForm.Class, HasForeignOpenTypeArguments: true } created)
+            throw new VmCompileRejectedException(
+                $"cannot construct '{created.FullName}' over an open type parameter.", at: n);
         var resolved = ctx.Analysis?.GetResolvedMember(n);
         if (resolved is AstConstructorDefinition astCtor)
             return EmitAstNew(n, astCtor, ctx);

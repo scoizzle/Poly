@@ -252,6 +252,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             NewArray newArr => ResolveNewArrayType(context, newArr),
             IndexAccess indexAccess => ResolveIndexAccessType(context, indexAccess),
             TypeDefinitionReference typeDefRef => typeDefRef.TypeDefinition,
+            BaseConstructorInvocationNode => ObjectDefinition(context),
             NamedTypeReference named => ResolveNamedReference(context, named),
             CollectionTypeReference collection => ResolveCollectionReference(context, collection),
             OptionalTypeReference optional => ResolveOptionalType(context, optional),
@@ -994,9 +995,12 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         var yieldClr = yieldType?.GetRuntimeType();
         return ClrDelegateTypes.TryOf(paramClr, yieldClr) switch {
             ClrDelegateType found => context.TypeSystem.ClrDefinitionOf(found.Value),
-            ClrDelegateTypeUnavailable => context.TypeSystem.ClrDefinitionOf(typeof(object)),
+            ClrDelegateTypeUnavailable => ObjectDefinition(context),
         };
     }
+
+    private static ITypeDefinition? ObjectDefinition(AnalysisContext context) =>
+        context.TypeSystem.ClrDefinitionOf(typeof(object));
 
     private static Type? RuntimeTypeOf(AnalysisContext context, Node node) =>
         ResolveNodeType(context, node)?.GetRuntimeType()
@@ -1238,13 +1242,14 @@ internal static class MethodInvocationSemanticResolver {
             if (staticMatch is not null)
                 return staticMatch;
         }
-        var winner = matches.FirstOrDefault();
-        if (memberAccess.MemberName == "Concat"
-            && methodInv.Arguments.Length > 1
-            && string.Equals(targetType.FullName, "System.String", StringComparison.Ordinal)
-            && (winner is null || HasByRefLikeParameter(winner)))
-            return FindStringConcatParamsObjectOverload(targetType);
-        return winner;
+        if (matches.Count == 0 || matches.All(HasByRefLikeParameter)) {
+            if (FindParamsOverload(targetType, memberAccess.MemberName, methodInv.Arguments.Length) is { } paramsOverload)
+                matches = [paramsOverload];
+        }
+        else if (matches.Any(method => !HasByRefLikeParameter(method))) {
+            matches = matches.Where(method => !HasByRefLikeParameter(method)).ToList();
+        }
+        return matches.FirstOrDefault();
     }
 
     private static bool HasByRefLikeParameter(ITypeMethod method) =>
@@ -1252,14 +1257,27 @@ internal static class MethodInvocationSemanticResolver {
             parameter.ParameterTypeDefinition.FullName.StartsWith("System.ReadOnlySpan", StringComparison.Ordinal)
             || parameter.ParameterTypeDefinition.FullName.StartsWith("System.Span", StringComparison.Ordinal));
 
-    /// <summary>The <c>string.Concat(params object?[])</c> overload needs params expansion
-    /// for more arguments than fixed overloads; the VM packs those arguments itself.</summary>
-    private static ITypeMethod? FindStringConcatParamsObjectOverload(ITypeDefinition stringType) =>
-        stringType.Methods.WithName("Concat").OfType<ClrMethod>().FirstOrDefault(method => {
-            var parameters = method.Parameters.ToArray();
-            return parameters.Length == 1
-                && string.Equals(parameters[0].ParameterTypeDefinition.FullName, "System.Object[]", StringComparison.Ordinal);
-        });
+    /// <summary>A params-array overload the fixed-arity scorer does not expand; the VM
+    /// packs a single params call itself. Used when no non-ref-struct overload matches.</summary>
+    private static ITypeMethod? FindParamsOverload(ITypeDefinition targetType, string name, int argCount) {
+        if (argCount < 1)
+            return null;
+        foreach (var method in targetType.Methods.WithName(name).OfType<ClrMethod>()) {
+            var parameters = method.MethodInfo.GetParameters();
+            if (parameters.Length == 0)
+                continue;
+            var last = parameters[^1];
+            if (!last.ParameterType.IsArray)
+                continue;
+            if (!last.GetCustomAttributes(false).Any(attribute =>
+                    string.Equals(attribute.GetType().FullName, "System.ParamArrayAttribute", StringComparison.Ordinal)))
+                continue;
+            if (argCount < parameters.Length - 1)
+                continue;
+            return method;
+        }
+        return null;
+    }
 
     private static bool OutAwareArgumentsFit(
         AnalysisContext context, ITypeMethod candidate, Invoke invoke, ITypeDefinition?[] argumentTypes) {

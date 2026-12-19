@@ -182,7 +182,6 @@ internal static class PatternRowExamples {
         new(CSharp, "expr-primary", "number", "1"),
         new(CSharp, "expr-primary", "parenthesized", "(a)"),
         new(CSharp, "expr-primary", "cast", "(long)a"),
-        new(CSharp, "expr-primary", "base", "base"),
         new(CSharp, "expr-primary", "generic-name", "F<int>"),
         new(CSharp, "expr-primary", "type-keyword", "int"),
         new(CSharp, "expr-relational", "type-is", "a is long"),

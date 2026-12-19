@@ -120,7 +120,7 @@ internal static class PatternRowAllowList {
             ("attributes", 1), ("expr", 1), ("field-init", 1), ("property-init", 1), ("cond-tail", 1),
             ("assign-tail", 11), ("local-function", 1), ("for-cond", 1), ("for-incr", 1)),
         .. Rows(CSharp, PatternRowEntryKind.ReaderOnly, "expr-primary",
-            ["number", "parenthesized", "cast", "base", "generic-name", "type-keyword",
+            ["number", "parenthesized", "cast", "generic-name", "type-keyword",
                 "out-var", "out-ident", "out-typed"],
             "No Render site names this row; the writer prints the form by hand.", ComposedByHand),
         PatternRowEntry.Row(CSharp, PatternRowEntryKind.ReaderOnly, "property-body", "arrow",

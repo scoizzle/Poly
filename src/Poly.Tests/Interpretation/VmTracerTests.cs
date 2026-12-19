@@ -71,12 +71,14 @@ public class VmTracerTests {
     [Test]
     public async Task Trace_LambdaCall_ProducesCallActivityWithArguments() {
         var x = new Variable("x");
+        var fn = new Variable("fn");
         var p = new Parameter("p", TypeReference.To<long>());
         var lambda = new Lambda([p], new Add(p, new Constant(1L)));
         var program = CompileBlock(new Block([
             new Assignment(x, new Constant(41L)),
-            new Invoke(lambda, x),
-        ], [x]));
+            new Assignment(fn, lambda),
+            new Invoke(fn, x),
+        ], [x, fn]));
         using var capture = VmTraceCapture.Start();
         using var exec = CSharpInterpreter.Execute(program);
 
@@ -195,6 +197,26 @@ public class VmTracerTests {
         var root = capture.Activities.Single();
         await Assert.That(root.Events.Any(evt => evt.Name == "statement")).IsTrue();
         await Assert.That(root.Children.Any(child => child.Name == "vm.call")).IsTrue();
+    }
+
+    [Test]
+    public async Task TryCompile_ZeroParameterRoot_WithDebugHook_KeepsTryFinallyReturnValue() {
+        var x = new Variable("x");
+        var body = new Block([
+            new TryCatchFinally(
+                new Block([new Return(new Constant(7L))]),
+                CatchClauses: null,
+                FinallyBlock: new Block([new Assignment(x, new Constant(9L))])),
+        ], [x]);
+        var compiled = Interpreter.TryCompile(
+            body, [], CSharpTypeSystem.Shared, setup: null, rootParameters: [], new VmStaticScope());
+        var program = compiled switch {
+            VmProgram emitted => emitted,
+            _ => throw new InvalidOperationException("the program did not compile"),
+        };
+        using var exec = CSharpInterpreter.Execute(program, state => state.DebugHook = (_, _, _) => { });
+
+        await Assert.That(exec.RawValue).IsEqualTo(7L);
     }
 
     [Test]

@@ -497,8 +497,10 @@ public static class Interpreter {
         var trace = VmTracer.StartRun(state);
         var previousTraceHook = state.TraceHook;
         var previousElementPath = state.TraceElementPath;
+        var previousTraceActive = state.TraceActive;
         if (trace is not null) {
             state.TraceHook = VmTracer.CreateStatementHook(state);
+            state.TraceActive = true;
         }
         try {
             state.Program.Delegate(state);
@@ -514,6 +516,7 @@ public static class Interpreter {
             if (trace is not null) {
                 state.TraceHook = previousTraceHook;
                 state.TraceElementPath = previousElementPath;
+                state.TraceActive = previousTraceActive;
                 VmTracer.ExitRun(trace);
             }
         }

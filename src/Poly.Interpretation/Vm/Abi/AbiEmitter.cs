@@ -198,6 +198,7 @@ public static partial class AbiEmitter {
             functionTable[i] = CompileFunctionBody(
                 lam.Body, lam.Parameters, FindBodyCaptures(lam, analysis), functionTable, mode, analysis,
                 capturedBindings, quoteOnlyLambdas: quoteOnly, staticState: ctx.StaticState);
+            VmTracer.RegisterCallable(functionTable[i], "<lambda>", lam.Parameters.Select(p => p.Name).ToArray(), hasReceiver: false);
         }
 
         body.Add(Label(ctx.EntryLabel));

@@ -1,6 +1,5 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Runtime;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
@@ -90,7 +89,7 @@ internal static class ValuePayloadGuardWriter {
         new IfStatement(
             new Equal(value, new Constant(null)),
             new Block([FailureLowering.Return(actionResultType, new FailureLowering.Spec(
-                DomainFailureKind.Required, new Constant($"'{name}' is required."), path))]));
+                FailureKind.Required, new Constant($"'{name}' is required."), path))]));
 
     /// <summary>The value type of a name, a contract payload included. The same lookup order the module projection uses.</summary>
     private static ValueType? ValueTypeOf(Domain domain, string typeName) =>

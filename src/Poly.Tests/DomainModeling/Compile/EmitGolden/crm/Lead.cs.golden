@@ -36,7 +36,7 @@ internal class Lead : Poly.Runtime.IActionScoped
     }
     internal DomainResult Convert()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -73,7 +73,7 @@ internal class Lead : Poly.Runtime.IActionScoped
     }
     internal DomainResult Disqualify()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -107,7 +107,7 @@ internal class Lead : Poly.Runtime.IActionScoped
     public bool HasAccount() => this.Account != null;
     internal static DomainResult<Lead> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, string? company = default, Account? account = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

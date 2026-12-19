@@ -44,7 +44,7 @@ internal class Loan : Poly.Runtime.IActionScoped
     }
     internal DomainResult MarkOverdue()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -82,7 +82,7 @@ internal class Loan : Poly.Runtime.IActionScoped
     }
     internal DomainResult Return()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -191,7 +191,7 @@ internal class Loan : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Loan> Create(Book? book = default, Patron? patron = default, long? amount = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

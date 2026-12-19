@@ -15,6 +15,8 @@ file|Hotel/Guest.cs|Emit
 entity|Hotel/Hall|Lower
 source-entity|Hotel/Hall|Lower
 file|Hotel/Hall.cs|Emit
+file|Hotel/Poly.Runtime.cs|Emit
+tree|Hotel/Poly.Runtime.cs|Emit
 file|Hotel/Poly.Types.cs|Emit
 entity|Hotel/Property|Lower
 source-entity|Hotel/Property|Lower

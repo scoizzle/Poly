@@ -18,7 +18,7 @@ internal class Schedule : Poly.Runtime.IActionScoped
     public string State { get; private set; } = default!;
     internal DomainResult Open()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -47,7 +47,7 @@ internal class Schedule : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Schedule> Create(string? day = default, string? state = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

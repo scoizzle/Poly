@@ -4,10 +4,10 @@ using Poly.DomainModeling.Analysis;
 namespace Poly.Tests.DomainModeling.Compile;
 
 /// <summary>
-/// R-03b: printed C# binds the shared <c>Poly.Runtime</c> result family. A failed
-/// result's <c>Value</c> throws while its <c>ToString</c> does not (#538/#554), and the
-/// result and the constraint failure a printed body throws are the runtime types, not
-/// printed twins compiled into the emitted assembly.
+/// Printed C# carries the single-source <c>Poly.Runtime</c> result family as its own
+/// <c>Poly.Runtime.cs</c> unit (slice 16d), so the result a printed method returns is a type
+/// of the emitted assembly. A failed result's <c>Value</c> throws while its <c>ToString</c>
+/// does not (#538/#554).
 /// </summary>
 public sealed class DomainResultValueTests {
     const string Dsl = """
@@ -24,8 +24,11 @@ public sealed class DomainResultValueTests {
 
         var failed = ExportedCSharp.InvokeCreate(item, ("Name", "n"), ("Qty", 99L));
 
-        // (a) The result is Poly.Runtime's, not a twin compiled into the emitted assembly.
-        await Assert.That(failed.GetType().Assembly.GetName().Name).IsEqualTo("Poly.Runtime");
+        // (a) The result is the emitted assembly's own Poly.Runtime source type (the CLR assembly is retired in 16e).
+        await Assert.That(failed.GetType().FullName).StartsWith("Poly.Runtime.DomainResult`1[");
+        await Assert.That(failed.GetType().Assembly).IsSameReferenceAs(asm);
+        await Assert.That(failed.GetType().GetProperty("Error")!.PropertyType.FullName)
+            .IsEqualTo("Poly.Runtime.DomainFailure");
         await Assert.That(IsSuccess(failed)).IsFalse();
 
         // (b) Reading Value on a failure throws the runtime message.

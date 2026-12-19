@@ -43,7 +43,7 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
     }
     internal DomainResult Seat()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -81,7 +81,7 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
     }
     internal DomainResult Cancel()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -247,7 +247,7 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<WaitOffer> Create(Student? student = default, Section? section = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

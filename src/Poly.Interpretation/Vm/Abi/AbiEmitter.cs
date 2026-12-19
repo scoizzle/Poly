@@ -823,7 +823,7 @@ public static partial class AbiEmitter {
         // handle, and a fresh array's zero slot would be the null handle, not default(T);
         // reject the optional spelling rather than read null where C# gives the default.
         var elementClr = ArrayElementClrType(n.ElementType, ctx);
-        if (n.ElementType is OptionalTypeReference
+        if ((n.ElementType is OptionalTypeReference && elementClr is null or { IsValueType: true })
             || (elementClr is { IsValueType: true } nonSlot && !RingCodec.IsInline(nonSlot))) {
             throw new VmCompileRejectedException(
                 $"an array of '{elementClr?.Name ?? "?"}' is not supported.");

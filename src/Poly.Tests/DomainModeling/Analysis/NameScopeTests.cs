@@ -341,22 +341,16 @@ public sealed class NameScopeTests {
     }
 
     [Test]
-    public async Task ConstraintFailureException_And_System_Texts() {
+    public async Task ConstraintFailureException_IsNoLongerReserved_ButSystemIs() {
         var analysis = Analyze("""
             domain Clash
             System: entity { N: Text }
             ConstraintFailureException: entity { N: Text }
             """);
 
-        var messages = Errors(analysis, DomainModelDiagnosticCodes.ReservedGeneratedName)
-            .Select(d => d.Message)
-            .OrderBy(m => m, StringComparer.Ordinal)
-            .ToList();
-        await Assert.That(messages.Count).IsEqualTo(2);
-        await Assert.That(messages[0]).IsEqualTo(
-            "Type 'ConstraintFailureException' collides with the Poly.Runtime type the generated C# imports; rename it.");
-        await Assert.That(messages[1]).IsEqualTo(
-            "Type 'System' shadows the System namespace the generated C# imports; rename it.");
+        var errors = Errors(analysis, DomainModelDiagnosticCodes.ReservedGeneratedName);
+        await Assert.That(errors.Count).IsEqualTo(1);
+        await Assert.That(NodeName(errors[0])).IsEqualTo("System");
     }
 
     [Test]
@@ -366,7 +360,7 @@ public sealed class NameScopeTests {
             .Where(r => r.Kind is ReservedKind.GeneratedType or ReservedKind.Namespace)
             .Select(r => r.Name)
             .ToHashSet(StringComparer.Ordinal);
-        foreach (var expected in new[] { "DomainResult", "ConstraintFailureException", "System", "Poly" })
+        foreach (var expected in new[] { "DomainResult", "System", "Poly" })
             await Assert.That(moduleRows.Contains(expected)).IsTrue();
 
         // {Entity}Stage is generated per entity, so it is not a fixed row. It is a

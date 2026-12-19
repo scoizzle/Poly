@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
@@ -25,13 +26,13 @@ public class NumberWordRangeTests {
 
         var rejected = executor.Create("Widget", new Dictionary<string, object?> { ["X"] = outside });
         await Assert.That(rejected.Succeeded).IsFalse().Because($"create: {outside} is outside {word}'s range");
-        await Assert.That(rejected.Failure!.Kind).IsEqualTo(DomainFailureKind.Range);
+        await Assert.That(rejected.Failure!.Kind).IsEqualTo(FailureKind.Range);
         await Assert.That(rejected.Failure.ElementPath).IsEqualTo("Widget.X");
 
         var widget = executor.Create("Widget", new Dictionary<string, object?> { ["X"] = inside }).Instance!;
         var assigned = executor.Invoke(widget, "Set", new Dictionary<string, object?> { ["v"] = outside });
         await Assert.That(assigned.Succeeded).IsFalse().Because($"assign: {outside} is outside {word}'s range");
-        await Assert.That(assigned.Failure!.Kind).IsEqualTo(DomainFailureKind.Range);
+        await Assert.That(assigned.Failure!.Kind).IsEqualTo(FailureKind.Range);
         await Assert.That(assigned.Failure.ElementPath).IsEqualTo("Widget.X");
     }
 
@@ -51,7 +52,7 @@ public class NumberWordRangeTests {
 
         var rejected = executor.Create("Widget", new Dictionary<string, object?> { ["X"] = Value(20) });
         await Assert.That(rejected.Succeeded).IsFalse();
-        await Assert.That(rejected.Failure!.Kind).IsEqualTo(DomainFailureKind.Range);
+        await Assert.That(rejected.Failure!.Kind).IsEqualTo(FailureKind.Range);
         await Assert.That(rejected.Failure.ElementPath).IsEqualTo("Widget.X");
     }
 

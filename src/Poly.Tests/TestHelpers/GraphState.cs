@@ -5,6 +5,8 @@ using System.Text;
 
 using Poly.Extensions.CSharp;
 
+using Poly.DomainModeling.Runtime;
+using Poly.DomainModeling.Runtime.Support;
 using Poly.Interpretation;
 namespace Poly.Tests.TestHelpers;
 
@@ -50,7 +52,8 @@ public static class GraphState {
 
         const BindingFlags Declared = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
-        public override bool IsEntity(object value) => value is IActionScoped;
+        public override bool IsEntity(object value) =>
+            value.GetType().GetInterfaces().Any(static i => i.FullName == "Poly.Runtime.IActionScoped");
 
         public override IEnumerable<KeyValuePair<string, object?>> Members(object entity) {
             for (var type = entity.GetType(); type is not null && type != typeof(object); type = type.BaseType) {
@@ -176,7 +179,9 @@ public static class GraphState {
 public static class ModuleScopeOnly {
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
-    public static IDomainResult Invoke(
+    public sealed record ScopeResult(bool IsSuccess, ModuleFailure? Failure);
+
+    public static ScopeResult Invoke(
         ModuleInstanceExecutor executor, ModuleInstance target, string actionName,
         IReadOnlyDictionary<string, object?>? args = null) {
         Call(executor, "SyncSubscriptionBodies");
@@ -189,7 +194,7 @@ public static class ModuleScopeOnly {
         var callArgs = new object?[parameters.Count];
         for (var i = 0; i < parameters.Count; i++) {
             var parameter = parameters[i];
-            if (parameter.TypeReference.Denotes(typeof(IStoragePort))) {
+            if (RuntimeSupport.IsStoragePort(parameter.TypeReference)) {
                 callArgs[i] = port;
                 continue;
             }
@@ -200,8 +205,10 @@ public static class ModuleScopeOnly {
             callArgs[i] = Call(executor, "CoerceValue", parameter, declared.Type.TypeName, raw, $"Argument '{parameter.Name}'", false);
         }
         var ran = Call(executor, "Run", target.EntityName, method, target.Bag, callArgs);
-        return ran as IDomainResult
-            ?? throw new InvalidOperationException($"'{actionName}' on '{target.EntityName}' did not return a DomainResult.");
+        if (ran is not IDictionary<string, object?> resultBag)
+            throw new InvalidOperationException($"'{actionName}' on '{target.EntityName}' did not return a DomainResult.");
+        var failure = ModuleInstanceExecutor.ReadResultFailure(resultBag);
+        return new ScopeResult(failure is null, failure);
     }
 
     static object? Call(ModuleInstanceExecutor executor, string name, params object?[] args) {

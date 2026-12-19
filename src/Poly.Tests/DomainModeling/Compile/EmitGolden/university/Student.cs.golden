@@ -44,7 +44,7 @@ internal class Student : Poly.Runtime.IActionScoped
     public StudentStage CurrentStage { get; private set; }
     internal DomainResult<Enrollment> CreateEnrollments(DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default, Section? section = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -92,7 +92,7 @@ internal class Student : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Enrollment> Enroll(Section offering)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -135,7 +135,7 @@ internal class Student : Poly.Runtime.IActionScoped
     }
     internal DomainResult DropRegistered()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -179,7 +179,7 @@ internal class Student : Poly.Runtime.IActionScoped
     }
     internal DomainResult DropAllRegistered()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -216,7 +216,7 @@ internal class Student : Poly.Runtime.IActionScoped
     }
     internal DomainResult CompleteRegistered()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -260,7 +260,7 @@ internal class Student : Poly.Runtime.IActionScoped
     }
     internal DomainResult CompletePassing()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -304,7 +304,7 @@ internal class Student : Poly.Runtime.IActionScoped
     }
     internal DomainResult Suspend()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -338,7 +338,7 @@ internal class Student : Poly.Runtime.IActionScoped
     }
     internal DomainResult Reinstate()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -392,7 +392,7 @@ internal class Student : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Student> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, long? maxCredits = default, long? openCredits = default, long? holds = default, long? completions = default, long? lastGrade = default, IEnumerable<Enrollment>? enrollments = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

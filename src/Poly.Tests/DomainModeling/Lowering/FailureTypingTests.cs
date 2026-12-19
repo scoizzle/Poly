@@ -88,16 +88,16 @@ public class FailureTypingTests {
     }
 
     [Test]
-    [Arguments("Required", DomainFailureKind.Required)]
-    [Arguments("RangeMinimum", DomainFailureKind.Range)]
-    [Arguments("RangeMaximum", DomainFailureKind.Range)]
-    [Arguments("LengthMinimum", DomainFailureKind.Length)]
-    [Arguments("LengthMaximum", DomainFailureKind.Length)]
-    [Arguments("Pattern", DomainFailureKind.Pattern)]
-    [Arguments("Equality", DomainFailureKind.Constraint)]
-    [Arguments("EnumMember", DomainFailureKind.Enum)]
+    [Arguments("Required", FailureKind.Required)]
+    [Arguments("RangeMinimum", FailureKind.Range)]
+    [Arguments("RangeMaximum", FailureKind.Range)]
+    [Arguments("LengthMinimum", FailureKind.Length)]
+    [Arguments("LengthMaximum", FailureKind.Length)]
+    [Arguments("Pattern", FailureKind.Pattern)]
+    [Arguments("Equality", FailureKind.Constraint)]
+    [Arguments("EnumMember", FailureKind.Enum)]
     public async Task FailureSpec_PerKind_HasTheFailureKindAndNoGuard(
-        string kindName, DomainFailureKind expected) {
+        string kindName, FailureKind expected) {
         var kind = Enum.Parse<ConstraintCheckWriter.Kind>(kindName);
         var check = new ConstraintCheckWriter.Check(kind, new Constant(true), null, new Constant("m"));
 
@@ -487,7 +487,7 @@ public class FailureTypingTests {
         await Assert.That(cs).Contains($"Failure(Poly.Runtime.DomainFailure.{call})");
     }
 
-    private static DomainFailure PrintedFailure(
+    private static PrintedFailureFact PrintedFailure(
         string dsl, string entity, string? action, int times = 1) {
         var asm = ExportedCSharp.CompileAndLoad(Print(dsl));
         var type = asm.GetType(entity)!;
@@ -516,7 +516,7 @@ public class FailureTypingTests {
             result = type.GetMethod("EnsureUnique", PrintedMembers.Any)!.Invoke(instance, ["Sku", "other"]);
         for (var i = 0; action is not null && i < times; i++)
             result = type.GetMethod(action, PrintedMembers.Any)!.Invoke(instance, [])!;
-        return (DomainFailure)result!.GetType().GetProperty("Error", PrintedMembers.Any)!.GetValue(result)!;
+        return Failed(result!);
     }
 
     private const string NestedCreateDsl = """
@@ -548,8 +548,17 @@ public class FailureTypingTests {
         return created.GetType().GetProperty("Value", PrintedMembers.Any)!.GetValue(created);
     }
 
-    private static DomainFailure Failed(object result) =>
-        (DomainFailure)result.GetType().GetProperty("Error", PrintedMembers.Any)!.GetValue(result)!;
+    private sealed record PrintedFailureFact(FailureKind Kind, string Message, string? ElementPath, string? Guard);
+
+    private static PrintedFailureFact Failed(object result) {
+        var error = result.GetType().GetProperty("Error", PrintedMembers.Any)!.GetValue(result)!;
+        var type = error.GetType();
+        return new PrintedFailureFact(
+            Enum.Parse<FailureKind>(type.GetProperty("Kind")!.GetValue(error)!.ToString()!),
+            (string)type.GetProperty("Message")!.GetValue(error)!,
+            type.GetProperty("ElementPath")!.GetValue(error) as string,
+            type.GetProperty("Guard")!.GetValue(error) as string);
+    }
 
     [Test]
     public async Task NestedCreate_PropagateCarriesTheCallerPath_AndTheLeafKeepsItsOwn() {
@@ -574,7 +583,7 @@ public class FailureTypingTests {
         var result = product.GetMethod("Hold", PrintedMembers.Any)!.Invoke(Instantiate(product), [0L])!;
 
         var failure = Failed(result);
-        await Assert.That(failure.Kind).IsEqualTo(DomainFailureKind.Range);
+        await Assert.That(failure.Kind).IsEqualTo(FailureKind.Range);
         await Assert.That(failure.ElementPath).IsEqualTo("Product.Hold.Reservation.Qty");
         await Assert.That(result.GetType().GetProperty("ErrorMessage", PrintedMembers.Any)!.GetValue(result)).IsEqualTo(failure.Message);
     }
@@ -588,7 +597,7 @@ public class FailureTypingTests {
         var result = parent.GetMethod("Go", PrintedMembers.Any)!.Invoke(instance, [])!;
 
         var failure = Failed(result);
-        await Assert.That(failure.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(failure.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(failure.Guard).IsEqualTo("IsOk");
         await Assert.That(failure.ElementPath).IsEqualTo("Parent.Go.Child.Poke");
     }
@@ -658,10 +667,10 @@ public class FailureTypingTests {
 
     [Test]
     // The other action kinds are ActionKinds_OnBothSides rows, which read the printed assembly's failure too.
-    [Arguments(EnsureUniqueDsl, "Widget", null, 1, DomainFailureKind.Constraint, "Widget", null)]
+    [Arguments(EnsureUniqueDsl, "Widget", null, 1, FailureKind.Constraint, "Widget", null)]
     public async Task ActionKinds_PrintedAssembly_CarryKindPathGuard(
         string dsl, string entity, string? action, int times,
-        DomainFailureKind kind, string path, string? guard) {
+        FailureKind kind, string path, string? guard) {
         var failure = PrintedFailure(dsl, entity, action, times);
 
         await Assert.That(failure.Kind).IsEqualTo(kind);
@@ -670,16 +679,16 @@ public class FailureTypingTests {
     }
 
     [Test]
-    [Arguments(StageGateDsl, "Visit", "CheckIn", "'CheckIn' requires stage 'Scheduled' on entity 'Visit'.", DomainFailureKind.Stage, "Visit.CheckIn", "Scheduled")]
-    [Arguments(PolicyDsl, "Item", "Go", "'Go' blocked by policy 'IsOk'.", DomainFailureKind.Policy, "Item.Go", "IsOk")]
-    [Arguments(PolicyDsl, "Item", "Skip", "'Skip' blocked by policy 'IsOk'.", DomainFailureKind.Policy, "Item.Skip", "IsOk")]
-    [Arguments(StageRequireDsl, "Item", "Go", "'Go' blocked by policy 'RoomFree'.", DomainFailureKind.Policy, "Item.Go", "RoomFree")]
-    [Arguments(LinkDsl, "Parent", "AddKid", "Cannot add a second link on 'kid': the source already has a target.", DomainFailureKind.Link, "Parent.kid", null)]
-    [Arguments(InvokeUnlinkedDsl, "Parent", "Go", "'Go' requires a linked 'kid' on entity 'Parent'.", DomainFailureKind.Required, "Parent.kid", null)]
-    [Arguments(PathPrefixDsl, "Reservation", "CheckIn", "'CheckIn' blocked by policy 'RoomFree'.", DomainFailureKind.Policy, "Reservation.CheckIn", "RoomFree")]
+    [Arguments(StageGateDsl, "Visit", "CheckIn", "'CheckIn' requires stage 'Scheduled' on entity 'Visit'.", FailureKind.Stage, "Visit.CheckIn", "Scheduled")]
+    [Arguments(PolicyDsl, "Item", "Go", "'Go' blocked by policy 'IsOk'.", FailureKind.Policy, "Item.Go", "IsOk")]
+    [Arguments(PolicyDsl, "Item", "Skip", "'Skip' blocked by policy 'IsOk'.", FailureKind.Policy, "Item.Skip", "IsOk")]
+    [Arguments(StageRequireDsl, "Item", "Go", "'Go' blocked by policy 'RoomFree'.", FailureKind.Policy, "Item.Go", "RoomFree")]
+    [Arguments(LinkDsl, "Parent", "AddKid", "Cannot add a second link on 'kid': the source already has a target.", FailureKind.Link, "Parent.kid", null)]
+    [Arguments(InvokeUnlinkedDsl, "Parent", "Go", "'Go' requires a linked 'kid' on entity 'Parent'.", FailureKind.Required, "Parent.kid", null)]
+    [Arguments(PathPrefixDsl, "Reservation", "CheckIn", "'CheckIn' blocked by policy 'RoomFree'.", FailureKind.Policy, "Reservation.CheckIn", "RoomFree")]
     public async Task ActionKinds_OnBothSides_CarryKindPathGuardAndLegacyText(
         string dsl, string entity, string action, string expected,
-        DomainFailureKind kind, string path, string? guard) {
+        FailureKind kind, string path, string? guard) {
         var twice = action is "CheckIn" && entity == "Visit" || action == "AddKid";
         var stageRequireRow = dsl == StageRequireDsl;
         var (simulate, printed) = ParityScenario.FromDsl(dsl, "FailureTypingAction" + Guid.NewGuid().ToString("N"))
@@ -786,10 +795,10 @@ public class FailureTypingTests {
 
     /// <summary>Literal per-kind rows for every propagation S3 touched, through the printed assembly and both hosts.</summary>
     [Test]
-    [Arguments(NestedCreateDsl, "Product", "Hold", DomainFailureKind.Range, "Product.Hold.Reservation.Qty", null)]
-    [Arguments(InvokeCascadeDsl, "Parent", "Go", DomainFailureKind.Policy, "Parent.Go.Child.Poke", "IsOk")]
+    [Arguments(NestedCreateDsl, "Product", "Hold", FailureKind.Range, "Product.Hold.Reservation.Qty", null)]
+    [Arguments(InvokeCascadeDsl, "Parent", "Go", FailureKind.Policy, "Parent.Go.Child.Poke", "IsOk")]
     public async Task Propagation_PerKind_PrintedAssemblyAndBothHosts_CarryKindPathGuard(
-        string dsl, string entity, string action, DomainFailureKind kind, string path, string? guard) {
+        string dsl, string entity, string action, FailureKind kind, string path, string? guard) {
         var asm = ExportedCSharp.CompileAndLoad(Print(dsl));
         var type = asm.GetType(entity)!;
         var instance = Instantiate(type)!;
@@ -860,7 +869,7 @@ public class FailureTypingTests {
     public async Task StageFallthrough_PrintedAssembly_CarriesStageKindAndPathWithNoGuard() {
         var failure = PrintedFailure(StageFallthroughDsl, "Ticket", "Cancel", 2);
 
-        await Assert.That(failure.Kind).IsEqualTo(DomainFailureKind.Stage);
+        await Assert.That(failure.Kind).IsEqualTo(FailureKind.Stage);
         await Assert.That(failure.ElementPath).IsEqualTo("Ticket.Cancel");
         await Assert.That(failure.Guard).IsNull();
     }

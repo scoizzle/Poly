@@ -26,7 +26,7 @@ internal class Fine : Poly.Runtime.IActionScoped
     public FineStage CurrentStage { get; private set; }
     internal DomainResult Resolve()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -59,7 +59,7 @@ internal class Fine : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Fine> Create(long? amount = default, string? reason = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

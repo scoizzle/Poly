@@ -61,7 +61,7 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Site> CreateHq(string? city = default, string? region = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -101,7 +101,7 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Contact> CreateContacts(Poly.Runtime.IStoragePort db, string? name = default, string? email = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -142,7 +142,7 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Opportunity> CreateOpportunities(string? title = default, decimal? amount = default, DateOnly? closeBy = default, Contact? contact = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -191,7 +191,7 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Ticket> CreateTickets(string? subject = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -238,7 +238,7 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Site> PlaceHq(string city, string region)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -280,7 +280,7 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Contact> AddContact(string name, string email, Poly.Runtime.IStoragePort db)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -318,7 +318,7 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Contact> ConvertLead(Lead lead, Poly.Runtime.IStoragePort db)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -356,7 +356,7 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Opportunity> OpenDeal(string title, long amount)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -394,7 +394,7 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult Archive()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -427,7 +427,7 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Ticket> OpenTicket(string subject)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -465,7 +465,7 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult Restore()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -530,7 +530,7 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Account> Create(string? name = default, Industry? industry = default, Account? parent = default, long? wonCount = default, decimal? openPipeline = default, Site? hq = default, IEnumerable<Contact>? contacts = default, IEnumerable<Opportunity>? opportunities = default, IEnumerable<Ticket>? tickets = default, long? closedTickets = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

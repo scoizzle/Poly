@@ -8,11 +8,11 @@ using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
 
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
 using Poly.Interpretation.Vm;
 using Poly.Mcp.Sessions;
-using Poly.Runtime;
 using Poly.Interpretation;
 
 namespace Poly.Mcp.Tools;
@@ -353,7 +353,7 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
             Success: false,
             Message: $"Failed to create instance: {message}",
             SessionId: sessionId,
-            Data: new { failure = new { kind = nameof(Poly.Runtime.DomainFailureKind.Constraint), elementPath, message } },
+            Data: new { failure = new { kind = nameof(FailureKind.Constraint), elementPath, message } },
             Affordances: ["get_entity_detail", "list_instances"]);
 
     // ── RT.2: link_instances ───────────────────────────────────

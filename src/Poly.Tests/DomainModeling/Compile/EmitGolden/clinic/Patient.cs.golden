@@ -30,7 +30,7 @@ internal class Patient : Poly.Runtime.IActionScoped
     }
     internal DomainResult CheckInAll()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -70,7 +70,7 @@ internal class Patient : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Patient> Create(string? name = default, IEnumerable<Visit>? visits = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

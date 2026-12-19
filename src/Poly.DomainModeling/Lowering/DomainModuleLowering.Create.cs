@@ -1,6 +1,5 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.Runtime;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using Syntactic = Poly.AbstractSyntax.Nodes;
@@ -445,7 +444,7 @@ public sealed partial class DomainModuleLowering {
         var refusal = new IfStatement(
             new Equal(element, new Constant(null)),
             new Block([FailureLowering.Return(resultType, new FailureLowering.Spec(
-                DomainFailureKind.Required,
+                FailureKind.Required,
                 new Constant($"'{slot.Name}' contains a null element."),
                 $"{entity.Name}.{slot.Name}"))]));
         return new IfStatement(
@@ -750,7 +749,7 @@ public sealed partial class DomainModuleLowering {
                                 new NotEqual(new Member(child, ToPascalCase(childInverse.Name)), createdLocal)),
                             new Block([
                                 FailureLowering.Return(createResultType, new FailureLowering.Spec(
-                                    DomainFailureKind.Link,
+                                    FailureKind.Link,
                                     new Constant(Relationship.InverseOwnerViolationMessage(
                                         collectionNav.Name, childInverse.Name)),
                                     $"{entity.Name}.{collectionNav.Name}"))

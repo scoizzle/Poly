@@ -34,7 +34,7 @@ internal class Customer : Poly.Runtime.IActionScoped
     }
     internal DomainResult ShipAll()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -74,7 +74,7 @@ internal class Customer : Poly.Runtime.IActionScoped
     }
     internal DomainResult CancelPending()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -114,7 +114,7 @@ internal class Customer : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Customer> Create(Poly.Runtime.IStoragePort db, string? email = default, string? name = default, string? tier = default, IEnumerable<Order>? orders = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

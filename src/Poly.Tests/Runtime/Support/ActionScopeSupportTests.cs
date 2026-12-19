@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace Poly.Tests.Runtime.Support;
 
 /// <summary>
@@ -22,6 +24,23 @@ public class ActionScopeSupportTests {
         using (ExecutionContext.SuppressFlow())
             task = Task.Run(body);
         return await task;
+    }
+
+    // Approved 16c/16d design: the printed support ActionScope restores through IActionScoped only, and
+    // Touch on anything else is refused (fail closed); there is no simulation bag branch in shipped code.
+    [Test]
+    public async Task PrintedActionScope_Touch_PlainDictionary_IsRefused() {
+        var scope = SupportSides.SupportAssembly.GetType("Poly.Runtime.ActionScope")!;
+        object Call(string name, params object?[] args) {
+            try { return scope.GetMethod(name, BindingFlags.Public | BindingFlags.Static)!.Invoke(null, args)!; }
+            catch (TargetInvocationException e) when (e.InnerException is { } inner) { throw inner; }
+        }
+        var token = Call("Begin");
+        Exception? caught = null;
+        try { Call("Touch", new Dictionary<string, object?> { ["a"] = 1L }); }
+        catch (Exception e) { caught = e; }
+        finally { Call("Rollback", token); }
+        await Assert.That(caught).IsTypeOf<ArgumentException>();
     }
 
     [Test]

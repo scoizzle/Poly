@@ -24,7 +24,7 @@ internal class Fine : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Fine> Create(long? amount = default, string? reason = default, Patron? patron = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

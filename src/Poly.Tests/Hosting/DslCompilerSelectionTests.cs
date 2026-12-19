@@ -110,7 +110,7 @@ public sealed class DslCompilerSelectionTests {
             .Compile("domain D\n" + Entity, CompileMode.Db, DbmsPack.Generic);
 
         await Assert.That(result.Success).IsTrue().Because(string.Join("; ", result.Errors ?? []));
-        await Assert.That(string.Join("|", result.Files!.Select(f => f.FileName))).IsEqualTo("A.cs|Poly.Types.cs|DDbContext.cs|Program.cs|demo.http");
+        await Assert.That(string.Join("|", result.Files!.Select(f => f.FileName))).IsEqualTo("A.cs|Poly.Types.cs|Poly.Runtime.cs|DDbContext.cs|Program.cs|demo.http|Poly.Runtime.Http.cs");
     }
 
     /// <summary>A4: the ids stamped on the domain are the ids the session loaded.</summary>

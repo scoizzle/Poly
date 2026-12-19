@@ -62,7 +62,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
     }
     internal DomainResult Confirm()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -103,7 +103,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
     }
     internal DomainResult Cancel()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -136,7 +136,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
     }
     internal DomainResult StartHall()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -182,7 +182,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
     }
     internal DomainResult StartSection()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -228,7 +228,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
     }
     internal DomainResult ReleaseHall()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -279,7 +279,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
     }
     internal DomainResult ReleaseSection()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -408,7 +408,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<EventHold> Create(long? headcount = default, long? capacity = default, decimal? dayRate = default, DateOnly? startDate = default, DateOnly? endDate = default, Guest? guest = default, Hall? hall = default, Section? section = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

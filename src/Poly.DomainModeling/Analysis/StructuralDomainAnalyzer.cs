@@ -106,8 +106,8 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
         ReportNavigationNameShadowing(context, domain);
 
         // N4: names lowering emits at module scope must not be user types.
-        // The printed C# imports Poly.Runtime (DomainResult, ConstraintFailureException) and
-        // System; a user type of one of those names shadows the import.
+        // The printed C# imports Poly.Runtime (DomainResult) and System; a user type of one of
+        // those names shadows the import.
         ReportReservedGeneratedNames(context, domain);
 
         // S-01: one generated C# namespace per entity — cross-list names, one identifier,
@@ -733,9 +733,9 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
 
     /// <summary>
     /// N4 + S-01: names lowering emits at module scope must not be user types. The rows come
-    /// from <see cref="ReservedNames"/> — <c>DomainResult</c>, <c>DomainResult&lt;T&gt;</c>,
-    /// <c>ConstraintFailureException</c> (the <c>Poly.Runtime</c> types the printed C# imports),
-    /// <c>Poly</c> and <c>System</c> (the imported namespaces) — plus <c>{Entity}Stage</c> for
+    /// from <see cref="ReservedNames"/> — <c>DomainResult</c> (the <c>Poly.Runtime</c> type the
+    /// printed C# imports), <c>Poly</c> and <c>System</c> (the imported namespaces) — plus
+    /// <c>{Entity}Stage</c> for
     /// every entity whose stage enum the emitter actually generates (not an implicit single
     /// stage). A user type of an imported name shadows the import.
     /// </summary>

@@ -16,6 +16,35 @@ public class CSharpScriptTests {
         await Assert.That(result.Value).IsEqualTo("14");
     }
 
+    // C# oracle: a value-type pattern over a boxed operand binds the unboxed value.
+    [Test]
+    public async Task TypePattern_ValueTypeOverBoxedObject_BindsTheValue() {
+        var result = CSharpScript.Run(
+            "class C { C() { } long M() { object o = 5L; if (o is long n) { return n; } return -1; } } new C().M();");
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(result.Value).IsEqualTo("5");
+    }
+
+    [Test]
+    public async Task TypePattern_StringOverObject_BindsTheReference() {
+        var result = CSharpScript.Run(
+            "class C { C() { } long M() { object o = \"hey\"; if (o is string s) { return s.Length; } return -1; } } new C().M();");
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(result.Value).IsEqualTo("3");
+    }
+
+    [Test]
+    [Arguments("object o = 5; if (o is int n) { return n; }", "5")]
+    [Arguments("object o = 2.5; if (o is double n) { return (long)(n * 2); }", "5")]
+    [Arguments("object o = true; if (o is bool n) { if (n) { return 7; } }", "7")]
+    [Arguments("decimal d = 7; object o = d; if (o is decimal n) { return (long)n; }", "7")]
+    public async Task TypePattern_OtherValueTypesOverBoxedObject_BindTheValue(string body, string expected) {
+        var result = CSharpScript.Run(
+            $"class C {{ C() {{ }} long M() {{ {body} return -1; }} }} new C().M();");
+        await Assert.That(result.Success).IsTrue().Because(string.Join("; ", result.Diagnostics));
+        await Assert.That(result.Value).IsEqualTo(expected);
+    }
+
     [Test]
     public async Task Run_TypeDeclarationAndCall_ExecutesMethod() {
         var result = CSharpScript.Run("class C { C() { } long N() { return 7; } } new C().N();");

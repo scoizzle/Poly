@@ -4,7 +4,6 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
-using Poly.Runtime;
 
 using Poly.Interpretation;
 namespace Poly.Extensions.Product;
@@ -116,7 +115,7 @@ public sealed partial class DbContextGenerator {
             methods.Add(TryReserveMethod());
             methods.Add(RecordMethod());
             methods.Add(ReleaseMethod());
-            interfaces = [TypeReference.To(typeof(IStoragePort))];
+            interfaces = [new NamedTypeReference("IStoragePort", "Poly.Runtime")];
         }
 
         var contextType = new TypeDefinitionNode(

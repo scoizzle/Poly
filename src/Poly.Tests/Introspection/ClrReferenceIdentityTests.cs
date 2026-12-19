@@ -54,7 +54,7 @@ public class ClrReferenceIdentityTests {
 
     [Test]
     public async Task Denotes_AnImplementerOfThePort_IsTrue() {
-        var implementer = TypeReference.To(typeof(Poly.DomainModeling.Runtime.ModuleStoragePort));
+        var implementer = TypeReference.To(typeof(ForeignStoragePort));
         await Assert.That(implementer.Denotes(typeof(IStoragePort))).IsTrue()
             .Because("a parameter typed as an implementer of the port takes the port");
     }
@@ -70,6 +70,14 @@ public class ClrReferenceIdentityTests {
 
     /// <summary>A definition from another platform: identity is its own reference, so a same-named definition from
     /// elsewhere is a different type.</summary>
+    private sealed class ForeignStoragePort : IStoragePort {
+        public bool Exists(string entity, string property, string value) => false;
+        public bool TryReserve(string entity, string property, string value) => true;
+        public void Release(string entity, string property, string value) { }
+        public void Record(string entity, string property, string value) { }
+        public bool HoldsKey(string entity, string property, string value) => false;
+    }
+
     private sealed class ForeignDefinition(
         string ns, string name, IReadOnlyList<ITypeDefinition>? interfaces = null) : ITypeDefinition {
         public string Name => name;

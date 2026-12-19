@@ -55,7 +55,7 @@ internal class Hall : Poly.Runtime.IActionScoped
     }
     internal DomainResult Occupy()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -92,7 +92,7 @@ internal class Hall : Poly.Runtime.IActionScoped
     }
     internal DomainResult Vacate()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -129,7 +129,7 @@ internal class Hall : Poly.Runtime.IActionScoped
     }
     internal DomainResult MarkChildBusy()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -162,7 +162,7 @@ internal class Hall : Poly.Runtime.IActionScoped
     }
     internal DomainResult ClearChildBusy()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -195,7 +195,7 @@ internal class Hall : Poly.Runtime.IActionScoped
     }
     internal DomainResult TakeOffline()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -237,7 +237,7 @@ internal class Hall : Poly.Runtime.IActionScoped
     }
     internal DomainResult ReturnToService()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -275,7 +275,7 @@ internal class Hall : Poly.Runtime.IActionScoped
     public bool IsOccupied() => this.Occupied;
     internal static DomainResult<Hall> Create(string? name = default, long? capacity = default, decimal? dayRate = default, bool? occupied = default, bool? offline = default, long? busySections = default, Property? property = default, IEnumerable<Section>? sections = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

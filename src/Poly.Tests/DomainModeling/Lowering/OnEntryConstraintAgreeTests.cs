@@ -26,7 +26,7 @@ public class OnEntryConstraintAgreeTests {
         var created = exec.Create((entity).Name, new Dictionary<string, object?>());
         await Assert.That(created.Succeeded).IsFalse();
         await Assert.That(created.Error!).Contains("must be <= 10");
-        await Assert.That(created.Failure!.Kind).IsEqualTo(Poly.Runtime.DomainFailureKind.Range);
+        await Assert.That(created.Failure!.Kind).IsEqualTo(FailureKind.Range);
 
         var asm = ExportedCSharp.CompileAndLoad(
             new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));

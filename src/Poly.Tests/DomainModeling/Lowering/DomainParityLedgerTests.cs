@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Lowering;
 namespace Poly.Tests.DomainModeling.Lowering;
 
 /// <summary>
@@ -157,7 +158,7 @@ public class DomainParityLedgerTests {
 
         var typed = outcomes.Where(o => !o.Success && o.ExceptionType is null && o.FailureKind is not null).ToList();
         await Assert.That(typed).IsNotEmpty();
-        await Assert.That(typed.Any(o => o.FailureKind != nameof(Poly.Runtime.DomainFailureKind.Constraint))).IsTrue();
+        await Assert.That(typed.Any(o => o.FailureKind != nameof(FailureKind.Constraint))).IsTrue();
     }
 
     // A6: the matcher is the ratchet's only guard against a silent drift, so each drift kind gets a

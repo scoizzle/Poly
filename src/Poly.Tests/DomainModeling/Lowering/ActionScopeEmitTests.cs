@@ -229,17 +229,16 @@ public class ActionScopeEmitTests {
             .Select(d => d.ToString()))).IsEqualTo("");
 
         var group = Create(assembly, "Group", ("label", "g"), ("tag", "t"));
-        await Assert.That(group).IsAssignableTo<IActionScoped>();
-        var scoped = (IActionScoped)group;
+        await Assert.That(group.GetType().GetInterfaces().Any(static i => i.FullName == "Poly.Runtime.IActionScoped")).IsTrue();
 
-        var snapshot = scoped.__Snapshot();
+        var snapshot = PrintedSupport.SnapshotEntity(group);
         Call(group, "Add", "x");
         Call(group, "Add", "y");
         Call(group, "Bump", 7L);
         await Assert.That(Read(group, "Score")).IsEqualTo(7L);
         await Assert.That(Count(group, "Items")).IsEqualTo(2);
 
-        scoped.__Restore(snapshot);
+        PrintedSupport.RestoreEntity(group, snapshot);
         await Assert.That(Read(group, "Score")).IsEqualTo(3L);
         await Assert.That(Read(group, "Tag")).IsEqualTo("t");
         await Assert.That(Read(group, "Label")).IsEqualTo("g");
@@ -263,23 +262,22 @@ public class ActionScopeEmitTests {
     public async Task Snapshot_RestoresNullToNonNullAndBack_AndKeepsListIdentity() {
         var (_, assembly) = Print(Dsl, "ActionScopeNullable");
         var group = Create(assembly, "Group", ("label", "g"));
-        var scoped = (IActionScoped)group;
         // The property is a copy (#541); restore has to keep the backing list itself.
         var items = group.GetType().GetField("_items", PrintedMembers.Any)!.GetValue(group);
 
-        var nullSnapshot = scoped.__Snapshot();
+        var nullSnapshot = PrintedSupport.SnapshotEntity(group);
         Write(group, "Tag", "now-set");
-        scoped.__Restore(nullSnapshot);
+        PrintedSupport.RestoreEntity(group, nullSnapshot);
         await Assert.That(Read(group, "Tag")).IsNull();
 
         Write(group, "Tag", "kept");
-        var setSnapshot = scoped.__Snapshot();
+        var setSnapshot = PrintedSupport.SnapshotEntity(group);
         Write(group, "Tag", null);
-        scoped.__Restore(setSnapshot);
+        PrintedSupport.RestoreEntity(group, setSnapshot);
         await Assert.That(Read(group, "Tag")).IsEqualTo("kept");
 
         Call(group, "Add", "x");
-        scoped.__Restore(nullSnapshot);
+        PrintedSupport.RestoreEntity(group, nullSnapshot);
         await Assert.That(ReferenceEquals(group.GetType().GetField("_items", PrintedMembers.Any)!.GetValue(group), items)).IsTrue();
         await Assert.That(Count(group, "Items")).IsEqualTo(0);
     }
@@ -290,30 +288,29 @@ public class ActionScopeEmitTests {
         var group = Create(assembly, "Group", ("label", "g"));
         var registry = group.GetType().GetFields(AnyInstance).Single(f => f.Name == "_ownerGroupsLiveSubscribers");
         var register = group.GetType().GetMethods(AnyInstance).Single(m => m.Name.StartsWith("Register") && m.Name.EndsWith("Subscriber"));
-        var scoped = (IActionScoped)group;
 
         object NewOwner() => Create(assembly, "Owner", ("label", "o"));
         register.Invoke(group, [NewOwner()]);
         register.Invoke(group, [NewOwner()]);
         await Assert.That(((IList)registry.GetValue(group)!).Count).IsEqualTo(2);
 
-        var snapshot = scoped.__Snapshot();
+        var snapshot = PrintedSupport.SnapshotEntity(group);
         register.Invoke(group, [NewOwner()]);
         await Assert.That(((IList)registry.GetValue(group)!).Count).IsEqualTo(3);
-        scoped.__Restore(snapshot);
+        PrintedSupport.RestoreEntity(group, snapshot);
         await Assert.That(((IList)registry.GetValue(group)!).Count).IsEqualTo(2);
 
         var depth = group.GetType().GetField("_notifyDepth", AnyInstance)!;
-        var token = ActionScope.Begin(null);
+        var token = PrintedSupport.ActionScopeCall(assembly, "Begin")!;
         try {
-            ActionScope.Touch(group);
+            PrintedSupport.ActionScopeCall(assembly, "Touch", group);
             depth.SetValue(group, 16);
         }
         finally {
-            ActionScope.Rollback(token);
+            PrintedSupport.ActionScopeCall(assembly, "Rollback", token);
         }
         await Assert.That(depth.GetValue(group)).IsEqualTo(0);
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
     }
 
     [Test]
@@ -334,16 +331,15 @@ public class ActionScopeEmitTests {
         var misses = new List<string>();
         foreach (var field in fields) {
             var instance = Activator.CreateInstance(type, nonPublic: true)!;
-            var scoped = (IActionScoped)instance;
             var before = field.GetValue(instance);
             var beforeCopy = Copy(before);
-            var snapshot = scoped.__Snapshot();
+            var snapshot = PrintedSupport.SnapshotEntity(instance);
             Mutate(field, instance, before);
             if (Same(beforeCopy, field.GetValue(instance))) {
                 misses.Add($"{field.Name} (the tripwire could not mutate it)");
                 continue;
             }
-            scoped.__Restore(snapshot);
+            PrintedSupport.RestoreEntity(instance, snapshot);
             if (!Same(beforeCopy, field.GetValue(instance)))
                 misses.Add(field.Name);
             else if (before is IList && !ReferenceEquals(before, field.GetValue(instance)))

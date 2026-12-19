@@ -18,7 +18,7 @@ internal class Site : Poly.Runtime.IActionScoped
     public string Region { get; private set; } = default!;
     internal static DomainResult<Site> Create(string? city = default, string? region = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

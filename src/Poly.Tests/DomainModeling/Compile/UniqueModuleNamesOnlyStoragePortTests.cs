@@ -69,7 +69,7 @@ public class UniqueModuleNamesOnlyStoragePortTests {
         port.Seed("Widget", "Code", "B");
 
         var relabel = type.GetMethod("Relabel", PrintedMembers.Any)!;
-        var result = relabel.Invoke(widget, ["B", port])!;
+        var result = relabel.Invoke(widget, ["B", PrintedSupport.AdaptPort(assembly, port)])!;
 
         await Assert.That(Success(result)).IsFalse();
         await Assert.That(Message(result)).Contains("Unique constraint violated");

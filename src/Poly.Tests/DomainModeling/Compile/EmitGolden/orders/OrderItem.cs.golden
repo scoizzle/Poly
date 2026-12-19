@@ -25,7 +25,7 @@ internal class OrderItem : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<OrderItem> Create(string? sku = default, long? qty = default, Order? order = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

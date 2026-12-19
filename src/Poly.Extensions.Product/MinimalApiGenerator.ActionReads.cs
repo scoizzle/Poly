@@ -6,7 +6,6 @@ using Poly.DomainModeling.Lowering;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
-using Poly.Runtime;
 
 
 using Poly.Interpretation;
@@ -166,16 +165,16 @@ internal sealed class ActionReadsWalker {
         new("Poly.Runtime.ActionScope", "*",
             "scope bookkeeping: Touch snapshots the instance's own fields for rollback, Create records it; neither loads a navigation's target"),
         new("System.Object", nameof(ReferenceEquals), "reference identity of its two arguments"),
-        new("Poly.Runtime.DomainResult", nameof(DomainResult.Success), "wraps a value; Success(x) carries x to .Value"),
-        new("Poly.Runtime.DomainResult", nameof(DomainResult.Failure), "wraps a failure; its .Value is null"),
+        new("Poly.Runtime.DomainResult", "Success", "wraps a value; Success(x) carries x to .Value"),
+        new("Poly.Runtime.DomainResult", "Failure", "wraps a failure; its .Value is null"),
         new("Poly.Runtime.DomainFailure", "*", "builds a failure from a message and a path"),
-        new("Poly.Runtime.DomainFailure", nameof(DomainFailure.At), "prefixes a failure's path", Instance: true),
+        new("Poly.Runtime.DomainFailure", "At", "prefixes a failure's path", Instance: true),
         new("Poly.Runtime.IStoragePort", "*", "unique-value checks on strings; values only, an entity argument refuses", Instance: true),
     ];
 
     /// <summary>The members of a <c>DomainResult&lt;T&gt;</c> the walk knows; any other refuses, so a rename fails closed.</summary>
     private static readonly HashSet<string> ResultMembers = new(StringComparer.Ordinal) {
-        nameof(DomainResult<object>.IsSuccess), nameof(DomainResult<object>.Error), nameof(DomainResult<object>.ErrorMessage),
+        "IsSuccess", "Error", "ErrorMessage",
     };
 
     private static readonly HashSet<string> CollectionTypeNames = new(StringComparer.Ordinal) {
@@ -422,7 +421,7 @@ internal sealed class ActionReadsWalker {
         OptionalTypeReference optional => Classify(optional.InnerType),
         TypeDefinitionReference top when IsTopDefinition(Target, top.TypeDefinition) => UnknownType.Instance,
         TypeDefinitionReference ground when IsScalarDefinition(Target, ground.TypeDefinition) => ScalarType.Instance,
-        TypeDefinitionReference statesThePort when statesThePort.Denotes(typeof(IStoragePort)) =>
+        NamedTypeReference { FullName: "Poly.Runtime.IStoragePort" } =>
             PortType.Instance,
         TypeDefinitionReference resolved => ClassifyNamed(resolved.TypeDefinition.Name, resolved.TypeDefinition.FullName, []),
         NamedTypeReference named => ClassifyNamed(named.TypeName, named.FullName, named.TypeArguments ?? []),
@@ -435,25 +434,15 @@ internal sealed class ActionReadsWalker {
         _ => UnknownType.Instance,
     };
 
-    private static TypeClass ClassifyClr(Type type) {
-        if (type == typeof(IStoragePort))
-            return PortType.Instance;
-        if (type == typeof(object))
-            return UnknownType.Instance;
-        return type.IsGenericType && type.GetGenericArguments().Any(a => ClassifyClr(a) is not ScalarType)
-            ? UnknownType.Instance
-            : ScalarType.Instance;
-    }
-
     private TypeClass ClassifyNamed(string name, string fullName, IReadOnlyList<Node> arguments) {
         if (_entities.ContainsKey(name))
             return new EntityType(name);
         var simple = SimpleName(fullName);
         if (simple is "object" or "Object" or "dynamic")
             return UnknownType.Instance;
-        // The port is the platform's IStoragePort, which Classify asks of a stated definition (Denotes, I8m); a type that
-        // only shares its name is not the port, and the walk cannot type it.
-        if (simple == nameof(IStoragePort))
+        // The port is the support scaffold's Poly.Runtime.IStoragePort, matched by its full name above; a type that
+        // only shares its simple name is not the port, and the walk cannot type it.
+        if (simple == "IStoragePort")
             return UnknownType.Instance;
         if (arguments.Count == 0)
             return _domainTypes.TryGetValue(name, out var domainType) && !IsScalarDomainType(domainType, [])
@@ -879,14 +868,14 @@ internal sealed class ActionReadsWalker {
             case UnreachableValue or NullValue:
                 return UnreachableValue.Instance;
             case ResultValue result:
-                if (member.MemberName == nameof(DomainResult<object>.Value))
+                if (member.MemberName == "Value")
                     return result.Inner;
                 return ResultMembers.Contains(member.MemberName)
                     ? ScalarValue.Instance
                     : throw Refused(member, $"member '{member.MemberName}' of a result, which the walk does not know");
             case EntityValue entity:
                 return ReadEntity(entity.Instance, member.MemberName, member);
-            case CollectionValue when member.MemberName == nameof(IReadOnlyCollection<object>.Count):
+            case CollectionValue when member.MemberName == nameof(System.Collections.Generic.IReadOnlyCollection<object>.Count):
                 return ScalarValue.Instance;
             case OpaqueValue:
                 return OpaqueValue.Instance;
@@ -987,7 +976,7 @@ internal sealed class ActionReadsWalker {
                 return Call(method, null, staticArguments, invoke, typeName);
             }
             var entry = WhitelistedStatic(typeName, name);
-            if (SimpleName(typeName) == nameof(DomainResult))
+            if (SimpleName(typeName) == "DomainResult")
                 return entry is null
                     ? throw Refused(invoke, $"call '{typeName}.{name}', which the walk does not know on a result")
                     : ResultOf(target.Value, name, staticArguments, invoke);
@@ -1047,7 +1036,7 @@ internal sealed class ActionReadsWalker {
                 throw Refused(site, $"a non-generic result built from an entity ('{method}')");
             return ScalarValue.Instance;
         }
-        return method == nameof(DomainResult.Success) && arguments.Count == 1 ? new ResultValue(arguments[0]) : new ResultValue(NullValue.Instance);
+        return method == "Success" && arguments.Count == 1 ? new ResultValue(arguments[0]) : new ResultValue(NullValue.Instance);
     }
 
     /// <summary>Records <paramref name="subscriber"/> in a registry and walks every iteration of that registry already met.</summary>

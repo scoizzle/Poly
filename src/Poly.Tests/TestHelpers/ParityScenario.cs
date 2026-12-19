@@ -19,6 +19,12 @@ using Poly.Interpretation;
 
 namespace Poly.Tests.TestHelpers;
 
+/// <summary>One step's typed failure as plain data, from either host side.</summary>
+public sealed record FailureFact(string Kind, string Message, string? ElementPath, string? Guard) {
+    public static FailureFact Of(ModuleFailure failure) =>
+        new(failure.Kind.ToString(), failure.Message, failure.ElementPath, failure.Guard);
+}
+
 /// <summary>
 /// What one step did: success or failure, its message, the exception type if it threw, the
 /// entity's state afterwards, and the typed failure of a failed step.
@@ -298,7 +304,7 @@ public abstract class ParitySide(
     protected abstract string TypeName(object entity);
 
     /// <summary>The typed failure of the step a core just ran, or null; <see cref="Record"/> reads and clears it.</summary>
-    protected DomainFailure? LastFailure { get; set; }
+    protected FailureFact? LastFailure { get; set; }
 
     object? Record(string step, Func<StepResult> act, Entity? created = null, string? answerName = null) {
         LastFailure = null;
@@ -381,11 +387,15 @@ static class PrintedModule {
         public Lazy<Assembly> Assembly => _assembly;
 
         CSharpCompilation CreateCompilation() {
-            var tree = CSharpSyntaxTree.ParseText(
-                "#nullable enable\n" + ExportedCSharp.MissingPolyRuntimeUsings(_cs) + _cs);
+            var sources = new List<string> {
+                "#nullable enable\n" + ExportedCSharp.MissingPolyRuntimeUsings(_cs) + _cs,
+            };
+            if (!_cs.Contains("namespace Poly.Runtime", StringComparison.Ordinal))
+                sources.Add(SupportSides.SupportUnitText());
+            sources.Add(PrintedSupport.PortAdapterSource);
             return CSharpCompilation.Create(
                 "PrintedModule",
-                [tree],
+                [.. sources.Select(static source => CSharpSyntaxTree.ParseText(source))],
                 RoslynReferences.Platform,
                 new CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
         }

@@ -20,7 +20,7 @@ internal class RoomType : Poly.Runtime.IActionScoped
     public long MaxOccupancy { get; private set; }
     internal static DomainResult<RoomType> Create(string? name = default, decimal? nightlyRate = default, long? maxOccupancy = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

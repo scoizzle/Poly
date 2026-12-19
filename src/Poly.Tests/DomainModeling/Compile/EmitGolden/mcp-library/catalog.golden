@@ -15,4 +15,6 @@ file|Library/Loan.cs|Emit
 entity|Library/Patron|Lower
 source-entity|Library/Patron|Lower
 file|Library/Patron.cs|Emit
+file|Library/Poly.Runtime.cs|Emit
+tree|Library/Poly.Runtime.cs|Emit
 file|Library/Poly.Types.cs|Emit

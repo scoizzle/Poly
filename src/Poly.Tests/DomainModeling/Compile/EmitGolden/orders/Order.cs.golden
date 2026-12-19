@@ -54,7 +54,7 @@ internal class Order : Poly.Runtime.IActionScoped
     }
     internal DomainResult Cancel(string reason)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -94,7 +94,7 @@ internal class Order : Poly.Runtime.IActionScoped
     }
     internal DomainResult ApplyDiscount(long amount)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -132,7 +132,7 @@ internal class Order : Poly.Runtime.IActionScoped
     }
     internal DomainResult Pay()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -166,7 +166,7 @@ internal class Order : Poly.Runtime.IActionScoped
     }
     internal DomainResult Ship()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -201,7 +201,7 @@ internal class Order : Poly.Runtime.IActionScoped
     public bool IsPaid() => this.State == OrderState.Paid;
     internal static DomainResult<Order> Create(decimal? total = default, decimal? discount = default, OrderState? state = default, Customer? customer = default, IEnumerable<OrderItem>? items = default, string? cancelReason = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

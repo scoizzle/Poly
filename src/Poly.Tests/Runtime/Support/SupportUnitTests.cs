@@ -24,12 +24,13 @@ public class SupportUnitTests {
     public async Task SupportGolden_MatchesPrintedUnit() {
         var path = Path.Combine(GoldenDomains.RepoRoot, "src", "Poly.Tests", "DomainModeling",
             "Compile", "EmitGolden", "_support", "Poly.Runtime.cs.golden");
+        var text = SupportSides.SupportUnitText();
         if (Environment.GetEnvironmentVariable("POLY_UPDATE_GOLDEN") == "1") {
-            await File.WriteAllTextAsync(path, SupportSides.SupportUnitText());
+            await File.WriteAllTextAsync(path, text);
             return;
         }
         var golden = (await File.ReadAllTextAsync(path)).Replace("\r\n", "\n");
-        await Assert.That(golden).IsEqualTo(SupportSides.SupportUnitText());
+        await Assert.That(golden).IsEqualTo(text);
     }
 
     [Test]

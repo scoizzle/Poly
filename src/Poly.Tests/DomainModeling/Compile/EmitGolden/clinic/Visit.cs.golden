@@ -43,7 +43,7 @@ internal class Visit : Poly.Runtime.IActionScoped
     }
     internal DomainResult AssignDoctor(Doctor doctor)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -72,7 +72,7 @@ internal class Visit : Poly.Runtime.IActionScoped
     }
     internal DomainResult CheckIn()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -106,7 +106,7 @@ internal class Visit : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Visit> Create(string? reason = default, VisitState? state = default, Patient? patient = default, Doctor? primaryDoctor = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

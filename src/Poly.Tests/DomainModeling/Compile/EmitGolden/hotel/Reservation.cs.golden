@@ -54,7 +54,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
     public ReservationStage CurrentStage { get; private set; }
     internal DomainResult<Folio> CreateFolio(decimal? balance = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -104,7 +104,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal DomainResult Confirm()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -145,7 +145,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal DomainResult Cancel()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -183,7 +183,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal DomainResult CheckIn()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -234,7 +234,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal DomainResult MarkNoShow()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -272,7 +272,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal DomainResult PostStayCharge()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -317,7 +317,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal DomainResult CheckOut()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -631,7 +631,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Reservation> Create(long? partySize = default, long? nights = default, decimal? nightlyRate = default, long? maxOccupancy = default, DateOnly? checkInDate = default, DateOnly? checkOutDate = default, Folio? folio = default, Guest? guest = default, Room? room = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

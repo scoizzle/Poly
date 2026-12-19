@@ -194,7 +194,10 @@ public static class Interpreter {
     /// <summary>The analyzed root: a compilation unit containing the sources' AST type declarations and
     /// <paramref name="node"/> as its top-level statement. A root that already is a unit or a type declaration is used as
     /// is.</summary>
-    private static Node AnalysisRoot(Node node, IReadOnlyList<ITypeSource> sources) {
+    private static Node AnalysisRoot(Node node, IReadOnlyList<ITypeSource> sources) =>
+        AnalysisRoot(node, sources, usings: null);
+
+    private static Node AnalysisRoot(Node node, IReadOnlyList<ITypeSource> sources, IReadOnlyList<string>? usings) {
         if (node is CompilationUnitNode or TypeDefinitionNode)
             return node;
         var types = sources
@@ -202,9 +205,9 @@ public static class Interpreter {
             .SelectMany(static provider => provider.GetTypeDefinitionNodes())
             .Distinct<TypeDefinitionNode>(ReferenceEqualityComparer.Instance)
             .ToArray();
-        return types.Length == 0
+        return types.Length == 0 && usings is not { Count: > 0 }
             ? node
-            : new CompilationUnitNode([], null, types, [node]);
+            : new CompilationUnitNode(usings ?? [], null, types, [node]);
     }
 
     /// <summary>Alias of <see cref="Compile(Node, ITypeSource)"/>.</summary>
@@ -380,19 +383,44 @@ public static class Interpreter {
         return TryCompileCore(node, sources, typeSystem, setup, rootParameters, staticScope);
     }
 
+    /// <summary>
+    /// <see cref="TryCompile(Node, IReadOnlyList{ITypeSource}, ITypeSystem, Action{AnalysisContext}?, IReadOnlyList{Parameter}, VmStaticScope)"/>
+    /// with the compilation unit's <c>using</c> directives, so a root body's bare type names bind a
+    /// source namespace (the simulation host's <c>Poly.Runtime</c> support declarations).
+    /// </summary>
+    public static CompileResult TryCompile(
+        Node node,
+        IReadOnlyList<ITypeSource> sources,
+        ITypeSystem typeSystem,
+        Action<AnalysisContext>? setup,
+        IReadOnlyList<Parameter> rootParameters,
+        VmStaticScope staticScope,
+        IReadOnlyList<string> usings) {
+        ArgumentNullException.ThrowIfNull(staticScope);
+        ArgumentNullException.ThrowIfNull(usings);
+        return TryCompileCore(node, sources, typeSystem, setup, rootParameters, staticScope, usings);
+    }
+
     private static CompileResult TryCompileCore(
         Node node,
         IReadOnlyList<ITypeSource> sources,
         ITypeSystem typeSystem,
         Action<AnalysisContext>? setup,
         IReadOnlyList<Parameter> rootParameters,
-        VmStaticScope? staticScope) {
+        VmStaticScope? staticScope,
+        IReadOnlyList<string>? usings = null) {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(typeSystem);
         ArgumentNullException.ThrowIfNull(rootParameters);
         try {
-            var analysis = Analyze(node, sources, typeSystem, setup);
+            var analysis = _analyzer.Analyze(
+                AnalysisRoot(node, sources, usings),
+                setup: context => {
+                    context.AddSources(sources);
+                    setup?.Invoke(context);
+                },
+                settings: AnalysisSettings.Default.With(typeSystem));
             FailLoudOnAnalysisErrors(analysis, node);
             return AbiEmitter.EmitWithScope(
                 node, analysis, CompilationMode.Normal,

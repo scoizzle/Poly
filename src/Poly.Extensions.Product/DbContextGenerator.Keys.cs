@@ -2,7 +2,6 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
-using Poly.Runtime;
 
 
 using Poly.Interpretation;
@@ -123,6 +122,6 @@ public sealed partial class DbContextGenerator {
     // One encoding for the host and the simulator: the length-prefixed KeyCodec key.
     private static Node PendingKey(Node entity, Node property, Node value) =>
         new Invoke(
-            new Member(TypeReference.To(typeof(KeyCodec)), "Canonical"),
+            new Member(new NamedTypeReference("KeyCodec", "Poly.Runtime"), "Canonical"),
             entity, property, value);
 }

@@ -25,7 +25,7 @@ internal class Doctor : Poly.Runtime.IActionScoped
     }
     internal DomainResult StartShift()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -62,7 +62,7 @@ internal class Doctor : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Doctor> Create(Poly.Runtime.IStoragePort db, string? name = default, string? licenseNo = default, Schedule? schedule = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

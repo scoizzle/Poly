@@ -41,6 +41,7 @@ public sealed class TypeDefinitionNodeAnalyzer : INodeAnalyzer {
                     as AstTypeDefinition
                 ?? context.TypeDefinitionOf(typeDef) as AstTypeDefinition;
             if (existing is not null) {
+                registry.Add(existing);
                 if (context.GetMetadata<TypeDefinitionMetadata>(typeDef) is null)
                     context.SetMetadata(typeDef, new TypeDefinitionMetadata(existing));
                 RecordDeclarationValidator.Validate(context, typeDef, existing);
@@ -101,16 +102,42 @@ public sealed class AstTypeRegistry : IQualifiedNameSource, ITypeDefinitionNodeP
 
         var arity = TryReadArity(typeName, out var bareName);
         AstTypeDefinition? match = null;
+        AstTypeDefinition? nonGeneric = null;
+        var ambiguous = false;
         foreach (var type in _types.Values) {
             if (!string.Equals(type.Name, bareName, StringComparison.Ordinal)
                 && !string.Equals(type.FullName, bareName, StringComparison.Ordinal))
                 continue;
-            if (arity is int required && type.GenericParameters.Count() != required)
+            var genericCount = type.GenericParameters.Count();
+            if (arity is int required) {
+                if (genericCount != required)
+                    continue;
+                if (match is not null)
+                    ambiguous = true;
+                else
+                    match = type;
                 continue;
-            if (match is not null)
-                return null;
-            match = type;
+            }
+            // A bare name is an arity-zero lookup: a non-generic declaration beside same-named
+            // generic arities wins (DomainResult beside DomainResult<T>); several of one kind
+            // with no winner are ambiguous.
+            if (genericCount == 0) {
+                if (nonGeneric is not null)
+                    ambiguous = true;
+                else
+                    nonGeneric = type;
+            }
+            else if (match is not null) {
+                ambiguous = true;
+            }
+            else {
+                match = type;
+            }
         }
+        if (ambiguous)
+            return null;
+        if (arity is null && nonGeneric is not null)
+            return nonGeneric;
         return match;
     }
 
@@ -566,8 +593,12 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
     /// type, so identity, its implicit base and its member types are that layer's.</summary>
     public ITypeSystem System => _system;
 
-    // AST-based types are dictionary-backed at runtime
-    public Type RuntimeType => typeof(IDictionary<string, object>);
+    // AST-based types are dictionary-backed at runtime; a Syntax enum is the lowered string-member
+    // family (its members are string constants), not a bag.
+    private Type BagRuntimeType => typeof(IDictionary<string, object>);
+    public Type RuntimeType => _node.Form == TypeDeclarationForm.Enum
+        ? Type.GetType("System.String")!
+        : BagRuntimeType;
 
     public ITypeDefinition? BaseType => _baseType.Value;
     public IEnumerable<ITypeDefinition> Interfaces => _interfaces.Value;

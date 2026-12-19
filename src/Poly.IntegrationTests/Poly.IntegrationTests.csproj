@@ -16,6 +16,7 @@
 	<ItemGroup>
 		<ProjectReference Include="..\Poly.Extensions.Storage\Poly.Extensions.Storage.csproj" />
 		<ProjectReference Include="..\Poly.DomainModeling\Poly.DomainModeling.csproj" />
+		<ProjectReference Include="..\Poly.Runtime\Poly.Runtime.csproj" />
 		<ProjectReference Include="..\Poly.Interpretation\Poly.Interpretation.csproj" />
 		<ProjectReference Include="..\Poly.Introspection\Poly.Introspection.csproj" />
 		<ProjectReference Include="..\Poly.Mcp\Poly.Mcp.csproj" />
@@ -43,6 +44,9 @@
 		<Compile Include="..\Poly.Tests\TestHelpers\ParitySides.cs" Link="Shared\ParitySides.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\ModuleExec.cs" Link="Shared\ModuleExec.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\ExportedCSharp.cs" Link="Shared\ExportedCSharp.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\PrintedSupport.cs" Link="Shared\PrintedSupport.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\SupportSides.cs" Link="Shared\SupportSides.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\AnalysisContextDeclarations.cs" Link="Shared\AnalysisContextDeclarations.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\GraphState.cs" Link="Shared\GraphState.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\EvolvedDomain.cs" Link="Shared\EvolvedDomain.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\DomainTestFactory.cs" Link="Shared\DomainTestFactory.cs" />

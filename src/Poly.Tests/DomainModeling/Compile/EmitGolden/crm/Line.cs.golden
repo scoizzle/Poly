@@ -32,7 +32,7 @@ internal class Line : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Line> Create(long? qty = default, decimal? unitPrice = default, Product? product = default, Opportunity? opportunity = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

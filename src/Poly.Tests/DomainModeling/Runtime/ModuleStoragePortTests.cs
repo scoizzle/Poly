@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Poly.DomainModeling.Runtime;
 
 namespace Poly.Tests.DomainModeling.Runtime;
 
@@ -10,7 +11,7 @@ namespace Poly.Tests.DomainModeling.Runtime;
 public class ModuleStoragePortTests {
     [Test]
     public async Task RollbackTo_NegativeMark_ThrowsWithoutRevertingKeys() {
-        var port = new ModuleStoragePort();
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
         await Assert.That(port.TryReserve("Patron", "Email", "a@b.c")).IsTrue();
         var mark = port.Mark();
         await Assert.That(port.TryReserve("Patron", "Email", "b@b.c")).IsTrue();
@@ -26,7 +27,7 @@ public class ModuleStoragePortTests {
 
     [Test]
     public async Task RollbackTo_MarkPastEnd_ThrowsWithoutRevertingKeys() {
-        var port = new ModuleStoragePort();
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
         await Assert.That(port.TryReserve("Patron", "Email", "a@b.c")).IsTrue();
         var mark = port.Mark();
 
@@ -73,7 +74,7 @@ public class ModuleStoragePortTests {
         // rollback leaves keys reserved.
         const int threadCount = 200;
         const int keyCount = 50;
-        var port = new ModuleStoragePort();
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
         var failures = new ConcurrentQueue<Exception>();
         using var barrier = new Barrier(threadCount);
 
@@ -129,7 +130,7 @@ public class ModuleStoragePortTests {
         // exactly one entry however many threads observe the key: a lost journal entry here
         // leaves the key released with no way to restore it.
         const int threadCount = 200;
-        var port = new ModuleStoragePort();
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
         await Assert.That(port.TryReserve("Patron", "Email", "a@b.c")).IsTrue();
         var mark = port.Mark();
         var failures = new ConcurrentQueue<Exception>();
@@ -146,7 +147,7 @@ public class ModuleStoragePortTests {
     public async Task Record_200ThreadsOneKey_JournalsOneAdd() {
         // A reserve that loses journals nothing, so 200 racing records leave one Add entry.
         const int threadCount = 200;
-        var port = new ModuleStoragePort();
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
         var mark = port.Mark();
         var failures = new ConcurrentQueue<Exception>();
         using var barrier = new Barrier(threadCount);
@@ -189,7 +190,7 @@ public class ModuleStoragePortTests {
 
     // Delegates to the thread-safe reference port, and parks the first Release of one armed
     // key so a test can hold the adapter inside its critical section.
-    private sealed class BlockingStoragePort : IStoragePort {
+    private sealed class BlockingStoragePort : IPort {
         private readonly InMemoryStoragePort _inner = new();
         private readonly ManualResetEventSlim _entered = new(false);
         private readonly ManualResetEventSlim _gate = new(false);
@@ -221,7 +222,7 @@ public class ModuleStoragePortTests {
             _inner.Release(entity, property, value);
         }
 
-        public void Record(string entity, string property, string value) =>
-            _inner.Record(entity, property, value);
+        public bool HoldsKey(string entity, string property, string value) =>
+            _inner.Exists(entity, property, value);
     }
 }

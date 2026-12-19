@@ -5,6 +5,7 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Runtime.Support;
 
 namespace Poly.Extensions.CSharp;
 
@@ -97,6 +98,13 @@ public static class DomainSessionEmitExtensions {
             ? writer.Write(scaffoldingTypes)
             : writer.Write(Unit(ns, scaffoldingTypes));
         AddPrintedFile(catalog, domain, files, "Poly.Types.cs", scaffoldingSource, scaffolding);
+        var runtimeUnit = Unit("Poly.Runtime", RuntimeSupport.Types, SupportUsings);
+        var runtimeTree = GeneratedTree.Create(domain, "Poly.Runtime.cs", runtimeUnit, EmitProducer);
+        catalog.Register(runtimeTree);
+        var runtimeSource = writer.Write(runtimeUnit);
+        files.Add(("Poly.Runtime.cs", runtimeSource));
+        catalog.Register(ContributedFile.Create(
+            domain, "Poly.Runtime.cs", runtimeSource, EmitProducer, [runtimeTree.Descriptor.Id]));
         RegisterContributedArtifacts(session, domain, analysis.Result, catalog, files);
         DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
         return files;
@@ -120,7 +128,8 @@ public static class DomainSessionEmitExtensions {
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
             .ToList();
-        var source = types.Count == 0 ? writer.Write(types) : writer.Write(Unit(ns, types));
+        var source = writer.WriteBlockUnit(
+            [(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
         DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
         return source;
     }
@@ -145,7 +154,8 @@ public static class DomainSessionEmitExtensions {
                     .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
                     .SelectMany(TypesOf)
                     .ToList();
-                var source = types.Count == 0 ? printed.Writer.Write(types) : printed.Writer.Write(Unit(ns, types));
+                var source = printed.Writer.WriteBlockUnit(
+                    [(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
                 DomainSession.RegisterCatalogReferenceReport(printed.Catalog, domain, EmitProducer);
                 return new GeneratedSource(source);
         }
@@ -248,8 +258,11 @@ public static class DomainSessionEmitExtensions {
         catalog.Register(ContributedFile.Create(domain, fileName, source, EmitProducer, [tree.Descriptor.Id]));
     }
 
-    private static CompilationUnitNode Unit(string ns, IReadOnlyList<TypeDefinitionNode> types) =>
-        new([], ns, types, null);
+    private static readonly string[] SupportUsings = ["System.Diagnostics.CodeAnalysis"];
+
+    private static CompilationUnitNode Unit(
+        string ns, IReadOnlyList<TypeDefinitionNode> types, IReadOnlyList<string>? usings = null) =>
+        new(usings ?? [], ns, types, null);
 
     private static IReadOnlyList<TypeDefinitionNode> TypesOf(Artifact tree) =>
         (IReadOnlyList<TypeDefinitionNode>)tree.Payload!;

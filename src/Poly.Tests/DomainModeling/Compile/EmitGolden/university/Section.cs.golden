@@ -68,7 +68,7 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     internal DomainResult<WaitOffer> CreateWaitlist(Student? student = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -116,7 +116,7 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     internal DomainResult Close()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -153,7 +153,7 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     internal DomainResult<WaitOffer> Queue(Student who)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -191,7 +191,7 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     internal DomainResult StaffLeave()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -236,7 +236,7 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     internal DomainResult Reopen()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -325,7 +325,7 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Section> Create(long? cap = default, long? seatsTaken = default, Term? offeringTerm = default, Course? course = default, Instructor? instructor = default, IEnumerable<Enrollment>? enrollments = default, IEnumerable<WaitOffer>? waitlist = default, long? offeredSeats = default, long? waitCleared = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

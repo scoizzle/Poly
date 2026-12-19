@@ -1,7 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
-using Poly.Runtime;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using Syntactic = Poly.AbstractSyntax.Nodes;
@@ -44,7 +43,7 @@ public sealed partial class DomainModuleLowering {
                 new Block([DomainResultSuccess()])));
         }
         nodes.Add(FailureLowering.Return(new NamedTypeReference("DomainResult"), new FailureLowering.Spec(
-            DomainFailureKind.Constraint, new Constant("A unique assign needs the storage port."), entity.Name)));
+            FailureKind.Constraint, new Constant("A unique assign needs the storage port."), entity.Name)));
         return new MethodDefinitionNode(
             "EnsureUnique",
             new NamedTypeReference("DomainResult"),

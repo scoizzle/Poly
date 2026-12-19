@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Lowering;
 namespace Poly.Tests.DomainModeling.Runtime;
 
 /// <summary>

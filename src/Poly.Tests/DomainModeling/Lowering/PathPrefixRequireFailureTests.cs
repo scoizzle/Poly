@@ -47,7 +47,7 @@ public class PathPrefixRequireFailureTests {
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Succeeded).IsFalse();
         await Assert.That(result.Error).Contains("blocked by policy 'RoomFree'");
-        await Assert.That(result.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(result.Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(result.FailedGuards).Contains("RoomFree");
     }
 
@@ -138,7 +138,7 @@ public class PathPrefixRequireFailureTests {
         var result = exec.Invoke(issue, "Escalate");
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(result.Error).Contains("blocked by policy 'FromBlueTeam'");
-        await Assert.That(result.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(result.Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(result.FailedGuards).Contains("FromBlueTeam");
     }
 

@@ -4,7 +4,6 @@ using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 using Poly.Introspection.CommonLanguageRuntime;
-using Poly.Runtime;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Compile;
@@ -29,12 +28,15 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
 
     public string LibraryId { get; }
 
+    /// <summary>The support scaffold's storage port, printed fully qualified in the generated app.</summary>
+    private static Node StoragePortType => new NamedTypeReference("Poly.Runtime.IStoragePort");
+
     public bool Applies(Constraint constraint) => constraint is UniqueConstraint;
 
     public ConstraintContribution Compile(ConstraintCompileRequest request) {
         ArgumentNullException.ThrowIfNull(request);
         var storage = request.RequireStorage();
-        var portType = request.TypeReference(typeof(IStoragePort));
+        var portType = StoragePortType;
         var text = request.TypeReference(typeof(string));
 
         var entityName = storage.Name;
@@ -73,7 +75,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
         Node guard = new IfStatement(
             new Invoke(new Member(new NamedTypeReference(request.Entity.Name), methodName), db, portValue),
             new Block([
-                FailureCalls.Return(failureType, DomainFailureKind.Unique, new Constant(Violation(request.Entity.Name, propertyName)), $"{request.Entity.Name}.{propertyName}")
+                FailureCalls.Return(failureType, FailureKind.Unique, new Constant(Violation(request.Entity.Name, propertyName)), $"{request.Entity.Name}.{propertyName}")
             ]));
         Node record = new Invoke(
             new Member(db, "Record"),
@@ -116,7 +118,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
                 new ConstraintAnchor.Named(method.Name),
                 [],
                 [],
-                [new ImpliedParameter("db", request.TypeReference(typeof(IStoragePort)), ThreadToCallers: true)]));
+                [new ImpliedParameter("db", StoragePortType, ThreadToCallers: true)]));
         }
         return obligations ?? [];
     }
@@ -153,7 +155,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
                 continue;
             var walk = new AssignWalk(
                 type.Name, method.Name, replaced,
-                TypeReferenceTo(provider, typeof(IStoragePort)), TypeReferenceTo(provider, typeof(object)));
+                StoragePortType, TypeReferenceTo(provider, typeof(object)));
             var body = walk.Rewrite(method.Body);
             RejectRemaining(body, $"{type.Name}.{method.Name}");
             if (ReferenceEquals(body, method.Body))
@@ -362,7 +364,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
 
         private Return FailureReturn(Invoke failure, string property) {
             var call = new Invoke(failure.Delegate, FailureCalls.Call(
-                DomainFailureKind.Unique, new Constant(Violation(_typeName, property)), $"{_typeName}.{property}"));
+                FailureKind.Unique, new Constant(Violation(_typeName, property)), $"{_typeName}.{property}"));
             if (failure.TypeArguments.Count > 0)
                 call = call with { TypeArguments = failure.TypeArguments };
             return new Return(call);

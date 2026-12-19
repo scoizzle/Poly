@@ -28,7 +28,7 @@ public sealed class ArtifactContributorCallerTests {
 
         var files = session.Emit(domain, analysis.RequireClean());
 
-        await Assert.That(files.Select(f => f.FileName).SequenceEqual(["Item.cs", "Poly.Types.cs", "Host.txt"])).IsTrue();
+        await Assert.That(files.Select(f => f.FileName).SequenceEqual(["Item.cs", "Poly.Types.cs", "Poly.Runtime.cs", "Host.txt"])).IsTrue();
         var host = files.Single(f => f.FileName == "Host.txt");
         await Assert.That(host.Source).IsEqualTo("host from Spotless");
         await Assert.That(contributor.Calls).IsEqualTo(1);
@@ -91,7 +91,7 @@ public sealed class ArtifactContributorCallerTests {
 
         var files = session.Emit(domain, analysis.RequireClean());
 
-        await Assert.That(files.Select(f => f.FileName).SequenceEqual(["Item.cs", "Poly.Types.cs"])).IsTrue();
+        await Assert.That(files.Select(f => f.FileName).SequenceEqual(["Item.cs", "Poly.Types.cs", "Poly.Runtime.cs"])).IsTrue();
     }
 
     [Test]

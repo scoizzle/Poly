@@ -4862,8 +4862,10 @@ static Poly.DomainModeling.Analysis.DomainTypeLookupMetadata.operator !=(Poly.Do
 static Poly.DomainModeling.Analysis.DomainTypeLookupMetadata.operator ==(Poly.DomainModeling.Analysis.DomainTypeLookupMetadata? left, Poly.DomainModeling.Analysis.DomainTypeLookupMetadata? right) -> bool
 static Poly.DomainModeling.Analysis.DomainSemanticLookupExtensions.GetTypeLookup(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis, Poly.DomainModeling.Ontology.Domain? domain = null) -> Poly.DomainModeling.Analysis.DomainTypeLookupMetadata?
 Poly.DomainModeling.Lowering.FailureCalls
-static Poly.DomainModeling.Lowering.FailureCalls.Call(Poly.Runtime.DomainFailureKind kind, Poly.AbstractSyntax.Node! message, string? elementPath = null, string? guard = null) -> Poly.AbstractSyntax.Node!
-static Poly.DomainModeling.Lowering.FailureCalls.Return(Poly.AbstractSyntax.Node! resultType, Poly.Runtime.DomainFailureKind kind, Poly.AbstractSyntax.Node! message, string? elementPath = null, string? guard = null) -> Poly.AbstractSyntax.Nodes.Return!
+*REMOVED*static Poly.DomainModeling.Lowering.FailureCalls.Call(Poly.Runtime.DomainFailureKind kind, Poly.AbstractSyntax.Node! message, string? elementPath = null, string? guard = null) -> Poly.AbstractSyntax.Node!
+static Poly.DomainModeling.Lowering.FailureCalls.Call(Poly.DomainModeling.Lowering.FailureKind kind, Poly.AbstractSyntax.Node! message, string? elementPath = null, string? guard = null) -> Poly.AbstractSyntax.Node!
+*REMOVED*static Poly.DomainModeling.Lowering.FailureCalls.Return(Poly.AbstractSyntax.Node! resultType, Poly.Runtime.DomainFailureKind kind, Poly.AbstractSyntax.Node! message, string? elementPath = null, string? guard = null) -> Poly.AbstractSyntax.Nodes.Return!
+static Poly.DomainModeling.Lowering.FailureCalls.Return(Poly.AbstractSyntax.Node! resultType, Poly.DomainModeling.Lowering.FailureKind kind, Poly.AbstractSyntax.Node! message, string? elementPath = null, string? guard = null) -> Poly.AbstractSyntax.Nodes.Return!
 *REMOVED*Poly.DomainModeling.Analysis.HttpSurfaceMetadata
 *REMOVED*Poly.DomainModeling.Analysis.HttpSurfaceMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.HttpSurfaceMetadata!
 *REMOVED*Poly.DomainModeling.Analysis.HttpSurfaceMetadata.Equals(Poly.DomainModeling.Analysis.HttpSurfaceMetadata? other) -> bool
@@ -4921,3 +4923,44 @@ Poly.DomainModeling.Analysis.IReservedNameProvider.Rows.get -> System.Collection
 Poly.DomainModeling.Meaning.IDomainTypeSpelling
 Poly.DomainModeling.Meaning.IDomainTypeSpelling.Spell(string! domainType) -> string!
 *REMOVED*Poly.DomainModeling.Runtime.ModuleInstanceExecutor.Storage.get -> Poly.Runtime.IStoragePort!
+*REMOVED*Poly.DomainModeling.Runtime.ModuleOutcome.Deconstruct(out bool Succeeded, out Poly.Runtime.DomainFailure? Failure, out Poly.DomainModeling.Runtime.ModuleInstance? Instance, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Runtime.ModuleInstance!>! CreatedChildren, out System.Collections.Generic.IReadOnlyList<string!>! FailedGuards, out Poly.DomainModeling.Runtime.LinkChange? Change) -> void
+*REMOVED*Poly.DomainModeling.Runtime.ModuleOutcome.Failure.get -> Poly.Runtime.DomainFailure?
+*REMOVED*Poly.DomainModeling.Runtime.ModuleOutcome.ModuleOutcome(bool Succeeded, Poly.Runtime.DomainFailure? Failure, Poly.DomainModeling.Runtime.ModuleInstance? Instance, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Runtime.ModuleInstance!>! CreatedChildren, System.Collections.Generic.IReadOnlyList<string!>! FailedGuards = null, Poly.DomainModeling.Runtime.LinkChange? Change = null) -> void
+Poly.DomainModeling.Runtime.ModuleOutcome.Deconstruct(out bool Succeeded, out Poly.DomainModeling.Runtime.ModuleFailure? Failure, out Poly.DomainModeling.Runtime.ModuleInstance? Instance, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Runtime.ModuleInstance!>! CreatedChildren, out System.Collections.Generic.IReadOnlyList<string!>! FailedGuards, out Poly.DomainModeling.Runtime.LinkChange? Change) -> void
+Poly.DomainModeling.Runtime.ModuleOutcome.Failure.get -> Poly.DomainModeling.Runtime.ModuleFailure?
+Poly.DomainModeling.Runtime.ModuleOutcome.ModuleOutcome(bool Succeeded, Poly.DomainModeling.Runtime.ModuleFailure? Failure, Poly.DomainModeling.Runtime.ModuleInstance? Instance, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Runtime.ModuleInstance!>! CreatedChildren, System.Collections.Generic.IReadOnlyList<string!>! FailedGuards = null, Poly.DomainModeling.Runtime.LinkChange? Change = null) -> void
+Poly.DomainModeling.Runtime.ModuleFailure
+Poly.DomainModeling.Runtime.ModuleFailure.<Clone>$() -> Poly.DomainModeling.Runtime.ModuleFailure!
+Poly.DomainModeling.Runtime.ModuleFailure.Deconstruct(out Poly.DomainModeling.Lowering.FailureKind Kind, out string! Message, out string? ElementPath, out string? Guard) -> void
+Poly.DomainModeling.Runtime.ModuleFailure.ElementPath.get -> string?
+Poly.DomainModeling.Runtime.ModuleFailure.ElementPath.init -> void
+Poly.DomainModeling.Runtime.ModuleFailure.Equals(Poly.DomainModeling.Runtime.ModuleFailure? other) -> bool
+override Poly.DomainModeling.Runtime.ModuleFailure.Equals(object? obj) -> bool
+Poly.DomainModeling.Runtime.ModuleFailure.Guard.get -> string?
+Poly.DomainModeling.Runtime.ModuleFailure.Guard.init -> void
+override Poly.DomainModeling.Runtime.ModuleFailure.GetHashCode() -> int
+Poly.DomainModeling.Runtime.ModuleFailure.Kind.get -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Runtime.ModuleFailure.Kind.init -> void
+Poly.DomainModeling.Runtime.ModuleFailure.Message.get -> string!
+Poly.DomainModeling.Runtime.ModuleFailure.Message.init -> void
+Poly.DomainModeling.Runtime.ModuleFailure.ModuleFailure(Poly.DomainModeling.Lowering.FailureKind Kind, string! Message, string? ElementPath, string? Guard) -> void
+override Poly.DomainModeling.Runtime.ModuleFailure.ToString() -> string!
+static Poly.DomainModeling.Runtime.ModuleFailure.operator !=(Poly.DomainModeling.Runtime.ModuleFailure? left, Poly.DomainModeling.Runtime.ModuleFailure? right) -> bool
+static Poly.DomainModeling.Runtime.ModuleFailure.operator ==(Poly.DomainModeling.Runtime.ModuleFailure? left, Poly.DomainModeling.Runtime.ModuleFailure? right) -> bool
+Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Argument = 10 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Arithmetic = 9 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Cascade = 11 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Conflict = 12 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Constraint = 13 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Enum = 4 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Length = 2 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Link = 8 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Pattern = 3 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Policy = 7 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Range = 1 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Required = 0 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Stage = 6 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Lowering.FailureKind.Unique = 5 -> Poly.DomainModeling.Lowering.FailureKind
+Poly.DomainModeling.Runtime.Support.RuntimeSupport
+static Poly.DomainModeling.Runtime.Support.RuntimeSupport.Types.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>!

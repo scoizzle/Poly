@@ -1,7 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
-using Poly.Runtime;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using Syntactic = Poly.AbstractSyntax.Nodes;
@@ -42,7 +41,7 @@ public sealed partial class DomainModuleLowering {
                     new NotEqual(owner, new Constant(null)),
                     new NotEqual(owner, new ThisReference())),
                 new Block([FailureLowering.Return(resultType, new FailureLowering.Spec(
-                    DomainFailureKind.Link,
+                    FailureKind.Link,
                     new Constant(Relationship.OwnerViolationMessage(
                         rel.Name, rel.Target.TypeName, entity.Name)),
                     $"{entity.Name}.{rel.Name}"))])));

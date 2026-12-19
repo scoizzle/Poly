@@ -160,7 +160,7 @@ public class UniqueSimulatePrintAgreeTests {
         var byName = arguments.ToDictionary(a => a.Name, a => a.Value, StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < parameters.Length; i++) {
             if (byName.TryGetValue(parameters[i].Name!, out var value))
-                args[i] = value;
+                args[i] = PrintedSupport.AdaptArgument(parameters[i].ParameterType, value);
             else if (parameters[i].HasDefaultValue)
                 args[i] = parameters[i].DefaultValue;
             else

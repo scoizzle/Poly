@@ -34,7 +34,7 @@ internal class Activity : Poly.Runtime.IActionScoped
     }
     internal DomainResult Snooze()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -67,7 +67,7 @@ internal class Activity : Poly.Runtime.IActionScoped
     }
     internal DomainResult Complete()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -100,7 +100,7 @@ internal class Activity : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Activity> Create(string? subject = default, DateOnly? dueOn = default, Opportunity? opportunity = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

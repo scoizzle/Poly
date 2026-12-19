@@ -1,5 +1,3 @@
-using Poly.Interpretation;
-using Poly.Runtime;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 
@@ -10,20 +8,20 @@ namespace Poly.DomainModeling.Lowering;
 /// <c>DomainResult.Failure("…")</c> string by hand: it asks this seam for the
 /// <c>Poly.Runtime.DomainFailure.&lt;Kind&gt;(message[, path[, guard]])</c> call, so the kind,
 /// the element path and the guard travel with the message.
-/// The receiver is a resolved CLR type reference, so it prints fully qualified and
-/// needs no using, but the leading <c>Poly</c> is a simple name in expression position, so a
-/// member named <c>Poly</c> would shadow it: <c>ReservedNames</c> reserves <c>Poly</c> as a
-/// generated-reference member name. Trailing null arguments are omitted: the VM and
-/// printed C# both fill the optional parameters.
+/// The receiver is a fully qualified name (the support type is printed into the generated
+/// app's own <c>Poly.Runtime</c> namespace), so it needs no using, but the leading <c>Poly</c>
+/// is a simple name in expression position, so a member named <c>Poly</c> would shadow it:
+/// <c>ReservedNames</c> reserves <c>Poly</c> as a generated-reference member name. Trailing
+/// null arguments are omitted: the VM and printed C# both fill the optional parameters.
 /// </summary>
 internal static class FailureLowering {
-    /// <summary>One failure before it is placed in a body. <see cref="Kind"/> is the closed <c>Poly.Runtime</c> vocabulary.</summary>
+    /// <summary>One failure before it is placed in a body. <see cref="Kind"/> is the closed failure-kind vocabulary.</summary>
     internal readonly record struct Spec(
-        DomainFailureKind Kind, Node Message, string? ElementPath = null, string? Guard = null);
+        FailureKind Kind, Node Message, string? ElementPath = null, string? Guard = null);
 
     /// <summary><c>Poly.Runtime.DomainFailure.&lt;Kind&gt;(message[, path[, guard]])</c>.</summary>
     internal static Node Call(Spec spec) {
-        var factory = new Member(TypeReference.To(typeof(DomainFailure)), spec.Kind.ToString());
+        var factory = new Member(new TypeReference("Poly.Runtime.DomainFailure"), spec.Kind.ToString());
         if (spec.Guard is not null)
             return new Invoke(factory, spec.Message, new Constant(spec.ElementPath), new Constant(spec.Guard));
         if (spec.ElementPath is not null)

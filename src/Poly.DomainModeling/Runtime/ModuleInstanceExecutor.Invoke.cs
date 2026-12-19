@@ -1,5 +1,4 @@
 using Poly.Interpretation.Vm;
-using Poly.Runtime;
 
 namespace Poly.DomainModeling.Runtime;
 
@@ -35,8 +34,9 @@ public sealed partial class ModuleInstanceExecutor {
                     var parameter = parameters[i];
                     if (IsStoragePort(parameter)) {
                         known.Add(parameter.Name);
-                        callArgs[i] = TryValue(supplied, parameter.Name, out var given) && given is IStoragePort port
-                            ? port
+                        callArgs[i] = TryValue(supplied, parameter.Name, out var given)
+                            && IsRecognizedStoragePort(given)
+                            ? given
                             : _port;
                         continue;
                     }
@@ -65,15 +65,15 @@ public sealed partial class ModuleInstanceExecutor {
                         $"Action invoke depth exceeded while calling '{actionName}': the invoke chain is too deep for "
                         + "the simulator's value stack. Nothing ran; shorten the chain.", ModuleDepthStop.ValueStackSpent);
                 }
-                if (ran.Value is not IDomainResult result)
+                if (ran.Value is not IDictionary<string, object?> resultBag)
                     throw new InvalidOperationException(
                         $"Action '{actionName}' on '{target.EntityName}' did not return a DomainResult.");
-                if (result.Error is { } failure)
+                if (ReadResultFailure(resultBag) is { } failure)
                     return MapFailure(target.EntityName, action, failure);
 
                 var created = AdoptCreatedChildren();
                 ModuleInstance? returned = null;
-                var value = (result as DomainResult<object>)?.Value;
+                var value = ReadResultValue(resultBag);
                 if (value is not null && !_byBag.TryGetValue(value, out returned)
                     && value is IDictionary<string, object?> returnedBag
                     && action.Result.Members.Count > 0) {

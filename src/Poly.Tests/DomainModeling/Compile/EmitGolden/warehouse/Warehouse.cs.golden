@@ -33,7 +33,7 @@ internal class Warehouse : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Truck> CreateTrucks(Poly.Runtime.IStoragePort db, string? vin = default, long? maxLoad = default, long? currentLoad = default, TruckStatus? status = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -74,7 +74,7 @@ internal class Warehouse : Poly.Runtime.IActionScoped
     }
     internal DomainResult AdjustCapacity(long delta)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -112,7 +112,7 @@ internal class Warehouse : Poly.Runtime.IActionScoped
     }
     internal DomainResult SetStatus(TruckStatus status)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -146,7 +146,7 @@ internal class Warehouse : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Truck> RegisterTruck(string vin, long maxLoad, Poly.Runtime.IStoragePort db)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
@@ -182,7 +182,7 @@ internal class Warehouse : Poly.Runtime.IActionScoped
     public bool HasCapacity() => this.Capacity > 0L;
     internal static DomainResult<Warehouse> Create(Poly.Runtime.IStoragePort db, string? code = default, string? name = default, string? zip = default, long? capacity = default, long? safetyStock = default, TruckStatus? status = default, IEnumerable<Truck>? trucks = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin(null);
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {

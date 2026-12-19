@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
@@ -48,7 +49,7 @@ public class StageRequireInvariantTests {
         var blocked = executor.Invoke(instance, "Clear");
 
         await Assert.That(blocked.Succeeded).IsFalse();
-        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(blocked.Failure.Guard).IsEqualTo("NotCleared");
         await Assert.That(Stage(instance)).IsEqualTo("Open");
         await Assert.That(instance.Bag["Cleared"] is false).IsTrue();
@@ -67,7 +68,7 @@ public class StageRequireInvariantTests {
         var blocked = executor.Invoke(instance, "Bump");
 
         await Assert.That(blocked.Succeeded).IsFalse();
-        await Assert.That(blocked.Failure!.Kind).IsEqualTo(DomainFailureKind.Policy);
+        await Assert.That(blocked.Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(blocked.Failure.Guard).IsEqualTo("Small");
         await Assert.That(instance.Bag["Points"]).IsEqualTo(0L);
 

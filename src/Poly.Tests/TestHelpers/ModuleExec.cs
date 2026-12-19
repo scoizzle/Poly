@@ -68,10 +68,13 @@ static class ModuleReads {
 /// under the name the parity harness uses, so the printed <c>Create</c> and the simulator
 /// cannot drift on the key encoding.
 /// </summary>
-sealed class RecordingStoragePort : IStoragePort {
+sealed class RecordingStoragePort : Poly.DomainModeling.Runtime.IPort {
     readonly InMemoryStoragePort _inner = new();
 
     public bool Exists(string entity, string property, string value) =>
+        _inner.Exists(entity, property, value);
+
+    public bool HoldsKey(string entity, string property, string value) =>
         _inner.Exists(entity, property, value);
 
     public bool TryReserve(string entity, string property, string value) =>

@@ -302,6 +302,58 @@ public class NullableGenericVmTests {
     }
 
     [Test]
+    public async Task BoxOverNullableValueType_StaticFieldDirectReadAndWrite_MatchCSharp() {
+        const string source = """
+            public class Box<T>
+            {
+                public static T Value;
+                public Box() { }
+            }
+
+            public class Ops
+            {
+                public Ops() { }
+                public static int Run()
+                {
+                    Box<int?>.Value = 5;
+                    var x = Box<int?>.Value;
+                    return x ?? 4;
+                }
+            }
+            """;
+        await AssertBothSides(source, 5);
+    }
+
+    [Test]
+    public async Task BoxOverNullableValueType_InterfaceMethod_MatchCSharp() {
+        const string source = """
+            public interface IBox<T>
+            {
+                T Get();
+            }
+
+            public class Box<T> : IBox<T>
+            {
+                public T Value;
+                public Box(T v) { this.Value = v; }
+                public T Get() => this.Value;
+            }
+
+            public class Ops
+            {
+                public Ops() { }
+                public static int Run()
+                {
+                    IBox<int?> box = new Box<int?>(5);
+                    var x = box.Get();
+                    return x ?? 4;
+                }
+            }
+            """;
+        await AssertBothSides(source, 5);
+    }
+
+    [Test]
     public async Task BoxOverReferenceType_StringFieldNullAndLocal_MatchCSharp() {
         const string source = """
             public class Box<T>

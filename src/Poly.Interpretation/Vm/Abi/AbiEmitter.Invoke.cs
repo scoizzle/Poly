@@ -151,7 +151,6 @@ public static partial class AbiEmitter {
                         throw new VmCompileRejectedException(
                             $"method '{astMethod.Name}' contains 'await' but is not an async method returning Task or Task<T>.");
                     var iteratorElement = IteratorElementType(astMethod, ctx);
-                    RecordDeclaredReturn(astMethod, ctx);
                     var table = TryCompileAstCallable(
                         astMethod.DefinitionNode,
                         astMethod.DefinitionNode.Body!,
@@ -668,7 +667,6 @@ public static partial class AbiEmitter {
         var fnCtx = new Context();
         fnCtx.StaticState = staticState ?? new StaticState();
         fnCtx.ClosedOwnerType = closedOwner;
-        fnCtx.DeclaredReturn = fnCtx.StaticState.DeclaredReturnOf(body);
         if (iteratorElement is not null) {
             fnCtx.IsIteratorBody = true;
             fnCtx.IteratorElement = iteratorElement;
@@ -1234,16 +1232,6 @@ public static partial class AbiEmitter {
         return node.AnyChild(ContainsYield);
     }
 
-    /// <summary>Record the return type a body normalizes to, unless the return is a
-    /// generic parameter the caller decodes from the erased object shape.</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static void RecordDeclaredReturn(AstMethodDefinition method, Context ctx) {
-        if (method.DefinitionNode.Body is not { } body
-            || IsErasedGeneric(method.DefinitionNode.ReturnType, method.DeclaringTypeDefinition as AstTypeDefinition))
-            return;
-        ctx.StaticState?.SetDeclaredReturn(body, method.MemberTypeDefinition.GetRuntimeType());
-    }
-
     private static AstTypeDefinition? ClosedCallOwner(AstTypeDefinition? declaring, Context ctx, Node at) {
         if (declaring is null)
             return null;
@@ -1317,15 +1305,6 @@ public static partial class AbiEmitter {
             }
             seq.Add(Assign(raw, RingCodec.ToFrame(
                 Convert(boxed, returnClr), returnClr, ctx.HeapLocal)));
-        }
-        else if (method.MemberTypeDefinition.GetRuntimeType() is { } declaredReturn
-            && Nullable.GetUnderlyingType(declaredReturn) is not null) {
-            var raw = ctx.RingVar(result);
-            var typed = ctx.RingVar(result, declaredReturn);
-            seq.Add(Assign(typed,
-                LocalType.Of(declaredReturn).FromWord(raw, declaredReturn, ctx.HeapLocal)));
-            seq.Add(typed);
-            return Block(seq);
         }
         seq.Add(ctx.RingVar(result));
         return Block(seq);
@@ -1743,6 +1722,20 @@ public static partial class AbiEmitter {
             Call(SyntaxHasTypeInfo, instanceObj),
             dispatch,
             fallback);
+        if (IsErasedGeneric(interfaceMethod.DefinitionNode.ReturnType, interfaceType)
+            && interfaceMethod.MemberTypeDefinition.GetRuntimeType() is { } interfaceReturn
+            && Nullable.GetUnderlyingType(interfaceReturn) is not null) {
+            var raw = ctx.RingVar(resultSlot);
+            seq.Add(Assign(raw, dispatchExpr));
+            var boxed = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(raw, typeof(int)));
+            var typed = ctx.RingVar(resultSlot, interfaceReturn);
+            seq.Add(Assign(typed, Condition(
+                Equal(Convert(boxed, typeof(object)), Constant(null, typeof(object))),
+                Default(interfaceReturn),
+                Convert(boxed, interfaceReturn))));
+            seq.Add(typed);
+            return Block(seq);
+        }
         seq.Add(Assign(ctx.RingVar(resultSlot), dispatchExpr));
         seq.Add(ctx.RingVar(resultSlot));
         return Block(seq);

@@ -170,10 +170,11 @@ public static partial class AbiEmitter {
             throw new VmCompileRejectedException($"static field '{field.Name}' has type void.");
         var raw = Call(storage, StaticGetInfo, Constant(slot));
         Expression value = fieldClr == typeof(object) ? raw : Convert(raw, fieldClr);
+        var init = EmitStaticTypeInitialization(declaring, ctx);
+        if (Nullable.GetUnderlyingType(fieldClr) is not null)
+            return Block(init, Assign(ctx.RingVar(resultSlot, fieldClr), value));
         var word = RingCodec.ToFrame(value, fieldClr, ctx.HeapLocal);
-        return Block(
-            EmitStaticTypeInitialization(declaring, ctx),
-            StoreOnRing(ctx, resultSlot, word));
+        return Block(init, StoreOnRing(ctx, resultSlot, word));
     }
 
     private static Expression EmitStaticFieldAssignment(

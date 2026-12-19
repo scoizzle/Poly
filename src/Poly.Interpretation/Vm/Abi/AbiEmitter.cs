@@ -1122,22 +1122,9 @@ public static partial class AbiEmitter {
         if (value.Type == nullable)
             return value;
         var underlying = Nullable.GetUnderlyingType(nullable)!;
-        if (Nullable.GetUnderlyingType(value.Type) is not null)
+        if (Nullable.GetUnderlyingType(value.Type) is not null || value.Type == underlying)
             return Convert(LocalType.AsWordType(value), nullable);
-        var sourceClr = ctx.ClrTypeOf(node);
-        if (sourceClr is not null && Nullable.GetUnderlyingType(sourceClr) is not null) {
-            // The source is nullable and the expression may still be its heap-handle
-            // word (a call or member result): decode the handle as the nullable, not as
-            // the underlying number, or a present value becomes the handle's index.
-            var decoded = LocalType.Of(sourceClr).FromWord(value, sourceClr, ctx.HeapLocal);
-            return decoded.Type == nullable ? decoded : Convert(decoded, nullable);
-        }
-        if (value.Type == underlying)
-            return Convert(LocalType.AsWordType(value), nullable);
-        var sourceType = sourceClr is not null
-            ? Nullable.GetUnderlyingType(sourceClr) ?? sourceClr
-            : UnderlyingOf(node, value, ctx) ?? value.Type;
-        value = RingCodec.FromFrame(value, sourceType, underlying, ctx.HeapLocal);
+        value = RingCodec.FromFrame(value, UnderlyingOf(node, value, ctx) ?? value.Type, underlying, ctx.HeapLocal);
         return value.Type == nullable ? value : Convert(value, nullable);
     }
 

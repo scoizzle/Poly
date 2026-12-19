@@ -872,8 +872,18 @@ public static partial class AbiEmitter {
             && property.MemberTypeDefinition.GetRuntimeType() is { IsValueType: true } returnClr) {
             var raw = ctx.RingVar(resultSlot);
             var boxed = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(raw, typeof(int)));
-            steps.Add(Assign(raw, RingCodec.ToFrame(
-                Convert(boxed, returnClr), returnClr, ctx.HeapLocal)));
+            var converted = Condition(
+                Equal(Convert(boxed, typeof(object)), Constant(null, typeof(object))),
+                Default(returnClr),
+                Convert(boxed, returnClr));
+            if (Nullable.GetUnderlyingType(returnClr) is not null) {
+                var typed = ctx.RingVar(resultSlot, returnClr);
+                steps.Add(Assign(typed, converted));
+                steps.Add(typed);
+            }
+            else {
+                steps.Add(Assign(raw, RingCodec.ToFrame(converted, returnClr, ctx.HeapLocal)));
+            }
         }
         return Block(steps);
     }

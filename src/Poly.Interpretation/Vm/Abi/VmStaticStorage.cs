@@ -116,11 +116,6 @@ internal sealed class StaticState {
         return id;
     }
 
-    private readonly Dictionary<Node, Type?> _declaredReturns = new(ReferenceEqualityComparer.Instance);
-    internal void SetDeclaredReturn(Node body, Type? type) => _declaredReturns[body] = type;
-    internal Type? DeclaredReturnOf(Node body) =>
-        _declaredReturns.TryGetValue(body, out var type) ? type : null;
-
     internal ConditionalWeakTable<Node, Dictionary<CompilationMode, Action<VmState>[]>> Callables { get; } = new();
     internal List<(Node Key, CompilationMode Mode, AstTypeDefinition? Owner, Action<VmState>[] Slot)> Pending { get; } = [];
     internal List<(Node Key, CompilationMode Mode, AstTypeDefinition Owner, Action<VmState>[] Slot)> ClosedCallables { get; } = [];

@@ -8,7 +8,7 @@ namespace Poly.IntegrationTests.DomainModeling.Compile;
 /// </summary>
 public class ConstraintCoverageTests {
     [Test]
-    public async Task PolycMcp_PolyDefine_UsesStorageUnique_IsRejectedWithDMLIB001_AndKeepsTheRevision() {
+    public async Task PolyMcp_PolyDefine_UsesStorageUnique_IsRejectedWithDMLIB001_AndKeepsTheRevision() {
         const string Rejected = """
             domain StorageOnly
             uses storage
@@ -27,7 +27,7 @@ public class ConstraintCoverageTests {
             }
             """;
 
-        using var host = await PolycProcess.McpAsync();
+        using var host = await PolyProcess.McpAsync();
         await host.InitializeAsync();
         var opened = await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "StorageOnly" });
         var workspace = opened["state"]!["workspace"]!.GetValue<string>();

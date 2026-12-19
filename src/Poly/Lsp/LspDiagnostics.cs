@@ -2,14 +2,14 @@ using System.Text.Json.Nodes;
 
 using Poly.Compilation;
 
-namespace Polyc.Lsp;
+namespace Poly.Hosting.Lsp;
 
 /// <summary>
 /// The LSP spelling of <see cref="CompileDiagnostic"/>. Lossless: <see cref="FromLsp"/> returns the
-/// record <see cref="ToLsp"/> was given, so a client sees what <c>polyc check --format json</c> reports.
+/// record <see cref="ToLsp"/> was given, so a client sees what <c>poly check --format json</c> reports.
 /// </summary>
 public static class LspDiagnostics {
-    public const string Source = "polyc";
+    public const string Source = "poly";
 
     public static JsonObject ToLsp(CompileDiagnostic d) => new() {
         ["range"] = new JsonObject {

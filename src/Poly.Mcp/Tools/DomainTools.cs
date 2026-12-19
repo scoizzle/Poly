@@ -974,7 +974,7 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
             ? state.Domain.Extensions
             : store.ImplicitIds;
         // The harness catalog loads the libraries without host-file contributors; the check
-        // and produce rules are the ones polyc check and polyc build run.
+        // and produce rules are the ones poly check and poly build run.
         var compiler = new PolyCompiler(store.ModelCatalog, new SessionOptions(store.ModelCatalog, seed)) {
             DefaultDomainName = "Imported",
         };

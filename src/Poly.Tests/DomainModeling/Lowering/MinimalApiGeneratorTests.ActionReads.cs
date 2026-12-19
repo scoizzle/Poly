@@ -320,7 +320,7 @@ public partial class MinimalApiGeneratorTests {
     }
 
     /// <summary>Without a catalog the generator loads only the one-hop floor; production never builds one without. The host
-    /// contributor (the path <c>polyc</c> and the facade take) passes the lowered catalog, so it loads what the tree says: this
+    /// contributor (the path <c>poly</c> and the facade take) passes the lowered catalog, so it loads what the tree says: this
     /// fails if that argument is removed.</summary>
     [Test]
     public async Task ActionReads_HostContributorPath_PassesTheCatalog_SoTheTreeLoads() {
@@ -537,17 +537,17 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(failure.Message).Contains("a handler chain that registers further subscribers without end");
     }
 
-    /// <summary><c>polyc build</c> of the same document (with its <c>uses</c> lines) exits non-zero, writes nothing, and the error names the action.</summary>
+    /// <summary><c>poly build</c> of the same document (with its <c>uses</c> lines) exits non-zero, writes nothing, and the error names the action.</summary>
     [Test]
-    public async Task ActionReads_RefusedAction_FailsPolycBuild_WithAnErrorNamingTheAction() {
-        var dir = Path.Combine(Path.GetTempPath(), "polyc-refused-" + Guid.NewGuid().ToString("N"));
+    public async Task ActionReads_RefusedAction_FailsPolyBuild_WithAnErrorNamingTheAction() {
+        var dir = Path.Combine(Path.GetTempPath(), "poly-refused-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "tree.poly");
         File.WriteAllText(path, "domain Spawn\nuses http\nuses sqlite\n" + SpawnPoly["domain Spawn".Length..].TrimStart());
         var outDir = Path.Combine(dir, "out");
         var stdout = new StringWriter();
 
-        var exit = global::Polyc.PolycApp.Run(["build", path, "--out", outDir], TextReader.Null, false, stdout, new StringWriter());
+        var exit = global::Poly.Hosting.PolyApp.Run(["build", path, "--out", outDir], TextReader.Null, false, stdout, new StringWriter());
 
         await Assert.That(exit).IsEqualTo(1);
         await Assert.That(stdout.ToString()).Contains("Action 'Project.Start' cannot be served over HTTP");

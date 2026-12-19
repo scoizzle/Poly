@@ -150,11 +150,11 @@ public sealed class ContractBindScopeTests {
     }
 
     /// <summary>
-    /// The host half of "positioned": polyc maps the analysis node to a source span. A second
+    /// The host half of "positioned": poly maps the analysis node to a source span. A second
     /// bind on an action has a unique written path, so its span is the second declaration.
     /// </summary>
     [Test]
-    public async Task Polyc_PlacesSecondBindOnSameActionOnTheSecondDeclaration() {
+    public async Task Poly_PlacesSecondBindOnSameActionOnTheSecondDeclaration() {
         var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed));
         var result = compiler.Compile(SecondBindOnSameActionDsl, "bind-scope.poly");
 

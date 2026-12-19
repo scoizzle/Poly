@@ -318,7 +318,7 @@ def run(surface: int):
 
 def main() -> int:
     if not BIN.exists():
-        print(f"missing {BIN}; build polyc first", file=sys.stderr)
+        print(f"missing {BIN}; build poly first", file=sys.stderr)
         return 1
 
     summary = {}

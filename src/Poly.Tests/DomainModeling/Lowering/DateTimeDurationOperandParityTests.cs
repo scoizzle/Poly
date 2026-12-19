@@ -35,7 +35,7 @@ public class DateTimeDurationOperandParityTests {
     private static readonly TimeSpan Length = TimeSpan.FromMinutes(90);
     private static readonly DateTime Expected = Start + Length;
 
-    /// <summary>Accepted by analysis implies the simulator, the generated C# and <c>polyc check</c> accept too.</summary>
+    /// <summary>Accepted by analysis implies the simulator, the generated C# and <c>poly check</c> accept too.</summary>
     [Test]
     public async Task DateTimePlusDurationProperty_AnalysisAcceptanceHoldsAtEveryDoor() {
         var gate = GateParity.Check(PropertyDsl,

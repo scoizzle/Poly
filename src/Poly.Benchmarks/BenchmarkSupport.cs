@@ -68,7 +68,7 @@ public static class BenchmarkSupport {
     /// The session the invoke and analysis cases are built on: the define gate's authoring
     /// pipeline (<c>LibrarySelection.Load</c> with the authoring pack) with the product implicit set
     /// (<c>storage</c> plus <c>persistence</c>) as the seed when a document lists no
-    /// <c>uses</c>, so a bare corpus document gets the same libraries <c>polyc</c> gives it and
+    /// <c>uses</c>, so a bare corpus document gets the same libraries <c>poly</c> gives it and
     /// a <c>unique</c> property is not DMLIB001 (C-05). Every failure names the document path.
     /// </summary>
     public static DomainSession AuthoringSession(string text, string relativePath) {

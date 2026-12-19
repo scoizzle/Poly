@@ -198,7 +198,7 @@ public sealed class PublicNavigationClosureTests {
 
     // F4 (fix round 1), reshaped by L-22b: the navigation that used to be DMCON019 now compiles clean.
     [Test]
-    public async Task Polyc_WhenPublicEntityNavigatesToInternalEntity_CompilesClean() {
+    public async Task Poly_WhenPublicEntityNavigatesToInternalEntity_CompilesClean() {
         const string Dsl = """
             domain Test
 

@@ -39,7 +39,7 @@ public class PrimitiveVocabularyTests {
 
     [Test]
     public async Task ClrPrimitive_IsGone_FromEverySourceFile() {
-        var root = Poly.Tests.Polyc.PolycTestSupport.RepoRoot();
+        var root = Poly.Tests.Hosting.HostingTestSupport.RepoRoot();
         var word = new System.Text.RegularExpressions.Regex(@"\bClrPrimitive\b");
         var excluded = new[] { "src/Poly.Tests/", "src/Poly.IntegrationTests/", "src/Poly.Benchmarks/", "src/Poly.Demo/", "src/Poly.RestApi/" };
         var named = new[] { "src" }

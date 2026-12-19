@@ -1,14 +1,14 @@
 using System.Text;
 
-using Poly.Tests.Polyc;
+using Poly.Tests.Hosting;
 
-using Polyc;
+using Poly.Hosting;
 
 namespace Poly.Tests.Integration;
 
-/// <summary><c>polyc check &lt;file&gt;</c> through <see cref="PolycApp.Run"/> over a real file: a too-deep expression
+/// <summary><c>poly check &lt;file&gt;</c> through <see cref="PolyApp.Run"/> over a real file: a too-deep expression
 /// is a positioned DSL0001 (not an abort), and a leading UTF-8 BOM changes nothing but the file path.</summary>
-public class PolycCheckFileTests {
+public class PolyCheckFileTests {
     /// <summary>Length of a <c>not not ... Flag is true</c> chain. Before G-09 this aborted with exit 134 ("Stack overflow." in
     /// Poly.Grammar.Matcher) at 2000 and above; the expression driver's depth limit reports it as a positioned DSL0001 instead.</summary>
     private const int OverflowDepth = 20_000;
@@ -20,13 +20,13 @@ public class PolycCheckFileTests {
     private static (int Exit, string Out, string Err) Check(string path) {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var exit = PolycApp.Run(["check", path], new StringReader(""), false, stdout, stderr);
+        var exit = PolyApp.Run(["check", path], new StringReader(""), false, stdout, stderr);
         return (exit, stdout.ToString(), stderr.ToString());
     }
 
     [Test]
     public async Task Check_DeepNotChain_ReportsPositionedParseError() {
-        var dir = PolycTestSupport.TempDir();
+        var dir = HostingTestSupport.TempDir();
         try {
             var path = Path.Combine(dir, "deep.poly");
             File.WriteAllText(path, "domain Deep\n\nA: entity {\n  Flag: Boolean\n  Ok: policy { " + string.Concat(Enumerable.Repeat("not ", OverflowDepth)) + "Flag is true }\n}\n");
@@ -48,7 +48,7 @@ public class PolycCheckFileTests {
     /// them report the same thing, exit and all, with only the file path differing.</summary>
     [Test]
     public async Task Check_LeadingBomFile_MatchesNoBomFile() {
-        var dir = PolycTestSupport.TempDir();
+        var dir = HostingTestSupport.TempDir();
         try {
             var plain = Path.Combine(dir, "plain.poly");
             var bom = Path.Combine(dir, "bom.poly");

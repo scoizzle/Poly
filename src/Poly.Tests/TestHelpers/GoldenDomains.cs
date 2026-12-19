@@ -1,6 +1,6 @@
 using System.Globalization;
 
-using Poly.Tests.Polyc;
+using Poly.Tests.Hosting;
 
 namespace Poly.Tests.TestHelpers;
 
@@ -29,7 +29,7 @@ public sealed record GoldenDomain(string Name, string Path, bool Compiles) {
 /// </summary>
 public static class GoldenDomains {
     /// <summary>Repository root, the base every <see cref="GoldenDomain.Path"/> is relative to.</summary>
-    public static string RepoRoot { get; } = PolycTestSupport.RepoRoot();
+    public static string RepoRoot { get; } = HostingTestSupport.RepoRoot();
 
     /// <summary>Where unreproduced-in-suite bugs are parked; globbed, never listed.</summary>
     public static string SwarmDirectory { get; } =

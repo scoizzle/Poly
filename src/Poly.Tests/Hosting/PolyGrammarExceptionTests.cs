@@ -1,8 +1,8 @@
 using Poly.Grammar;
 
-namespace Poly.Tests.Polyc;
+namespace Poly.Tests.Hosting;
 
-public class PolycGrammarExceptionTests {
+public class PolyGrammarExceptionTests {
     [Test]
     public async Task Parse_UnexpectedCharacter_ThrowsGrammarExceptionWithPosition() {
         var text = "domain D\n\nE: entity {\n  a: Text @\n}\n";

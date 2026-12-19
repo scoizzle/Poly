@@ -231,7 +231,7 @@ public partial class MinimalApiGeneratorTests {
 
     /// <summary>#641: an entity whose create DTO would have no members takes no body parameter. The
     /// route used to bind <c>CartDto</c> and never declare the record, so the generated Web project
-    /// did not compile (CS0246) while polyc reported success.</summary>
+    /// did not compile (CS0246) while poly reported success.</summary>
     [Test]
     public async Task CreateRoute_EntityWithNoCreateMembers_BindsNoBody() {
         var d = ParseDomain("""

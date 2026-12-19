@@ -275,7 +275,7 @@ public sealed class LibraryCatalog {
 
     /// <summary>
     /// Why <paramref name="target"/> is not a host target this catalog declares, or null when it
-    /// is one or when there is no target. The one message every host reports: <c>polyc</c> as
+    /// is one or when there is no target. The one message every host reports: <c>poly</c> as
     /// <c>DSL0005</c>, an MCP host as an <see cref="ArgumentException"/>. Ids are case-sensitive,
     /// and a blank target is an error here, not "no target".
     /// </summary>

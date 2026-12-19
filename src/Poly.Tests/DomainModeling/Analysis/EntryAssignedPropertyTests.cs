@@ -282,7 +282,7 @@ public sealed class EntryAssignedPropertyTests {
     // ── Host placement ───────────────────────────────────────────────────────────────────
 
     [Test]
-    public async Task Polyc_PlacesDMEFF019OnTheInitializer() {
+    public async Task Poly_PlacesDMEFF019OnTheInitializer() {
         const string dsl = """
             domain D11
             Token: entity {

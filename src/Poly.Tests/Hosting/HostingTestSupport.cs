@@ -1,6 +1,6 @@
-namespace Poly.Tests.Polyc;
+namespace Poly.Tests.Hosting;
 
-internal static class PolycTestSupport {
+internal static class HostingTestSupport {
     public static string RepoRoot() {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Poly.slnx")))
@@ -25,7 +25,7 @@ internal static class PolycTestSupport {
             $"P{i}: entity {{\n  Name: Text\n  kids: many K{i}\n  Make: action {{\n    create in kids {{ }}\n  }}\n}}\n\nK{i}: entity {{\n  Need: Text\n}}\n"));
 
     public static string TempDir() {
-        var path = Path.Combine(Path.GetTempPath(), "polyc-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(Path.GetTempPath(), "poly-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         return path;
     }

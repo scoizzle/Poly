@@ -44,7 +44,7 @@ public static class PackOracleDomains {
         """,
         "/api/orders");
 
-    /// <summary>#559 Minimal reproduction. It has no <c>uses http</c>, so polyc emits no Program.cs and
+    /// <summary>#559 Minimal reproduction. It has no <c>uses http</c>, so poly emits no Program.cs and
     /// there is nothing to boot. It stays in the catalog so the issue is named, not forgotten.</summary>
     public static PackOracleDomain Logistics559 { get; } = new(
         "Logistics559",

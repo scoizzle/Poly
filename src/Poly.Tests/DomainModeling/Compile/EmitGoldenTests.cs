@@ -89,7 +89,7 @@ public sealed class EmitGoldenTests {
         await Assert.That(dbContext).DoesNotContain("HasColumnType(\"date\")");
     }
 
-    // Regenerate: polyc build src/Poly.RestApi/library.poly --out src
+    // Regenerate: poly build src/Poly.RestApi/library.poly --out src
     // (the compiler writes src/Library/; the files are renamed to src/Poly.RestApi/).
     [Test]
     public async Task LibraryDemo_DslCompilerOutput_MatchesCheckedInDemo() {

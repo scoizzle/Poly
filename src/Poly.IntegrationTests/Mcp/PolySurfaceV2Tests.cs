@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace Poly.IntegrationTests.Mcp;
 
 /// <summary>
-/// The stdio wire surface of the built server: started through <see cref="PolycProcess.McpAsync"/>, so every
+/// The stdio wire surface of the built server: started through <see cref="PolyProcess.McpAsync"/>, so every
 /// host holds a child slot and is killed as a tree on dispose. The in-process tool-object contract is
 /// <c>Poly.Tests.Mcp.PolySurfaceV2Tests</c>' job.
 /// </summary>
@@ -88,7 +88,7 @@ public class PolySurfaceV2Tests {
     /// <summary>Boots the built server over stdio and hands the script a tools/call function. Through the one
     /// runner: the child holds a gate slot, and its lifetime is bounded by the client's absolute limit.</summary>
     private static async Task WithStdioServerAsync(Func<Func<string, Dictionary<string, object?>, Task<JsonNode>>, Task> script) {
-        using var mcp = await PolycProcess.McpAsync(TimeSpan.FromSeconds(30));
+        using var mcp = await PolyProcess.McpAsync(TimeSpan.FromSeconds(30));
         await mcp.InitializeAsync("2024-11-05");
         await script(async (name, arguments) => await mcp.CallAsync("tools/call", new JsonObject {
             ["name"] = name,

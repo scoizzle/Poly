@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 
-namespace Polyc.Lsp;
+namespace Poly.Hosting.Lsp;
 
 /// <summary>Content-Length framed JSON-RPC over a pair of streams.</summary>
 internal sealed class LspTransport(Stream input, Stream output) {

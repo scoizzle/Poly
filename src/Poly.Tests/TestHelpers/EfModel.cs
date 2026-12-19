@@ -16,7 +16,7 @@ using Poly.Extensions.Product;
 namespace Poly.Tests.TestHelpers;
 
 /// <summary>
-/// The generated DbContext of a fixture, built in-process: polyc's own compile over the product catalog,
+/// The generated DbContext of a fixture, built in-process: poly's own compile over the product catalog,
 /// Roslyn-emitted into a collectible load context, instantiated over an open in-memory SQLite connection.
 /// The EF model (<see cref="Model"/>) is the authority for what the generator declared; the connection
 /// carries the schema EF creates from it (<see cref="Create"/> runs <c>EnsureCreated</c>), so a test can also
@@ -80,7 +80,7 @@ public sealed class EfModel : IDisposable {
                 .Compile(poly, name + ".poly");
             if (!result.Succeeded) {
                 throw new InvalidOperationException(
-                    "polyc refused the fixture: " + string.Join("; ", result.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
+                    "poly refused the fixture: " + string.Join("; ", result.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
             }
             return Compile(result.Files);
         })).Value;
@@ -90,7 +90,7 @@ public sealed class EfModel : IDisposable {
     /// <summary>
     /// The same in-process model for a domain a test builds through the model API, which is the only way a
     /// many-to-many navigation exists (the DSL cannot write one). The session is the product catalog's, so the
-    /// emitted files are the ones polyc produces for a document with the same <c>uses</c>; the domain's
+    /// emitted files are the ones poly produces for a document with the same <c>uses</c>; the domain's
     /// <see cref="Domain.Extensions"/> name them.
     /// </summary>
     public static EfModel Create(Domain domain) {
@@ -101,7 +101,7 @@ public sealed class EfModel : IDisposable {
         var result = PolyCompiler.Produce(session, bound, session.Analyze(bound));
         if (!result.Succeeded) {
             throw new InvalidOperationException(
-                "polyc refused the fixture: " + string.Join("; ", result.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
+                "poly refused the fixture: " + string.Join("; ", result.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
         }
         return Build(result.Files);
     }

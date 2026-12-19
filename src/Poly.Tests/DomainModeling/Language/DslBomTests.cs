@@ -5,15 +5,15 @@ using System.Text.Json.Nodes;
 using Poly.Compilation;
 using Poly.Grammar;
 using Poly.Extensions.Product;
-using Poly.Tests.Polyc;
+using Poly.Tests.Hosting;
 
-using Polyc;
+using Poly.Hosting;
 
 namespace Poly.Tests.DomainModeling.Language;
 
 /// <summary>
 /// A single leading UTF-8 BOM is an encoding artifact, not a character: the scanner skips it
-/// without moving line/column or any token's source offset, so <c>polyc check</c> (whose file
+/// without moving line/column or any token's source offset, so <c>poly check</c> (whose file
 /// reader strips the BOM) and <c>poly_define</c> (which receives the decoded string) accept the
 /// same bytes. A BOM anywhere else is a positioned error that names the code point.
 /// </summary>
@@ -84,14 +84,14 @@ public class DslBomTests {
     }
 
     [Test]
-    public async Task SameBomBytes_AcceptedByPolycCheckAndDefine() {
-        var dir = PolycTestSupport.TempDir();
+    public async Task SameBomBytes_AcceptedByPolyCheckAndDefine() {
+        var dir = HostingTestSupport.TempDir();
         var path = Path.Combine(dir, "bom.poly");
         File.WriteAllBytes(path, [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(Document)]);
 
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var exit = PolycApp.Run(["check", path], new StringReader(""), false, stdout, stderr);
+        var exit = PolyApp.Run(["check", path], new StringReader(""), false, stdout, stderr);
 
         await Assert.That(exit).IsEqualTo(0);
         await Assert.That(stderr.ToString()).IsEqualTo("");
@@ -130,8 +130,8 @@ public class DslBomTests {
 
     [Test]
     public async Task Parse_BomOnlyDocument_BehavesLikeEmptyDocument() {
-        var (emptyExit, emptyDiagnostics) = PolycCheck([]);
-        var (bomExit, bomDiagnostics) = PolycCheck([0xEF, 0xBB, 0xBF]);
+        var (emptyExit, emptyDiagnostics) = PolyCheck([]);
+        var (bomExit, bomDiagnostics) = PolyCheck([0xEF, 0xBB, 0xBF]);
 
         await Assert.That(bomExit).IsEqualTo(emptyExit);
         await Assert.That(Summarize(bomDiagnostics)).IsEqualTo(Summarize(emptyDiagnostics));
@@ -155,13 +155,13 @@ public class DslBomTests {
     private static string Replace(string path, string dsl) =>
         JsonSerializer.Serialize(new { op = "replace", path, dsl });
 
-    private static (int Exit, IReadOnlyList<CompileDiagnostic> Diagnostics) PolycCheck(byte[] bytes) {
-        var dir = PolycTestSupport.TempDir();
+    private static (int Exit, IReadOnlyList<CompileDiagnostic> Diagnostics) PolyCheck(byte[] bytes) {
+        var dir = HostingTestSupport.TempDir();
         var path = Path.Combine(dir, "doc.poly");
         File.WriteAllBytes(path, bytes);
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var exit = PolycApp.Run(
+        var exit = PolyApp.Run(
             ["check", path, "--format", "json"], new StringReader(""), false, stdout, stderr);
         var report = JsonNode.Parse(stdout.ToString())!.AsArray();
         return (exit, report.Select(d => DiagnosticFormat.FromJson(d!)).ToList());

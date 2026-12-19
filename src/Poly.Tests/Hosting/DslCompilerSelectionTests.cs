@@ -7,10 +7,10 @@ using CompileMode = Poly.DslCompiler.CompileMode;
 using Compiler = Poly.DslCompiler.DslCompiler;
 using DbmsPack = Poly.DslCompiler.DbmsPack;
 
-namespace Poly.Tests.Polyc;
+namespace Poly.Tests.Hosting;
 
 /// <summary>
-/// C-04: <c>DslCompiler</c> and polyc pick libraries through the one
+/// C-04: <c>DslCompiler</c> and poly pick libraries through the one
 /// <see cref="LibrarySelection"/> path. The facade owns no selection rule of its own.
 /// </summary>
 public sealed class DslCompilerSelectionTests {
@@ -74,7 +74,7 @@ public sealed class DslCompilerSelectionTests {
     }
 
     /// <summary>
-    /// C-04 row test (D2): the facade selects what polyc's session path selects. The oracle is an
+    /// C-04 row test (D2): the facade selects what poly's session path selects. The oracle is an
     /// independent compile of the document with the ids written out and no facade rule.
     /// </summary>
     [Test]
@@ -84,7 +84,7 @@ public sealed class DslCompilerSelectionTests {
     [Arguments(DbmsPack.Generic, new string[0])]
     [Arguments(DbmsPack.Generic, new[] { "temporal", "persistence" })]
     [Arguments(DbmsPack.Generic, new[] { "http" })]
-    public async Task DbMode_SelectsSameLibrariesAsPolyc(DbmsPack pack, string[] uses) {
+    public async Task DbMode_SelectsSameLibrariesAsPoly(DbmsPack pack, string[] uses) {
         var vendor = VendorId(pack);
         var catalog = ProductCatalog.Create(pack == DbmsPack.Generic ? "generic" : vendor);
         var viaFacade = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(Doc(uses), CompileMode.Db, pack);

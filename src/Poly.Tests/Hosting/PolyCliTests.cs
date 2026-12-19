@@ -2,11 +2,11 @@ using System.Text.Json.Nodes;
 
 using Poly.Compilation;
 
-using Polyc;
+using Poly.Hosting;
 
-namespace Poly.Tests.Polyc;
+namespace Poly.Tests.Hosting;
 
-public class PolycCliTests {
+public class PolyCliTests {
     private sealed class ThrowingReader : TextReader {
         public override string? ReadLine() => throw new InvalidOperationException("stdin was read");
         public override string ReadToEnd() => throw new InvalidOperationException("stdin was read");
@@ -16,7 +16,7 @@ public class PolycCliTests {
     private static (int Exit, string Out, string Err) Run(string[] args, string? stdin = null) {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var exit = PolycApp.Run(args, stdin is null ? new ThrowingReader() : new StringReader(stdin), stdin is not null, stdout, stderr);
+        var exit = PolyApp.Run(args, stdin is null ? new ThrowingReader() : new StringReader(stdin), stdin is not null, stdout, stderr);
         return (exit, stdout.ToString(), stderr.ToString());
     }
 
@@ -28,20 +28,20 @@ public class PolycCliTests {
 
     [Test]
     public async Task Check_Errors_ExitsOneAndWritesNothing() {
-        var dir = PolycTestSupport.TempDir();
-        var path = Write(dir, "broken.poly", PolycTestSupport.ManyErrors(2));
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "broken.poly", HostingTestSupport.ManyErrors(2));
         var (exit, stdout, _) = Run(["check", path]);
         await Assert.That(exit).IsEqualTo(1);
         await Assert.That(stdout).Contains($"{path}:");
         await Assert.That(stdout).Contains(": error DMEFF011: ");
         await Assert.That(Directory.GetFileSystemEntries(dir).Length).IsEqualTo(1);
-        await Assert.That(Directory.Exists("polyc-out")).IsFalse();
+        await Assert.That(Directory.Exists("poly-out")).IsFalse();
     }
 
     [Test]
     public async Task Check_WarningsOnly_ExitsZeroUnlessWarnAsError() {
-        var dir = PolycTestSupport.TempDir();
-        var path = Write(dir, "hotel.poly", PolycTestSupport.Hotel());
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "hotel.poly", HostingTestSupport.Hotel());
         var (exit, stdout, _) = Run(["check", path]);
         await Assert.That(exit).IsEqualTo(0);
         await Assert.That(stdout).Contains(": warning DMREL002: ");
@@ -52,8 +52,8 @@ public class PolycCliTests {
 
     [Test]
     public async Task Json_AndText_NameTheSameCodes() {
-        var dir = PolycTestSupport.TempDir();
-        var path = Write(dir, "broken.poly", PolycTestSupport.ManyErrors(12));
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "broken.poly", HostingTestSupport.ManyErrors(12));
         var text = Run(["check", path]).Out;
         var diagnostics = JsonNode.Parse(Run(["check", path, "--format", "json"]).Out)!.AsArray();
         await Assert.That(diagnostics.Count).IsGreaterThanOrEqualTo(12);
@@ -69,8 +69,8 @@ public class PolycCliTests {
 
     [Test]
     public async Task Build_WritesDomainDirectory() {
-        var dir = PolycTestSupport.TempDir();
-        var path = Write(dir, "orders.poly", PolycTestSupport.Orders);
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
         var outDir = Path.Combine(dir, "out");
         var (exit, _, _) = Run(["build", path, "--out", outDir]);
         await Assert.That(exit).IsEqualTo(0);
@@ -84,7 +84,7 @@ public class PolycCliTests {
     /// </summary>
     [Test]
     public async Task Build_SuccessSummary_NamesTheCompileDependencies() {
-        var dir = PolycTestSupport.TempDir();
+        var dir = HostingTestSupport.TempDir();
         var path = Write(dir, "compiled.poly", "domain Compiled\nuses sqlite\n\nWidget: entity {\n  Name: Text\n}\n");
         var outDir = Path.Combine(dir, "out");
         var (exit, stdout, _) = Run(["build", path, "--out", outDir]);
@@ -96,7 +96,7 @@ public class PolycCliTests {
 
     [Test]
     public async Task Build_ArtifactFilter_KeepsEachUnitsCatalog() {
-        var dir = PolycTestSupport.TempDir();
+        var dir = HostingTestSupport.TempDir();
         Write(dir, "alpha.poly", "domain Alpha\nuses sqlite\n\nWidget: entity {\n  Name: Text\n}\n");
         Write(dir, "beta.poly", "domain Beta\nuses sqlite\n\nGadget: entity {\n  Name: Text\n}\n");
         var outDir = Path.Combine(dir, "out");
@@ -113,8 +113,8 @@ public class PolycCliTests {
 
     [Test]
     public async Task Json_IsAnArrayOfRecords_AndBuildWritesPathsToStderr() {
-        var dir = PolycTestSupport.TempDir();
-        var path = Write(dir, "orders.poly", PolycTestSupport.Orders);
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
         var check = JsonNode.Parse(Run(["check", path, "--format", "json"]).Out);
         await Assert.That(check).IsTypeOf<JsonArray>();
 
@@ -126,8 +126,8 @@ public class PolycCliTests {
 
     [Test]
     public async Task Build_ArtifactFilter_WritesOnlyThatType() {
-        var dir = PolycTestSupport.TempDir();
-        var path = Write(dir, "orders.poly", PolycTestSupport.Orders);
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
         var outDir = Path.Combine(dir, "out");
         var (exit, _, _) = Run(["build", path, "--out", outDir, "--artifact", "analysis-report"]);
         await Assert.That(exit).IsEqualTo(0);
@@ -139,9 +139,9 @@ public class PolycCliTests {
 
     [Test]
     public async Task Build_PathCollision_FailsClosedWritingNothing() {
-        var dir = PolycTestSupport.TempDir();
-        Write(dir, "a.poly", PolycTestSupport.Orders);
-        Write(dir, "b.poly", PolycTestSupport.Orders);
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "a.poly", HostingTestSupport.Orders);
+        Write(dir, "b.poly", HostingTestSupport.Orders);
         var outDir = Path.Combine(dir, "out");
         var (exit, stdout, _) = Run(["build", dir, "--out", outDir]);
         await Assert.That(exit).IsEqualTo(1);
@@ -151,8 +151,8 @@ public class PolycCliTests {
 
     [Test]
     public async Task Directory_IsNotRecursive() {
-        var dir = PolycTestSupport.TempDir();
-        Write(dir, "a.poly", PolycTestSupport.Orders);
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "a.poly", HostingTestSupport.Orders);
         Directory.CreateDirectory(Path.Combine(dir, "sub"));
         Write(Path.Combine(dir, "sub"), "bad.poly", "not a domain @");
         var (exit, _, _) = Run(["check", dir]);
@@ -168,9 +168,9 @@ public class PolycCliTests {
 
     [Test]
     public async Task NoPaths_PipedStdin_IsOneDocument() {
-        var ok = Run(["check"], PolycTestSupport.Orders);
+        var ok = Run(["check"], HostingTestSupport.Orders);
         await Assert.That(ok.Exit).IsEqualTo(0);
-        var bad = Run(["check"], PolycTestSupport.ManyErrors(1));
+        var bad = Run(["check"], HostingTestSupport.ManyErrors(1));
         await Assert.That(bad.Exit).IsEqualTo(1);
         await Assert.That(bad.Out).Contains("<stdin>:");
     }
@@ -184,12 +184,12 @@ public class PolycCliTests {
 
     [Test]
     public async Task Check_TargetFlag_ForwardsTheHostFact() {
-        var dir = PolycTestSupport.TempDir();
+        var dir = HostingTestSupport.TempDir();
         var path = Write(dir, "posix.poly", "domain Shop\nuses posix\n\nOrder: entity { Total: Number }\n");
 
         // C-07 (ruling Q9): windows is not a shipped target, so the shipped catalog reports it as
         // unknown (DSL0005). The DMCON004 wrong-target behaviour is kept under test in
-        // PolycCompileTests on a catalog that declares windows.
+        // PolyCompileTests on a catalog that declares windows.
         var windows = Run(["check", path, "--target", "windows"]);
         await Assert.That(windows.Exit).IsEqualTo(1);
         await Assert.That(windows.Out).Contains("DSL0005");
@@ -201,8 +201,8 @@ public class PolycCliTests {
 
     [Test]
     public async Task Check_BogusTarget_ExitsOneListingKnownTargets() {
-        var dir = PolycTestSupport.TempDir();
-        var path = Write(dir, "orders.poly", PolycTestSupport.Orders);
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
 
         var control = Run(["check", path]);
         var bogus = Run(["check", path, "--target", "bogus"]);
@@ -216,9 +216,9 @@ public class PolycCliTests {
 
     [Test]
     public async Task Check_BogusTarget_TwoFiles_GivesOneRecordPerFile() {
-        var dir = PolycTestSupport.TempDir();
-        var a = Write(dir, "a.poly", PolycTestSupport.Orders);
-        var b = Write(dir, "b.poly", PolycTestSupport.Orders);
+        var dir = HostingTestSupport.TempDir();
+        var a = Write(dir, "a.poly", HostingTestSupport.Orders);
+        var b = Write(dir, "b.poly", HostingTestSupport.Orders);
 
         var records = JsonNode.Parse(Run(["check", a, b, "--target", "bogus", "--format", "json"]).Out)!.AsArray();
 
@@ -231,8 +231,8 @@ public class PolycCliTests {
 
     [Test]
     public async Task Build_WindowsTarget_IsErrorAndWritesNothing() {
-        var dir = PolycTestSupport.TempDir();
-        var path = Write(dir, "orders.poly", PolycTestSupport.Orders);
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
         var okOut = Path.Combine(dir, "ok-out");
         var badOut = Path.Combine(dir, "bad-out");
 
@@ -248,8 +248,8 @@ public class PolycCliTests {
 
     [Test]
     public async Task Check_BogusTarget_Json_IsOneUnplacedErrorRecord() {
-        var dir = PolycTestSupport.TempDir();
-        var path = Write(dir, "orders.poly", PolycTestSupport.Orders);
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
 
         var records = JsonNode.Parse(Run(["check", path, "--target", "bogus", "--format", "json"]).Out)!.AsArray();
 
@@ -263,18 +263,26 @@ public class PolycCliTests {
 
     [Test]
     public async Task Usage_NamesTargetFlag_AndNoUnshippedTarget() {
-        var (_, _, err) = Run([]);
+        var (rootExit, _, rootErr) = Run([]);
+        var (checkExit, checkOut, _) = Run(["check", "--help"]);
+        var (buildExit, buildOut, _) = Run(["build", "--help"]);
 
-        await Assert.That(err).Contains("Usage:");
-        await Assert.That(err).Contains("--target");
-        await Assert.That(err).DoesNotContain("windows");
+        await Assert.That(rootExit).IsEqualTo(1);
+        await Assert.That(rootErr).Contains("Usage:");
+        await Assert.That(rootErr).Contains("build");
+        await Assert.That(checkExit).IsEqualTo(0);
+        await Assert.That(buildExit).IsEqualTo(0);
+        await Assert.That(checkOut).Contains("--target");
+        await Assert.That(buildOut).Contains("--target");
+        await Assert.That(checkOut).DoesNotContain("windows");
+        await Assert.That(buildOut).DoesNotContain("windows");
     }
 
     /// <summary>C-07 pin: a known target is a host fact; it needs no loaded library to be accepted.</summary>
     [Test]
     public async Task Check_KnownTarget_NoLibraryLoaded_IsClean() {
-        var dir = PolycTestSupport.TempDir();
-        var path = Write(dir, "orders.poly", PolycTestSupport.Orders);
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
 
         var control = Run(["check", path]);
         var withTarget = Run(["check", path, "--target", "posix"]);
@@ -306,8 +314,8 @@ public class PolycCliTests {
     /// </summary>
     [Test]
     public async Task Build_NoUsesUniqueProperty_EmitsTheStoragePortGuard() {
-        var dir = PolycTestSupport.TempDir();
-        var path = Write(dir, "orders.poly", PolycTestSupport.Orders);
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
         var outDir = Path.Combine(dir, "out");
         var (exit, _, _) = Run(["build", path, "--out", outDir]);
         await Assert.That(exit).IsEqualTo(0);
@@ -325,8 +333,8 @@ public class PolycCliTests {
     /// </summary>
     [Test]
     public async Task Build_ExplicitSeedAuthoring_IsTheImplicitSet() {
-        var dir = PolycTestSupport.TempDir();
-        var path = Write(dir, "orders.poly", PolycTestSupport.UniquelessOrders);
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.UniquelessOrders);
 
         var explicitOut = Path.Combine(dir, "explicit");
         var (explicitExit, _, _) = Run(["build", path, "--out", explicitOut, "--seed", "authoring"]);
@@ -346,10 +354,125 @@ public class PolycCliTests {
 
     [Test]
     public async Task Check_UnknownUses_ReportsDsl0002() {
-        var dir = PolycTestSupport.TempDir();
+        var dir = HostingTestSupport.TempDir();
         var path = Write(dir, "x.poly", "domain D\nuses nope\nA: entity {\n  X: Text\n}\n");
         var (exit, stdout, _) = Run(["check", path]);
         await Assert.That(exit).IsEqualTo(1);
         await Assert.That(stdout).Contains($"{path}:2:6: error DSL0002: ");
+    }
+
+    [Test]
+    public async Task ValueOptions_WithoutValue_AreUsageErrors() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "broken.poly", HostingTestSupport.ManyErrors(1));
+
+        foreach (var args in new[] {
+            new[] { "build", path, "--out" },
+            new[] { "check", path, "--seed" },
+            new[] { "check", path, "--format" },
+            new[] { "check", path, "--verbosity" },
+        }) {
+            var (exit, stdout, _) = Run(args);
+            await Assert.That(exit).IsEqualTo(1).Because(string.Join(' ', args));
+            await Assert.That(stdout).IsEmpty().Because(string.Join(' ', args));
+        }
+    }
+
+    [Test]
+    public async Task AtPrefixedFileName_IsAPath_NotAResponseFile() {
+        const string name = "@at.poly";
+        File.WriteAllText(name, HostingTestSupport.Orders);
+        try {
+            var (exit, stdout, _) = Run(["check", name]);
+            await Assert.That(exit).IsEqualTo(0);
+            await Assert.That(stdout).IsEmpty();
+        }
+        finally {
+            File.Delete(name);
+        }
+    }
+
+    [Test]
+    public async Task RepeatedSingleValueOptions_LastWins() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
+
+        var format = Run(["check", path, "--format", "text", "--format", "json"]);
+        await Assert.That(format.Exit).IsEqualTo(0);
+        await Assert.That(JsonNode.Parse(format.Out)).IsTypeOf<JsonArray>();
+
+        var target = Run(["check", path, "--target", "windows", "--target", "posix"]);
+        await Assert.That(target.Exit).IsEqualTo(0);
+
+        var seed = Run(["check", path, "--seed", "language", "--seed", "authoring"]);
+        await Assert.That(seed.Exit).IsEqualTo(0);
+
+        var hotel = Write(dir, "hotel.poly", HostingTestSupport.Hotel());
+        var verbosity = Run(["check", hotel, "--verbosity", "info", "--verbosity", "hint"]);
+        await Assert.That(verbosity.Exit).IsEqualTo(0);
+        await Assert.That(verbosity.Out).Contains("DMAS001");
+
+        var firstOut = Path.Combine(dir, "first");
+        var lastOut = Path.Combine(dir, "last");
+        var build = Run(["build", path, "--out", firstOut, "--out", lastOut]);
+        await Assert.That(build.Exit).IsEqualTo(0);
+        await Assert.That(File.Exists(Path.Combine(lastOut, "Orders", "Order.cs"))).IsTrue();
+        await Assert.That(Directory.Exists(firstOut)).IsFalse();
+    }
+
+    [Test]
+    public async Task UnknownOptions_AreUsageErrors_NotPaths() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
+        var outDir = Path.Combine(dir, "out");
+
+        var bogus = Run(["build", path, "--out", outDir, "--bogus"]);
+        await Assert.That(bogus.Exit).IsEqualTo(1);
+        await Assert.That(bogus.Out).IsEmpty();
+        await Assert.That(Directory.Exists(outDir)).IsFalse();
+
+        var artifact = Run(["check", path, "--artifact", "file"]);
+        await Assert.That(artifact.Exit).IsEqualTo(1);
+        await Assert.That(artifact.Out).IsEmpty();
+    }
+
+    [Test]
+    public async Task Build_WithoutOut_RunsTheCompile() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "broken.poly", HostingTestSupport.ManyErrors(1));
+
+        var (exit, stdout, _) = Run(["build", path]);
+
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(stdout).Contains("DMEFF011");
+    }
+
+    [Test]
+    public async Task Build_NoPaths_PipedStdin_RunsTheCompile() {
+        var (exit, stdout, _) = Run(["build"], HostingTestSupport.ManyErrors(1));
+
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(stdout).Contains("DMEFF011");
+    }
+
+    [Test]
+    public async Task TrailingValueLessRepeats_AreUsageErrors() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
+        var outDir = Path.Combine(dir, "out");
+
+        var trailingOut = Run(["build", path, "--out", outDir, "--out"]);
+        await Assert.That(trailingOut.Exit).IsEqualTo(1);
+        await Assert.That(trailingOut.Out).IsEmpty();
+        await Assert.That(Directory.Exists(outDir)).IsFalse();
+
+        var trailingSeed = Run(["check", path, "--seed", "authoring", "--seed"]);
+        await Assert.That(trailingSeed.Exit).IsEqualTo(1);
+        await Assert.That(trailingSeed.Out).IsEmpty();
+
+        var trailingArtifact = Run(["build", path, "--out", outDir, "--artifact", "file", "--artifact"]);
+        await Assert.That(trailingArtifact.Exit).IsEqualTo(1);
+        await Assert.That(trailingArtifact.Out).IsEmpty();
+        await Assert.That(Directory.Exists(outDir)).IsFalse();
     }
 }

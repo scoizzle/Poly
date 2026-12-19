@@ -1,16 +1,17 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 using Poly.Compilation;
 using Poly.Mcp;
 using Poly.Extensions.Product;
-using Poly.Tests.Polyc;
+using Poly.Tests.Hosting;
 
-namespace Poly.IntegrationTests.Polyc;
+namespace Poly.IntegrationTests.Hosting;
 
-/// <summary>Scripted stdio client against the one host, <c>polyc mcp</c>. Started through
-/// <see cref="PolycProcess.McpAsync"/>, so each host holds a gate slot and is killed as a tree on dispose.</summary>
-public class PolycMcpTests {
+/// <summary>Scripted stdio client against the one host, <c>poly mcp</c>. Started through
+/// <see cref="PolyProcess.McpAsync"/>, so each host holds a gate slot and is killed as a tree on dispose.</summary>
+public class PolyMcpTests {
     private static readonly string[] SevenTools = [
         "poly_check", "poly_define", "poly_export", "poly_guide", "poly_inspect", "poly_simulate", "poly_workspace",
     ];
@@ -18,21 +19,21 @@ public class PolycMcpTests {
     private static async Task<string[]> ToolNamesAsync(McpClient host) =>
         [.. (await host.ToolsListAsync()).Select(t => t["name"]!.GetValue<string>()).Order(StringComparer.Ordinal)];
 
-    /// <summary>#758: <c>polyc mcp</c> is the only host, so <c>Poly.Mcp</c> is a class library — no entry point,
+    /// <summary>#758: <c>poly mcp</c> is the only host, so <c>Poly.Mcp</c> is a class library — no entry point,
     /// no forwarder program, no <c>OutputType</c>. The assembly itself stays (the tests and the tools need it).</summary>
     [Test]
     public async Task PolyMcp_HasNoEntryPoint_AndNoProgramFile() {
-        var root = PolycTestSupport.RepoRoot();
+        var root = HostingTestSupport.RepoRoot();
         await Assert.That(typeof(PolyMcpHost).Assembly.EntryPoint).IsNull();
         await Assert.That(File.Exists(Path.Combine(root, "src", "Poly.Mcp", "Program.cs"))).IsFalse();
         await Assert.That(File.ReadAllText(Path.Combine(root, "src", "Poly.Mcp", "Poly.Mcp.csproj"))).DoesNotContain("<OutputType>");
     }
 
     /// <summary>#758: the one MCP client config in the repo launches the host directly. The <c>--</c> is what
-    /// forwards <c>mcp</c> to polyc instead of to <c>dotnet run</c>.</summary>
+    /// forwards <c>mcp</c> to poly instead of to <c>dotnet run</c>.</summary>
     [Test]
-    public async Task OpencodeConfig_LaunchesPolycMcp() {
-        var text = File.ReadAllText(Path.Combine(PolycTestSupport.RepoRoot(), "opencode.jsonc"));
+    public async Task OpencodeConfig_LaunchesPolyMcp() {
+        var text = File.ReadAllText(Path.Combine(HostingTestSupport.RepoRoot(), "opencode.jsonc"));
         using var document = JsonDocument.Parse(text, new JsonDocumentOptions {
             CommentHandling = JsonCommentHandling.Skip,
             AllowTrailingCommas = true,
@@ -43,22 +44,33 @@ public class PolycMcpTests {
         await Assert.That(command.SequenceEqual(expected)).IsTrue();
     }
 
-    /// <summary>#758: the restart script rebuilds and kills the polyc host only. <c>polyc</c> is a general CLI, so
-    /// the host pattern keeps the <c>Poly/bin</c> anchor plus <c>$</c> and never matches a bare <c>polyc mcp</c>.</summary>
+    /// <summary>#758: the restart script rebuilds and kills the poly host only. <c>poly</c> is a general CLI, so
+    /// the host pattern keeps the <c>Poly/bin</c> anchor plus <c>$</c> and never matches a bare <c>poly mcp</c>.</summary>
     [Test]
-    public async Task RestartScript_TargetsOnlyThePolycHost() {
-        var script = File.ReadAllText(Path.Combine(PolycTestSupport.RepoRoot(), "scripts/restart-poly-mcp.sh"));
+    public async Task RestartScript_TargetsOnlyThePolyHost() {
+        var script = File.ReadAllText(Path.Combine(HostingTestSupport.RepoRoot(), "scripts/restart-poly-mcp.sh"));
         await Assert.That(script).Contains("src/Poly/Poly.csproj");
+        await Assert.That(script).Contains("Building poly (the only MCP host: poly mcp)");
         await Assert.That(script).DoesNotContain("Poly.Mcp");
+        await Assert.That(script).DoesNotContain("polyc");
         await Assert.That(script).Contains("Poly/bin.* mcp$");
-        await Assert.That(script).DoesNotContain("polyc mcp$");
+
+        var patterns = Regex.Matches(script, @"pkill -9 -f '([^']+)'")
+            .Select(match => match.Groups[1].Value)
+            .ToList();
+        await Assert.That(patterns.Count).IsEqualTo(2);
+        await Assert.That(patterns.Any(p => Regex.IsMatch("dotnet run --project ./src/Poly/Poly.csproj -- mcp", p))).IsTrue();
+        await Assert.That(patterns.Any(p => Regex.IsMatch("/repo/src/Poly/bin/Debug/net11.0/Poly mcp", p))).IsTrue();
+        await Assert.That(patterns.Any(p => Regex.IsMatch("dotnet run --project ./src/Poly/Poly.csproj -- check", p))).IsFalse();
+        await Assert.That(patterns.Any(p => Regex.IsMatch("/repo/src/Poly/bin/Debug/net11.0/Poly check", p))).IsFalse();
+        await Assert.That(patterns.Any(p => Regex.IsMatch("/Users/x/.dotnet/tools/poly mcp", p))).IsFalse();
     }
 
     /// <summary>The launch path opencode uses, <c>dotnet run --project … -- mcp</c>, serves the initialize result
     /// as the first stdout line: no MSBuild or host chatter on the stdio stream. A launch-path pin, green on master.</summary>
     [Test]
-    public async Task PolycMcp_DotnetRunNoBuild_ServesInitializeCleanly() {
-        var root = PolycTestSupport.RepoRoot();
+    public async Task PolyMcp_DotnetRunNoBuild_ServesInitializeCleanly() {
+        var root = HostingTestSupport.RepoRoot();
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
         var spec = new ChildSpec("run", [
             "--no-build",
@@ -67,11 +79,11 @@ public class PolycMcpTests {
             "--", "mcp",
         ]);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(120));
-        using var child = await PolycProcess.ManagedChild.StartAsync(spec, deadline.Token);
+        using var child = await PolyProcess.ManagedChild.StartAsync(spec, deadline.Token);
         using var rpc = new McpClient(child, TimeSpan.FromSeconds(120));
 
         await child.Process.StandardInput.WriteLineAsync("""
-            {"jsonrpc":"2.0","id":99,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"polyc-test","version":"1"}}}
+            {"jsonrpc":"2.0","id":99,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"poly-test","version":"1"}}}
             """.AsMemory(), deadline.Token);
         await child.Process.StandardInput.FlushAsync(deadline.Token);
         var first = await child.Process.StandardOutput.ReadLineAsync(deadline.Token);
@@ -88,13 +100,13 @@ public class PolycMcpTests {
     }
 
     [Test]
-    public async Task PolyDefine_FindingsUseTheCodesPolycCheckReports() {
-        var text = PolycTestSupport.ManyErrors(3);
+    public async Task PolyDefine_FindingsUseTheCodesPolyCheckReports() {
+        var text = HostingTestSupport.ManyErrors(3);
         var check = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)).Compile(text, "<input>");
         var expected = check.Diagnostics.Where(d => d.IsError).Select(d => d.Code).Distinct().Order(StringComparer.Ordinal).ToArray();
         await Assert.That(expected.Length).IsGreaterThan(0);
 
-        using var host = await PolycProcess.McpAsync();
+        using var host = await PolyProcess.McpAsync();
         await host.InitializeAsync();
         var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Broken" }))["state"]!["workspace"]!.GetValue<string>();
         var define = await host.ToolAsync("poly_define", new JsonObject { ["workspace"] = workspace, ["poly"] = text, ["apply"] = false });
@@ -111,7 +123,7 @@ public class PolycMcpTests {
 
     [Test]
     public async Task PolyDefine_PreAnalysisFailuresKeepCheckCodes() {
-        using var host = await PolycProcess.McpAsync();
+        using var host = await PolyProcess.McpAsync();
         await host.InitializeAsync();
         var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Broken" }))["state"]!["workspace"]!.GetValue<string>();
 
@@ -145,7 +157,7 @@ public class PolycMcpTests {
               Adult: policy { Age >= 18 }
             }
             """;
-        using var host = await PolycProcess.McpAsync();
+        using var host = await PolyProcess.McpAsync();
         await host.InitializeAsync();
         var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Clinic" }))
             ["state"]!["workspace"]!.GetValue<string>();
@@ -171,7 +183,7 @@ public class PolycMcpTests {
 
     [Test]
     public async Task PolyCheck_NumberComparison_ReturnsProven() {
-        using var host = await PolycProcess.McpAsync();
+        using var host = await PolyProcess.McpAsync();
         await host.InitializeAsync();
         var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "People" }))
             ["state"]!["workspace"]!.GetValue<string>();
@@ -187,14 +199,14 @@ public class PolycMcpTests {
 
     /// <summary>
     /// G-10 (#527): 500 nested parentheses are the positioned parse error DSL0001 through the one MCP host, and the
-    /// host keeps serving afterwards. New in G-10: G-09 pinned the same document through <c>polyc check</c> only.
+    /// host keeps serving afterwards. New in G-10: G-09 pinned the same document through <c>poly check</c> only.
     /// </summary>
     [Test]
     public async Task PolyDefine_500NestedParentheses_IsDsl0001_AndTheHostStaysAlive() {
         var text = "domain Deep\n\nA: entity {\n  Flag: Boolean\n  Ok: policy { "
             + new string('(', 500) + "Flag" + new string(')', 500) + " }\n}\n";
 
-        using var host = await PolycProcess.McpAsync();
+        using var host = await PolyProcess.McpAsync();
         await host.InitializeAsync();
         var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Deep" }))["state"]!["workspace"]!.GetValue<string>();
         var define = await host.ToolAsync("poly_define", new JsonObject { ["workspace"] = workspace, ["poly"] = text, ["apply"] = false });
@@ -210,7 +222,7 @@ public class PolycMcpTests {
 
     /// <summary>
     /// G-25 (#835): one document nested one statement past the limit is refused the same way by every door: the
-    /// compiler, <c>polyc check</c> and the MCP define path each report one DSL0001 with the statement limit's
+    /// compiler, <c>poly check</c> and the MCP define path each report one DSL0001 with the statement limit's
     /// message, on the 65th <c>if</c>.
     /// </summary>
     [Test]
@@ -226,12 +238,12 @@ public class PolycMcpTests {
         await Assert.That(expected.Line).IsEqualTo(line);
         await Assert.That(expected.Column).IsEqualTo(column);
 
-        var check = await PolycProcess.CheckTextAsync(text);
+        var check = await PolyProcess.CheckTextAsync(text);
         await Assert.That(check.IsAborted).IsFalse();
         await Assert.That(check.ExitCode).IsEqualTo(1);
         await Assert.That(check.Stdout).Contains($":{line}:{column}: error DSL0001: {Poly.Extensions.Dsl.DslLimits.StatementDepthDetail}");
 
-        using var host = await PolycProcess.McpAsync();
+        using var host = await PolyProcess.McpAsync();
         await host.InitializeAsync();
         var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Deep" }))["state"]!["workspace"]!.GetValue<string>();
         await AssertMatchesCheck(host, workspace, text);

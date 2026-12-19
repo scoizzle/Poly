@@ -8,7 +8,7 @@ using Poly.Extensions.Product;
 using Poly.Tests.DomainModeling.Parsing;
 
 using Poly.Interpretation;
-namespace Poly.Tests.Polyc;
+namespace Poly.Tests.Hosting;
 
 /// <summary>
 /// G-10 / OQ-4 and lock amendment 13: the ruled 256 nesting levels have to survive every pass that walks an expression

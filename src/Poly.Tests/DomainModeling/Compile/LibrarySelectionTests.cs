@@ -326,17 +326,17 @@ public sealed class LibrarySelectionTests {
 
     /// <summary>
     /// C-03 R3 (A4): the implicit set is exactly <c>[storage, persistence]</c> for the
-    /// constant, the polyc factory, an MCP session, and the DslCompiler's own seed path.
+    /// constant, the poly factory, an MCP session, and the DslCompiler's own seed path.
     /// </summary>
     [Test]
-    public async Task ImplicitIds_AreExactlyStorageAndPersistence_ForMcpPolycAndDslCompiler() {
+    public async Task ImplicitIds_AreExactlyStorageAndPersistence_ForMcpPolyAndDslCompiler() {
         string[] expected = ["storage", "persistence"];
 
         await Assert.That(ProductCatalog.ImplicitIds).IsEquivalentTo(expected);
 
-        var polyc = global::Polyc.Options.CreateCompiler(null)
+        var poly = global::Poly.Hosting.Options.CreateCompiler(null)
             .Compile("domain D\nA: entity {\n  X: Text\n}\n", "x.poly");
-        await Assert.That(polyc.Session!.Extensions).IsEquivalentTo(expected);
+        await Assert.That(poly.Session!.Extensions).IsEquivalentTo(expected);
 
         var store = NewMcpStore();
         var (_, state) = store.Create("D");
@@ -350,27 +350,27 @@ public sealed class LibrarySelectionTests {
     }
 
     /// <summary>
-    /// C-03 R4 (A2): polyc and an MCP session load the same libraries for one document —
+    /// C-03 R4 (A2): poly and an MCP session load the same libraries for one document —
     /// the implicit set when it lists no <c>uses</c>, and the document's own list when it does.
     /// </summary>
     [Test]
-    public async Task PolycAndMcpSessions_LoadIdenticalLibrariesForOneDocument() {
+    public async Task PolyAndMcpSessions_LoadIdenticalLibrariesForOneDocument() {
         const string NoUses = "domain Doc\nA: entity {\n  X: Text\n}\n";
-        var polyc = global::Polyc.Options.CreateCompiler(null).Compile(NoUses, "doc.poly");
-        await Assert.That(polyc.Succeeded).IsTrue();
+        var poly = global::Poly.Hosting.Options.CreateCompiler(null).Compile(NoUses, "doc.poly");
+        await Assert.That(poly.Succeeded).IsTrue();
 
         var (id, _) = McpTestTools.Store.Create("Doc");
         await Assert.That(McpTestTools.Store.TryGet(id, out var created)).IsTrue();
-        await Assert.That(created.Modeling.Extensions).IsEquivalentTo(polyc.Session!.Extensions);
-        await Assert.That(created.Domain.Extensions).IsEquivalentTo(polyc.Session!.Extensions);
+        await Assert.That(created.Modeling.Extensions).IsEquivalentTo(poly.Session!.Extensions);
+        await Assert.That(created.Domain.Extensions).IsEquivalentTo(poly.Session!.Extensions);
 
         const string UsesSqlite = "domain S\nuses sqlite\n\nA: entity {\n  X: Text\n}\n";
-        var polycSqlite = global::Polyc.Options.CreateCompiler(null).Compile(UsesSqlite, "s.poly");
-        await Assert.That(polycSqlite.Succeeded).IsTrue();
+        var polySqlite = global::Poly.Hosting.Options.CreateCompiler(null).Compile(UsesSqlite, "s.poly");
+        await Assert.That(polySqlite.Succeeded).IsTrue();
         await Assert.That(McpTestTools.Surface.Define(id, UsesSqlite).Success).IsTrue();
         await Assert.That(McpTestTools.Store.TryGet(id, out var applied)).IsTrue();
         await Assert.That(applied.Domain.Extensions).IsEquivalentTo(new[] { "sqlite" });
-        await Assert.That(applied.Modeling.Extensions).IsEquivalentTo(polycSqlite.Session!.Extensions);
+        await Assert.That(applied.Modeling.Extensions).IsEquivalentTo(polySqlite.Session!.Extensions);
     }
 
     /// <summary>C-03 R5: a bare session loads no implicit libraries (C-05's entry point).</summary>
@@ -652,7 +652,7 @@ public sealed class LibrarySelectionTests {
     /// <c>persistence</c> to the applied document, so the document names both libraries and the
     /// export still guards <c>unique</c> through the storage port. <c>uses storage</c> alone is
     /// <c>DMLIB001</c> at define time (pinned by
-    /// <c>ConstraintCoverageTests.PolycMcp_PolyDefine_UsesStorageUnique_IsRejectedWithDMLIB001_AndKeepsTheRevision</c>).
+    /// <c>ConstraintCoverageTests.PolyMcp_PolyDefine_UsesStorageUnique_IsRejectedWithDMLIB001_AndKeepsTheRevision</c>).
     /// </summary>
     [Test]
     public async Task UsesStoragePlusPersistence_McpCSharpExport_GuardsUnique() {

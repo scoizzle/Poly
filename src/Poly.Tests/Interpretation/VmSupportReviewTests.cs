@@ -184,6 +184,82 @@ public class VmSupportReviewTests {
     }
 
     [Test]
+    public async Task InterfaceProperty_UntaggedHostBag_ComputedImplementer_FailsClosed() {
+        var source = Declare(DoubledInterface(), ComputedBox());
+        var d = new Parameter("d", N("IDoubled"));
+        Node body = new Member(d, "Doubled");
+        var analysis = CSharpInterpreter.Analyze(body, source);
+        var program = Interpreter.Compile(body, analysis, [d], CompilationMode.Normal);
+        var bag = new Dictionary<string, object?>(StringComparer.Ordinal) { ["_value"] = 21L };
+
+        await Assert.That(() => CSharpInterpreter.Execute(program, s => s.SetArgs(null, bag)))
+            .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task InterfaceProperty_UntaggedHostBag_AllAutoImplementers_ReadsBagKey() {
+        var iface = new TypeDefinitionNode(
+            "IVal",
+            "Sample",
+            Form: TypeDeclarationForm.Interface,
+            Properties: [new PropertyDefinitionNode("Value", TypeReference.To(typeof(long)))]);
+        var auto = new TypeDefinitionNode(
+            "AutoBox",
+            "Sample",
+            Constructors: [new ConstructorDefinitionNode()],
+            Interfaces: [N("IVal")],
+            Properties: [
+                new PropertyDefinitionNode(
+                    "Value",
+                    TypeReference.To(typeof(long)),
+                    Getter: new PropertyGetterDefinitionNode(),
+                    Setter: new PropertySetterDefinitionNode())
+            ]);
+        var source = Declare(iface, auto);
+        var d = new Parameter("d", N("IVal"));
+        Node body = new Member(d, "Value");
+        var analysis = CSharpInterpreter.Analyze(body, source);
+        var program = Interpreter.Compile(body, analysis, [d], CompilationMode.Normal);
+        var bag = new Dictionary<string, object?>(StringComparer.Ordinal) { ["Value"] = 42L };
+
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(null, bag));
+        await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
+    }
+
+    [Test]
+    public async Task CyclicStaticInit_ReentrantReadSeesDefault() {
+        var a = new TypeDefinitionNode(
+            "A",
+            "Sample",
+            Fields: [
+                new FieldDefinitionNode(
+                    "X",
+                    TypeReference.To(typeof(long)),
+                    DefaultValue: new Add(new Member(new TypeReference("Sample.B"), "Y"), new Constant(1L)),
+                    IsStatic: true)
+            ]);
+        var b = new TypeDefinitionNode(
+            "B",
+            "Sample",
+            Fields: [
+                new FieldDefinitionNode(
+                    "Y",
+                    TypeReference.To(typeof(long)),
+                    DefaultValue: new Add(new Member(new TypeReference("Sample.A"), "X"), new Constant(1L)),
+                    IsStatic: true)
+            ]);
+        var source = Declare(a, b);
+        var x = new Variable("x");
+        var program = new Block([
+            new Assignment(x, new Member(new TypeReference("Sample.A"), "X")),
+            new Add(new Multiply(x, new Constant(10L)), new Member(new TypeReference("Sample.B"), "Y"))
+        ], [x]);
+
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program, source));
+        await Assert.That(exec.GetValue<long>()).IsEqualTo(21L);
+    }
+
+    [Test]
     public async Task FailedStaticInitializer_RerunInSameScope_ThrowsTypeInitializationException() {
         var broken = new TypeDefinitionNode(
             "Z",

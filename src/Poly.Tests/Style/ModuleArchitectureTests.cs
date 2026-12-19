@@ -209,7 +209,10 @@ public class ModuleArchitectureTests {
     [Test]
     public async Task Guard_RejectsReintroducedPolyRuntimeProjectOrReference() {
         var offenders = new List<string>();
-        if (Directory.Exists(Path.Combine(Repo, "src", "Poly.Runtime")))
+        // Ignored bin/obj left behind by an earlier build are not a reintroduction.
+        var runtimeDirectory = Path.Combine(Repo, "src", "Poly.Runtime");
+        if (Directory.Exists(runtimeDirectory)
+            && Directory.EnumerateFiles(runtimeDirectory, "*", SearchOption.AllDirectories).Any(file => !IsBuildOutput(file)))
             offenders.Add("src" + "/Poly.Runtime exists");
         foreach (var project in SolutionProjects().Where(project => project.Name == "Poly.Runtime"))
             offenders.Add($"{project.RelativePath}: Poly.Runtime is in Poly.slnx");

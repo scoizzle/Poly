@@ -1418,8 +1418,10 @@ internal static class MethodInvocationSemanticResolver {
 
     private static ITypeDefinition EffectiveDeclaringType(ITypeMethod method, ITypeSystem system) {
         if (method is AstMethodDefinition { DefinitionNode.IsOverride: true } astOverride) {
+            // Each step moves strictly up the base chain, and analysis rejects circular
+            // inheritance before this pass, so the walk ends without a depth bound.
             var current = astOverride;
-            for (var depth = 0; depth < 64; depth++) {
+            while (true) {
                 if (!current.DefinitionNode.IsOverride)
                     return current.DeclaringTypeDefinition;
                 // The overridden declaration may sit any number of levels up: a class between
@@ -1437,7 +1439,6 @@ internal static class MethodInvocationSemanticResolver {
                 }
                 return overridden.DeclaringTypeDefinition;
             }
-            return current.DeclaringTypeDefinition;
         }
         if (method is ClrMethod clrMethod) {
             var baseDefinition = clrMethod.MethodInfo.GetBaseDefinition();
@@ -1486,11 +1487,7 @@ internal static class MethodInvocationSemanticResolver {
         ITypeDefinition candidateDerived, ITypeDefinition candidateBase, ITypeSystem system) {
         if (TypeDefinitionExtensions.IsSameType(candidateDerived, candidateBase))
             return false;
-        var current = candidateDerived;
-        for (var depth = 0; depth < 128; depth++) {
-            current = BaseTypeOf(current, system);
-            if (current is null)
-                break;
+        for (var current = BaseTypeOf(candidateDerived, system); current is not null; current = BaseTypeOf(current, system)) {
             if (TypeDefinitionExtensions.IsSameType(current, candidateBase))
                 return true;
         }

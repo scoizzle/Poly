@@ -126,6 +126,17 @@ public class DerivedOverloadResolutionVmTests {
     }
 
     [Test]
+    public async Task OverrideChainDeeperThan64Levels_IsAttributedToOriginalDeclaration_OnVm() {
+        // Roslyn, with L0's methods virtual: new L65().M(1) binds L0.M(int) at any depth.
+        var source = new System.Text.StringBuilder();
+        source.AppendLine("public class L0 { public L0() { } public string M(int x) { return \"L0.M(int)\"; } public string M(long x) { return \"L0.M(long)\"; } }");
+        for (var i = 1; i <= 65; i++)
+            source.AppendLine($"public class L{i} : L{i - 1} {{ public L{i}() {{ }} public override string M(long x) {{ return \"L{i}.M(long)\"; }} }}");
+        source.AppendLine("public class Ops { public Ops() { } public static string Run() { return new L65().M(1); } }");
+        await AssertVm(source.ToString(), "L0.M(int)");
+    }
+
+    [Test]
     public async Task OverrideChain_EachOverrideAttributedToItsOriginalDeclaration_OnVm() {
         // Roslyn, with A's methods virtual: new D().M(1) binds B's override of A.M(int).
         const string source = """

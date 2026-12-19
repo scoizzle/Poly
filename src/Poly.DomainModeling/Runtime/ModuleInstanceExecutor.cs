@@ -92,7 +92,7 @@ public sealed partial class ModuleInstanceExecutor {
     private static Activity? BeginOperationTrace(string kind, string entity, string method) {
         if (!VmTracer.Source.HasListeners())
             return null;
-        var activity = VmTracer.Source.StartActivity($"module.{kind}", ActivityKind.Internal, parentId: string.Empty);
+        var activity = VmTracer.Source.StartActivity($"module.{kind}", ActivityKind.Internal);
         if (activity is null)
             return null;
         if (!activity.IsAllDataRequested) {

@@ -201,24 +201,20 @@ public class VmTracerTests {
     }
 
     [Test]
+    [NotInParallel]
     public async Task PlainHostListener_WithoutTestHelper_SeesRunCallAndStatementEvents() {
         var activityNames = new List<string>();
         var eventNames = new List<string>();
         var captured = new List<Activity>();
-        var current = new AsyncLocal<bool> { Value = true };
         using var listener = new ActivityListener {
             ShouldListenTo = source => source.Name == VmTracer.SourceName,
             Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
-                current.Value ? ActivitySamplingResult.AllDataAndRecorded : ActivitySamplingResult.None,
+                ActivitySamplingResult.AllDataAndRecorded,
             ActivityStarted = activity => {
-                if (!current.Value)
-                    return;
                 activityNames.Add(activity.OperationName);
                 captured.Add(activity);
             },
             ActivityStopped = activity => {
-                if (!current.Value)
-                    return;
                 foreach (var evt in activity.Events)
                     eventNames.Add(activity.OperationName + ":" + evt.Name);
             },
@@ -273,6 +269,7 @@ public class VmTracerTests {
     }
 
     [Test]
+    [NotInParallel]
     public async Task PropagationDataListener_DoesNotEnableTracing() {
         var eventNames = new List<string>();
         var current = new AsyncLocal<bool> { Value = true };

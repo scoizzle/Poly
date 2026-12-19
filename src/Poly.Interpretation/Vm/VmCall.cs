@@ -18,6 +18,14 @@ namespace Poly.Interpretation.Vm;
 /// catch-and-rethrow in this frame would make a deep unwind cost thousands of bytes
 /// per live level, so the refusal thrown for a chain too deep could overflow the very
 /// stack it protects (#1115).
+///
+/// The depth guard checks <see cref="VmValueStack.Limit"/>, which normally keeps
+/// <see cref="VmValueStack.UnwindReserve"/> slots below the backing array for
+/// unwind. On a refusal the guard raises the limit to the whole array before throwing
+/// <see cref="VmStackOverflowException"/>, so a guest finally (an action-scope
+/// rollback) can still make its own calls and restore touched objects while the stack
+/// pointer sits at the refused frame's parent. The stack's reset and the entry
+/// point's finally restore the normal limit.
 /// </remarks>
 internal static class VmCall {
     /// <summary>Previous FP and saved SP precede the argument slots.</summary>
@@ -32,12 +40,6 @@ internal static class VmCall {
 
     /// <summary>Total stack slots a frame starting at <paramref name="callSp"/> needs.</summary>
     public static int Extent(int argumentCount) => HeaderSize + ArgumentSlots(argumentCount);
-
-    /// <summary>Slots kept free when the value-stack depth guard refuses a call,
-    /// so a guest finally (an action-scope rollback) can still make its own
-    /// small calls and the typed depth refusal is not masked by a second
-    /// overflow during unwind.</summary>
-    private const int DepthGuardHeadroom = 16;
 
     /// <summary>The frame protocol with its argument words named one by one, so a call
     /// site allocates nothing to make the call. One overload per arity the emitter passes
@@ -140,8 +142,13 @@ internal static class VmCall {
         var stack = state.Stack;
         int callSp = stack.StackPointer;
         int need = callSp + Extent(args.Length);
-        if (need > stack.RawSlots.Length - DepthGuardHeadroom)
+        if (need > stack.Limit) {
+            // Release the reserve before the typed refusal propagates: guest finally blocks
+            // (an action-scope rollback) still run and may make their own calls while the
+            // stack pointer is parked at the refused frame's parent.
+            stack.AllowUnwind();
             throw new VmStackOverflowException("VM: value stack overflow.");
+        }
         stack.SetStackPointer(need);
 
         var slots = stack.RawSlots;

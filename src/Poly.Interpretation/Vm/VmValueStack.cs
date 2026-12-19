@@ -8,8 +8,19 @@ namespace Poly.Interpretation.Vm;
 /// by doubling when full and returns its buffer to the pool on <see cref="Dispose"/>.
 /// </remarks>
 public sealed class VmValueStack : IDisposable {
+    /// <summary>Slots above <see cref="Limit"/> that a depth refusal releases to
+    /// unwind: the typed overflow is thrown before a call frame is written, and the
+    /// guest finally blocks (an action-scope rollback) then run with the reserve free.
+    /// The reserve is restored when the stack resets or a run ends.</summary>
+    internal const int UnwindReserve = 64;
+
     private long[] _slots;
     private bool _disposed;
+
+    /// <summary>Highest stack pointer a call frame may use. Normally <see cref="RawSlots"/>
+    /// length less <see cref="UnwindReserve"/>; a depth refusal raises it to the array
+    /// length so unwind can spend the reserve, until the stack resets or the run ends.</summary>
+    internal int Limit { get; private set; }
 
     /// <summary>True once <see cref="Dispose"/> has returned the backing array to the pool.</summary>
     public bool IsDisposed => _disposed;
@@ -18,7 +29,15 @@ public sealed class VmValueStack : IDisposable {
     public VmValueStack(int initialSlots) {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(initialSlots, nameof(initialSlots));
         _slots = Rent(initialSlots);
+        RestoreLimit();
     }
+
+    /// <summary>Raises the call-frame limit to the whole backing array for one unwind.
+    /// Idempotent: a second refusal while unwinding sees the same whole-array bound.</summary>
+    internal void AllowUnwind() => Limit = _slots.Length;
+
+    /// <summary>Returns the call-frame limit to the normal reserve after a run or reset.</summary>
+    internal void RestoreLimit() => Limit = Math.Max(0, _slots.Length - UnwindReserve);
 
     /// <summary>Current stack height (number of elements).</summary>
     public int StackPointer { get; private set; }
@@ -81,9 +100,13 @@ public sealed class VmValueStack : IDisposable {
         StackPointer = value;
     }
 
-    /// <summary>Resets the stack pointer to 0 without clearing the backing array.
-    /// Does not return the buffer to the pool — call <see cref="Dispose"/> for that.</summary>
-    public void Reset() => StackPointer = 0;
+    /// <summary>Resets the stack pointer to 0 without clearing the backing array, and
+    /// returns the call-frame limit to its normal unwind reserve. Does not return the
+    /// buffer to the pool — call <see cref="Dispose"/> for that.</summary>
+    public void Reset() {
+        StackPointer = 0;
+        RestoreLimit();
+    }
 
     /// <summary>Returns the backing array to the shared <see cref="ArrayPool{long}"/>.
     /// After disposal the stack must not be used.</summary>
@@ -101,6 +124,7 @@ public sealed class VmValueStack : IDisposable {
         Array.Copy(_slots, grown, StackPointer);
         var previous = _slots;
         _slots = grown;
+        RestoreLimit();
         ArrayPool<long>.Shared.Return(previous, clearArray: true);
     }
 

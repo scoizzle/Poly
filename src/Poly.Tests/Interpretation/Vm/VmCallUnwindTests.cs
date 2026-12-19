@@ -81,6 +81,47 @@ public class VmCallUnwindTests {
         await Assert.That(debugHook).IsTypeOf<VmStackOverflowException>();
     }
 
+    [Test]
+    public async Task DepthRefusal_UnwindFinally_CanSpendMoreThanOldHeadroom_AndRestoresLimit() {
+        var chainCompletions = 0;
+        Action<VmState>? chain = null;
+        chain = state => {
+            var remaining = state.Stack.RawSlots[state.FramePos];
+            if (remaining > 0)
+                VmCall.Invoke(state, chain!, remaining - 1);
+            else
+                chainCompletions++;
+        };
+        var entered = 0;
+        Action<VmState>? down = null;
+        down = state => {
+            entered++;
+            try {
+                VmCall.Invoke(state, down!, 0L);
+            }
+            finally {
+                // 33 slots deep: beyond the old 16-slot headroom, inside the unwind reserve.
+                VmCall.Invoke(state, chain!, 10L);
+            }
+        };
+        using var vmState = new VmState(new VmProgram(down, 0), 256);
+        var normalLimit = vmState.Stack.Limit;
+
+        Exception? failure = null;
+        try {
+            CSharpInterpreter.Execute(vmState);
+        }
+        catch (VmStackOverflowException ex) {
+            failure = ex;
+        }
+
+        await Assert.That(failure).IsTypeOf<VmStackOverflowException>();
+        await Assert.That(entered).IsGreaterThan(0);
+        await Assert.That(chainCompletions).IsEqualTo(entered);
+        await Assert.That(vmState.Stack.StackPointer).IsEqualTo(0);
+        await Assert.That(vmState.Stack.Limit).IsEqualTo(normalLimit);
+    }
+
     private static Exception? RunOnHugeStack(VmProgram program, int mode) {
         Exception? failure = null;
         var thread = new Thread(() => {

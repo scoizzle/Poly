@@ -106,8 +106,10 @@ public sealed class VmIterator<T> : IEnumerable<T>, IEnumerator<T> {
         int callSp = stack.StackPointer;
         int framePos = VmCall.FramePointer(callSp);
         int need = framePos + frame.Length;
-        if (need > stack.RawSlots.Length)
+        if (need > stack.Limit) {
+            stack.AllowUnwind();
             throw new VmStackOverflowException("VM: value stack overflow.");
+        }
         stack.SetStackPointer(need);
 
         var slots = stack.RawSlots;

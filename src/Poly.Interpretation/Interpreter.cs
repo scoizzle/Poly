@@ -509,6 +509,7 @@ public static class Interpreter {
             throw;
         }
         finally {
+            state.Stack.RestoreLimit();
             if (trace is not null) {
                 state.TraceActive = previousTraceActive;
                 VmTracer.ExitRun(state, trace);

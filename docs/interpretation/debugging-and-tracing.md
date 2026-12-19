@@ -205,10 +205,10 @@ A host subscribes a standard `ActivityListener` to `VmTracer.SourceName`
 (`Poly.Interpretation.Vm`). Tracing turns on only when `StartActivity` returns an
 Activity with `IsAllDataRequested` true (`AllData` or `AllDataAndRecorded`); a
 listener returning only `PropagationData` gets no statement/call events and the
-VM stays on its untraced path. A VM run starts a new root trace unless it is
-nested under another VM/simulation activity. In tests, `VmTraceCapture` wraps the
-listener and returns `None` outside its own `AsyncLocal` test context so parallel
-tests stay isolated:
+VM stays on its untraced path. A VM run follows normal `Activity.Current`
+parenting: nested under another VM/simulation activity, or under any ambient
+Activity otherwise. In tests, `VmTraceCapture` wraps the listener and returns
+`None` outside its own `AsyncLocal` test context so parallel tests stay isolated:
 
 ```csharp
 using var capture = VmTraceCapture.Start();
@@ -240,9 +240,13 @@ Tracing composes with `VmDebugger`: the tracer keeps a separate hook beside
 combined hook, so both observe the same run without clobbering each other and
 `DebugHook` remains the debugger's own hook. Hook-guarded frame copies check
 `FP + FrameSlotHighWater <= slots.Length` and fail closed with
-`VmStackOverflowException` instead of an index error. A value-stack depth refusal
-reserves 16 slots for unwind so a guest action-scope rollback can complete and
-restore touched objects; a rollback needing more still fails closed.
+`VmStackOverflowException` instead of an index error. A callable frame's locals
+start after `VmCall.ArgumentSlots`, so a hook frame copy never overwrites the
+callee's argument/result word. `VmValueStack.Limit` keeps a 64-slot unwind reserve
+below the backing array; a depth refusal opens `Limit` to the whole array so a
+guest action-scope rollback can complete and restore touched objects, and
+`VmValueStack.Reset`/`Interpreter.RunDelegate` restore the normal limit; a
+rollback past the array still fails closed.
 
 ### Domain simulations
 

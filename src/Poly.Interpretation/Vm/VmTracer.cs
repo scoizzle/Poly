@@ -12,10 +12,10 @@ namespace Poly.Interpretation.Vm;
 /// receives one <c>vm.run</c> root per Normal-mode run, a <c>vm.call</c> child
 /// per VM method or lambda call, a <c>statement</c> event per statement with
 /// node and decoded-local tags, and an <c>exception</c> event with Error status
-/// when a run or call throws. With no listener or attachment the VM's call gate
-/// stays on the untraced path and its statement hook is null; the emitter emits no
-/// tracing code for either mode, and <see cref="CompilationMode.NoDebug"/> never
-/// creates trace activities.</summary>
+/// when a run or call throws. With no listener the VM's call gate stays on the
+/// untraced path and its statement hook is null; the emitter emits no tracing code
+/// for either mode, and <see cref="CompilationMode.NoDebug"/> never creates trace
+/// activities.</summary>
 public static class VmTracer {
     /// <summary>The VM activity source name. Hosts subscribe an
     /// <see cref="ActivityListener"/> to this name.</summary>
@@ -59,14 +59,10 @@ public static class VmTracer {
             : null;
         if (elementPath is { Length: 0 })
             elementPath = null;
-        // A run is a root trace unless it is nested under another VM/simulation
-        // activity. Starting a new root with an empty parent id avoids attaching
-        // to an unrelated ambient framework Activity (such as the test host's
-        // ActivityCollector), which would otherwise force recording on hosts
-        // that listen to every ActivitySource.
-        var activity = underOwnActivity
-            ? Source.StartActivity("vm.run", ActivityKind.Internal)
-            : Source.StartActivity("vm.run", ActivityKind.Internal, parentId: string.Empty);
+        // A run follows normal Activity.Current parenting: nested under another VM
+        // or simulation activity it becomes a child, and under any other ambient
+        // Activity it follows that trace, as standard sampling decides.
+        var activity = Source.StartActivity("vm.run", ActivityKind.Internal);
         if (activity is null)
             return null;
         if (!activity.IsAllDataRequested) {

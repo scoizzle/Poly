@@ -134,7 +134,6 @@ internal static class ActionScopeSupport {
         var instance = new Parameter("instance", ObjType);
         var entity = new Parameter("entity", StrType);
         var frame = new Variable("frame");
-        var created = new Variable("created");
         return new Block([
             RequireNotNull(instance, "instance"),
             RequireNotNull(entity, "entity"),
@@ -143,9 +142,8 @@ internal static class ActionScopeSupport {
             If(Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen")),
                 ThrowNew(typeof(InvalidOperationException),
                     new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
-            Set(created, new New(N("CreatedInstance"), instance, entity)),
-            Call(Prop(frame, "Created"), "Add", created)
-        ], [frame, created]);
+            Call(Prop(frame, "Created"), "Add", new New(N("CreatedInstance"), instance, entity))
+        ], [frame]);
     }
 
     private static Node CreatedInstancesBody() {

@@ -2,6 +2,8 @@ using Poly.DomainModeling.Lowering;
 
 using ClrFailure = Poly.Runtime.DomainFailure;
 using ClrKind = Poly.Runtime.DomainFailureKind;
+using ClrResult = Poly.Runtime.DomainResult;
+using ClrResultOfT = Poly.Runtime.DomainResult<string>;
 
 namespace Poly.Tests.Runtime.Support;
 
@@ -297,6 +299,25 @@ public class DomainResultSupportTests {
             var result = (side.ResultString("Success", value: "ok")).Value!;
             var text = (result.Text).Value!;
             await Assert.That(text).Contains("Value = ok").Because(side.Name);
+        }
+    }
+
+    [Test]
+    public async Task RecordToString_AgreesWithTheClrRecordSemantics_OnBothSides() {
+        var clrFailure = ClrFailure.Range("qty out of range", "Reservation.Qty", "QtyInRange");
+        var clrResult = ClrResultOfT.Failure(clrFailure);
+        var clrVoid = ClrResult.Failure("flat");
+        var clrSuccess = ClrResultOfT.Success("ok");
+        var run = SupportSides.Start();
+        foreach (var side in new[] { run.A, run.B }) {
+            var failure = (side.Failure("Range", "qty out of range", "Reservation.Qty", "QtyInRange")).Value!;
+            var result = (side.ResultString("FailureError", failure: failure)).Value!;
+            var voidResult = (side.ResultVoid("FailureString", message: "flat")).Value!;
+            var success = (side.ResultString("Success", value: "ok")).Value!;
+            await Assert.That((failure.Text).Value).IsEqualTo(clrFailure.ToString()).Because(side.Name + " failure");
+            await Assert.That((result.Text).Value).IsEqualTo(clrResult.ToString()).Because(side.Name + " result");
+            await Assert.That((voidResult.Text).Value).IsEqualTo(clrVoid.ToString()).Because(side.Name + " void");
+            await Assert.That((success.Text).Value).IsEqualTo(clrSuccess.ToString()).Because(side.Name + " success");
         }
     }
 

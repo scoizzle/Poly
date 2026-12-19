@@ -260,8 +260,7 @@ public static class ActionScope
             {
                 throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
-            var created = new Poly.Runtime.CreatedInstance(instance, entity);
-            frame.Created.Add(created);
+            frame.Created.Add(new Poly.Runtime.CreatedInstance(instance, entity));
         }
         finally
         {

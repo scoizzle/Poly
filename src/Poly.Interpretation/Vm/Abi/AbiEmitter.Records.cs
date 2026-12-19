@@ -44,16 +44,12 @@ public static partial class AbiEmitter {
     private static readonly MethodInfo RecordReadMemberInfo =
         Ref.Method((Expression<Func<object?, string, object?>>)(
             (instance, name) => RecordRuntime.ReadMember(instance, name)));
-    private static readonly MethodInfo RecordDisplayValueInfo =
-        Ref.Method((Expression<Func<object?, object?>>)(value => RecordRuntime.DisplayValue(value)));
     private static readonly MethodInfo RecordIsInstanceInfo =
         Ref.Method((Expression<Func<object?, AstTypeDefinition, bool>>)(
             (value, type) => RecordRuntime.IsInstanceOf(value, type)));
     private static readonly MethodInfo RecordIsRuntimeSyntaxInfo =
         Ref.Method((Expression<Func<object?, AstTypeDefinition, bool>>)(
             (value, type) => RecordRuntime.IsRuntimeSyntaxRecord(value, type)));
-    private static readonly MethodInfo RecordIsTaggedRecordInfo =
-        Ref.Method((Expression<Func<object?, bool>>)(value => RecordRuntime.IsTaggedRecord(value)));
     private static readonly MethodInfo RecordTaggedSyntaxDisplayNameInfo =
         Ref.Method((Expression<Func<object?, string?>>)(value => RecordRuntime.TaggedSyntaxDisplayName(value)));
     private static readonly MethodInfo RecordCharEnumerableToObjectArrayInfo =
@@ -563,11 +559,6 @@ public static partial class AbiEmitter {
     private static Expression AppendRecordMember(
         Expression sb, Expression valueObj, ITypeDefinition? memberType, Context ctx,
         HashSet<AstTypeDefinition> active, Node at) {
-        if (memberType is AstTypeDefinition { Form: TypeDeclarationForm.Record } recordMember)
-            return Call(sb, StringBuilderAppendString,
-                EmitRecordToStringFromObject(valueObj, recordMember, ctx, active));
-        if (memberType is AstTypeDefinition { Form: TypeDeclarationForm.Class or TypeDeclarationForm.Interface or TypeDeclarationForm.Struct })
-            return Call(sb, StringBuilderAppendString, EmitSyntaxFormatForAppend(valueObj, ctx));
         if (memberType is AstCollectionTypeDefinition collection) {
             var display = DisplayableCollectionName(collection, at);
             return Call(sb, StringBuilderAppendString,
@@ -728,7 +719,10 @@ public static partial class AbiEmitter {
         private readonly AnalysisResult _analysis;
         private readonly CompilationMode _mode;
         private readonly Dictionary<AstTypeDefinition, Action<VmState>[]?> _compiled = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<AstTypeDefinition, RecordFormatterEntry> _recordFormatters = new(ReferenceEqualityComparer.Instance);
         private readonly object _gate = new();
+
+        private sealed record RecordFormatterEntry(Func<VmState, object?, string>? Formatter, Exception? Error);
 
         internal SyntaxToStringDispatcher(StaticState state, AnalysisResult analysis, CompilationMode mode) {
             _state = state;
@@ -744,7 +738,7 @@ public static partial class AbiEmitter {
             if (SyntaxRuntime.TypeOf(value) is not { } type)
                 return value;
             if (type.Form == TypeDeclarationForm.Record)
-                return RecordRuntime.FormatSynthesized(value, type);
+                return TryFormatRecord(state, value, type, out var recordText) ? recordText : value;
             if (type.Form is not (TypeDeclarationForm.Class or TypeDeclarationForm.Struct))
                 return value;
             return TryFormatClass(state, value, type, out var text) ? text : value;
@@ -758,7 +752,7 @@ public static partial class AbiEmitter {
             if (SyntaxRuntime.TypeOf(value) is not { } type)
                 return value.ToString();
             if (type.Form == TypeDeclarationForm.Record)
-                return RecordRuntime.FormatSynthesized(value, type);
+                return TryFormatRecord(state, value, type, out var recordText) ? recordText : value.ToString();
             if (type.Form is TypeDeclarationForm.Class or TypeDeclarationForm.Struct)
                 return TryFormatClass(state, value, type, out var text) ? text : value.ToString();
             return value.ToString();
@@ -772,10 +766,67 @@ public static partial class AbiEmitter {
             if (SyntaxRuntime.TypeOf(value) is not { } type)
                 return value.ToString() ?? "";
             if (type.Form == TypeDeclarationForm.Record)
-                return RecordRuntime.FormatSynthesized(value, type);
+                return TryFormatRecord(state, value, type, out var recordText) ? recordText! : value.ToString() ?? "";
             if (type.Form is TypeDeclarationForm.Class or TypeDeclarationForm.Struct)
                 return TryFormatClass(state, value, type, out var text) ? text! : value.ToString() ?? "";
             return value.ToString() ?? "";
+        }
+
+        private bool TryFormatRecord(VmState state, object value, AstTypeDefinition type, out string? text) {
+            var entry = GetRecordFormatter(type);
+            if (entry.Formatter is null) {
+                text = null;
+                return false;
+            }
+            text = entry.Formatter(state, value);
+            return true;
+        }
+
+        private RecordFormatterEntry GetRecordFormatter(AstTypeDefinition runtimeType) {
+            lock (_gate) {
+                if (_recordFormatters.TryGetValue(runtimeType, out var cached))
+                    return cached;
+                RecordFormatterEntry entry;
+                try {
+                    var user = FindUserToString(runtimeType);
+                    if (user is not null) {
+                        var table = GetToStringTable(runtimeType, user);
+                        if (table is null)
+                            entry = new RecordFormatterEntry(null, null);
+                        else
+                            entry = new RecordFormatterEntry((state, value) => {
+                                var handle = (long)state.Heap.Allocate(value);
+                                var word = VmCall.Invoke(state, table[0], handle);
+                                return state.Heap.UnsafeGet((int)word) as string ?? "";
+                            }, null);
+                    }
+                    else {
+                        var compileCtx = new Context {
+                            Mode = _mode,
+                            Analysis = _analysis,
+                            StaticState = _state,
+                        };
+                        var receiverObj = Parameter(typeof(object), "_recordObj");
+                        var receiverWord = Parameter(typeof(long), "_recordWord");
+                        var body = EmitRecordToString(runtimeType, receiverObj, receiverWord, compileCtx, []);
+                        var heap = compileCtx.HeapLocal;
+                        var bound = Block([heap],
+                            Assign(heap, Property(compileCtx.State, nameof(VmState.Heap))),
+                            body);
+                        var compiled = Lambda<Func<VmState, object?, long, string>>(
+                            bound, compileCtx.State, receiverObj, receiverWord).Compile();
+                        entry = new RecordFormatterEntry((state, value) => {
+                            var handle = (long)state.Heap.Allocate(value);
+                            return compiled(state, value, handle);
+                        }, null);
+                    }
+                }
+                catch (Exception ex) {
+                    entry = new RecordFormatterEntry(null, ex);
+                }
+                _recordFormatters[runtimeType] = entry;
+                return entry;
+            }
         }
 
         private bool TryFormatClass(VmState state, object value, AstTypeDefinition type, out string? text) {
@@ -859,37 +910,11 @@ public static partial class AbiEmitter {
         return dispatch;
     }
 
-    private static Expression EmitRuntimeRecordStringOrSelf(Expression valueExpr, Context ctx) {
-        var expressed = Convert(valueExpr, typeof(object));
-        if (RecordDispatchCandidates(null, ctx).Count == 0)
-            return Convert(EmitSyntaxFormatOrSelf(expressed, ctx), typeof(object));
-        var obj = Variable(typeof(object), "_clrRec");
-        var handle = Variable(typeof(long), "_clrRecHandle");
-        var recordText = EmitVirtualRecordToString(obj, handle, null, ctx, []);
-        var recordBranch = Block([handle],
-            Assign(handle, Convert(Call(ctx.HeapLocal, HeapAllocate, obj), typeof(long))),
-            Convert(recordText, typeof(object)));
-        var classText = Convert(EmitSyntaxFormatOrSelf(obj, ctx), typeof(object));
-        return Block([obj],
-            Assign(obj, expressed),
-            Condition(Call(RecordIsTaggedRecordInfo, obj), recordBranch, classText));
-    }
+    private static Expression EmitRuntimeRecordStringOrSelf(Expression valueExpr, Context ctx) =>
+        Convert(EmitSyntaxFormatOrSelf(Convert(valueExpr, typeof(object)), ctx), typeof(object));
 
-    private static Expression EmitRuntimeRecordToStringOrClrString(Expression valueExpr, Context ctx) {
-        var expressed = Convert(valueExpr, typeof(object));
-        if (RecordDispatchCandidates(null, ctx).Count == 0)
-            return EmitSyntaxFormatOrClrString(expressed, ctx);
-        var obj = Variable(typeof(object), "_clrRec");
-        var handle = Variable(typeof(long), "_clrRecHandle");
-        var recordText = EmitVirtualRecordToString(obj, handle, null, ctx, []);
-        var recordBranch = Block([handle],
-            Assign(handle, Convert(Call(ctx.HeapLocal, HeapAllocate, obj), typeof(long))),
-            recordText);
-        var classText = EmitSyntaxFormatOrClrString(obj, ctx);
-        return Block([obj],
-            Assign(obj, expressed),
-            Condition(Call(RecordIsTaggedRecordInfo, obj), recordBranch, classText));
-    }
+    private static Expression EmitRuntimeRecordToStringOrClrString(Expression valueExpr, Context ctx) =>
+        EmitSyntaxFormatOrClrString(Convert(valueExpr, typeof(object)), ctx);
 
     private static Expression RecordToStringBranch(
         AstTypeDefinition type, Expression receiverObj, Expression receiverWord, Context ctx,

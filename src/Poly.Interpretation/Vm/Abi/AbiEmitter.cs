@@ -414,6 +414,7 @@ public static partial class AbiEmitter {
             StridedSetBits ssb => EmitStridedSetBits(ssb, ctx),
             SwitchStatement sw => EmitSwitch(sw, ctx),
             WithExpression withExpression => EmitWith(withExpression, ctx),
+            BaseConstructorInvocationNode baseCtor when baseCtor.Arguments.Count == 0 => CompileNode(new ThisReference(), ctx),
             AttributeNode or AttributedNode or BaseConstructorInvocationNode or CollectionTypeReference
                 or CompilationUnitNode or ConstructorDefinitionNode or FieldDefinitionNode
                 or MapTypeReference or MethodDefinitionNode or OptionalTypeReference
@@ -450,7 +451,8 @@ public static partial class AbiEmitter {
     }
 
     private static Expression EmitNew(New n, Context ctx) {
-        if (ctx.Analysis?.GetResolvedType(n) is AstTypeDefinition { Form: TypeDeclarationForm.Class, HasForeignOpenTypeArguments: true } created)
+        if (ctx.Analysis?.GetResolvedType(n) is AstTypeDefinition { Form: TypeDeclarationForm.Class } created
+            && (created.HasForeignOpenTypeArguments || (created.HasOpenTypeArguments && n.Arguments.Length == 0)))
             throw new VmCompileRejectedException(
                 $"cannot construct '{created.FullName}' over an open type parameter.", at: n);
         var resolved = ctx.Analysis?.GetResolvedMember(n);

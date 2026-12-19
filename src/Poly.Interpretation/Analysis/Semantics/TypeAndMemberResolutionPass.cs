@@ -252,7 +252,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             NewArray newArr => ResolveNewArrayType(context, newArr),
             IndexAccess indexAccess => ResolveIndexAccessType(context, indexAccess),
             TypeDefinitionReference typeDefRef => typeDefRef.TypeDefinition,
-            BaseConstructorInvocationNode => ObjectDefinition(context),
+            BaseConstructorInvocationNode => ResolveBaseType(context),
             NamedTypeReference named => ResolveNamedReference(context, named),
             CollectionTypeReference collection => ResolveCollectionReference(context, collection),
             OptionalTypeReference optional => ResolveOptionalType(context, optional),
@@ -478,6 +478,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     private static ITypeDefinition? ResolveMemberAccessType(
         AnalysisContext context,
         Member memberAccess) {
+        var isBaseAccess = memberAccess.Value is BaseConstructorInvocationNode;
         var instanceType = ResolveNodeType(context, memberAccess.Value);
         if (instanceType == null) {
             // A dotted CLR type name (`System.String`, `System.Threading.Tasks.Task`) is
@@ -504,7 +505,21 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         }
 
         // A constructor is a member (#998 T11) named after its type, but member access never reaches one.
-        var member = instanceType.Members.WithName(memberAccess.MemberName).FirstOrDefault(static m => m is not ITypeConstructor);
+        ITypeMember? member;
+        if (isBaseAccess) {
+            member = FindBaseMember(instanceType, memberAccess.MemberName);
+            if (member is null) {
+                var objectType = ObjectDefinition(context);
+                member = objectType?.Members.WithName(memberAccess.MemberName)
+                    .FirstOrDefault(static m => m is not ITypeConstructor);
+                if (member is not null && objectType is not null)
+                    instanceType = objectType;
+            }
+        }
+        else {
+            member = instanceType.Members.WithName(memberAccess.MemberName)
+                .FirstOrDefault(static m => m is not ITypeConstructor);
+        }
         if (member is null)
             context.ReportError(memberAccess, $"Type '{instanceType.Name}' does not contain a member named '{memberAccess.MemberName}'.");
         else
@@ -1002,6 +1017,30 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     private static ITypeDefinition? ObjectDefinition(AnalysisContext context) =>
         context.TypeSystem.ClrDefinitionOf(typeof(object));
 
+    private static ITypeDefinition? ResolveBaseType(AnalysisContext context) {
+        var baseType = CurrentEnclosing(context)?.BaseType;
+        return baseType is AstTypeDefinition { Form: TypeDeclarationForm.Record or TypeDeclarationForm.Class or TypeDeclarationForm.Struct }
+            ? baseType
+            : ObjectDefinition(context);
+    }
+
+    private static ITypeMember? FindBaseMember(ITypeDefinition? baseType, string name) {
+        if (baseType is AstTypeDefinition ast) {
+            for (var current = ast; current is not null; current = current.BaseType as AstTypeDefinition) {
+                if (current.Form is not (TypeDeclarationForm.Record or TypeDeclarationForm.Class or TypeDeclarationForm.Struct))
+                    break;
+                var member = current.Members.WithName(name)
+                    .FirstOrDefault(candidate => candidate is not ITypeConstructor
+                        && candidate.DeclaringTypeDefinition is AstTypeDefinition declaring
+                        && ReferenceEquals(declaring.Syntax, current.Syntax));
+                if (member is not null)
+                    return member;
+            }
+            return null;
+        }
+        return baseType?.Members.WithName(name).FirstOrDefault(static member => member is not ITypeConstructor);
+    }
+
     private static Type? RuntimeTypeOf(AnalysisContext context, Node node) =>
         ResolveNodeType(context, node)?.GetRuntimeType()
         ?? context.GetResolvedType(node)?.GetRuntimeType();
@@ -1242,12 +1281,14 @@ internal static class MethodInvocationSemanticResolver {
             if (staticMatch is not null)
                 return staticMatch;
         }
-        if (matches.Count == 0 || matches.All(HasByRefLikeParameter)) {
-            if (FindParamsOverload(targetType, memberAccess.MemberName, methodInv.Arguments.Length) is { } paramsOverload)
-                matches = [paramsOverload];
-        }
-        else if (matches.Any(method => !HasByRefLikeParameter(method))) {
+        if (matches.Any(method => !HasByRefLikeParameter(method))) {
             matches = matches.Where(method => !HasByRefLikeParameter(method)).ToList();
+        }
+        else if ((matches.Count == 0 || matches.All(HasByRefLikeParameter))
+            && memberAccess.MemberName == "Concat"
+            && string.Equals(targetType.FullName, "System.String", StringComparison.Ordinal)) {
+            if (FindParamsOverload(targetType, memberAccess.MemberName, completeArgumentTypes, context.TypeSystem) is { } paramsOverload)
+                matches = [paramsOverload];
         }
         return matches.FirstOrDefault();
     }
@@ -1259,25 +1300,48 @@ internal static class MethodInvocationSemanticResolver {
 
     /// <summary>A params-array overload the fixed-arity scorer does not expand; the VM
     /// packs a single params call itself. Used when no non-ref-struct overload matches.</summary>
-    private static ITypeMethod? FindParamsOverload(ITypeDefinition targetType, string name, int argCount) {
-        if (argCount < 1)
+    private static ITypeMethod? FindParamsOverload(
+        ITypeDefinition targetType, string name, ITypeDefinition[] argumentTypes, ITypeSystem typeSystem) {
+        if (argumentTypes.Length < 1)
             return null;
         foreach (var method in targetType.Methods.WithName(name).OfType<ClrMethod>()) {
-            var parameters = method.MethodInfo.GetParameters();
-            if (parameters.Length == 0)
+            var reflectionParameters = method.MethodInfo.GetParameters();
+            if (reflectionParameters.Length == 0)
                 continue;
-            var last = parameters[^1];
-            if (!last.ParameterType.IsArray)
+            var lastReflection = reflectionParameters[^1];
+            if (!lastReflection.ParameterType.IsArray)
                 continue;
-            if (!last.GetCustomAttributes(false).Any(attribute =>
+            if (!lastReflection.GetCustomAttributes(false).Any(attribute =>
                     string.Equals(attribute.GetType().FullName, "System.ParamArrayAttribute", StringComparison.Ordinal)))
                 continue;
-            if (argCount < parameters.Length - 1)
+            var fixedCount = reflectionParameters.Length - 1;
+            if (argumentTypes.Length < fixedCount)
                 continue;
-            return method;
+            var elementReflection = lastReflection.ParameterType.GetElementType();
+            var elementDefinition = elementReflection is null ? null : typeSystem.ClrDefinitionOf(elementReflection);
+            if (elementDefinition is null)
+                continue;
+            var parameters = method.Parameters.ToArray();
+            var applicable = true;
+            for (int i = 0; i < argumentTypes.Length; i++) {
+                var parameter = i < fixedCount
+                    ? parameters[i].ParameterTypeDefinition
+                    : elementDefinition;
+                if (!ParameterAccepts(parameter, argumentTypes[i], typeSystem)) {
+                    applicable = false;
+                    break;
+                }
+            }
+            if (applicable)
+                return method;
         }
         return null;
     }
+
+    private static bool ParameterAccepts(ITypeDefinition parameter, ITypeDefinition argument, ITypeSystem system) =>
+        TypeDefinitionExtensions.IsSameType(parameter, argument)
+        || parameter.IsAssignableFrom(argument, system)
+        || TypeDefinitionExtensions.ConversionInto(parameter, argument, system) is { Kind: ConversionOperatorKind.Implicit };
 
     private static bool OutAwareArgumentsFit(
         AnalysisContext context, ITypeMethod candidate, Invoke invoke, ITypeDefinition?[] argumentTypes) {

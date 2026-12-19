@@ -432,58 +432,6 @@ internal static class RecordRuntime {
         return value.GetHashCode();
     }
 
-    /// <summary>The synthesized ToString over stored public fields/properties, for nested values in a
-    /// built string. Computed getters cannot run from this runtime helper; the emitter's own
-    /// ToString evaluates them.</summary>
-    internal static string FormatSynthesized(object? instance, AstTypeDefinition type) {
-        if (instance is null)
-            return "";
-        var runtime = SyntaxRuntime.TypeOf(instance) ?? type;
-        var members = PrintMembers(runtime).Where(m => m.ComputedProperty is null).ToArray();
-        var sb = new StringBuilder();
-        sb.Append(runtime.Name);
-        sb.Append(" { ");
-        for (var i = 0; i < members.Length; i++) {
-            if (i > 0)
-                sb.Append(", ");
-            sb.Append(members[i].Name);
-            sb.Append(" = ");
-            AppendValue(sb, ReadMember(instance, members[i].Name));
-        }
-        if (members.Length > 0)
-            sb.Append(' ');
-        sb.Append('}');
-        return sb.ToString();
-    }
-
-    internal static void AppendValue(StringBuilder sb, object? value) {
-        if (value is null)
-            return;
-        var type = SyntaxRuntime.TypeOf(value);
-        if (type is not null && IsRecord(type))
-            sb.Append(FormatSynthesized(value, type));
-        else if (type is not null) {
-            if (TryClrTypeDisplayName(type) is { } name)
-                sb.Append(name);
-            else
-                sb.Append(value);
-        }
-        else if (SyntaxRuntime.CollectionTypeOf(value) is { } collection)
-            sb.Append(RuntimeCollectionTypeName(value, collection));
-        else
-            sb.Append(value);
-    }
-
-    internal static object? DisplayValue(object? value) {
-        if (value is null)
-            return null;
-        var type = SyntaxRuntime.TypeOf(value);
-        if (type is not null && IsRecord(type))
-            return FormatSynthesized(value, type);
-        if (SyntaxRuntime.CollectionTypeOf(value) is { } collection)
-            return RuntimeCollectionTypeName(value, collection);
-        return value;
-    }
 }
 
 /// <summary>Guarding iterator: yields elements unchanged and throws <see cref="RecordClrBoundaryException"/> on the first VM record.</summary>

@@ -498,7 +498,7 @@ public class FailureTypingTests {
             // action falsifies the requirement: #576 refuses that at create, and #577's after-action
             // check covers only the acting entity, so this is the reachable path to the gate.
             var room = Instantiate(asm.GetType("Room")!)!;
-            var item = ExportedCSharp.InvokeCreate(type, ("room", room), ("db", new InMemoryStoragePort()));
+            var item = ExportedCSharp.InvokeCreate(type, ("room", room), ("db", PrintedSupport.New(type.Assembly, "InMemoryStoragePort")));
             instance = item.GetType().GetProperty("Value", PrintedMembers.Any)!.GetValue(item)!;
             asm.GetType("Room")!.GetMethod("Occupy", PrintedMembers.Any)!.Invoke(room, []);
         }
@@ -508,7 +508,7 @@ public class FailureTypingTests {
                 "Widget" => [("sku", "x")],
                 _ => [],
             };
-            var created = ExportedCSharp.InvokeCreate(type, [.. values, ("db", new InMemoryStoragePort())]);
+            var created = ExportedCSharp.InvokeCreate(type, [.. values, ("db", PrintedSupport.New(type.Assembly, "InMemoryStoragePort"))]);
             instance = created.GetType().GetProperty("Value", PrintedMembers.Any)!.GetValue(created)!;
         }
         object? result = null;
@@ -543,8 +543,8 @@ public class FailureTypingTests {
         """;
 
     /// <summary>Creates a fixture entity whose Create requires no value (each caller's entity has no required property).</summary>
-    private static object? Instantiate(Type type, IStoragePort? port = null) {
-        var created = ExportedCSharp.InvokeCreate(type, ("db", port ?? new InMemoryStoragePort()));
+    private static object? Instantiate(Type type, object? port = null) {
+        var created = ExportedCSharp.InvokeCreate(type, ("db", port ?? PrintedSupport.New(type.Assembly, "InMemoryStoragePort")));
         return created.GetType().GetProperty("Value", PrintedMembers.Any)!.GetValue(created);
     }
 

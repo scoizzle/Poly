@@ -60,10 +60,7 @@ public static class RoslynReferences {
 
     private static IEnumerable<string> TrustedPlatformAssemblies() =>
         ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "")
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            // Emitted apps carry their own Poly.Runtime support source; the CLR test assembly (kept until
-            // slice 16e) must not be a Roslyn reference or every support type is a CS0436 conflict.
-            .Where(static path => !string.Equals(Path.GetFileName(path), "Poly.Runtime.dll", StringComparison.Ordinal));
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
 
     // The one place a reference is read from a file: every other compilation shares these sets (RS0030 bans the call elsewhere).
 #pragma warning disable RS0030
@@ -75,8 +72,6 @@ public static class RoslynReferences {
 
         void AddFrom(string path) {
             var name = Path.GetFileName(path);
-            if (string.Equals(name, "Poly.Runtime.dll", StringComparison.Ordinal))
-                return;
             if (!byName.ContainsKey(name) && File.Exists(path))
                 byName[name] = Reference(path);
         }

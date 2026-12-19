@@ -188,16 +188,66 @@ public class ModuleStoragePortTests {
             thread.Join();
     }
 
-    // Delegates to the thread-safe reference port, and parks the first Release of one armed
-    // key so a test can hold the adapter inside its critical section.
+    [Test]
+    public async Task ModuleStoragePort_TryReserve_RollsBackWithMark() {
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
+        port.Record("Patron", "Email", "before@b.c");
+        var mark = port.Mark();
+
+        await Assert.That(port.TryReserve("Patron", "Email", "a@b.c")).IsTrue();
+        await Assert.That(port.TryReserve("Patron", "Email", "a@b.c")).IsFalse();
+        await Assert.That(port.TryReserve("Patron", "Email", "b@b.c")).IsTrue();
+        await Assert.That(port.Mark() - mark).IsEqualTo(2);
+
+        // A pre-mark key released after the mark is restored by the rollback.
+        port.Release("Patron", "Email", "before@b.c");
+
+        port.RollbackTo(mark);
+
+        await Assert.That(port.Exists("Patron", "Email", "a@b.c")).IsFalse();
+        await Assert.That(port.Exists("Patron", "Email", "b@b.c")).IsFalse();
+        await Assert.That(port.Exists("Patron", "Email", "before@b.c")).IsTrue();
+        await Assert.That(port.Mark()).IsEqualTo(mark);
+    }
+
+    [Test]
+    public async Task ModuleStoragePort_ReleaseUnknownKey_JournalsNothing() {
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
+        var mark = port.Mark();
+
+        port.Release("Patron", "Email", "absent@b.c");
+        await Assert.That(port.Mark()).IsEqualTo(mark);
+
+        // A phantom journal entry would re-add the key on rollback.
+        port.RollbackTo(mark);
+        await Assert.That(port.Exists("Patron", "Email", "absent@b.c")).IsFalse();
+    }
+
+    [Test]
+    public async Task ModuleStoragePort_NullArguments_ThrowBeforeMutation() {
+        var port = new ModuleStoragePort(CSharpTypeSystem.Shared);
+        var mark = port.Mark();
+
+        await Assert.That(() => port.TryReserve(null!, "Email", "a@b.c")).Throws<ArgumentNullException>();
+        await Assert.That(() => port.Record("Patron", null!, "a@b.c")).Throws<ArgumentNullException>();
+        await Assert.That(() => port.Release("Patron", "Email", null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => port.Exists("Patron", "Email", null!)).Throws<ArgumentNullException>();
+
+        await Assert.That(port.Mark()).IsEqualTo(mark);
+        await Assert.That(port.Exists("Patron", "Email", "a@b.c")).IsFalse();
+    }
+
+    // A thread-safe in-memory IPort that parks the first Release of one armed key so a test
+    // can hold the adapter inside its critical section.
     private sealed class BlockingStoragePort : IPort {
-        private readonly InMemoryStoragePort _inner = new();
+        private readonly object _gateLock = new();
+        private readonly HashSet<(string Entity, string Property, string Value)> _keys = [];
         private readonly ManualResetEventSlim _entered = new(false);
         private readonly ManualResetEventSlim _gate = new(false);
-        private string? _armedKey;
+        private (string Entity, string Property, string Value)? _armedKey;
 
         public void ArmOnRelease(string entity, string property, string value) {
-            _armedKey = KeyCodec.Canonical(entity, property, value);
+            _armedKey = (entity, property, value);
             _entered.Reset();
             _gate.Reset();
         }
@@ -206,23 +256,28 @@ public class ModuleStoragePortTests {
 
         public void Release() => _gate.Set();
 
-        public bool Exists(string entity, string property, string value) =>
-            _inner.Exists(entity, property, value);
+        public bool Exists(string entity, string property, string value) {
+            lock (_gateLock)
+                return _keys.Contains((entity, property, value));
+        }
 
-        public bool TryReserve(string entity, string property, string value) =>
-            _inner.TryReserve(entity, property, value);
+        public bool TryReserve(string entity, string property, string value) {
+            lock (_gateLock)
+                return _keys.Add((entity, property, value));
+        }
 
         public void Release(string entity, string property, string value) {
-            if (string.Equals(KeyCodec.Canonical(entity, property, value), _armedKey, StringComparison.Ordinal)) {
+            if (Equals(_armedKey, (entity, property, value))) {
                 _armedKey = null;
                 _entered.Set();
                 if (!_gate.Wait(TimeSpan.FromSeconds(60)))
                     throw new TimeoutException("The blocking storage double was never released.");
             }
-            _inner.Release(entity, property, value);
+            lock (_gateLock)
+                _keys.Remove((entity, property, value));
         }
 
         public bool HoldsKey(string entity, string property, string value) =>
-            _inner.Exists(entity, property, value);
+            Exists(entity, property, value);
     }
 }

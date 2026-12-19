@@ -76,7 +76,7 @@ public class ActionScopeNestedFailureTests {
         await Assert.That(run.Failure.ElementPath).IsEqualTo(ExpectedPath);
         await Assert.That(ModuleReads.Stage(child)).IsEqualTo("Open");
         await Assert.That(owner.Bag["Count"]).IsEqualTo(0L);
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(exec.ActionScopeHasOpenScope).IsFalse();
     }
 
     // R2
@@ -461,20 +461,20 @@ public class ActionScopeNestedFailureTests {
 
         await Assert.That(run.Succeeded).IsFalse();
         await Assert.That(run.Failure!.Guard).IsEqualTo("Never");
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(exec.ActionScopeHasOpenScope).IsFalse();
         // No frame was left rolled back or open: the next action on the same instance commits without throwing.
         var next = exec.Invoke(owner, "Add");
         await Assert.That(next.Succeeded).IsTrue();
         await Assert.That(ModuleReads.Related(exec, "items", owner).Count).IsEqualTo(2);
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(exec.ActionScopeHasOpenScope).IsFalse();
 
         var (_, assembly) = Print(Dsl, "NestedFailureWrapperPrinted");
         var printed = ExportedCSharp.CreateEntity(assembly, "Owner");
         await Assert.That(IsSuccess(Call(printed, "Add"))).IsTrue();
         await Assert.That(IsSuccess(Call(printed, "Run"))).IsFalse();
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
         await Assert.That(IsSuccess(Call(printed, "Add"))).IsTrue();
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
     }
 
     // L-03c: the wrapper touches the watched child, so the snapshot captures _notifyDepth and the nested rollback restores
@@ -501,6 +501,6 @@ public class ActionScopeNestedFailureTests {
         await Assert.That(IsSuccess(Call(owner, "Add"))).IsFalse();
 
         await Assert.That(((ICollection)Read(owner, "Items")!).Count).IsEqualTo(0);
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
     }
 }

@@ -2,17 +2,12 @@ using System.Reflection;
 
 using Poly.DomainModeling.Lowering;
 
-using ClrFailure = Poly.Runtime.DomainFailure;
-using ClrKind = Poly.Runtime.DomainFailureKind;
-using ClrResult = Poly.Runtime.DomainResult;
-using ClrResultOfT = Poly.Runtime.DomainResult<string>;
-
 namespace Poly.Tests.Runtime.Support;
 
 /// <summary>
 /// Ports the behavioural assertions of <c>Poly.Tests.Runtime.DomainResultTests</c> onto the
-/// two-sided harness, plus a table proving both sides agree with the CLR implementation for
-/// <c>DomainFailure.At</c>. The pure reflection shape pins remain with the existing suite until 16e.
+/// two-sided harness, with independent expected values for <c>DomainFailure.At</c> and the
+/// record text, plus the shape pins over the printed support assembly.
 /// </summary>
 public class DomainResultSupportTests {
     static readonly string[] Factories = Enum.GetNames<FailureKind>();
@@ -112,27 +107,24 @@ public class DomainResultSupportTests {
     }
 
     [Test]
-    public async Task At_AgreesWithClrImplementation_OnTable() {
+    public async Task At_MatchesTheExpectedPathTable_OnBothSides() {
         var run = SupportSides.Start();
         foreach (var (factory, message, path, guard, segments) in AtTable()) {
-            var clrMethod = typeof(ClrFailure).GetMethod(factory, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!;
-            var clr = (ClrFailure)clrMethod.Invoke(null, [message, path, guard])!;
+            var expectedPath = path;
+            foreach (var segment in segments)
+                expectedPath = string.IsNullOrEmpty(expectedPath) ? segment : segment + "." + expectedPath;
             var printed = (run.A.Failure(factory, message, path, guard)).Value!;
             var vm = (run.B.Failure(factory, message, path, guard)).Value!;
             foreach (var segment in segments) {
-                clr = clr.At(segment);
                 printed = (printed.At(segment)).Value!;
                 vm = (vm.At(segment)).Value!;
             }
-            var expectedKind = clr.Kind.ToString();
-            await Assert.That((printed.Kind).Value).IsEqualTo(expectedKind);
-            await Assert.That((vm.Kind).Value).IsEqualTo(expectedKind);
-            await Assert.That((printed.ElementPath).Value).IsEqualTo(clr.ElementPath);
-            await Assert.That((vm.ElementPath).Value).IsEqualTo(clr.ElementPath);
-            await Assert.That((printed.Message).Value).IsEqualTo(clr.Message);
-            await Assert.That((vm.Message).Value).IsEqualTo(clr.Message);
-            await Assert.That((printed.Guard).Value).IsEqualTo(clr.Guard);
-            await Assert.That((vm.Guard).Value).IsEqualTo(clr.Guard);
+            foreach (var side in new[] { printed, vm }) {
+                await Assert.That((side.Kind).Value).IsEqualTo(factory);
+                await Assert.That((side.ElementPath).Value).IsEqualTo(expectedPath);
+                await Assert.That((side.Message).Value).IsEqualTo(message);
+                await Assert.That((side.Guard).Value).IsEqualTo(guard);
+            }
         }
     }
 
@@ -303,21 +295,21 @@ public class DomainResultSupportTests {
     }
 
     [Test]
-    public async Task RecordToString_AgreesWithTheClrRecordSemantics_OnBothSides() {
-        var clrFailure = ClrFailure.Range("qty out of range", "Reservation.Qty", "QtyInRange");
-        var clrResult = ClrResultOfT.Failure(clrFailure);
-        var clrVoid = ClrResult.Failure("flat");
-        var clrSuccess = ClrResultOfT.Success("ok");
+    public async Task RecordToString_FollowsTheRecordSemantics_OnBothSides() {
+        const string failureText = "DomainFailure { Kind = Range, Message = qty out of range, ElementPath = Reservation.Qty, Guard = QtyInRange }";
+        const string resultText = "DomainResult { IsSuccess = False, Error = DomainFailure { Kind = Range, Message = qty out of range, ElementPath = Reservation.Qty, Guard = QtyInRange } }";
+        const string voidText = "DomainResult { IsSuccess = False, Error = DomainFailure { Kind = Constraint, Message = flat, ElementPath = , Guard =  }, ErrorMessage = flat }";
+        const string successText = "DomainResult { IsSuccess = True, Value = ok }";
         var run = SupportSides.Start();
         foreach (var side in new[] { run.A, run.B }) {
             var failure = (side.Failure("Range", "qty out of range", "Reservation.Qty", "QtyInRange")).Value!;
             var result = (side.ResultString("FailureError", failure: failure)).Value!;
             var voidResult = (side.ResultVoid("FailureString", message: "flat")).Value!;
             var success = (side.ResultString("Success", value: "ok")).Value!;
-            await Assert.That((failure.Text).Value).IsEqualTo(clrFailure.ToString()).Because(side.Name + " failure");
-            await Assert.That((result.Text).Value).IsEqualTo(clrResult.ToString()).Because(side.Name + " result");
-            await Assert.That((voidResult.Text).Value).IsEqualTo(clrVoid.ToString()).Because(side.Name + " void");
-            await Assert.That((success.Text).Value).IsEqualTo(clrSuccess.ToString()).Because(side.Name + " success");
+            await Assert.That((failure.Text).Value).IsEqualTo(failureText).Because(side.Name + " failure");
+            await Assert.That((result.Text).Value).IsEqualTo(resultText).Because(side.Name + " result");
+            await Assert.That((voidResult.Text).Value).IsEqualTo(voidText).Because(side.Name + " void");
+            await Assert.That((success.Text).Value).IsEqualTo(successText).Because(side.Name + " success");
         }
     }
 
@@ -413,6 +405,65 @@ public class DomainResultSupportTests {
             await Assert.That((intResult.ValueInt).Value).IsEqualTo(42).Because(side.Name);
             var boolResult = (side.ResultBool("Success", value: true)).Value!;
             await Assert.That((boolResult.ValueBool).Value).IsTrue().Because(side.Name);
+        }
+    }
+
+    const System.Reflection.BindingFlags EveryMember =
+        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance |
+        System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.FlattenHierarchy;
+
+    [Test]
+    public async Task Void_DomainResult_HasNoValueMember() {
+        var assembly = SupportSides.SupportAssembly;
+        var voidType = assembly.GetType("Poly.Runtime.DomainResult")!;
+        var interfaceType = assembly.GetType("Poly.Runtime.IDomainResult")!;
+        await Assert.That(voidType.GetMember("Value", EveryMember)).IsEmpty();
+        await Assert.That(interfaceType.GetMember("Value", EveryMember)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Properties_HaveNoSetterOrInitAccessor() {
+        var assembly = SupportSides.SupportAssembly;
+        Type[] types = [
+            assembly.GetType("Poly.Runtime.DomainFailure")!,
+            assembly.GetType("Poly.Runtime.DomainResult")!,
+            assembly.GetType("Poly.Runtime.DomainResult`1")!,
+            assembly.GetType("Poly.Runtime.IDomainResult")!,
+        ];
+        var mutable = types
+            .SelectMany(type => type.GetProperties(EveryMember))
+            .Where(property => property.SetMethod is not null)
+            .Select(property => $"{property.DeclaringType?.Name}.{property.Name}")
+            .ToArray();
+        await Assert.That(mutable).IsEmpty();
+    }
+
+    [Test]
+    public async Task Records_AreSealed_WithNoPublicConstructors_AndNoInnerMember() {
+        var assembly = SupportSides.SupportAssembly;
+        Type[] types = [
+            assembly.GetType("Poly.Runtime.DomainFailure")!,
+            assembly.GetType("Poly.Runtime.DomainResult")!,
+            assembly.GetType("Poly.Runtime.DomainResult`1")!,
+        ];
+        foreach (var type in types) {
+            await Assert.That(type.IsSealed).IsTrue().Because($"{type.Name} is a sealed record");
+            await Assert.That(type.GetConstructors(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)).IsEmpty()
+                .Because($"{type.Name} exposes no public constructor");
+        }
+        await Assert.That(types[0].GetMember("Inner", EveryMember)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Factories_DefaultParametersAreNull() {
+        var failureType = SupportSides.SupportAssembly.GetType("Poly.Runtime.DomainFailure")!;
+        foreach (var kind in Enum.GetNames<FailureKind>()) {
+            var factory = failureType.GetMethod(kind, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!;
+            var parameters = factory.GetParameters();
+            await Assert.That(parameters[1].HasDefaultValue).IsTrue().Because(kind);
+            await Assert.That(parameters[1].DefaultValue).IsNull().Because(kind);
+            await Assert.That(parameters[2].HasDefaultValue).IsTrue().Because(kind);
+            await Assert.That(parameters[2].DefaultValue).IsNull().Because(kind);
         }
     }
 }

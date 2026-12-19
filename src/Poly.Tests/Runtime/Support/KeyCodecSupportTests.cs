@@ -1,38 +1,34 @@
 using System.Globalization;
 
-using SupportKeyCodec = Poly.Runtime.KeyCodec;
-
 namespace Poly.Tests.Runtime.Support;
 
 /// <summary>
-/// Ports the KeyCodec contract onto the two-sided harness and adds a table that also agrees
-/// with the CLR <see cref="SupportKeyCodec"/> implementation clause by clause.
+/// Ports the KeyCodec contract onto the two-sided harness with an independent expected
+/// encoding per row (length-prefixed parts, <c>~</c> for null).
 /// </summary>
 public class KeyCodecSupportTests {
-    public static IEnumerable<(string Label, object?[] Parts)> PartTable() {
-        yield return ("empty", []);
-        yield return ("null", [null]);
-        yield return ("null-text", ["null"]);
-        yield return ("empty-text", [""]);
-        yield return ("pair", ["a", "b"]);
-        yield return ("reversed", ["b", "a"]);
-        yield return ("unit-separator-a", ["a\u001fb", "c"]);
-        yield return ("unit-separator-b", ["a", "b\u001fc"]);
-        yield return ("decimal", [1.5m]);
-        yield return ("german-text", ["1,5"]);
-        yield return ("bool-true", [true]);
-        yield return ("bool-false", [false]);
-        yield return ("char", ['x']);
-        yield return ("int", [42]);
-        yield return ("mixed", [1.5m, null, true, 'q', "s"]);
+    public static IEnumerable<(string Label, object?[] Parts, string Expected)> PartTable() {
+        yield return ("empty", [], "");
+        yield return ("null", [null], "~");
+        yield return ("null-text", ["null"], "4:null");
+        yield return ("empty-text", [""], "0:");
+        yield return ("pair", ["a", "b"], "1:a1:b");
+        yield return ("reversed", ["b", "a"], "1:b1:a");
+        yield return ("unit-separator-a", ["a\u001fb", "c"], "3:a\u001fb1:c");
+        yield return ("unit-separator-b", ["a", "b\u001fc"], "1:a3:b\u001fc");
+        yield return ("decimal", [1.5m], "3:1.5");
+        yield return ("german-text", ["1,5"], "3:1,5");
+        yield return ("bool-true", [true], "4:True");
+        yield return ("bool-false", [false], "5:False");
+        yield return ("char", ['x'], "1:x");
+        yield return ("int", [42], "2:42");
+        yield return ("mixed", [1.5m, null, true, 'q', "s"], "3:1.5~4:True1:q1:s");
     }
 
     [Test]
-    public async Task Canonical_ArrayForm_AgreesAcrossSidesAndClr() {
-        foreach (var (label, parts) in PartTable()) {
+    public async Task Canonical_ArrayForm_MatchesTheTableOnBothSides() {
+        foreach (var (label, parts, expected) in PartTable()) {
             var run = SupportSides.Start();
-            var expected = SupportKeyCodec.Canonical(parts);
-
             var printed = run.A.Canonical(parts);
             var vm = run.B.Canonical(parts);
 
@@ -88,12 +84,12 @@ public class KeyCodecSupportTests {
         var tripleB = run.B.Canonical("Patron", "Email", "a@b.c");
         var arrayA = run.A.Canonical(["Patron", "Email", "a@b.c"]);
         var arrayB = run.B.Canonical(["Patron", "Email", "a@b.c"]);
-        var clr = SupportKeyCodec.Canonical("Patron", "Email", "a@b.c");
+        const string expected = "6:Patron5:Email5:a@b.c";
 
-        await Assert.That(tripleA.Value).IsEqualTo(clr);
-        await Assert.That(tripleB.Value).IsEqualTo(clr);
-        await Assert.That(arrayA.Value).IsEqualTo(clr);
-        await Assert.That(arrayB.Value).IsEqualTo(clr);
+        await Assert.That(tripleA.Value).IsEqualTo(expected);
+        await Assert.That(tripleB.Value).IsEqualTo(expected);
+        await Assert.That(arrayA.Value).IsEqualTo(expected);
+        await Assert.That(arrayB.Value).IsEqualTo(expected);
     }
 
     [Test]

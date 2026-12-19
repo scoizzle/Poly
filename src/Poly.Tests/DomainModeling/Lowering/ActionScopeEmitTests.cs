@@ -116,7 +116,7 @@ public class ActionScopeEmitTests {
 
     [Test]
     public async Task Action_OpensAndClosesAScope_OnBothHosts() {
-        var (cs, _) = Print(Dsl, "ActionScopeWrapper");
+        var (cs, assembly) = Print(Dsl, "ActionScopeWrapper");
         var bump = ExportedCSharp.ExtractMethod(cs, "DomainResult Bump(");
         await Assert.That(bump).Contains("ActionScope.Begin(");
         await Assert.That(bump).Contains("ActionScope.Commit");
@@ -145,7 +145,7 @@ public class ActionScopeEmitTests {
             });
         await Assert.That(outcomes[1].Success).IsTrue();
         await Assert.That(outcomes[1].State["Score"]).IsEqualTo("9");
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
     }
 
     [Test]
@@ -166,8 +166,8 @@ public class ActionScopeEmitTests {
         var created = exec.Create("Inv", new Dictionary<string, object?>());
         await Assert.That(created.Succeeded).IsTrue();
         _ = exec.Invoke(created.Instance!, "Price");
-        await Assert.That(created.Instance!.Bag["Dec"]).IsNotTypeOf<ActionScopeToken>();
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(Poly.Interpretation.SyntaxBagTypes.TypeOf(created.Instance!.Bag["Dec"])?.Name).IsNotEqualTo("ActionScopeToken");
+        await Assert.That(exec.ActionScopeHasOpenScope).IsFalse();
     }
 
     [Test]
@@ -212,7 +212,7 @@ public class ActionScopeEmitTests {
             .Select(d => d.ToString()))).IsEqualTo("");
         var group = Create(binderAssembly, "Group", ("label", "g"));
         Call(group, "Sweep");
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(PrintedSupport.HasOpenScope(binderAssembly)).IsFalse();
 
         // The reservation still covers action parameters.
         var reserved = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(

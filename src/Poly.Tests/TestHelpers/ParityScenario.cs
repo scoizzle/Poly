@@ -113,6 +113,9 @@ public sealed class ParityScenario {
     /// <summary>The session that lowered the printed module.</summary>
     public DomainSession PrintedSession => RuntimeAnalysisCache.Session(_printedDomain);
 
+    /// <summary>The loaded printed assembly, for support-scaffold state checks.</summary>
+    internal Assembly PrintedAssembly => _assembly;
+
     /// <summary>
     /// The simulate side runs the DSL's own domain and the printed side is the module the second
     /// factory instance lowers from <paramref name="printedDsl"/>. They are the same text in

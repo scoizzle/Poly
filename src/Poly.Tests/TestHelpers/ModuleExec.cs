@@ -64,18 +64,18 @@ static class ModuleReads {
 }
 
 /// <summary>
-/// The printed side's <see cref="IStoragePort"/>: the reference <see cref="InMemoryStoragePort"/>
-/// under the name the parity harness uses, so the printed <c>Create</c> and the simulator
-/// cannot drift on the key encoding.
+/// The printed side's <c>Poly.Runtime.IStoragePort</c> double: the single-source VM
+/// <c>InMemoryStoragePort</c> behind the executor's journaled port, so the printed <c>Create</c>
+/// and the simulator cannot drift on the key encoding.
 /// </summary>
 sealed class RecordingStoragePort : Poly.DomainModeling.Runtime.IPort {
-    readonly InMemoryStoragePort _inner = new();
+    readonly Poly.DomainModeling.Runtime.ModuleStoragePort _inner = new(CSharpTypeSystem.Shared);
 
     public bool Exists(string entity, string property, string value) =>
         _inner.Exists(entity, property, value);
 
     public bool HoldsKey(string entity, string property, string value) =>
-        _inner.Exists(entity, property, value);
+        _inner.HoldsKey(entity, property, value);
 
     public bool TryReserve(string entity, string property, string value) =>
         _inner.TryReserve(entity, property, value);

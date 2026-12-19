@@ -30,12 +30,15 @@ public class InitialEntryFailureTests {
             await Assert.That(failed.GraphAfter == failed.GraphBefore).IsTrue()
                 .Because($"{host}: the failed create left no trace:\nbefore:\n{failed.GraphBefore}after:\n{failed.GraphAfter}");
         }
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
     }
 
-    private static (IReadOnlyList<ParityOutcome> Simulate, IReadOnlyList<ParityOutcome> Printed) RunBare(
-        string dsl, string name, Action<ParitySide> steps) =>
-        ParityScenario.FromDsl(dsl, name, recordGraph: true).Run(steps);
+    private static async Task<(IReadOnlyList<ParityOutcome> Simulate, IReadOnlyList<ParityOutcome> Printed)> RunBare(
+        string dsl, string name, Action<ParitySide> steps) {
+        var scenario = ParityScenario.FromDsl(dsl, name, recordGraph: true);
+        var result = scenario.Run(steps);
+        await Assert.That(PrintedSupport.HasOpenScope(scenario.PrintedAssembly)).IsFalse();
+        return result;
+    }
 
     // ── invoke on self ────────────────────────────────────────────────
 
@@ -43,7 +46,7 @@ public class InitialEntryFailureTests {
 
     [Test]
     public async Task BareCreate_WhenTheEntryInvokesAFailingActionOnSelf_ReturnsItsFailureWithKidFailsPath() {
-        var (simulate, printed) = RunBare(D.Dsl(InvokeSelf), "InitialEntryInvokeSelfBare", side => side.Create("Kid"));
+        var (simulate, printed) = await RunBare(D.Dsl(InvokeSelf), "InitialEntryInvokeSelfBare", side => side.Create("Kid"));
 
         await AssertFailedWithNothingLeft(simulate, printed);
         foreach (var outcome in new[] { simulate[^1], printed[^1] }) {
@@ -93,7 +96,7 @@ public class InitialEntryFailureTests {
     // The callee's wrapper commits only its own nested scope; the bare factory's root scope restores the holder.
     [Test]
     public async Task BareCreate_WhenTheEntryChangesTheHolderThenFails_RestoresTheHolderOnBothHosts() {
-        var (simulate, printed) = RunBare(D.Dsl(InvokeOther), "InitialEntryInvokeOtherBare", side => {
+        var (simulate, printed) = await RunBare(D.Dsl(InvokeOther), "InitialEntryInvokeOtherBare", side => {
             var holder = side.Create("Holder");
             side.Create("Kid", ("holder", holder));
         });
@@ -128,7 +131,7 @@ public class InitialEntryFailureTests {
 
     [Test]
     public async Task BareCreate_WhenTheEntryCreatesAChildOfThePeerThenFails_TakesTheChildOutOfThePeerOnBothHosts() {
-        var (simulate, printed) = RunBare(D.Dsl(CreateChild), "InitialEntryCreateChildBare", side => {
+        var (simulate, printed) = await RunBare(D.Dsl(CreateChild), "InitialEntryCreateChildBare", side => {
             var holder = side.Create("Holder");
             side.Create("Kid", ("holder", holder));
         });
@@ -140,7 +143,7 @@ public class InitialEntryFailureTests {
     // A failing child create inside the entry is returned too (a child's own constraint, not the Kid's).
     [Test]
     public async Task BareCreate_WhenTheEntryCreatesAChildThatFails_ReturnsTheChildsFailure() {
-        var (simulate, printed) = RunBare(D.Dsl("create Leaf { Amount: Cap }"), "InitialEntryCreateChildFails", side => side.Create("Kid"));
+        var (simulate, printed) = await RunBare(D.Dsl("create Leaf { Amount: Cap }"), "InitialEntryCreateChildFails", side => side.Create("Kid"));
 
         await AssertFailedWithNothingLeft(simulate, printed);
         foreach (var outcome in new[] { simulate[^1], printed[^1] }) {
@@ -167,7 +170,7 @@ public class InitialEntryFailureTests {
 
     [Test]
     public async Task BareCreate_WhenTheSecondForInvokeFails_ReturnsTheFailureOnBothHosts() {
-        var (simulate, printed) = RunBare(D.Dsl(ForInvokeEntry, "ticks: many Tick", entities: TickEntities),
+        var (simulate, printed) = await RunBare(D.Dsl(ForInvokeEntry, "ticks: many Tick", entities: TickEntities),
             "InitialEntryForInvokeBare", side => side.Create("Kid"));
 
         await AssertFailedWithNothingLeft(simulate, printed);

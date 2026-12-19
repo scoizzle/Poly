@@ -41,41 +41,37 @@ public class ClrReferenceIdentityTests {
 
     [Test]
     public async Task Assignability_AsksTheDefinition_NotTheName() {
-        var port = ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(typeof(IStoragePort));
+        var disposable = ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(typeof(IDisposable));
 
-        ITypeDefinition sameName = new ForeignDefinition("Poly.Runtime", "IStoragePort");
-        await Assert.That(TypeDefinitionExtensions.IsAssignableByHierarchy(port, sameName)).IsFalse()
-            .Because("a definition from another platform with the same full name is not the port");
+        ITypeDefinition sameName = new ForeignDefinition("System", "IDisposable");
+        await Assert.That(TypeDefinitionExtensions.IsAssignableByHierarchy(disposable, sameName)).IsFalse()
+            .Because("a definition from another platform with the same full name is not the interface");
 
-        ITypeDefinition implementer = new ForeignDefinition("App", "AppDbContext", [port]);
-        await Assert.That(TypeDefinitionExtensions.IsAssignableByHierarchy(port, implementer)).IsTrue()
-            .Because("an implementer of the port is the port's shape, which a name comparison cannot see");
+        ITypeDefinition implementer = new ForeignDefinition("App", "AppDisposable", [disposable]);
+        await Assert.That(TypeDefinitionExtensions.IsAssignableByHierarchy(disposable, implementer)).IsTrue()
+            .Because("an implementer of the interface has the interface's shape, which a name comparison cannot see");
     }
 
     [Test]
     public async Task Denotes_AnImplementerOfThePort_IsTrue() {
-        var implementer = TypeReference.To(typeof(ForeignStoragePort));
-        await Assert.That(implementer.Denotes(typeof(IStoragePort))).IsTrue()
-            .Because("a parameter typed as an implementer of the port takes the port");
+        var implementer = TypeReference.To(typeof(ForeignDisposable));
+        await Assert.That(implementer.Denotes(typeof(IDisposable))).IsTrue()
+            .Because("a parameter typed as an implementer of the interface takes the interface");
     }
 
     [Test]
     public async Task Denotes_ASpelledName_IsFalse() {
-        var spelled = new NamedTypeReference("IStoragePort", "Poly.Runtime");
-        await Assert.That(spelled.Denotes(typeof(IStoragePort))).IsFalse()
+        var spelled = new NamedTypeReference("IDisposable", "System");
+        await Assert.That(spelled.Denotes(typeof(IDisposable))).IsFalse()
             .Because("a name is not a type: only a stated definition denotes one");
-        await Assert.That(TypeReference.To<string>().Denotes(typeof(IStoragePort))).IsFalse();
-        await Assert.That(TypeReference.To<IStoragePort>().Denotes(typeof(IStoragePort))).IsTrue();
+        await Assert.That(TypeReference.To<string>().Denotes(typeof(IDisposable))).IsFalse();
+        await Assert.That(TypeReference.To<IDisposable>().Denotes(typeof(IDisposable))).IsTrue();
     }
 
     /// <summary>A definition from another platform: identity is its own reference, so a same-named definition from
     /// elsewhere is a different type.</summary>
-    private sealed class ForeignStoragePort : IStoragePort {
-        public bool Exists(string entity, string property, string value) => false;
-        public bool TryReserve(string entity, string property, string value) => true;
-        public void Release(string entity, string property, string value) { }
-        public void Record(string entity, string property, string value) { }
-        public bool HoldsKey(string entity, string property, string value) => false;
+    private sealed class ForeignDisposable : IDisposable {
+        public void Dispose() { }
     }
 
     private sealed class ForeignDefinition(

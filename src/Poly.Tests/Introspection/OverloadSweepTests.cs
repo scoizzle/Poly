@@ -90,8 +90,7 @@ public class OverloadSweepTests {
     /// </summary>
     private static readonly (string Key, string Why)[] ExplainedExclusions = [
         ("csharp src/Poly.Tests/Interpretation/RecordAndDimTests.cs #6",
-         "16d review round 2: this Roslyn harness snippet contains `using Poly.Runtime;` and analyzed only when the CLR "
-         + "Poly.Runtime assembly happened to be loaded; it is not a standalone unit"),
+         "16d review round 2: this Roslyn harness snippet contains `using Poly.Runtime;` and is not a standalone unit"),
     ];
 
     private static string WithoutExplainedAdditions(string body) =>
@@ -197,7 +196,7 @@ public class OverloadSweepTests {
             await Assert.That(baseline).DoesNotContain(identity).Because(why);
             var open = identity.IndexOf('(', StringComparison.Ordinal);
             var dot = identity.LastIndexOf('.', open);
-            var type = typeof(Poly.Runtime.ActionScope).Assembly.GetType(identity[..dot]) ?? Type.GetType(identity[..dot])!;
+            var type = typeof(object).Assembly.GetType(identity[..dot]) ?? Type.GetType(identity[..dot])!;
             var overloads = type.GetMethods().Count(m => m.Name == identity[(dot + 1)..open]);
             await Assert.That(overloads).IsEqualTo(1).Because(why);
         }
@@ -227,7 +226,7 @@ public class OverloadSweepTests {
             await Assert.That(run.Any(e => e.Body.Split('\n').Contains("  " + identity))).IsTrue().Because(why);
             var open = identity.IndexOf('(', StringComparison.Ordinal);
             var dot = identity.LastIndexOf('.', open);
-            var type = typeof(Poly.Runtime.ActionScope).Assembly.GetType(identity[..dot]) ?? Type.GetType(identity[..dot])!;
+            var type = typeof(object).Assembly.GetType(identity[..dot]) ?? Type.GetType(identity[..dot])!;
             var overloads = type.GetMethods().Count(m => m.Name == identity[(dot + 1)..open]);
             await Assert.That(overloads).IsEqualTo(1).Because(why);
         }

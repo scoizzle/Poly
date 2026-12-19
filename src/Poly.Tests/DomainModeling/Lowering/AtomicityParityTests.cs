@@ -53,7 +53,7 @@ public class AtomicityParityTests {
                 await Assert.That(failed.GraphAfter == failed.GraphBefore).IsTrue()
                     .Because($"{label} {host}: the failed step '{failed.Step}' left no trace:\nbefore:\n{failed.GraphBefore}after:\n{failed.GraphAfter}");
             }
-            await Assert.That(ActionScope.HasOpenScope).IsFalse();
+            await Assert.That(PrintedSupport.HasOpenScope(scenario.PrintedAssembly)).IsFalse();
             normal ??= run;
         }
         return normal!.Value;
@@ -710,7 +710,7 @@ public class AtomicityParityTests {
             await Assert.That(outcome.Message!).Contains("'Score' must be <= 10");
             await Assert.That(outcome.GraphAfter == outcome.GraphBefore).IsTrue();
         }
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(PrintedSupport.HasOpenScope(scenario.PrintedAssembly)).IsFalse();
     }
 
     // The same entry reached through the holder's create-in: the failure reaches Make with its path prefix, the action
@@ -763,7 +763,7 @@ public class AtomicityParityTests {
         await Assert.That((bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!).IsFalse();
         var items = (IList)owner.GetType().GetProperty("Items", PrintedMembers.Any)!.GetValue(owner)!;
         await Assert.That(items.Count).IsEqualTo(0);
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
 
         var (simulate, printed) = await AssertRollsBack(BareCreateNavDsl, "AtomicityBareCreateNavAdd", (side, fail) => {
             side.Create("Owner");
@@ -858,10 +858,10 @@ public class AtomicityParityTests {
         await Assert.That((bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!).IsTrue();
         var items = (IList)owner.GetType().GetProperty("Items", PrintedMembers.Any)!.GetValue(owner)!;
         await Assert.That(items.Count).IsEqualTo(1).Because("a committed root scope keeps the child");
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
     }
 
-    private sealed class ThrowingPort : IStoragePort {
+    private sealed class ThrowingPort {
         public bool Exists(string entity, string property, string value) => throw new InvalidOperationException("port down");
         public bool TryReserve(string entity, string property, string value) => throw new InvalidOperationException("port down");
         public void Release(string entity, string property, string value) { }
@@ -876,13 +876,13 @@ public class AtomicityParityTests {
         var type = assembly.GetType("Kid")!;
 
         Assert.Throws<TargetInvocationException>(() => ExportedCSharp.InvokeCreate(type, ("code", "k"), ("db", new ThrowingPort())));
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
 
         var port = new RecordingStoragePort();
         var next = ExportedCSharp.InvokeCreate(type, ("code", "ok"), ("cap", 5L), ("db", port));
         await Assert.That((bool)next.GetType().GetProperty("IsSuccess")!.GetValue(next)!).IsTrue();
         await Assert.That(port.Exists("Kid", "Code", "ok")).IsTrue();
-        await Assert.That(ActionScope.HasOpenScope).IsFalse();
+        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
     }
 
     // ── a unique key a failed create reserved (X-04) ──────────────────

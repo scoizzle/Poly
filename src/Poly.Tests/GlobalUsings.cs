@@ -3,7 +3,6 @@ global using Poly.AbstractSyntax;
 global using Poly.AbstractSyntax.Nodes;
 global using Poly.Interpretation.Analysis;
 global using Poly.Extensions.CSharp;
-global using Poly.Runtime;
 global using Poly.Tests.TestHelpers;
 global using ProductCatalog = Poly.Extensions.Product.ProductCatalog;
 

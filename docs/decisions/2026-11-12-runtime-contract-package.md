@@ -2,6 +2,8 @@
 
 ## Status
 
+**Superseded** by [the module-split ADR](2026-12-17-module-split.md): `Poly.Runtime` is deleted and the generated support scaffold ships with each app.
+
 **Accepted** - slice R-06 of epic [#677](https://github.com/scoizzle/Poly/issues/677), theme R
 ([#682](https://github.com/scoizzle/Poly/issues/682)), plan lock 2026-11-12
 ([comment 6817868394](https://github.com/scoizzle/Poly/issues/682#issuecomment-6817868394)).

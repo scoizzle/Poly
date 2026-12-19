@@ -5,8 +5,8 @@ namespace Poly.Tests.TestHelpers;
 
 /// <summary>
 /// Builds a printed assembly's own <c>Poly.Runtime</c> support objects by reflection. The support
-/// types a printed compilation carries are source types, distinct from the test process's CLR
-/// <c>Poly.Runtime</c> assembly (kept until slice 16e).
+/// types a printed compilation carries are the source types the emitter prints; no runtime library
+/// assembly ships with them.
 /// </summary>
 public static class PrintedSupport {
     /// <summary>A new instance of the printed assembly's <c>Poly.Runtime.&lt;typeName&gt;</c>.</summary>
@@ -32,9 +32,9 @@ public static class PrintedSupport {
     /// <summary>
     /// The test-only adapter compiled into every test printed module beside its emitted files:
     /// it implements the printed assembly's source <c>Poly.Runtime.IStoragePort</c> and forwards to a
-    /// CLR test double by reflection. The test assembly does not reference the CLR <c>Poly.Runtime</c>
-    /// metadata in its Roslyn compilations, and a dynamic proxy cannot implement an interface of a
-    /// collectible assembly, so the adapter is source inside the same assembly.
+    /// test double by reflection. The test compilation carries no prebuilt runtime assembly, and a
+    /// dynamic proxy cannot implement an interface of a collectible assembly, so the adapter is source
+    /// inside the same assembly.
     /// </summary>
     public const string PortAdapterSource = """
         #nullable enable

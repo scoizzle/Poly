@@ -84,7 +84,7 @@ public class UniqueModuleNamesOnlyStoragePortTests {
     private static string? Message(object result) =>
         result.GetType().GetProperty("ErrorMessage", PrintedMembers.Any)!.GetValue(result) as string;
 
-    private sealed class RecordingPort : IStoragePort {
+    private sealed class RecordingPort {
         private readonly HashSet<(string, string, string)> _keys = [];
         public List<(string, string, string)> ExistsCalls { get; } = [];
         public List<(string, string, string)> RecordCalls { get; } = [];

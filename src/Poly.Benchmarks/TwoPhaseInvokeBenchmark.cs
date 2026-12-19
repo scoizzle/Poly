@@ -9,7 +9,6 @@ using Poly.DomainModeling.Evolution;
 using Poly.Extensions.Dsl;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
-using Poly.Runtime;
 using Poly.Interpretation;
 
 namespace Poly.Benchmarks;

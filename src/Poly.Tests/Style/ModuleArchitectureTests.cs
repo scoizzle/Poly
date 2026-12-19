@@ -36,7 +36,6 @@ public class ModuleArchitectureTests {
 
     /// <summary>Target layering, lowest first. Equal ranks are sibling extensions/hosts (or an app).</summary>
     private static readonly Dictionary<string, int> Rank = new(StringComparer.Ordinal) {
-        ["Runtime"] = 0,
         ["Grammar"] = 1,
         ["Introspection"] = 2,
         ["AbstractSyntax"] = 3,
@@ -63,7 +62,7 @@ public class ModuleArchitectureTests {
 
     /// <summary>Modules Http and Posix may reference: DomainModeling and every module below it.</summary>
     private static readonly HashSet<string> DomainModelingAndBelow = new(StringComparer.Ordinal) {
-        "Runtime", "Grammar", "Introspection", "AbstractSyntax", "Interpretation", "DomainModeling",
+        "Grammar", "Introspection", "AbstractSyntax", "Interpretation", "DomainModeling",
     };
 
     private static readonly HashSet<string> TestProjects = new(StringComparer.Ordinal) {
@@ -85,6 +84,10 @@ public class ModuleArchitectureTests {
             var source = project.Module;
             if (source == "Tests")
                 continue;
+            if (project.Name == "Poly.Runtime") {
+                offenders.Add($"{project.RelativePath}: Poly.Runtime is deleted");
+                continue;
+            }
             var document = XDocument.Load(project.FullPath);
             var directory = Path.GetDirectoryName(project.FullPath)!;
             foreach (var reference in document.Descendants("ProjectReference")) {
@@ -102,16 +105,16 @@ public class ModuleArchitectureTests {
                     offenders.Add($"{project.RelativePath} -> {target.RelativePath}: production module references a test project");
                     continue;
                 }
+                if (target.Name == "Poly.Runtime") {
+                    offenders.Add($"{project.RelativePath} -> {target.RelativePath}: Poly.Runtime is deleted");
+                    continue;
+                }
                 if (ExecutableHostViolation(project, target, IsExecutableProject(target.FullPath)) is { } executableViolation) {
                     offenders.Add(executableViolation);
                     continue;
                 }
                 if (source == "Grammar") {
                     offenders.Add($"{project.RelativePath} -> {target.RelativePath}: Grammar references only Grammar/BCL");
-                    continue;
-                }
-                if (source == "Runtime") {
-                    offenders.Add($"{project.RelativePath} -> {target.RelativePath}: Runtime references only Runtime/BCL");
                     continue;
                 }
                 if (source is "Http" or "Posix" && !DomainModelingAndBelow.Contains(target.Module!)) {
@@ -201,6 +204,34 @@ public class ModuleArchitectureTests {
         }
         await Assert.That(string.Join("\n", offenders)).IsEmpty()
             .Because("every consumer binds RuntimeSupport Syntax or refers to poly types by generated name strings only");
+    }
+
+    [Test]
+    public async Task Guard_RejectsReintroducedPolyRuntimeProjectOrReference() {
+        var offenders = new List<string>();
+        // Ignored bin/obj left behind by an earlier build are not a reintroduction.
+        var runtimeDirectory = Path.Combine(Repo, "src", "Poly.Runtime");
+        if (Directory.Exists(runtimeDirectory)
+            && Directory.EnumerateFiles(runtimeDirectory, "*", SearchOption.AllDirectories).Any(file => !IsBuildOutput(file)))
+            offenders.Add("src" + "/Poly.Runtime exists");
+        foreach (var project in SolutionProjects().Where(project => project.Name == "Poly.Runtime"))
+            offenders.Add($"{project.RelativePath}: Poly.Runtime is in Poly.slnx");
+        var projectFiles = Directory.EnumerateFiles(Repo, "*.csproj", SearchOption.AllDirectories)
+            .Where(file => !IsBuildOutput(file))
+            .OrderBy(file => file, StringComparer.Ordinal);
+        foreach (var file in projectFiles) {
+            var relative = Path.GetRelativePath(Repo, file).Replace('\\', '/');
+            if (string.Equals(Path.GetFileNameWithoutExtension(file), "Poly.Runtime", StringComparison.Ordinal))
+                offenders.Add($"{relative}: Poly.Runtime project exists");
+            foreach (var reference in XDocument.Load(file).Descendants("ProjectReference")) {
+                var include = (string?)reference.Attribute("Include");
+                if (include?.Contains("Poly.Runtime", StringComparison.Ordinal) == true)
+                    offenders.Add($"{relative}: references Poly.Runtime");
+            }
+        }
+        await Assert.That(Rank.ContainsKey("Runtime")).IsFalse();
+        await Assert.That(string.Join("\n", offenders)).IsEmpty()
+            .Because("Poly.Runtime is deleted; no project or reference may reintroduce it");
     }
 
     [Test]
@@ -1173,8 +1204,6 @@ public class ModuleArchitectureTests {
     private static bool IsForbidden(string owner, string target) {
         if (owner == "Grammar")
             return target != "Grammar";
-        if (owner == "Runtime")
-            return target != "Runtime";
         if (owner is "Http" or "Posix")
             return target != owner && !DomainModelingAndBelow.Contains(target);
         if (target is "Http" or "Posix" && DomainModelingAndBelow.Contains(owner))
@@ -1205,7 +1234,6 @@ public class ModuleArchitectureTests {
 
     private static string? ProjectModule(string projectName) => projectName switch {
         "Poly.DomainModeling" => "DomainModeling",
-        "Poly.Runtime" => "Runtime",
         "Poly.Grammar" => "Grammar",
         "Poly.Introspection" => "Introspection",
         "Poly.AbstractSyntax" => "AbstractSyntax",
@@ -1267,7 +1295,6 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly.Grammar/", StringComparison.Ordinal)) return "Grammar";
         if (logicalPath.StartsWith("Poly.Introspection/", StringComparison.Ordinal)) return "Introspection";
         if (logicalPath.StartsWith("Poly.AbstractSyntax/", StringComparison.Ordinal)) return "AbstractSyntax";
-        if (logicalPath.StartsWith("Poly.Runtime/", StringComparison.Ordinal)) return "Runtime";
         if (logicalPath.StartsWith("Poly.Mcp/", StringComparison.Ordinal)) return "Mcp";
         if (logicalPath.StartsWith("Poly.Compilation/", StringComparison.Ordinal)) return "Compile";
         if (logicalPath.StartsWith("Poly.DslCompiler/", StringComparison.Ordinal)) return "DslCompiler";
@@ -1295,7 +1322,6 @@ public class ModuleArchitectureTests {
         if (NamespaceIs(namespaceName, "Poly.AbstractSyntax")) return "AbstractSyntax";
         if (NamespaceIs(namespaceName, "Poly.Interpretation")) return "Interpretation";
         if (NamespaceIs(namespaceName, "Poly.DomainModeling")) return "DomainModeling";
-        if (NamespaceIs(namespaceName, "Poly.Runtime")) return "Runtime";
         if (NamespaceIs(namespaceName, "Poly.Mcp")) return "Mcp";
         if (NamespaceIs(namespaceName, "Poly.Compilation")) return "Compile";
         if (NamespaceIs(namespaceName, "Poly.DslCompiler")) return "DslCompiler";

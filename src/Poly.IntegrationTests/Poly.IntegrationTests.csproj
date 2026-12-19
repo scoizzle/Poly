@@ -16,7 +16,6 @@
 	<ItemGroup>
 		<ProjectReference Include="..\Poly.Extensions.Storage\Poly.Extensions.Storage.csproj" />
 		<ProjectReference Include="..\Poly.DomainModeling\Poly.DomainModeling.csproj" />
-		<ProjectReference Include="..\Poly.Runtime\Poly.Runtime.csproj" />
 		<ProjectReference Include="..\Poly.Interpretation\Poly.Interpretation.csproj" />
 		<ProjectReference Include="..\Poly.Introspection\Poly.Introspection.csproj" />
 		<ProjectReference Include="..\Poly.Mcp\Poly.Mcp.csproj" />

@@ -214,7 +214,7 @@ public static partial class AbiEmitter {
         body.AddRange(rootParameterCellInits);
 
         if (mode != CompilationMode.NoDebug)
-            ctx.DebugHookProp = Property(ctx.State, nameof(VmState.DebugHook));
+            ctx.DebugHookProp = Property(ctx.State, nameof(VmState.CombinedHook));
 
         ctx.IsRootBody = true;
         // Compile root BEFORE PC dispatch so SuspendNode resume labels are registered.
@@ -236,7 +236,7 @@ public static partial class AbiEmitter {
         // advancing SP, so a nested frame at SP=0 would overwrite them. Park
         // SP past the reserved frame (runs only on a fresh start: resume jumps
         // away in PC dispatch above).
-        if (rootParameters is { Count: > 0 })
+        if (rootParameters is not null)
             body.Add(Assign(ctx.SlotsStackPointer, Constant(ctx.FrameSlotHighWater)));
         body.Add(rootExpr);
         var rootResult = ctx.RingDepth > 0

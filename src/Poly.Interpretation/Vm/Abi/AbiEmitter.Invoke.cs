@@ -697,7 +697,7 @@ public static partial class AbiEmitter {
         }
 
         if (mode != CompilationMode.NoDebug) {
-            fnCtx.DebugHookProp = Property(fnCtx.State, nameof(VmState.DebugHook));
+            fnCtx.DebugHookProp = Property(fnCtx.State, nameof(VmState.CombinedHook));
         }
 
         // Register captures so EmitVariable/EmitAssignment can route to heap reads

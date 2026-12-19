@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Poly.AbstractSyntax;
 
 /// <summary>
@@ -39,6 +41,33 @@ public readonly record struct NodeId {
     /// <param name="name">Optional name hint for debugging.</param>
     public static NodeId FromPosition(int line, int column, string? name = null)
         => new(name != null ? $"{name}_{line}_{column}" : $"node_{line}_{column}");
+
+    /// <summary>
+    /// The 1-based source position encoded by an id made with <see cref="FromPosition"/>.
+    /// Returns false for a synthetic, hash or otherwise unpositioned id.
+    /// </summary>
+    public bool TryGetPosition(out int line, out int column) {
+        line = 0;
+        column = 0;
+        var value = Value;
+        if (string.IsNullOrEmpty(value))
+            return false;
+        var last = value.LastIndexOf('_');
+        if (last <= 0 || last == value.Length - 1)
+            return false;
+        var second = value.LastIndexOf('_', last - 1);
+        if (second < 0 || second == last - 1)
+            return false;
+        if (!int.TryParse(value.AsSpan(second + 1, last - second - 1), NumberStyles.None,
+                CultureInfo.InvariantCulture, out var parsedLine)
+            || !int.TryParse(value.AsSpan(last + 1), NumberStyles.None,
+                CultureInfo.InvariantCulture, out var parsedColumn)
+            || parsedLine <= 0 || parsedColumn <= 0)
+            return false;
+        line = parsedLine;
+        column = parsedColumn;
+        return true;
+    }
 
     /// <summary>
     /// Creates a node identifier from structural hash.

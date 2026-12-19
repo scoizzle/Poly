@@ -39,7 +39,7 @@ public class ModuleTraceTests {
 
         var createRoot = roots.Single(root => Equals(root.Tag("kind"), "create"));
         await Assert.That(createRoot.Name).IsEqualTo("module.create");
-        await Assert.That(createRoot.Source).IsEqualTo(SimulationTrace.SourceName);
+        await Assert.That(createRoot.Source).IsEqualTo(VmTracer.SourceName);
         await Assert.That(createRoot.Tag("entity")).IsEqualTo("Widget");
         await Assert.That(createRoot.Tag("method")).IsEqualTo("Create");
         await Assert.That(createRoot.Tag("element.path")).IsEqualTo("Widget.Create");

@@ -1,5 +1,7 @@
+using Poly.Extensions.CSharp;
 using Poly.Interpretation;
 using Poly.Interpretation.Vm;
+using Poly.Tests.TestHelpers;
 
 namespace Poly.Tests.Interpretation.Vm;
 
@@ -38,5 +40,43 @@ public class VmCallUnwindTests {
         await Assert.That(state.Stack.StackPointer).IsEqualTo(0);
         await Assert.That(state.FramePos).IsEqualTo(0);
         await Assert.That(state.ClosureHandle).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task DeepRecursion_OnOneMiBStack_ThrowsTypedStackOverflow_WithAndWithoutTracer() {
+        var unit = CSharpLanguage.Read("""
+            class P { P() { } long Down(long n) { return this.Down(n + 1) + 1; } }
+            { var p = new P(); p.Down(0); }
+            """);
+        var program = CSharpInterpreter.Compile(
+            unit.TopLevelStatements![0], CSharpInterpreter.Analyze(unit), CompilationMode.Normal);
+
+        var untraced = RunOnSmallStack(program, traced: false);
+        var traced = RunOnSmallStack(program, traced: true);
+
+        await Assert.That(untraced).IsTypeOf<VmStackOverflowException>();
+        await Assert.That(traced).IsTypeOf<VmStackOverflowException>();
+    }
+
+    private static Exception? RunOnSmallStack(VmProgram program, bool traced) {
+        Exception? failure = null;
+        var thread = new Thread(() => {
+            try {
+                using var state = new VmState(program, 4_000_000);
+                if (traced) {
+                    using var capture = VmTraceCapture.Start();
+                    Interpreter.Execute(state);
+                }
+                else {
+                    Interpreter.Execute(state);
+                }
+            }
+            catch (Exception ex) {
+                failure = ex;
+            }
+        }, 1024 * 1024);
+        thread.Start();
+        thread.Join();
+        return failure;
     }
 }

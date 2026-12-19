@@ -1498,10 +1498,11 @@ public static partial class AbiEmitter {
             // Keep the full unit analysis on the frame. A nested callable must see
             // its own callee's diagnostics; handing it the narrowed copy would
             // make a dirty callee look clean.
-            state.PushDeclaredReturn(ResolveCallableDeclaredReturn(key, closedOwner, unitAnalysis));
+            var declaredReturn = ResolveCallableDeclaredReturn(key, closedOwner, unitAnalysis);
+            state.PushDeclaredReturn(declaredReturn);
             pushed = true;
             slot[0] = CompileFunctionBody(
-                WrapExpressionBody(body, ResolveCallableDeclaredReturn(key, closedOwner, unitAnalysis)),
+                WrapExpressionBody(body, declaredReturn),
                 parameters,
                 [],
                 [],
@@ -1517,7 +1518,6 @@ public static partial class AbiEmitter {
                 constructorOwner: constructorOwner);
             if (mode != CompilationMode.NoDebug)
                 RegisterTracedCallable(slot[0], key, parameters, instanceSlot, caller);
-            state.PopDeclaredReturn();
         }
         catch (Exception ex) when (
             ex is (InvalidOperationException or NotSupportedException)
@@ -1529,8 +1529,6 @@ public static partial class AbiEmitter {
             pending.RemoveRange(start, pending.Count - start);
             // An IsAsync method's body must compile: falling back to a CLR lookup of the same
             // name would run a different method. Surface the body's compile reject instead.
-            if (pushed)
-                state.PopDeclaredReturn();
             if (asyncReturn is not null || iteratorElement is not null)
                 throw;
             // A body that only forwards to a CLR static method (host jobs are built
@@ -1549,14 +1547,14 @@ public static partial class AbiEmitter {
             // per-level catch/rethrow would need stack to run exactly where there is none (#1115). The
             // outermost call drops the whole pending set, whose slots stay empty.
             pending.Clear();
-            if (pushed)
-                state.PopDeclaredReturn();
             throw;
         }
         finally {
             // Pop this link on every path, including the unwinding refusal. The stack budget leaves a
             // quarter of the parse stack for this unwind (#1115).
             _astInlineDepth = depth - 1;
+            if (pushed)
+                state.PopDeclaredReturn();
         }
 
         if (outermost) {

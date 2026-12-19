@@ -1246,6 +1246,13 @@ public static partial class AbiEmitter {
         // underlying type is a present zero, so the cast writes the nullable's own absent value.
         if (t.Operand is Constant { Value: null } && Nullable.GetUnderlyingType(targetType) is not null)
             return Assign(ctx.HoldRing(targetType), Default(targetType));
+        if (sourceType is not null && sourceType == targetType) {
+            var identity = ValueOf(t.Operand, ctx);
+            if (Nullable.GetUnderlyingType(targetType) is not null
+                && Nullable.GetUnderlyingType(identity.Type) is null)
+                identity = AsNullableOperand(t.Operand, identity, targetType, ctx);
+            return SpillToRing(identity, ctx);
+        }
         // A lifted integer cast (`(int?)count` for a nullable count of Poly's shift-count policy): an absent operand stays
         // absent, a present one converts at the word type, unchecked unless the cast is checked.
         if (sourceType is not null && Nullable.GetUnderlyingType(sourceType) is { } sourceUnderlying
@@ -1259,7 +1266,7 @@ public static partial class AbiEmitter {
         }
         var ring = ctx.OpenRing();
         var slot = ring.AddValue(CompileNode(t.Operand, ctx));
-        if (sourceType is null || sourceType == targetType)
+        if (sourceType is null)
             return Block(ring.Steps);
         var targetIsHandle = LocalType.Of(targetType).Kind == ValueRepresentationKind.HeapRef;
         var sourceIsWord = LocalType.Of(sourceType).Kind == ValueRepresentationKind.StackScalar;

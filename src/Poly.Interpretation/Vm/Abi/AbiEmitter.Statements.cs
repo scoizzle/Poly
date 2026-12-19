@@ -1380,11 +1380,19 @@ public static partial class AbiEmitter {
         Expression value = result.Read;
         if (ctx.DeclaredReturnType is { } declaredReturn
             && Nullable.GetUnderlyingType(declaredReturn) is not null) {
-            var sourceClr = ret.Value is Constant { Value: null } ? null : ctx.ClrTypeOf(ret.Value);
-            if (sourceClr is null || Nullable.GetUnderlyingType(sourceClr) is null)
-                value = RingCodec.ToFrame(
-                    AsNullableOperand(ret.Value, value, declaredReturn, ctx),
-                    declaredReturn, ctx.HeapLocal);
+            if (ret.Value is Default defaultLiteral
+                && (defaultLiteral.TargetType is null
+                    || (ctx.ClrTypeOf(defaultLiteral) is { } defaultClr
+                        && Nullable.GetUnderlyingType(defaultClr) is not null))) {
+                value = RingCodec.ToFrame(Default(declaredReturn), declaredReturn, ctx.HeapLocal);
+            }
+            else {
+                var sourceClr = ret.Value is Constant { Value: null } ? null : result.ClrType;
+                if (sourceClr is null || Nullable.GetUnderlyingType(sourceClr) is null)
+                    value = RingCodec.ToFrame(
+                        AsNullableOperand(ret.Value, value, declaredReturn, ctx),
+                        declaredReturn, ctx.HeapLocal);
+            }
         }
         if (ctx.AsyncReturn is not null)
             value = WrapAsyncResult(value, ctx.AsyncReturn, ctx, ret.Value);

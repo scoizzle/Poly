@@ -411,4 +411,59 @@ public class NullableReturnPathVmTests {
             + "public class GQ : IGet<bool?> { public GQ() { } public bool? Get() { return null; } }",
             "IGet<bool?> g = new GQ(); var v = g.Get(); return v.HasValue ? 7 : 3;"), 3);
 
+
+    private const string ConditionalTypes = """
+        public class P
+        {
+            public P() { }
+            public int? M() { return 7; }
+            public int? N() { return null; }
+            public int I() { return 7; }
+            public int? Def() { return default; }
+            public int? DefE() => default;
+            public int? Z(int n) { return n == 0 ? null : this.M(); }
+        }
+        """;
+
+    private static string ConditionalProgram(string body) => ConditionalTypes + """
+
+        public class Ops
+        {
+            public Ops() { }
+            public static int Run()
+            {
+                var s0 = "a";
+        """ + "\n" + body + """
+
+            }
+        }
+        """;
+
+    [Test]
+    public async Task Conditional_NullableCallArms_TrueArm_ReturnsSeven() =>
+        await AssertBothSides(ConditionalProgram(
+            "var p = new P(); int? v = s0 == \"a\" ? p.M() : p.N(); return v ?? 0;"), 7);
+
+    [Test]
+    public async Task Conditional_NullableCallAndIntCallArms_ReturnsSeven() =>
+        await AssertBothSides(ConditionalProgram(
+            "var p = new P(); int? v = s0 == \"a\" ? p.M() : p.I(); return v ?? 0;"), 7);
+
+    [Test]
+    public async Task Conditional_NullableCallAndNullArms_ReturnsSeven() =>
+        await AssertBothSides(ConditionalProgram(
+            "var p = new P(); int? v = s0 == \"a\" ? p.M() : null; return v ?? 0;"), 7);
+
+    [Test]
+    public async Task ReturnDefault_NullableMethod_IsNull() =>
+        await AssertBothSides(ConditionalProgram("var p = new P(); return p.Def() ?? 4;"), 4);
+
+    [Test]
+    public async Task ExpressionBodiedDefault_NullableMethod_IsNull() =>
+        await AssertBothSides(ConditionalProgram("var p = new P(); return p.DefE() ?? 4;"), 4);
+
+    [Test]
+    public async Task ReturnConditional_NullArmTaken_IsNull() =>
+        await AssertBothSides(ConditionalProgram("var p = new P(); return p.Z(0) ?? 4;"), 4);
+
 }

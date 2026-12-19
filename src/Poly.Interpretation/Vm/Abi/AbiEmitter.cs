@@ -1192,6 +1192,19 @@ public static partial class AbiEmitter {
         var test = CompileConditionAsBool(c.Condition, ctx);
         var ifTrue = CompileConditionalBranch(c, c.IfTrue, ctx);
         var ifFalse = CompileConditionalBranch(c, c.IfFalse, ctx);
+        var trueIsNull = c.IfTrue is Constant { Value: null } or Default { TargetType: null };
+        var falseIsNull = c.IfFalse is Constant { Value: null } or Default { TargetType: null };
+        if (trueIsNull != falseIsNull) {
+            var otherNode = trueIsNull ? c.IfFalse : c.IfTrue;
+            var other = trueIsNull ? ifFalse : ifTrue;
+            var target = NullableConditionalTarget(c, otherNode, other, ctx);
+            if (target is not null) {
+                if (trueIsNull)
+                    ifTrue = Default(target);
+                else
+                    ifFalse = Default(target);
+            }
+        }
         RejectMixedRepresentationArms("conditional", c.IfTrue, c.IfFalse, ctx);
         if (ifTrue.Type != typeof(void) && ifFalse.Type != typeof(void)) {
             // An IEEE arm keeps the value, so the arms must agree on one width before
@@ -1260,6 +1273,19 @@ public static partial class AbiEmitter {
         arm.Type == typeof(long) && ctx.ClrTypeOf(branch) is { } clr && RingCodec.IsIeee(clr)
             ? RingCodec.FromFrame(arm, clr, clr, ctx.HeapLocal)
             : arm;
+
+    /// <summary>The nullable type a null or target-typed default arm takes from the
+    /// conditional itself or the other arm, so the null arm is an absent nullable value
+    /// rather than a numeric zero word.</summary>
+    private static Type? NullableConditionalTarget(Node conditional, Node otherNode, Expression other, Context ctx) {
+        if (Nullable.GetUnderlyingType(other.Type) is { } otherUnderlying)
+            return other.Type;
+        if (ctx.ClrTypeOf(otherNode) is { } otherClr && Nullable.GetUnderlyingType(otherClr) is not null)
+            return otherClr;
+        if (ctx.ClrTypeOf(conditional) is { } conditionalClr && Nullable.GetUnderlyingType(conditionalClr) is not null)
+            return conditionalClr;
+        return null;
+    }
 
     /// <summary>Compiles one arm of a <see cref="Conditional"/>. A literal <c>null</c>
     /// arm of a value-represented conditional — the null-receiver arm of a <c>?.</c>

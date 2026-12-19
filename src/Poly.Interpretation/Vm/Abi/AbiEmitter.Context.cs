@@ -423,6 +423,10 @@ public static partial class AbiEmitter {
         public ParameterExpression DeclareBridgeLocal(Type type, string name) =>
             _pool.Bridge(type, name);
 
+        /// <summary>A per-call-site local, never recycled into another emitted expression.</summary>
+        internal ParameterExpression DeclareTemporary(Type type, string stem) =>
+            _pool.Temporary(type, stem);
+
         public ParameterExpression RingVar(int absoluteIndex) =>
             RingVar(absoluteIndex, typeof(long));
 
@@ -848,19 +852,205 @@ public static partial class AbiEmitter {
         /// <summary>Resolve a parameter's storage, declaring its slot on first use.
         /// A pre-C1a root aliases parameter 0 to the instance handle.</summary>
         internal SlotLocation Resolve(Parameter p) {
+            var declared = BoundDeclaredParameter(p) ?? p;
+            if (IsOutParameter(declared)) {
+                if (TryGetInlineParameter(p, out _) || HasInlineParameters)
+                    throw new VmCompileRejectedException(
+                        $"out parameter '{declared.Name}' is not supported in an inline lambda.", at: declared);
+                if (!TryGetParameterSlot(p, out int outIndex) && !TryGetParameterSlot(declared, out outIndex))
+                    outIndex = DeclareParameter(declared);
+                var cellArray = RingCodec.CellArray(HeapLocal, FrameSlotRead(outIndex - ParamSlotOffset));
+                return AdaptOutParameterCell(declared, cellArray);
+            }
             if (TryGetInlineParameter(p, out int inlineSlot))
                 return new SlotLocation.Ring(inlineSlot);
-            if (!TryGetParameterSlot(p, out int paramIndex))
-                paramIndex = DeclareParameter(p);
+            if (!TryGetParameterSlot(p, out int paramIndex) && !TryGetParameterSlot(declared, out paramIndex))
+                paramIndex = DeclareParameter(declared);
+            if (_cellBackedParameters.Contains(declared))
+                return new SlotLocation.Cell(RingCodec.CellArray(HeapLocal, FrameSlotRead(paramIndex - ParamSlotOffset)));
             // Pre-C1a root programs: param 0 aliases SetArgs(this) via InstanceHandle.
             if (paramIndex == 0 && ParamSlotOffset == 0 && !HasInlineParameters && !IsCompiledFunctionBody)
                 return new SlotLocation.Local(InstanceHandle, typeof(long));
             return new SlotLocation.Frame(paramIndex - ParamSlotOffset);
         }
 
+        /// <summary>The raw cell handle a bound parameter's frame slot carries: an out
+        /// parameter's cell from its caller, or a cell-backed parameter's entry cell.</summary>
+        internal Expression ParameterCellHandle(Parameter parameter) {
+            var declared = parameter;
+            var bound = BoundDeclaredParameter(parameter);
+            if (bound is not null)
+                declared = bound;
+            if (!TryGetParameterSlot(parameter, out int paramIndex)
+                && !TryGetParameterSlot(declared, out paramIndex))
+                paramIndex = DeclareParameter(declared);
+            return FrameSlotRead(paramIndex - ParamSlotOffset);
+        }
+
+        /// <summary>The shared cell handle for an out argument target. A local/parameter is
+        /// cell-backed so its raw storage already holds the cell handle.</summary>
+        internal Expression OutCellHandle(Variable variable) {
+            if (BoundParameter(variable) is { } bound)
+                return ParameterCellHandle(bound);
+            if (ResolveRaw(variable) is { } raw)
+                return raw.Read(this);
+            throw new VmCompileRejectedException(
+                $"out argument '{variable.Name}' is not declared in any scope.", at: variable);
+        }
+
+        private SlotLocation AdaptOutParameterCell(Parameter declared, Expression cellArray) {
+            var bodyClr = TryClrType(declared)
+                ?? (declared.TypeReference is null ? null : TryClrType(declared.TypeReference));
+            var closedClr = ClosedParameterClr(declared);
+            if (closedClr is { IsValueType: true } && (bodyClr is null || bodyClr == typeof(object)))
+                return new SlotLocation.OutCell(cellArray, closedClr, typeof(object));
+            return new SlotLocation.Cell(cellArray);
+        }
+
+        private Type? ClosedParameterClr(Parameter declared) {
+            string? name = declared.TypeReference switch {
+                TypeReference reference => reference.TypeName,
+                NamedTypeReference named when named.Namespace is null && named.TypeArguments is null or { Count: 0 } => named.TypeName,
+                _ => null,
+            };
+            if (name is null
+                || ClosedOwnerType is not { IsClosedGeneric: true } owner
+                || owner.Syntax.GenericParameters is not { Count: > 0 } parameters
+                || owner.ClosedTypeArguments is not { } arguments
+                || arguments.Count != parameters.Count)
+                return null;
+            for (var i = 0; i < parameters.Count; i++)
+                if (string.Equals(parameters[i].Name, name, StringComparison.Ordinal))
+                    return arguments[i].GetRuntimeType();
+            return null;
+        }
+
+        /// <summary>Wrap non-out parameters that are passed as <c>out</c> targets into the
+        /// same shared cell convention out parameters use. The entry argument word is copied
+        /// into the cell in the parameter's declared representation, then the slot holds the
+        /// cell handle. A cell created for an out target has two words: the value at [0]
+        /// and a representation tag at [1] (1 = closed static representation, 0 = erased
+        /// generic/object representation).</summary>
+        internal IReadOnlyList<Expression> EmitParameterCellInits(IReadOnlyList<Parameter> parameters) {
+            var steps = new List<Expression>();
+            foreach (var parameter in parameters) {
+                if (IsOutParameter(parameter) || !OutTargetParameters.Contains(parameter))
+                    continue;
+                _cellBackedParameters.Add(parameter);
+                if (!TryGetParameterSlot(parameter, out int paramIndex))
+                    paramIndex = DeclareParameter(parameter);
+                var slot = FrameSlotRead(paramIndex - ParamSlotOffset);
+                var cell = DeclareTemporary(typeof(long[]), "outcell");
+                steps.Add(Block(
+                    Assign(cell, NewArrayBounds(typeof(long), Constant(2))),
+                    Assign(ArrayAccess(cell, Constant(0)), slot),
+                    Assign(ArrayAccess(cell, Constant(1)), OutCellTagForParameter(parameter)),
+                    Assign(slot, Convert(
+                        Call(HeapLocal, HeapAllocate, Convert(cell, typeof(object))),
+                        typeof(long)))));
+            }
+            return steps;
+        }
+
+        internal bool IsOutTargetVariable(Variable variable) =>
+            _outTargetVariables.Contains(variable)
+            || (DeclaredVariable(variable) is { } declaration && _outTargetVariables.Contains(declaration));
+
+        internal Expression OutCellTagForVariable(Variable variable) =>
+            Constant(IsClosedValueRepresentation(variable) ? 1L : 0L);
+
+        internal Expression OutCellTagForParameter(Parameter parameter) =>
+            Constant(IsClosedValueRepresentation(parameter) ? 1L : 0L);
+
+        private bool IsClosedValueRepresentation(Node declaration) {
+            Node? typeRef = declaration switch {
+                Variable variable => variable.OutType,
+                Parameter parameter => parameter.TypeReference,
+                _ => null,
+            };
+            if (IsGenericParameterTypeReference(typeRef))
+                return false;
+            var clr = TryClrType(declaration)
+                ?? (typeRef is null ? null : TryClrType(typeRef));
+            if (clr is null && declaration is Parameter p)
+                clr = p.TypeReference is null ? null : TryClrType(p.TypeReference);
+            return clr is { IsValueType: true };
+        }
+
+        private bool IsGenericParameterTypeReference(Node? typeRef) {
+            if (ClosedOwnerType?.Syntax.GenericParameters is not { Count: > 0 } parameters)
+                return false;
+            string? name = typeRef switch {
+                TypeReference reference => reference.TypeName,
+                NamedTypeReference named when named.Namespace is null && named.TypeArguments is null or { Count: 0 } => named.TypeName,
+                _ => null,
+            };
+            if (name is null)
+                return false;
+            foreach (var parameter in parameters)
+                if (string.Equals(parameter.Name, name, StringComparison.Ordinal))
+                    return true;
+            return false;
+        }
+
+        /// <summary>Collect every binding passed as an <c>out</c> argument in this subtree,
+        /// so its declaration allocates a shared cell before any call uses it.</summary>
+        internal void RegisterOutTargets(Node root, IReadOnlyList<Parameter>? parameters) {
+            if (parameters is not null)
+                foreach (var parameter in parameters)
+                    _ = parameter;
+            Walk(root);
+            void Walk(Node node) {
+                if (node is Poly.AbstractSyntax.Nodes.Invoke or Poly.AbstractSyntax.Nodes.New) {
+                    var arguments = node is Poly.AbstractSyntax.Nodes.Invoke invoke
+                        ? invoke.Arguments
+                        : ((Poly.AbstractSyntax.Nodes.New)node).Arguments;
+                    foreach (var argument in arguments) {
+                        if (argument is not Variable { IsOut: true } variable
+                            || variable.Name == "_")
+                            continue;
+                        if (variable.OutVar || variable.OutType is not null) {
+                            OutTargetVariables.Add(variable);
+                            continue;
+                        }
+                        var metadata = Analysis?.GetMetadata<VariableAnalysisMetadata>(variable);
+                        if (metadata is not null && metadata.ParameterReferences.TryGetValue(variable, out var parameter)) {
+                            OutTargetParameters.Add(parameter);
+                        }
+                        else if (metadata is not null && metadata.VariableReferences.TryGetValue(variable, out var declaration)
+                            && declaration is not null) {
+                            OutTargetVariables.Add(declaration);
+                        }
+                        else {
+                            OutTargetVariables.Add(variable);
+                        }
+                    }
+                }
+                foreach (var child in node.Children)
+                    Walk(child);
+            }
+        }
+
+        private readonly HashSet<Variable> _outTargetVariables = new(ReferenceEqualityComparer.Instance);
+        private readonly HashSet<Parameter> _outTargetParameters = new(ReferenceEqualityComparer.Instance);
+        internal HashSet<Variable> OutTargetVariables => _outTargetVariables;
+        internal HashSet<Parameter> OutTargetParameters => _outTargetParameters;
+        private readonly HashSet<Parameter> _cellBackedParameters = new(ReferenceEqualityComparer.Instance);
+        internal bool IsCellBackedParameter(Parameter parameter) {
+            var declared = BoundDeclaredParameter(parameter) ?? parameter;
+            return _cellBackedParameters.Contains(declared);
+        }
+        internal bool NeedsCellParameter(Parameter parameter) {
+            var declared = BoundDeclaredParameter(parameter) ?? parameter;
+            return _outTargetParameters.Contains(declared) || _cellBackedParameters.Contains(declared);
+        }
+
         /// <summary>The binding's own storage, before any cell indirection.</summary>
         internal SlotLocation? ResolveRaw(Variable v) {
             if (BoundParameter(v) is { } parameter) {
+                var declared = BoundDeclaredParameter(parameter) ?? parameter;
+                if (IsOutParameter(declared))
+                    return Resolve(parameter);
                 if (TryGetInlineParameter(parameter, out int inlineSlot))
                     return new SlotLocation.Ring(inlineSlot);
                 return TryGetParameterSlot(parameter, out int paramIndex)
@@ -1042,11 +1232,27 @@ public static partial class AbiEmitter {
 
         private readonly HashSet<object> _cellBacked = new(ReferenceEqualityComparer.Instance);
 
-        public bool NeedsCell(Variable v) => CapturedBindings.Contains(v);
+        public bool NeedsCell(Variable v) =>
+            CapturedBindings.Contains(v)
+            || _outTargetVariables.Contains(v)
+            || (DeclaredVariable(v) is { } declaration
+                && (CapturedBindings.Contains(declaration) || _outTargetVariables.Contains(declaration)));
 
-        public bool IsCellBacked(Variable v) => _cellBacked.Contains(v);
+        public bool IsCellBacked(Variable v) {
+            if (_cellBacked.Contains(v))
+                return true;
+            if (DeclaredVariable(v) is { } declaration && _cellBacked.Contains(declaration))
+                return true;
+            if (BoundParameter(v) is { } parameter) {
+                var declared = BoundDeclaredParameter(parameter) ?? parameter;
+                if (_cellBackedParameters.Contains(declared))
+                    return true;
+            }
+            return false;
+        }
 
         public void MarkCellBacked(Variable v) => _cellBacked.Add(v);
+        internal void MarkCellBacked(Parameter parameter) => _cellBackedParameters.Add(BoundDeclaredParameter(parameter) ?? parameter);
 
         /// <summary>The parameter a use is bound to by the bind pass, or null for a
         /// local or an unbound use. The binding is the identity edge; no name lookup.</summary>

@@ -8,15 +8,28 @@ namespace Poly.AbstractSyntax.Nodes;
 /// Type information and semantic resolution are determined by analysis passes specific to each interpretation context.
 /// </remarks>
 public sealed record Parameter(string Name, Node? TypeReference = null, Node? DefaultValue = null) : Expression {
-    /// <summary>True when the parameter is declared <c>out</c> (the caller's variable receives the value).</summary>
-    public bool IsOut { get; init; }
+    /// <summary>The modifier the parameter is declared with: <c>none</c>, <c>out</c> or <c>params</c>.</summary>
+    public ParameterModifier Modifier { get; init; } = ParameterModifier.None;
 
-    public override IEnumerable<Node> Children => Present(TypeReference, DefaultValue);
+    /// <summary>Attributes applied to this parameter.</summary>
+    public IReadOnlyList<AttributeNode> Attributes { get; init; } = [];
+
+    public override IEnumerable<Node> Children {
+        get {
+            foreach (var attribute in Attributes)
+                yield return attribute;
+            foreach (var child in Present(TypeReference, DefaultValue))
+                yield return child;
+        }
+    }
 
     /// <inheritdoc />
     public override string ToString() {
         StringBuilder sb = new();
-        if (IsOut) sb.Append("out ");
+        foreach (var attribute in Attributes)
+            sb.Append(attribute).Append(' ');
+        if (Modifier != ParameterModifier.None)
+            sb.Append(Modifier.ToString().ToLowerInvariant() + " ");
         sb.Append(TypeReference != null ? $"{TypeReference} " : "");
         sb.Append(Name);
         if (DefaultValue != null) {

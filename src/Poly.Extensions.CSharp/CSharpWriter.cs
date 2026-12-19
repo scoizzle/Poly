@@ -1702,11 +1702,21 @@ public sealed class CSharpWriter {
     private string ParamListText(IReadOnlyList<Parameter>? parameters) =>
         parameters is null ? "" : string.Join(", ", parameters.Select(ParamText));
 
-    private string ParamText(Parameter param) =>
-        (param.IsOut ? "out " : "")
-        + (param.TypeReference != null ? TypeText(param.TypeReference) + " " : "")
-        + EscapeIdent(LocalText(param.Name))
-        + (param.DefaultValue != null ? " = " + Expr(param.DefaultValue) : "");
+    private string ParamText(Parameter param) {
+        var attributes = param.Attributes.Count == 0
+            ? ""
+            : string.Concat(param.Attributes.Select(attribute => AttributeText(attribute, 0))) + " ";
+        var modifierText = param.Modifier switch {
+            ParameterModifier.Out => "out ",
+            ParameterModifier.Params => "params ",
+            _ => "",
+        };
+        return attributes
+            + modifierText
+            + (param.TypeReference != null ? TypeText(param.TypeReference) + " " : "")
+            + EscapeIdent(LocalText(param.Name))
+            + (param.DefaultValue != null ? " = " + Expr(param.DefaultValue) : "");
+    }
 
     private string ArgsText(IReadOnlyList<Node> arguments) =>
         Render("args", "list", ArgListText(arguments));

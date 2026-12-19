@@ -519,9 +519,43 @@ public static class CSharpReader {
         private Parameter FoldParam(MatchResult<CSharpToken, CSharpTokenKind> match) {
             var type = MaybeChild(match, "type") is { } typeMatch ? FoldType(typeMatch) : null;
             var defaultValue = MaybeChild(match, "param-default") is { } def ? FoldExpr(def.Children[0]) : null;
+            var attributes = MaybeChild(match, "attributes") is { } attrs ? FoldAttributes(attrs) : [];
+            switch (match.PatternName) {
+                case "param-ref":
+                    throw ModifierRefusal(match, "ref", "parameters");
+                case "param-in":
+                    throw ModifierRefusal(match, "in", "parameters");
+                case "param-ref-readonly":
+                    throw ModifierRefusal(match, "ref readonly", "parameters");
+                case "param-scoped":
+                    throw ModifierRefusal(match, "scoped", "parameters");
+                case "param-this":
+                    throw ModifierRefusal(match, "this", "parameters on a non-extension method");
+            }
             return new Parameter(Capture(match, "name"), type, defaultValue) {
-                IsOut = match.PatternName == "param-out",
+                Modifier = match.PatternName switch {
+                    "param-out" => ParameterModifier.Out,
+                    "param-params" => ParameterModifier.Params,
+                    _ => ParameterModifier.None,
+                },
+                Attributes = attributes,
             };
+        }
+
+        private static FormatException ModifierRefusal(
+            MatchResult<CSharpToken, CSharpTokenKind> match, string modifier, string subject) {
+            CSharpToken? token = null;
+            foreach (var candidate in match.Tokens) {
+                if (string.Equals(candidate.Text, modifier.Split(' ')[0], StringComparison.Ordinal)) {
+                    token = candidate;
+                    break;
+                }
+            }
+            if (token is not { } found)
+                return GrammarError.Error($"'{modifier}' {subject} are not supported by the exported C# subset.");
+            return GrammarError.Error(
+                $"'{modifier}' {subject} are not supported by the exported C# subset.",
+                found.Line, found.Col);
         }
 
         private IReadOnlyList<Node> FoldArgList(MatchResult<CSharpToken, CSharpTokenKind> match) {
@@ -984,6 +1018,10 @@ public static class CSharpReader {
             if (index >= tails.Count)
                 return acc;
             var tail = tails[index];
+            if (acc is Variable { IsOut: true } && tail.Tokens.Count > 0)
+                throw GrammarError.Error(
+                    "An out argument must be a local variable or parameter; fields and array elements are not supported.",
+                    tail.Tokens[0].Line, tail.Tokens[0].Col);
             switch (tail.PatternName) {
                 case "member":
                     return FoldPostfixTails(QualifiedConstant(acc, Capture(tail, "name")), tails, index + 1);
@@ -1205,6 +1243,14 @@ public static class CSharpReader {
                         _outScopes.Peek().Add(variable);
                         return variable;
                     }
+                case "arg-ref":
+                    throw ModifierRefusal(match, "ref", "arguments");
+                case "arg-in":
+                    throw ModifierRefusal(match, "in", "arguments");
+                case "arg-ref-readonly":
+                    throw ModifierRefusal(match, "ref readonly", "arguments");
+                case "arg-scoped":
+                    throw ModifierRefusal(match, "scoped", "arguments");
                 case "type-keyword":
                     return FoldTypeCore(match.Children[0]);
                 default:

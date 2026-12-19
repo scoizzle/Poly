@@ -92,9 +92,20 @@ public static partial class AbiEmitter {
                 Assign(outSlot.Read, valueSlot.Read)));
         }
 
+        if (a.Destination is Parameter destParameter) {
+            var parameterStorage = ctx.Resolve(destParameter);
+            var parameterValue = ctx.OpenRing();
+            var compiledParameterValue = CompileNode(a.Value, ctx);
+            int parameterValueIndex = ctx.RingDepth - 1;
+            parameterValue.Add(compiledParameterValue);
+            var written = parameterStorage.Write(
+                ctx, AssignedValue(ctx, destParameter, a.Value, parameterValueIndex, compiledParameterValue));
+            return parameterValue.Then(written);
+        }
+
         if (a.Destination is not Variable destVar) {
             throw new VmCompileRejectedException(
-                $"assignment destination must be a Variable, Member, or IndexAccess, got {a.Destination.GetType().Name}.");
+                $"assignment destination must be a Variable, Parameter, Member, or IndexAccess, got {a.Destination.GetType().Name}.");
         }
 
         var destination = ctx.Resolve(destVar)
@@ -179,7 +190,7 @@ public static partial class AbiEmitter {
     /// cell-backed local, whose register holds the cell handle).
     /// </summary>
     private static Expression AssignedValue(
-        Context ctx, Variable destination, Node value, int valueIndex, Expression compiled) {
+        Context ctx, Node destination, Node value, int valueIndex, Expression compiled) {
         var emitted = ctx.RingVar(valueIndex, RingCodec.SlotTypeOf(compiled.Type));
         var destType = ctx.SlotTypeOf(destination);
         // A bool? local cannot be assigned the 0/1 long a comparison leaves.
@@ -918,12 +929,16 @@ public static partial class AbiEmitter {
     private static Expression EmitUpvalueCellInit(Variable v, Context ctx) {
         ctx.MarkCellBacked(v);
         var cellVar = Variable(typeof(long[]), "_upvalue");
-        return Block(
-            [cellVar],
-            Assign(cellVar, NewArrayBounds(typeof(long), Constant(1))),
+        var isOutTarget = ctx.IsOutTargetVariable(v);
+        var parts = new List<Expression> {
+            Assign(cellVar, NewArrayBounds(typeof(long), Constant(isOutTarget ? 2 : 1))),
             Assign(ArrayAccess(cellVar, Constant(0)), Constant(0L)),
-            ctx.VariableWriteRaw(v,
-                Convert(Call(ctx.HeapLocal, HeapAllocate, Convert(cellVar, typeof(object))), typeof(long))));
+        };
+        if (isOutTarget)
+            parts.Add(Assign(ArrayAccess(cellVar, Constant(1)), ctx.OutCellTagForVariable(v)));
+        parts.Add(ctx.VariableWriteRaw(v,
+            Convert(Call(ctx.HeapLocal, HeapAllocate, Convert(cellVar, typeof(object))), typeof(long))));
+        return Block([cellVar], parts);
     }
 
     private static Expression EmitLambda(Lambda lambda, Context ctx) {
@@ -965,6 +980,8 @@ public static partial class AbiEmitter {
             if (ctx.BoundParameter(v) is { } bound) {
                 if (ctx.TryGetCapture(bound, out int boundCap))
                     return Assign(cellVar, EmitCaptureCell(ctx, boundCap));
+                if (IsOutParameter(bound) || ctx.IsCellBackedParameter(bound))
+                    return Assign(cellVar, ctx.ParameterCellHandle(bound));
                 return Block(
                     Assign(cellVar, NewArrayBounds(typeof(long), Constant(1))),
                     Assign(ArrayAccess(cellVar, Constant(0)), ParameterValue(bound, ctx)));
@@ -1118,7 +1135,7 @@ public static partial class AbiEmitter {
         var elementClr = ctx.Analysis?.GetMetadata<ForEachElementTypeMetadata>(fel)?.ElementType?.GetRuntimeType();
         // A collection with no generic element type enumerates objects, as C#'s foreach over IEnumerable does.
         if (fel.DeclaredType is null)
-            return RingCodec.WriteAs(current, elementClr ?? typeof(object), ctx.HeapLocal);
+            return ForEachCurrentWord(current, elementClr ?? typeof(object), ctx);
 
         var declaredClr = ctx.Analysis?.GetResolvedType(fel.DeclaredType)?.GetRuntimeType();
         if (declaredClr is null)
@@ -1128,7 +1145,7 @@ public static partial class AbiEmitter {
             throw new VmCompileRejectedException(
                 $"cannot resolve the element type of the foreach collection '{fel.Collection}'.");
 
-        var slot = RingCodec.WriteAs(current, elementClr, ctx.HeapLocal);
+        var slot = ForEachCurrentWord(current, elementClr, ctx);
         if (!IsScalarSlot(elementClr) || !IsScalarSlot(declaredClr))
             throw new VmCompileRejectedException(
                 $"cannot convert each '{elementClr.Name}' element to the foreach loop type '{declaredClr.Name}'.");
@@ -1139,6 +1156,20 @@ public static partial class AbiEmitter {
         return declaredIeee
             ? RingCodec.ToIeee(Convert(slot, typeof(double)))
             : Convert(RingCodec.FromIeee(slot), typeof(long));
+    }
+
+    /// <summary>The word of an enumerator's current element for a value-type element. A VM
+    /// array of inline value types is a <c>long[]</c>, so its non-generic enumerator boxes the
+    /// word as <c>long</c> even when the declared element type is <c>int</c> or <c>double</c>;
+    /// a host sequence may box the declared type itself. Both decode to the element's frame word.</summary>
+    private static Expression ForEachCurrentWord(Expression current, Type declared, Context ctx) {
+        if (declared.IsValueType && RingCodec.IsInline(declared) && declared != typeof(long)) {
+            return Condition(
+                TypeIs(current, typeof(long)),
+                Convert(current, typeof(long)),
+                LocalType.Encode(Convert(current, declared), declared, ctx.HeapLocal));
+        }
+        return RingCodec.WriteAs(current, declared, ctx.HeapLocal);
     }
 
     /// <summary>True for a type that lives in a scalar ring slot (bool or a long-representable

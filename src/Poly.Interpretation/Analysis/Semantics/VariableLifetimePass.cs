@@ -488,6 +488,9 @@ internal sealed class ScopeValidator : INodeAnalyzer {
         // CLR type name) is a type name, not a local reference.
         if (context.GetNodeReplacement(variable) is TypeReference or NamedTypeReference)
             return;
+        if (variable.IsOut && variable.Name == "_")
+            return; // out discard: no binding is declared or read
+
         if (state.VariablesByName.TryGetValue(variable.Name, out var stack) && stack.Count > 0) {
             // The declaration edge is the only type source for a use; the type pass
             // projects through it. Attach the shared bag to the use either way.

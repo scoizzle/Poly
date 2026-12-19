@@ -181,7 +181,7 @@ internal static class RuntimeShapeSyntax {
                 ThisM("_value"),
                 new ThrowExpression(new New(new NamedTypeReference("InvalidOperationException", "System"),
                     new Constant("A failed DomainResult has no Value.")))));
-        var tryValue = P("value", t) with { IsOut = true };
+        var tryValue = P("value", t) with { Modifier = ParameterModifier.Out };
         var tryGet = new MethodDefinitionNode("TryGetValue", Bool, [tryValue],
             new Block([
                 new IfStatement(ThisM("IsSuccess"),

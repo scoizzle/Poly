@@ -458,6 +458,7 @@ public class InterpretationStabilizationTests {
             ThisReferenceContextAnalyzer.Id,
             ScopeValidator.Id,
             TypeAndMemberResolver.Id,
+            ParameterModifierAnalyzer.Id,
             LambdaReturnTypeAnalyzer.Id,
             SideEffectAnalyzer.Id,
             ConstantFoldingPass.Id,

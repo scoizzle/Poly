@@ -182,14 +182,14 @@ public static partial class AbiEmitter {
                 $"user-defined operator '{kind}' on '{leftDef.Name}' could not be compiled. {Reason(rejection)}");
         var seq = new List<Expression>();
         var parameters = method.DefinitionNode.Parameters ?? [];
-        var args = EmitAstArguments(
+        var argumentPlan = EmitAstArguments(
             new Constant(0L), [left, right], parameters, method.Parameters.ToArray(),
             $"operator '{kind}' on '{leftDef.Name}'", seq, ctx,
             method.DeclaringTypeDefinition as AstTypeDefinition);
         int resultSlot = ctx.AllocSlot();
         ctx.RingDepth = resultSlot + 1;
         seq.Add(Assign(ctx.RingVar(resultSlot), EmitCallFrame(
-            ArrayIndex(Constant(table), Constant(0)), args, ctx)));
+            ArrayIndex(Constant(table), Constant(0)), argumentPlan.Words, ctx)));
         return Block([.. seq, NotEqual(ctx.RingVar(resultSlot), Constant(0L))]);
     }
 

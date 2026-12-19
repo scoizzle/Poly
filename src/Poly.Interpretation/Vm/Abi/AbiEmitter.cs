@@ -10,6 +10,7 @@ using Poly.Introspection.CommonLanguageRuntime;
 using static System.Linq.Expressions.Expression;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
+using ParameterModifier = Poly.AbstractSyntax.Nodes.ParameterModifier;
 
 namespace Poly.Interpretation.Vm.Abi;
 
@@ -48,6 +49,10 @@ public static partial class AbiEmitter {
     }
 
     // Cached reflection lookups
+    /// <summary>The one out-parameter predicate: the parameter carries the <c>out</c> modifier.</summary>
+    private static bool IsOutParameter(Parameter parameter) =>
+        parameter.Modifier == ParameterModifier.Out;
+
     private static readonly MethodInfo HeapUnsafeGet = Ref<VmManagedObjectHeap>.Method(h => h.UnsafeGet(0));
     private static readonly MethodInfo HeapAllocate = Ref<VmManagedObjectHeap>.Method(h => h.Allocate(default!));
     private static readonly MethodInfo HeapRecycle = Ref<VmManagedObjectHeap>.Method(h => h.Recycle(0));
@@ -169,6 +174,8 @@ public static partial class AbiEmitter {
             }
         }
         ctx.CapturedBindings = capturedBindings;
+        ctx.RegisterOutTargets(root, rootParameters);
+        var rootParameterCellInits = ctx.EmitParameterCellInits(rootParameters ?? []);
         var inlineInvoked = new HashSet<Lambda>(ReferenceEqualityComparer.Instance);
         CollectInlineInvokedLambdas(root, inlineInvoked);
         var quoteOnly = CollectQuoteOnlyLambdas(root, analysis);
@@ -203,6 +210,7 @@ public static partial class AbiEmitter {
                 Property(ctx.State, nameof(VmState.FramePos)),
                 Constant(0))));
         body.Add(Assign(ctx.InstanceHandle, ArrayAccess(ctx.SlotsLocal, ctx.FramePosLocal)));
+        body.AddRange(rootParameterCellInits);
 
         if (mode != CompilationMode.NoDebug)
             ctx.DebugHookProp = Property(ctx.State, nameof(VmState.DebugHook));
@@ -639,8 +647,10 @@ public static partial class AbiEmitter {
         var definition = astCtor.Definition;
         var parameters = definition.Parameters ?? [];
         var seq = new List<Expression>();
-        var args = EmitAstArguments(n, n.Arguments, parameters, astCtor.Parameters.ToArray(),
-            "constructor", seq, ctx, astCtor.DeclaringTypeDefinition as AstTypeDefinition);
+        var ctorExpanded = ctx.Analysis?.GetMetadata<ParamsExpansionMetadata>(n)?.Expanded ?? false;
+        var argumentPlan = EmitAstArguments(n, n.Arguments, parameters, astCtor.Parameters.ToArray(),
+            "constructor", seq, ctx, astCtor.DeclaringTypeDefinition as AstTypeDefinition, ctorExpanded);
+        var args = argumentPlan.Words;
 
         int slot = ctx.AllocSlot();
         ctx.RingDepth = slot + 1;
@@ -667,12 +677,10 @@ public static partial class AbiEmitter {
         }
 
         // A positional record's synthesized primary constructor stores each parameter into its property.
-        var recordPrimaryInit = false;
         if (syntaxType is { Form: TypeDeclarationForm.Record }
             && definition.Body is null
             && ReferenceEquals(definition.Parameters, syntaxType.Syntax.PrimaryConstructorParameters)
             && parameters.Count == args.Count) {
-            recordPrimaryInit = true;
             var bagObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ctx.RingVar(slot), typeof(int)));
             var declaredParameters = astCtor.Parameters.ToArray();
             for (int i = 0; i < parameters.Count; i++) {
@@ -688,8 +696,7 @@ public static partial class AbiEmitter {
 
         var baseCall = syntaxType is null ? null : ResolveBaseConstructor(definition, syntaxType, ctx);
         if (!HasExecutableBody(definition.Body) && baseCall is null) {
-            if (recordPrimaryInit)
-                seq.Add(ctx.RingVar(slot));
+            seq.Add(ctx.RingVar(slot));
             return Block(seq);
         }
 
@@ -706,6 +713,7 @@ public static partial class AbiEmitter {
 
         var ignored = Variable(typeof(long), "_astCtor");
         seq.Add(Assign(ignored, EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx)));
+        seq.Add(ctx.RingVar(slot));
         return Block([ignored], seq);
     }
 
@@ -781,7 +789,7 @@ public static partial class AbiEmitter {
                 rejection, call.At ?? (Node)definition);
         using var scope = fnCtx.OpenRingScope();
         var steps = new List<Expression>();
-        var baseWords = EmitAstArguments(
+        var basePlan = EmitAstArguments(
             call.At ?? (Node)definition,
             call.Arguments,
             baseCtor.Definition.Parameters ?? [],
@@ -790,6 +798,7 @@ public static partial class AbiEmitter {
             steps,
             fnCtx,
             baseCtor.DeclaringTypeDefinition as AstTypeDefinition);
+        var baseWords = basePlan.Words;
         var inits = new List<Expression>(baseWords.Count + 1) { fnCtx.InstanceHandle };
         inits.AddRange(baseWords);
         var ignored = Variable(typeof(long), "_baseCtor");

@@ -104,4 +104,52 @@ internal abstract record SlotLocation {
         protected override Expression Store(Context ctx, Expression value) =>
             Assign(ArrayAccess(Array, Constant(0)), value);
     }
+
+    /// <summary>A shared <c>out</c> cell whose word is stored in the caller's closed
+    /// type representation. Inside an open generic body the out parameter is seen as
+    /// <c>object</c> (erased <c>T</c>), so a value-type <c>T</c> converts at this
+    /// access boundary: reads box the closed value, writes unbox it back to the
+    /// closed word.</summary>
+    internal sealed record OutCell(Expression Array, Type ClosedClr, Type BodyClr) : SlotLocation {
+        public override Type Representation => LocalType.Of(BodyClr).SlotType;
+
+        private Expression IsClosedRepresentation =>
+            Equal(ArrayAccess(Array, Constant(1)), Constant(1L));
+
+        public override Expression Read(Context ctx) {
+            var cellWord = ArrayAccess(Array, Constant(0));
+            var closedValue = LocalType.Of(ClosedClr).FromWord(cellWord, ClosedClr, ctx.HeapLocal);
+            Expression fromClosed;
+            if (BodyClr == typeof(object)) {
+                var boxed = Convert(closedValue, typeof(object));
+                fromClosed = LocalType.Encode(boxed, typeof(object), ctx.HeapLocal);
+            }
+            else {
+                var bodyValue = Convert(closedValue, BodyClr);
+                fromClosed = Representation == typeof(long)
+                    ? LocalType.Encode(bodyValue, BodyClr, ctx.HeapLocal)
+                    : bodyValue;
+            }
+            // A cell tagged with the erased/object representation already holds the
+            // body's shape (for example an out var inside the same open generic body).
+            return Condition(IsClosedRepresentation, fromClosed, cellWord);
+        }
+
+        protected override Expression Store(Context ctx, Expression value) {
+            Expression bodyValue = value;
+            if (Representation == typeof(long) && BodyClr == typeof(object))
+                bodyValue = LocalType.Of(typeof(object)).FromWord(value, typeof(object), ctx.HeapLocal);
+            else if (value.Type != BodyClr)
+                bodyValue = Convert(value, BodyClr);
+            var closedValue = Condition(
+                Equal(bodyValue, Constant(null, typeof(object))),
+                Default(ClosedClr),
+                Convert(bodyValue, ClosedClr));
+            var closedWord = LocalType.Encode(closedValue, ClosedClr, ctx.HeapLocal);
+            var word = Representation == typeof(long) ? value : LocalType.Encode(bodyValue, BodyClr, ctx.HeapLocal);
+            return Assign(
+                ArrayAccess(Array, Constant(0)),
+                Condition(IsClosedRepresentation, closedWord, word));
+        }
+    }
 }

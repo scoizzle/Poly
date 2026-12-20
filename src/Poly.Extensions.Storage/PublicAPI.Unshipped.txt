@@ -3,6 +3,7 @@
 *REMOVED*Poly.Extensions.Storage.TypeMappingRegistry.TypeMappingRegistry(Poly.DomainModeling.Meaning.DomainTypeMap? words = null) -> void
 Poly.Extensions.Storage.TypeMappingRegistry.TypeMappingRegistry(Poly.DomainModeling.Meaning.DomainTypeMap? words = null, Poly.Introspection.ITypeSystem? target = null) -> void
 Poly.Extensions.Storage.TypeMappingRegistry.Words.get -> Poly.DomainModeling.Meaning.DomainTypeMap!
+Poly.Extensions.Storage.TypeMappingRegistry.MarkComplete() -> void
 static Poly.Extensions.Storage.TypeMappingRegistry.IsNonNullableClrValueType(string! clrTypeName) -> bool
 static Poly.Extensions.Storage.TypeMappingRegistry.TryDefaultMember(string! clrTypeName, out string! typeName, out string! memberName) -> bool
 Poly.Extensions.Storage.StorageTypeMappingSessionExtensions

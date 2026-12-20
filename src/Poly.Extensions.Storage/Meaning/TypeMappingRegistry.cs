@@ -14,6 +14,7 @@ public sealed class TypeMappingRegistry : ICloneable, IDomainTypeSpelling {
     private readonly Dictionary<string, string> _clrOverrides = new(StringComparer.OrdinalIgnoreCase);
     private readonly DomainTypeMap _words;
     private readonly ITypeSystem? _target;
+    private bool _complete;
 
     /// <summary>A registry over the neutral word map; <paramref name="target"/> supplies CLR spellings. A
     /// target that spells no definition, or no target, falls back to the host CLR spellings the neutral word names.</summary>
@@ -29,6 +30,7 @@ public sealed class TypeMappingRegistry : ICloneable, IDomainTypeSpelling {
             _sqlOverrides[pair.Key] = pair.Value;
         foreach (var pair in source._clrOverrides)
             _clrOverrides[pair.Key] = pair.Value;
+        _complete = source._complete;
     }
 
     public bool HasOverrides => _sqlOverrides.Count > 0 || _clrOverrides.Count > 0;
@@ -36,11 +38,14 @@ public sealed class TypeMappingRegistry : ICloneable, IDomainTypeSpelling {
     /// <summary>The neutral domain word spelling map this registry projects over.</summary>
     public DomainTypeMap Words => _words;
 
-    /// <summary>Looks up the SQL column type for a domain type (override or generic default).</summary>
+    /// <summary>Looks up the SQL column type for a domain type (override, generic default, or fail closed when the map is complete).</summary>
     public string ToSqlColumnType(string domainType) {
         ArgumentException.ThrowIfNullOrWhiteSpace(domainType);
         if (_sqlOverrides.TryGetValue(domainType, out var sqlType))
             return sqlType;
+        if (_complete)
+            throw new InvalidOperationException(
+                $"The complete storage type map has no SQL column type for domain type '{domainType}'.");
         if (_words.IncludesTemporalMappings && TemporalSqlDefaults(domainType) is { } temporal)
             return temporal;
         return GenericSqlDefault(domainType);
@@ -97,6 +102,13 @@ public sealed class TypeMappingRegistry : ICloneable, IDomainTypeSpelling {
         ArgumentException.ThrowIfNullOrWhiteSpace(clrTypeName);
         _clrOverrides[domainType] = clrTypeName;
     }
+
+    /// <summary>
+    /// Seals the SQL column type map: after this, a domain type with no explicit override fails
+    /// closed instead of falling back to generic or temporal SQL defaults. Vendor defaults call it
+    /// after registering every word they map.
+    /// </summary>
+    public void MarkComplete() => _complete = true;
 
     /// <summary>The host spelling of a domain word for a session whose target spells none (the no-target fallback).</summary>
     string IDomainTypeSpelling.Spell(string domainType) => ToClrTypeName(domainType);

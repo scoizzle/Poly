@@ -29,6 +29,10 @@ public static class MySqlDefaults {
         registry.OverrideSqlColumnType("Timestamp", "datetime(6)");
         registry.OverrideSqlColumnType("Date", "date");
         registry.OverrideSqlColumnType("DateOnly", "date");
+        registry.OverrideSqlColumnType("Time", "time");
+        registry.OverrideSqlColumnType("TimeOnly", "time");
+        registry.OverrideSqlColumnType("Duration", "time(6)");
+        registry.OverrideSqlColumnType("TimeSpan", "time(6)");
 
         registry.OverrideSqlColumnType("Float", "float");
         registry.OverrideSqlColumnType("Double", "double");
@@ -39,5 +43,7 @@ public static class MySqlDefaults {
         registry.OverrideSqlColumnType("Uuid", "char(36)");
 
         registry.OverrideSqlColumnType("Binary", "blob");
+
+        registry.MarkComplete();
     }
 }

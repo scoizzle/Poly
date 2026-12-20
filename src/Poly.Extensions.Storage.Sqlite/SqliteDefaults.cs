@@ -53,5 +53,7 @@ public static class SqliteDefaults {
         registry.OverrideSqlColumnType("Uuid", "TEXT");
 
         registry.OverrideSqlColumnType("Binary", "BLOB");
+
+        registry.MarkComplete();
     }
 }

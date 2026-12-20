@@ -19,9 +19,9 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// a valid dialect type and an unmapped word fails closed instead of falling through to generic SQL.
 /// </summary>
 public class StorageTypeMappingVendorTests {
-    private const string DurationDomain = """
+    private static string DurationDomain(string vendor) => $$"""
         domain SqlProbe
-        uses sqlserver
+        uses {{vendor}}
         Job: entity {
           Length: Duration
           Name: Text
@@ -120,27 +120,25 @@ public class StorageTypeMappingVendorTests {
     }
 
     [Test]
-    public async Task SqlServerTypeMap_UnmappedWord_FailsClosed() {
+    [Arguments("sqlserver")]
+    [Arguments("mysql")]
+    [Arguments("sqlite")]
+    public async Task TypeMap_UnmappedWord_FailsClosed(string vendor) {
         var registry = new TypeMappingRegistry();
-        SqlServerDefaults.ApplyTypeMaps(registry);
-        Assert.Throws<InvalidOperationException>(() => registry.ToSqlColumnType("NotADomainWord"));
-        await Task.CompletedTask;
-    }
+        var mappedText = vendor switch {
+            "sqlserver" => Apply(SqlServerDefaults.ApplyTypeMaps),
+            "mysql" => Apply(MySqlDefaults.ApplyTypeMaps),
+            "sqlite" => Apply(SqliteDefaults.ApplyTypeMaps),
+            _ => throw new ArgumentOutOfRangeException(nameof(vendor)),
+        };
 
-    [Test]
-    public async Task MySqlTypeMap_UnmappedWord_FailsClosed() {
-        var registry = new TypeMappingRegistry();
-        MySqlDefaults.ApplyTypeMaps(registry);
         Assert.Throws<InvalidOperationException>(() => registry.ToSqlColumnType("NotADomainWord"));
-        await Task.CompletedTask;
-    }
+        await Assert.That(registry.ToSqlColumnType("Text")).IsEqualTo(mappedText);
 
-    [Test]
-    public async Task SqliteTypeMap_UnmappedWord_FailsClosed() {
-        var registry = new TypeMappingRegistry();
-        SqliteDefaults.ApplyTypeMaps(registry);
-        Assert.Throws<InvalidOperationException>(() => registry.ToSqlColumnType("NotADomainWord"));
-        await Task.CompletedTask;
+        string Apply(Action<TypeMappingRegistry> apply) {
+            apply(registry);
+            return registry.ToSqlColumnType("Text");
+        }
     }
 
     [Test]
@@ -161,7 +159,7 @@ public class StorageTypeMappingVendorTests {
     [Test]
     public async Task SqlServerCompile_DurationProperty_EmitsTimeNotInterval() {
         var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
-            .Compile(DurationDomain, CompileMode.Db, DbmsPack.SqlServer);
+            .Compile(DurationDomain("sqlserver"), CompileMode.Db, DbmsPack.SqlServer);
 
         await Assert.That(result.Success).IsTrue().Because(string.Join("; ", result.Errors ?? []));
         var db = result.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
@@ -174,10 +172,9 @@ public class StorageTypeMappingVendorTests {
     [Arguments("sqlserver")]
     public async Task SealedVendorCompile_ValueTypeProperty_SurfacesDmstr006WithoutThrowing(string vendor) {
         var catalog = ProductCatalog.Create(vendor);
-        var compiled = new PolyCompiler(catalog, new SessionOptions(catalog, ProductCatalog.ImplicitIds)).Compile(
-            """
+        var compiled = new PolyCompiler(catalog, new SessionOptions(catalog, ProductCatalog.ImplicitIds)).Compile($$"""
             domain Shop
-            uses sqlite
+            uses {{vendor}}
             Money: value {
               Amount: Number
               Currency: Text
@@ -185,7 +182,7 @@ public class StorageTypeMappingVendorTests {
             Order: entity {
               Bill: Money
             }
-            """.Replace("uses sqlite", $"uses {vendor}", StringComparison.Ordinal));
+            """);
 
         await Assert.That(compiled.Succeeded).IsFalse();
         await Assert.That(compiled.Diagnostics.Any(d =>
@@ -198,7 +195,7 @@ public class StorageTypeMappingVendorTests {
             .With(new MySqlLibrary(new DbContextArtifactContributor()))
             .WithTargetTypeSystem(CSharpTypeSystem.Shared);
         var compiled = new PolyCompiler(catalog, SessionOptions.Bare(catalog))
-            .Compile(DurationDomain.Replace("uses sqlserver", "uses mysql", StringComparison.Ordinal));
+            .Compile(DurationDomain("mysql"));
 
         await Assert.That(compiled.Succeeded).IsTrue()
             .Because(string.Join("; ", compiled.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));

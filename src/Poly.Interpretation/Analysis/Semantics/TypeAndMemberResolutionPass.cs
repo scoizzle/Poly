@@ -18,13 +18,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
 
     private sealed class EnclosingTypeStack : IAnalysisMetadata {
         public Stack<AstTypeDefinition> Types { get; } = new();
-        public Stack<ITypeDefinition> Returns { get; } = new();
     }
-
-    private static ITypeDefinition? CurrentDeclaredReturn(AnalysisContext context) =>
-        context.GetMetadata<EnclosingTypeStack>(null)?.Returns is { Count: > 0 } returns
-            ? returns.Peek()
-            : null;
 
     private static AstTypeDefinition? CurrentEnclosing(AnalysisContext context) =>
         context.GetMetadata<EnclosingTypeStack>(default) is { Types.Count: > 0 } stack
@@ -52,25 +46,33 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         AnalyzeNode(context, node);
     }
 
-    private void AnalyzeNode(AnalysisContext context, Node node) {
-        var declaredReturn = node switch {
-            MethodDefinitionNode method => ResolveNodeType(context, method.ReturnType),
-            PropertyDefinitionNode property => ResolveNodeType(context, property.MemberType),
-            _ => null,
-        };
-        if (declaredReturn is null) {
-            AnalyzeNodeCore(context, node);
-            return;
-        }
-        var stack = context.GetMetadata<EnclosingTypeStack>(null);
-        if (stack is null)
-            context.SetMetadata(null, stack = new EnclosingTypeStack());
-        stack.Returns.Push(declaredReturn);
-        try { AnalyzeNodeCore(context, node); }
-        finally { stack.Returns.Pop(); }
+    private sealed record ReturnSlotMetadata(ITypeDefinition Type) : IAnalysisMetadata;
+
+    private static ITypeDefinition? DeclaredReturnType(AnalysisContext context, MethodDefinitionNode method) {
+        var declared = ResolveNodeType(context, method.ReturnType);
+        return method.IsAsync && declared is not null && AwaitPattern.TryBind(declared) is { } awaitable
+            ? context.TypeSystem.ClrDefinitionOf(awaitable.GetResult.ReturnType) : declared;
     }
 
-    private void AnalyzeNodeCore(AnalysisContext context, Node node) {
+    private static void MarkReturnSlots(
+        AnalysisContext context, Node? node, ITypeDefinition target, bool expressionRoot = false) {
+        if (node is null or Lambda) return;
+        if (node is Conditional cond && expressionRoot) {
+            context.SetMetadata(cond, new ReturnSlotMetadata(target));
+            MarkReturnSlots(context, cond.IfTrue, target, expressionRoot: true);
+            MarkReturnSlots(context, cond.IfFalse, target, expressionRoot: true);
+        }
+        else if (node is Return ret)
+            MarkReturnSlots(context, ret.Value, target, expressionRoot: true);
+        else if (node is not Conditional)
+            foreach (var child in node.Children) MarkReturnSlots(context, child, target);
+    }
+
+    private void AnalyzeNode(AnalysisContext context, Node node) {
+        if (node is MethodDefinitionNode method && DeclaredReturnType(context, method) is { } methodReturn)
+            MarkReturnSlots(context, method.Body, methodReturn);
+        else if (node is PropertyDefinitionNode property && ResolveNodeType(context, property.MemberType) is { } propertyReturn)
+            MarkReturnSlots(context, property.Getter?.Body, propertyReturn, expressionRoot: true);
         if (node is TryCatchFinally tcf) {
             AnalyzeTryCatchFinally(context, tcf);
             return;
@@ -1028,12 +1030,12 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         context.TypeSystem.IsAssignableWithoutConversion(destination, source)
         || context.TypeSystem.Conversion(source, destination) is { Kind: ConversionOperatorKind.Implicit };
 
-    private static ITypeDefinition? NullArmType(AnalysisContext context, ITypeDefinition type) =>
+    private static ITypeDefinition? NullArmType(
+        AnalysisContext context, Conditional cond, ITypeDefinition type) =>
         SyntaxTypeCompatibilityAnalyzer.AcceptsNull(type)
             ? type
-            : CurrentDeclaredReturn(context) is { } declared
-                && IsNullableType(declared)
-                && TypeDefinitionExtensions.IsSameType(PeelNullable(context, declared), type)
+            : context.GetMetadata<ReturnSlotMetadata>(cond) is { } slot && IsNullableType(slot.Type)
+                && ConvertsImplicitlyTo(context, type, PeelNullable(context, slot.Type))
                     ? Lift(context, type, lift: true)
                     : null;
 
@@ -1041,10 +1043,10 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         var ifTrue = ResolveNodeType(context, cond.IfTrue);
         var ifFalse = ResolveNodeType(context, cond.IfFalse);
         if (cond.IfTrue is Constant { Value: null } && ifFalse is not null
-            && NullArmType(context, ifFalse) is { } ifTrueValue)
+            && NullArmType(context, cond, ifFalse) is { } ifTrueValue)
             ifTrue = ifTrueValue;
         else if (cond.IfFalse is Constant { Value: null } && ifTrue is not null
-            && NullArmType(context, ifTrue) is { } ifFalseValue)
+            && NullArmType(context, cond, ifTrue) is { } ifFalseValue)
             ifFalse = ifFalseValue;
         // #803: C# lifts the conditional when one arm is T? and the other converts to T,
         // and the conditional's type is then T?. The tree does not state the lift, so

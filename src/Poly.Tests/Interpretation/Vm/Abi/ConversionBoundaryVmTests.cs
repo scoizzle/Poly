@@ -35,11 +35,17 @@ public class ConversionBoundaryVmTests {
             public string ExprBang() => default!;
             public string GetBang => default!;
             public int? CondNull(bool b) { return b ? null : 5; }
+            public int? Nested1(bool b, bool c) { return b ? null : c ? null : 7; }
+            public int? Nested2(bool b, bool c) { return b ? (c ? null : 7) : 8; }
+            public long? LongNull(bool b) { return b ? null : 5; }
         }
         public class AsyncHost {
             public AsyncHost() { }
             public async System.Threading.Tasks.Task<double> AD(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; } public async System.Threading.Tasks.Task<int?> AI(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; }
             public async System.Threading.Tasks.Task<long> AL(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; } public async System.Threading.Tasks.ValueTask<double> VD(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; }
+            public async System.Threading.Tasks.Task<int?> CondNull(bool b) { await System.Threading.Tasks.Task.CompletedTask; return b ? null : 5; }
+            public async System.Threading.Tasks.Task<int?> ArrowNull(bool b) => b ? null : 5;
+            public async System.Threading.Tasks.Task<System.DayOfWeek?> DayNull(bool b) { await System.Threading.Tasks.Task.CompletedTask; return b ? null : System.DayOfWeek.Monday; }
         }
         public class GetterP { public int x = 3; public GetterP() { } public long P => this.x; }
         public class Li { public int Q; public Li() { } }
@@ -51,6 +57,14 @@ public class ConversionBoundaryVmTests {
         """;
     private const string ErasedBox = """
         public class ErasedBox<T> { public ErasedBox() { } public int Get(object o) { return o; } }
+        """;
+    private const string LeakTypes = """
+        public class L {
+            public L() { }
+            public int? LeakLocal(bool b) { int y = (b ? null : 5) ?? 0; return y; }
+            public int? LeakReturn(bool b) { return (b ? null : 5) ?? 9; }
+            public int? LeakVar(bool b) { var x = b ? null : 5; return x ?? 0; }
+        }
         """;
     private static string With(string body) => Program.Replace("BODY", body);
     private static string Typed(string body) => Types + "\n" + With(body);
@@ -128,6 +142,20 @@ public class ConversionBoundaryVmTests {
     [Arguments("return new D().CondNull(false) ?? -1;", 5L)]
     [Arguments("return new D().CondNull(true) ?? -1;", -1L)]
     [Arguments("bool b = false; int? n = b ? null : 5; return n ?? -1;", 5L)]
+    [Arguments("var h = new AsyncHost(); return h.CondNull(true).Result ?? -1;", -1L)]
+    [Arguments("var h = new AsyncHost(); return h.CondNull(false).Result ?? -1;", 5L)]
+    [Arguments("var h = new AsyncHost(); return h.ArrowNull(true).Result ?? -1;", -1L)]
+    [Arguments("var h = new AsyncHost(); return h.ArrowNull(false).Result ?? -1;", 5L)]
+    [Arguments("var h = new AsyncHost(); return h.DayNull(true).Result == null ? -1 : 0;", -1L)]
+    [Arguments("var h = new AsyncHost(); return h.DayNull(false).Result == System.DayOfWeek.Monday ? 1 : 0;", 1L)]
+    [Arguments("return new D().Nested1(true, false) ?? -1;", -1L)]
+    [Arguments("return new D().Nested1(false, true) ?? -1;", -1L)]
+    [Arguments("return new D().Nested1(false, false) ?? -1;", 7L)]
+    [Arguments("return new D().Nested2(true, true) ?? -1;", -1L)]
+    [Arguments("return new D().Nested2(true, false) ?? -1;", 7L)]
+    [Arguments("return new D().Nested2(false, true) ?? -1;", 8L)]
+    [Arguments("return (int)(new D().LongNull(true) ?? -1);", -1L)]
+    [Arguments("return (int)(new D().LongNull(false) ?? -1);", 5L)]
     // Getters and their field/list backing shapes.
     [Arguments("var p = new GetterP(); return (int)p.P;", 3L)]
     [Arguments("var o = new Ord(); o.Add(3); o.Add(4); return o.Lines.Count;", 2L)]
@@ -135,6 +163,20 @@ public class ConversionBoundaryVmTests {
     [Arguments("var o = new Ord(); o.Add(3); o.Add(4); return o.RawI.Count;", 2L)]
     public async Task ConversionBoundary_MatchesCSharp(string body, long expected) =>
         await AssertBothSides(Typed(body), expected);
+
+    [Test]
+    [Arguments("return new L().LeakLocal(true) ?? -1;")]
+    [Arguments("return new L().LeakReturn(true) ?? -1;")]
+    [Arguments("return new L().LeakVar(true) ?? -1;")]
+    public async Task NullArmConditional_OutsideReturnSlot_FailsClosed(string body) {
+        var unit = CSharpScript.ReadUnit(LeakTypes + "\n" + With(body));
+        var analysis = CSharpInterpreter.Analyze(unit);
+        await Assert.That(analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var run = unit.Types.SelectMany(t => t.Methods ?? []).Single(m => m.Name == "Run");
+        var thrown = Assert.Throws<VmCompileRejectedException>(
+            () => CSharpInterpreter.Compile(run.Body!, analysis, CompilationMode.Normal));
+        await Assert.That(thrown.At).IsNotNull();
+    }
 
     [Test]
     [Arguments(false)]

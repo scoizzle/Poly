@@ -121,18 +121,6 @@ internal static class PatternRowCorpus {
         new("unit src/Poly.Tests/Interpretation/Vm/Abi/ConversionBoundaryVmTests.cs: return ((double p) => (int)(p * 2))(5);",
             "CSharpWriter rejected Lambda (NodeId …): a lambda used as a callee needs a delegate type to cast to, and its result type did not resolve.",
             NoDelegateTypeOwner),
-        new("unit src/Poly.Tests/Interpretation/Vm/Abi/ConversionBoundaryVmTests.cs: return ((float p) => (int)(p * 2))(5);",
-            "CSharpWriter rejected Lambda (NodeId …): a lambda used as a callee needs a delegate type to cast to, and its result type did not resolve.",
-            NoDelegateTypeOwner),
-        new("unit src/Poly.Tests/Interpretation/Vm/Abi/ConversionBoundaryVmTests.cs: return ((decimal p) => (int)(p * 2))(5);",
-            "CSharpWriter rejected Lambda (NodeId …): a lambda used as a callee needs a delegate type to cast to, and its result type did not resolve.",
-            NoDelegateTypeOwner),
-        new("unit src/Poly.Tests/Interpretation/Vm/Abi/ConversionBoundaryVmTests.cs: return ((int? p) => p ?? -9)(5);",
-            "CSharpWriter rejected Lambda (NodeId …): a lambda used as a callee needs a delegate type to cast to, and its result type did not resolve.",
-            NoDelegateTypeOwner),
-        new("unit src/Poly.Tests/Interpretation/Vm/Abi/ConversionBoundaryVmTests.cs: return ((object o) => o == null ? 1 : 0)(5);",
-            "CSharpWriter rejected Lambda (NodeId …): a lambda used as a callee needs a delegate type to cast to, and its result type did not resolve.",
-            NoDelegateTypeOwner),
     ];
 
     private static readonly Lazy<(IReadOnlyList<PrintObservation> Observations, IReadOnlyList<PatternRowRefusal> Refusals)> Driven =

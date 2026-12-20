@@ -575,4 +575,16 @@ public class VmTracerTests {
         await Assert.That(catchAssignment).IsGreaterThan(exception).Because(capture.Dump());
         await Assert.That(safeReturn).IsGreaterThan(catchAssignment).Because(capture.Dump());
     }
+
+    [Test]
+    public async Task Trace_ReadProgram_BlockStatementsCarryTheirOpeningBracePosition() {
+        const string source = "{\n    long a = 1;\n    { a = a + 1; }\n    a;\n}";
+        var program = Compile(source);
+        using var capture = VmTraceCapture.Start();
+        using var exec = CSharpInterpreter.Execute(program);
+
+        await Assert.That(exec.RawValue).IsEqualTo(2L);
+        var blocks = Statements(capture.Activities.Single()).Where(evt => Equals(evt.Tag("node.kind"), "Block"));
+        await Assert.That(Joined(blocks, "source.position")).IsEqualTo("1:1,3:5").Because(capture.Dump());
+    }
 }

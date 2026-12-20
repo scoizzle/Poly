@@ -138,7 +138,9 @@ public sealed partial class EffectLoweringPass {
             new Block([ReturnCallerFailureFrom(resultVar)])));
         var loopLocals = new List<Node> { resultVar };
         loopLocals.AddRange(loweredArgs.SelectMany(a => a.Variables));
-        var loop = new ForEachLoop(loopVar, navMember, new Block(loopBody, loopLocals));
+        // The per-record statements are this effect's own, so they name its line too.
+        var placedBody = e.Location is { } location ? loopBody.Select(node => Place(node, location)) : loopBody;
+        var loop = new ForEachLoop(loopVar, navMember, new Block(placedBody, loopLocals));
         return new Block([loop]);
     }
 

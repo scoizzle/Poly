@@ -157,8 +157,10 @@ public sealed partial class DomainResolver {
     /// </summary>
     private Effect ParseIfEffectCore() {
         // Rungs before the last; a lone `if` (the common case) never allocates the list.
-        List<(DomainExpression Condition, List<Effect> Then)>? outer = null;
+        List<(DomainExpression Condition, List<Effect> Then, SourceLocation? Location)>? outer = null;
         List<Effect>? elseEffects = null;
+        // The first rung's location is its caller's (ParseLocatedEffect); each else-if rung keeps its own 'if'.
+        SourceLocation? rungLocation = null;
         DomainExpression condition;
         List<Effect> thenEffects;
         while (true) {
@@ -176,6 +178,7 @@ public sealed partial class DomainResolver {
             if (Current.Kind == TokenKind.If) {
                 // else if → another ConditionalEffect as the sole else branch, one level deeper.
                 // A malformed head is ParseEffect's error, reported where it always was.
+                var rungHead = Current;
                 var rung = MatchRule("effect");
                 if (rung is not { PatternName: "if" }) {
                     elseEffects = [ParseLocatedEffect()];
@@ -183,7 +186,8 @@ public sealed partial class DomainResolver {
                 }
                 EnterStatement(Current);
                 Consume(rung);
-                (outer ??= []).Add((condition, thenEffects));
+                (outer ??= []).Add((condition, thenEffects, rungLocation));
+                rungLocation = new SourceLocation(rungHead.Line, rungHead.Col);
                 continue;
             }
 
@@ -195,9 +199,11 @@ public sealed partial class DomainResolver {
             break;
         }
 
-        var folded = new ConditionalEffect(condition, thenEffects, elseEffects);
+        var folded = new ConditionalEffect(condition, thenEffects, elseEffects) { Location = rungLocation };
         for (var i = (outer?.Count ?? 0) - 1; i >= 0; i--)
-            folded = new ConditionalEffect(outer![i].Condition, outer[i].Then, new List<Effect> { folded });
+            folded = new ConditionalEffect(outer![i].Condition, outer[i].Then, new List<Effect> { folded }) {
+                Location = outer[i].Location,
+            };
         return folded;
     }
 

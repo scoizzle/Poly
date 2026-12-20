@@ -283,6 +283,59 @@ public class ModuleTraceTests {
             .Because(capture.Dump());
     }
 
+    private const string PortLab = """
+        domain PortLab
+        Ticket: entity {
+          Code: Text unique
+          N: Number default(0)
+        }
+        """;
+
+    [Test]
+    public async Task Trace_IncludeValues_HostOptIn_ThreadsIntoStoragePortExecutions() {
+        const string secret = "CUSTOMER-SECRET";
+        var (domain, _, _) = EvolvedDomain.Executable(PortLab);
+        var executor = new ModuleInstanceExecutor(domain, new VmTraceOptions { IncludeValues = true });
+        using var capture = VmTraceCapture.Start();
+
+        var created = executor.Create("Ticket", new Dictionary<string, object?> { ["Code"] = secret });
+
+        await Assert.That(created.Succeeded).IsTrue().Because(created.Error ?? "");
+        var portStatements = capture.All
+            .Where(activity => activity.Name == "vm.run")
+            .SelectMany(activity => activity.Events.Where(evt => evt.Name == "statement"))
+            .Where(evt => evt.Tag("local.port") is not null)
+            .ToList();
+        await Assert.That(portStatements).IsNotEmpty().Because(capture.Dump());
+        await Assert.That(portStatements.Any(evt =>
+            evt.Tag("local.entity") is not null
+            && evt.Tag("local.property") is not null
+            && evt.Tag("local.value") is not null)).IsTrue().Because(capture.Dump());
+        await Assert.That(portStatements.Any(evt => Equals(evt.Tag("element.path"), "Ticket.Create"))).IsTrue()
+            .Because(capture.Dump());
+    }
+
+    [Test]
+    public async Task Trace_Default_StoragePortExecutionsStayRedacted() {
+        const string secret = "CUSTOMER-SECRET";
+        var (_, _, executor) = EvolvedDomain.Executable(PortLab);
+        using var capture = VmTraceCapture.Start();
+
+        var created = executor.Create("Ticket", new Dictionary<string, object?> { ["Code"] = secret });
+
+        await Assert.That(created.Succeeded).IsTrue().Because(created.Error ?? "");
+        await Assert.That(capture.Dump()).DoesNotContain(secret);
+        await Assert.That(capture.All.SelectMany(activity => activity.Tags)
+                .Any(tag => tag.Key.StartsWith("local.", StringComparison.Ordinal)
+                    || tag.Key.StartsWith("arg.", StringComparison.Ordinal))).IsFalse()
+            .Because(capture.Dump());
+        await Assert.That(StatementEvents(capture).Any(evt =>
+            Equals(evt.Tag("element.path"), "Ticket.Create")
+            && evt.Tag("node.kind") is not null)).IsTrue().Because(capture.Dump());
+        await Assert.That(StatementEvents(capture).Any(evt => evt.Tag("local.port") is not null)).IsFalse()
+            .Because(capture.Dump());
+    }
+
     [Test]
     public async Task Trace_IncludeValues_DomainSimulationShowsValuesAndFailureMessage() {
         const string secret = "CUSTOMER-SECRET";

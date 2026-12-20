@@ -96,7 +96,7 @@ public sealed partial class ModuleInstanceExecutor {
         _analysis = RuntimeAnalysisCache.Analysis(domain);
         _moduleTypeSystem = RuntimeAnalysisCache.Session(domain).ModuleTypeSystem;
         (_types, _declarations) = BuildTypes(_module, _moduleTypeSystem);
-        _port = new ModuleStoragePort(_staticScope, _moduleTypeSystem, _declarations);
+        _port = new ModuleStoragePort(_staticScope, _moduleTypeSystem, _declarations, _traceOptions);
     }
 
     private static Activity? BeginOperationTrace(string kind, string entity, string method) {

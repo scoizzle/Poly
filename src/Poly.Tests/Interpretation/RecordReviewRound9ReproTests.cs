@@ -1,6 +1,7 @@
 using Poly.Extensions.CSharp;
 using Poly.Interpretation;
 using Poly.Interpretation.Vm;
+using static Poly.Tests.TestHelpers.EmittedTreeScaling;
 
 namespace Poly.Tests.Interpretation;
 
@@ -66,17 +67,22 @@ public class RecordReviewRound9ReproTests {
         await Assert.That(Outcome(Program(UncompilableOverride, "public string M() => \"a\" + new Z();")))
             .IsEqualTo("a[Z]").Or.IsEqualTo("aSystem.Collections.Generic.Dictionary`2[System.String,System.Object]");
 
-    // The same inlining is O(Syntax types x conversion sites) at compile: 500 classes x 200 object conversions
-    // compile in ~0.1 s on master and ~12 s here.
+    // Structural guard for the O(Syntax types x conversion sites) blow-up originally observed here (500 classes
+    // x 200 object conversions compiled in ~12 s): both dimensions scale 5x from small to large, so a quadratic
+    // emitted tree grows 25x while a linear tree grows 5x.
     [Test]
     public async Task ManyClassesManyObjectConversions_CompileStaysLinear() {
-        var classes = string.Concat(Enumerable.Range(0, 500).Select(i =>
-            $"public class C{i} {{ public C{i}() {{ }} public override string ToString() => \"k{i}\"; }} "));
-        var body = "public string M() { object o = 1L; string r = \"\"; "
-            + string.Concat(Enumerable.Repeat("r = r + o; ", 200)) + "return r; }";
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        _ = Compile(Program(classes, body));
-        await Assert.That(watch.Elapsed.TotalSeconds).IsLessThan(3);
+        string Body(int conversions) =>
+            "public string M() { object o = 1L; string r = \"\"; "
+            + string.Concat(Enumerable.Repeat("r = r + o; ", conversions)) + "return r; }";
+        var smallCount = EmittedNodeCount(Usings, Classes(100) + InlineLambda(Body(40)));
+        var largeCount = EmittedNodeCount(Usings, Classes(500) + InlineLambda(Body(200)));
+        const double linearFactor = 5;
+        const double slack = 2.5;
+        await Assert.That((double)largeCount)
+            .IsLessThanOrEqualTo(smallCount * linearFactor * slack)
+            .Because($"emitted tree must stay sub-quadratic: small(100 classes x 40 conversions)={smallCount} nodes, "
+                + $"large(500 classes x 200 conversions)={largeCount} nodes, linear bound={smallCount * linearFactor * slack}");
     }
 
     // Blocker 2: an instance of a generic Syntax class created over an open type argument prints its bare name

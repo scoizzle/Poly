@@ -1,6 +1,7 @@
 using Poly.Extensions.CSharp;
 using Poly.Interpretation;
 using Poly.Interpretation.Vm;
+using static Poly.Tests.TestHelpers.EmittedTreeScaling;
 
 namespace Poly.Tests.Interpretation;
 
@@ -62,15 +63,22 @@ public class RecordReviewRound10ReproTests {
                 "public string M() { if (1 > 2) { object z = new Z(1); var s = \"a\" + z; } return \"ok\"; }")))
             .IsEqualTo("ok");
 
-    // 500 records x 200 object conversions: ~0.6 s for the whole master process, ~9 s here.
+    // Structural guard for the O(records x sites) blow-up originally observed here (500 records x 200 object
+    // conversions compiled in ~9 s): both dimensions scale 5x from small to large, so a quadratic emitted tree
+    // grows 25x while a linear tree grows 5x.
     [Test]
     public async Task ManyRecordsManyObjectConversions_CompileStaysLinear() {
-        var records = string.Concat(Enumerable.Range(0, 500).Select(i => $"public record R{i}(long X); "));
-        var body = "public string M() { object o = 1L; string r = \"\"; "
-            + string.Concat(Enumerable.Repeat("r = r + o; ", 200)) + "return r; }";
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        _ = Compile(Program(records, body));
-        await Assert.That(watch.Elapsed.TotalSeconds).IsLessThan(3);
+        string Body(int conversions) =>
+            "public string M() { object o = 1L; string r = \"\"; "
+            + string.Concat(Enumerable.Repeat("r = r + o; ", conversions)) + "return r; }";
+        var smallCount = EmittedNodeCount(Usings, Records(100) + InlineLambda(Body(40)));
+        var largeCount = EmittedNodeCount(Usings, Records(500) + InlineLambda(Body(200)));
+        const double linearFactor = 5;
+        const double slack = 2.5;
+        await Assert.That((double)largeCount)
+            .IsLessThanOrEqualTo(smallCount * linearFactor * slack)
+            .Because($"emitted tree must stay sub-quadratic: small(100 records x 40 conversions)={smallCount} nodes, "
+                + $"large(500 records x 200 conversions)={largeCount} nodes, linear bound={smallCount * linearFactor * slack}");
     }
 
     // Blocker 2: `base.ToString()` in a class whose base declares an override returns the runtime type name instead of

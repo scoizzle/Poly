@@ -1,7 +1,8 @@
 using System.Reflection;
 using System.Reflection.Emit;
-using System.Text;
 using System.Text.RegularExpressions;
+
+using Poly.Tests.TestHelpers;
 
 namespace Poly.Tests.Style;
 
@@ -64,7 +65,7 @@ public class ArchitectureBoundaryTests {
         ["src/Poly.Interpretation/Analysis/Semantics/AwaitPattern.cs"] = ("awaiter reflection and CLR members; removing row: I9 (#972)", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1, ["typeof("] = 7 }),
         ["src/Poly.Interpretation/Analysis/Semantics/ClrTypeResolution.cs"] = ("resolves a CLR type reference; removing row: #999", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1 }),
         ["src/Poly.AbstractSyntax/Analysis/AnalysisSettings.cs"] = ("generic metadata keying; removing row: #999", new(StringComparer.Ordinal) { ["typeof("] = 3 }),
-        ["src/Poly.AbstractSyntax/Analysis/NodeMetadataStore.cs"] = ("generic metadata keying; removing row: #999", new(StringComparer.Ordinal) { ["typeof("] = 5 }),
+        ["src/Poly.AbstractSyntax/Analysis/NodeMetadataStore.cs"] = ("generic metadata keying; removing row: #999", new(StringComparer.Ordinal) { ["typeof("] = 6 }),
         ["src/Poly.Interpretation/Analysis/Semantics/ConstantOperandRule.cs"] = ("the ulong and nuint operand rule, a numeric category stated twice; removing row: #954", new(StringComparer.Ordinal) { ["typeof("] = 4 }),
         ["src/Poly.Interpretation/Analysis/Semantics/IteratorLegalityAnalyzer.cs"] = ("CLR type facts; removing row: #999", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1, ["typeof("] = 2 }),
         ["src/Poly.Interpretation/Analysis/Semantics/LambdaReturnTypeAnalyzer.cs"] = ("CLR type facts; removing row: #999", new(StringComparer.Ordinal) { ["GetRuntimeType"] = 1, ["typeof("] = 1 }),
@@ -97,7 +98,7 @@ public class ArchitectureBoundaryTests {
                         namespaceOffenders.Add(relative);
                 }
 
-                var code = StripCommentsAndStrings(text);
+                var code = CSharpSourceScanner.StripCommentsAndStrings(text);
                 foreach (var (name, pattern) in TypeFacts) {
                     var count = pattern.Matches(code).Count;
                     if (count == 0)
@@ -148,7 +149,7 @@ public class ArchitectureBoundaryTests {
             var relative = Path.GetRelativePath(repo, file).Replace('\\', '/');
             if (relative.Contains("/obj/") || relative.EndsWith(".g.cs", StringComparison.Ordinal))
                 continue;
-            if (Regex.IsMatch(StripCommentsAndStrings(await File.ReadAllTextAsync(file)), @"\bPoly\.AbstractSyntax\b"))
+            if (Regex.IsMatch(CSharpSourceScanner.StripCommentsAndStrings(await File.ReadAllTextAsync(file)), @"\bPoly\.AbstractSyntax\b"))
                 offenders.Add(relative);
         }
 
@@ -283,49 +284,32 @@ public class ArchitectureBoundaryTests {
         };
     }
 
-    /// <summary>Removes <c>//</c>, <c>/* */</c>, string and char literals, so documentation and messages do not count.</summary>
-    private static string StripCommentsAndStrings(string text) {
-        var builder = new StringBuilder(text.Length);
-        for (var i = 0; i < text.Length; i++) {
-            var current = text[i];
-            if (current == '/' && i + 1 < text.Length && text[i + 1] == '/') {
-                while (i < text.Length && text[i] != '\n') i++;
-                builder.Append('\n');
-                continue;
-            }
-            if (current == '/' && i + 1 < text.Length && text[i + 1] == '*') {
-                i += 2;
-                while (i + 1 < text.Length && !(text[i] == '*' && text[i + 1] == '/')) i++;
-                i++;
-                builder.Append(' ');
-                continue;
-            }
-            if (current == '"') {
-                var verbatim = i > 0 && text[i - 1] == '@';
-                i++;
-                while (i < text.Length) {
-                    if (!verbatim && text[i] == '\\') { i += 2; continue; }
-                    if (text[i] == '"') {
-                        if (verbatim && i + 1 < text.Length && text[i + 1] == '"') { i += 2; continue; }
-                        break;
-                    }
-                    i++;
-                }
-                builder.Append("\"\"");
-                continue;
-            }
-            if (current == '\'') {
-                i++;
-                while (i < text.Length && text[i] != '\'') {
-                    if (text[i] == '\\') i++;
-                    i++;
-                }
-                builder.Append("''");
-                continue;
-            }
-            builder.Append(current);
+    private static int CountTypeFacts(string source, string patternName) {
+        var code = CSharpSourceScanner.StripCommentsAndStrings(source);
+        return TypeFacts.Single(fact => fact.Name == patternName).Pattern.Matches(code).Count;
+    }
+
+    [Test]
+    public async Task Scanner_SeesTypeFactsInInterpolationHoles_AndIgnoresLiteralText() {
+        var probes = new (string Name, string Source, string Pattern, int Expected)[] {
+            ("regular hole", """class P { string M() => $"{typeof(string)}"; }""", "typeof(", 1),
+            ("escaped braces regular", """class P { string M() => $"{{GetRuntimeType()}}"; }""", "GetRuntimeType", 0),
+            ("verbatim interpolated", """class P { string M() => $@"{typeof(string)}"; }""", "typeof(", 1),
+            ("at-dollar interpolated", """class P { string M() => @$"{typeof(string)}"; }""", "typeof(", 1),
+            ("raw literal", """"class P { string M() => """typeof(string)"""; }"""", "typeof(", 0),
+            ("raw interpolated", """"class P { string M() => $"""value {typeof(string)}"""; }"""", "typeof(", 1),
+            ("raw interpolated double dollar", """"class P { string M() => $$"""value {{typeof(string)}}"""; }"""", "typeof(", 1),
+            ("nested holes", """"class P { string M() => $"{$"nested {typeof(string)}"}"; }"""", "typeof(", 1),
+            ("ordinary string", """class P { const string S = "typeof(string)"; }""", "typeof(", 0),
+            ("line comment", "// typeof(string)\nclass P { }", "typeof(", 0),
+            ("block comment", "/* typeof(string) GetRuntimeType() */\nclass P { }", "typeof(", 0),
+            ("block comment GetRuntimeType", "/* typeof(string) GetRuntimeType() */\nclass P { }", "GetRuntimeType", 0),
+            ("char literal", """class P { const char C = 't'; }""", "typeof(", 0),
+        };
+
+        foreach (var (name, source, pattern, expected) in probes) {
+            await Assert.That(CountTypeFacts(source, pattern)).IsEqualTo(expected).Because(name);
         }
-        return builder.ToString();
     }
 
     private static string GetRepoRoot() {

@@ -435,10 +435,9 @@ public class LanguageVmTests {
     }
 
     [Test]
-    public async Task Default_Untyped_FailsClosed() {
-        var thrown = Assert.Throws<VmCompileRejectedException>(() =>
-            CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Default())));
-        await Assert.That(thrown.At is Default).IsTrue();
+    public async Task Default_Untyped_IsZero() {
+        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(new Default()));
+        await Assert.That(exec.GetValue<long>()).IsEqualTo(0L);
     }
 
     [Test]

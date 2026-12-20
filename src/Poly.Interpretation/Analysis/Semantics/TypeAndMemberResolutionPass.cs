@@ -46,130 +46,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         AnalyzeNode(context, node);
     }
 
-    private sealed record ExpectedReturn(ITypeDefinition? Type, Node? DeclaredSyntax);
-
-    private sealed class ExpectedReturnTypeStack : IAnalysisMetadata {
-        public Stack<ExpectedReturn> Returns { get; } = new();
-    }
-
-    private sealed record ExpectedLambdaReturnMetadata(ITypeDefinition Type) : IAnalysisMetadata;
-
-    private static void ApplyExpectedLambdaReturn(
-        AnalysisContext context, Node? node, ITypeDefinition? expected) {
-        while (node is NullForgiving { Operand: { } operand })
-            node = operand;
-        if (node is not Lambda lambda || expected is null)
-            return;
-        var invoke = expected.Methods.WithName("Invoke").FirstOrDefault(static method => !method.IsStatic);
-        if (invoke?.MemberTypeDefinition is { } returnType
-            && returnType.FullName != "System.Void")
-            context.SetMetadata(lambda, new ExpectedLambdaReturnMetadata(returnType));
-    }
-
-    /// <summary>Resolve one argument's target-typed default and its lambda return from the
-    /// parameter type at a call, constructor or invocation site.</summary>
-    private static void ResolveArgumentDefaults(
-        AnalysisContext context, Node argument, ITypeDefinition? expected) {
-        ApplyExpectedLambdaReturn(context, argument, expected);
-        ResolveTargetTypedDefault(context, argument, expected);
-    }
-
-    private static void PushExpectedReturnType(
-        AnalysisContext context, ITypeDefinition? type, Node? declaredSyntax = null) {
-        var stack = context.GetMetadata<ExpectedReturnTypeStack>(null);
-        if (stack is null) {
-            stack = new ExpectedReturnTypeStack();
-            context.SetMetadata(null, stack);
-        }
-        stack.Returns.Push(new ExpectedReturn(type, declaredSyntax));
-    }
-
-    private static void PopExpectedReturnType(AnalysisContext context) =>
-        context.GetMetadata<ExpectedReturnTypeStack>(null)?.Returns.Pop();
-
-    private static ExpectedReturn? CurrentExpectedReturn(AnalysisContext context) =>
-        context.GetMetadata<ExpectedReturnTypeStack>(null)?.Returns is { Count: > 0 } stack
-            ? stack.Peek()
-            : null;
-
-    internal static bool IsUnresolvedTargetTypedDefault(Node? node) => node switch {
-        NullForgiving { Operand: { } operand } => IsUnresolvedTargetTypedDefault(operand),
-        Default { TargetType: null } => true,
-        _ => false
-    };
-
-    private static bool IsTypelessConditionalArm(Node arm) {
-        while (arm is NullForgiving { Operand: { } operand })
-            arm = operand;
-        return arm is Default { TargetType: null } or Constant { Value: null };
-    }
-
-    /// <summary>Resolve a target-typed <see cref="Default"/> from the expected type at its consumer
-    /// site and state that type on the node (replacing it with a typed target reference).</summary>
-    private static void ResolveTargetTypedDefault(
-        AnalysisContext context, Node? node, ITypeDefinition? expected) {
-        while (node is NullForgiving { Operand: { } operand })
-            node = operand;
-        if (node is Conditional conditional && expected is not null) {
-            if (IsTypelessConditionalArm(conditional.IfTrue) && IsTypelessConditionalArm(conditional.IfFalse)) {
-                ResolveTargetTypedDefault(context, conditional.IfTrue, expected);
-                ResolveTargetTypedDefault(context, conditional.IfFalse, expected);
-            }
-            return;
-        }
-        if (node is not Default { TargetType: null } defaultLiteral || expected is null)
-            return;
-        var typeReference = new TypeDefinitionReference(expected);
-        var replacement = new Default(typeReference);
-        context.SetResolvedType(typeReference, expected);
-        context.SetResolvedType(replacement, expected);
-        context.SetResolvedType(defaultLiteral, expected);
-        context.SetNodeReplacement(defaultLiteral, replacement);
-    }
-
     private void AnalyzeNode(AnalysisContext context, Node node) {
-        if (node is MethodDefinitionNode method) {
-            PushExpectedReturnType(context, ResolveNodeType(context, method.ReturnType), method.ReturnType);
-            try {
-                if (method.Body is { } body and not Block and not Return)
-                    ApplyExpectedReturn(context, body);
-                AnalyzeNodeCore(context, method);
-            }
-            finally { PopExpectedReturnType(context); }
-            return;
-        }
-        if (node is PropertyDefinitionNode property) {
-            PushExpectedReturnType(context, ResolveNodeType(context, property.MemberType), property.MemberType);
-            try {
-                if (property.Initializer?.Value is { } initializer)
-                    ApplyExpectedReturn(context, initializer);
-                if (property.Getter?.Body is { } getterBody and not Block and not Return)
-                    ApplyExpectedReturn(context, getterBody);
-                AnalyzeNodeCore(context, property);
-            }
-            finally { PopExpectedReturnType(context); }
-            return;
-        }
-        if (node is FieldDefinitionNode field) {
-            PushExpectedReturnType(context, ResolveNodeType(context, field.FieldType), field.FieldType);
-            try {
-                if (field.DefaultValue is { } fieldDefault)
-                    ApplyExpectedReturn(context, fieldDefault);
-                AnalyzeNodeCore(context, field);
-            }
-            finally { PopExpectedReturnType(context); }
-            return;
-        }
-        if (node is Lambda declaredLambda) {
-            PushExpectedReturnType(context, context.GetMetadata<ExpectedLambdaReturnMetadata>(declaredLambda)?.Type);
-            try { AnalyzeNodeCore(context, declaredLambda); }
-            finally { PopExpectedReturnType(context); }
-            return;
-        }
-        AnalyzeNodeCore(context, node);
-    }
-
-    private void AnalyzeNodeCore(AnalysisContext context, Node node) {
         if (node is TryCatchFinally tcf) {
             AnalyzeTryCatchFinally(context, tcf);
             return;
@@ -371,8 +248,8 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             And => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             Or => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             Not => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
-            Equal eq => ResolveComparisonType(context, eq.LeftHandValue, eq.RightHandValue),
-            NotEqual neq => ResolveComparisonType(context, neq.LeftHandValue, neq.RightHandValue),
+            Equal => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
+            NotEqual => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             LessThan => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             LessThanOrEqual => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             GreaterThan => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
@@ -389,7 +266,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             CollectionTypeReference collection => ResolveCollectionReference(context, collection),
             OptionalTypeReference optional => ResolveOptionalType(context, optional),
             TypeReference typeRef => context.TypeSystem.Resolve(typeRef.TypeName),
-            TypeCast cast => ResolveTypeCastType(context, cast),
+            TypeCast cast => ResolveNodeType(context, cast.TargetTypeReference),
             Default d => d.TargetType is null ? null : ResolveNodeType(context, d.TargetType),
             TypeIs => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             TypeAs asType => ResolveAsType(context, asType.TargetTypeReference),
@@ -412,7 +289,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             TryCatchFinally tcf => ResolveNodeType(context, tcf.TryBlock),
             SwitchStatement swt => ResolveSwitchType(context, swt),
             Await aw => ResolveAwaitType(context, aw),
-            Return r => ResolveReturnType(context, r),
+            Return r => r.Value is null ? null : ResolveNodeType(context, r.Value),
             _ => null
         };
     }
@@ -538,38 +415,9 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     /// the provider. A non-negative signed constant beside a <c>ulong</c> or <c>nuint</c> is judged by T-18's shared
     /// <see cref="ConstantOperandRule"/> (T-26 removes it), and enum bitwise by <see cref="EnumBitwiseRule"/> (T-29).
     /// </summary>
-    /// <summary>Resolve an unresolved target-typed default arm against the other arm's type; a
-    /// coalesce takes the nullable-underlying expected type instead of the arm's type.</summary>
-    private static (ITypeDefinition? Left, ITypeDefinition? Right) ResolveDefaultAgainstOtherArm(
-        AnalysisContext context, Node leftNode, Node rightNode,
-        ITypeDefinition? leftType, ITypeDefinition? rightType,
-        bool unwrapNullableLeft = false, bool unwrapNullableRight = false) {
-        if (leftType is null && rightType is not null && IsUnresolvedTargetTypedDefault(leftNode)) {
-            var expected = unwrapNullableLeft && IsNullableType(rightType) ? PeelNullable(context, rightType) : rightType;
-            ResolveTargetTypedDefault(context, leftNode, expected);
-            leftType = ResolveNodeType(context, leftNode);
-        }
-        if (rightType is null && leftType is not null && IsUnresolvedTargetTypedDefault(rightNode)) {
-            var expected = unwrapNullableRight && IsNullableType(leftType) ? PeelNullable(context, leftType) : leftType;
-            ResolveTargetTypedDefault(context, rightNode, expected);
-            rightType = ResolveNodeType(context, rightNode);
-        }
-        return (leftType, rightType);
-    }
-
-    private static (ITypeDefinition? Left, ITypeDefinition? Right) ResolveBinaryOperands(
-        AnalysisContext context, Node left, Node right) =>
-        ResolveDefaultAgainstOtherArm(context, left, right,
-            ResolveNodeType(context, left), ResolveNodeType(context, right));
-
     private static ITypeDefinition? ResolveOperatorResultType(
-        AnalysisContext context, OperatorKind kind, Node left, Node right) =>
-        LiftedOperatorResult(context, kind, left, right, ResolveNodeType(context, left), ResolveNodeType(context, right));
-
-    private static ITypeDefinition? ResolveComparisonType(
-        AnalysisContext context, Node left, Node right) {
-        ResolveBinaryOperands(context, left, right);
-        return context.TypeSystem.ClrDefinitionOf(typeof(bool));
+        AnalysisContext context, OperatorKind kind, Node left, Node right) {
+        return LiftedOperatorResult(context, kind, left, right, ResolveNodeType(context, left), ResolveNodeType(context, right));
     }
 
     /// <summary>The result type of a unary minus or complement: the provider's operator for the operand, lifted as above.</summary>
@@ -709,7 +557,6 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         }
         else if (invoke.Delegate is Lambda lambda) {
             BindLambdaArguments(context, lambda, invoke.Arguments);
-            ResolveLambdaArgumentDefaults(context, lambda.Parameters, invoke.Arguments);
             NoteProducedLambda(context, invoke, lambda.Body);
             return ResolveNodeType(context, lambda.Body);
         }
@@ -717,7 +564,6 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             if (StoredLambdaBinding.TryGet(context, invoke.Delegate, out var stored)
                 && stored is not null) {
                 BindLambdaArguments(context, stored.Lambda, invoke.Arguments);
-                ResolveLambdaArgumentDefaults(context, stored.Lambda.Parameters, invoke.Arguments);
                 NoteProducedLambda(context, invoke, stored.Lambda.Body);
                 return ResolveNodeType(context, stored.Lambda.Body);
             }
@@ -746,7 +592,6 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             }
             var parameters = method.Parameters.ToArray();
             for (var i = 0; i < invoke.Arguments.Length && i < parameters.Length; i++) {
-                ResolveArgumentDefaults(context, invoke.Arguments[i], parameters[i].ParameterTypeDefinition);
                 if (MethodInvocationSemanticResolver.IsOutParameter(method, i)
                     && invoke.Arguments[i] is Variable outVariable
                     && context.GetResolvedType(outVariable) is null) {
@@ -762,17 +607,6 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             method.MemberTypeDefinition);
     }
 
-    private static void ResolveLambdaArgumentDefaults(
-        AnalysisContext context, IReadOnlyList<Parameter> parameters, IReadOnlyList<Node> arguments) {
-        int count = Math.Min(parameters.Count, arguments.Count);
-        for (int i = 0; i < count; i++) {
-            var expected = ResolveParameterType(context, parameters[i]);
-            if (expected is null)
-                expected = ResolveNodeType(context, parameters[i]);
-            ResolveArgumentDefaults(context, arguments[i], expected);
-        }
-    }
-
     private static ITypeDefinition? ResolveWithExpressionType(
         AnalysisContext context, WithExpression withExpression) {
         var targetType = ResolveNodeType(context, withExpression.Target);
@@ -786,6 +620,9 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         }
         var members = new Dictionary<string, ITypeMember>(StringComparer.Ordinal);
         foreach (var assignment in withExpression.Assignments) {
+            var valueType = ResolveNodeType(context, assignment.Value);
+            if (valueType is not null)
+                context.SetResolvedType(assignment.Value, valueType);
             ITypeMember? member = recordType.Properties.OfType<AstPropertyDefinition>()
                 .FirstOrDefault(p => !p.IsStatic && string.Equals(p.Name, assignment.Name, StringComparison.Ordinal));
             if (member is null)
@@ -795,12 +632,6 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
                     $"record '{recordType.Name}' has no initializable member named '{assignment.Name}'.");
                 continue;
             }
-            var destination = member.MemberTypeDefinition;
-            ApplyExpectedLambdaReturn(context, assignment.Value, destination);
-            ResolveTargetTypedDefault(context, assignment.Value, destination);
-            var valueType = ResolveNodeType(context, assignment.Value);
-            if (valueType is not null)
-                context.SetResolvedType(assignment.Value, valueType);
             var writable = member switch {
                 AstPropertyDefinition property => property.AccessModifier == AccessModifier.Public
                     && (property.Definition.Setter?.Body is null)
@@ -815,6 +646,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
                 continue;
             }
             if (valueType is not null) {
+                var destination = member.MemberTypeDefinition;
                 if (assignment.Value is Constant { Value: null }) {
                     if (!SyntaxTypeCompatibilityAnalyzer.AcceptsNull(destination))
                         context.ReportError(withExpression,
@@ -851,9 +683,6 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         var constructor = ConstructorInvocationSemanticResolver.ResolveConstructor(context, @new);
         if (constructor is not null) {
             context.SetResolvedMember(@new, constructor);
-            var constructorParameters = constructor.Parameters.ToArray();
-            for (var i = 0; i < @new.Arguments.Length && i < constructorParameters.Length; i++)
-                ResolveArgumentDefaults(context, @new.Arguments[i], constructorParameters[i].ParameterTypeDefinition);
             if (constructor is AstConstructorDefinition astConstructor
                 && astConstructor.Definition.Parameters is { } syntaxParameters) {
                 var parameters = astConstructor.Parameters.ToArray();
@@ -878,12 +707,8 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         }
         var constructor = ConstructorInvocationSemanticResolver.ResolveConstructor(
             context, baseType, baseInvocation.Arguments, baseInvocation);
-        if (constructor is not null) {
+        if (constructor is not null)
             context.SetResolvedMember(baseInvocation, constructor);
-            var parameters = constructor.Parameters.ToArray();
-            for (var i = 0; i < baseInvocation.Arguments.Count && i < parameters.Length; i++)
-                ResolveArgumentDefaults(context, baseInvocation.Arguments[i], parameters[i].ParameterTypeDefinition);
-        }
         return baseType;
     }
 
@@ -911,20 +736,6 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         var argumentTypes = indexAccess.Arguments
             .Select(argument => ResolveNodeType(context, argument))
             .ToArray();
-        if (argumentTypes.Any(static type => type is null)
-            && indexAccess.Arguments.Any(IsUnresolvedTargetTypedDefault)) {
-            var candidates = instanceType.Properties
-                .Where(property => property.Name == "Item" && property.Parameters.Any())
-                .Where(property => property.Parameters.Count() == indexAccess.Arguments.Length)
-                .ToArray();
-            if (candidates.Length == 1) {
-                var parameters = candidates[0].Parameters.ToArray();
-                for (var i = 0; i < indexAccess.Arguments.Length; i++)
-                    if (argumentTypes[i] is null)
-                        ResolveArgumentDefaults(context, indexAccess.Arguments[i], parameters[i].ParameterTypeDefinition);
-                argumentTypes = indexAccess.Arguments.Select(argument => ResolveNodeType(context, argument)).ToArray();
-            }
-        }
 
         // Also store the resolved indexer member (merged from MemberResolver)
         if (argumentTypes.All(static type => type is not null)) {
@@ -974,82 +785,9 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         return context.GetMetadata<DomainResultValueMetadata>(result)?.Type;
     }
 
-    private static ITypeDefinition? ResolveTypeCastType(AnalysisContext context, TypeCast cast) {
-        var target = ResolveNodeType(context, cast.TargetTypeReference);
-        if (target is not null) {
-            ApplyExpectedLambdaReturn(context, cast.Operand, target);
-            ResolveTargetTypedDefault(context, cast.Operand, target);
-        }
-        else if (AbiEmitter.OwnerGenericParameterOf(cast.TargetTypeReference, CurrentEnclosing(context)).IsErased)
-            ResolveTargetTypedDefaultFromSyntax(context, cast.Operand, cast.TargetTypeReference);
-        return target;
-    }
-
-    /// <summary>Stamp an unresolved target-typed default with the callable's declared return syntax
-    /// when that syntax is an open owner generic parameter; the emitter resolves it to the closed type.</summary>
-    private static void ResolveTargetTypedDefaultFromSyntax(
-        AnalysisContext context, Node? node, Node declaredReturnSyntax) {
-        while (node is NullForgiving { Operand: { } operand })
-            node = operand;
-        if (node is Conditional conditional) {
-            ResolveTargetTypedDefaultFromSyntax(context, conditional.IfTrue, declaredReturnSyntax);
-            ResolveTargetTypedDefaultFromSyntax(context, conditional.IfFalse, declaredReturnSyntax);
-            return;
-        }
-        if (node is Coalesce coalesce) {
-            ResolveTargetTypedDefaultFromSyntax(context, coalesce.LeftHandValue, declaredReturnSyntax);
-            ResolveTargetTypedDefaultFromSyntax(context, coalesce.RightHandValue, declaredReturnSyntax);
-            return;
-        }
-        if (node is not Default { TargetType: null } defaultLiteral)
-            return;
-        context.SetNodeReplacement(defaultLiteral, new Default(declaredReturnSyntax));
-    }
-
-    /// <summary>Resolve a returned or expression-bodied value's lambda return and target-typed
-    /// default against the expected return in effect.</summary>
-    private static void ApplyExpectedReturn(AnalysisContext context, Node? value) {
-        var expected = CurrentExpectedReturn(context);
-        if (expected is null)
-            return;
-        ApplyExpectedLambdaReturn(context, value, expected.Type);
-        if (expected.Type is { } expectedReturn)
-            ResolveTargetTypedDefault(context, value, expectedReturn);
-        else if (expected.DeclaredSyntax is { } declaredReturnSyntax
-            && AbiEmitter.OwnerGenericParameterOf(declaredReturnSyntax, CurrentEnclosing(context)).IsErased)
-            ResolveTargetTypedDefaultFromSyntax(context, value, declaredReturnSyntax);
-    }
-
-    private static ITypeDefinition? ResolveReturnType(AnalysisContext context, Return ret) {
-        if (ret.Value is null)
-            return null;
-        ApplyExpectedReturn(context, ret.Value);
-        return ResolveNodeType(context, ret.Value);
-    }
-
-    private static Node? AssignmentDeclaredSyntax(AnalysisContext context, Node destination) => destination switch {
-        Variable variable when context.GetMetadata<VariableAnalysisMetadata>(variable) is { } metadata
-            && metadata.ParameterReferences.TryGetValue(variable, out var parameter)
-            && parameter is not null
-            => (context.GetMetadata<ParameterBindingMetadata>(parameter)?.Declaration ?? parameter).TypeReference,
-        Parameter parameter => (context.GetMetadata<ParameterBindingMetadata>(parameter)?.Declaration ?? parameter).TypeReference,
-        _ => null,
-    };
-
     private static ITypeDefinition? ResolveAssignmentType(
         AnalysisContext context,
         Assignment assignment) {
-        var destinationType = assignment.Destination switch {
-            Variable destination => ResolveNodeType(context, destination),
-            Member or Parameter or IndexAccess => ResolveNodeType(context, assignment.Destination),
-            _ => null
-        };
-        ApplyExpectedLambdaReturn(context, assignment.Value, destinationType);
-        if (destinationType is not null)
-            ResolveTargetTypedDefault(context, assignment.Value, destinationType);
-        else if (AssignmentDeclaredSyntax(context, assignment.Destination) is { } destinationSyntax
-            && AbiEmitter.OwnerGenericParameterOf(destinationSyntax, CurrentEnclosing(context)).IsErased)
-            ResolveTargetTypedDefaultFromSyntax(context, assignment.Value, destinationSyntax);
         var valueType = ResolveNodeType(context, assignment.Value);
         NoteDomainResultValue(context, assignment);
         valueType = DomainResultValueType(context, assignment.Value) ?? valueType;
@@ -1244,10 +982,8 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     /// operand that converts implicitly to <c>A0</c> yields <c>A0</c>; a nullable right operand
     /// that converts implicitly to <c>A</c> yields <c>A</c>; otherwise the right operand's own type.</summary>
     private static ITypeDefinition? ResolveCoalesceType(AnalysisContext context, Coalesce coal) {
-        var (left, right) = ResolveDefaultAgainstOtherArm(
-            context, coal.LeftHandValue, coal.RightHandValue,
-            ResolveNodeType(context, coal.LeftHandValue), ResolveNodeType(context, coal.RightHandValue),
-            unwrapNullableRight: true);
+        var right = ResolveNodeType(context, coal.RightHandValue);
+        var left = ResolveNodeType(context, coal.LeftHandValue);
         if (right is null || left is null || !IsNullableType(left))
             return right ?? left;
         var underlying = PeelNullable(context, left);
@@ -1268,16 +1004,14 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         context.TypeSystem.IsAssignableWithoutConversion(destination, source)
         || context.TypeSystem.Conversion(source, destination) is { Kind: ConversionOperatorKind.Implicit };
 
-    private static bool AcceptsNullArm(ITypeDefinition type) =>
-        SyntaxTypeCompatibilityAnalyzer.AcceptsNull(type);
-
     private static ITypeDefinition? ResolveConditionalType(AnalysisContext context, Conditional cond) {
-        var (ifTrue, ifFalse) = ResolveDefaultAgainstOtherArm(
-            context, cond.IfTrue, cond.IfFalse,
-            ResolveNodeType(context, cond.IfTrue), ResolveNodeType(context, cond.IfFalse));
-        if (cond.IfTrue is Constant { Value: null } && ifFalse is not null && AcceptsNullArm(ifFalse))
+        var ifTrue = ResolveNodeType(context, cond.IfTrue);
+        var ifFalse = ResolveNodeType(context, cond.IfFalse);
+        if (cond.IfTrue is Constant { Value: null } && ifFalse is not null
+            && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(ifFalse))
             ifTrue = ifFalse;
-        else if (cond.IfFalse is Constant { Value: null } && ifTrue is not null && AcceptsNullArm(ifTrue))
+        else if (cond.IfFalse is Constant { Value: null } && ifTrue is not null
+            && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(ifTrue))
             ifFalse = ifTrue;
         // #803: C# lifts the conditional when one arm is T? and the other converts to T,
         // and the conditional's type is then T?. The tree does not state the lift, so
@@ -1345,26 +1079,17 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     /// Tag it as <c>Func&lt;…&gt;</c> / <c>Action&lt;…&gt;</c> from parameter types
     /// plus the body's yield type (what <c>Invoke</c> of that value returns).</summary>
     private static ITypeDefinition? ResolveLambdaType(AnalysisContext context, Lambda lambda) {
-        var expectedReturn = context.GetMetadata<ExpectedLambdaReturnMetadata>(lambda)?.Type;
-        PushExpectedReturnType(context, expectedReturn);
-        try {
-            MarkLambdaParameters(context, lambda);
-            if (expectedReturn is not null)
-                ResolveTargetTypedDefault(context, lambda.Body, expectedReturn);
-            var paramClr = new Type[lambda.Parameters.Count];
-            for (int i = 0; i < paramClr.Length; i++) {
-                paramClr[i] = RuntimeTypeOf(context, lambda.Parameters[i]) ?? typeof(object);
-            }
-            var yieldType = ResolveYieldType(context, lambda.Body);
-            var yieldClr = yieldType?.GetRuntimeType();
-            return ClrDelegateTypes.TryOf(paramClr, yieldClr) switch {
-                ClrDelegateType found => context.TypeSystem.ClrDefinitionOf(found.Value),
-                ClrDelegateTypeUnavailable => ObjectDefinition(context),
-            };
+        MarkLambdaParameters(context, lambda);
+        var paramClr = new Type[lambda.Parameters.Count];
+        for (int i = 0; i < paramClr.Length; i++) {
+            paramClr[i] = RuntimeTypeOf(context, lambda.Parameters[i]) ?? typeof(object);
         }
-        finally {
-            PopExpectedReturnType(context);
-        }
+        var yieldType = ResolveYieldType(context, lambda.Body);
+        var yieldClr = yieldType?.GetRuntimeType();
+        return ClrDelegateTypes.TryOf(paramClr, yieldClr) switch {
+            ClrDelegateType found => context.TypeSystem.ClrDefinitionOf(found.Value),
+            ClrDelegateTypeUnavailable => ObjectDefinition(context),
+        };
     }
 
     private static ITypeDefinition? ObjectDefinition(AnalysisContext context) =>
@@ -2113,8 +1838,6 @@ internal static class MethodInvocationSemanticResolver {
                 return false;
             var argType = argumentTypes[i];
             if (argType is null) {
-                if (TypeAndMemberResolver.IsUnresolvedTargetTypedDefault(invoke.Arguments[i]))
-                    continue;
                 if (!expectsOut)
                     return false;
                 continue;

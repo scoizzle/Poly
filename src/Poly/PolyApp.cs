@@ -104,8 +104,8 @@ internal static class PolyApp {
         var units = inputs.Select(i => compiler.Compile(i.Text, i.File, target: options.Target)).ToList();
 
         var extra = new List<CompileDiagnostic>();
-        var written = new List<string>();
-        var plan = new List<(string Path, string Text)>();
+        var written = new List<(string Path, CompileResult Unit)>();
+        var plan = new List<(string Path, string Text, CompileResult Unit)>();
         if (options.Command == "build" && !units.Any(u => !u.Succeeded)) {
             if (!Plan(options, units, plan, extra, stderr))
                 return Finish(options, units, extra, written, stdout, stderr);
@@ -115,10 +115,10 @@ internal static class PolyApp {
         var failed = units.Any(u => !u.Succeeded) || extra.Any(d => d.IsError)
             || (options.WarnAsError && allDiagnostics.Any(d => d.IsWarning));
         if (options.Command == "build" && !failed) {
-            foreach (var (path, text) in plan) {
+            foreach (var (path, text, unit) in plan) {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllText(path, text);
-                written.Add(path);
+                written.Add((path, unit));
             }
         }
         return Finish(options, units, extra, written, stdout, stderr);
@@ -128,7 +128,7 @@ internal static class PolyApp {
         Options options,
         IReadOnlyList<CompileResult> units,
         IReadOnlyList<CompileDiagnostic> extra,
-        IReadOnlyList<string> written,
+        IReadOnlyList<(string Path, CompileResult Unit)> written,
         TextWriter stdout,
         TextWriter stderr) {
         var all = units.SelectMany(u => u.Diagnostics).Concat(extra).ToList();
@@ -136,7 +136,7 @@ internal static class PolyApp {
         var warnings = all.Count(d => d.IsWarning);
         if (options.Format == "json") {
             stdout.WriteLine(DiagnosticFormat.Report(units, extra));
-            foreach (var path in written)
+            foreach (var (path, _) in written)
                 stderr.WriteLine($"wrote {path}");
         }
         else {
@@ -149,21 +149,33 @@ internal static class PolyApp {
     }
 
     /// <summary>
-    /// The assembly references the written C# needs (#490), claimed only when C# was written; an
-    /// artifact-only build writes reports, not code.
+    /// The assembly references the written C# needs (#490, #1237), claimed only when C# was
+    /// written; an artifact-only build writes reports, not code. Each unit's files are named with
+    /// that unit's storage provider, so a SQL Server host is never reported as SQLite.
     /// </summary>
-    private static string CompileDependencies(IReadOnlyList<string> written) {
-        var csharp = written.Where(path => path.EndsWith(".cs", StringComparison.Ordinal)).ToList();
-        return csharp.Count == 0
+    private static string CompileDependencies(IReadOnlyList<(string Path, CompileResult Unit)> written) {
+        var requirements = new List<string>();
+        foreach (var group in written
+            .Where(item => item.Path.EndsWith(".cs", StringComparison.Ordinal))
+            .GroupBy(item => item.Unit, (IEqualityComparer<CompileResult>)ReferenceEqualityComparer.Instance)) {
+            var requirement = CSharpHostDependencies.Requirement(
+                group.Select(item => item.Path).ToList(), ExtensionIdsOf(group.Key));
+            if (!requirements.Contains(requirement, StringComparer.Ordinal))
+                requirements.Add(requirement);
+        }
+        return requirements.Count == 0
             ? ""
-            : $" Compile them against {CSharpHostDependencies.Requirement(csharp)}.";
+            : $" Compile them against {string.Join(" and ", requirements)}.";
     }
+
+    private static IReadOnlyList<string> ExtensionIdsOf(CompileResult unit) =>
+        unit.Domain?.Extensions ?? unit.Session?.Extensions ?? [];
 
     /// <summary>Plans every write before any happens. Returns false after recording an error.</summary>
     private static bool Plan(
         Options options,
         IReadOnlyList<CompileResult> units,
-        List<(string Path, string Text)> plan,
+        List<(string Path, string Text, CompileResult Unit)> plan,
         List<CompileDiagnostic> extra,
         TextWriter stderr) {
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -184,7 +196,7 @@ internal static class PolyApp {
                     return false;
                 }
                 owners[path] = unit.File;
-                plan.Add((path, text));
+                plan.Add((path, text, unit));
             }
         }
         return true;

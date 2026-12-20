@@ -480,7 +480,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         [Description("Workspace handle from poly_workspace.")] string workspace,
         [Description("dsl | json-schema | csharp | markdown | html | json-ld | shacl")] string format,
         [Description("Return the whole artifact inline even when larger than 4 KB (default false).")] bool inline = false) {
-        if (!TryWorkspace(workspace, out _))
+        if (!TryWorkspace(workspace, out var workspaceState))
             return WorkspaceRequired();
 
         var normalized = format.Trim().ToLowerInvariant();
@@ -528,7 +528,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         return new PolyResponse(
             Ok: true,
             Summary: normalized == "csharp"
-                ? $"Exported csharp ({bytes} bytes); compile it against {CSharpHostDependencies.Requirement(ExportFileNames(response))}."
+                ? $"Exported csharp ({bytes} bytes); compile it against {CSharpHostDependencies.Requirement(ExportFileNames(response), workspaceState.Domain.Extensions)}."
                 : $"Exported {normalized} ({bytes} bytes).",
             Findings: [],
             Data: data,

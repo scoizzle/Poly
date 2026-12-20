@@ -44,8 +44,8 @@ public class DslCompilerCompileOracleTests {
     private static Compiler CompilerWithHttpHost() =>
         new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).AddHostId("http");
 
-    private static async Task AssertSolutionCompiles(string? polyText = null) {
-        var result = CompilerWithHttpHost().Compile(polyText ?? Dsl, CompileMode.All, DbmsPack.Sqlite);
+    private static async Task<Compiler.CompileResult> AssertSolutionCompiles(string? polyText = null, DbmsPack dbms = DbmsPack.Sqlite) {
+        var result = CompilerWithHttpHost().Compile(polyText ?? Dsl, CompileMode.All, dbms);
         if (!result.Success)
             throw new InvalidOperationException(
                 $"DslCompiler failed: {string.Join("; ", result.Errors ?? [])}");
@@ -92,11 +92,31 @@ public class DslCompilerCompileOracleTests {
             .Select(d => $"{d.Location.SourceTree?.FilePath}: {d}")
             .ToArray();
         await Assert.That(warnings).IsEmpty();
+        return result;
     }
 
     [Test]
     public async Task Compile_All_Sqlite_EmitsCompilableSolution() {
         await AssertSolutionCompiles();
+    }
+
+    [Test]
+    public async Task Compile_All_SqlServer_EmitsCompilableSolution() {
+        // #1237: a SQL Server HTTP host emits UseSqlServer and compiles against the SQL Server
+        // provider package now referenced by the test project. SQL Server requires a length on
+        // unique text columns, so this domain bounds its unique keys.
+        const string poly = """
+            domain Library
+
+            Book: entity {
+              Title: Text
+              ISBN: Text unique length(1, 20)
+              Pages: Number range(1, 10000)
+            }
+            """;
+        var result = await AssertSolutionCompiles(poly, DbmsPack.SqlServer);
+        var program = result.Files!.Single(f => f.FileName == "Program.cs").Source;
+        await Assert.That(program).Contains("UseSqlServer");
     }
 
     /// <summary>

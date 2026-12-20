@@ -115,7 +115,7 @@ public class PolySurfaceHarnessTests {
 
         var csharp = h.Export(ws, "csharp");
         await Assert.That(csharp.Success).IsTrue().Because(csharp.Summary);
-        await Assert.That(csharp.Summary).Contains(Poly.Compilation.CSharpHostDependencies.Requirement([]));
+        await Assert.That(csharp.Summary).Contains(Poly.Compilation.CSharpHostDependencies.Requirement([], []));
         await Assert.That(Poly.Compilation.CSharpHostDependencies.RequiresEntityFrameworkCore([])).IsFalse();
         await Assert.That(csharp.Summary).DoesNotContain("Poly.Runtime");
     }

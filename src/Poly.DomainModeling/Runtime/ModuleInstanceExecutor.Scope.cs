@@ -76,7 +76,10 @@ public sealed partial class ModuleInstanceExecutor {
             };
         var callArgs = new object?[1 + args.Length];
         args.CopyTo(callArgs, 1);
-        using var exec = Interpreter.Execute(compiled, s => s.SetArgs(callArgs));
+        using var exec = Interpreter.Execute(compiled, s => {
+            s.TraceOptions = _traceOptions;
+            s.SetArgs(callArgs);
+        });
         return exec.Result.Value;
     }
 }

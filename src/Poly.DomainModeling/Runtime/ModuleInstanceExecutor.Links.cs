@@ -24,8 +24,8 @@ public sealed partial class ModuleInstanceExecutor {
         ArgumentNullException.ThrowIfNull(target);
         lock (_gate) {
             return Transact(() => {
-                RequireRegistered(source);
-                RequireRegistered(target);
+                RequireRegisteredInTransaction(source);
+                RequireRegisteredInTransaction(target);
                 var contract = RequireContract(relationshipName, source, target);
                 if (IsLinkedCore(contract, source.Bag, target.Bag))
                     return ModuleOutcome.Ok(change: LinkChange.AlreadyLinked);
@@ -87,8 +87,8 @@ public sealed partial class ModuleInstanceExecutor {
         ArgumentNullException.ThrowIfNull(target);
         lock (_gate) {
             return Transact(() => {
-                RequireRegistered(source);
-                RequireRegistered(target);
+                RequireRegisteredInTransaction(source);
+                RequireRegisteredInTransaction(target);
                 var contract = RequireContract(relationshipName, source, target);
                 if (!IsLinkedCore(contract, source.Bag, target.Bag))
                     return ModuleOutcome.Ok(change: LinkChange.NotLinked);
@@ -213,13 +213,14 @@ public sealed partial class ModuleInstanceExecutor {
 
     private RelationshipContract RequireContract(
         string relationshipName, ModuleInstance source, ModuleInstance target) {
+        var path = $"{source.EntityName}.{relationshipName}";
         var contract = ContractFor(relationshipName, source.EntityName)
-            ?? throw new HostException(
-                $"Relationship '{relationshipName}' not found on entity '{source.EntityName}'.");
+            ?? throw HostArgument(
+                $"Relationship '{relationshipName}' not found on entity '{source.EntityName}'.", path);
         if (!string.Equals(contract.TargetEntityName, target.EntityName, StringComparison.Ordinal))
-            throw new HostException(
+            throw HostArgument(
                 $"Relationship '{relationshipName}' connects '{contract.SourceEntityName}' → "
-                + $"'{contract.TargetEntityName}', not '{target.EntityName}'.");
+                + $"'{contract.TargetEntityName}', not '{target.EntityName}'.", path);
         return contract;
     }
 

@@ -187,7 +187,7 @@ internal static class VmCall {
             VmTracer.RecordReturn(state, activity, result);
             return result;
         }
-        catch (Exception exception) when (VmTracer.RecordFault(activity, exception)) {
+        catch (Exception exception) when (VmTracer.RecordFault(activity, exception, state.TraceOptions)) {
             throw;
         }
         finally {

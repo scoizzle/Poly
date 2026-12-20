@@ -13,6 +13,11 @@ public sealed class VmState : IDisposable {
     /// <summary>The compiled program being executed.</summary>
     public VmProgram Program { get; }
 
+    /// <summary>Per-execution VM trace options. Defaults to structure-only tracing
+    /// (<see cref="VmTraceOptions.IncludeValues"/> false); set on this state or pass
+    /// the overload to opt this execution in to raw values and messages.</summary>
+    public VmTraceOptions TraceOptions { get; set; } = new();
+
     /// <summary>The pooled value stack for scalars and heap handles.
     /// Backed by <see cref="ArrayPool{long}"/>.</summary>
     public VmValueStack Stack { get; }

@@ -182,6 +182,21 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
         [property: JsonPropertyName("propertyCount")] int PropertyCount
     );
 
+    /// <summary>The one typed failure projection MCP runtime tools expose: kind, element path,
+    /// guard and message from the module outcome or a host-input refusal.</summary>
+    internal sealed record FailureData(
+        [property: JsonPropertyName("kind")] string Kind,
+        [property: JsonPropertyName("elementPath")] string? ElementPath,
+        [property: JsonPropertyName("guard")] string? Guard,
+        [property: JsonPropertyName("message")] string Message
+    ) {
+        public static FailureData From(ModuleFailure failure) =>
+            new(failure.Kind.ToString(), failure.ElementPath, failure.Guard, failure.Message);
+
+        public static FailureData Argument(string? elementPath, string message) =>
+            new(nameof(FailureKind.Argument), elementPath, null, message);
+    }
+
     internal sealed record InvokeActionResultData(
         [property: JsonPropertyName("actionName")] string ActionName,
         [property: JsonPropertyName("succeeded")] bool Succeeded,
@@ -189,7 +204,8 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
         [property: JsonPropertyName("failedGuards")] IReadOnlyList<string>? FailedGuards,
         [property: JsonPropertyName("errorMessage")] string? ErrorMessage,
         [property: JsonPropertyName("returnTypeName")] string? ReturnTypeName = null,
-        [property: JsonPropertyName("returnInstanceId")] string? ReturnInstanceId = null
+        [property: JsonPropertyName("returnInstanceId")] string? ReturnInstanceId = null,
+        [property: JsonPropertyName("failure")] FailureData? Failure = null
     );
 
     // ── RT.1: create_instance ──────────────────────────────────
@@ -330,7 +346,7 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
                 Message: $"Failed to create instance: {outcome.Error}",
                 SessionId: sessionId,
                 Data: outcome.Failure is { } failure
-                    ? new { failure = new { kind = failure.Kind.ToString(), elementPath = failure.ElementPath, message = failure.Message } }
+                    ? new { failure = FailureData.From(failure) }
                     : null,
                 Affordances: ["get_entity_detail"]);
 
@@ -353,7 +369,7 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
             Success: false,
             Message: $"Failed to create instance: {message}",
             SessionId: sessionId,
-            Data: new { failure = new { kind = nameof(FailureKind.Constraint), elementPath, message } },
+            Data: new { failure = FailureData.Argument(elementPath, message) },
             Affordances: ["get_entity_detail", "list_instances"]);
 
     // ── RT.2: link_instances ───────────────────────────────────
@@ -439,6 +455,7 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
                 Success: false,
                 Message: $"Failed to link instances: {linked.Error}",
                 SessionId: sessionId,
+                Data: linked.Failure is { } failure ? new { failure = FailureData.From(failure) } : null,
                 Affordances: ["get_relationships", "get_entity_detail"]);
 
         return new DomainToolResponse(
@@ -533,6 +550,7 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
                 Success: false,
                 Message: $"Failed to unlink instances: {unlinked.Error}",
                 SessionId: sessionId,
+                Data: unlinked.Failure is { } failure ? new { failure = FailureData.From(failure) } : null,
                 Affordances: ["get_relationships", "get_entity_detail"]);
 
         return new DomainToolResponse(
@@ -760,7 +778,8 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
             FailedGuards: failedGuards is { Count: > 0 } ? failedGuards : null,
             ErrorMessage: errorMessage,
             ReturnTypeName: returnTypeName,
-            ReturnInstanceId: returnInstanceId
+            ReturnInstanceId: returnInstanceId,
+            Failure: outcome.Failure is { } outcomeFailure ? FailureData.From(outcomeFailure) : null
         );
 
         var successMessage = succeeded

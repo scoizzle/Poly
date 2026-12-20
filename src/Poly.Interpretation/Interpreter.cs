@@ -502,7 +502,7 @@ public static class Interpreter {
             state.Program.Delegate(state);
         }
         catch (Exception ex) {
-            VmTracer.RecordException(trace, ex);
+            VmTracer.RecordException(trace, ex, state.TraceOptions);
             state.FramePos = 0;
             state.ClosureHandle = 0;
             state.Stack.Reset();

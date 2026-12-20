@@ -40,6 +40,7 @@ public sealed partial class ModuleInstanceExecutor {
     private IReadOnlyList<ITypeSource> _types;
     private AstTypeRegistry _declarations;
     private readonly VmStaticScope _staticScope = new();
+    private readonly VmTraceOptions _traceOptions;
     private readonly ModuleStoragePort _port;
     private readonly Dictionary<string, ModuleInstance> _byId = new(StringComparer.Ordinal);
     private readonly Dictionary<object, ModuleInstance> _byBag = new(System.Collections.Generic.ReferenceEqualityComparer.Instance);
@@ -78,9 +79,18 @@ public sealed partial class ModuleInstanceExecutor {
     /// </summary>
     private const int SimulatorValueStackSlots = 4096;
 
-    public ModuleInstanceExecutor(Domain domain) {
+    public ModuleInstanceExecutor(Domain domain) : this(domain, new VmTraceOptions()) { }
+
+    /// <summary>
+    /// Creates an executor with explicit trace options for every VM execution it runs.
+    /// Structure-only by default; <see cref="VmTraceOptions.IncludeValues"/> opts this
+    /// host in to raw trace values and messages.
+    /// </summary>
+    public ModuleInstanceExecutor(Domain domain, VmTraceOptions traceOptions) {
         ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(traceOptions);
         _domain = domain;
+        _traceOptions = traceOptions;
         _module = [.. RuntimeAnalysisCache.GetOrLower(domain).Select(BindParameterBodies)];
         _moduleEntities = MapModuleEntities(_module);
         _analysis = RuntimeAnalysisCache.Analysis(domain);
@@ -124,32 +134,45 @@ public sealed partial class ModuleInstanceExecutor {
         }
     }
 
-    private static void FinishOperationTrace(Activity? activity, ModuleOutcome outcome) {
+    private void FinishOperationTrace(Activity? activity, ModuleOutcome outcome) {
         if (activity is null)
             return;
+        var includeValues = _traceOptions.IncludeValues;
         if (!outcome.Succeeded && outcome.Failure is { } failure) {
             activity.SetTag("outcome", "failure");
-            activity.SetStatus(ActivityStatusCode.Error, failure.Message);
-            activity.AddEvent(new ActivityEvent("failure", tags: new ActivityTagsCollection {
+            if (includeValues)
+                activity.SetStatus(ActivityStatusCode.Error, failure.Message);
+            else
+                activity.SetStatus(ActivityStatusCode.Error);
+            var tags = new ActivityTagsCollection {
                 ["failure.kind"] = failure.Kind.ToString(),
                 ["failure.path"] = failure.ElementPath ?? "",
-                ["failure.message"] = failure.Message,
-            }));
+                ["failure.guard"] = failure.Guard ?? "",
+            };
+            if (includeValues)
+                tags["failure.message"] = failure.Message;
+            activity.AddEvent(new ActivityEvent("failure", tags: tags));
         }
         else {
             activity.SetTag("outcome", "ok");
         }
     }
 
-    private static void FailOperationTrace(Activity? activity, Exception exception) {
+    private void FailOperationTrace(Activity? activity, Exception exception) {
         if (activity is null)
             return;
+        var includeValues = _traceOptions.IncludeValues;
         activity.SetTag("outcome", "exception");
-        activity.SetStatus(ActivityStatusCode.Error, exception.Message);
-        activity.AddEvent(new ActivityEvent("exception", tags: new ActivityTagsCollection {
+        if (includeValues)
+            activity.SetStatus(ActivityStatusCode.Error, exception.Message);
+        else
+            activity.SetStatus(ActivityStatusCode.Error);
+        var tags = new ActivityTagsCollection {
             ["exception.type"] = exception.GetType().FullName ?? exception.GetType().Name,
-            ["exception.message"] = exception.Message,
-        }));
+        };
+        if (includeValues)
+            tags["exception.message"] = exception.Message;
+        activity.AddEvent(new ActivityEvent("exception", tags: tags));
     }
 
     private static (IReadOnlyList<ITypeSource> Sources, AstTypeRegistry Declarations) BuildTypes(
@@ -252,7 +275,7 @@ public sealed partial class ModuleInstanceExecutor {
         ArgumentNullException.ThrowIfNull(instance);
         ArgumentException.ThrowIfNullOrEmpty(policyName);
         lock (_gate) {
-            RequireRegistered(instance);
+            RequireRegisteredArgument(instance);
             if (!RuntimeAnalysisCache.TryGetPolicyBody(_domain, instance.EntityName, policyName, out var body)
                 || body is null)
                 throw new InvalidOperationException(
@@ -269,10 +292,13 @@ public sealed partial class ModuleInstanceExecutor {
         }
     }
 
-    private static PolicyEvaluationResult EvaluateCompiled(
+    private PolicyEvaluationResult EvaluateCompiled(
         ModuleInstance instance, string policyName, CompiledBody compiled) {
         try {
-            using var exec = Interpreter.Execute(compiled.Program, s => s.SetArgs([instance.Bag]));
+            using var exec = Interpreter.Execute(compiled.Program, s => {
+                s.TraceOptions = _traceOptions;
+                s.SetArgs([instance.Bag]);
+            });
             var result = exec.Result.GetValue<object>() switch {
                 bool b => b,
                 long l => l != 0L,
@@ -304,7 +330,7 @@ public sealed partial class ModuleInstanceExecutor {
         ArgumentNullException.ThrowIfNull(instance);
         ArgumentException.ThrowIfNullOrEmpty(name);
         lock (_gate) {
-            RequireRegistered(instance);
+            RequireRegisteredArgument(instance);
             var entity = RequireEntity(instance.EntityName);
             var property = entity.Properties.FirstOrDefault(p =>
                 string.Equals(p.Name, name, StringComparison.Ordinal));
@@ -331,9 +357,21 @@ public sealed partial class ModuleInstanceExecutor {
 
     // ── transactions ──────────────────────────────────────────────────────────
 
-    private sealed class HostException(string message, ModuleDepthStop? depthStop = null) : Exception(message) {
+    private sealed class HostException(ModuleFailure failure, ModuleDepthStop? depthStop = null)
+        : Exception(failure.Message) {
+        public ModuleFailure Failure { get; } = failure;
         public ModuleDepthStop? DepthStop { get; } = depthStop;
     }
+
+    /// <summary>A host-input refusal: typed <see cref="FailureKind.Argument"/> with the domain
+    /// element path where one exists, or null when no domain element describes the refusal.</summary>
+    private static HostException HostArgument(string message, string? elementPath = null) =>
+        new(new ModuleFailure(FailureKind.Argument, message, elementPath, Guard: null));
+
+    /// <summary>A depth-stop refusal keeps its existing <see cref="FailureKind.Constraint"/> kind
+    /// and carries the <see cref="ModuleDepthStop"/> fact.</summary>
+    private static HostException HostDepthStop(string message, ModuleDepthStop depthStop) =>
+        new(new ModuleFailure(FailureKind.Constraint, message, ElementPath: null, Guard: null), depthStop);
 
     /// <param name="constraintThrows">
     /// Void contexts throw <see cref="ConstraintFailureException"/> instead of returning
@@ -353,7 +391,7 @@ public sealed partial class ModuleInstanceExecutor {
             // LOCAL: a host-call failure unwinds inside this executor to its transaction entry, which turns
             // it into a ModuleOutcome; it never crosses the public API.
             Restore(state);
-            return ModuleOutcome.Fail(ex.Message) with { DepthStop = ex.DepthStop };
+            return ModuleOutcome.Fail(ex.Failure) with { DepthStop = ex.DepthStop };
         }
         catch (ConstraintFailureException) when (constraintThrows) {
             if (!keepConstraintMutations)
@@ -380,9 +418,20 @@ public sealed partial class ModuleInstanceExecutor {
         return instance;
     }
 
-    private void RequireRegistered(ModuleInstance instance) {
-        if (!_byId.TryGetValue(instance.Id, out var known) || !ReferenceEquals(known.Bag, instance.Bag))
-            throw new HostException($"Instance '{instance.Id}' is not registered with this executor.");
+    private bool IsRegistered(ModuleInstance instance) =>
+        _byId.TryGetValue(instance.Id, out var known) && ReferenceEquals(known.Bag, instance.Bag);
+
+    /// <summary>Transaction-operation registration check: a refusal becomes a typed Argument outcome.</summary>
+    private void RequireRegisteredInTransaction(ModuleInstance instance) {
+        if (!IsRegistered(instance))
+            throw HostArgument($"Instance '{instance.Id}' is not registered with this executor.");
+    }
+
+    /// <summary>Public-host registration check: a foreign instance is a caller argument error.</summary>
+    private void RequireRegisteredArgument(ModuleInstance instance) {
+        if (!IsRegistered(instance))
+            throw new ArgumentException(
+                $"Instance '{instance.Id}' is not registered with this executor.", nameof(instance));
     }
 
     /// <summary>
@@ -549,7 +598,7 @@ public sealed partial class ModuleInstanceExecutor {
     private Entity RequireEntity(string entityName) =>
         _analysis.TryGetEntity(_domain, entityName, out var entity) && entity is not null
             ? entity
-            : throw new HostException($"Entity '{entityName}' not found in domain '{_domain.Name}'.");
+            : throw HostArgument($"Entity '{entityName}' not found in domain '{_domain.Name}'.");
 
     /// <summary>
     /// The copy the module dispatches (#945): the current stage's own action wins, then the
@@ -632,7 +681,10 @@ public sealed partial class ModuleInstanceExecutor {
         // carried by the compiler doors' parse stack: a legal chain of hundreds of actions fits there, and the
         // value stack's depth guard refuses one past the buffer with a typed failure, never an abort (#1115).
         using var exec = ExecutionStack.RunOnParseStack(
-            () => Interpreter.Execute(compiled.Program, s => s.SetArgs(setArgs), SimulatorValueStackSlots));
+            () => Interpreter.Execute(compiled.Program, s => {
+                s.TraceOptions = _traceOptions;
+                s.SetArgs(setArgs);
+            }, SimulatorValueStackSlots));
         CaptureBorn(exec.State.Heap);
         return new Ran(exec.Result.Value);
     }
@@ -668,8 +720,8 @@ public sealed partial class ModuleInstanceExecutor {
     /// </summary>
     private static HostException CompileFailureHost(RunOutcome outcome, string stackBudgetMessage) =>
         outcome switch {
-            InvokeChainTooDeep refusal => new HostException(refusal.Message, ModuleDepthStop.InvokeChainTooDeep),
-            StackBudgetSpent => new HostException(stackBudgetMessage, ModuleDepthStop.StackBudgetSpent),
+            InvokeChainTooDeep refusal => HostDepthStop(refusal.Message, ModuleDepthStop.InvokeChainTooDeep),
+            StackBudgetSpent => HostDepthStop(stackBudgetMessage, ModuleDepthStop.StackBudgetSpent),
             CompileRejected refusal => throw Rethrown(refusal.Exception),
             Ran => throw new InvalidOperationException("A run outcome is not a compile failure."),
         };

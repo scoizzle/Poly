@@ -20,7 +20,7 @@ public sealed partial class ModuleInstanceExecutor {
                 _born.Clear();
                 var entity = RequireEntity(entityName);
                 var create = FindMethod(entityName, "Create", isStatic: true)
-                    ?? throw new HostException($"Entity '{entityName}' has no Create factory.");
+                    ?? throw HostArgument($"Entity '{entityName}' has no Create factory.", entityName);
                 var parameters = create.Parameters ?? [];
                 var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var args = new object?[parameters.Count];
@@ -40,12 +40,15 @@ public sealed partial class ModuleInstanceExecutor {
                         args[i] = null;
                         continue;
                     }
-                    var label = $"Property '{property?.Name ?? parameter.Name}'";
+                    var propertyName = property?.Name ?? parameter.Name;
+                    var label = $"Property '{propertyName}'";
                     // A supplied value takes the slot's own type: the parameter is `T? x = default`.
                     var slotType = parameter.TypeReference is OptionalTypeReference optional
                         ? parameter with { TypeReference = optional.InnerType, DefaultValue = null }
                         : parameter;
-                    args[i] = CoerceValue(slotType, property?.Type.TypeName, raw, label, namedTypeFailure: supplied);
+                    args[i] = CoerceValue(
+                        slotType, property?.Type.TypeName, raw, label,
+                        $"{entityName}.{propertyName}", namedTypeFailure: supplied);
                 }
                 foreach (var key in values.Keys) {
                     if (known.Contains(key))
@@ -57,10 +60,12 @@ public sealed partial class ModuleInstanceExecutor {
                     var initialStage = entity.InitialStage;
                     if (declared is not null && initialStage is not null
                         && EntityStructureAnalyzer.ComputeEntryAssignedPropertyNames(entity).Contains(declared.Name))
-                        throw new HostException(
+                        throw HostArgument(
                             $"Property '{declared.Name}' for entity '{entityName}' is set by the entry effect of "
-                            + $"initial stage '{initialStage.Name}', so it cannot be supplied at create; omit it.");
-                    throw new HostException($"Unknown property '{key}' for entity '{entityName}'.");
+                            + $"initial stage '{initialStage.Name}', so it cannot be supplied at create; omit it.",
+                            $"{entityName}.{declared.Name}");
+                    throw HostArgument($"Unknown property '{key}' for entity '{entityName}'.",
+                        $"{entityName}.{key}");
                 }
 
                 var ran = RequireRan(TryRun(entityName, create, self: null, args),

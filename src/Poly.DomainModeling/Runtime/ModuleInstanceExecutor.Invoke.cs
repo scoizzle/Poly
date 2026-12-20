@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Lowering;
 using Poly.Interpretation.Vm;
 
 namespace Poly.DomainModeling.Runtime;
@@ -17,14 +18,17 @@ public sealed partial class ModuleInstanceExecutor {
             return TracedOperation("invoke", target.EntityName, actionName, () => {
                 SyncSubscriptionBodies();
                 _born.Clear();
-                RequireRegistered(target);
+                RequireRegisteredInTransaction(target);
                 var action = FindAction(target, actionName);
                 var method = action is null ? null : FindMethod(target.EntityName, actionName, isStatic: false);
                 if (action is not null && method is null)
                     throw new InvalidOperationException(
                         $"Module method '{actionName}' is missing on entity '{target.EntityName}'.");
                 if (action is null || method is null)
-                    return ModuleOutcome.Fail($"Action '{actionName}' not found on entity '{target.EntityName}'.");
+                    return ModuleOutcome.Fail(
+                        FailureKind.Argument,
+                        $"Action '{actionName}' not found on entity '{target.EntityName}'.",
+                        $"{target.EntityName}.{actionName}");
 
                 var parameters = method.Parameters ?? [];
                 var supplied = args ?? new Dictionary<string, object?>();
@@ -42,14 +46,20 @@ public sealed partial class ModuleInstanceExecutor {
                     }
                     known.Add(parameter.Name);
                     if (!TryValue(supplied, parameter.Name, out var raw))
-                        throw new HostException($"Missing argument '{parameter.Name}' for action '{actionName}'.");
+                        throw HostArgument(
+                            $"Missing argument '{parameter.Name}' for action '{actionName}'.",
+                            $"{target.EntityName}.{actionName}");
                     var declared = action.Parameters.FirstOrDefault(p =>
                         string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase));
-                    callArgs[i] = CoerceValue(parameter, declared?.Type.TypeName, raw, $"Argument '{parameter.Name}'");
+                    callArgs[i] = CoerceValue(
+                        parameter, declared?.Type.TypeName, raw, $"Argument '{parameter.Name}'",
+                        $"{target.EntityName}.{actionName}");
                 }
                 foreach (var key in supplied.Keys) {
                     if (!known.Contains(key))
-                        throw new HostException($"Unknown argument '{key}' for action '{actionName}'.");
+                        throw HostArgument(
+                            $"Unknown argument '{key}' for action '{actionName}'.",
+                            $"{target.EntityName}.{actionName}");
                 }
 
                 Ran ran;
@@ -61,7 +71,7 @@ public sealed partial class ModuleInstanceExecutor {
                 catch (VmStackOverflowException) {
                     // A legal acyclic chain that the run's own depth guard stopped: this is depth, not recursion (the
                     // analyzer refuses every invoke cycle at define), so the message must not call it a cycle (#1115).
-                    throw new HostException(
+                    throw HostDepthStop(
                         $"Action invoke depth exceeded while calling '{actionName}': the invoke chain is too deep for "
                         + "the simulator's value stack. Nothing ran; shorten the chain.", ModuleDepthStop.ValueStackSpent);
                 }

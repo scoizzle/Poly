@@ -18,15 +18,16 @@ public sealed partial class ModuleInstanceExecutor {
     /// a value (owner ruling 2026-11-13), so the module, not this door, answers Required.
     /// </summary>
     private object? CoerceValue(
-        Parameter parameter, string? domainTypeName, object? raw, string label, bool namedTypeFailure = false) {
+        Parameter parameter, string? domainTypeName, object? raw, string label, string? elementPath,
+        bool namedTypeFailure = false) {
         if (EntityTypeOf(parameter.TypeReference) is { } entityType)
-            return ResolveEntityValue(entityType.Name, entityType.IsCollection, raw, label);
+            return ResolveEntityValue(entityType.Name, entityType.IsCollection, raw, label, elementPath);
 
         if (raw is not null && domainTypeName is not null)
-            raw = CoerceJsonValue(label, domainTypeName, raw);
+            raw = CoerceJsonValue(label, domainTypeName, raw, elementPath);
         if (namedTypeFailure && raw is not null && domainTypeName is not null
             && IsWrongTypedCreateScalar(domainTypeName, raw))
-            throw new HostException($"{label} expects {domainTypeName}; got '{raw}'.");
+            throw HostArgument($"{label} expects {domainTypeName}; got '{raw}'.", elementPath);
 
         // An optional parameter (default null) keeps its null: coercing it would turn an
         // absent Date/Time/Duration into a zero of the underlying primitive.
@@ -47,7 +48,7 @@ public sealed partial class ModuleInstanceExecutor {
             CoercedValue coerced => coerced.Value,
             NotIntegralNumber refusal =>
                 // A non-integral Number is a host failure, not the bag-read throw a wrong type is.
-                throw new HostException(refusal.Message),
+                throw HostArgument(refusal.Message, elementPath),
             // Any other incompatible value keeps the guard's own throw a caller sees today.
             IncompatibleValue refusal => throw new IncompatibleValueException(refusal.Message),
         };
@@ -71,20 +72,22 @@ public sealed partial class ModuleInstanceExecutor {
         _module.Any(t => string.Equals(t.Name, name, StringComparison.Ordinal))
         && _domain.Types.OfType<Ontology.Entity>().Any(e => string.Equals(e.Name, name, StringComparison.Ordinal));
 
-    private object? ResolveEntityValue(string entityName, bool isCollection, object? raw, string label) {
+    private object? ResolveEntityValue(
+        string entityName, bool isCollection, object? raw, string label, string? elementPath) {
         if (raw is null)
             return isCollection ? new List<object>() : null;
         if (!isCollection)
-            return ResolveInstanceBag(entityName, raw, label);
+            return ResolveInstanceBag(entityName, raw, label, elementPath);
         if (raw is string or not System.Collections.IEnumerable)
-            throw new HostException($"{label} expects a list of '{entityName}' instance ids.");
+            throw HostArgument($"{label} expects a list of '{entityName}' instance ids.", elementPath);
         var bags = new List<object>();
         foreach (var item in (System.Collections.IEnumerable)raw)
-            bags.Add(ResolveInstanceBag(entityName, item, label));
+            bags.Add(ResolveInstanceBag(entityName, item, label, elementPath));
         return bags;
     }
 
-    private object ResolveInstanceBag(string entityName, object? raw, string label) {
+    private object ResolveInstanceBag(
+        string entityName, object? raw, string label, string? elementPath) {
         ModuleInstance? instance = null;
         var found = raw switch {
             string id => _byId.TryGetValue(id, out instance),
@@ -97,12 +100,13 @@ public sealed partial class ModuleInstanceExecutor {
             // unregistered bag and fail unique against the port. Reject it here
             // so the action fails instead of linking a null.
             if (BagOf(raw) is { } bag && UniqueCollision(entityName, bag) is { } collision)
-                throw new HostException(collision);
-            throw new HostException($"{label}: instance '{raw}' of '{entityName}' not found.");
+                throw HostArgument(collision, elementPath);
+            throw HostArgument($"{label}: instance '{raw}' of '{entityName}' not found.", elementPath);
         }
         if (!string.Equals(instance.EntityName, entityName, StringComparison.Ordinal))
-            throw new HostException(
-                $"{label}: instance '{instance.Id}' is a '{instance.EntityName}', expected '{entityName}'.");
+            throw HostArgument(
+                $"{label}: instance '{instance.Id}' is a '{instance.EntityName}', expected '{entityName}'.",
+                elementPath);
         return instance.Bag;
     }
 
@@ -135,37 +139,37 @@ public sealed partial class ModuleInstanceExecutor {
         _ => false
     };
 
-    private static object CoerceJsonValue(string label, string typeName, object raw) =>
+    private static object CoerceJsonValue(string label, string typeName, object raw, string? elementPath) =>
         typeName switch {
             "DateTime" or "Timestamp" => raw switch {
                 DateTime => raw,
                 string s when DateTime.TryParse(s, CultureInfo.InvariantCulture,
                     DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
                     out var parsed) => parsed,
-                _ => throw new HostException($"{label} expects DateTime; got '{raw}'.")
+                _ => throw HostArgument($"{label} expects DateTime; got '{raw}'.", elementPath)
             },
             "Date" or "DateOnly" => raw switch {
                 DateOnly => raw,
                 DateTime dateTime => DateOnly.FromDateTime(dateTime),
                 string s when DateOnly.TryParse(s, CultureInfo.InvariantCulture,
                     DateTimeStyles.None, out var parsed) => parsed,
-                _ => throw new HostException($"{label} expects Date; got '{raw}'.")
+                _ => throw HostArgument($"{label} expects Date; got '{raw}'.", elementPath)
             },
             "Time" or "TimeOnly" => raw switch {
                 TimeOnly => raw,
                 string s when TimeOnly.TryParse(s, CultureInfo.InvariantCulture,
                     DateTimeStyles.None, out var parsed) => parsed,
-                _ => throw new HostException($"{label} expects Time; got '{raw}'.")
+                _ => throw HostArgument($"{label} expects Time; got '{raw}'.", elementPath)
             },
             "Duration" or "TimeSpan" => raw switch {
                 TimeSpan => raw,
                 string s when TimeSpan.TryParse(s, CultureInfo.InvariantCulture, out var parsed) => parsed,
-                _ => throw new HostException($"{label} expects Duration; got '{raw}'.")
+                _ => throw HostArgument($"{label} expects Duration; got '{raw}'.", elementPath)
             },
             "Guid" or "Uuid" => raw switch {
                 Guid => raw,
                 string s when Guid.TryParse(s, out var parsed) => parsed,
-                _ => throw new HostException($"{label} expects Guid; got '{raw}'.")
+                _ => throw HostArgument($"{label} expects Guid; got '{raw}'.", elementPath)
             },
             "Number" or "Int" or "Int64" or "Int32" => raw switch {
                 long or int => raw,
@@ -181,7 +185,7 @@ public sealed partial class ModuleInstanceExecutor {
                 decimal => raw,
                 long or int => Convert.ToDecimal(raw, CultureInfo.InvariantCulture),
                 double d => Convert.ToDecimal(d, CultureInfo.InvariantCulture),
-                _ => throw new HostException($"{label} expects Decimal; got '{raw}'.")
+                _ => throw HostArgument($"{label} expects Decimal; got '{raw}'.", elementPath)
             },
             "Boolean" or "Bool" => raw switch {
                 bool => raw,

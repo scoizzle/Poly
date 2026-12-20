@@ -59,29 +59,12 @@ public static partial class AbiEmitter {
 
             var memberTypeDef = resolved.MemberTypeDefinition;
             var clrMemberType = memberTypeDef.GetRuntimeType();
-            Expression writeValue;
-            if (clrMemberType is not null && Nullable.GetUnderlyingType(clrMemberType) is { } memberUnderlying) {
-                writeValue = NullableMemberWrite(a.Value, valueSlot.RingSlot, clrMemberType, memberUnderlying, ctx);
-            }
-            else if (clrMemberType is not null
-                && clrMemberType.IsValueType
-                && RingCodec.IsInline(clrMemberType)) {
-                if (clrMemberType == typeof(bool))
-                    writeValue = Condition(Equal(valueSlot.Read, Constant(0L)),
-                        Constant(false, typeof(object)),
-                        Constant(true, typeof(object)));
-                else if (LocalType.Of(clrMemberType) is LocalType.TemporalLocal { IsWord: true })
-                    writeValue = Convert(
-                        LocalType.Decode(valueSlot.Read, clrMemberType, clrMemberType, ctx.HeapLocal),
-                        typeof(object));
-                else
-                    writeValue = Convert(Convert(valueSlot.Read, clrMemberType), typeof(object));
-            }
-            else {
-                writeValue = Call(ctx.HeapLocal,
-                    HeapUnsafeGet,
-                    Convert(valueSlot.Read, typeof(int)));
-            }
+            var writeValue = clrMemberType is not null
+                && Nullable.GetUnderlyingType(clrMemberType) is { } memberUnderlying
+                ? NullableMemberWrite(a.Value, valueSlot.RingSlot, clrMemberType, memberUnderlying, ctx)
+                : clrMemberType is null
+                    ? Call(ctx.HeapLocal, HeapUnsafeGet, Convert(valueSlot.Read, typeof(int)))
+                    : MemberWriteValue(a.Value, valueSlot, clrMemberType, ctx);
 
             var writeExpr = EmitMemberWrite(resolved, instanceObj, writeValue);
             var outSlot = ctx.Reserve();
@@ -117,6 +100,36 @@ public static partial class AbiEmitter {
         value.Add(compiled);
         var result = destination.Write(ctx, AssignedValue(ctx, destVar, a.Value, valueIndex, compiled));
         return value.Then(result);
+    }
+
+    /// <summary>The assigned value's CLR type for a member write. A bound parameter use in an open generic
+    /// body has the erased object shape when its generic type reference has no runtime type.</summary>
+    private static Type MemberWriteSourceType(Node value, Context ctx) =>
+        ctx.StaticClrTypeOf(value)
+        ?? (value is Variable variable && ctx.BoundParameter(variable) is not null
+            ? typeof(object)
+            : value is Parameter parameter && ctx.BoundDeclaredParameter(parameter) is not null
+                ? typeof(object)
+                : throw new VmCompileRejectedException(
+                    $"cannot resolve the type of the assigned value '{value}'.", at: value));
+
+    /// <summary>The object a member write stores: the assigned value converted from its analysis type to
+    /// the member's declared CLR type through the one conversion path, then boxed.</summary>
+    private static Expression MemberWriteValue(
+        Node value, Value compiled, Type memberType, Context ctx) {
+        if (value is Constant { Value: null }) {
+            if (memberType.IsValueType && Nullable.GetUnderlyingType(memberType) is null)
+                throw new VmCompileRejectedException(
+                    $"cannot assign null to a non-nullable value member of type '{memberType.Name}'.", at: value);
+            return Constant(null, typeof(object));
+        }
+        var sourceClr = MemberWriteSourceType(value, ctx);
+        if (!sourceClr.IsValueType && !memberType.IsValueType)
+            return Call(ctx.HeapLocal, HeapUnsafeGet, Convert(compiled.Read, typeof(int)));
+        var source = compiled with { Form = LocalType.Of(sourceClr) };
+        var clrValue = ValueCast.CastToClr(
+            source, memberType, @checked: false, ctx, value, explicitAllowed: false);
+        return Convert(clrValue, typeof(object));
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
@@ -1389,31 +1402,28 @@ public static partial class AbiEmitter {
         var ring = ctx.OpenRing();
         var result = ring.AddValue(CompileNode(ret.Value, ctx));
         Expression value = result.Read;
-        if (ctx.DeclaredReturnType is { } declaredReturn
-            && Nullable.GetUnderlyingType(declaredReturn) is not null) {
-            if (ret.Value is Default defaultLiteral
-                && (defaultLiteral.TargetType is null
-                    || (ctx.ClrTypeOf(defaultLiteral) is { } defaultClr
-                        && Nullable.GetUnderlyingType(defaultClr) is not null))) {
-                value = RingCodec.ToFrame(Default(declaredReturn), declaredReturn, ctx.HeapLocal);
+        if (ctx.DeclaredReturnType is { } declaredReturn) {
+            if (ret.Value is Constant { Value: null }) {
+                value = Nullable.GetUnderlyingType(declaredReturn) is not null
+                    ? LocalType.Encode(Default(declaredReturn), declaredReturn, ctx.HeapLocal)
+                    : Constant(0L);
             }
             else {
-                var analysisClr = ret.Value is Constant { Value: null } ? null : ctx.ClrTypeOf(ret.Value);
-                var sourceClr = analysisClr is not null && Nullable.GetUnderlyingType(analysisClr) is not null
-                    ? analysisClr
-                    : result.ClrType;
-                if (sourceClr is not null && Nullable.GetUnderlyingType(sourceClr) is not null) {
-                    if (sourceClr != declaredReturn) {
-                        var decoded = LocalType.Of(sourceClr).FromWord(value, sourceClr, ctx.HeapLocal);
-                        value = RingCodec.ToFrame(
-                            Convert(decoded, declaredReturn), declaredReturn, ctx.HeapLocal);
-                    }
-                }
-                else {
-                    value = RingCodec.ToFrame(
-                        AsNullableOperand(ret.Value, value, declaredReturn, ctx),
-                        declaredReturn, ctx.HeapLocal);
-                }
+                var sourceClr = ctx.StaticClrTypeOf(ret.Value);
+                if (sourceClr is null && ret.Value is Invoke { Delegate: Member member })
+                    sourceClr = ctx.Analysis?.GetResolvedMember(member)?.MemberTypeDefinition.GetRuntimeType();
+                if (sourceClr == typeof(object)
+                    && Nullable.GetUnderlyingType(declaredReturn) is not null
+                    && result.Type is { } emitted && emitted.Clr == declaredReturn)
+                    sourceClr = declaredReturn;
+                if (sourceClr is null && !declaredReturn.IsValueType)
+                    sourceClr = declaredReturn;
+                if (sourceClr is null)
+                    throw new VmCompileRejectedException(
+                        $"cannot resolve the type of the returned value '{ret.Value}'.", at: ret.Value);
+                value = sourceClr == declaredReturn
+                    ? result.Read
+                    : ConvertCompiledWord(result, sourceClr, declaredReturn, ret.Value, ctx, explicitAllowed: false);
             }
         }
         if (ctx.AsyncReturn is not null)

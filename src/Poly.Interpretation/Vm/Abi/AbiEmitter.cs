@@ -326,6 +326,17 @@ public static partial class AbiEmitter {
         return Value.WithForm(LocalType.Of(clr), compiled.Code, place.Read(ctx), place);
     }
 
+    /// <summary>Convert a compiled value from its analysis CLR type to <paramref name="targetClr"/> through
+    /// the one conversion path and return the target's frame word.</summary>
+    private static Expression ConvertCompiledWord(
+        Value compiled, Type sourceClr, Type targetClr, Node at, Context ctx,
+        bool explicitAllowed = false, bool @checked = false) {
+        var source = compiled with { Form = LocalType.Of(sourceClr) };
+        var word = ValueCast.CastToFrame(
+            source, LocalType.Of(targetClr), @checked, ctx, at, explicitAllowed);
+        return compiled.Place is not null ? Block(compiled.Code, word) : word;
+    }
+
     /// <summary>A statement's ring answer: <c>0L</c> at <c>RingDepth - 1</c>. A node with no
     /// value — a loop, a branch, a jump, a throw — answers the same way a value does, so a
     /// caller never has to ask which kind of node it read. <paramref name="code"/> is a

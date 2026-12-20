@@ -476,20 +476,23 @@ public static partial class AbiEmitter {
     }
 
     private static Expression EmitInvokeIndirect(Invoke invoke, Context ctx) {
+        StoredLambdaMetadata? stored = null;
         if (ctx.Analysis is { } analysis
-            && StoredLambdaBinding.TryGet(analysis, invoke.Delegate, out var stored)
+            && StoredLambdaBinding.TryGet(analysis, invoke.Delegate, out stored)
             && stored is not null
             && invoke.Arguments.Length != stored.Lambda.Parameters.Count)
             throw new VmCompileRejectedException(
                 $"lambda has {stored.Lambda.Parameters.Count} parameter(s) but invoke has {invoke.Arguments.Length} argument(s).");
         var ring = ctx.OpenRing();
         var targetSlot = ring.AddValue(CompileNode(invoke.Delegate, ctx));
-        var argSlots = new Value[invoke.Arguments.Length];
-        for (int i = 0; i < invoke.Arguments.Length; i++)
-            argSlots[i] = ring.AddValue(CompileNode(invoke.Arguments[i], ctx));
         var argInits = new Expression[invoke.Arguments.Length];
-        for (int i = 0; i < invoke.Arguments.Length; i++)
-            argInits[i] = argSlots[i].Read;
+        for (int i = 0; i < invoke.Arguments.Length; i++) {
+            var parameter = stored is not null && i < stored.Lambda.Parameters.Count
+                ? stored.Lambda.Parameters[i]
+                : null;
+            var targetClr = parameter is null ? null : ParameterClrType(parameter, ctx);
+            argInits[i] = AddLambdaArgument(ring, invoke.Arguments[i], targetClr, ctx);
+        }
         var outSlot = ctx.Reserve();
         ctx.RingDepth = outSlot.RingSlot + 1;
         var call = Assign(outSlot.Read,
@@ -527,8 +530,15 @@ public static partial class AbiEmitter {
         // lambda's parameter names.
         var ring = ctx.OpenRing();
         int[] argSlots = new int[invoke.Arguments.Length];
-        for (int i = 0; i < invoke.Arguments.Length; i++)
-            argSlots[i] = ring.Add(CompileNode(invoke.Arguments[i], ctx));
+        for (int i = 0; i < invoke.Arguments.Length; i++) {
+            var parameter = lambda.Parameters[i];
+            var compiled = CompileNode(invoke.Arguments[i], ctx);
+            int slot = ring.Add(compiled);
+            if (LambdaArgumentNeedsConversion(invoke.Arguments[i], ParameterClrType(parameter, ctx), ctx))
+                ring.AddUncounted(Assign(ctx.RingVar(slot), ConvertLambdaArgument(
+                    invoke.Arguments[i], ctx.RingVar(slot), ParameterClrType(parameter, ctx)!, ctx)));
+            argSlots[i] = slot;
+        }
         ctx.PushInlineParameters();
         for (int i = 0; i < invoke.Arguments.Length; i++) {
             var parameterClr = ParameterClrType(lambda.Parameters[i], ctx);
@@ -547,6 +557,42 @@ public static partial class AbiEmitter {
         var bodyExpr = CompileNode(lambda.Body, ctx);
         ctx.PopInlineParameters();
         return ring.Then(bodyExpr);
+    }
+
+    /// <summary>Compile one lambda call argument into the next ring slot, converting it to the parameter's
+    /// declared CLR type through the one conversion path when the representations differ.</summary>
+    private static Expression AddLambdaArgument(
+        Context.RingRegion ring, Node argument, Type? parameterClr, Context ctx) {
+        int slot = ring.Add(CompileNode(argument, ctx));
+        if (LambdaArgumentNeedsConversion(argument, parameterClr, ctx))
+            ring.AddUncounted(Assign(ctx.RingVar(slot),
+                ConvertLambdaArgument(argument, ctx.RingVar(slot), parameterClr!, ctx)));
+        return ctx.RingVar(slot);
+    }
+
+    private static bool LambdaArgumentNeedsConversion(Node argument, Type? parameterClr, Context ctx) {
+        if (parameterClr is null
+            || argument is Constant { Value: null }
+            || argument is Lambda
+            || ctx.StaticClrTypeOf(argument) is not { } sourceClr
+            || sourceClr == parameterClr)
+            return false;
+        if (ctx.Analysis?.TypeSystem is not { } system)
+            return false;
+        var sourceDef = system.ClrDefinitionOf(sourceClr);
+        var targetDef = system.ClrDefinitionOf(parameterClr);
+        return sourceDef is not null && targetDef is not null
+            && ConversionRules.Classify(system, sourceDef, targetDef, explicitAllowed: false).Exists;
+    }
+
+    private static Expression ConvertLambdaArgument(
+        Node argument, Expression ringWord, Type parameterClr, Context ctx) {
+        var sourceClr = ctx.StaticClrTypeOf(argument)
+            ?? throw new VmCompileRejectedException(
+                $"cannot resolve the type of lambda argument '{argument}'.", at: argument);
+        var source = Value.WithForm(LocalType.Of(sourceClr), Empty(), ringWord, null);
+        return ValueCast.CastToFrame(
+            source, LocalType.Of(parameterClr), @checked: false, ctx, argument, explicitAllowed: false);
     }
 
     /// <summary>
@@ -1077,7 +1123,9 @@ public static partial class AbiEmitter {
             }
             int got = ring.Add(CompileNode(argument, ctx));
             values.Add(IsErasedGeneric(parameters[i].TypeReference, erasedOwner)
-                ? AdaptArgumentToErased(argument, ctx.RingVar(got), ctx)
+                ? AdaptArgumentToErased(
+                    argument, ctx.RingVar(got),
+                    declaredParameters[i].ParameterTypeDefinition.GetRuntimeType(), ctx)
                 : ArgumentFrameWord(argument, ctx.RingVar(got), declaredParameters[i], callee, ctx));
         }
         for (int i = providedFixed; i < fixedCount; i++) {
@@ -1152,22 +1200,38 @@ public static partial class AbiEmitter {
     /// <summary>A closed generic method's <c>T</c> parameter is erased to the open body's
     /// <c>object</c> shape: a scalar argument is boxed to a heap handle, a reference is
     /// already one.</summary>
-    private static Expression AdaptArgumentToErased(Node argument, Expression word, Context ctx) {
+    private static Expression AdaptArgumentToErased(
+        Node argument, Expression word, Type? closedClr, Context ctx) {
         var (kind, clr) = ctx.RepresentationOf(argument);
-        if (kind == ValueRepresentationKind.HeapRef)
-            return word;
         // `default!` in a lowered result (`DomainResult<T>.Success(default!)` for a void
         // stage branch) has no resolved CLR type; the emitted default word is already the
         // erased heap shape (the absent reference handle).
         if (kind == ValueRepresentationKind.Unknown
             && argument is Poly.AbstractSyntax.Nodes.Default or NullForgiving { Operand: Poly.AbstractSyntax.Nodes.Default })
             return word;
+        if (kind == ValueRepresentationKind.HeapRef)
+            return word;
+        if (closedClr is not null) {
+            var sourceClr = ctx.StaticClrTypeOf(argument);
+            if (sourceClr is null)
+                throw new VmCompileRejectedException(
+                    $"cannot resolve the type of erased generic argument '{argument}'.");
+            var converted = sourceClr == closedClr
+                ? word
+                : ConvertLambdaArgument(argument, word, closedClr, ctx);
+            if (LocalType.Of(closedClr).Kind == ValueRepresentationKind.HeapRef)
+                return converted;
+            var value = LocalType.ReadStorageAs(converted, typeof(long), closedClr, ctx.HeapLocal);
+            return Convert(
+                Call(ctx.HeapLocal, HeapAllocate, Convert(value, typeof(object))),
+                typeof(long));
+        }
         if (kind != ValueRepresentationKind.StackScalar || clr is null)
             throw new VmCompileRejectedException(
                 $"cannot tell whether argument '{argument}' is a scalar or a reference.");
-        var value = LocalType.Decode(word, clr, clr, ctx.HeapLocal);
+        var unboxed = LocalType.Decode(word, clr, clr, ctx.HeapLocal);
         return Convert(
-            Call(ctx.HeapLocal, HeapAllocate, Convert(value, typeof(object))),
+            Call(ctx.HeapLocal, HeapAllocate, Convert(unboxed, typeof(object))),
             typeof(long));
     }
 
@@ -1286,7 +1350,7 @@ public static partial class AbiEmitter {
     /// nullable body word is normalized by the one return path.</summary>
     private static Node WrapExpressionBody(Node body, Type? declaredReturn) =>
         declaredReturn is not null
-        && Nullable.GetUnderlyingType(declaredReturn) is not null
+        && declaredReturn != typeof(void)
         && body is not Poly.AbstractSyntax.Nodes.Block
             ? new Poly.AbstractSyntax.Nodes.Block([new Poly.AbstractSyntax.Nodes.Return(body)])
             : body;

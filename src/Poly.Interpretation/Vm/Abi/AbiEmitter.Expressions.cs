@@ -1262,7 +1262,7 @@ public static partial class AbiEmitter {
             throw new VmCompileRejectedException(
                 $"cannot convert '{sourceType.Name}' to '{targetType.Name}'.", at: t);
         if (conversion.Kind == ValueConversionKind.Identity) {
-            var source = EmitterValueOf(t.Operand, ctx, t);
+            var source = StaticValueOf(t.Operand, ctx, t);
             var identity = source.Read;
             if (identity.Type != targetType && targetType.IsValueType)
                 identity = source.ReadAs(targetType, ctx);
@@ -1270,14 +1270,14 @@ public static partial class AbiEmitter {
                 source.HasCode ? Block(source.Code, identity) : identity, ctx);
         }
         if (targetForm.IsNullable) {
-            var source = EmitterValueOf(t.Operand, ctx, t);
+            var source = StaticValueOf(t.Operand, ctx, t);
             var result = ValueConversionEmitter.ApplyCast(source, conversion, ctx);
             var hold = ctx.HoldRing(targetType);
             var assign = Assign(hold, result);
             return source.HasCode ? Block(source.Code, assign) : assign;
         }
         var ring = ctx.OpenRing();
-        var valueSource = EmitterValueOf(t.Operand, ctx, t);
+        var valueSource = StaticValueOf(t.Operand, ctx, t);
         var converted = ValueConversionEmitter.ApplyCast(valueSource, conversion, ctx);
         var targetSlot = Assign(ctx.RingVar(ring.Base), converted);
         ctx.RingDepth = ring.Base + 1;

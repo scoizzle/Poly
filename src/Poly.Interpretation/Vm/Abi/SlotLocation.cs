@@ -34,18 +34,6 @@ internal abstract record SlotLocation {
     public Expression ReadAs(Context ctx, Type representation) =>
         LocalType.ReadStorageAs(Read(ctx), Representation, representation, ctx.HeapLocal);
 
-    /// <summary>Store <paramref name="value"/> already converted to <paramref name="form"/>'s
-    /// storage shape. The value layer owns conversion; storage only applies the word bridge
-    /// when this location keeps a word.</summary>
-    internal Expression WriteValue(Context ctx, LocalType form, Expression value) {
-        if (Representation == typeof(long))
-            return Store(ctx, LocalType.Encode(value, form.Clr, ctx.HeapLocal));
-        var shape = form.IsNullable ? form.Clr : form.SlotType;
-        if (shape == Representation)
-            return Store(ctx, value);
-        return Store(ctx, LocalType.ReadStorageAs(value, shape, Representation, ctx.HeapLocal));
-    }
-
     /// <summary>Store <paramref name="value"/> in this slot's form. A <c>long</c>
     /// slot encodes the value's own form. A typed slot decodes into its form.</summary>
     public Expression Write(Context ctx, Expression value) {

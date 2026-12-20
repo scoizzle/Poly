@@ -176,9 +176,32 @@ internal sealed class LocalPool {
 /// <see cref="LocalType"/> of that place. Compile returns this instead of a bare
 /// ring index, so a consumer reads <see cref="Read"/> or re-reads
 /// <see cref="SlotLocation.Read"/> rather than naming a slot.</summary>
-internal readonly record struct Value(Expression Code, Expression Read, SlotLocation? Place, LocalType? Type) {
+internal readonly record struct Value(
+    Expression Code, Expression Read, SlotLocation? Place, LocalType? Type, LocalType? Form = null) {
     /// <summary>The CLR type of the value's own shape.</summary>
-    public Type ClrType => Type?.Clr ?? Code.Type;
+    public Type ClrType => Form?.Clr ?? Type?.Clr ?? Code.Type;
+
+    /// <summary>True when this value has producing code to evaluate before its read.</summary>
+    public bool HasCode => Code is not DefaultExpression { Type: var type } || type != typeof(void);
+
+    /// <summary>A compiled value with its static form: producing code, pure read, and place.</summary>
+    public static Value WithForm(
+        LocalType form, Expression code, Expression read, SlotLocation? place) =>
+        new(code, read, place, null, form);
+
+    /// <summary>Read the stored value as <paramref name="target"/>'s CLR type, decoding
+    /// a word or typed slot by the value's static form.</summary>
+    public Expression ReadAs(Type target, AbiEmitter.Context ctx) =>
+        Place is { } place
+            ? place.ReadAs(ctx, target)
+            : LocalType.ReadStorageAs(Read, Read.Type, target, ctx.HeapLocal);
+
+    /// <summary>The frame word this value encodes to. A typed ring slot crosses the
+    /// word bridge here once; a word slot is already its word.</summary>
+    public Expression Word(AbiEmitter.Context ctx) =>
+        Place is SlotLocation.Ring ring
+            ? ctx.RingWord(ring.Slot, ring.Representation)
+            : LocalType.Encode(Read, Read.Type, ctx.HeapLocal);
 
     /// <summary>The ring index of a placed value. Cursor arithmetic is the one
     /// place an index is still named; it is derived from the place, not threaded

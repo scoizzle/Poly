@@ -300,10 +300,10 @@ public static partial class AbiEmitter {
         return Block(compiled.Code, compiled.RequireResult(node).Read(ctx));
     }
 
-    /// <summary>Compile a node as an <see cref="EmitterValue"/>: its static form, its pure
-    /// result read, and the code that produces it. Fails closed when the node has no static
-    /// type or leaves no value.</summary>
-    private static EmitterValue EmitterValueOf(Node node, Context ctx, Node at) {
+    /// <summary>Compile a node as a <see cref="Value"/> with its static form: pure result
+    /// read and producing code kept separate. Fails closed when the node has no static type
+    /// or leaves no value.</summary>
+    private static Value StaticValueOf(Node node, Context ctx, Node at) {
         var compiled = Compile(node, ctx);
         var clr = ctx.StaticClrTypeOf(node)
             ?? throw new VmCompileRejectedException(
@@ -311,7 +311,7 @@ public static partial class AbiEmitter {
         if (compiled.Result is not { } place)
             throw new VmCompileRejectedException(
                 $"'{node}' leaves no value.", at: at);
-        return new EmitterValue(LocalType.Of(clr), compiled.Code, place.Read(ctx), place);
+        return Value.WithForm(LocalType.Of(clr), compiled.Code, place.Read(ctx), place);
     }
 
     /// <summary>A statement's ring answer: <c>0L</c> at <c>RingDepth - 1</c>. A node with no

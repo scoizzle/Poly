@@ -19,8 +19,7 @@ internal readonly record struct ValueConversionRequest(bool Explicit, bool Check
 internal enum ValueConversionKind {
     Identity,
     Numeric,
-    Method,
-    LiftedNumeric,
+    Lifted,
     Lift,
     Unwrap,
     Boxing,
@@ -31,7 +30,8 @@ internal enum ValueConversionKind {
 
 /// <summary>A resolved conversion between two static value forms. Validity and kind are
 /// decided once from the front end's <see cref="ITypeSystem"/> and the forms; the
-/// executor only spells the expression tree.</summary>
+/// executor only spells the expression tree. A <see cref="ValueConversionKind.Numeric"/>
+/// with a <see cref="Method"/> is a declared conversion method.</summary>
 internal sealed record ValueConversion(
     ValueConversionKind Kind, LocalType Source, LocalType Target,
     ValueConversionRequest Request, ValueConversion? Inner = null, MethodInfo? Method = null) {
@@ -45,93 +45,86 @@ internal sealed record ValueConversion(
         var su = Nullable.GetUnderlyingType(s);
         var tu = Nullable.GetUnderlyingType(t);
         if (IsAssignableWithoutConversion(typeSystem, s, t)) {
-            if (su is null && tu is not null && s.IsValueType)
+            if (su is null && tu is not null && s.IsValueType) {
                 return new(ValueConversionKind.Lift, source, target, request,
-                    Inner: Identity(source, LocalType.Of(tu)));
-            if (source.Kind == ValueRepresentationKind.StackScalar && target.Kind == ValueRepresentationKind.HeapRef)
-                return new(ValueConversionKind.Boxing, source, target, request);
-            return new(ValueConversionKind.Identity, source, target, request);
+                    Inner: new(ValueConversionKind.Identity, source, LocalType.Of(tu), request));
+            }
+            return source.Kind == ValueRepresentationKind.StackScalar
+                && target.Kind == ValueRepresentationKind.HeapRef
+                ? new(ValueConversionKind.Boxing, source, target, request)
+                : new(ValueConversionKind.Identity, source, target, request);
         }
         if (su is not null && tu is not null) {
-            var inner = ResolveScalar(su, tu, request, typeSystem);
-            if (inner is not { Kind: ValueConversionKind.Identity or ValueConversionKind.Numeric or ValueConversionKind.Method })
-                return Unsupported(source, target, request);
-            return new(ValueConversionKind.LiftedNumeric, source, target, request, Inner: inner);
+            var inner = Resolve(LocalType.Of(su), LocalType.Of(tu), request, typeSystem);
+            return inner.Kind is ValueConversionKind.Identity or ValueConversionKind.Numeric
+                ? new(ValueConversionKind.Lifted, source, target, request, Inner: inner)
+                : Unsupported(source, target, request);
         }
         if (su is not null) {
             if (!request.Explicit)
                 return Unsupported(source, target, request);
-            var inner = ResolveScalar(su, t, request, typeSystem);
-            if (inner.Kind == ValueConversionKind.Unsupported)
-                return Unsupported(source, target, request);
-            return new(ValueConversionKind.Unwrap, source, target, request, Inner: inner);
+            var inner = Resolve(LocalType.Of(su), target, request, typeSystem);
+            return inner.Kind == ValueConversionKind.Unsupported
+                ? Unsupported(source, target, request)
+                : new(ValueConversionKind.Unwrap, source, target, request, Inner: inner);
         }
         if (tu is not null) {
-            if (!s.IsValueType) {
-                if (!request.Explicit)
-                    return Unsupported(source, target, request);
-                return new(ValueConversionKind.CastToNullable, source, target, request);
-            }
-            var inner = ResolveScalar(s, tu, request, typeSystem);
-            if (inner.Kind == ValueConversionKind.Unsupported)
-                return Unsupported(source, target, request);
-            return new(ValueConversionKind.Lift, source, target, request, Inner: inner);
+            if (!s.IsValueType)
+                return request.Explicit
+                    ? new(ValueConversionKind.CastToNullable, source, target, request)
+                    : Unsupported(source, target, request);
+            var inner = Resolve(source, LocalType.Of(tu), request, typeSystem);
+            return inner.Kind == ValueConversionKind.Unsupported
+                ? Unsupported(source, target, request)
+                : new(ValueConversionKind.Lift, source, target, request, Inner: inner);
         }
-        var scalar = ResolveScalar(s, t, request, typeSystem);
-        if (scalar.Kind != ValueConversionKind.Unsupported)
-            return scalar with { Source = source, Target = target };
+        if (TryScalar(s, t, source, target, request, typeSystem, out var scalar))
+            return scalar;
         if (!request.Explicit)
             return Unsupported(source, target, request);
         if (!s.IsValueType && source.Kind == ValueRepresentationKind.HeapRef
-            && target.Kind == ValueRepresentationKind.HeapRef)
-            return new(ValueConversionKind.RuntimeCast, source, target, request);
-        if (!s.IsValueType && source.Kind == ValueRepresentationKind.HeapRef
-            && target.Kind == ValueRepresentationKind.StackScalar)
+            && target.Kind is ValueRepresentationKind.HeapRef or ValueRepresentationKind.StackScalar)
             return new(ValueConversionKind.RuntimeCast, source, target, request);
         return Unsupported(source, target, request);
     }
 
-    private static ValueConversion ResolveScalar(
-        Type source, Type target, ValueConversionRequest request, ITypeSystem? typeSystem) {
-        if (source == target)
-            return new(ValueConversionKind.Identity, LocalType.Of(source), LocalType.Of(target), request);
-        if (IsAssignableWithoutConversion(typeSystem, source, target)) {
-            return LocalType.Of(source).Kind == ValueRepresentationKind.StackScalar
-                && LocalType.Of(target).Kind == ValueRepresentationKind.HeapRef
-                ? new(ValueConversionKind.Boxing, LocalType.Of(source), LocalType.Of(target), request)
-                : new(ValueConversionKind.Identity, LocalType.Of(source), LocalType.Of(target), request);
-        }
-        var sourceDef = typeSystem?.ClrDefinitionOf(source);
-        var targetDef = typeSystem?.ClrDefinitionOf(target);
-        ITypeConversion? declared = sourceDef is not null && targetDef is not null
+    private static bool TryScalar(
+        Type s, Type t, LocalType source, LocalType target,
+        ValueConversionRequest request, ITypeSystem? typeSystem, out ValueConversion conversion) {
+        conversion = Unsupported(source, target, request);
+        var sourceDef = typeSystem?.ClrDefinitionOf(s);
+        var targetDef = typeSystem?.ClrDefinitionOf(t);
+        var declared = sourceDef is not null && targetDef is not null
             ? typeSystem!.Conversion(sourceDef, targetDef)
             : null;
         if (declared is not null) {
             if (!request.Explicit && declared.Kind is not ConversionOperatorKind.Implicit)
-                return Unsupported(LocalType.Of(source), LocalType.Of(target), request);
-            var nativePair = LocalType.WordTypeOf(source) != source
-                || LocalType.WordTypeOf(target) != target;
-            if (nativePair && IsNumericDefinition(typeSystem, sourceDef, source)
-                && IsNumericDefinition(typeSystem, targetDef, target))
-                return new(ValueConversionKind.Numeric, LocalType.Of(source), LocalType.Of(target), request);
+                return false;
+            var nativePair = LocalType.WordTypeOf(s) != s || LocalType.WordTypeOf(t) != t;
+            if (nativePair && IsNumericDefinition(typeSystem, sourceDef, s)
+                && IsNumericDefinition(typeSystem, targetDef, t)) {
+                conversion = new(ValueConversionKind.Numeric, source, target, request);
+                return true;
+            }
             if (declared.Method is ClrMethod { MethodInfo: { } method }
                 && method.IsStatic && method.GetParameters().Length == 1) {
-                return new(ValueConversionKind.Method, LocalType.Of(source), LocalType.Of(target), request,
-                    Method: method);
+                conversion = new(ValueConversionKind.Numeric, source, target, request, Method: method);
+                return true;
             }
-            if (declared.Method is not null)
-                return Unsupported(LocalType.Of(source), LocalType.Of(target), request);
-            if (!IsNumericDefinition(typeSystem, sourceDef, source)
-                || !IsNumericDefinition(typeSystem, targetDef, target))
-                return Unsupported(LocalType.Of(source), LocalType.Of(target), request);
-            return new(ValueConversionKind.Numeric, LocalType.Of(source), LocalType.Of(target), request);
+            if (declared.Method is not null
+                || !IsNumericDefinition(typeSystem, sourceDef, s)
+                || !IsNumericDefinition(typeSystem, targetDef, t))
+                return false;
+            conversion = new(ValueConversionKind.Numeric, source, target, request);
+            return true;
         }
-        if (IsNumericDefinition(typeSystem, sourceDef, source)
-            && IsNumericDefinition(typeSystem, targetDef, target)
-            && request.Explicit) {
-            return new(ValueConversionKind.Numeric, LocalType.Of(source), LocalType.Of(target), request);
+        if (request.Explicit
+            && IsNumericDefinition(typeSystem, sourceDef, s)
+            && IsNumericDefinition(typeSystem, targetDef, t)) {
+            conversion = new(ValueConversionKind.Numeric, source, target, request);
+            return true;
         }
-        return Unsupported(LocalType.Of(source), LocalType.Of(target), request);
+        return false;
     }
 
     private static bool IsNumericDefinition(ITypeSystem? typeSystem, ITypeDefinition? definition, Type clr) {
@@ -157,15 +150,12 @@ internal sealed record ValueConversion(
             || Nullable.GetUnderlyingType(target) == source;
     }
 
-    private static ValueConversion Identity(LocalType source, LocalType target) =>
-        new(ValueConversionKind.Identity, source, target, ValueConversionRequest.Cast(false));
-
     private static ValueConversion Unsupported(
         LocalType source, LocalType target, ValueConversionRequest request) =>
         new(ValueConversionKind.Unsupported, source, target, request);
 }
 
-/// <summary>The one emit-time executor for resolved conversions. All raw word/typed-slot
+/// <summary>The one emit-time executor for resolved conversions. Raw word/typed-slot
 /// bridges live here and in the value handle; emitter arms call the handle.</summary>
 internal static class ValueConversionEmitter {
     private static readonly MethodInfo CastAbiInfo =
@@ -176,31 +166,27 @@ internal static class ValueConversionEmitter {
     /// <summary>Emit the cast result for <paramref name="conversion"/>: a typed nullable
     /// expression when the target is nullable, otherwise the target's frame word.</summary>
     public static Expression ApplyCast(
-        EmitterValue source, ValueConversion conversion, AbiEmitter.Context ctx) {
+        Value source, ValueConversion conversion, AbiEmitter.Context ctx) {
         var target = conversion.Target;
         switch (conversion.Kind) {
             case ValueConversionKind.Identity:
                 return source.ReadAs(target.Clr, ctx);
             case ValueConversionKind.Numeric: {
-                var value = ConvertScalarClr(
-                    source.ReadAs(LocalType.WordTypeOf(conversion.Source.Clr), ctx),
-                    conversion.Source.Clr, target.Clr, conversion.Request.Checked);
+                var raw = source.ReadAs(
+                    conversion.Method is null ? LocalType.WordTypeOf(conversion.Source.Clr) : conversion.Source.Clr,
+                    ctx);
+                var value = ConvertScalar(raw, conversion);
                 return EncodeTarget(value, target, ctx);
             }
-            case ValueConversionKind.Method: {
-                var value = ApplyMethod(source, conversion, ctx);
-                return EncodeTarget(value, target, ctx);
-            }
-            case ValueConversionKind.LiftedNumeric: {
+            case ValueConversionKind.Lifted: {
                 var sourceNullable = source.ReadAs(conversion.Source.Clr, ctx);
-                var targetUnderlying = Nullable.GetUnderlyingType(target.Clr)!;
                 var inner = conversion.Inner!;
-                if (inner.Kind == ValueConversionKind.Method) {
-                    // A lifted declared conversion: null stays absent, a present value calls
-                    // the declared method and lifts its result.
+                var targetUnderlying = Nullable.GetUnderlyingType(target.Clr)!;
+                if (inner.Method is not null) {
+                    // A lifted declared conversion: null stays absent, a present value
+                    // calls the declared method and lifts its result.
                     var sourceLocal = Variable(conversion.Source.Clr, "_lifted");
-                    var present = Property(sourceLocal, "Value");
-                    var converted = ApplyMethodToClr(present, inner, ctx);
+                    var converted = ConvertInner(Property(sourceLocal, "Value"), inner);
                     return Block([sourceLocal],
                         Assign(sourceLocal, sourceNullable),
                         Condition(
@@ -216,36 +202,16 @@ internal static class ValueConversionEmitter {
                 return wordTarget == target.Clr ? lifted : Convert(lifted, target.Clr);
             }
             case ValueConversionKind.Lift: {
-                var inner = conversion.Inner!;
-                var underlyingType = Nullable.GetUnderlyingType(target.Clr)!;
-                var sourceClr = source.ReadAs(conversion.Source.Clr, ctx);
-                var value = inner.Kind switch {
-                    ValueConversionKind.Identity => sourceClr,
-                    ValueConversionKind.Numeric => ConvertScalarClr(
-                        LocalType.AsWordType(sourceClr),
-                        inner.Source.Clr, inner.Target.Clr, inner.Request.Checked),
-                    ValueConversionKind.Method => ApplyMethodToClr(sourceClr, inner, ctx),
-                    _ => throw Unsupported(conversion),
-                };
-                return LiftNullable(value, target.Clr, underlyingType);
+                var value = ConvertInner(source.ReadAs(conversion.Source.Clr, ctx), conversion.Inner!);
+                return LiftNullable(value, target.Clr, Nullable.GetUnderlyingType(target.Clr)!);
             }
             case ValueConversionKind.Unwrap: {
-                var sourceNullable = source.ReadAs(conversion.Source.Clr, ctx);
-                var present = Property(sourceNullable, "Value");
-                var inner = conversion.Inner!;
-                var value = inner.Kind switch {
-                    ValueConversionKind.Identity => present,
-                    ValueConversionKind.Numeric => ConvertScalarClr(
-                        LocalType.AsWordType(present),
-                        inner.Source.Clr, inner.Target.Clr, inner.Request.Checked),
-                    ValueConversionKind.Method => ApplyMethodToClr(present, inner, ctx),
-                    _ => throw Unsupported(conversion),
-                };
-                return EncodeTarget(value, target, ctx);
+                var present = Property(source.ReadAs(conversion.Source.Clr, ctx), "Value");
+                return EncodeTarget(ConvertInner(present, conversion.Inner!), target, ctx);
             }
             case ValueConversionKind.Boxing: {
                 var sourceClr = source.ReadAs(conversion.Source.Clr, ctx);
-                return LocalType.Encode(Convert(sourceClr, typeof(object)), target.Clr, ctx.HeapLocal);
+                return EncodeTarget(Convert(sourceClr, typeof(object)), target, ctx);
             }
             case ValueConversionKind.CastToNullable: {
                 var handle = source.ReadAs(typeof(long), ctx);
@@ -268,54 +234,26 @@ internal static class ValueConversionEmitter {
         }
     }
 
-    /// <summary>Convert <paramref name="source"/> and store it in <paramref name="destination"/>.
-    /// The source's producing code runs once before the read and store.</summary>
-    public static Expression Write(
-        EmitterValue source, LocalType destinationForm, SlotLocation destination, AbiEmitter.Context ctx) {
-        var shaped = ShapeConvert(source, destinationForm, ctx);
-        var store = destination.WriteValue(ctx, destinationForm, shaped);
-        return source.HasCode ? Block(source.Code, store) : store;
-    }
+    private static Expression ConvertInner(Expression sourceClr, ValueConversion inner) =>
+        inner.Kind switch {
+            ValueConversionKind.Identity => sourceClr,
+            ValueConversionKind.Numeric => ConvertScalar(LocalType.AsWordType(sourceClr), inner),
+            _ => throw Unsupported(inner),
+        };
 
-    private static Expression ShapeConvert(
-        EmitterValue source, LocalType target, AbiEmitter.Context ctx) {
-        var conversion = ValueConversion.Resolve(
-            source.Form, target, ValueConversionRequest.Implicit, ctx.Analysis?.TypeSystem);
-        if (conversion.Kind == ValueConversionKind.Unsupported)
-            throw new VmCompileRejectedException(
-                $"cannot convert '{source.Clr.Name}' to '{target.Clr.Name}'.");
-        if (conversion.Kind == ValueConversionKind.Identity) {
-            var shape = target.IsNullable ? target.Clr : target.SlotType;
-            return source.ReadAs(shape, ctx);
+    private static Expression ConvertScalar(Expression value, ValueConversion conversion) {
+        if (conversion.Method is { } method) {
+            var parameter = method.GetParameters()[0].ParameterType;
+            var argument = value.Type == parameter ? value : Convert(value, parameter);
+            return Call(null, method, argument);
         }
-        var cast = ApplyCast(source, conversion, ctx);
-        if (target.IsNullable || target.SlotType == typeof(long))
-            return cast;
-        // Cast results are words; a typed storage slot wants its shaped value.
-        return LocalType.ReadStorageAs(cast, typeof(long), target.SlotType, ctx.HeapLocal);
-    }
-
-    private static Expression ConvertScalarClr(
-        Expression value, Type sourceClr, Type targetClr, bool @checked) {
-        var sourceWord = LocalType.WordTypeOf(sourceClr);
-        var targetWord = LocalType.WordTypeOf(targetClr);
+        var sourceWord = LocalType.WordTypeOf(conversion.Source.Clr);
+        var targetWord = LocalType.WordTypeOf(conversion.Target.Clr);
         var from = value.Type == sourceWord ? value : LocalType.AsWordType(value);
-        Expression converted = @checked ? ConvertChecked(from, targetWord) : Convert(from, targetWord);
-        return targetWord == targetClr ? converted : Convert(converted, targetClr);
-    }
-
-    private static Expression ApplyMethod(
-        EmitterValue source, ValueConversion conversion, AbiEmitter.Context ctx) {
-        var sourceClr = source.ReadAs(conversion.Source.Clr, ctx);
-        return ApplyMethodToClr(sourceClr, conversion, ctx);
-    }
-
-    private static Expression ApplyMethodToClr(
-        Expression sourceClr, ValueConversion conversion, AbiEmitter.Context ctx) {
-        var method = conversion.Method ?? throw Unsupported(conversion);
-        var parameter = method.GetParameters()[0].ParameterType;
-        var argument = sourceClr.Type == parameter ? sourceClr : Convert(sourceClr, parameter);
-        return Call(null, method, argument);
+        Expression converted = conversion.Request.Checked
+            ? ConvertChecked(from, targetWord)
+            : Convert(from, targetWord);
+        return targetWord == conversion.Target.Clr ? converted : Convert(converted, conversion.Target.Clr);
     }
 
     private static Expression EncodeTarget(Expression clrValue, LocalType target, AbiEmitter.Context ctx) =>

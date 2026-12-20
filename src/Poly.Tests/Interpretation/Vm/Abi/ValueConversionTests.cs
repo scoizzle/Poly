@@ -14,7 +14,7 @@ namespace Poly.Tests.Interpretation.Vm.Abi;
 /// The value layer's conversion invariants: kind is decided once from the type system and
 /// the two forms, and raw word/typed-slot bridges stay inside the value handle/codec.
 /// </summary>
-public class EmitterValueConversionTests {
+public class ValueConversionTests {
     private static ValueConversion Resolve<TFrom, TTo>(
         bool @explicit = false, bool @checked = false) =>
         ValueConversion.Resolve(
@@ -50,7 +50,7 @@ public class EmitterValueConversionTests {
 
     [Test]
     public async Task Conversion_NullableIntToNullableLong_IsLiftedNumeric() {
-        await Assert.That(Resolve<int?, long?>().Kind).IsEqualTo(ValueConversionKind.LiftedNumeric);
+        await Assert.That(Resolve<int?, long?>().Kind).IsEqualTo(ValueConversionKind.Lifted);
     }
 
     [Test]
@@ -108,17 +108,18 @@ public class EmitterValueConversionTests {
     [Test]
     public async Task Conversion_DecimalUsesItsDeclaredConversionMethod() {
         var implicitToDecimal = Resolve<long, decimal>();
-        await Assert.That(implicitToDecimal.Kind).IsEqualTo(ValueConversionKind.Method);
+        await Assert.That(implicitToDecimal.Kind).IsEqualTo(ValueConversionKind.Numeric);
         await Assert.That(implicitToDecimal.Method).IsNotNull();
         var explicitFromDecimal = Resolve<decimal, long>(@explicit: true);
-        await Assert.That(explicitFromDecimal.Kind).IsEqualTo(ValueConversionKind.Method);
+        await Assert.That(explicitFromDecimal.Kind).IsEqualTo(ValueConversionKind.Numeric);
+        await Assert.That(explicitFromDecimal.Method).IsNotNull();
         await Assert.That(Resolve<decimal, long>().Kind).IsEqualTo(ValueConversionKind.Unsupported);
     }
 
     private static TOut Cast<TIn, TOut>(TIn value, bool @checked = false) {
         var ctx = new AbiEmitter.Context();
         var input = Expression.Parameter(typeof(TIn), "value");
-        var source = EmitterValue.Pure(LocalType.Of(typeof(TIn)), input);
+        var source = Value.WithForm(LocalType.Of(typeof(TIn)), Expression.Empty(), input, null);
         var conversion = ValueConversion.Resolve(
             LocalType.Of(typeof(TIn)), LocalType.Of(typeof(TOut)),
             new ValueConversionRequest(true, @checked), CSharpTypeSystem.Shared);
@@ -194,36 +195,10 @@ public class EmitterValueConversionTests {
         await Assert.That(DoubleFromBits).IsEqualTo(1.5);
     }
 
-    [Test]
-    public async Task ValueLayer_WriteTo_EncodesIntoWordCell() {
-        var cell = new long[1];
-        var ctx = new AbiEmitter.Context();
-        var destination = new SlotLocation.Cell(Expression.Constant(cell));
-        var value = EmitterValue.Pure(LocalType.Of(typeof(int)), Expression.Constant(7, typeof(int)));
-        var write = value.WriteTo(destination, LocalType.Of(typeof(int)), ctx);
-        Expression.Lambda<Action<VmManagedObjectHeap>>(write, ctx.HeapLocal).Compile()(null!);
-        await Assert.That(cell[0]).IsEqualTo(7L);
-    }
-
-    [Test]
-    public async Task ValueLayer_WriteTo_EvaluatesProducingCodeOnce() {
-        var sourceCell = new long[1];
-        var destinationCell = new long[1];
-        var sourceArray = Expression.ArrayAccess(Expression.Constant(sourceCell), Expression.Constant(0));
-        var code = Expression.Assign(sourceArray, Expression.Add(sourceArray, Expression.Constant(1L)));
-        var read = Expression.Add(sourceArray, Expression.Constant(41L));
-        var source = new EmitterValue(LocalType.Of(typeof(long)), code, read, null);
-        var ctx = new AbiEmitter.Context();
-        var destination = new SlotLocation.Cell(Expression.Constant(destinationCell));
-        var write = source.WriteTo(destination, LocalType.Of(typeof(long)), ctx);
-        Expression.Lambda<Action<VmManagedObjectHeap>>(write, ctx.HeapLocal).Compile()(null!);
-        await Assert.That(sourceCell[0]).IsEqualTo(1L).Because("the producing code runs once");
-        await Assert.That(destinationCell[0]).IsEqualTo(42L).Because("the read runs after the code");
-    }
 }
 
 /// <summary>VM + printed-C# cast probes for conversions owned by the value layer.</summary>
-public class EmitterValueCastVmTests {
+public class ValueCastVmTests {
     private static object? RunVm(string source) {
         var unit = CSharpScript.ReadUnit(source);
         var analysis = CSharpInterpreter.Analyze(unit);

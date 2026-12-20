@@ -163,6 +163,8 @@ public class ConversionBoundaryVmTests {
             public int UseDefault() { int? q = default; return q ?? -1; }
             public int TakeNullable(int? v) { return v ?? -9; }
             public int Choose(bool b) => b ? 5 : default;
+            public int HasValue(int? v) { return v.HasValue ? 1 : 0; }
+            public int IsNull(object? o) { return o == null ? 1 : 0; }
         }
         """;
 
@@ -332,4 +334,64 @@ public class ConversionBoundaryVmTests {
         var source = ComputedGetterTypes + "\npublic class Ops\n{\n    public Ops() { }\n    public static int Run()\n    {\n        var p = new GetterP();\n        return (int)p.P;\n    }\n}\n";
         await AssertBothSides(source, 3);
     }
+
+    private static string Run(string types, string body) =>
+        types + "\n" + Program.Replace("BODY", body);
+
+    [Test]
+    public async Task Default_NullableTargetConditionalWithTypedArm_UsesNaturalType() =>
+        await AssertBothSides(Run("", "bool b = false; int? n = b ? 5 : default; return n.HasValue ? 1 : 0;"), 1);
+
+    [Test]
+    public async Task Default_NullableTargetConditionalWithTypedFalseArm_UsesNaturalType() =>
+        await AssertBothSides(Run("", "bool b = false; int? n = b ? default : 5; return n.HasValue ? 1 : 0;"), 1);
+
+    [Test]
+    public async Task Default_ObjectTargetConditionalWithTypedArm_BoxesZero() =>
+        await AssertBothSides(Run("", "bool b = false; object o = b ? 5 : default; return o == null ? 1 : 0;"), 0);
+
+    [Test]
+    public async Task Default_NullableTargetConditionalArgument_UsesNaturalType() =>
+        await AssertBothSides(DefaultProgram("bool b = false; var p = new P(); return p.HasValue(b ? 5 : default);"), 1);
+
+    [Test]
+    public async Task Default_ObjectTargetConditionalArgument_BoxesZero() =>
+        await AssertBothSides(DefaultProgram("bool b = false; var p = new P(); return p.IsNull(b ? 5 : default);"), 0);
+
+    [Test]
+    public async Task Default_NullableTargetConditionalCast_UsesNaturalType() =>
+        await AssertBothSides(Run("", "bool b = false; int? n = (int?)(b ? 5 : default); return n.HasValue ? 1 : 0;"), 1);
+
+    [Test]
+    public async Task Default_ObjectTargetConditionalCast_BoxesZero() =>
+        await AssertBothSides(Run("", "bool b = false; object o = (object)(b ? 5 : default); return o == null ? 1 : 0;"), 0);
+
+    private const string Nav = """
+        public class Li
+        {
+            public int Q;
+            public Li() { }
+        }
+        public class Ord
+        {
+            public List<Li> _lines;
+            public Ord() { this._lines = new List<Li>(); }
+            public IReadOnlyList<Li> Lines => new List<Li>(this._lines);
+            public IReadOnlyList<Li> Raw => this._lines;
+            public IList<Li> RawI => this._lines;
+            public void Add(int q) { var x = new Li(); x.Q = q; this._lines.Add(x); }
+        }
+        """;
+
+    [Test]
+    public async Task Getter_CopyNavigationShape_RunsOnVm() =>
+        await AssertBothSides(Run(Nav, "var o = new Ord(); o.Add(3); o.Add(4); return o.Lines.Count;"), 2);
+
+    [Test]
+    public async Task Getter_FieldToInterfaceProperty_RunsOnVm() =>
+        await AssertBothSides(Run(Nav, "var o = new Ord(); o.Add(3); o.Add(4); return o.Raw.Count;"), 2);
+
+    [Test]
+    public async Task Getter_FieldToListInterfaceProperty_RunsOnVm() =>
+        await AssertBothSides(Run(Nav, "var o = new Ord(); o.Add(3); o.Add(4); return o.RawI.Count;"), 2);
 }

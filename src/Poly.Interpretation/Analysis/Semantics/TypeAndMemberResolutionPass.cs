@@ -969,15 +969,20 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         return common is null ? arms[0] : Lift(context, common, lift);
     }
 
-    /// <summary>A coalesce's type: a nullable left operand with a right operand
-    /// that converts implicitly to its underlying type yields that underlying type;
-    /// otherwise the right operand's own type (both arms nullable keeps the right type).</summary>
+    /// <summary>A coalesce's type for a nullable left operand <c>A</c> (C# §12.15): a right
+    /// operand that converts implicitly to <c>A0</c> yields <c>A0</c>; a nullable right operand
+    /// that converts implicitly to <c>A</c> yields <c>A</c>; otherwise the right operand's own type.</summary>
     private static ITypeDefinition? ResolveCoalesceType(AnalysisContext context, Coalesce coal) {
         var right = ResolveNodeType(context, coal.RightHandValue);
         var left = ResolveNodeType(context, coal.LeftHandValue);
-        if (right is null || left is null || !IsNullableType(left) || IsNullableType(right))
+        if (right is null || left is null || !IsNullableType(left))
             return right ?? left;
         var underlying = PeelNullable(context, left);
+        if (IsNullableType(right))
+            return ConvertsImplicitlyTo(context, right, left)
+                || ConvertsImplicitlyTo(context, PeelNullable(context, right), underlying)
+                ? left
+                : right;
         if (ConvertsImplicitlyTo(context, right, underlying))
             return underlying;
         if (ConvertsImplicitlyTo(context, underlying, right))

@@ -584,4 +584,35 @@ public class NullableReturnPathVmTests {
     [Test]
     public async Task ConditionalLongLiteralAndAbsentIntNullableCallArms_LiteralArm_KeepsValue() =>
         await AssertBothSidesDouble(R8Program("var p = new P(); double? v = t ? 5L : p.N(); return v ?? -1.0;"), 5);
+
+    // Review 9: a coalesce of two nullable operands takes the left type when the right
+    // converts implicitly to it (C# §12.15), so the left value is never narrowed.
+    private const string R9Types = """
+        public class P
+        {
+            public P() { }
+            public int? M() { return 1; }
+            public long? Big() { return 5000000000L; }
+            public double? D() { return 2.5; }
+        }
+        """;
+
+    private static string R9Program(string body, string ret = "double") =>
+        R9Types + "\npublic class Ops\n{\n    public Ops() { }\n    public static " + ret + " Run()\n    {\n        var p = new P();\n        " + body + "\n    }\n}\n";
+
+    [Test]
+    public async Task CoalesceWiderNullableLeftAndNarrowerNullableRight_Returned_KeepsLeftValue() =>
+        await AssertBothSides(R9Program("long? a = 5000000000L; int? b = 1; return a ?? b;", "long?"), 5000000000L);
+
+    [Test]
+    public async Task CoalesceWiderNullableCallAndNarrowerNullableCall_KeepsLeftValue() =>
+        await AssertBothSidesDouble(R9Program("long? v = p.Big() ?? p.M(); return (double)(v ?? -1);"), 5000000000d);
+
+    [Test]
+    public async Task CoalesceDoubleNullableCallAndIntNullableCall_KeepsFraction() =>
+        await AssertBothSidesDouble(R9Program("double? v = p.D() ?? p.M(); return v ?? -1;"), 2.5);
+
+    [Test]
+    public async Task CoalesceDoubleNullableLocalAndIntNullableLocal_KeepsFraction() =>
+        await AssertBothSidesDouble(R9Program("double? a = 2.5; int? b = 1; return (double)((a ?? b) ?? -1);"), 2.5);
 }

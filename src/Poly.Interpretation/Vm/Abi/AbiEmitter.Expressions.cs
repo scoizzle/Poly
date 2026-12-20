@@ -1233,116 +1233,55 @@ public static partial class AbiEmitter {
     }
 
     /// <summary>TypeCast after analysis rewrites: identity, reference downcast, or unbox.
-    /// Numeric and operator conversions are <c>Invoke</c> replacements.</summary>
+    /// One value-layer conversion decides validity/kind and executes the translation.</summary>
     private static Expression EmitTypeCast(TypeCast t, Context ctx) {
         if (TargetSyntaxType(t.TargetTypeReference, t, ctx) is { } syntaxTarget)
             return EmitSyntaxTypeCast(t, syntaxTarget, ctx);
         var targetType = ResolveClrType(t.TargetTypeReference, t, ctx)
-            ?? throw new VmCompileRejectedException("TypeCast target type is unresolved.");
-        Type? sourceType = ctx.ClrTypeOf(t.Operand);
-        if (sourceType is null && t.Operand is Constant c && c.Value is not null)
-            sourceType = c.Value.GetType();
+            ?? throw new VmCompileRejectedException("TypeCast target type is unresolved.", at: t);
+        var targetForm = LocalType.Of(targetType);
         // `(T?)null` is absent. The operand's word is 0, and a bare 0 in a slot read at the
         // underlying type is a present zero, so the cast writes the nullable's own absent value.
-        if (t.Operand is Constant { Value: null } && Nullable.GetUnderlyingType(targetType) is not null)
+        if (t.Operand is Constant { Value: null } && targetForm.IsNullable)
             return Assign(ctx.HoldRing(targetType), Default(targetType));
-        if (sourceType is not null && sourceType == targetType) {
-            var identity = ValueOf(t.Operand, ctx);
-            if (identity.Type != targetType && targetType.IsValueType)
-                identity = ConvertOperandTo(t.Operand, identity, targetType, ctx);
-            return SpillToRing(identity, ctx);
+        var sourceType = ctx.StaticClrTypeOf(t.Operand);
+        if (sourceType is null) {
+            // A null literal cast to a reference has the absent handle word.
+            if (t.Operand is Constant { Value: null }) {
+                var nullRing = ctx.OpenRing();
+                nullRing.AddValue(CompileNode(t.Operand, ctx));
+                return Block(nullRing.Steps);
+            }
+            throw new VmCompileRejectedException(
+                $"cannot resolve the type of cast operand '{t.Operand}'.", at: t);
         }
-        // A lifted integer cast: an absent nullable source stays absent; a nullable
-        // source to a non-nullable target reads Value (throwing InvalidOperationException
-        // when absent); a non-nullable source to a nullable target lifts. Unchecked
-        // narrowing wraps, checked narrowing throws.
-        var sourceUnderlyingType = sourceType is null ? null : Nullable.GetUnderlyingType(sourceType);
-        var targetUnderlyingType = Nullable.GetUnderlyingType(targetType);
-        var sourceIntegral = sourceUnderlyingType ?? sourceType ?? targetType;
-        var targetIntegral = targetUnderlyingType ?? targetType;
-        if (sourceType is { } sourceClr
-            && (sourceUnderlyingType is not null || targetUnderlyingType is not null)
-            && !sourceIntegral.IsEnum && !targetIntegral.IsEnum
-            && IsIntegralCast(LocalType.WordTypeOf(sourceIntegral))
-            && IsIntegralCast(LocalType.WordTypeOf(targetIntegral))) {
-            var sourceValue = sourceUnderlyingType is not null
-                ? NullableSourceValue(t.Operand, sourceClr, ctx)
-                : ScalarSourceValue(t.Operand, sourceIntegral, ctx);
-            if (sourceUnderlyingType is not null && targetUnderlyingType is not null) {
-                var wordTarget = typeof(Nullable<>).MakeGenericType(LocalType.WordTypeOf(targetIntegral));
-                Expression lifted = t.IsChecked
-                    ? ConvertChecked(sourceValue, wordTarget)
-                    : Convert(sourceValue, wordTarget);
-                return Assign(ctx.HoldRing(targetType),
-                    wordTarget == targetType ? lifted : Convert(lifted, targetType));
-            }
-            if (sourceUnderlyingType is not null) {
-                var sourceNullableType = Nullable.GetUnderlyingType(sourceValue.Type) is not null
-                    ? sourceValue.Type
-                    : sourceType;
-                var sourceLocal = Variable(sourceNullableType, "_liftedCast");
-                Expression converted = t.IsChecked
-                    ? ConvertChecked(Property(sourceLocal, "Value"), targetIntegral)
-                    : Convert(Property(sourceLocal, "Value"), targetIntegral);
-                var resultSlot = ctx.Reserve();
-                return Block([sourceLocal],
-                    Assign(sourceLocal, Convert(sourceValue, sourceNullableType)),
-                    Assign(resultSlot.Read,
-                        LocalType.Encode(converted, targetType, ctx.HeapLocal)));
-            }
-            Expression underlying = t.IsChecked
-                ? ConvertChecked(sourceValue, targetIntegral)
-                : Convert(sourceValue, targetIntegral);
-            return Assign(ctx.HoldRing(targetType), Convert(underlying, targetType));
+        var sourceForm = LocalType.Of(sourceType);
+        var conversion = ValueConversion.Resolve(
+            sourceForm, targetForm, ValueConversionRequest.Cast(t.IsChecked), ctx.Analysis?.TypeSystem);
+        if (conversion.Kind == ValueConversionKind.Unsupported)
+            throw new VmCompileRejectedException(
+                $"cannot convert '{sourceType.Name}' to '{targetType.Name}'.", at: t);
+        if (conversion.Kind == ValueConversionKind.Identity) {
+            var source = EmitterValueOf(t.Operand, ctx, t);
+            var identity = source.Read;
+            if (identity.Type != targetType && targetType.IsValueType)
+                identity = source.ReadAs(targetType, ctx);
+            return SpillToRing(
+                source.HasCode ? Block(source.Code, identity) : identity, ctx);
+        }
+        if (targetForm.IsNullable) {
+            var source = EmitterValueOf(t.Operand, ctx, t);
+            var result = ValueConversionEmitter.ApplyCast(source, conversion, ctx);
+            var hold = ctx.HoldRing(targetType);
+            var assign = Assign(hold, result);
+            return source.HasCode ? Block(source.Code, assign) : assign;
         }
         var ring = ctx.OpenRing();
-        var slot = ring.AddValue(CompileNode(t.Operand, ctx));
-        if (sourceType is null)
-            return Block(ring.Steps);
-        var targetIsHandle = LocalType.Of(targetType).Kind == ValueRepresentationKind.HeapRef;
-        var sourceIsWord = LocalType.Of(sourceType).Kind == ValueRepresentationKind.StackScalar;
-        if (targetType.IsAssignableFrom(sourceType)) {
-            // Boxing: a scalar word written where the type is a handle becomes a handle to the value. A nullable
-            // target keeps the typed Nullable<T> ring local every nullable value uses.
-            if (sourceIsWord && targetIsHandle) {
-                var value = LocalType.Decode(slot.Read, sourceType, sourceType, ctx.HeapLocal);
-                if (Nullable.GetUnderlyingType(targetType) is not null)
-                    return ring.Then(Assign(ctx.HoldRing(targetType), Convert(value, targetType)));
-                return ring.Then(Assign(slot.Read,
-                    LocalType.Encode(Convert(value, typeof(object)), targetType, ctx.HeapLocal)));
-            }
-            return Block(ring.Steps);
-        }
-        // A reference-typed operand (object, a call result) cast to T? may hold null at run time.
-        // The heap helper would throw for a value-type target, so a null handle is read here as the
-        // nullable's own absent value, in a Nullable<T> ring local, never as the word 0.
-        if (Nullable.GetUnderlyingType(targetType) is not null && !sourceType.IsValueType) {
-            var nullable = ctx.HoldRing(targetType);
-            return ring.Then(Assign(nullable,
-                Convert(Call(null, CastToNullableAbiInfo, ctx.HeapLocal, slot.Read,
-                    Constant(targetType, typeof(Type))), targetType)));
-        }
-        // An unchecked integer cast wraps, the way `(short)32768` is -32768.
-        // Convert.ToInt16 throws, so this is not that call. A reference cast
-        // stays on the heap helper below. A native integer converts at its word type
-        // (LocalType.WordTypeOf), beside any numeric type.
-        var (sourceWord, targetWord) = (LocalType.WordTypeOf(sourceType), LocalType.WordTypeOf(targetType));
-        if ((IsIntegralCast(sourceWord) && IsIntegralCast(targetWord))
-            || ((sourceWord != sourceType || targetWord != targetType) && IsNumericCast(sourceWord) && IsNumericCast(targetWord))) {
-            var asSource = LocalType.Decode(slot.Read, sourceType, sourceWord, ctx.HeapLocal);
-            Expression converted = t.IsChecked
-                ? ConvertChecked(asSource, targetWord)
-                : Convert(asSource, targetWord);
-            return ring.Then(Assign(
-                slot.Read,
-                LocalType.Encode(converted, targetType, ctx.HeapLocal)));
-        }
-        var checkedHandle = Call(null, CastAbiInfo, ctx.HeapLocal, slot.Read, Constant(targetType, typeof(Type)));
-        // Unboxing: a handle cast to a scalar type is the value it holds, written as that type's word.
-        if (!sourceType.IsValueType && !targetIsHandle)
-            return ring.Then(Assign(slot.Read, LocalType.Encode(
-                Convert(RingCodec.DerefObject(ctx.HeapLocal, checkedHandle), targetType), targetType, ctx.HeapLocal)));
-        return ring.Then(Assign(slot.Read, checkedHandle));
+        var valueSource = EmitterValueOf(t.Operand, ctx, t);
+        var converted = ValueConversionEmitter.ApplyCast(valueSource, conversion, ctx);
+        var targetSlot = Assign(ctx.RingVar(ring.Base), converted);
+        ctx.RingDepth = ring.Base + 1;
+        return valueSource.HasCode ? Block(valueSource.Code, targetSlot) : targetSlot;
     }
 
     /// <summary>A node's emitted value as its analysis CLR type: a word is decoded by
@@ -1398,25 +1337,6 @@ public static partial class AbiEmitter {
         if (value.Type == target)
             return value;
         return Convert(value, target);
-    }
-
-    /// <summary>A nullable source expression at its typed Nullable value: a typed
-    /// nullable expression is used directly; a handle word is decoded.</summary>
-    private static Expression NullableSourceValue(Node operand, Type sourceType, Context ctx) {
-        var raw = ValueOf(operand, ctx);
-        if (raw.Type == sourceType || Nullable.GetUnderlyingType(raw.Type) is not null)
-            return raw;
-        if (Nullable.GetUnderlyingType(sourceType) is { } underlying && raw.Type == underlying)
-            return Convert(raw, sourceType);
-        return LocalType.Of(sourceType).FromWord(raw, sourceType, ctx.HeapLocal);
-    }
-
-    /// <summary>A non-nullable scalar source at its own integral type.</summary>
-    private static Expression ScalarSourceValue(Node operand, Type sourceType, Context ctx) {
-        var raw = ValueOf(operand, ctx);
-        if (raw.Type == sourceType)
-            return raw;
-        return LocalType.Of(sourceType).FromWord(raw, sourceType, ctx.HeapLocal);
     }
 
     /// <summary>An integer width or an enum. The unchecked cast between two of

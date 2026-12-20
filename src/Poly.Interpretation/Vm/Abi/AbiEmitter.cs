@@ -82,10 +82,6 @@ public static partial class AbiEmitter {
         Ref<IEnumerator>.Method(e => e.MoveNext());
     private static readonly PropertyInfo EnumeratorCurrent =
         Ref<IEnumerator>.Property(e => e.Current);
-    private static readonly MethodInfo CastAbiInfo =
-        Ref.Method((Expression<Func<VmManagedObjectHeap, long, Type, long>>)((h, r, t) => RingCodec.Cast(h, r, t)));
-    private static readonly MethodInfo CastToNullableAbiInfo =
-        Ref.Method((Expression<Func<VmManagedObjectHeap, long, Type, object?>>)((h, r, t) => RingCodec.CastToNullable(h, r, t)));
     private static readonly MethodInfo TypeAsAbiInfo =
         Ref.Method((Expression<Func<VmManagedObjectHeap, long, Type, long>>)((h, r, t) => RingCodec.TypeAs(h, r, t)));
     private static readonly MethodInfo UnboxNullableToLongInfo =
@@ -302,6 +298,20 @@ public static partial class AbiEmitter {
     private static Expression ValueOf(Node node, Context ctx) {
         var compiled = Compile(node, ctx);
         return Block(compiled.Code, compiled.RequireResult(node).Read(ctx));
+    }
+
+    /// <summary>Compile a node as an <see cref="EmitterValue"/>: its static form, its pure
+    /// result read, and the code that produces it. Fails closed when the node has no static
+    /// type or leaves no value.</summary>
+    private static EmitterValue EmitterValueOf(Node node, Context ctx, Node at) {
+        var compiled = Compile(node, ctx);
+        var clr = ctx.StaticClrTypeOf(node)
+            ?? throw new VmCompileRejectedException(
+                $"cannot resolve the type of '{node}'.", at: at);
+        if (compiled.Result is not { } place)
+            throw new VmCompileRejectedException(
+                $"'{node}' leaves no value.", at: at);
+        return new EmitterValue(LocalType.Of(clr), compiled.Code, place.Read(ctx), place);
     }
 
     /// <summary>A statement's ring answer: <c>0L</c> at <c>RingDepth - 1</c>. A node with no
@@ -1190,10 +1200,7 @@ public static partial class AbiEmitter {
 
     /// <summary>The CLR type analysis resolved for a node, including a parameter use
     /// bound to its declaration and a constant's own value type.</summary>
-    private static Type? AnalysisClrOf(Node node, Context ctx) =>
-        ctx.ClrTypeOf(node)
-        ?? BoundParameterClr(node, ctx)
-        ?? (node is Constant { Value: not null } constant ? constant.Value.GetType() : null);
+    private static Type? AnalysisClrOf(Node node, Context ctx) => ctx.StaticClrTypeOf(node);
 
     private static Expression EmitConditionalValue(Conditional c, Context ctx) {
         var test = CompileConditionAsBool(c.Condition, ctx);

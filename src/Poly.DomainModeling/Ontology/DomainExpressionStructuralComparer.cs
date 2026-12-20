@@ -23,8 +23,8 @@ internal static class DomainExpressionStructuralComparer {
             if (property.GetIndexParameters().Length > 0)
                 continue;
             // Children is the computed walk; the concrete properties carry the same nodes.
-            // Id, Line and Col are identity/position, not meaning.
-            if (property.Name is nameof(Node.Id) or nameof(Node.Children) or "Line" or "Col" or "Position")
+            // Id, Location, Line and Col are identity/position, not meaning.
+            if (property.Name is nameof(Node.Id) or nameof(Node.Location) or nameof(Node.Children) or "Line" or "Col" or "Position")
                 continue;
             if (!EqualValues(property.GetValue(a), property.GetValue(b)))
                 return false;

@@ -107,7 +107,8 @@ public sealed class VmTraceCapture : IDisposable {
             entry.Tags = [.. activity.TagObjects.Select(tag => new TracedTag(tag.Key, tag.Value))];
             entry.Events = [.. activity.Events.Select(evt => new TracedEvent(
                 evt.Name,
-                [.. (evt.Tags ?? []).Select(tag => new TracedTag(tag.Key, tag.Value))]))];
+                [.. (evt.Tags ?? []).Select(tag => new TracedTag(tag.Key, tag.Value))],
+                evt.Timestamp.UtcTicks))];
             entry.StartTimestamp = activity.StartTimeUtc.Ticks;
         }
     }
@@ -157,7 +158,8 @@ public sealed class VmTraceCapture : IDisposable {
                 entry.Events,
                 [.. children.TryGetValue(entry.Key, out var list)
                     ? list.Select(Build)
-                    : Enumerable.Empty<TracedActivity>()]);
+                    : Enumerable.Empty<TracedActivity>()],
+                entry.StartTimestamp);
         }
     }
 
@@ -176,15 +178,24 @@ public sealed class VmTraceCapture : IDisposable {
             text.Append(indent).Append("  tag ")
                 .Append(tag.Key).Append(" = ").Append(TracedTag.Format(tag.Value)).AppendLine();
         }
-        foreach (var evt in activity.Events) {
-            text.Append(indent).Append("  event ").Append(evt.Name).AppendLine();
-            foreach (var tag in evt.Tags) {
-                text.Append(indent).Append("    tag ")
-                    .Append(tag.Key).Append(" = ").Append(TracedTag.Format(tag.Value)).AppendLine();
+        // Events and child activities in the order they happened: an event before a child
+        // that started at the same tick, each list keeping its own order.
+        var eventIndex = 0;
+        var childIndex = 0;
+        while (eventIndex < activity.Events.Count || childIndex < activity.Children.Count) {
+            if (childIndex == activity.Children.Count
+                || (eventIndex < activity.Events.Count
+                    && activity.Events[eventIndex].TimestampTicks <= activity.Children[childIndex].StartTicks)) {
+                var evt = activity.Events[eventIndex++];
+                text.Append(indent).Append("  event ").Append(evt.Name).AppendLine();
+                foreach (var tag in evt.Tags) {
+                    text.Append(indent).Append("    tag ")
+                        .Append(tag.Key).Append(" = ").Append(TracedTag.Format(tag.Value)).AppendLine();
+                }
             }
+            else
+                Append(activity.Children[childIndex++], depth + 1, text);
         }
-        foreach (var child in activity.Children)
-            Append(child, depth + 1, text);
     }
 
     public void Dispose() {
@@ -210,7 +221,7 @@ public sealed record TracedTag(string Key, object? Value) {
     public override string ToString() => $"{Key} = {Format(Value)}";
 }
 
-public sealed record TracedEvent(string Name, IReadOnlyList<TracedTag> Tags) {
+public sealed record TracedEvent(string Name, IReadOnlyList<TracedTag> Tags, long TimestampTicks = 0) {
     public object? Tag(string key) =>
         Tags.FirstOrDefault(tag => string.Equals(tag.Key, key, StringComparison.Ordinal))?.Value;
 }
@@ -226,7 +237,8 @@ public sealed record TracedActivity(
     string? StatusDescription,
     IReadOnlyList<TracedTag> Tags,
     IReadOnlyList<TracedEvent> Events,
-    IReadOnlyList<TracedActivity> Children) {
+    IReadOnlyList<TracedActivity> Children,
+    long StartTicks = 0) {
     public object? Tag(string key) =>
         Tags.FirstOrDefault(tag => string.Equals(tag.Key, key, StringComparison.Ordinal))?.Value;
 

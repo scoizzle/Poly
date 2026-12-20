@@ -5,13 +5,19 @@ namespace Poly.Interpretation.Vm;
 /// <see cref="VmTracer"/> so both present the same names and values.</summary>
 internal static class VmLocalDecoder {
     public static IReadOnlyList<(string Name, long Value)> GetLocals(
-        VmProgram program, ReadOnlySpan<long> localsSpan, VmManagedObjectHeap? heap = null) {
-        var debugInfo = program.DebugInfo as VmDebugInfo;
-        if (debugInfo is null || debugInfo.Variables.Count == 0)
+        VmProgram program, ReadOnlySpan<long> localsSpan, VmManagedObjectHeap? heap = null) =>
+        program.DebugInfo is VmDebugInfo debugInfo
+            ? GetLocals(debugInfo.Variables, localsSpan, heap)
+            : Array.Empty<(string, long)>();
+
+    /// <summary>Decodes <paramref name="layout"/>'s slots from a frame's slot span.</summary>
+    public static IReadOnlyList<(string Name, long Value)> GetLocals(
+        IReadOnlyList<VariableLayout> layout, ReadOnlySpan<long> localsSpan, VmManagedObjectHeap? heap = null) {
+        if (layout.Count == 0)
             return Array.Empty<(string, long)>();
-        var result = new (string, long)[debugInfo.Variables.Count];
-        for (int i = 0; i < debugInfo.Variables.Count; i++) {
-            var v = debugInfo.Variables[i];
+        var result = new (string, long)[layout.Count];
+        for (int i = 0; i < layout.Count; i++) {
+            var v = layout[i];
             long raw = (uint)v.FrameOffset < (uint)localsSpan.Length
                 ? localsSpan[v.FrameOffset]
                 : 0L;

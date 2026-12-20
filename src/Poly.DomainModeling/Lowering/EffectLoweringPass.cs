@@ -187,8 +187,27 @@ public sealed partial class EffectLoweringPass : EffectDispatch<Node> {
     internal Node LowerActionBody(IReadOnlyList<Effect> effects) =>
         TryLowerVmNode(new CompositeEffect(effects));
 
-    private Node RouteWithRuntimeCreate(Effect effect) =>
-        Route(effect);
+    /// <summary>
+    /// Lowers <paramref name="effect"/> and gives the statements it produced the effect's source
+    /// location, so a traced simulation names the operation line. A block's own statements take it,
+    /// since a composite flattens the block; a statement a nested effect already placed keeps its own.
+    /// </summary>
+    private Node RoutePlaced(Effect effect) {
+        var lowered = Route(effect);
+        if (effect.Location is not { } location)
+            return lowered;
+        return lowered is Block block
+            ? new Block(block.Nodes.Select(node => Place(node, location)), block.Variables) {
+                Id = block.Id,
+                Location = block.Location,
+            }
+            : Place(lowered, location);
+    }
+
+    private static Node Place(Node node, SourceLocation location) =>
+        node.Location is not null || node is Variable or Parameter
+            ? node
+            : node with { Location = location };
 
     // Loop binder name → loop variable, for `invoke binder.Action` inside a general `for` body.
     private IReadOnlyDictionary<string, Node>? _loopBinders;
@@ -205,7 +224,7 @@ public sealed partial class EffectLoweringPass : EffectDispatch<Node> {
             return;
         }
         foreach (var effect in effects) {
-            var lowered = RouteWithRuntimeCreate(effect);
+            var lowered = RoutePlaced(effect);
             if (lowered is not Block { Nodes.Count: 0 })
                 bodySink.Add(lowered);
         }

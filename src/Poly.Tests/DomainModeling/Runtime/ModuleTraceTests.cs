@@ -109,4 +109,63 @@ public class ModuleTraceTests {
         await Assert.That(outcome.Succeeded).IsFalse().Because(capture.Dump());
         await Assert.That(outcome.Failure!.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Policy);
     }
+
+    /// <summary>The 1-based line and column of <paramref name="statement"/> in <paramref name="source"/>.</summary>
+    private static string PositionOf(string source, string statement) {
+        var lines = source.Split('\n');
+        for (var i = 0; i < lines.Length; i++) {
+            var column = lines[i].IndexOf(statement, StringComparison.Ordinal);
+            if (column >= 0)
+                return $"{i + 1}:{column + 1}";
+        }
+        throw new InvalidOperationException($"'{statement}' is not in the source.");
+    }
+
+    [Test]
+    public async Task Trace_DomainAction_OperationStatementsCarryTheirDslPosition() {
+        var (_, _, executor) = EvolvedDomain.Executable(Lab);
+        var created = executor.Create("Widget", new Dictionary<string, object?> { ["Code"] = "A" });
+        using var capture = VmTraceCapture.Start();
+        var invoked = executor.Invoke(created.Instance!, "Relabel",
+            new Dictionary<string, object?> { ["code"] = "B" });
+
+        await Assert.That(invoked.Succeeded).IsTrue();
+        var statements = capture.All
+            .SelectMany(activity => activity.Events)
+            .Where(evt => evt.Name == "statement")
+            .ToList();
+        var assignCode = statements
+            .Where(evt => Equals(evt.Tag("source.position"), PositionOf(Lab, "assign Code to code")))
+            .ToList();
+        var assignHits = statements
+            .Where(evt => Equals(evt.Tag("source.position"), PositionOf(Lab, "assign Hits to Hits + 1")))
+            .ToList();
+        await Assert.That(assignCode).IsNotEmpty().Because(capture.Dump());
+        await Assert.That(assignHits.Select(evt => evt.Tag("node.kind"))).Contains("Assignment").Because(capture.Dump());
+        await Assert.That(assignCode.Concat(assignHits).All(evt => Equals(evt.Tag("element.path"), "Widget.Relabel")))
+            .IsTrue();
+    }
+
+    [Test]
+    public async Task Trace_DomainAction_ParameterIsDecodedAsALocal() {
+        var (_, _, executor) = EvolvedDomain.Executable(Lab);
+        var created = executor.Create("Widget", new Dictionary<string, object?> { ["Code"] = "A" });
+        using var capture = VmTraceCapture.Start();
+        var invoked = executor.Invoke(created.Instance!, "Relabel",
+            new Dictionary<string, object?> { ["code"] = "B" });
+
+        await Assert.That(invoked.Succeeded).IsTrue();
+        var invokeVm = capture.Activities.Single().Children.Single(child => child.Name == "vm.run");
+        var body = invokeVm.Children.Single(child => Equals(child.Tag("method"), "__BodyOfRelabel"));
+        var code = body.Tag("arg.code");
+        await Assert.That(code).IsNotNull().Because(capture.Dump());
+        var rootStatements = invokeVm.Events.Where(evt => evt.Name == "statement").ToList();
+        await Assert.That(rootStatements).IsNotEmpty();
+        await Assert.That(rootStatements.All(evt => Equals(evt.Tag("local.code"), code))).IsTrue()
+            .Because(capture.Dump());
+        var bodyStatements = body.Events.Where(evt => evt.Name == "statement").ToList();
+        await Assert.That(bodyStatements).IsNotEmpty();
+        await Assert.That(bodyStatements.All(evt => Equals(evt.Tag("local.code"), code))).IsTrue()
+            .Because(capture.Dump());
+    }
 }

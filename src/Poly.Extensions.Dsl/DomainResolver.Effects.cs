@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
 
@@ -9,6 +10,15 @@ namespace Poly.Extensions.Dsl;
 // DomainResolver (Effects) — action effect bodies (transition, assign, create, invoke, for, if) and property initializers.
 
 public sealed partial class DomainResolver {
+    /// <summary>An effect, with the location of its first token.</summary>
+    private Effect ParseLocatedEffect() {
+        var head = Current;
+        var effect = ParseEffect();
+        return effect.Location is null && head.Line > 0
+            ? effect with { Location = new SourceLocation(head.Line, head.Col) }
+            : effect;
+    }
+
     private Effect ParseEffect() {
         var match = MatchRule("effect");
         if (match is null) {
@@ -157,7 +167,7 @@ public sealed partial class DomainResolver {
             Expect(TokenKind.LBrace);
             thenEffects = new List<Effect>();
             while (Current.Kind != TokenKind.RBrace)
-                thenEffects.Add(ParseEffect());
+                thenEffects.Add(ParseLocatedEffect());
             Expect(TokenKind.RBrace);
 
             if (Current.Kind != TokenKind.Else)
@@ -168,7 +178,7 @@ public sealed partial class DomainResolver {
                 // A malformed head is ParseEffect's error, reported where it always was.
                 var rung = MatchRule("effect");
                 if (rung is not { PatternName: "if" }) {
-                    elseEffects = [ParseEffect()];
+                    elseEffects = [ParseLocatedEffect()];
                     break;
                 }
                 EnterStatement(Current);
@@ -180,7 +190,7 @@ public sealed partial class DomainResolver {
             Expect(TokenKind.LBrace);
             elseEffects = new List<Effect>();
             while (Current.Kind != TokenKind.RBrace)
-                elseEffects.Add(ParseEffect());
+                elseEffects.Add(ParseLocatedEffect());
             Expect(TokenKind.RBrace);
             break;
         }
@@ -262,7 +272,7 @@ public sealed partial class DomainResolver {
         _forBodyDepth++;
         try {
             while (Current.Kind != TokenKind.RBrace)
-                body.Add(ParseEffect());
+                body.Add(ParseLocatedEffect());
         }
         finally {
             _forBodyDepth--;

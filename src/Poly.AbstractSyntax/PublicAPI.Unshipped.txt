@@ -1939,3 +1939,19 @@ Poly.AbstractSyntax.Nodes.Parameter.Attributes.init -> void
 Poly.AbstractSyntax.Nodes.Parameter.Modifier.get -> Poly.AbstractSyntax.Nodes.ParameterModifier
 Poly.AbstractSyntax.Nodes.Parameter.Modifier.init -> void
 Poly.AbstractSyntax.NodeId.TryGetPosition(out int line, out int column) -> bool
+Poly.AbstractSyntax.Node.Location.get -> Poly.AbstractSyntax.SourceLocation?
+Poly.AbstractSyntax.Node.Location.init -> void
+Poly.AbstractSyntax.SourceLocation
+Poly.AbstractSyntax.SourceLocation.Column.get -> int
+Poly.AbstractSyntax.SourceLocation.Column.init -> void
+Poly.AbstractSyntax.SourceLocation.Deconstruct(out int Line, out int Column) -> void
+Poly.AbstractSyntax.SourceLocation.Equals(Poly.AbstractSyntax.SourceLocation other) -> bool
+Poly.AbstractSyntax.SourceLocation.Line.get -> int
+Poly.AbstractSyntax.SourceLocation.Line.init -> void
+Poly.AbstractSyntax.SourceLocation.SourceLocation() -> void
+Poly.AbstractSyntax.SourceLocation.SourceLocation(int Line, int Column) -> void
+override Poly.AbstractSyntax.SourceLocation.GetHashCode() -> int
+static Poly.AbstractSyntax.SourceLocation.operator !=(Poly.AbstractSyntax.SourceLocation left, Poly.AbstractSyntax.SourceLocation right) -> bool
+static Poly.AbstractSyntax.SourceLocation.operator ==(Poly.AbstractSyntax.SourceLocation left, Poly.AbstractSyntax.SourceLocation right) -> bool
+~override Poly.AbstractSyntax.SourceLocation.Equals(object obj) -> bool
+~override Poly.AbstractSyntax.SourceLocation.ToString() -> string

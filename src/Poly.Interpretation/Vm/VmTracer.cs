@@ -28,19 +28,34 @@ public static class VmTracer {
 
     internal static bool IsEnabled() => Source.HasListeners();
 
-    private sealed record CallableInfo(string Name, string[] ParameterNames, bool HasReceiver);
+    /// <summary>A traced callable: its name, parameter names, receiver slot, the frame layout
+    /// the tracer decodes its statements' locals with, and whether a call leaves a value.</summary>
+    internal sealed record CallableInfo(
+        string Name, string[] ParameterNames, bool HasReceiver,
+        IReadOnlyList<VariableLayout> Locals, bool ProducesValue);
+
+    /// <summary>A live traced call: the callee (null when unregistered) and the frame position
+    /// its statements run at.</summary>
+    internal readonly record struct TraceFrame(CallableInfo? Callable, int FramePos);
 
     private static readonly ConditionalWeakTable<Action<VmState>, CallableInfo> Callables = new();
 
-    internal static void RegisterCallable(
-        Action<VmState> function, Node key, IReadOnlyList<Parameter> parameters, bool hasReceiver) =>
-        RegisterCallable(
-            function, TraceNameOf(key),
-            parameters.Select(static parameter => parameter.Name).ToArray(), hasReceiver);
+    /// <summary>Keeps a compiled body's frame layout; <see cref="RegisterCallable(Action{VmState}, string, string[], bool, bool)"/>
+    /// names the callable afterwards and keeps this layout.</summary>
+    internal static void RecordFrameLayout(Action<VmState> function, IReadOnlyList<VariableLayout> locals) =>
+        Callables.AddOrUpdate(function, new CallableInfo("<call>", [], false, locals, false));
 
     internal static void RegisterCallable(
-        Action<VmState> function, string name, string[] parameterNames, bool hasReceiver) =>
-        Callables.AddOrUpdate(function, new CallableInfo(name, parameterNames, hasReceiver));
+        Action<VmState> function, Node key, IReadOnlyList<Parameter> parameters, bool hasReceiver, bool producesValue) =>
+        RegisterCallable(
+            function, TraceNameOf(key),
+            parameters.Select(static parameter => parameter.Name).ToArray(), hasReceiver, producesValue);
+
+    internal static void RegisterCallable(
+        Action<VmState> function, string name, string[] parameterNames, bool hasReceiver, bool producesValue) {
+        var locals = Callables.TryGetValue(function, out var recorded) ? recorded.Locals : [];
+        Callables.AddOrUpdate(function, new CallableInfo(name, parameterNames, hasReceiver, locals, producesValue));
+    }
 
     private static string TraceNameOf(Node key) => key switch {
         MethodDefinitionNode method => method.Name,
@@ -72,6 +87,7 @@ public static class VmTracer {
         if (elementPath is not null)
             activity.SetTag("element.path", elementPath);
         state.TraceElementPath = elementPath;
+        state.TraceRootFramePos = state.FramePos;
         state.TraceHook = (node, locals, heap) => OnStatement(state, node, locals, heap);
         return activity;
     }
@@ -85,25 +101,43 @@ public static class VmTracer {
             ["node.kind"] = node.GetType().Name,
             ["node.id"] = node.Id.Value,
         };
-        if (node.Id.TryGetPosition(out var line, out var column))
-            tags.Add("source.position",
-                line.ToString(CultureInfo.InvariantCulture) + ":" + column.ToString(CultureInfo.InvariantCulture));
+        if (node.Location is { } location)
+            tags.Add("source.position", FormatPosition(location.Line, location.Column));
+        else if (node.Id.TryGetPosition(out var line, out var column))
+            tags.Add("source.position", FormatPosition(line, column));
         if (state.TraceElementPath is { Length: > 0 } elementPath)
             tags.Add("element.path", elementPath);
-        // The program's debug layout describes the root frame; a nested call
-        // frame has its own slot offsets and no retained layout, so decoding it
-        // with the root layout would name the wrong slots.
-        if (state.FramePos == 0) {
-            foreach (var (name, value) in VmLocalDecoder.GetLocals(state.Program, locals, heap))
-                tags.Add("local." + name, value.ToString(CultureInfo.InvariantCulture));
+        if (FrameLayout(state) is { } layout) {
+            // Sibling scopes may reuse a name; the tag keeps the last one, never a duplicate key.
+            foreach (var (name, value) in VmLocalDecoder.GetLocals(layout, locals, heap))
+                tags["local." + name] = value.ToString(CultureInfo.InvariantCulture);
         }
         activity.AddEvent(new ActivityEvent("statement", tags: tags));
     }
 
+    private static string FormatPosition(int line, int column) =>
+        line.ToString(CultureInfo.InvariantCulture) + ":" + column.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>The layout for the frame the statement runs in: the innermost traced call's,
+    /// else the program's root layout. A frame no traced call or root run entered (an iterator
+    /// body) has none, so its slots are never decoded under another frame's names.</summary>
+    private static IReadOnlyList<VariableLayout>? FrameLayout(VmState state) {
+        if (state.TraceFrames is { Count: > 0 } frames) {
+            var top = frames.Peek();
+            return top.FramePos == state.FramePos ? top.Callable?.Locals : null;
+        }
+        return state.FramePos == state.TraceRootFramePos
+            ? (state.Program.DebugInfo as VmDebugInfo)?.Variables
+            : null;
+    }
+
     internal static Activity? EnterCall(VmState state, Action<VmState> function, ReadOnlySpan<long> args) {
+        var info = Callables.TryGetValue(function, out var registered) ? registered : null;
+        // Pushed whether or not the call is sampled: ExitCall pops it unconditionally.
+        (state.TraceFrames ??= new Stack<TraceFrame>()).Push(
+            new TraceFrame(info, VmCall.FramePointer(state.Stack.StackPointer)));
         if (!IsEnabled())
             return null;
-        var info = Callables.TryGetValue(function, out var registered) ? registered : null;
         var tags = new ActivityTagsCollection {
             ["method"] = info?.Name ?? "<call>",
         };
@@ -131,7 +165,19 @@ public static class VmTracer {
         return false;
     }
 
-    internal static void ExitCall(Activity? activity) => activity?.Dispose();
+    /// <summary>Tags the call with the value it returned, when the callee produces one.</summary>
+    internal static void RecordReturn(VmState state, Activity? activity, long result) {
+        if (activity is null || state.TraceFrames is not { Count: > 0 } frames
+            || frames.Peek().Callable is not { ProducesValue: true })
+            return;
+        activity.SetTag("return", result.ToString(CultureInfo.InvariantCulture));
+    }
+
+    internal static void ExitCall(VmState state, Activity? activity) {
+        if (state.TraceFrames is { Count: > 0 } frames)
+            frames.Pop();
+        activity?.Dispose();
+    }
 
     internal static void RecordException(Activity? activity, Exception exception) {
         if (activity is null)
@@ -146,6 +192,7 @@ public static class VmTracer {
     internal static void ExitRun(VmState state, Activity activity) {
         state.TraceHook = null;
         state.TraceElementPath = null;
+        state.TraceFrames?.Clear();
         activity.Dispose();
     }
 }

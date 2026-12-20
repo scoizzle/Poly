@@ -765,6 +765,8 @@ public static partial class AbiEmitter {
 
         var delegateExpr = Lambda<Action<VmState>>(Block(fnCtx.Locals, bodyExprs), fnCtx.State);
         var compiledBody = delegateExpr.Compile();
+        if (mode != CompilationMode.NoDebug)
+            RecordFrameLayout(compiledBody, fnCtx, parameters);
         if (iteratorElement is not null)
             VmIteratorShape.Register(compiledBody, new VmIteratorShape(
                 fnCtx.FrameSlotHighWater, fnCtx.IteratorMovedSlot, fnCtx.IteratorCurrentSlot,
@@ -1328,6 +1330,34 @@ public static partial class AbiEmitter {
         receiver is New
         && ctx.Analysis?.GetResolvedType(receiver) is AstTypeDefinition;
 
+    // The compile of an invoke chain recurses through CompileFunctionBody and TryCompileAstCallable once per link,
+    // so the tracer's registration lives out of line: it adds nothing to those frames (#1115).
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void RecordFrameLayout(Action<VmState> function, Context fnCtx, IReadOnlyList<Parameter> parameters) =>
+        VmTracer.RecordFrameLayout(function, fnCtx.FrameLayout(parameters));
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void RegisterTracedCallable(
+        Action<VmState> function, Node key, IReadOnlyList<Parameter> parameters, bool instanceSlot, Context caller) =>
+        VmTracer.RegisterCallable(function, key, parameters, instanceSlot, CallableProducesValue(key, caller));
+
+    /// <summary>True when a call to the AST member leaves a value for the tracer's <c>return</c> tag:
+    /// a non-void method or a getter; never a constructor.</summary>
+    private static bool CallableProducesValue(Node key, Context caller) => key switch {
+        MethodDefinitionNode method => method.ReturnType is not TypeReference { TypeName: "void" }
+            && caller.TryClrType(method.ReturnType) != typeof(void),
+        PropertyGetterDefinitionNode => true,
+        _ => false,
+    };
+
+    /// <summary>True when the lambda's delegate returns a value (its body's type when the analysis
+    /// resolved no delegate type).</summary>
+    private static bool LambdaProducesValue(Lambda lambda, Context ctx) =>
+        ctx.TryClrType(lambda) is { } delegateType && typeof(Delegate).IsAssignableFrom(delegateType)
+            ? delegateType.GetMethod("Invoke")?.ReturnType is { } returnType && returnType != typeof(void)
+            : ctx.TryClrType(lambda.Body) is { } bodyType && bodyType != typeof(void);
+
     private static Action<VmState>[]? TryCompileAstCallable(
         Node key,
         Node body,
@@ -1409,7 +1439,7 @@ public static partial class AbiEmitter {
                 constructorDefinition: constructorDefinition,
                 constructorOwner: constructorOwner);
             if (mode != CompilationMode.NoDebug)
-                VmTracer.RegisterCallable(slot[0], key, parameters, instanceSlot);
+                RegisterTracedCallable(slot[0], key, parameters, instanceSlot, caller);
         }
         catch (Exception ex) when (
             ex is (InvalidOperationException or NotSupportedException)

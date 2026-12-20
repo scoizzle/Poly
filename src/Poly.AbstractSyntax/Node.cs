@@ -15,6 +15,12 @@ public closed record Node {
     public NodeId Id { get; init; } = NodeId.NewId();
 
     /// <summary>
+    /// Where a front end read this node, or null for a node built by hand or by a pass.
+    /// Travels with <c>with</c> copies; printers ignore it.
+    /// </summary>
+    public SourceLocation? Location { get; init; }
+
+    /// <summary>
     /// Owned child nodes of this node. Never contains null: a kind with an optional child
     /// leaves it out (see <see cref="Present"/>).
     /// </summary>

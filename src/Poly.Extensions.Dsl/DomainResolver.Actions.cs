@@ -116,7 +116,7 @@ public sealed partial class DomainResolver {
         // Parse effects
         var effects = new List<Effect>();
         while (Current.Kind != TokenKind.RBrace) {
-            effects.Add(ParseEffect());
+            effects.Add(ParseLocatedEffect());
         }
 
         foreach (var e in effects) {

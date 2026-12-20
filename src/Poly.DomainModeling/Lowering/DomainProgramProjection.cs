@@ -96,17 +96,17 @@ public static class DomainProgramProjection {
         // ── Build enum type definitions ────────────────────────
         foreach (var enumType in domain.Types.OfType<EnumType>()) {
             result.Add(DomainModuleLowering.BuildEnumTypeDef(enumType.Name, enumType.MemberNames, AccessModifier.Public));
-            provenance?.AddType(enumType.Name, LoweringSourceLocations.Path(domain, enumType), LoweringSourceLocations.First(enumType));
+            provenance?.AddType(enumType.Name, LoweringSourceLocations.Path(domain, enumType), LoweringSourceLocations.Own(enumType));
         }
 
         foreach (var valueType in domain.Types.OfType<ValueType>()) {
             result.Add(DomainModuleLowering.BuildValueTypeTypeDef(valueType, domain, metadata, DomainAccess.ForValue(valueType)));
-            provenance?.AddType(valueType.Name, LoweringSourceLocations.Path(domain, valueType), LoweringSourceLocations.First(valueType));
+            provenance?.AddType(valueType.Name, LoweringSourceLocations.Path(domain, valueType), LoweringSourceLocations.Own(valueType));
         }
         foreach (var contract in domain.ImportedContracts) {
             foreach (var valueType in contract.Types) {
                 result.Add(DomainModuleLowering.BuildValueTypeTypeDef(valueType, domain, metadata, AccessModifier.Public));
-                provenance?.AddType(valueType.Name, LoweringSourceLocations.Path(domain, valueType), LoweringSourceLocations.First(valueType));
+                provenance?.AddType(valueType.Name, LoweringSourceLocations.Path(domain, valueType), LoweringSourceLocations.Own(valueType));
             }
         }
 

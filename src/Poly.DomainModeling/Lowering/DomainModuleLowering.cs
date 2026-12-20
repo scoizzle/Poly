@@ -74,7 +74,7 @@ public sealed partial class DomainModuleLowering {
         LoweringProvenance? provenance = null) {
 
         ArgumentNullException.ThrowIfNull(metadata);
-        provenance?.AddType(entity.Name, LoweringSourceLocations.Path(domain, entity), LoweringSourceLocations.First(entity));
+        provenance?.AddType(entity.Name, LoweringSourceLocations.Path(domain, entity), LoweringSourceLocations.Own(entity));
 
         var esm = metadata.GetStructure(entity)
             ?? throw new InvalidOperationException(
@@ -91,7 +91,7 @@ public sealed partial class DomainModuleLowering {
             ? StageEnumName.Of(esm, entity.Name)
             : null;
         if (stageEnumTypeName is not null)
-            provenance?.AddType(stageEnumTypeName, LoweringSourceLocations.Path(domain, entity), LoweringSourceLocations.First(entity));
+            provenance?.AddType(stageEnumTypeName, LoweringSourceLocations.Path(domain, entity), LoweringSourceLocations.Own(entity));
 
         // ── Properties ────────────────────────────────────────────
         AddEntityProperties(entity, domain, metadata, esm, props);

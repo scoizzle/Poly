@@ -1,4 +1,5 @@
 using Poly.Compilation;
+using Poly.DomainModeling.Analysis;
 using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Compile;
@@ -55,6 +56,33 @@ public class VmDiagnosticPlacementTests {
         await Assert.That(error.Line).IsEqualTo(LineOf(Temporal, $"{action}: action"));
         await Assert.That(error.Column).IsEqualTo(ColumnOfActionAssign(Temporal, action));
         await Assert.That(error.Line).IsNotEqualTo(1);
+    }
+
+    [Test]
+    public async Task EntityAndCreateAnchors_DoNotBorrowALaterActionStatementLocation() {
+        const string dsl = """
+            domain T
+            A: entity {
+              N: Number default(0)
+              Go: action {
+                assign N to 1
+              }
+            }
+            """;
+        var (domain, analysis, session) = SliceCProducerLoopCatalogTests.Evolve(dsl);
+        var module = session.Lower(domain, analysis.RequireClean());
+        var compiled = session.Compile(domain, analysis.RequireClean());
+        var provenance = compiled.LoweringProvenance;
+
+        var entityType = module.Single(type => type.Name == "A");
+        await Assert.That(provenance.TryResolve(module, entityType, out var typePath, out var typeLocation)).IsTrue();
+        await Assert.That(typePath).IsEqualTo("T/A");
+        await Assert.That(typeLocation).IsNull();
+
+        var create = entityType.Methods!.Single(method => method.Name == "Create");
+        await Assert.That(provenance.TryResolve(module, create.Body!, out var createPath, out var createLocation)).IsTrue();
+        await Assert.That(createPath).IsEqualTo("T/A");
+        await Assert.That(createLocation).IsNull();
     }
 
     [Test]

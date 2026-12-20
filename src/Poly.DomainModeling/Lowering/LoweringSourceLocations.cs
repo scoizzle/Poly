@@ -9,6 +9,14 @@ namespace Poly.DomainModeling.Lowering;
 
 /// <summary>Source-position helpers lowering uses to anchor a lowered member to its authored element.</summary>
 internal static class LoweringSourceLocations {
+    /// <summary>
+    /// The node's own usable source location, or null when the node itself records none. Used for
+    /// containers (entity, type, stage enum, Create, deferral, subscription initializer) whose children
+    /// hold their own later locations and must not lend one to the container anchor.
+    /// </summary>
+    public static SourceLocation? Own(Node? node) =>
+        node?.Location is { Line: > 0, Column: > 0 } location ? location : null;
+
     /// <summary>The first usable source location in <paramref name="node"/> and its descendants, or null.</summary>
     public static SourceLocation? First(Node? node) {
         if (node is null)

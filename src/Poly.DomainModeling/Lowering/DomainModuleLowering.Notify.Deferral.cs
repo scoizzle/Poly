@@ -64,7 +64,7 @@ public sealed partial class DomainModuleLowering {
         var entityPath = domain is not null && entity is not null
             ? LoweringSourceLocations.Path(domain, entity)
             : null;
-        var entityLocation = entity is not null ? LoweringSourceLocations.First(entity) : null;
+        var entityLocation = entity is not null ? LoweringSourceLocations.Own(entity) : null;
         var stringType = TypeReference.To(typeof(string));
         var listType = new NamedTypeReference("List", TypeArguments: [stringType]);
         var pending = new Member(new ThisReference(), PendingStageNotificationsFieldName);

@@ -298,7 +298,7 @@ public sealed partial class DomainModuleLowering {
                     AccessModifier: AccessModifier.Internal
                 ));
                 var path = LoweringSourceLocations.Path(domain, entity);
-                var location = LoweringSourceLocations.FirstEffect(subscriberSubs[0].Subscription.Effects);
+                var location = LoweringSourceLocations.Own(entity);
                 provenance?.AddMethod(entity.Name, "InitializeSubscriptions", path, location);
                 provenance?.AnchorSubtree(body, path, location);
             }

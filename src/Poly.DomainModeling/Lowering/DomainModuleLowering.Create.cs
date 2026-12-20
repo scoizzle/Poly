@@ -501,7 +501,7 @@ public sealed partial class DomainModuleLowering {
         List<MethodDefinitionNode> methods,
         LoweringProvenance? provenance = null) {
         var entityPath = LoweringSourceLocations.Path(domain, entity);
-        var entityLocation = LoweringSourceLocations.First(entity);
+        var entityLocation = LoweringSourceLocations.Own(entity);
         // ── Private constructor + public static Create factory ─────
         // #630: one fact, read here (the entry's record window) and by AddSubscriptionRegistry (the record, its
         // queue and the replay): this entity is a watched subscription target, so a create-time entry notifies.

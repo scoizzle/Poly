@@ -1,4 +1,5 @@
 using Poly.Compilation;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.Extensions.CSharp;
 using Poly.Extensions.Product;
@@ -166,6 +167,29 @@ public class StorageTypeMappingVendorTests {
         var db = result.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
         await Assert.That(db).Contains("x.Length).HasColumnName(\"length\").HasColumnType(\"time\")");
         await Assert.That(db).DoesNotContain("interval");
+    }
+
+    [Test]
+    [Arguments("sqlite")]
+    [Arguments("sqlserver")]
+    public async Task SealedVendorCompile_ValueTypeProperty_SurfacesDmstr006WithoutThrowing(string vendor) {
+        var catalog = ProductCatalog.Create(vendor);
+        var compiled = new PolyCompiler(catalog, new SessionOptions(catalog, ProductCatalog.ImplicitIds)).Compile(
+            """
+            domain Shop
+            uses sqlite
+            Money: value {
+              Amount: Number
+              Currency: Text
+            }
+            Order: entity {
+              Bill: Money
+            }
+            """.Replace("uses sqlite", $"uses {vendor}", StringComparison.Ordinal));
+
+        await Assert.That(compiled.Succeeded).IsFalse();
+        await Assert.That(compiled.Diagnostics.Any(d =>
+            d.IsError && d.Code == DomainModelDiagnosticCodes.StoredValueTypeProperty)).IsTrue();
     }
 
     [Test]

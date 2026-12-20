@@ -30,6 +30,7 @@ public sealed class StorageAnalyzer {
     private readonly List<Entity> _entities;
     private readonly List<Relationship> _relationships;
     private readonly Dictionary<string, Entity> _entityLookup;
+    private readonly IReadOnlySet<string> _valueTypeNames;
     private readonly IReadOnlySet<string>? _enumTypeNames;
     private readonly AnalysisContext? _context;
     private readonly AnalysisResult? _analysis;
@@ -47,6 +48,9 @@ public sealed class StorageAnalyzer {
         _context = context;
         _typeMaps = typeMaps ?? new TypeMappingRegistry();
         _conventions = conventions ?? [];
+        _valueTypeNames = domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>()
+            .Select(v => v.Name)
+            .ToHashSet(StringComparer.Ordinal);
 
         // Prefer live pipeline bags; fall back to a completed AnalysisResult when
         // StoragePass is constructed standalone with that result.
@@ -300,6 +304,11 @@ public sealed class StorageAnalyzer {
         foreach (var prop in entity.Properties) {
             var isEntityRef = _entityLookup.ContainsKey(prop.Type.TypeName);
             if (isEntityRef) continue;
+
+            // A domain value type is a contract payload, not a stored property: structural
+            // analysis reports DMSTR006, so storage leaves it unmapped instead of asking the
+            // type map for a column type a sealed vendor map would refuse to invent.
+            if (_valueTypeNames.Contains(prop.Type.TypeName)) continue;
 
             var isEnum = enumTypes.Contains(prop.Type.TypeName);
 

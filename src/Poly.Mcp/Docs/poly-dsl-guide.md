@@ -1961,8 +1961,9 @@ reference. The success summary names what the project that compiles them needs: 
 targets `net11.0`; a generated `<Domain>DbContext.cs` needs `Microsoft.EntityFrameworkCore.Relational`
 for its model APIs; and an HTTP host (`Program.cs`) needs the EF provider package matching the
 domain's storage vendor — `Microsoft.EntityFrameworkCore.Sqlite` for `sqlite`,
-`Microsoft.EntityFrameworkCore.SqlServer` for `sqlserver`, or
-`Microsoft.EntityFrameworkCore.InMemory` when the domain names no vendor. `poly build` prints
+`Microsoft.EntityFrameworkCore.SqlServer` for `sqlserver`, or both
+`Microsoft.EntityFrameworkCore.InMemory` and `Microsoft.EntityFrameworkCore.Relational` when the
+domain names no vendor (the in-memory provider does not bring Relational). `poly build` prints
 the same requirement after its file count in text output. An export over 4 KB is written to a
 temp file and returned as `{path, bytes, sha256}`; `inline: true` returns the text.
 

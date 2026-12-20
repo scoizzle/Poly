@@ -108,6 +108,20 @@ public class PolyCliTests {
     }
 
     [Test]
+    public async Task Build_GenericHttpHost_SummaryNamesInMemoryAndRelational() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "generic-http.poly", "domain GenHttp\nuses http\nuses persistence\n\nItem: entity {\n  Name: Text length(1, 20)\n}\n");
+        var outDir = Path.Combine(dir, "out");
+        var (exit, stdout, _) = Run(["build", path, "--out", outDir]);
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(File.Exists(Path.Combine(outDir, "GenHttp", "Program.cs"))).IsTrue();
+        await Assert.That(File.Exists(Path.Combine(outDir, "GenHttp", "GenHttpDbContext.cs"))).IsTrue();
+        await Assert.That(stdout).Contains(Poly.Compilation.CSharpHostDependencies.Requirement(["Program.cs", "GenHttpDbContext.cs"], null));
+        await Assert.That(stdout).Contains("Microsoft.EntityFrameworkCore.InMemory");
+        await Assert.That(stdout).Contains("Microsoft.EntityFrameworkCore.Relational");
+    }
+
+    [Test]
     public async Task Build_SqlServerHttpHost_SummaryNamesSqlServerProvider() {
         var dir = HostingTestSupport.TempDir();
         var path = Write(dir, "sqlserver-http.poly", "domain SqlHttp\nuses http\nuses sqlserver\n\nItem: entity {\n  Name: Text length(1, 20)\n}\n");

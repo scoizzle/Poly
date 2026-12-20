@@ -104,10 +104,11 @@ public class SupportUnitTests {
             .IsEqualTo($"a {tfm} web project (+ Microsoft.EntityFrameworkCore.Sqlite for Program.cs)");
         await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(files, "sqlserver"))
             .IsEqualTo($"a {tfm} web project (+ Microsoft.EntityFrameworkCore.SqlServer for Program.cs)");
+        // The generic in-memory provider does not bring Relational, so a generic host names both.
         await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(files, null))
-            .IsEqualTo($"a {tfm} web project (+ Microsoft.EntityFrameworkCore.InMemory for Program.cs)");
+            .IsEqualTo($"a {tfm} web project (+ Microsoft.EntityFrameworkCore.InMemory and Microsoft.EntityFrameworkCore.Relational for Program.cs)");
         await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(files, "generic"))
-            .IsEqualTo($"a {tfm} web project (+ Microsoft.EntityFrameworkCore.InMemory for Program.cs)");
+            .IsEqualTo($"a {tfm} web project (+ Microsoft.EntityFrameworkCore.InMemory and Microsoft.EntityFrameworkCore.Relational for Program.cs)");
     }
 
     [Test]

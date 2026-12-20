@@ -20,4 +20,10 @@ public interface IStorageConvention {
 
     /// <summary>Post-processes a property column projection.</summary>
     StorageColumn? ProjectColumn(Property property, StorageColumn baseline);
+
+    /// <summary>
+    /// Validates the final projected entity after every convention has projected it.
+    /// Throws when the final table or column names violate a store rule (fail closed).
+    /// </summary>
+    void Validate(StorageEntity entity) { }
 }

@@ -23,8 +23,8 @@ public sealed class PersistenceEmitLibrary : IDomainLibrary, ILibrarySelectionRu
 
     public void Register(SessionBuilder builder) {
         ArgumentNullException.ThrowIfNull(builder);
-        var maps = builder.StorageTypeMaps;
-        builder.AddAnalyzer(new StoragePass(maps, builder.StorageConventions));
+        _ = builder.StorageTypeMaps;
+        builder.AddAnalyzer(new StoragePass());
         builder.AddAnalyzer(new PersistenceSurfacePass());
         builder.AddConstraintCompiler(new UniqueConstraintCompiler(Id));
         if (_contributor is not null)

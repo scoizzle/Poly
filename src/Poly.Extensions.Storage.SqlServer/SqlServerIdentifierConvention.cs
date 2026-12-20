@@ -6,32 +6,35 @@ namespace Poly.Extensions.Storage.SqlServer;
 /// Storage convention that validates SQL Server identifier length limits.
 ///
 /// SQL Server limits regular identifiers to 128 characters.
-/// This convention rejects column names and table names that exceed that
+/// This convention rejects final column names and table names that exceed that
 /// limit with a clear <see cref="InvalidOperationException"/> (fail-closed).
 /// </summary>
 public sealed class SqlServerIdentifierConvention : IStorageConvention {
     /// <summary>SQL Server maximum identifier length (regular identifiers).</summary>
     public const int MaxIdentifierLength = 128;
 
-    /// <summary>Rejects table names exceeding 128 characters.</summary>
-    public StorageEntity? ProjectEntity(Entity entity, StorageEntity baseline) {
-        if (baseline.TableName.Length > MaxIdentifierLength) {
-            throw new InvalidOperationException(
-                $"Entity '{baseline.Name}': table name '{baseline.TableName}' " +
-                $"({baseline.TableName.Length} chars) exceeds SQL Server maximum " +
-                $"identifier length of {MaxIdentifierLength}.");
-        }
-        return null;
-    }
+    /// <summary>Projection is identity; limits are checked on final names by <see cref="Validate"/>.</summary>
+    public StorageEntity? ProjectEntity(Entity entity, StorageEntity baseline) => null;
 
-    /// <summary>Rejects column names exceeding 128 characters.</summary>
-    public StorageColumn? ProjectColumn(Property property, StorageColumn baseline) {
-        if (baseline.ColumnName.Length > MaxIdentifierLength) {
+    /// <summary>Projection is identity; limits are checked on final names by <see cref="Validate"/>.</summary>
+    public StorageColumn? ProjectColumn(Property property, StorageColumn baseline) => null;
+
+    /// <summary>Rejects final table and column names exceeding 128 characters.</summary>
+    public void Validate(StorageEntity entity) {
+        ArgumentNullException.ThrowIfNull(entity);
+        if (entity.TableName.Length > MaxIdentifierLength) {
             throw new InvalidOperationException(
-                $"Property '{property.Name}': column name '{baseline.ColumnName}' " +
-                $"({baseline.ColumnName.Length} chars) exceeds SQL Server maximum " +
+                $"Entity '{entity.Name}': table name '{entity.TableName}' " +
+                $"({entity.TableName.Length} chars) exceeds SQL Server maximum " +
                 $"identifier length of {MaxIdentifierLength}.");
         }
-        return null;
+        foreach (var column in entity.Columns) {
+            if (column.ColumnName.Length > MaxIdentifierLength) {
+                throw new InvalidOperationException(
+                    $"Property '{column.Name}': column name '{column.ColumnName}' " +
+                    $"({column.ColumnName.Length} chars) exceeds SQL Server maximum " +
+                    $"identifier length of {MaxIdentifierLength}.");
+            }
+        }
     }
 }

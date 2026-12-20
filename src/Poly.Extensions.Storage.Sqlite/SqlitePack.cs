@@ -22,7 +22,7 @@ public sealed class SqliteLibrary : IDomainLibrary, ILibrarySelectionRuleProvide
         ArgumentNullException.ThrowIfNull(builder);
         var maps = builder.StorageTypeMaps;
         SqliteDefaults.ApplyTypeMaps(maps);
-        builder.AddAnalyzer(new StoragePass(maps, builder.StorageConventions));
+        builder.AddAnalyzer(new StoragePass());
         builder.AddAnalyzer(new PersistenceSurfacePass());
         builder.AddConstraintCompiler(new UniqueConstraintCompiler(Id));
         if (_contributor is not null)

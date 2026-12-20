@@ -21,7 +21,7 @@ public sealed class MySqlLibrary : IDomainLibrary, ILibrarySelectionRuleProvider
         ArgumentNullException.ThrowIfNull(builder);
         var maps = builder.StorageTypeMaps;
         MySqlDefaults.ApplyTypeMaps(maps);
-        builder.AddAnalyzer(new StoragePass(maps, builder.StorageConventions));
+        builder.AddAnalyzer(new StoragePass());
         builder.AddAnalyzer(new PersistenceSurfacePass());
         builder.AddConstraintCompiler(new UniqueConstraintCompiler(Id));
         if (_contributor is not null)

@@ -61,7 +61,7 @@ public sealed class StoragePass : INodeAnalyzer {
         // after the vendor/library registered are part of this compilation's meaning.
         var typeMaps = _typeMaps;
         var conventions = _conventions;
-        if ((typeMaps is null || conventions is null) && domain.Extensions.Count > 0) {
+        if (typeMaps is null || conventions is null) {
             var session = RuntimeAnalysisCache.Session(domain);
             typeMaps ??= session.StorageTypeMaps;
             conventions ??= session.StorageConventions;

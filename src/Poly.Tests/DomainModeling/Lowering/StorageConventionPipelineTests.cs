@@ -65,6 +65,64 @@ public class StorageConventionPipelineTests {
     }
 
     [Test]
+    public async Task EmptyExtensions_SessionBoundAnalysis_AppliesVendorTypeMapsAndConventions() {
+        var session = SessionBuilder.CreateEmpty()
+            .WithHostTargetTypeSystem(CSharpTypeSystem.Shared)
+            .LoadCore()
+            .LoadTemporal()
+            .Load(new StorageFacetLibrary())
+            .Load(new SqliteLibrary(new DbContextArtifactContributor()))
+            .AddStorageConvention(new PrefixConvention())
+            .Build();
+
+        var changes = new PolyDslParser("""
+            domain PrefixBare
+            uses sqlite
+
+            Item: entity {
+              Name: Text
+            }
+            """, session).Parse();
+        var outcome = new DomainEvolution(TestCatalogs.Core, new Domain("_", []))
+            .ApplyAndAnalyze(changes, session: session);
+        await Assert.That(outcome.Succeeded).IsTrue();
+
+        var stripped = outcome.Root! with { Extensions = [] };
+        var analysis = session.Analyze(stripped);
+        var storage = analysis.GetMetadata<StorageMappingMetadata>(stripped)?.Storage;
+        await Assert.That(storage).IsNotNull();
+        var name = storage!.Entities.Single().Columns.Single(column => column.Name == "Name");
+        await Assert.That(name.ColumnName).IsEqualTo("p_name");
+        await Assert.That(name.ColumnType).IsEqualTo("TEXT");
+    }
+
+    [Test]
+    public async Task SqlServer_VendorConventionRunsBeforeLatePrefixConvention() {
+        var longName = new string('A', 127);
+        var catalog = ProductCatalog.Catalog.With(new PrefixLibrary());
+        var options = new SessionOptions(catalog, ProductCatalog.ImplicitIds) {
+            HostIds = [PrefixId],
+        };
+        var compiled = new PolyCompiler(catalog, options).Compile($$"""
+            domain PrefixLong
+            uses sqlserver
+
+            Item: entity {
+              Name: Text column("{{longName}}")
+            }
+            """);
+
+        var errors = string.Join("; ", compiled.Diagnostics.Where(d => d.IsError).Select(d => d.Message));
+        await Assert.That(errors).IsEmpty();
+        var conventions = compiled.Session!.StorageConventions;
+        await Assert.That(conventions.Count).IsEqualTo(2);
+        await Assert.That(conventions[0]).IsTypeOf<SqlServerIdentifierConvention>();
+        await Assert.That(conventions[1]).IsTypeOf<PrefixConvention>();
+        var db = compiled.Files.Single(file => file.FileName == "PrefixLongDbContext.cs").Source;
+        await Assert.That(db).Contains($".HasColumnName(\"p_{longName}\").HasColumnType(\"nvarchar(max)\")");
+    }
+
+    [Test]
     public async Task ConventionAddedAfterVendorLoad_AppliesThroughSessionPipelineAndEmit() {
         var session = SessionBuilder.CreateEmpty()
             .WithHostTargetTypeSystem(CSharpTypeSystem.Shared)

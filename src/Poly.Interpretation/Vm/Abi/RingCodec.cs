@@ -306,7 +306,10 @@ internal static class RingCodec {
     }
 
     /// <summary>The boxed underlying value of a nullable frame slot, or null
-    /// when the handle is the absent sentinel.</summary>
+    /// when the handle is the absent sentinel. A boxed value of the wrong type fails
+    /// closed as an <see cref="InvalidCastException"/>, except the C# conversions the
+    /// frame can carry: a char widens by its code point and a native integer goes
+    /// through its word.</summary>
     public static object? ReadNullable(VmManagedObjectHeap heap, long handle, Type underlying) {
         if (handle == 0L) return null;
         var obj = heap.UnsafeGet((int)handle);
@@ -315,16 +318,35 @@ internal static class RingCodec {
             return obj;
         // IntPtr and UIntPtr are not IConvertible: a native integer goes through its word (LocalType.WordTypeOf).
         // A char is not IConvertible to IEEE or decimal: C# widens it by its code point.
-        if (obj is char code)
-            obj = (int)code;
-        if (obj is nint or nuint)
-            obj = obj is nint signed ? (long)signed : (ulong)(nuint)obj;
-        if (underlying == typeof(nint) || underlying == typeof(nuint)) {
-            var bits = obj is ulong unsigned ? unchecked((long)unsigned) : System.Convert.ToInt64(obj, System.Globalization.CultureInfo.InvariantCulture);
-            return underlying == typeof(nint) ? (nint)bits : unchecked((nuint)(ulong)bits);
+        if (obj is char code) {
+            if (underlying == typeof(nint) || underlying == typeof(nuint)) {
+                var bits = (long)code;
+                return underlying == typeof(nint) ? (nint)bits : (nuint)bits;
+            }
+            if (IsNumericUnderlying(underlying))
+                return System.Convert.ChangeType((int)code, underlying, System.Globalization.CultureInfo.InvariantCulture);
+            throw new InvalidCastException($"Cannot convert '{typeof(char)}' to '{underlying}'.");
         }
-        return System.Convert.ChangeType(obj, underlying, System.Globalization.CultureInfo.InvariantCulture);
+        if (obj is nint or nuint) {
+            var native = obj.GetType();
+            obj = obj is nint signed ? (long)signed : (ulong)(nuint)obj;
+            if (underlying == typeof(nint) || underlying == typeof(nuint)) {
+                var bits = obj is ulong unsigned ? unchecked((long)unsigned)
+                    : System.Convert.ToInt64(obj, System.Globalization.CultureInfo.InvariantCulture);
+                return underlying == typeof(nint) ? (nint)bits : unchecked((nuint)(ulong)bits);
+            }
+            if (IsNumericUnderlying(underlying))
+                return System.Convert.ChangeType(obj, underlying, System.Globalization.CultureInfo.InvariantCulture);
+            throw new InvalidCastException($"Cannot convert '{native}' to '{underlying}'.");
+        }
+        throw new InvalidCastException($"Cannot convert '{obj.GetType()}' to '{underlying}'.");
     }
+
+    private static bool IsNumericUnderlying(Type type) =>
+        type == typeof(sbyte) || type == typeof(byte) || type == typeof(short) || type == typeof(ushort)
+        || type == typeof(int) || type == typeof(uint) || type == typeof(long) || type == typeof(ulong)
+        || type == typeof(float) || type == typeof(double) || type == typeof(decimal)
+        || type == typeof(nint) || type == typeof(nuint);
 
     public static long UnboxNullable(VmManagedObjectHeap heap, long handle) {
         if (handle == 0L) return 0L;

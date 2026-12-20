@@ -129,4 +129,29 @@ public class NullableLiftedCastVmTests {
     [Test]
     public async Task ConditionalNullableIntAndLongCallArms_KeepsValue() =>
         await AssertBothSides(R7Program("var p = new P(); long? v = f ? p.M() : p.L(); return (int)(v ?? 0);"), 7);
+
+    // #1223: nullable numeric casts keep C#'s truncation toward zero and absence.
+    [Test]
+    public async Task NullableDoubleCastToNullableInt_TruncatesTowardZero() =>
+        await AssertBothSides(Program("double? d = 2.7; int? i = (int?)d; return i ?? -1;"), 2);
+
+    [Test]
+    public async Task NullableDecimalCastToNullableInt_TruncatesTowardZero() =>
+        await AssertBothSides(Program("decimal? d = 2.7m; int? i = (int?)d; return i ?? -1;"), 2);
+
+    [Test]
+    public async Task NullableFloatCastToNullableInt_TruncatesTowardZero() =>
+        await AssertBothSides(Program("float? f = 2.7f; int? i = (int?)f; return i ?? -1;"), 2);
+
+    [Test]
+    public async Task DecimalCastToNullableInt_TruncatesTowardZero() =>
+        await AssertBothSides(Program("decimal d = 2.9m; int? i = (int?)d; return i ?? -1;"), 2);
+
+    [Test]
+    public async Task NullableIntCastToNullableDouble_KeepsAbsence() =>
+        await AssertBothSides(Program("int? i = null; double? d = (double?)i; return d.HasValue ? 1 : 0;"), 0);
+
+    [Test]
+    public async Task AbsentNullableDoubleCastToNullableInt_StaysAbsent() =>
+        await AssertBothSides(Program("double? d = null; int? i = (int?)d; return i ?? -1;"), -1);
 }

@@ -1173,16 +1173,32 @@ public static partial class AbiEmitter {
 
     private static Expression ConvertArgumentWord(
         Node argument, Expression ringVar, Type? parameterClr, string callee, Context ctx) {
-        if (!RingCodec.IsStackScalar(argument, ctx.Analysis))
-            return ringVar;
+        if (!RingCodec.IsStackScalar(argument, ctx.Analysis)) {
+            var argumentClr = ctx.ClrTypeOf(argument);
+            if (parameterClr is null || argumentClr is null || argumentClr == parameterClr)
+                return ringVar;
+            return ConvertArgumentThroughValueCast(argument, ringVar, argumentClr, parameterClr, ctx);
+        }
         if (parameterClr is null)
             return Convert(Call(ctx.HeapLocal, HeapAllocate, Convert(ringVar, typeof(object))), typeof(long));
-        var argumentClr = ctx.ClrTypeOf(argument)
+        var scalarClr = ctx.ClrTypeOf(argument)
             ?? throw new VmCompileRejectedException(
                 $"cannot resolve the type of the argument for {callee}.");
-        return argumentClr == parameterClr
+        return scalarClr == parameterClr
             ? ringVar
-            : RingCodec.ToFrame(RingCodec.FromFrame(ringVar, argumentClr, parameterClr, ctx.HeapLocal), parameterClr, ctx.HeapLocal);
+            : ConvertArgumentThroughValueCast(argument, ringVar, scalarClr, parameterClr, ctx);
+    }
+
+    /// <summary>One argument word converted by the shared conversion rule table and value cast: the word is read
+    /// as the argument's type and written as the parameter's declared frame word.</summary>
+    private static Expression ConvertArgumentThroughValueCast(
+        Node argument, Expression ringVar, Type argumentClr, Type parameterClr, Context ctx) {
+        var source = Value.WithForm(LocalType.Of(argumentClr), Expression.Empty(), ringVar, null);
+        var converted = source.CastTo(
+            LocalType.Of(parameterClr), @checked: false, ctx, argument, explicitAllowed: false);
+        return converted.Type == typeof(long)
+            ? converted
+            : LocalType.Encode(converted, parameterClr, ctx.HeapLocal);
     }
 
     /// <summary>A callee parameter's storage convention, from its declaration.

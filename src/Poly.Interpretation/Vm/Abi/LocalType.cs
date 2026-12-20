@@ -34,11 +34,12 @@ internal abstract record LocalType(Type Clr) {
     /// wraps the local type of its underlying type.</summary>
     public static LocalType Of(Type clr) => Forms.GetOrAdd(clr, Create);
 
-    /// <summary>Encode <paramref name="value"/> as the frame word of <paramref name="clr"/>.</summary>
+    /// <summary>Encode <paramref name="value"/> as the frame word of <paramref name="clr"/>. A <c>long</c>
+    /// word is a frame word whose source type is not stated here: it cannot be encoded as another type.</summary>
     public static Expression Encode(Expression value, Type clr, Expression heap) {
-        if (value.Type == typeof(long) && clr != typeof(long)
-            && Nullable.GetUnderlyingType(clr) is null && clr != typeof(ulong))
-            return value;
+        if (value.Type == typeof(long) && clr != typeof(long))
+            throw new VmCompileRejectedException(
+                $"cannot encode a 'long' word as '{clr.Name}' without its source type.");
         var form = Of(clr);
         var nullableValue = Nullable.GetUnderlyingType(value.Type) is not null;
         if (value.Type != clr && value.Type != typeof(long) && !nullableValue
@@ -54,9 +55,13 @@ internal abstract record LocalType(Type Clr) {
     }
 
     /// <summary>Read an expression stored at <paramref name="storage"/> (a typed slot's
-    /// CLR type or a <c>long</c> frame word) as a CLR value of <paramref name="target"/>.</summary>
+    /// CLR type or a <c>long</c> frame word) as a CLR value of <paramref name="target"/>.
+    /// A mismatched storage/target pair fails closed.</summary>
     public static Expression ReadStorageAs(
         Expression read, Type storage, Type target, Expression heap) {
+        if (read.Type != storage)
+            throw new VmCompileRejectedException(
+                $"cannot read a '{read.Type.Name}' expression stored as '{storage.Name}'.");
         if (target == storage)
             return read;
         if (storage == typeof(long)) {
@@ -65,7 +70,13 @@ internal abstract record LocalType(Type Clr) {
         }
         if (target == typeof(long))
             return Encode(read, storage, heap);
-        return Of(storage).FromWord(read, target, heap);
+        try {
+            return Of(storage).FromWord(read, target, heap);
+        }
+        catch (InvalidOperationException exception) {
+            throw new VmCompileRejectedException(
+                $"cannot read a '{storage.Name}' slot as '{target.Name}'.", exception);
+        }
     }
 
     /// <summary>The frame word for a runtime value stored where <paramref name="declared"/> is the static type, encoded
@@ -225,13 +236,15 @@ internal abstract record LocalType(Type Clr) {
 
     /// <summary><paramref name="value"/> as the number <paramref name="target"/>
     /// denotes. A word widens to <c>double</c>. A <c>double</c> truncates. This
-    /// is not the IEEE bitcast.</summary>
+    /// is not the IEEE bitcast. Any target other than the supported numeric types
+    /// fails closed.</summary>
     public static Expression Numeric(Expression value, Type target) =>
         value.Type == target ? value
         : target == typeof(double) ? Convert(value, typeof(double))
         : target == typeof(float) ? Convert(Convert(value, typeof(double)), typeof(float))
         : target == typeof(int) ? Convert(value, typeof(int))
-        : Convert(Convert(value, typeof(double)), typeof(long));
+        : target == typeof(long) ? Convert(Convert(value, typeof(double)), typeof(long))
+        : throw new VmCompileRejectedException($"cannot numerically convert to '{target.Name}'.");
 
     public abstract Expression ToFrame(Expression value, Expression heap);
 
@@ -452,8 +465,16 @@ internal abstract record LocalType(Type Clr) {
         public override Expression FromWord(Expression word, Type target, Expression heap) {
             if (Nullable.GetUnderlyingType(target) is not null)
                 return RingCodec.UnboxToNullable(word, target, heap);
-            if (target == typeof(long))
+            if (target == typeof(long)) {
+                // Only a reference type is a handle; a boxed value type's word is not the value's long form.
+                if (Clr.IsValueType)
+                    throw new VmCompileRejectedException(
+                        $"cannot read a '{Clr.Name}' handle as 'long'.");
                 return RingCodec.ToWord(word);
+            }
+            if (word.Type != typeof(long))
+                throw new VmCompileRejectedException(
+                    $"cannot read a '{word.Type.Name}' slot as '{Clr.Name}'.");
             return Convert(RingCodec.DerefObject(heap, word), target);
         }
     }

@@ -15,14 +15,17 @@ namespace Poly.Tests.Interpretation.Vm.Abi;
 /// two forms; raw word/typed-slot bridges stay inside the value handle and codec.
 /// </summary>
 public class ValueCastTests {
+    private static AbiEmitter.Context Context() =>
+        new() { Analysis = CSharpInterpreter.Analyze(new Constant(0)) };
+
     private static TOut Cast<TIn, TOut>(TIn value, bool @checked = false) {
-        var ctx = new AbiEmitter.Context();
+        var ctx = Context();
         var input = Expression.Parameter(typeof(TIn), "value");
         var source = Value.WithForm(LocalType.Of(typeof(TIn)), Expression.Empty(), input, null);
         var emitted = source.CastTo(LocalType.Of(typeof(TOut)), @checked, ctx);
         var result = Nullable.GetUnderlyingType(typeof(TOut)) is not null
             ? emitted
-            : LocalType.ReadStorageAs(emitted, typeof(long), typeof(TOut), ctx.HeapLocal);
+            : LocalType.ReadStorageAs(emitted, emitted.Type, typeof(TOut), ctx.HeapLocal);
         var compiled = Expression.Lambda<Func<TIn, VmManagedObjectHeap?, TOut>>(
             result, input, ctx.HeapLocal).Compile();
         return compiled(value, null!);
@@ -52,7 +55,7 @@ public class ValueCastTests {
 
     [Test]
     public async Task Conversion_Unsupported_FailsClosedWithPosition() {
-        var ctx = new AbiEmitter.Context();
+        var ctx = Context();
         var operand = new Constant(1.5m);
         var source = Value.WithForm(
             LocalType.Of(typeof(decimal)), Expression.Empty(), Expression.Constant(1.5m), null);
@@ -121,6 +124,26 @@ public class ValueCastTests {
         await Assert.That(IntFromWord).IsEqualTo(42);
         await Assert.That(WordFromIntSlot).IsEqualTo(7L);
         await Assert.That(DoubleFromBits).IsEqualTo(1.5);
+    }
+
+    [Test]
+    public async Task Codec_MismatchedPairs_FailClosed() {
+        var heap = Expression.Parameter(typeof(VmManagedObjectHeap), "heap");
+        await Assert.That(() => LocalType.ReadStorageAs(
+                Expression.Constant(7, typeof(int)), typeof(int), typeof(string), heap))
+            .Throws<VmCompileRejectedException>();
+        await Assert.That(() => ValueCast.EncodeTarget(
+                Expression.Constant(7L), LocalType.Of(typeof(int)), Context()))
+            .Throws<VmCompileRejectedException>();
+        await Assert.That(() => LocalType.Numeric(Expression.Constant(7), typeof(decimal)))
+            .Throws<VmCompileRejectedException>();
+        await Assert.That(() => LocalType.Of(typeof(decimal)).FromWord(
+                Expression.Constant(7L), typeof(long), heap))
+            .Throws<VmCompileRejectedException>();
+        using var store = new VmManagedObjectHeap();
+        var handle = store.Allocate(7);
+        await Assert.That(() => RingCodec.ReadNullable(store, handle, typeof(string)))
+            .Throws<InvalidCastException>();
     }
 
 }

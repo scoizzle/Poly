@@ -268,11 +268,13 @@ internal static class ValueConversionEmitter {
         }
     }
 
-    /// <summary>Convert <paramref name="source"/> and store it in <paramref name="destination"/>.</summary>
+    /// <summary>Convert <paramref name="source"/> and store it in <paramref name="destination"/>.
+    /// The source's producing code runs once before the read and store.</summary>
     public static Expression Write(
         EmitterValue source, LocalType destinationForm, SlotLocation destination, AbiEmitter.Context ctx) {
         var shaped = ShapeConvert(source, destinationForm, ctx);
-        return destination.WriteValue(ctx, destinationForm, shaped);
+        var store = destination.WriteValue(ctx, destinationForm, shaped);
+        return source.HasCode ? Block(source.Code, store) : store;
     }
 
     private static Expression ShapeConvert(

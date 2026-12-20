@@ -204,6 +204,22 @@ public class EmitterValueConversionTests {
         Expression.Lambda<Action<VmManagedObjectHeap>>(write, ctx.HeapLocal).Compile()(null!);
         await Assert.That(cell[0]).IsEqualTo(7L);
     }
+
+    [Test]
+    public async Task ValueLayer_WriteTo_EvaluatesProducingCodeOnce() {
+        var sourceCell = new long[1];
+        var destinationCell = new long[1];
+        var sourceArray = Expression.ArrayAccess(Expression.Constant(sourceCell), Expression.Constant(0));
+        var code = Expression.Assign(sourceArray, Expression.Add(sourceArray, Expression.Constant(1L)));
+        var read = Expression.Add(sourceArray, Expression.Constant(41L));
+        var source = new EmitterValue(LocalType.Of(typeof(long)), code, read, null);
+        var ctx = new AbiEmitter.Context();
+        var destination = new SlotLocation.Cell(Expression.Constant(destinationCell));
+        var write = source.WriteTo(destination, LocalType.Of(typeof(long)), ctx);
+        Expression.Lambda<Action<VmManagedObjectHeap>>(write, ctx.HeapLocal).Compile()(null!);
+        await Assert.That(sourceCell[0]).IsEqualTo(1L).Because("the producing code runs once");
+        await Assert.That(destinationCell[0]).IsEqualTo(42L).Because("the read runs after the code");
+    }
 }
 
 /// <summary>VM + printed-C# cast probes for conversions owned by the value layer.</summary>

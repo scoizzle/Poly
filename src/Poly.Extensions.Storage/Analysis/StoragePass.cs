@@ -57,12 +57,14 @@ public sealed class StoragePass : INodeAnalyzer {
             return;
         }
 
+        // Read the bound session at Analyze time, not Register time, so conventions added
+        // after the vendor/library registered are part of this compilation's meaning.
         var typeMaps = _typeMaps;
         var conventions = _conventions;
-        if (typeMaps is null && domain.Extensions.Count > 0) {
+        if ((typeMaps is null || conventions is null) && domain.Extensions.Count > 0) {
             var session = RuntimeAnalysisCache.Session(domain);
-            typeMaps = session.StorageTypeMaps;
-            conventions = session.StorageConventions;
+            typeMaps ??= session.StorageTypeMaps;
+            conventions ??= session.StorageConventions;
         }
 
         var analyzer = new StorageAnalyzer(domain, context: context, analysis: _analysis, typeMaps: typeMaps, conventions: conventions);

@@ -22,7 +22,7 @@ public sealed class SqlServerLibrary : IDomainLibrary, ILibrarySelectionRuleProv
         var maps = builder.StorageTypeMaps;
         SqlServerDefaults.ApplyTypeMaps(maps);
         builder.AddStorageConvention(new SqlServerIdentifierConvention());
-        builder.AddAnalyzer(new StoragePass(maps, builder.StorageConventions));
+        builder.AddAnalyzer(new StoragePass());
         builder.AddAnalyzer(new PersistenceSurfacePass());
         builder.AddConstraintCompiler(new UniqueConstraintCompiler(Id));
         if (_contributor is not null)

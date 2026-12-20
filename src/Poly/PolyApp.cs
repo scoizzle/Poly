@@ -159,7 +159,7 @@ internal static class PolyApp {
             .Where(item => item.Path.EndsWith(".cs", StringComparison.Ordinal))
             .GroupBy(item => item.Unit, (IEqualityComparer<CompileResult>)ReferenceEqualityComparer.Instance)) {
             var requirement = CSharpHostDependencies.Requirement(
-                group.Select(item => item.Path).ToList(), ProviderOf(group.Key));
+                group.Select(item => item.Path).ToList(), ExtensionIdsOf(group.Key));
             if (!requirements.Contains(requirement, StringComparer.Ordinal))
                 requirements.Add(requirement);
         }
@@ -168,17 +168,8 @@ internal static class PolyApp {
             : $" Compile them against {string.Join(" and ", requirements)}.";
     }
 
-    private static string? ProviderOf(CompileResult unit) {
-        var extensions = unit.Domain?.Extensions ?? unit.Session?.Extensions;
-        if (extensions is null)
-            return null;
-        foreach (var id in extensions) {
-            if (string.Equals(id, "sqlite", StringComparison.Ordinal)
-                || string.Equals(id, "sqlserver", StringComparison.Ordinal))
-                return id;
-        }
-        return null;
-    }
+    private static IReadOnlyList<string> ExtensionIdsOf(CompileResult unit) =>
+        unit.Domain?.Extensions ?? unit.Session?.Extensions ?? [];
 
     /// <summary>Plans every write before any happens. Returns false after recording an error.</summary>
     private static bool Plan(

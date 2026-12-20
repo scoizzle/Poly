@@ -528,7 +528,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         return new PolyResponse(
             Ok: true,
             Summary: normalized == "csharp"
-                ? $"Exported csharp ({bytes} bytes); compile it against {CSharpHostDependencies.Requirement(ExportFileNames(response), ProviderOf(workspaceState.Domain.Extensions))}."
+                ? $"Exported csharp ({bytes} bytes); compile it against {CSharpHostDependencies.Requirement(ExportFileNames(response), workspaceState.Domain.Extensions)}."
                 : $"Exported {normalized} ({bytes} bytes).",
             Findings: [],
             Data: data,
@@ -839,15 +839,6 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
     private static IReadOnlyList<string> ExportFileNames(DomainToolResponse response) {
         var files = JsonSerializer.SerializeToNode(response.Data)?["files"] as JsonArray;
         return files?.Select(file => file?.GetValue<string>()).OfType<string>().ToList() ?? [];
-    }
-
-    private static string? ProviderOf(IEnumerable<string> extensionIds) {
-        foreach (var id in extensionIds) {
-            if (string.Equals(id, "sqlite", StringComparison.Ordinal)
-                || string.Equals(id, "sqlserver", StringComparison.Ordinal))
-                return id;
-        }
-        return null;
     }
 
     private static string Required(JsonElement step, string name) =>

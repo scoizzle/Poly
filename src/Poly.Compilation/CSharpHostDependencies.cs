@@ -24,24 +24,17 @@ public static class CSharpHostDependencies {
             .FirstOrDefault(name => name is not null && name.EndsWith("DbContext.cs", StringComparison.Ordinal));
 
     /// <summary>
-    /// The references a successful C# export needs, naming the DbContext file when one is among
-    /// <paramref name="fileNames"/>. Names may be bare file names or paths.
-    /// </summary>
-    public static string Requirement(IEnumerable<string> fileNames) =>
-        Requirement(fileNames, hostProvider: null);
-
-    /// <summary>
     /// The references a successful C# export needs, naming the DbContext file or the HTTP host
-    /// package. <paramref name="hostProvider"/> is the domain's storage vendor: <c>sqlite</c>,
-    /// <c>sqlserver</c>, or null/generic for the in-memory fallback. SQLite and SQL Server bring
-    /// EF Core and Relational; the generic in-memory provider does not bring Relational, so a
-    /// generic host names both packages. A DbContext without a host needs Relational for its
-    /// generated model APIs.
+    /// package. <paramref name="extensionIds"/> are the domain's loaded extension ids: the first
+    /// <c>sqlite</c> or <c>sqlserver</c> vendor selects that provider package, which already
+    /// brings EF Core and Relational; with no vendor the generic in-memory fallback names both
+    /// InMemory and Relational because InMemory does not bring Relational. A DbContext without a
+    /// host needs Relational for its generated model APIs. Names may be bare file names or paths.
     /// </summary>
-    public static string Requirement(IEnumerable<string> fileNames, string? hostProvider) {
+    public static string Requirement(IEnumerable<string> fileNames, IEnumerable<string> extensionIds) {
         var names = fileNames.ToList();
         if (HostFileName(names) is not null)
-            return $"a {TargetFramework} web project (+ {ProviderPackages(hostProvider)} for Program.cs)";
+            return $"a {TargetFramework} web project (+ {ProviderPackages(extensionIds)} for Program.cs)";
         var dbContext = DbContextFileName(names);
         return dbContext is null
             ? $"a {TargetFramework} project"
@@ -53,10 +46,13 @@ public static class CSharpHostDependencies {
             .Select(Path.GetFileName)
             .FirstOrDefault(name => name is not null && string.Equals(name, "Program.cs", StringComparison.Ordinal));
 
-    private static string ProviderPackages(string? hostProvider) =>
-        hostProvider?.Trim().ToLowerInvariant() switch {
-            "sqlite" => "Microsoft.EntityFrameworkCore.Sqlite",
-            "sqlserver" => "Microsoft.EntityFrameworkCore.SqlServer",
-            _ => "Microsoft.EntityFrameworkCore.InMemory and Microsoft.EntityFrameworkCore.Relational",
-        };
+    private static string ProviderPackages(IEnumerable<string> extensionIds) {
+        foreach (var id in extensionIds) {
+            if (string.Equals(id, "sqlite", StringComparison.Ordinal))
+                return "Microsoft.EntityFrameworkCore.Sqlite";
+            if (string.Equals(id, "sqlserver", StringComparison.Ordinal))
+                return "Microsoft.EntityFrameworkCore.SqlServer";
+        }
+        return "Microsoft.EntityFrameworkCore.InMemory and Microsoft.EntityFrameworkCore.Relational";
+    }
 }

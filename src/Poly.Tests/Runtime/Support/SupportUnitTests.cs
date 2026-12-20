@@ -78,15 +78,15 @@ public class SupportUnitTests {
         var running = new System.Runtime.Versioning.FrameworkName(AppContext.TargetFrameworkName!);
         var tfm = $"net{running.Version.Major}.{running.Version.Minor}";
         await Assert.That(Poly.Compilation.CSharpHostDependencies.TargetFramework).IsEqualTo(tfm);
-        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement([]))
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement([], []))
             .IsEqualTo($"a {tfm} project");
-        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(["Widget.cs"]))
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(["Widget.cs"], []))
             .IsEqualTo($"a {tfm} project");
         await Assert.That(Poly.Compilation.CSharpHostDependencies.RequiresEntityFrameworkCore(["Widget.cs"])).IsFalse();
         await Assert.That(Poly.Compilation.CSharpHostDependencies.RequiresEntityFrameworkCore([])).IsFalse();
 
         // A DbContext without a host needs Relational for its generated model APIs (#1237).
-        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(["src/ShopDbContext.cs", "Widget.cs"]))
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(["src/ShopDbContext.cs", "Widget.cs"], []))
             .IsEqualTo($"a {tfm} project (+ Microsoft.EntityFrameworkCore.Relational for ShopDbContext.cs)");
         await Assert.That(Poly.Compilation.CSharpHostDependencies.RequiresEntityFrameworkCore(["src/ShopDbContext.cs", "Widget.cs"])).IsTrue();
     }
@@ -100,14 +100,14 @@ public class SupportUnitTests {
         string[] files = ["Program.cs", "src/ShopDbContext.cs", "Widget.cs"];
 
         await Assert.That(Poly.Compilation.CSharpHostDependencies.RequiresEntityFrameworkCore(files)).IsTrue();
-        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(files, "sqlite"))
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(files, ["sqlite"]))
             .IsEqualTo($"a {tfm} web project (+ Microsoft.EntityFrameworkCore.Sqlite for Program.cs)");
-        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(files, "sqlserver"))
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(files, ["sqlserver"]))
             .IsEqualTo($"a {tfm} web project (+ Microsoft.EntityFrameworkCore.SqlServer for Program.cs)");
         // The generic in-memory provider does not bring Relational, so a generic host names both.
-        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(files, null))
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(files, []))
             .IsEqualTo($"a {tfm} web project (+ Microsoft.EntityFrameworkCore.InMemory and Microsoft.EntityFrameworkCore.Relational for Program.cs)");
-        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(files, "generic"))
+        await Assert.That(Poly.Compilation.CSharpHostDependencies.Requirement(files, ["generic"]))
             .IsEqualTo($"a {tfm} web project (+ Microsoft.EntityFrameworkCore.InMemory and Microsoft.EntityFrameworkCore.Relational for Program.cs)");
     }
 

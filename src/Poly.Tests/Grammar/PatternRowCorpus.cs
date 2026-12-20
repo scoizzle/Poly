@@ -115,6 +115,9 @@ internal static class PatternRowCorpus {
         new("unit src/Poly.Tests/Interpretation/ShadowedVariableVmTests.cs: var s = 1000; var n = ((long s) => ((long s) => s + 1)(5) + …",
             "CSharpWriter rejected Lambda (NodeId …): a lambda used as a callee needs a delegate type to cast to, and its result type did not resolve.",
             NoDelegateTypeOwner),
+        new("unit src/Poly.Tests/Interpretation/NullableLiftedCastVmTests.cs: int? a = 3; return (int)(((long? x) => x)(a) ?? 0);",
+            "CSharpWriter rejected Lambda (NodeId …): a lambda used as a callee needs a delegate type to cast to, and its result type did not resolve.",
+            NoDelegateTypeOwner),
     ];
 
     private static readonly Lazy<(IReadOnlyList<PrintObservation> Observations, IReadOnlyList<PatternRowRefusal> Refusals)> Driven =

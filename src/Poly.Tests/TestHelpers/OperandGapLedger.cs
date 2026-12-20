@@ -45,7 +45,7 @@ public static class KnownOperandGaps {
         new(812, "T-22", "ThrowExpression", "NumberOperand", "analysis=unchanged;compile=ok"),
         new(812, "T-22", "ThrowStatement", "NumberOperand", "analysis=unchanged;compile=ok"),
         new(812, "T-22", "TypeAs", "NumberToText", "analysis=unchanged;compile=ok"),
-        new(812, "T-22", "TypeCast", "EntityToNumber", "analysis=unchanged;compile=ok"),
+        new(812, "T-22", "TypeCast", "EntityToNumber", "analysis=unchanged;compile=backstop"),
         new(812, "T-22", "UsingStatement", "NumberResource", "analysis=unchanged;compile=ok"),
         new(812, "T-22", "WhileLoop", "NumberCondition", "analysis=unchanged;compile=ok"),
     ];

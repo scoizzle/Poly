@@ -157,13 +157,11 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     /// conversion from the element type to <c>V</c>, as in C#.</summary>
     private static bool CanConvert(ITypeSystem system, ITypeDefinition from, ITypeDefinition to) => IsImplicitlyConvertible(system, from, to);
 
-    /// <summary>True when <paramref name="system"/> converts <paramref name="from"/> to <paramref name="to"/> implicitly:
-    /// identity, reference/boxing, nullable lifting, or a built-in numeric conversion. The target type system answers it
-    /// (<see cref="ITypeSystem.IsAssignableWithoutConversion"/>, <see cref="ITypeSystem.Conversion"/>), so the analysis
-    /// keeps no CLR type table of its own. This is a language rule, not a storage rule.</summary>
+    /// <summary>True when <paramref name="system"/> converts <paramref name="from"/> to <paramref name="to"/> implicitly,
+    /// as the conversion rule table (<see cref="ConversionRules"/>) states it from the platform's answers. This is a
+    /// language rule, not a storage rule.</summary>
     internal static bool IsImplicitlyConvertible(ITypeSystem system, ITypeDefinition from, ITypeDefinition to) =>
-        system.IsAssignableWithoutConversion(to, from)
-        || system.Conversion(from, to) is { Kind: ConversionOperatorKind.Implicit };
+        ConversionRules.Classify(system, from, to, explicitAllowed: false).Exists;
 
 
     /// <summary>
@@ -714,21 +712,20 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
 
         var destDef = context.TypeSystem.ClrDefinitionOf(priorType);
         var srcDef = context.TypeSystem.ClrDefinitionOf(rhsType);
+        var classification = destDef is not null && srcDef is not null
+            ? ConversionRules.Classify(context.TypeSystem, srcDef, destDef, explicitAllowed: false)
+            : ConversionClassification.None;
         // An implicit native-integer conversion has no method: the tree states it as a cast, which the emitter executes
         // through the word type (a nuint widening to double or decimal is unsigned; a decimal store is a handle).
-        if (destDef is not null && srcDef is not null && !destDef.IsAssignableFrom(srcDef, context.TypeSystem)
-            && context.TypeSystem.Rule<INumericConversionRules>()?.ImplicitConversion(destDef, srcDef, context.TypeSystem) is ConversionOperatorKind.Implicit) {
-            var cast = new TypeCast(assignment.Value, new TypeDefinitionReference(destDef));
-            context.SetResolvedType(cast, destDef);
+        if (classification.Kind is ConversionKind.NativeInteger) {
+            var cast = new TypeCast(assignment.Value, new TypeDefinitionReference(destDef!));
+            context.SetResolvedType(cast, destDef!);
             var stated = assignment with { Value = cast };
-            context.SetResolvedType(stated, destDef);
+            context.SetResolvedType(stated, destDef!);
             Replace(context, assignment, stated);
             return;
         }
-        bool convertible = rhsType == priorType
-            || (destDef is not null && srcDef is not null
-                && (IsImplicitlyConvertible(context.TypeSystem, srcDef, destDef) || destDef.IsAssignableFrom(srcDef, context.TypeSystem)));
-        if (convertible) {
+        if (rhsType == priorType || classification.Exists) {
             if (destDef is not null && srcDef is not null)
                 RewriteAssignmentConversion(context, assignment, destDef, srcDef);
             return;
@@ -768,66 +765,42 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
                     ?? (dest is not null ? context.TypeSystem.ClrDefinitionOf(dest) : null);
         var srcDef = context.GetResolvedType(typeCast.Operand)
             ?? (source is not null ? context.TypeSystem.ClrDefinitionOf(source) : null);
-        if (destDef is not null && srcDef is not null) {
-            // A native-integer cast is the platform's own conversion: the emitter converts through the word type, never
-            // through IntPtr's declared operator or a Convert.To* overload pick.
-            if (context.TypeSystem.Rule<INumericConversionRules>()?.ImplicitConversion(destDef, srcDef, context.TypeSystem) is not null)
-                return;
-            if (RewriteOperatorConversion(context, typeCast, typeCast.Operand, destDef, srcDef, implicitOnly: false))
-                return;
-            if (destDef.IsAssignableFrom(srcDef, context.TypeSystem))
-                return;
-            if (srcDef.IsAssignableFrom(destDef, context.TypeSystem))
-                return;
-            if ((context.TypeSystem.NullableOf(srcDef) is not null
-                    || context.TypeSystem.NullableOf(destDef) is not null)
-                && UncheckedIntegerCast(context.TypeSystem, typeCast, srcDef, destDef))
-                return;
-            var srcCat = CategoryOf(context.TypeSystem, srcDef);
-            var destCat = CategoryOf(context.TypeSystem, destDef);
-            bool srcNumeric = IsNumericLike(context.TypeSystem, srcDef);
-            bool destNumeric = IsNumericLike(context.TypeSystem, destDef);
-            if ((srcNumeric && destNumeric)
-                || (srcCat is Cat.Enum && destNumeric)
-                || (srcNumeric && destCat is Cat.Enum)) {
-                // Convert.ToInt16 throws. An unchecked C# cast wraps, and the emitter
-                // compiles that cast. A checked cast keeps Convert.To*, which throws.
-                if (UncheckedIntegerCast(context.TypeSystem, typeCast, srcDef, destDef))
-                    return;
-                if (TryRewriteNumericConvert(context, typeCast, typeCast.Operand, destDef, srcDef))
-                    return;
-            }
-        }
         if (srcDef is null || destDef is null)
             return;
-        if (TypeDefinitionExtensions.IsSameType(srcDef, destDef))
-            return;
-
-        var sc = CategoryOf(context.TypeSystem, srcDef);
-        var dc = CategoryOf(context.TypeSystem, destDef);
-        if (sc is Cat.Unknown or Cat.Null || dc is Cat.Unknown or Cat.Null)
-            return;
-        if (sc is Cat.Number && dc is Cat.Number) {
-            if (UncheckedIntegerCast(context.TypeSystem, typeCast, srcDef, destDef))
+        var classification = ConversionRules.Classify(context.TypeSystem, srcDef, destDef, explicitAllowed: true);
+        switch (classification.Kind) {
+            case ConversionKind.None:
+                // Preserve the category table's acceptance of a definition it cannot categorize (a synthetic
+                // collection, an array, a foreign or host type); the value emitter still fails closed on a pair it
+                // cannot execute.
+                var sourceCategory = CategoryOf(context.TypeSystem, srcDef);
+                var targetCategory = CategoryOf(context.TypeSystem, destDef);
+                if (sourceCategory is Cat.Unknown or Cat.Null || targetCategory is Cat.Unknown or Cat.Null)
+                    return;
+                Report(context, typeCast,
+                    $"cannot convert '{srcDef.Name}' to '{destDef.Name}'");
                 return;
-            if (TryRewriteNumericConvert(context, typeCast, typeCast.Operand, destDef, srcDef))
+            case ConversionKind.Declared:
+                // Only a direct declared conversion is stated as its member call; a lifted or unwrapped one keeps its
+                // cast so the value emitter preserves absence and C# rounding/checked semantics.
+                if (classification.Method is not null
+                    && RewriteOperatorConversion(context, typeCast, typeCast.Operand, destDef, srcDef, implicitOnly: false))
+                    return;
+                Report(context, typeCast,
+                    $"cannot convert '{srcDef.Name}' to '{destDef.Name}'");
                 return;
-            Report(context, typeCast,
-                $"cannot convert '{srcDef.Name}' to '{destDef.Name}'");
-            return;
+            case ConversionKind.Identity:
+            case ConversionKind.ReferenceOrBoxing:
+            case ConversionKind.ExplicitReference:
+            case ConversionKind.NullableLift:
+            case ConversionKind.NullableUnwrap:
+            case ConversionKind.NullableLifted:
+            case ConversionKind.Numeric:
+            case ConversionKind.NativeInteger:
+            case ConversionKind.EnumNumeric:
+                // Left as a TypeCast: the value emitter executes the conversion the table classified.
+                return;
         }
-        if (dc is Cat.Enum && sc is Cat.Number)
-            return;
-        if (sc is Cat.Enum && dc is Cat.Number) {
-            if (TryRewriteNumericConvert(context, typeCast, typeCast.Operand, destDef, srcDef))
-                return;
-            Report(context, typeCast,
-                $"cannot convert '{srcDef.Name}' to '{destDef.Name}'");
-            return;
-        }
-
-        Report(context, typeCast,
-            $"cannot convert '{srcDef.Name}' to '{destDef.Name}'");
     }
 
     private void RewriteInvokeArgumentConversions(AnalysisContext context, Invoke invoke) {
@@ -1110,90 +1083,11 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         return true;
     }
 
-    private static bool TryRewriteNumericConvert(
-        AnalysisContext context, Node original, Node value, ITypeDefinition destDef, ITypeDefinition srcDef) {
-        var destClr = destDef.GetRuntimeType() ?? (destDef as IClrTypeDefinition)?.RuntimeType;
-        var srcClr = srcDef.GetRuntimeType() ?? (srcDef as IClrTypeDefinition)?.RuntimeType;
-        if (destClr is null)
-            return false;
-        var underlying = Nullable.GetUnderlyingType(destClr) ?? destClr;
-        if (ClrConvertMethods.NameOf(underlying) is not { } name)
-            return false;
-        var convertDef = context.TypeSystem.ClrDefinitionOf(typeof(Convert));
-        if (convertDef is null)
-            return false;
-        Node source = value;
-        var sourceDef = srcDef;
-        var underlyingDefinition = context.TypeSystem.NullableOf(destDef) ?? destDef;
-        if (srcClr is not null && IsIeeeFloating(context.TypeSystem, srcDef) && IsIntegerType(context.TypeSystem, underlyingDefinition)) {
-            var doubleDef = context.TypeSystem.ClrDefinitionOf(typeof(double));
-            var mathDef = context.TypeSystem.ClrDefinitionOf(typeof(Math));
-            if (doubleDef is null || mathDef is null)
-                return false;
-            if (srcClr != typeof(double)) {
-                var toDouble = convertDef.FindMatchingMethodOverloads("ToDouble", [srcDef], context.TypeSystem).FirstOrDefault();
-                if (toDouble is null)
-                    return false;
-                source = StampStaticInvoke(context, toDouble, value);
-                sourceDef = doubleDef;
-            }
-            var truncate = mathDef.FindMatchingMethodOverloads("Truncate", [doubleDef], context.TypeSystem).FirstOrDefault();
-            if (truncate is null)
-                return false;
-            source = StampStaticInvoke(context, truncate, source);
-            sourceDef = doubleDef;
-        }
-        var method = convertDef.FindMatchingMethodOverloads(name, [sourceDef], context.TypeSystem).FirstOrDefault();
-        if (method is null)
-            return false;
-        var invoke = StampStaticInvoke(context, method, source);
-        if (!underlying.IsValueType || destClr == underlying) {
-            Replace(context, original, invoke);
-            return true;
-        }
-        var nullableDef = context.TypeSystem.ClrDefinitionOf(destClr);
-        if (nullableDef is not null
-            && TryConversionInvoke(context, invoke, nullableDef, method.MemberTypeDefinition, implicitOnly: true)
-                is { } boxed) {
-            Replace(context, original, boxed);
-            return true;
-        }
-        Replace(context, original, invoke);
-        return true;
-    }
-
     private static void Replace(AnalysisContext context, Node original, Node replacement) {
         context.SetNodeReplacement(original, replacement);
         if (context.GetResolvedType(replacement) is { } resolved)
             context.SetResolvedType(original, resolved);
     }
-
-    private static bool IsIeeeFloating(ITypeSystem system, ITypeDefinition? definition) =>
-        ShapeOf(system, definition) is PrimitiveShape.Float32 or PrimitiveShape.Float64;
-
-    /// <summary>An unchecked cast between integer widths. The emitter narrows it;
-    /// <see cref="Convert"/> would throw instead of wrapping.</summary>
-    private static bool UncheckedIntegerCast(ITypeSystem system, TypeCast typeCast, ITypeDefinition? source, ITypeDefinition? dest) {
-        if (typeCast.IsChecked || source is null || dest is null)
-            return false;
-        var sourceNullable = system.NullableOf(source);
-        var destNullable = system.NullableOf(dest);
-        if (IsEnumType(system, source) || IsEnumType(system, dest)
-            || (sourceNullable is not null && IsEnumType(system, sourceNullable))
-            || (destNullable is not null && IsEnumType(system, destNullable)))
-            return IsIntegerType(system, source) && IsIntegerType(system, dest);
-        return IsIntegerType(system, sourceNullable ?? source)
-            && IsIntegerType(system, destNullable ?? dest);
-    }
-
-    /// <summary>An integer width, char included, and an enum (an enum is integral: its underlying type is an integer).
-    /// The platform names the primitive, so this is not a CLR listing.</summary>
-    private static bool IsIntegerType(ITypeSystem system, ITypeDefinition? definition) =>
-        definition is not null
-        && (ShapeOf(system, definition) is PrimitiveShape.SByte or PrimitiveShape.Byte or PrimitiveShape.Int16
-                or PrimitiveShape.UInt16 or PrimitiveShape.Int32 or PrimitiveShape.UInt32 or PrimitiveShape.Int64
-                or PrimitiveShape.UInt64 or PrimitiveShape.Character
-            || IsEnumType(system, definition));
 
     /// <summary>The Date-offset fence's amount conversion; its <c>Convert.To*</c> fallback is a private conversion rule. Removed by T-10.</summary>
     private static Node? CoerceTo(AnalysisContext context, Node value, ITypeDefinition destDef) {

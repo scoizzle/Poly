@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Linq.Expressions;
 using System.Reflection;
 
@@ -10,10 +11,10 @@ using static System.Linq.Expressions.Expression;
 
 namespace Poly.Interpretation.Vm.Abi;
 
-/// <summary>The one cast conversion path for a <see cref="Value"/>: validity and kind
-/// come from the front end's <see cref="ITypeSystem"/> and the two forms, and this
-/// class emits the translation directly. A cast result is a typed nullable expression
-/// when the target is nullable, otherwise the target frame word.</summary>
+/// <summary>The one cast conversion path for a <see cref="Value"/>: the conversion rule table
+/// (<see cref="ConversionRules"/>) decides validity and kind from the front end's
+/// <see cref="ITypeSystem"/> and the two forms, and this class emits the translation directly. A cast result is a
+/// typed nullable expression when the target is nullable, otherwise the target frame word.</summary>
 internal static class ValueCast {
     private static readonly MethodInfo CastAbiInfo =
         Ref.Method((Expression<Func<VmManagedObjectHeap, long, Type, long>>)((h, r, t) => RingCodec.Cast(h, r, t)));
@@ -21,165 +22,167 @@ internal static class ValueCast {
         Ref.Method((Expression<Func<VmManagedObjectHeap, long, Type, object?>>)((h, r, t) => RingCodec.CastToNullable(h, r, t)));
 
     public static Expression Cast(
-        Value source, LocalType target, bool @checked, AbiEmitter.Context ctx, Node? at) {
+        Value source, LocalType target, bool @checked, AbiEmitter.Context ctx, Node? at,
+        bool explicitAllowed = true) {
         var s = source.Form ?? throw Unsupported(source.ClrType.Name, target.Clr.Name, at);
         var sClr = s.Clr;
         var tClr = target.Clr;
-        if (sClr == tClr)
-            return source.ReadAs(tClr, ctx);
-        if (IsAssignableWithoutConversion(ctx.Analysis?.TypeSystem, sClr, tClr)) {
-            if (!s.IsNullable && target.IsNullable && sClr.IsValueType)
+        var system = ctx.Analysis?.TypeSystem
+            ?? throw new VmCompileRejectedException("cannot convert without an analysis type system.", at: at);
+        var sourceDef = system.ClrDefinitionOf(sClr)
+            ?? throw Unsupported(sClr.Name, tClr.Name, at);
+        var targetDef = system.ClrDefinitionOf(tClr)
+            ?? throw Unsupported(sClr.Name, tClr.Name, at);
+        var classification = ConversionRules.Classify(system, sourceDef, targetDef, explicitAllowed);
+        switch (classification.Kind) {
+            case ConversionKind.Identity:
+                return source.ReadAs(tClr, ctx);
+            case ConversionKind.NullableLift:
                 return LiftNullable(source.ReadAs(sClr, ctx), tClr, Nullable.GetUnderlyingType(tClr)!);
-            if (s.Kind == ValueRepresentationKind.StackScalar && target.Kind == ValueRepresentationKind.HeapRef)
-                return EncodeTarget(Convert(source.ReadAs(sClr, ctx), typeof(object)), target, ctx);
-            return source.ReadAs(typeof(long), ctx);
-        }
-        var su = Nullable.GetUnderlyingType(sClr);
-        var tu = Nullable.GetUnderlyingType(tClr);
-        if (su is not null && tu is not null)
-            return ConvertNullable(source.ReadAs(sClr, ctx), sClr, target, @checked, ctx, at);
-        if (su is not null) {
-            var present = Property(source.ReadAs(sClr, ctx), "Value");
-            var converted = ConvertClr(present, su, tClr, @checked, ctx, at);
-            return EncodeTarget(converted, target, ctx);
-        }
-        if (tu is not null) {
-            if (!sClr.IsValueType) {
-                var handle = source.ReadAs(typeof(long), ctx);
-                return Convert(
-                    Call(null, CastToNullableAbiInfo, ctx.HeapLocal, handle, Constant(tClr, typeof(Type))),
-                    tClr);
+            case ConversionKind.ReferenceOrBoxing:
+                if (s.Kind == ValueRepresentationKind.StackScalar && target.Kind == ValueRepresentationKind.HeapRef)
+                    return EncodeTarget(Convert(source.ReadAs(sClr, ctx), typeof(object)), target, ctx);
+                return source.ReadAs(typeof(long), ctx);
+            case ConversionKind.ExplicitReference:
+                return CastReference(source, target, ctx);
+            case ConversionKind.NullableUnwrap: {
+                var present = Property(source.ReadAs(sClr, ctx), "Value");
+                var converted = ConvertScalar(
+                    present, Nullable.GetUnderlyingType(sClr)!, tClr,
+                    classification.Inner, classification.Method, @checked, ctx, at);
+                return EncodeTarget(converted, target, ctx);
             }
-            var converted = ConvertClr(source.ReadAs(sClr, ctx), sClr, tu, @checked, ctx, at);
-            return LiftNullable(converted, tClr, tu);
-        }
-        if (s.Kind == ValueRepresentationKind.HeapRef) {
-            if (target.Kind == ValueRepresentationKind.HeapRef && !sClr.IsValueType) {
-                var handle = source.ReadAs(typeof(long), ctx);
-                return Call(null, CastAbiInfo, ctx.HeapLocal, handle, Constant(tClr, typeof(Type)));
+            case ConversionKind.NullableLifted:
+                return CastNullableLifted(source, s, target, classification, @checked, ctx, at);
+            case ConversionKind.Numeric:
+            case ConversionKind.NativeInteger:
+            case ConversionKind.EnumNumeric: {
+                var value = ConvertScalar(
+                    source.ReadAs(sClr, ctx), sClr, tClr,
+                    classification.Kind, classification.Method, @checked, ctx, at);
+                return EncodeTarget(value, target, ctx);
             }
-            if (target.Kind == ValueRepresentationKind.StackScalar && !sClr.IsValueType) {
-                var handle = source.ReadAs(typeof(long), ctx);
-                var checkedHandle = Call(null, CastAbiInfo, ctx.HeapLocal, handle, Constant(tClr, typeof(Type)));
-                var unboxed = Convert(RingCodec.DerefObject(ctx.HeapLocal, checkedHandle), tClr);
-                return EncodeTarget(unboxed, target, ctx);
+            case ConversionKind.Declared: {
+                var value = ConvertScalar(
+                    source.ReadAs(sClr, ctx), sClr, tClr,
+                    classification.Kind, classification.Method, @checked, ctx, at);
+                return target.IsNullable
+                    ? value.Type == tClr ? value : Convert(value, tClr)
+                    : EncodeTarget(value, target, ctx);
             }
+            case ConversionKind.None:
+                throw Unsupported(sClr.Name, tClr.Name, at);
         }
-        var value = ConvertClr(source.ReadAs(sClr, ctx), sClr, tClr, @checked, ctx, at);
-        return EncodeTarget(value, target, ctx);
+        throw new UnreachableException($"unhandled conversion kind '{classification.Kind}'.");
     }
 
-    private static Expression ConvertNullable(
-        Expression sourceNullable, Type sourceClr, LocalType target, bool @checked,
-        AbiEmitter.Context ctx, Node? at) {
-        var su = Nullable.GetUnderlyingType(sourceClr)!;
-        var tu = Nullable.GetUnderlyingType(target.Clr)!;
-        if (!TryScalarConversion(su, tu, ctx.Analysis?.TypeSystem, out var method, out var numeric))
-            throw Unsupported(su.Name, tu.Name, at);
-        if (method is not null) {
-            var local = Variable(sourceClr, "_lifted");
+    private static Expression CastReference(Value source, LocalType target, AbiEmitter.Context ctx) {
+        var tClr = target.Clr;
+        var handle = source.ReadAs(typeof(long), ctx);
+        if (target.IsNullable)
+            return Convert(Call(null, CastToNullableAbiInfo, ctx.HeapLocal, handle, Constant(tClr, typeof(Type))), tClr);
+        if (target.Kind == ValueRepresentationKind.HeapRef)
+            return Call(null, CastAbiInfo, ctx.HeapLocal, handle, Constant(tClr, typeof(Type)));
+        var checkedHandle = Call(null, CastAbiInfo, ctx.HeapLocal, handle, Constant(tClr, typeof(Type)));
+        var unboxed = Convert(RingCodec.DerefObject(ctx.HeapLocal, checkedHandle), tClr);
+        return EncodeTarget(unboxed, target, ctx);
+    }
+
+    private static Expression CastNullableLifted(
+        Value source, LocalType s, LocalType target, ConversionClassification classification,
+        bool @checked, AbiEmitter.Context ctx, Node? at) {
+        var sClr = s.Clr;
+        var tClr = target.Clr;
+        var su = Nullable.GetUnderlyingType(sClr);
+        var tu = Nullable.GetUnderlyingType(tClr)!;
+        if (su is null) {
+            var converted = ConvertScalar(
+                source.ReadAs(sClr, ctx), sClr, tu,
+                classification.Inner, classification.Method, @checked, ctx, at);
+            return LiftNullable(converted, tClr, tu);
+        }
+        var sourceNullable = source.ReadAs(sClr, ctx);
+        if (classification.Inner is ConversionKind.Declared && classification.Method is ClrMethod { MethodInfo: { } info }
+            && info.IsStatic && info.GetParameters().Length == 1) {
+            var local = Variable(sClr, "_lifted");
             var present = Property(local, "Value");
-            var parameter = method.GetParameters()[0].ParameterType;
+            var parameter = info.GetParameters()[0].ParameterType;
             Expression argument = present.Type == parameter ? present : Convert(present, parameter);
             return Block([local],
                 Assign(local, sourceNullable),
                 Condition(
                     Property(local, "HasValue"),
-                    LiftNullable(Call(null, method, argument), target.Clr, tu),
-                    Default(target.Clr)));
+                    LiftNullable(Call(null, info, argument), tClr, tu),
+                    Default(tClr)));
         }
-        if (!numeric)
-            throw Unsupported(su.Name, tu.Name, at);
-        var sourceWord = LocalType.AsWordType(sourceNullable);
-        var wordTarget = typeof(Nullable<>).MakeGenericType(LocalType.WordTypeOf(tu));
-        Expression lifted = @checked
-            ? ConvertChecked(sourceWord, wordTarget)
-            : Convert(sourceWord, wordTarget);
-        return wordTarget == target.Clr ? lifted : Convert(lifted, target.Clr);
+        if (classification.Inner is ConversionKind.EnumNumeric) {
+            var sourceNumeric = su.IsEnum ? Enum.GetUnderlyingType(su) : su;
+            var targetNumeric = tu.IsEnum ? Enum.GetUnderlyingType(tu) : tu;
+            Expression sourceValue = su.IsEnum
+                ? Convert(sourceNullable, typeof(Nullable<>).MakeGenericType(sourceNumeric))
+                : sourceNullable;
+            var numericTarget = typeof(Nullable<>).MakeGenericType(LocalType.WordTypeOf(targetNumeric));
+            Expression lifted = @checked
+                ? ConvertChecked(sourceValue, numericTarget)
+                : Convert(sourceValue, numericTarget);
+            if (tu.IsEnum)
+                lifted = Convert(lifted, typeof(Nullable<>).MakeGenericType(tu));
+            return lifted.Type == tClr ? lifted : Convert(lifted, tClr);
+        }
+        if (classification.Inner is ConversionKind.Numeric or ConversionKind.NativeInteger) {
+            var sourceWord = LocalType.AsWordType(sourceNullable);
+            var wordTarget = typeof(Nullable<>).MakeGenericType(LocalType.WordTypeOf(tu));
+            Expression lifted = @checked ? ConvertChecked(sourceWord, wordTarget) : Convert(sourceWord, wordTarget);
+            return wordTarget == tClr ? lifted : Convert(lifted, tClr);
+        }
+        if (classification.Inner is ConversionKind.Identity)
+            return Convert(sourceNullable, tClr);
+        throw Unsupported(sClr.Name, tClr.Name, at);
     }
 
-    private static Expression ConvertClr(
-        Expression sourceClr, Type sourceType, Type targetType, bool @checked,
-        AbiEmitter.Context ctx, Node? at) {
-        if (sourceType == targetType)
-            return sourceClr;
-        if (IsAssignableWithoutConversion(ctx.Analysis?.TypeSystem, sourceType, targetType))
-            return Convert(sourceClr, targetType);
-        if (!TryScalarConversion(sourceType, targetType, ctx.Analysis?.TypeSystem, out var method, out var numeric))
-            throw Unsupported(sourceType.Name, targetType.Name, at);
-        if (method is not null) {
-            var parameter = method.GetParameters()[0].ParameterType;
-            var argument = sourceClr.Type == parameter ? sourceClr : Convert(sourceClr, parameter);
-            return Call(null, method, argument);
-        }
-        if (!numeric)
-            throw Unsupported(sourceType.Name, targetType.Name, at);
-        var sourceWord = LocalType.WordTypeOf(sourceType);
-        var targetWord = LocalType.WordTypeOf(targetType);
-        var from = sourceClr.Type == sourceWord ? sourceClr : LocalType.AsWordType(sourceClr);
-        Expression converted = @checked ? ConvertChecked(from, targetWord) : Convert(from, targetWord);
-        return targetWord == targetType ? converted : Convert(converted, targetType);
-    }
-
-    private static bool TryScalarConversion(
-        Type source, Type target, ITypeSystem? typeSystem, out MethodInfo? method, out bool numeric) {
-        method = null;
-        numeric = false;
-        var sourceDef = typeSystem?.ClrDefinitionOf(source);
-        var targetDef = typeSystem?.ClrDefinitionOf(target);
-        var declared = sourceDef is not null && targetDef is not null
-            ? typeSystem!.Conversion(sourceDef, targetDef)
-            : null;
-        if (declared is not null) {
-            var nativePair = LocalType.WordTypeOf(source) != source || LocalType.WordTypeOf(target) != target;
-            if (nativePair && IsNumericDefinition(typeSystem, sourceDef, source)
-                && IsNumericDefinition(typeSystem, targetDef, target)) {
-                numeric = true;
-                return true;
+    private static Expression ConvertScalar(
+        Expression sourceClr, Type sourceType, Type targetType, ConversionKind kind, ITypeMethod? method,
+        bool @checked, AbiEmitter.Context ctx, Node? at) {
+        switch (kind) {
+            case ConversionKind.Identity:
+            case ConversionKind.ReferenceOrBoxing:
+                return sourceClr.Type == targetType ? sourceClr : Convert(sourceClr, targetType);
+            case ConversionKind.Numeric:
+            case ConversionKind.NativeInteger: {
+                var sourceWord = LocalType.WordTypeOf(sourceType);
+                var targetWord = LocalType.WordTypeOf(targetType);
+                var from = sourceClr.Type == sourceWord ? sourceClr : LocalType.AsWordType(sourceClr);
+                Expression converted = @checked ? ConvertChecked(from, targetWord) : Convert(from, targetWord);
+                return targetWord == targetType ? converted : Convert(converted, targetType);
             }
-            if (declared.Method is ClrMethod { MethodInfo: { } info }
-                && info.IsStatic && info.GetParameters().Length == 1) {
-                method = info;
-                return true;
+            case ConversionKind.EnumNumeric: {
+                var sourceNumeric = sourceType.IsEnum ? Enum.GetUnderlyingType(sourceType) : sourceType;
+                var targetNumeric = targetType.IsEnum ? Enum.GetUnderlyingType(targetType) : targetType;
+                Expression from = sourceType.IsEnum ? Convert(sourceClr, sourceNumeric) : sourceClr;
+                Expression converted = @checked
+                    ? ConvertChecked(from, targetNumeric)
+                    : Convert(from, targetNumeric);
+                return targetType.IsEnum ? Convert(converted, targetType) : converted;
             }
-            if (declared.Method is not null
-                || !IsNumericDefinition(typeSystem, sourceDef, source)
-                || !IsNumericDefinition(typeSystem, targetDef, target))
-                return false;
-            numeric = true;
-            return true;
+            case ConversionKind.Declared: {
+                if (method is not ClrMethod { MethodInfo: { } info }
+                    || !info.IsStatic || info.GetParameters().Length != 1)
+                    throw Unsupported(sourceType.Name, targetType.Name, at);
+                var parameter = info.GetParameters()[0].ParameterType;
+                var argument = sourceClr.Type == parameter ? sourceClr : Convert(sourceClr, parameter);
+                return Call(null, info, argument);
+            }
+            case ConversionKind.ExplicitReference:
+            case ConversionKind.NullableLift:
+            case ConversionKind.NullableUnwrap:
+            case ConversionKind.NullableLifted:
+            case ConversionKind.None:
+                throw Unsupported(sourceType.Name, targetType.Name, at);
         }
-        if (!IsNumericDefinition(typeSystem, sourceDef, source)
-            || !IsNumericDefinition(typeSystem, targetDef, target))
-            return false;
-        numeric = true;
-        return true;
+        throw new UnreachableException($"unhandled conversion kind '{kind}'.");
     }
 
-    private static bool IsNumericDefinition(ITypeSystem? typeSystem, ITypeDefinition? definition, Type clr) {
-        var shapes = typeSystem?.Rule<ITypeShapeRules>();
-        if (shapes is not null && definition is not null) {
-            if (shapes.IsEnumType(definition))
-                return true;
-            var shape = shapes.ShapeOf(definition);
-            return shape is not null and not PrimitiveShape.Boolean;
-        }
-        return clr != typeof(bool) && (clr.IsPrimitive || clr.IsEnum
-            || clr == typeof(decimal) || clr == typeof(nint) || clr == typeof(nuint));
-    }
-
-    private static bool IsAssignableWithoutConversion(ITypeSystem? typeSystem, Type source, Type target) {
-        if (typeSystem is not null) {
-            var sourceDef = typeSystem.ClrDefinitionOf(source);
-            var targetDef = typeSystem.ClrDefinitionOf(target);
-            if (sourceDef is not null && targetDef is not null)
-                return typeSystem.IsAssignableWithoutConversion(targetDef, sourceDef);
-        }
-        return target.IsAssignableFrom(source)
-            || Nullable.GetUnderlyingType(target) == source;
-    }
-
-    private static Expression EncodeTarget(Expression clrValue, LocalType target, AbiEmitter.Context ctx) =>
+    internal static Expression EncodeTarget(Expression clrValue, LocalType target, AbiEmitter.Context ctx) =>
         LocalType.Encode(clrValue, target.Clr, ctx.HeapLocal);
 
     private static Expression LiftNullable(Expression value, Type nullableType, Type underlyingType) {

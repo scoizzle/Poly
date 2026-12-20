@@ -207,8 +207,9 @@ internal readonly record struct Value(
     /// conversion path. The result is a typed nullable expression for a nullable target,
     /// otherwise the target frame word.</summary>
     public Expression CastTo(
-        LocalType target, bool @checked, AbiEmitter.Context ctx, Poly.AbstractSyntax.Node? at = null) =>
-        ValueCast.Cast(this, target, @checked, ctx, at);
+        LocalType target, bool @checked, AbiEmitter.Context ctx, Poly.AbstractSyntax.Node? at = null,
+        bool explicitAllowed = true) =>
+        ValueCast.Cast(this, target, @checked, ctx, at, explicitAllowed);
 
     /// <summary>The ring index of a placed value. Cursor arithmetic is the one
     /// place an index is still named; it is derived from the place, not threaded

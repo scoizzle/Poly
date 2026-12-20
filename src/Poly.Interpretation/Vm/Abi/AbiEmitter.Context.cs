@@ -1085,8 +1085,7 @@ public static partial class AbiEmitter {
             var declared = BoundDeclaredParameter(parameter) ?? parameter;
             return _outTargetParameters.Contains(declared)
                 || _cellBackedParameters.Contains(declared)
-                || CapturedBindings.Contains(declared)
-                || Analysis?.GetMetadata<CapturedParameterMetadata>(declared) is not null;
+                || CapturedBindings.Contains(declared);
         }
 
         /// <summary>The binding's own storage, before any cell indirection.</summary>

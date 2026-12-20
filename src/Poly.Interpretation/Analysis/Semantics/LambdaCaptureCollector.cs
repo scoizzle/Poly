@@ -19,24 +19,8 @@ internal static class LambdaCaptureCollector {
         if (node is Lambda lambda) {
             var bindings = Collect(lambda, context.GetNodeReplacement, meta);
             context.SetMetadata(lambda, new LambdaCaptureMetadata(bindings));
-            foreach (var b in bindings) {
-                if (b.Variable is { } v) {
-                    if (meta.ParameterReferences.TryGetValue(v, out var bound)) {
-                        var declared = context.GetMetadata<ParameterBindingMetadata>(bound)?.Declaration ?? bound;
-                        meta.CapturedParameters.Add(declared);
-                        context.SetMetadata(declared, new CapturedParameterMetadata());
-                    }
-                    else if (meta.VariableReferences.TryGetValue(v, out var declaration) && declaration is not null)
-                        meta.CapturedVariables.Add(declaration);
-                    else
-                        meta.CapturedVariables.Add(v);
-                }
-                if (b.Parameter is { } p) {
-                    var declared = context.GetMetadata<ParameterBindingMetadata>(p)?.Declaration ?? p;
-                    meta.CapturedParameters.Add(declared);
-                    context.SetMetadata(declared, new CapturedParameterMetadata());
-                }
-            }
+            foreach (var b in bindings)
+                RecordCapture(context, meta, b);
             Walk(context, lambda.Body, meta);
             return;
         }
@@ -44,6 +28,24 @@ internal static class LambdaCaptureCollector {
             Walk(context, child, meta);
         }
     }
+
+    private static void RecordCapture(
+        AnalysisContext context, VariableAnalysisMetadata meta, LambdaCaptureBinding binding) {
+        if (binding.Variable is { } v) {
+            if (meta.ParameterReferences.TryGetValue(v, out var bound))
+                meta.CapturedParameters.Add(DeclaredParameter(context, bound));
+            else if (meta.VariableReferences.TryGetValue(v, out var declaration) && declaration is not null)
+                meta.CapturedVariables.Add(declaration);
+            else
+                meta.CapturedVariables.Add(v);
+            return;
+        }
+        if (binding.Parameter is { } p)
+            meta.CapturedParameters.Add(DeclaredParameter(context, p));
+    }
+
+    private static Parameter DeclaredParameter(AnalysisContext context, Parameter parameter) =>
+        context.GetMetadata<ParameterBindingMetadata>(parameter)?.Declaration ?? parameter;
 
     internal static IReadOnlyList<LambdaCaptureBinding> Collect(
         Lambda lambda,

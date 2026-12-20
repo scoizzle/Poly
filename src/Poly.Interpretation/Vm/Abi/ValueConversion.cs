@@ -54,7 +54,7 @@ internal sealed record ValueConversion(
         }
         if (su is not null && tu is not null) {
             var inner = ResolveScalar(su, tu, request, typeSystem);
-            if (inner is not { Kind: ValueConversionKind.Identity or ValueConversionKind.Numeric })
+            if (inner is not { Kind: ValueConversionKind.Identity or ValueConversionKind.Numeric or ValueConversionKind.Method })
                 return Unsupported(source, target, request);
             return new(ValueConversionKind.LiftedNumeric, source, target, request, Inner: inner);
         }
@@ -193,8 +193,22 @@ internal static class ValueConversionEmitter {
             }
             case ValueConversionKind.LiftedNumeric: {
                 var sourceNullable = source.ReadAs(conversion.Source.Clr, ctx);
-                var sourceWord = LocalType.AsWordType(sourceNullable);
                 var targetUnderlying = Nullable.GetUnderlyingType(target.Clr)!;
+                var inner = conversion.Inner!;
+                if (inner.Kind == ValueConversionKind.Method) {
+                    // A lifted declared conversion: null stays absent, a present value calls
+                    // the declared method and lifts its result.
+                    var sourceLocal = Variable(conversion.Source.Clr, "_lifted");
+                    var present = Property(sourceLocal, "Value");
+                    var converted = ApplyMethodToClr(present, inner, ctx);
+                    return Block([sourceLocal],
+                        Assign(sourceLocal, sourceNullable),
+                        Condition(
+                            Property(sourceLocal, "HasValue"),
+                            LiftNullable(converted, target.Clr, targetUnderlying),
+                            Default(target.Clr)));
+                }
+                var sourceWord = LocalType.AsWordType(sourceNullable);
                 var wordTarget = typeof(Nullable<>).MakeGenericType(LocalType.WordTypeOf(targetUnderlying));
                 Expression lifted = conversion.Request.Checked
                     ? ConvertChecked(sourceWord, wordTarget)

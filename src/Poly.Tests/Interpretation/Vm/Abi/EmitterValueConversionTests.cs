@@ -115,6 +115,68 @@ public class EmitterValueConversionTests {
         await Assert.That(Resolve<decimal, long>().Kind).IsEqualTo(ValueConversionKind.Unsupported);
     }
 
+    private static TOut Cast<TIn, TOut>(TIn value, bool @checked = false) {
+        var ctx = new AbiEmitter.Context();
+        var input = Expression.Parameter(typeof(TIn), "value");
+        var source = EmitterValue.Pure(LocalType.Of(typeof(TIn)), input);
+        var conversion = ValueConversion.Resolve(
+            LocalType.Of(typeof(TIn)), LocalType.Of(typeof(TOut)),
+            new ValueConversionRequest(true, @checked), CSharpTypeSystem.Shared);
+        if (conversion.Kind == ValueConversionKind.Unsupported)
+            throw new InvalidOperationException($"{typeof(TIn)} -> {typeof(TOut)} did not convert.");
+        var emitted = ValueConversionEmitter.ApplyCast(source, conversion, ctx);
+        var result = Nullable.GetUnderlyingType(typeof(TOut)) is not null
+            ? emitted
+            : LocalType.ReadStorageAs(emitted, typeof(long), typeof(TOut), ctx.HeapLocal);
+        var compiled = Expression.Lambda<Func<TIn, VmManagedObjectHeap?, TOut>>(
+            result, input, ctx.HeapLocal).Compile();
+        return compiled(value, null!);
+    }
+
+    [Test]
+    public async Task Conversion_FloatingToInteger_TruncatesTowardZero() {
+        await Assert.That(Cast<double, int>(2.7)).IsEqualTo(2);
+        await Assert.That(Cast<double, int>(2.5)).IsEqualTo(2);
+        await Assert.That(Cast<double, int>(3.5)).IsEqualTo(3);
+        await Assert.That(Cast<double, int>(-2.7)).IsEqualTo(-2);
+        await Assert.That(Cast<float, int>(2.7f)).IsEqualTo(2);
+        await Assert.That(Cast<decimal, int>(2.7m)).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Conversion_CheckedNumeric_OverflowThrows() {
+        await Assert.That(() => Cast<double, int>(1e20, @checked: true))
+            .Throws<OverflowException>();
+        await Assert.That(() => Cast<decimal, int>(decimal.MaxValue, @checked: true))
+            .Throws<OverflowException>();
+        await Assert.That(() => Cast<long, int>(5_000_000_000L, @checked: true))
+            .Throws<OverflowException>();
+        await Assert.That(Cast<long, int>(5_000_000_000L)).IsEqualTo(unchecked((int)5_000_000_000L));
+    }
+
+    [Test]
+    public async Task Conversion_NullableNumeric_PreservesNullAndTruncates() {
+        await Assert.That(Cast<double?, int?>(2.7)).IsEqualTo(2);
+        await Assert.That(Cast<double?, int?>(null)).IsNull();
+        await Assert.That(Cast<float?, int?>(2.7f)).IsEqualTo(2);
+        await Assert.That(Cast<float?, int?>(null)).IsNull();
+        await Assert.That(Cast<decimal?, int?>(2.7m)).IsEqualTo(2);
+        await Assert.That(Cast<decimal?, int?>(null)).IsNull();
+        await Assert.That(Cast<decimal?, int>(2.7m)).IsEqualTo(2);
+        await Assert.That(() => Cast<decimal?, int>(null))
+            .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task Conversion_NativeCast_CheckedAndUnchecked() {
+        await Assert.That(Cast<nint, long>((nint)7)).IsEqualTo(7L);
+        await Assert.That(Cast<long, nint>(7L)).IsEqualTo((nint)7);
+        await Assert.That(Cast<long, int>(5_000_000_000L))
+            .IsEqualTo(unchecked((int)5_000_000_000L));
+        await Assert.That(() => Cast<long, int>(5_000_000_000L, @checked: true))
+            .Throws<OverflowException>();
+    }
+
     [Test]
     public async Task ValueLayer_WordBridge_ReadsTypedSlotsAndWords() {
         var heap = Expression.Parameter(typeof(VmManagedObjectHeap), "heap");
@@ -207,6 +269,25 @@ public class EmitterValueCastVmTests {
             decimal d = (decimal)7L;
             return (long)d;
             """), 7);
+
+    [Test]
+    public async Task NativeInt_UncheckedNarrowing_MatchesCSharp() =>
+        await AssertBothSides(With("""
+            long v = 5000000000L;
+            return (long)(int)(System.IntPtr)v;
+            """), unchecked((int)5_000_000_000L));
+
+    [Test]
+    public async Task Enum_ExplicitIntegralCasts_KeepValue() {
+        await AssertBothSides(With("""
+            var e = System.DayOfWeek.Friday;
+            return (long)(int)e;
+            """), 5);
+        await AssertBothSides(With("""
+            var d = (System.DayOfWeek)5;
+            return (long)(int)d;
+            """), 5);
+    }
 
     [Test]
     public async Task Cast_SideEffectingOperand_EvaluatesOnce() =>

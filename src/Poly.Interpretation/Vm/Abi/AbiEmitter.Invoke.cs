@@ -1353,7 +1353,15 @@ public static partial class AbiEmitter {
         if (analysis.TypeSystem is not ITypeNameLookup lookup)
             return null;
         try {
-            return AstTypeReferenceResolver.TryResolve(syntax, lookup, analysis.TypeSystem, owner)?.GetRuntimeType();
+            var resolved = AstTypeReferenceResolver.TryResolve(syntax, lookup, analysis.TypeSystem, owner)?.GetRuntimeType();
+            if (key is MethodDefinitionNode { IsAsync: true }
+                && resolved is { IsGenericType: true })
+            {
+                var generic = resolved.GetGenericTypeDefinition();
+                if (generic == typeof(Task<>) || generic == typeof(ValueTask<>))
+                    return resolved.GetGenericArguments()[0];
+            }
+            return resolved;
         }
         catch (InvalidOperationException) {
             return null;

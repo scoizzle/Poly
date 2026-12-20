@@ -240,7 +240,7 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
         var apiGen = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate, _emitter, vendor,
             new CatalogIndex(catalog));
         var httpGen = new HttpFileGenerator(domain, analysis, storage, behavior, aggregate);
-        var programUnit = apiGen.GenerateCompilationUnit(dbContextName);
+        var programUnit = apiGen.TryGenerateCompilationUnit(dbContextName);
         if (apiGen.Refusal is { } refusal)
             return ArtifactContribution.Refused(refusal);
         var programTree = GeneratedTree.Create(

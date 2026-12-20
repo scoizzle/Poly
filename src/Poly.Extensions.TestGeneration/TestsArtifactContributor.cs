@@ -28,9 +28,13 @@ namespace Poly.Extensions.TestGeneration;
 /// </para>
 /// </summary>
 public sealed class TestsArtifactContributor : IArtifactContributor {
-    /// <summary>The contributed artifacts (the shipped concrete surface; the interface carries the typed contribution).</summary>
-    public IReadOnlyList<Artifact> Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) =>
-        ((IArtifactContributor)this).Contribute(domain, analysis, catalog).Artifacts;
+    /// <summary>The contributed artifacts (the shipped concrete surface); throws on a typed refusal instead of hiding it.</summary>
+    public IReadOnlyList<Artifact> Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) {
+        var contribution = ((IArtifactContributor)this).Contribute(domain, analysis, catalog);
+        if (contribution.Refusal is { } refusal)
+            throw new InvalidOperationException(refusal.Message);
+        return contribution.Artifacts;
+    }
 
     ArtifactContribution IArtifactContributor.Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) {
         ArgumentNullException.ThrowIfNull(domain);

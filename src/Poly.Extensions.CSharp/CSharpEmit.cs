@@ -65,7 +65,9 @@ public static class DomainSessionEmitExtensions {
     /// the <see cref="CompiledDomain"/> from <see cref="DomainSession.Compile"/>. VM analysis of the
     /// module runs once for a domain, its domain analysis, and that module reference
     /// on this session. Contributors run once per call, against that call's catalog,
-    /// so a second Emit of the same compilation lists each host file once.
+    /// so a second Emit of the same compilation lists each host file once. A contributor
+    /// refusal registers its refusal artifact in the catalog and this direct call returns
+    /// an empty file list; the compiler reports it as a positioned <c>DSL0004</c>.
     /// </summary>
     public static IReadOnlyList<(string FileName, string Source)> Emit(
         this DomainSession session, Domain domain, CleanAnalysis analysis) {

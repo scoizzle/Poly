@@ -218,8 +218,19 @@ public sealed partial class MinimalApiGenerator {
     private string StorageTypeName(string domainType) =>
         RuntimeAnalysisCache.Session(_domain).StorageTypeMaps.ToClrTypeName(domainType);
 
-    /// <summary>Generates the Minimal API Program.cs as a Syntax IR compilation unit.</summary>
+    /// <summary>Generates the Minimal API Program.cs as a Syntax IR compilation unit; throws on a domain-shape refusal.</summary>
     public CompilationUnitNode GenerateCompilationUnit(string dbContextName) {
+        var unit = TryGenerateCompilationUnit(dbContextName);
+        if (Refusal is { } refusal)
+            throw new InvalidOperationException(refusal.Message);
+        return unit;
+    }
+
+    /// <summary>
+    /// Builds the host unit and records any domain-shape refusal on <see cref="Refusal"/>; the
+    /// contributor observes the typed refusal and emits none of the partial unit.
+    /// </summary>
+    internal CompilationUnitNode TryGenerateCompilationUnit(string dbContextName) {
         var dtoTypes = new List<TypeDefinitionNode>();
         var topLevelStatements = new List<Node>();
 

@@ -981,6 +981,18 @@ public static partial class AbiEmitter {
             return steps;
         }
 
+        internal IReadOnlySet<int>? RootParameterCellSlots(IReadOnlyList<Parameter> parameters) {
+            HashSet<int>? slots = null;
+            foreach (var parameter in parameters) {
+                var declared = BoundDeclaredParameter(parameter) ?? parameter;
+                if (!_cellBackedParameters.Contains(declared)
+                    || !TryGetParameterSlot(parameter, out int slot))
+                    continue;
+                (slots ??= []).Add(slot);
+            }
+            return slots;
+        }
+
         internal bool IsOutTargetVariable(Variable variable) =>
             _outTargetVariables.Contains(variable)
             || (DeclaredVariable(variable) is { } declaration && _outTargetVariables.Contains(declaration));

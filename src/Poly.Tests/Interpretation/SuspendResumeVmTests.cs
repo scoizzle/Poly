@@ -108,4 +108,36 @@ public class SuspendResumeVmTests {
         using var r = exec.Resume();
         await Assert.That(r.Result.GetValue<long>()).IsEqualTo(7L);
     }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ResumeWithArgs_CapturedAgreesWithUncaptured(bool capture) {
+        var p = new Parameter("p", TypeReference.To<long>());
+        var g = new Variable("g");
+        var s = new List<Node>();
+        if (capture) s.Add(new Assignment(g, new Lambda([], p)));
+        s.Add(new SuspendNode(new Constant(0L), "mid"));
+        s.Add(p);
+        var body = new Block(s, [g]);
+        var program = Interpreter.Compile(body, CSharpInterpreter.Analyze(body), [p], CompilationMode.Normal);
+        using var exec = CSharpInterpreter.Execute(program, st => st.SetArgs(null, 7L));
+        using var r = exec.Resume(null, 8L);
+        await Assert.That(r.Result.GetValue<long>()).IsEqualTo(8L);
+    }
+
+    [Test]
+    public async Task ResumeWithArgs_ClosureCreatedBeforeSuspend_SharesNewValue() {
+        var p = new Parameter("p", TypeReference.To<long>());
+        var g = new Variable("g");
+        var body = new Block([
+            new Assignment(g, new Lambda([], p)),
+            new SuspendNode(new Constant(0L), "mid"),
+            new Add(p, new Invoke(g))
+        ], [g]);
+        var program = Interpreter.Compile(body, CSharpInterpreter.Analyze(body), [p], CompilationMode.Normal);
+        using var exec = CSharpInterpreter.Execute(program, st => st.SetArgs(null, 7L));
+        using var r = exec.Resume(null, 8L);
+        await Assert.That(r.Result.GetValue<long>()).IsEqualTo(16L);
+    }
 }

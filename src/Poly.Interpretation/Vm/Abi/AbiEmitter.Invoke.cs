@@ -708,6 +708,7 @@ public static partial class AbiEmitter {
         fnCtx.StaticState = staticState ?? new StaticState();
         fnCtx.ClosedOwnerType = closedOwner;
         fnCtx.DeclaredReturnType = fnCtx.StaticState.CurrentDeclaredReturn;
+        fnCtx.DeclaredReturnIsErasedGeneric = fnCtx.StaticState.CurrentDeclaredReturnIsErasedGeneric;
         if (iteratorElement is not null) {
             fnCtx.IsIteratorBody = true;
             fnCtx.IteratorElement = iteratorElement;
@@ -824,10 +825,11 @@ public static partial class AbiEmitter {
         if (!method.DefinitionNode.IsAsync)
             return null;
         var declared = method.MemberTypeDefinition.GetRuntimeType();
-        if (declared == typeof(Task))
+        if (declared == typeof(Task) || declared == typeof(ValueTask))
             return declared;
         return declared is { IsGenericType: true }
-            && declared.GetGenericTypeDefinition() == typeof(Task<>)
+            && declared.GetGenericTypeDefinition() is var generic
+            && (generic == typeof(Task<>) || generic == typeof(ValueTask<>))
             ? declared
             : null;
     }
@@ -870,6 +872,8 @@ public static partial class AbiEmitter {
     private static Expression WrapAsyncResult(Expression? bodyValue, Type asyncReturn, Context ctx, Node? source) {
         if (asyncReturn == typeof(Task))
             return RingCodec.ToFrame(Property(null, TaskCompletedTaskInfo), asyncReturn, ctx.HeapLocal);
+        if (asyncReturn == typeof(ValueTask))
+            return RingCodec.ToFrame(Default(typeof(ValueTask)), asyncReturn, ctx.HeapLocal);
         var resultType = asyncReturn.GetGenericArguments()[0];
         if (bodyValue is null)
             throw new VmCompileRejectedException(
@@ -878,8 +882,12 @@ public static partial class AbiEmitter {
         if (!IsTaskLike(resultType) && IsTaskLike(yieldedClr))
             throw new VmCompileRejectedException(
                 $"async method returning '{asyncReturn}' yields '{yieldedClr}' — return the value, not the task.");
-        var yielded = RingCodec.ToClr(bodyValue, resultType, source, ctx.Analysis, ctx.HeapLocal);
-        var task = Call(TaskFromResultInfo.MakeGenericMethod(resultType), yielded);
+        var yielded = LocalType.Decode(bodyValue, resultType, resultType, ctx.HeapLocal);
+        Expression task = asyncReturn.GetGenericTypeDefinition() == typeof(ValueTask<>)
+            ? New(asyncReturn.GetConstructor([resultType])
+                ?? throw new VmCompileRejectedException(
+                    $"async return type '{asyncReturn}' has no result constructor."), yielded)
+            : Call(TaskFromResultInfo.MakeGenericMethod(resultType), yielded);
         return RingCodec.ToFrame(task, asyncReturn, ctx.HeapLocal);
     }
 
@@ -1337,6 +1345,17 @@ public static partial class AbiEmitter {
             ? new Poly.AbstractSyntax.Nodes.Block([new Poly.AbstractSyntax.Nodes.Return(body)])
             : body;
 
+    /// <summary>True when the callable's open declared return syntax mentions an owner generic
+    /// parameter (the erased object shape at the open body, the closed type at a closed call).</summary>
+    private static bool IsErasedGenericReturn(Node key, AstTypeDefinition? owner, AnalysisResult analysis) {
+        var syntax = key switch {
+            MethodDefinitionNode method => method.ReturnType,
+            PropertyGetterDefinitionNode getter => FindGetterProperty(analysis, getter)?.MemberType,
+            _ => null,
+        };
+        return syntax is not null && IsErasedGeneric(syntax, owner);
+    }
+
     /// <summary>The runtime return type of the AST callable whose body is compiled, from
     /// its own definition node. A return that is a generic parameter is left to the
     /// erased handle shape (null here); a concrete <c>Nullable&lt;T&gt;</c> resolves so
@@ -1581,7 +1600,7 @@ public static partial class AbiEmitter {
             // its own callee's diagnostics; handing it the narrowed copy would
             // make a dirty callee look clean.
             var declaredReturn = ResolveCallableDeclaredReturn(key, closedOwner, unitAnalysis);
-            state.PushDeclaredReturn(declaredReturn);
+            state.PushDeclaredReturn(declaredReturn, IsErasedGenericReturn(key, closedOwner, unitAnalysis));
             pushed = true;
             slot[0] = CompileFunctionBody(
                 WrapExpressionBody(body, declaredReturn),

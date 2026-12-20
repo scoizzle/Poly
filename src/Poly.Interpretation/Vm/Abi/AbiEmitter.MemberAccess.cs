@@ -1,5 +1,6 @@
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.AbstractSyntax.Analysis;
+using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using static System.Linq.Expressions.Expression;
@@ -148,7 +149,8 @@ public static partial class AbiEmitter {
             return null;
         foreach (var field in property.DeclaringTypeDefinition.Fields) {
             if (field is AstFieldDefinition
-                && string.Equals(field.Name, name, StringComparison.Ordinal))
+                && string.Equals(field.Name, name, StringComparison.Ordinal)
+                && TypeDefinitionExtensions.IsSameType(field.MemberTypeDefinition, property.MemberTypeDefinition))
                 return new GetterBacking(field, copies);
         }
         return null;

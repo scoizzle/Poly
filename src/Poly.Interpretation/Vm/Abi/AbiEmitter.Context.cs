@@ -267,6 +267,8 @@ public static partial class AbiEmitter {
         /// <summary>The resolved return type of the AST caller being compiled; a nullable
         /// return normalizes its word to the boxed-handle shape in <c>EmitReturn</c>.</summary>
         internal Type? DeclaredReturnType { get; set; }
+        /// <summary>True when the callable's open declared return type mentions an owner generic parameter.</summary>
+        internal bool DeclaredReturnIsErasedGeneric { get; set; }
         public Expression? FunctionTableExpr { get; set; }
         public bool IsCompiledFunctionBody { get; set; }
         /// <summary>True only while emitting the compilation-unit body, the one body that

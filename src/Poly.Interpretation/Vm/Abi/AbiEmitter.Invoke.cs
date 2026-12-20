@@ -702,13 +702,14 @@ public static partial class AbiEmitter {
         StaticState? staticState = null,
         AstTypeDefinition? closedOwner = null,
         ConstructorDefinitionNode? constructorDefinition = null,
-        AstTypeDefinition? constructorOwner = null) {
+        AstTypeDefinition? constructorOwner = null,
+        Node? declaredReturnSyntax = null) {
 
         var fnCtx = new Context();
         fnCtx.StaticState = staticState ?? new StaticState();
         fnCtx.ClosedOwnerType = closedOwner;
         fnCtx.DeclaredReturnType = fnCtx.StaticState.CurrentDeclaredReturn;
-        fnCtx.DeclaredReturnIsErasedGeneric = fnCtx.StaticState.CurrentDeclaredReturnIsErasedGeneric;
+        fnCtx.DeclaredReturnSyntax = declaredReturnSyntax;
         if (iteratorElement is not null) {
             fnCtx.IsIteratorBody = true;
             fnCtx.IteratorElement = iteratorElement;
@@ -1112,7 +1113,7 @@ public static partial class AbiEmitter {
                 continue;
             }
             int got = ring.Add(CompileNode(argument, ctx));
-            values.Add(IsErasedGeneric(parameters[i].TypeReference, erasedOwner)
+            values.Add(OwnerGenericParameterOf(parameters[i].TypeReference, erasedOwner).IsErased
                 ? AdaptArgumentToErased(
                     argument, ctx.RingVar(got),
                     declaredParameters[i].ParameterTypeDefinition.GetRuntimeType(), ctx)
@@ -1125,7 +1126,7 @@ public static partial class AbiEmitter {
             if (!declaredParameters[i].IsOptional)
                 throw new VmCompileRejectedException(
                     $"{callee} has {parameters.Count} parameter(s) but the call has {arguments.Count} argument(s).");
-            if (IsErasedGeneric(parameters[i].TypeReference, erasedOwner)) {
+            if (OwnerGenericParameterOf(parameters[i].TypeReference, erasedOwner).IsErased) {
                 var defaultValue = parameters[i].DefaultValue is Constant constant ? constant.Value : null;
                 values.Add(defaultValue is null
                     ? Constant(0L)
@@ -1345,29 +1346,19 @@ public static partial class AbiEmitter {
             ? new Poly.AbstractSyntax.Nodes.Block([new Poly.AbstractSyntax.Nodes.Return(body)])
             : body;
 
-    /// <summary>True when the callable's open declared return syntax mentions an owner generic
-    /// parameter (the erased object shape at the open body, the closed type at a closed call).</summary>
-    private static bool IsErasedGenericReturn(Node key, AstTypeDefinition? owner, AnalysisResult analysis) {
-        var syntax = key switch {
-            MethodDefinitionNode method => method.ReturnType,
-            PropertyGetterDefinitionNode getter => FindGetterProperty(analysis, getter)?.MemberType,
-            _ => null,
-        };
-        return syntax is not null && IsErasedGeneric(syntax, owner);
-    }
+    private static Node? CallableDeclaredReturnSyntax(Node key, AnalysisResult analysis) => key switch {
+        MethodDefinitionNode method => method.ReturnType,
+        PropertyGetterDefinitionNode getter => FindGetterProperty(analysis, getter)?.MemberType,
+        _ => null,
+    };
 
     /// <summary>The runtime return type of the AST callable whose body is compiled, from
     /// its own definition node. A return that is a generic parameter is left to the
     /// erased handle shape (null here); a concrete <c>Nullable&lt;T&gt;</c> resolves so
     /// every body returns the one handle representation.</summary>
     private static Type? ResolveCallableDeclaredReturn(
-        Node key, AstTypeDefinition? owner, AnalysisResult analysis) {
-        var syntax = key switch {
-            MethodDefinitionNode method => method.ReturnType,
-            PropertyGetterDefinitionNode getter => FindGetterProperty(analysis, getter)?.MemberType,
-            _ => null,
-        };
-        if (syntax is null || IsErasedGeneric(syntax, owner))
+        Node? syntax, Node key, AstTypeDefinition? owner, AnalysisResult analysis) {
+        if (syntax is null || OwnerGenericParameterOf(syntax, owner).IsErased)
             return null;
         if (analysis.TypeSystem is not ITypeNameLookup lookup)
             return null;
@@ -1462,7 +1453,7 @@ public static partial class AbiEmitter {
         // contract, void included), so the caller only moves it into its own slot.
         seq.Add(Assign(ctx.RingVar(result), EmitCallFrame(
             ArrayIndex(Constant(table), Constant(0)), inits, ctx)));
-        if (IsErasedGeneric(definition.ReturnType, method.DeclaringTypeDefinition as AstTypeDefinition)
+        if (OwnerGenericParameterOf(definition.ReturnType, method.DeclaringTypeDefinition as AstTypeDefinition).IsErased
             && method.MemberTypeDefinition.GetRuntimeType() is { IsValueType: true } returnClr) {
             var raw = ctx.RingVar(result);
             var boxed = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(raw, typeof(int)));
@@ -1599,8 +1590,9 @@ public static partial class AbiEmitter {
             // Keep the full unit analysis on the frame. A nested callable must see
             // its own callee's diagnostics; handing it the narrowed copy would
             // make a dirty callee look clean.
-            var declaredReturn = ResolveCallableDeclaredReturn(key, closedOwner, unitAnalysis);
-            state.PushDeclaredReturn(declaredReturn, IsErasedGenericReturn(key, closedOwner, unitAnalysis));
+            var returnSyntax = CallableDeclaredReturnSyntax(key, unitAnalysis);
+            var declaredReturn = ResolveCallableDeclaredReturn(returnSyntax, key, closedOwner, unitAnalysis);
+            state.PushDeclaredReturn(declaredReturn);
             pushed = true;
             slot[0] = CompileFunctionBody(
                 WrapExpressionBody(body, declaredReturn),
@@ -1616,7 +1608,8 @@ public static partial class AbiEmitter {
                 staticState: state,
                 closedOwner: closedKey,
                 constructorDefinition: constructorDefinition,
-                constructorOwner: constructorOwner);
+                constructorOwner: constructorOwner,
+                declaredReturnSyntax: returnSyntax);
             if (mode != CompilationMode.NoDebug)
                 RegisterTracedCallable(slot[0], key, parameters, instanceSlot, caller);
         }

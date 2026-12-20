@@ -897,7 +897,7 @@ public static partial class AbiEmitter {
                 LocalType.Of(returnClr).FromWord(raw, returnClr, ctx.HeapLocal)));
             steps.Add(typed);
         }
-        else if (IsErasedGeneric(property.Definition.MemberType, property.DeclaringTypeDefinition as AstTypeDefinition)
+        else if (OwnerGenericParameterOf(property.Definition.MemberType, property.DeclaringTypeDefinition as AstTypeDefinition).IsErased
             && returnClr is { IsValueType: true }) {
             var raw = ctx.RingVar(resultSlot);
             var boxed = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(raw, typeof(int)));
@@ -1346,31 +1346,10 @@ public static partial class AbiEmitter {
     private static bool IsNumericCast(Type type) =>
         (IsIntegralCast(type) && !type.IsEnum) || type == typeof(float) || type == typeof(double) || type == typeof(decimal);
 
-    /// <summary>A generic parameter type reference of the closed owner view that names this body's
-    /// runtime type; analysis does not resolve a bare type parameter in a generic type body.</summary>
-    private static Type? ClosedOwnerParameterClr(Node? typeReference, Context ctx) {
-        if (ctx.ClosedOwnerType is not { IsClosedGeneric: true } owner
-            || owner.Syntax.GenericParameters is not { Count: > 0 } parameters
-            || owner.ClosedTypeArguments is not { } arguments
-            || arguments.Count != parameters.Count)
-            return null;
-        var name = typeReference switch {
-            TypeReference reference => reference.TypeName,
-            NamedTypeReference named when named.Namespace is null && named.TypeArguments is null or { Count: 0 } => named.TypeName,
-            _ => null,
-        };
-        if (name is null)
-            return null;
-        for (var i = 0; i < parameters.Count; i++)
-            if (string.Equals(parameters[i].Name, name, StringComparison.Ordinal))
-                return arguments[i].GetRuntimeType();
-        return null;
-    }
-
     /// <summary>Default of the resolved type (0 / false / ABI null / heap default struct).</summary>
     private static Expression EmitDefault(Default d, Context ctx) {
         var target = ResolveClrType(d.TargetType, d, ctx)
-            ?? ClosedOwnerParameterClr(d.TargetType, ctx)
+            ?? OwnerGenericParameterOf(d.TargetType, ctx.ClosedOwnerType).ClosedClr
             ?? throw new VmCompileRejectedException(
                 "cannot resolve the target type of 'default'.", at: d);
         if (Nullable.GetUnderlyingType(target) is not null) {

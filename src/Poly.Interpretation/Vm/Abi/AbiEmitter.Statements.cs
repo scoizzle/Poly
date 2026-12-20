@@ -102,16 +102,24 @@ public static partial class AbiEmitter {
         return value.Then(result);
     }
 
-    /// <summary>The assigned value's CLR type for a member write. A bound parameter use in an open generic
-    /// body has the erased object shape when its generic type reference has no runtime type.</summary>
-    private static Type MemberWriteSourceType(Node value, Context ctx) =>
-        ctx.StaticClrTypeOf(value)
-        ?? (value is Variable variable && ctx.BoundParameter(variable) is not null
-            ? typeof(object)
-            : value is Parameter parameter && ctx.BoundDeclaredParameter(parameter) is not null
-                ? typeof(object)
-                : throw new VmCompileRejectedException(
-                    $"cannot resolve the type of the assigned value '{value}'.", at: value));
+    /// <summary>The assigned value's CLR type for a member write. A bound parameter use of an owner
+    /// generic parameter has the erased object shape when its generic type reference has no runtime type.</summary>
+    private static Type MemberWriteSourceType(Node value, Context ctx) {
+        if (ctx.StaticClrTypeOf(value) is { } sourceClr)
+            return sourceClr;
+        var declaration = value switch {
+            Variable variable => ctx.BoundParameter(variable) is { } parameter
+                ? ctx.BoundDeclaredParameter(parameter) ?? parameter
+                : null,
+            Parameter parameter => ctx.BoundDeclaredParameter(parameter) ?? parameter,
+            _ => null,
+        };
+        if (declaration?.TypeReference is { } typeReference
+            && OwnerGenericParameterOf(typeReference, ctx.ClosedOwnerType).IsErased)
+            return typeof(object);
+        throw new VmCompileRejectedException(
+            $"cannot resolve the type of the assigned value '{value}'.", at: value);
+    }
 
     /// <summary>The object a member write stores: the assigned value converted from its analysis type to
     /// the member's declared CLR type through the one conversion path, then boxed.</summary>
@@ -1416,7 +1424,8 @@ public static partial class AbiEmitter {
                         $"cannot resolve the type of the returned value '{ret.Value}'.", at: ret.Value);
                 var explicitAllowed = sourceClr == typeof(object)
                     && declaredReturn != typeof(object)
-                    && ctx.DeclaredReturnIsErasedGeneric;
+                    && ctx.DeclaredReturnSyntax is { } returnSyntax
+                    && OwnerGenericParameterOf(returnSyntax, ctx.ClosedOwnerType).IsErased;
                 value = sourceClr == declaredReturn
                     ? result.Read
                     : ConvertCompiledWord(result, sourceClr, declaredReturn, ret.Value, ctx, explicitAllowed);

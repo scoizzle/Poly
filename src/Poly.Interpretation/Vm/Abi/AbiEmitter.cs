@@ -753,7 +753,7 @@ public static partial class AbiEmitter {
             for (int i = 0; i < parameters.Count; i++) {
                 var declaredClr = declaredParameters[i].ParameterTypeDefinition.GetRuntimeType();
                 Expression obj;
-                if (IsErasedGeneric(parameters[i].TypeReference, syntaxType))
+                if (OwnerGenericParameterOf(parameters[i].TypeReference, syntaxType).IsErased)
                     obj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(args[i], typeof(int)));
                 else
                     obj = RecordFrameWordValue(i < n.Arguments.Length ? n.Arguments[i] : null, args[i], declaredClr, ctx);

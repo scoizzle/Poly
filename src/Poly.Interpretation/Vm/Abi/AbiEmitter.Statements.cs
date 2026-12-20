@@ -1001,6 +1001,8 @@ public static partial class AbiEmitter {
                     $"captured variable '{v.Name}' has no upvalue cell.");
             return Assign(cellVar, RingCodec.CellArray(ctx.HeapLocal, ctx.VariableReadRaw(v)));
         }
+        if (cap.Parameter is { } parameter && ctx.IsCellBackedParameter(parameter))
+            return Assign(cellVar, ctx.ParameterCellHandle(parameter));
         return Block(
             Assign(cellVar, NewArrayBounds(typeof(long), Constant(1))),
             Assign(ArrayAccess(cellVar, Constant(0)), ReadCaptureSource(cap, ctx)));

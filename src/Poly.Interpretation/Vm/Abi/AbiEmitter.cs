@@ -217,7 +217,13 @@ public static partial class AbiEmitter {
                 Property(ctx.State, nameof(VmState.FramePos)),
                 Constant(0))));
         body.Add(Assign(ctx.InstanceHandle, ArrayAccess(ctx.SlotsLocal, ctx.FramePosLocal)));
-        body.AddRange(rootParameterCellInits);
+        if (rootParameterCellInits.Count > 0) {
+            body.Add(IfThen(
+                NotEqual(
+                    Property(ctx.State, nameof(VmState.Status)),
+                    Constant(InterpreterStatus.Resuming)),
+                Block([.. rootParameterCellInits, Empty()])));
+        }
 
         if (mode != CompilationMode.NoDebug)
             ctx.DebugHookProp = Property(ctx.State, nameof(VmState.CombinedHook));

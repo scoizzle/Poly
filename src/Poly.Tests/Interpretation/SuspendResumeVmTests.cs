@@ -1,5 +1,6 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Interpretation.Vm;
 using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
@@ -87,5 +88,24 @@ public class SuspendResumeVmTests {
         await Assert.That(exec.IsSuspended).IsTrue();
         using var resumed = exec.Resume();
         await Assert.That(resumed.Result.GetValue<long>()).IsEqualTo(42L);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task RootParamCaptured_ReadAfterResume(bool capture) {
+        var p = new Parameter("p", TypeReference.To<long>());
+        var g = new Variable("g");
+        var stmts = new List<Node>();
+        if (capture)
+            stmts.Add(new Assignment(g, new Lambda([], p)));
+        stmts.Add(new SuspendNode(new Constant(0L), "mid"));
+        stmts.Add(p);
+        var body = new Block(stmts, capture ? [g] : []);
+        var analysis = CSharpInterpreter.Analyze(body);
+        var program = Interpreter.Compile(body, analysis, [p], CompilationMode.Normal);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(null, 7L));
+        using var r = exec.Resume();
+        await Assert.That(r.Result.GetValue<long>()).IsEqualTo(7L);
     }
 }

@@ -97,8 +97,8 @@ public class StorageConventionPipelineTests {
     }
 
     [Test]
-    public async Task SqlServer_VendorConventionRunsBeforeLatePrefixConvention() {
-        var longName = new string('A', 127);
+    public async Task SqlServer_LatePrefixConvention_FittingFinalName_AppliesInOrder() {
+        var longName = new string('A', 126);
         var catalog = ProductCatalog.Catalog.With(new PrefixLibrary());
         var options = new SessionOptions(catalog, ProductCatalog.ImplicitIds) {
             HostIds = [PrefixId],
@@ -120,6 +120,27 @@ public class StorageConventionPipelineTests {
         await Assert.That(conventions[1]).IsTypeOf<PrefixConvention>();
         var db = compiled.Files.Single(file => file.FileName == "PrefixLongDbContext.cs").Source;
         await Assert.That(db).Contains($".HasColumnName(\"p_{longName}\").HasColumnType(\"nvarchar(max)\")");
+    }
+
+    [Test]
+    public async Task SqlServer_LatePrefixConvention_OverlongFinalName_FailsClosedThroughCompiler() {
+        var longName = new string('A', 127);
+        var catalog = ProductCatalog.Catalog.With(new PrefixLibrary());
+        var options = new SessionOptions(catalog, ProductCatalog.ImplicitIds) {
+            HostIds = [PrefixId],
+        };
+        var compiled = new PolyCompiler(catalog, options).Compile($$"""
+            domain PrefixTooLong
+            uses sqlserver
+
+            Item: entity {
+              Name: Text column("{{longName}}")
+            }
+            """);
+
+        await Assert.That(compiled.Succeeded).IsFalse();
+        await Assert.That(compiled.Diagnostics.Any(d => d.IsError)).IsTrue();
+        await Assert.That(compiled.Files).IsEmpty();
     }
 
     [Test]

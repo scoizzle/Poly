@@ -15,3 +15,4 @@ Poly.Extensions.Storage.StorageTypeMappingSessionExtensions.extension(Poly.Domai
 static Poly.Extensions.Storage.StorageTypeMappingSessionExtensions.get_StorageTypeMaps(Poly.DomainModeling.Compile.DomainSession! session) -> Poly.Extensions.Storage.TypeMappingRegistry!
 *REMOVED*Poly.Extensions.Storage.StorageLibrarySelectionRule.HandlesHostVendor.get -> bool
 Poly.Extensions.Storage.StorageLibrarySelectionRule.StorageLibrarySelectionRule(string? hostVendor = null) -> void
+Poly.Extensions.Storage.IStorageConvention.Validate(Poly.Extensions.Storage.StorageEntity! entity) -> void

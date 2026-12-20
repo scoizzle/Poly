@@ -263,6 +263,10 @@ public sealed class StorageAnalyzer {
                 storageEntity = projected;
         }
 
+        // Validate final names after every projecting convention has run.
+        foreach (var conv in _conventions)
+            conv.Validate(storageEntity);
+
         return storageEntity;
     }
 

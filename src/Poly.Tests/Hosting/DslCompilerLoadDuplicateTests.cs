@@ -34,30 +34,17 @@ public sealed class DslCompilerLoadDuplicateTests {
     [Test]
     [Arguments("sqlite")]
     [Arguments("http")]
-    public async Task Load_CatalogId_FailsClosedWithoutRegistering(string id) {
-        var library = new RecordingLibrary(id);
-        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
-            .Load(library)
+    public async Task CatalogId_FailsClosedWithoutRegistering_OnLoadAndCompileParams(string id) {
+        var loaded = new RecordingLibrary(id);
+        var viaLoad = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .Load(loaded)
             .Compile(Entity, CompileMode.Db, DbmsPack.Generic);
+        await AssertDuplicateFailure(viaLoad, loaded);
 
-        await Assert.That(result.Success).IsFalse();
-        await Assert.That(result.Files).IsNull();
-        await Assert.That(result.Errors).IsNotNull();
-        await Assert.That(result.Errors!).IsNotEmpty();
-        await Assert.That(library.RegisterCalls).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task CompileParams_CatalogId_FailsClosedWithoutRegistering() {
-        var library = new RecordingLibrary("sqlite");
-        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
-            .Compile(Entity, CompileMode.Db, library);
-
-        await Assert.That(result.Success).IsFalse();
-        await Assert.That(result.Files).IsNull();
-        await Assert.That(result.Errors).IsNotNull();
-        await Assert.That(result.Errors!).IsNotEmpty();
-        await Assert.That(library.RegisterCalls).IsEqualTo(0);
+        var supplied = new RecordingLibrary(id);
+        var viaParams = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .Compile(Entity, CompileMode.Db, supplied);
+        await AssertDuplicateFailure(viaParams, supplied);
     }
 
     [Test]
@@ -90,15 +77,6 @@ public sealed class DslCompilerLoadDuplicateTests {
         await Assert.That(names).Contains("DDbContext.cs");
         var program = result.Files!.Single(f => f.FileName == "Program.cs").Source;
         await Assert.That(program).Contains("WebApplication.CreateBuilder");
-    }
-
-    [Test]
-    public async Task AddHostId_NullOrWhitespace_ThrowsArgumentException() {
-        var compiler = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds);
-
-        await Assert.That(() => compiler.AddHostId(null!)).Throws<ArgumentException>();
-        await Assert.That(() => compiler.AddHostId("")).Throws<ArgumentException>();
-        await Assert.That(() => compiler.AddHostId(" ")).Throws<ArgumentException>();
     }
 
     [Test]

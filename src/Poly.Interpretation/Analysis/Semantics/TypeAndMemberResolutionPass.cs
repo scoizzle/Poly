@@ -18,7 +18,13 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
 
     private sealed class EnclosingTypeStack : IAnalysisMetadata {
         public Stack<AstTypeDefinition> Types { get; } = new();
+        public Stack<ITypeDefinition> Returns { get; } = new();
     }
+
+    private static ITypeDefinition? CurrentDeclaredReturn(AnalysisContext context) =>
+        context.GetMetadata<EnclosingTypeStack>(null)?.Returns is { Count: > 0 } returns
+            ? returns.Peek()
+            : null;
 
     private static AstTypeDefinition? CurrentEnclosing(AnalysisContext context) =>
         context.GetMetadata<EnclosingTypeStack>(default) is { Types.Count: > 0 } stack
@@ -47,6 +53,24 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     }
 
     private void AnalyzeNode(AnalysisContext context, Node node) {
+        var declaredReturn = node switch {
+            MethodDefinitionNode method => ResolveNodeType(context, method.ReturnType),
+            PropertyDefinitionNode property => ResolveNodeType(context, property.MemberType),
+            _ => null,
+        };
+        if (declaredReturn is null) {
+            AnalyzeNodeCore(context, node);
+            return;
+        }
+        var stack = context.GetMetadata<EnclosingTypeStack>(null);
+        if (stack is null)
+            context.SetMetadata(null, stack = new EnclosingTypeStack());
+        stack.Returns.Push(declaredReturn);
+        try { AnalyzeNodeCore(context, node); }
+        finally { stack.Returns.Pop(); }
+    }
+
+    private void AnalyzeNodeCore(AnalysisContext context, Node node) {
         if (node is TryCatchFinally tcf) {
             AnalyzeTryCatchFinally(context, tcf);
             return;
@@ -1004,15 +1028,24 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         context.TypeSystem.IsAssignableWithoutConversion(destination, source)
         || context.TypeSystem.Conversion(source, destination) is { Kind: ConversionOperatorKind.Implicit };
 
+    private static ITypeDefinition? NullArmType(AnalysisContext context, ITypeDefinition type) =>
+        SyntaxTypeCompatibilityAnalyzer.AcceptsNull(type)
+            ? type
+            : CurrentDeclaredReturn(context) is { } declared
+                && IsNullableType(declared)
+                && TypeDefinitionExtensions.IsSameType(PeelNullable(context, declared), type)
+                    ? Lift(context, type, lift: true)
+                    : null;
+
     private static ITypeDefinition? ResolveConditionalType(AnalysisContext context, Conditional cond) {
         var ifTrue = ResolveNodeType(context, cond.IfTrue);
         var ifFalse = ResolveNodeType(context, cond.IfFalse);
         if (cond.IfTrue is Constant { Value: null } && ifFalse is not null
-            && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(ifFalse))
-            ifTrue = ifFalse;
+            && NullArmType(context, ifFalse) is { } ifTrueValue)
+            ifTrue = ifTrueValue;
         else if (cond.IfFalse is Constant { Value: null } && ifTrue is not null
-            && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(ifTrue))
-            ifFalse = ifTrue;
+            && NullArmType(context, ifTrue) is { } ifFalseValue)
+            ifFalse = ifFalseValue;
         // #803: C# lifts the conditional when one arm is T? and the other converts to T,
         // and the conditional's type is then T?. The tree does not state the lift, so
         // analysis names it here; without this the root was the non-nullable arm's type

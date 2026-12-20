@@ -132,6 +132,14 @@ public static partial class AbiEmitter {
         ?? throw new VmCompileRejectedException(
             $"cannot resolve the type of the assigned value '{value}'.", at: value);
 
+    /// <summary>The raw-word interim rule (#1224): an unresolved untyped <c>default</c> keeps
+    /// master's zero word. A null-forgiving operator around it does not change that.</summary>
+    private static bool IsUntypedDefaultValue(Node value, Context ctx) {
+        while (value is NullForgiving { Operand: { } operand })
+            value = operand;
+        return value is Default && ctx.StaticClrTypeOf(value) is null;
+    }
+
     /// <summary>An untyped <c>default</c> keeps master's raw-word member write path: the
     /// compiler has no source type to convert, so the zero word is stored as it is.</summary>
     private static Expression UntypedDefaultMemberWrite(
@@ -159,7 +167,7 @@ public static partial class AbiEmitter {
                     $"cannot assign null to a non-nullable value member of type '{memberType.Name}'.", at: value);
             return Constant(null, typeof(object));
         }
-        if (value is Default && ctx.StaticClrTypeOf(value) is null)
+        if (IsUntypedDefaultValue(value, ctx))
             return UntypedDefaultMemberWrite(compiled, memberType, ctx);
         var sourceClr = MemberWriteSourceType(value, ctx);
         if (!sourceClr.IsValueType && !memberType.IsValueType)
@@ -1440,7 +1448,7 @@ public static partial class AbiEmitter {
         var result = ring.AddValue(CompileNode(ret.Value, ctx));
         Expression value = result.Read;
         if (ctx.DeclaredReturnType is { } declaredReturn) {
-            if (ret.Value is Default && ctx.StaticClrTypeOf(ret.Value) is null) {
+            if (IsUntypedDefaultValue(ret.Value, ctx)) {
                 value = result.Read;
             }
             else if (ret.Value is Constant { Value: null }) {

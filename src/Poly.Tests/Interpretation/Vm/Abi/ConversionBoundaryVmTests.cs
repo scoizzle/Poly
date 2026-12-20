@@ -28,6 +28,14 @@ public class ConversionBoundaryVmTests {
         public class Box<T> { public Box() { } public T Echo(T v) => v; }
         public class Ob<T> { public Ob() { } public object Obj(T v) { return v; } public object Arrow(T v) => v; }
         public class Om<T> { public T Value; public Om() { } public object Obj() { return this.Value; } }
+        public class D {
+            public string S; public int I; public string PS { get; set; }
+            public D() { }
+            public string RetBang() { return default!; }
+            public string ExprBang() => default!;
+            public string GetBang => default!;
+            public int? CondNull(bool b) { return b ? null : 5; }
+        }
         public class AsyncHost {
             public AsyncHost() { }
             public async System.Threading.Tasks.Task<double> AD(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; } public async System.Threading.Tasks.Task<int?> AI(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; }
@@ -107,6 +115,19 @@ public class ConversionBoundaryVmTests {
     [Arguments("return new Ob<int>().Arrow(5) == null ? 0 : 1;", 1L)]
     [Arguments("return (string)new Ob<string>().Obj(\"s\") == \"s\" ? 1 : 0;", 1L)]
     [Arguments("var o = new Om<int>(); o.Value = 5; return (int)o.Obj();", 5L)]
+    // #1284 review: untyped default remains master's raw word at returns and member writes,
+    // and a null conditional arm against a value-type arm takes the target type's nullable lift.
+    [Arguments("return default!;", 0L)]
+    [Arguments("return (default)!;", 0L)]
+    [Arguments("return new D().RetBang() == null ? 1 : 0;", 1L)]
+    [Arguments("return new D().ExprBang() == null ? 1 : 0;", 1L)]
+    [Arguments("return new D().GetBang == null ? 1 : 0;", 1L)]
+    [Arguments("var d = new D(); d.S = \"x\"; d.S = default!; return d.S == null ? 1 : 0;", 1L)]
+    [Arguments("var d = new D(); d.I = 4; d.I = default!; return d.I;", 0L)]
+    [Arguments("var d = new D(); d.PS = \"x\"; d.PS = default!; return d.PS == null ? 1 : 0;", 1L)]
+    [Arguments("return new D().CondNull(false) ?? -1;", 5L)]
+    [Arguments("return new D().CondNull(true) ?? -1;", -1L)]
+    [Arguments("bool b = false; int? n = b ? null : 5; return n ?? -1;", 5L)]
     // Getters and their field/list backing shapes.
     [Arguments("var p = new GetterP(); return (int)p.P;", 3L)]
     [Arguments("var o = new Ord(); o.Add(3); o.Add(4); return o.Lines.Count;", 2L)]

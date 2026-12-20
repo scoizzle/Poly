@@ -7,7 +7,7 @@ namespace Poly.Tests.Mcp;
 /// navigation name whose value is the id of an existing instance, resolved the way an action's entity
 /// argument is. A required to-one supplied this way satisfies Create's Required guard; an optional one may
 /// be supplied too. A bad link value is a failure positioned on the navigation (<c>Entity.nav</c>) with the
-/// kind a bad action argument gets (Constraint).
+/// kind a bad action argument gets (Argument).
 /// </summary>
 public class CreateWithLinkTests {
     private const string Crm = """
@@ -102,9 +102,13 @@ public class CreateWithLinkTests {
     private static async Task AssertFailure(HarnessStep step, string kind, string elementPath, string message) {
         await Assert.That(step.Ok).IsFalse();
         await Assert.That(step.Summary).Contains(message);
-        await Assert.That(step.Data?["failure"]?["kind"]?.GetValue<string>()).IsEqualTo(kind);
-        await Assert.That(step.Data?["failure"]?["elementPath"]?.GetValue<string>()).IsEqualTo(elementPath);
-        await Assert.That(step.Data?["failure"]?["message"]?.GetValue<string>()).IsEqualTo(message);
+        var failure = step.Data?["failure"] as System.Text.Json.Nodes.JsonObject;
+        await Assert.That(failure).IsNotNull();
+        await Assert.That(failure!["kind"]?.GetValue<string>()).IsEqualTo(kind);
+        await Assert.That(failure["elementPath"]?.GetValue<string>()).IsEqualTo(elementPath);
+        await Assert.That(failure.ContainsKey("guard")).IsTrue();
+        await Assert.That(failure["guard"]).IsNull();
+        await Assert.That(failure["message"]?.GetValue<string>()).IsEqualTo(message);
     }
 
     [Test]
@@ -166,7 +170,7 @@ public class CreateWithLinkTests {
 
         var lead = h.Create(ws, "Lead", """{"Name":"Grace","account":"nope"}""");
 
-        await AssertFailure(lead, "Constraint", "Lead.account", "Navigation 'account': instance 'nope' of 'Account' not found.");
+        await AssertFailure(lead, "Argument", "Lead.account", "Navigation 'account': instance 'nope' of 'Account' not found.");
     }
 
     [Test]
@@ -176,7 +180,7 @@ public class CreateWithLinkTests {
 
         var lead = h.Create(ws, "Lead", $$"""{"Name":"Grace","account":"{{contact}}"}""");
 
-        await AssertFailure(lead, "Constraint", "Lead.account",
+        await AssertFailure(lead, "Argument", "Lead.account",
             $"Navigation 'account': instance '{contact}' is a 'Contact', expected 'Account'.");
     }
 
@@ -188,7 +192,7 @@ public class CreateWithLinkTests {
 
         var lead = h.Create(ws, "Lead", $$"""{"Name":"Grace","account":"{{account}}","tags":"{{tag}}"}""");
 
-        await AssertFailure(lead, "Constraint", "Lead.tags",
+        await AssertFailure(lead, "Argument", "Lead.tags",
             "Navigation 'tags' is a collection: create takes a singular navigation's instance id; link each item after create with link.");
     }
 
@@ -198,7 +202,7 @@ public class CreateWithLinkTests {
 
         var lead = h.Create(ws, "Lead", """{"Name":"Grace","account":42}""");
 
-        await AssertFailure(lead, "Constraint", "Lead.account",
+        await AssertFailure(lead, "Argument", "Lead.account",
             "Navigation 'account' takes the id of an existing 'Account' instance; got 42.");
     }
 

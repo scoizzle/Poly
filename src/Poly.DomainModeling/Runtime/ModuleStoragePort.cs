@@ -38,13 +38,17 @@ internal sealed class ModuleStoragePort : IPort {
     private readonly IPort _keys;
     private readonly List<(bool Added, string Entity, string Property, string Value)> _journal = [];
 
-    /// <summary>The executor's port: the VM-run key set shares the executor's static scope.</summary>
-    internal ModuleStoragePort(VmStaticScope scope, ITypeSystem typeSystem, AstTypeRegistry declarations)
-        : this(new VmInMemoryStoragePort(scope, typeSystem, declarations)) { }
+    /// <summary>The executor's port with the host's per-execution trace options threaded into
+    /// every VM state the key set executes.</summary>
+    internal ModuleStoragePort(
+        VmStaticScope scope, ITypeSystem typeSystem, AstTypeRegistry declarations, VmTraceOptions traceOptions)
+        : this(new VmInMemoryStoragePort(scope, typeSystem, declarations, traceOptions)) { }
 
-    /// <summary>A standalone port, used by tests and host probes: builds the support declarations itself.</summary>
+    /// <summary>A standalone port, used by tests and host probes: builds the support declarations itself
+    /// and traces structure-only.</summary>
     internal ModuleStoragePort(ITypeSystem typeSystem)
-        : this(new VmStaticScope(), typeSystem, SupportDeclarations(typeSystem)) { }
+        : this(new VmInMemoryStoragePort(
+            new VmStaticScope(), typeSystem, SupportDeclarations(typeSystem), new VmTraceOptions())) { }
 
     internal ModuleStoragePort(IPort keys) => _keys = keys;
 
@@ -138,16 +142,20 @@ internal sealed class VmInMemoryStoragePort : IPort {
     private readonly VmStaticScope _scope;
     private readonly ITypeSystem _typeSystem;
     private readonly IReadOnlyList<ITypeSource> _sources;
+    private readonly VmTraceOptions _traceOptions;
     private readonly object _gate = new();
     private Dictionary<string, object?>? _bag;
     private VmProgram? _exists;
     private VmProgram? _tryReserve;
     private VmProgram? _release;
 
-    internal VmInMemoryStoragePort(VmStaticScope scope, ITypeSystem typeSystem, AstTypeRegistry declarations) {
+    internal VmInMemoryStoragePort(
+        VmStaticScope scope, ITypeSystem typeSystem, AstTypeRegistry declarations, VmTraceOptions traceOptions) {
+        ArgumentNullException.ThrowIfNull(traceOptions);
         _scope = scope;
         _typeSystem = typeSystem;
         _sources = [declarations];
+        _traceOptions = traceOptions;
     }
 
     public bool Exists(string entity, string property, string value) =>
@@ -164,13 +172,19 @@ internal sealed class VmInMemoryStoragePort : IPort {
 
     private bool RunBool(ref VmProgram? program, string method, string entity, string property, string value) {
         var compiled = ProgramFor(ref program, method, returnsBool: true);
-        using var execution = Interpreter.Execute(compiled, s => s.SetArgs(null, Bag(), entity, property, value));
+        using var execution = Interpreter.Execute(compiled, s => {
+            s.TraceOptions = _traceOptions;
+            s.SetArgs(null, Bag(), entity, property, value);
+        });
         return execution.Result.GetValue<bool>();
     }
 
     private void RunVoid(ref VmProgram? program, string method, string entity, string property, string value) {
         var compiled = ProgramFor(ref program, method, returnsBool: false);
-        using var execution = Interpreter.Execute(compiled, s => s.SetArgs(null, Bag(), entity, property, value));
+        using var execution = Interpreter.Execute(compiled, s => {
+            s.TraceOptions = _traceOptions;
+            s.SetArgs(null, Bag(), entity, property, value);
+        });
     }
 
     private Dictionary<string, object?> Bag() {
@@ -180,7 +194,10 @@ internal sealed class VmInMemoryStoragePort : IPort {
             var made = Compile(
                 new New(new NamedTypeReference("InMemoryStoragePort", "Poly.Runtime")),
                 []);
-            using var execution = Interpreter.Execute(made, s => s.SetArgs());
+            using var execution = Interpreter.Execute(made, s => {
+                s.TraceOptions = _traceOptions;
+                s.SetArgs();
+            });
             _bag = execution.Result.Value as Dictionary<string, object?>
                 ?? throw new InvalidOperationException("The VM did not produce an InMemoryStoragePort instance.");
             return _bag;

@@ -954,3 +954,17 @@ static Poly.Interpretation.SyntaxBagTypes.TypeOf(object? instance) -> Poly.Abstr
 Poly.Interpretation.Vm.VmTracer
 static Poly.Interpretation.Vm.VmTracer.Source.get -> System.Diagnostics.ActivitySource!
 const Poly.Interpretation.Vm.VmTracer.SourceName = "Poly.Interpretation.Vm" -> string!
+Poly.Interpretation.Vm.VmTraceOptions
+Poly.Interpretation.Vm.VmTraceOptions.<Clone>$() -> Poly.Interpretation.Vm.VmTraceOptions!
+Poly.Interpretation.Vm.VmTraceOptions.Equals(Poly.Interpretation.Vm.VmTraceOptions? other) -> bool
+Poly.Interpretation.Vm.VmTraceOptions.IncludeValues.get -> bool
+Poly.Interpretation.Vm.VmTraceOptions.IncludeValues.init -> void
+Poly.Interpretation.Vm.VmTraceOptions.VmTraceOptions() -> void
+Poly.Interpretation.Vm.VmState.TraceOptions.get -> Poly.Interpretation.Vm.VmTraceOptions!
+Poly.Interpretation.Vm.VmState.TraceOptions.set -> void
+override Poly.Interpretation.Vm.VmTraceOptions.Equals(object? obj) -> bool
+override Poly.Interpretation.Vm.VmTraceOptions.GetHashCode() -> int
+override Poly.Interpretation.Vm.VmTraceOptions.ToString() -> string!
+static Poly.Interpretation.Vm.VmTraceOptions.operator !=(Poly.Interpretation.Vm.VmTraceOptions? left, Poly.Interpretation.Vm.VmTraceOptions? right) -> bool
+static Poly.Interpretation.Vm.VmTraceOptions.operator ==(Poly.Interpretation.Vm.VmTraceOptions? left, Poly.Interpretation.Vm.VmTraceOptions? right) -> bool
+static Poly.Interpretation.Vm.VmTracer.RecordException(System.Diagnostics.Activity? activity, System.Exception! exception, Poly.Interpretation.Vm.VmTraceOptions! options) -> void

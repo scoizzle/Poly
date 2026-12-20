@@ -7,15 +7,32 @@ using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Vm;
 
+/// <summary>Per-execution VM trace options. The default is structure-only: no raw
+/// domain values or exception messages are emitted. A host opts in for one execution
+/// or one host instance through <see cref="VmState.TraceOptions"/> (or the
+/// <c>ModuleInstanceExecutor</c> constructor); there is no process-global or
+/// <c>AsyncLocal</c> opt-in.</summary>
+public sealed record VmTraceOptions {
+    /// <summary>When false (default), <c>local.*</c>, <c>arg.*</c>, <c>return</c>,
+    /// <c>exception.message</c> and <c>failure.message</c> tags and status descriptions
+    /// are omitted. When true, those raw values and messages are emitted.</summary>
+    public bool IncludeValues { get; init; }
+}
+
 /// <summary>Activity-based trace of VM runs on the <c>Poly.Interpretation.Vm</c>
 /// <see cref="ActivitySource"/>. A listener attached to <see cref="Source"/>
 /// receives one <c>vm.run</c> root per Normal-mode run, a <c>vm.call</c> child
-/// per VM method or lambda call, a <c>statement</c> event per statement with
-/// node and decoded-local tags, and an <c>exception</c> event with Error status
-/// when a run or call throws. With no listener the VM's call gate stays on the
-/// untraced path and its statement hook is null; the emitter emits no tracing code
-/// for either mode, and <see cref="CompilationMode.NoDebug"/> never creates trace
-/// activities.</summary>
+/// per VM method or lambda call, a <c>statement</c> event per statement, and an
+/// <c>exception</c> event with Error status when a run or call throws. Traces are
+/// structure-only by default (<see cref="VmTraceOptions.IncludeValues"/> is false):
+/// structural tags and events (<c>node.kind</c>, <c>node.id</c>,
+/// <c>source.position</c>, <c>element.path</c>, <c>method</c>, <c>exception.type</c>,
+/// <c>vm.run</c>/<c>vm.call</c>/<c>statement</c>) are always emitted, while raw
+/// decoded locals, arguments, return words and exception messages require a per-host
+/// or per-execution <see cref="VmTraceOptions"/> opt-in. With no listener the VM's
+/// call gate stays on the untraced path and its statement hook is null; the emitter
+/// emits no tracing code for either mode, and <see cref="CompilationMode.NoDebug"/>
+/// never creates trace activities.</summary>
 public static class VmTracer {
     /// <summary>The VM activity source name. Hosts subscribe an
     /// <see cref="ActivityListener"/> to this name.</summary>
@@ -107,7 +124,7 @@ public static class VmTracer {
             tags.Add("source.position", FormatPosition(line, column));
         if (state.TraceElementPath is { Length: > 0 } elementPath)
             tags.Add("element.path", elementPath);
-        if (FrameLayout(state) is { } layout) {
+        if (state.TraceOptions.IncludeValues && FrameLayout(state) is { } layout) {
             // Sibling scopes may reuse a name; the tag keeps the last one, never a duplicate key.
             foreach (var (name, value) in VmLocalDecoder.GetLocals(layout, locals, heap))
                 tags["local." + name] = value.ToString(CultureInfo.InvariantCulture);
@@ -143,14 +160,16 @@ public static class VmTracer {
         };
         if (state.TraceElementPath is { Length: > 0 } elementPath)
             tags.Add("element.path", elementPath);
-        var offset = info?.HasReceiver == true ? 1 : 0;
-        var names = info?.ParameterNames;
-        for (var i = offset; i < args.Length; i++) {
-            var index = i - offset;
-            var name = names is not null && index < names.Length && !string.IsNullOrEmpty(names[index])
-                ? names[index]
-                : "arg" + index.ToString(CultureInfo.InvariantCulture);
-            tags.Add("arg." + name, args[i].ToString(CultureInfo.InvariantCulture));
+        if (state.TraceOptions.IncludeValues) {
+            var offset = info?.HasReceiver == true ? 1 : 0;
+            var names = info?.ParameterNames;
+            for (var i = offset; i < args.Length; i++) {
+                var index = i - offset;
+                var name = names is not null && index < names.Length && !string.IsNullOrEmpty(names[index])
+                    ? names[index]
+                    : "arg" + index.ToString(CultureInfo.InvariantCulture);
+                tags.Add("arg." + name, args[i].ToString(CultureInfo.InvariantCulture));
+            }
         }
         var activity = Source.StartActivity("vm.call", ActivityKind.Internal, default(ActivityContext), tags);
         if (activity is not null && !activity.IsAllDataRequested) {
@@ -160,14 +179,11 @@ public static class VmTracer {
         return activity;
     }
 
-    internal static bool RecordFault(Activity? activity, Exception exception) {
-        RecordException(activity, exception);
-        return false;
-    }
-
-    /// <summary>Tags the call with the value it returned, when the callee produces one.</summary>
+    /// <summary>Tags the call with the value it returned, when the callee produces one and the
+    /// host opted in to raw trace values.</summary>
     internal static void RecordReturn(VmState state, Activity? activity, long result) {
-        if (activity is null || state.TraceFrames is not { Count: > 0 } frames
+        if (!state.TraceOptions.IncludeValues || activity is null
+            || state.TraceFrames is not { Count: > 0 } frames
             || frames.Peek().Callable is not { ProducesValue: true })
             return;
         activity.SetTag("return", result.ToString(CultureInfo.InvariantCulture));
@@ -179,14 +195,28 @@ public static class VmTracer {
         activity?.Dispose();
     }
 
-    internal static void RecordException(Activity? activity, Exception exception) {
+    /// <summary>Records an exception on <paramref name="activity"/>: Error status and an
+    /// <c>exception</c> event carrying <c>exception.type</c>; the status description and
+    /// <c>exception.message</c> are included only when <paramref name="options"/> opts in to
+    /// raw values. Does nothing when <paramref name="activity"/> is null.</summary>
+    /// <param name="activity">The activity to mark; null when tracing was not sampled.</param>
+    /// <param name="exception">The exception that ended the run or call.</param>
+    /// <param name="options">The execution's trace options.</param>
+    public static void RecordException(Activity? activity, Exception exception, VmTraceOptions options) {
+        ArgumentNullException.ThrowIfNull(exception);
+        ArgumentNullException.ThrowIfNull(options);
         if (activity is null)
             return;
-        activity.SetStatus(ActivityStatusCode.Error, exception.Message);
-        activity.AddEvent(new ActivityEvent("exception", tags: new ActivityTagsCollection {
+        if (options.IncludeValues)
+            activity.SetStatus(ActivityStatusCode.Error, exception.Message);
+        else
+            activity.SetStatus(ActivityStatusCode.Error);
+        var tags = new ActivityTagsCollection {
             ["exception.type"] = exception.GetType().FullName ?? exception.GetType().Name,
-            ["exception.message"] = exception.Message,
-        }));
+        };
+        if (options.IncludeValues)
+            tags["exception.message"] = exception.Message;
+        activity.AddEvent(new ActivityEvent("exception", tags: tags));
     }
 
     internal static void ExitRun(VmState state, Activity activity) {

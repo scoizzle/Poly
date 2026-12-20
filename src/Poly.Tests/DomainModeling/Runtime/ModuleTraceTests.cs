@@ -148,7 +148,8 @@ public class ModuleTraceTests {
 
     [Test]
     public async Task Trace_DomainAction_ParameterIsDecodedAsALocal() {
-        var (_, _, executor) = EvolvedDomain.Executable(Lab);
+        var (domain, _, _) = EvolvedDomain.Executable(Lab);
+        var executor = new ModuleInstanceExecutor(domain, new VmTraceOptions { IncludeValues = true });
         var created = executor.Create("Widget", new Dictionary<string, object?> { ["Code"] = "A" });
         using var capture = VmTraceCapture.Start();
         var invoked = executor.Invoke(created.Instance!, "Relabel",
@@ -230,5 +231,133 @@ public class ModuleTraceTests {
         var innerIf = PositionOf(source, "if (not Flag)");
         await Assert.That(ifPositions).Contains(outerIf).Because(capture.Dump());
         await Assert.That(ifPositions).Contains(innerIf).Because(capture.Dump());
+    }
+
+    private const string RedactionLab = """
+        domain Redact
+        Record: entity {
+          Code: Text
+          N: Number default(0)
+          Store: action (code: Text, n: Number) {
+            assign Code to code
+            assign N to n
+          }
+        }
+        """;
+
+    [Test]
+    public async Task Trace_Default_DomainSimulationRedactsValuesAndFailureMessagesButKeepsStructure() {
+        const string secret = "CUSTOMER-SECRET";
+        const string valueSentinel = "987654321";
+        var (_, _, executor) = EvolvedDomain.Executable(RedactionLab);
+        var created = executor.Create("Record", new Dictionary<string, object?> { ["Code"] = "A" });
+        using var capture = VmTraceCapture.Start();
+        var invoked = executor.Invoke(created.Instance!, "Store",
+            new Dictionary<string, object?> { ["code"] = "B", ["n"] = long.Parse(valueSentinel) });
+        var unknownArg = executor.Invoke(created.Instance!, "Store",
+            new Dictionary<string, object?> { ["code"] = secret, ["n"] = long.Parse(valueSentinel), [secret] = 1L });
+
+        await Assert.That(invoked.Succeeded).IsTrue();
+        await Assert.That(unknownArg.Succeeded).IsFalse();
+        await Assert.That(unknownArg.Failure!.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Argument);
+        await Assert.That(capture.Dump()).DoesNotContain(secret);
+        await Assert.That(capture.Dump()).DoesNotContain(valueSentinel);
+
+        var all = capture.All;
+        var failures = all.SelectMany(activity => activity.Events)
+            .Where(evt => evt.Name == "failure").ToList();
+        await Assert.That(failures).IsNotEmpty().Because(capture.Dump());
+        await Assert.That(failures.All(evt => evt.Tag("failure.kind") is not null
+            && evt.Tag("failure.path") is not null
+            && evt.Tag("failure.guard") is not null
+            && evt.Tag("failure.message") is null)).IsTrue().Because(capture.Dump());
+        await Assert.That(all.All(activity => string.IsNullOrEmpty(activity.StatusDescription))).IsTrue()
+            .Because(capture.Dump());
+        var statements = StatementEvents(capture);
+        await Assert.That(statements.Any(evt => evt.Tag("node.kind") is not null
+            && Equals(evt.Tag("element.path"), "Record.Store")
+            && evt.Tags.All(tag => !tag.Key.StartsWith("local.", StringComparison.Ordinal)))).IsTrue()
+            .Because(capture.Dump());
+        await Assert.That(all.SelectMany(activity => activity.Tags)
+                .Any(tag => tag.Key.StartsWith("arg.", StringComparison.Ordinal))).IsFalse()
+            .Because(capture.Dump());
+    }
+
+    private const string PortLab = """
+        domain PortLab
+        Ticket: entity {
+          Code: Text unique
+          N: Number default(0)
+        }
+        """;
+
+    [Test]
+    public async Task Trace_IncludeValues_HostOptIn_ThreadsIntoStoragePortExecutions() {
+        const string secret = "CUSTOMER-SECRET";
+        var (domain, _, _) = EvolvedDomain.Executable(PortLab);
+        var executor = new ModuleInstanceExecutor(domain, new VmTraceOptions { IncludeValues = true });
+        using var capture = VmTraceCapture.Start();
+
+        var created = executor.Create("Ticket", new Dictionary<string, object?> { ["Code"] = secret });
+
+        await Assert.That(created.Succeeded).IsTrue().Because(created.Error ?? "");
+        var portStatements = capture.All
+            .Where(activity => activity.Name == "vm.run")
+            .SelectMany(activity => activity.Events.Where(evt => evt.Name == "statement"))
+            .Where(evt => evt.Tag("local.port") is not null)
+            .ToList();
+        await Assert.That(portStatements).IsNotEmpty().Because(capture.Dump());
+        await Assert.That(portStatements.Any(evt =>
+            evt.Tag("local.entity") is not null
+            && evt.Tag("local.property") is not null
+            && evt.Tag("local.value") is not null)).IsTrue().Because(capture.Dump());
+        await Assert.That(portStatements.Any(evt => Equals(evt.Tag("element.path"), "Ticket.Create"))).IsTrue()
+            .Because(capture.Dump());
+    }
+
+    [Test]
+    public async Task Trace_Default_StoragePortExecutionsStayRedacted() {
+        const string secret = "CUSTOMER-SECRET";
+        var (_, _, executor) = EvolvedDomain.Executable(PortLab);
+        using var capture = VmTraceCapture.Start();
+
+        var created = executor.Create("Ticket", new Dictionary<string, object?> { ["Code"] = secret });
+
+        await Assert.That(created.Succeeded).IsTrue().Because(created.Error ?? "");
+        await Assert.That(capture.Dump()).DoesNotContain(secret);
+        await Assert.That(capture.All.SelectMany(activity => activity.Tags)
+                .Any(tag => tag.Key.StartsWith("local.", StringComparison.Ordinal)
+                    || tag.Key.StartsWith("arg.", StringComparison.Ordinal))).IsFalse()
+            .Because(capture.Dump());
+        await Assert.That(StatementEvents(capture).Any(evt =>
+            Equals(evt.Tag("element.path"), "Ticket.Create")
+            && evt.Tag("node.kind") is not null)).IsTrue().Because(capture.Dump());
+        await Assert.That(StatementEvents(capture).Any(evt => evt.Tag("local.port") is not null)).IsFalse()
+            .Because(capture.Dump());
+    }
+
+    [Test]
+    public async Task Trace_IncludeValues_DomainSimulationShowsValuesAndFailureMessage() {
+        const string secret = "CUSTOMER-SECRET";
+        const string valueSentinel = "987654321";
+        var (domain, _, _) = EvolvedDomain.Executable(RedactionLab);
+        var executor = new ModuleInstanceExecutor(domain, new VmTraceOptions { IncludeValues = true });
+        var created = executor.Create("Record", new Dictionary<string, object?> { ["Code"] = "A" });
+        using var capture = VmTraceCapture.Start();
+        var invoked = executor.Invoke(created.Instance!, "Store",
+            new Dictionary<string, object?> { ["code"] = "B", ["n"] = long.Parse(valueSentinel) });
+        var unknownArg = executor.Invoke(created.Instance!, "Store",
+            new Dictionary<string, object?> { ["code"] = secret, ["n"] = long.Parse(valueSentinel), [secret] = 1L });
+
+        await Assert.That(invoked.Succeeded).IsTrue();
+        await Assert.That(unknownArg.Succeeded).IsFalse();
+        var failureEvent = capture.All.SelectMany(activity => activity.Events)
+            .Single(evt => evt.Name == "failure");
+        await Assert.That(failureEvent.Tag("failure.message")?.ToString()).Contains(secret);
+        await Assert.That(capture.All.Any(activity =>
+            Equals(activity.Tag("method"), "__BodyOfStore")
+            && Equals(activity.Tag("arg.n"), valueSentinel))).IsTrue().Because(capture.Dump());
+        await Assert.That(StatementEvents(capture).Any(evt => Equals(evt.Tag("local.n"), valueSentinel))).IsTrue()
+            .Because(capture.Dump());
     }
 }

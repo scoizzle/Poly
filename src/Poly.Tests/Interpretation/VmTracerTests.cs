@@ -18,6 +18,13 @@ public class VmTracerTests {
     private static VmProgram CompileBlock(Node block, CompilationMode mode = CompilationMode.Normal) =>
         CSharpInterpreter.Compile(block, CSharpInterpreter.Analyze(block), mode);
 
+    /// <summary>Executes with per-state raw value tracing opted in; default tracing is structure-only.</summary>
+    private static ExecutionResult ExecuteWithValues(VmProgram program, Action<VmState>? configure = null) =>
+        CSharpInterpreter.Execute(program, state => {
+            state.TraceOptions = new VmTraceOptions { IncludeValues = true };
+            configure?.Invoke(state);
+        });
+
     private const string CallProgram = """
         class P {
             P() { }
@@ -116,7 +123,7 @@ public class VmTracerTests {
     public async Task Trace_MethodCall_ProducesRootCallAndStatementEventsWithLocals() {
         var program = Compile(CallProgram);
         using var capture = VmTraceCapture.Start();
-        using var exec = CSharpInterpreter.Execute(program);
+        using var exec = ExecuteWithValues(program);
 
         await Assert.That(exec.RawValue).IsEqualTo(42L);
         var root = capture.Activities.Single();
@@ -151,7 +158,7 @@ public class VmTracerTests {
             new Invoke(fn, x),
         ], [x, fn]));
         using var capture = VmTraceCapture.Start();
-        using var exec = CSharpInterpreter.Execute(program);
+        using var exec = ExecuteWithValues(program);
 
         await Assert.That(exec.RawValue).IsEqualTo(42L);
         var root = capture.Activities.Single();
@@ -188,7 +195,7 @@ public class VmTracerTests {
         using (var capture = VmTraceCapture.Start()) {
             caught = null;
             try {
-                using var exec = CSharpInterpreter.Execute(program);
+                using var exec = ExecuteWithValues(program);
             }
             catch (Exception ex) {
                 caught = ex;
@@ -502,7 +509,7 @@ public class VmTracerTests {
     public async Task Trace_RecursiveCall_EachFrameDecodesItsOwnLocalsAndTagsItsReturn() {
         var program = Compile(FactProgram);
         using var capture = VmTraceCapture.Start();
-        using var exec = CSharpInterpreter.Execute(program);
+        using var exec = ExecuteWithValues(program);
 
         await Assert.That(exec.RawValue).IsEqualTo(24L);
         var calls = capture.All.Where(activity => Equals(activity.Tag("method"), "Fact")).ToList();
@@ -522,7 +529,7 @@ public class VmTracerTests {
     public async Task Trace_TryCatchFinallyInCall_DecodesCalleeLocalsAndReturn() {
         var program = Compile(SafeProgram);
         using var capture = VmTraceCapture.Start();
-        using var exec = CSharpInterpreter.Execute(program);
+        using var exec = ExecuteWithValues(program);
 
         await Assert.That(exec.RawValue).IsEqualTo(8L);
         var safe = capture.All.Single(activity => Equals(activity.Tag("method"), "Safe"));
@@ -544,7 +551,7 @@ public class VmTracerTests {
     public async Task Trace_VoidCall_HasNoReturnTag() {
         var program = Compile(VoidCallProgram);
         using var capture = VmTraceCapture.Start();
-        using var exec = CSharpInterpreter.Execute(program);
+        using var exec = ExecuteWithValues(program);
 
         await Assert.That(exec.RawValue).IsEqualTo(5L);
         var note = capture.All.Single(activity => Equals(activity.Tag("method"), "Note"));
@@ -586,5 +593,87 @@ public class VmTracerTests {
         await Assert.That(exec.RawValue).IsEqualTo(2L);
         var blocks = Statements(capture.Activities.Single()).Where(evt => Equals(evt.Tag("node.kind"), "Block"));
         await Assert.That(Joined(blocks, "source.position")).IsEqualTo("1:1,3:5").Because(capture.Dump());
+    }
+
+    private const string SecretProgram = """
+        class P {
+            P() { }
+            void Leak(long secretArg) {
+                var secretLocal = secretArg;
+                throw new InvalidOperationException("CUSTOMER-SECRET");
+            }
+        }
+        {
+            var p = new P();
+            p.Leak(987654321);
+        }
+        """;
+
+    [Test]
+    public async Task Trace_Default_StructureOnlyRedactsValuesMessagesAndStatusDescription() {
+        const string secret = "CUSTOMER-SECRET";
+        const string valueSentinel = "987654321";
+        var program = Compile(SecretProgram);
+        Exception? caught = null;
+        using var capture = VmTraceCapture.Start();
+        try {
+            using var exec = CSharpInterpreter.Execute(program);
+        }
+        catch (Exception ex) {
+            caught = ex;
+        }
+
+        await Assert.That(caught).IsTypeOf<InvalidOperationException>();
+        var all = capture.All;
+        await Assert.That(capture.Dump()).DoesNotContain(secret);
+        await Assert.That(capture.Dump()).DoesNotContain(valueSentinel);
+        await Assert.That(all.SelectMany(activity => activity.Tags)
+                .Any(tag => tag.Key.StartsWith("local.", StringComparison.Ordinal)
+                    || tag.Key.StartsWith("arg.", StringComparison.Ordinal)
+                    || tag.Key == "return")).IsFalse()
+            .Because(capture.Dump());
+        await Assert.That(all.SelectMany(activity => activity.Events).SelectMany(evt => evt.Tags)
+                .Any(tag => tag.Key == "exception.message")).IsFalse().Because(capture.Dump());
+        await Assert.That(all.All(activity => string.IsNullOrEmpty(activity.StatusDescription))).IsTrue()
+            .Because(capture.Dump());
+
+        var root = all.Single(activity => activity.Name == "vm.run");
+        await Assert.That(root.Status).IsEqualTo(ActivityStatusCode.Error);
+        var exception = root.Events.Single(evt => evt.Name == "exception");
+        await Assert.That(exception.Tag("exception.type")).IsEqualTo(typeof(InvalidOperationException).FullName);
+        var call = all.Single(activity => activity.Name == "vm.call");
+        await Assert.That(call.Tag("method")).IsEqualTo("Leak");
+        await Assert.That(call.Status).IsEqualTo(ActivityStatusCode.Error);
+        var statement = all.SelectMany(activity => activity.Events).First(evt => evt.Name == "statement");
+        await Assert.That(statement.Tag("node.kind")).IsNotNull();
+        await Assert.That(statement.Tag("node.id")).IsNotNull();
+    }
+
+    [Test]
+    public async Task Trace_IncludeValues_OptIn_ShowsRawArgumentsLocalsReturnAndExceptionMessage() {
+        const string secret = "CUSTOMER-SECRET";
+        const string valueSentinel = "987654321";
+        var program = Compile(SecretProgram);
+        Exception? caught = null;
+        using var capture = VmTraceCapture.Start();
+        try {
+            using var exec = ExecuteWithValues(program);
+        }
+        catch (Exception ex) {
+            caught = ex;
+        }
+
+        await Assert.That(caught).IsTypeOf<InvalidOperationException>();
+        var root = capture.All.Single(activity => activity.Name == "vm.run");
+        await Assert.That(root.Status).IsEqualTo(ActivityStatusCode.Error);
+        await Assert.That(root.StatusDescription).IsEqualTo(secret);
+        var exception = root.Events.Single(evt => evt.Name == "exception");
+        await Assert.That(exception.Tag("exception.message")).IsEqualTo(secret);
+        var call = capture.All.Single(activity => activity.Name == "vm.call");
+        await Assert.That(call.Tag("arg.secretArg")).IsEqualTo(valueSentinel);
+        var statements = capture.All.SelectMany(activity => activity.Events)
+            .Where(evt => evt.Name == "statement").ToList();
+        await Assert.That(statements.Any(evt => Equals(evt.Tag("local.secretLocal"), valueSentinel))).IsTrue()
+            .Because(capture.Dump());
     }
 }

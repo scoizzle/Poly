@@ -475,6 +475,83 @@ public class PolyCliTests {
         await Assert.That(stdout).Contains("DMEFF011");
     }
 
+    private static List<string> SnapshotTree(string root) {
+        var result = new List<string>();
+        foreach (var file in Directory.GetFiles(root, "*", SearchOption.AllDirectories)) {
+            var relative = Path.GetRelativePath(root, file);
+            var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)));
+            result.Add($"{relative}:{digest}");
+        }
+        foreach (var directory in Directory.GetDirectories(root, "*", SearchOption.AllDirectories))
+            result.Add($"{Path.GetRelativePath(root, directory)}/:<dir>");
+        result.Sort(StringComparer.Ordinal);
+        return result;
+    }
+
+    [Test]
+    public async Task Build_WarnAsErrorWithWarnings_ExitsOneAndLeavesOutputUntouched() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "hotel.poly", HostingTestSupport.Hotel());
+        var outDir = Path.Combine(dir, "out");
+        Directory.CreateDirectory(Path.Combine(outDir, "Hotel"));
+        Write(Path.Combine(outDir, "Hotel"), "Prior.cs", "// prior artifact\n");
+        var before = SnapshotTree(outDir);
+
+        var (exit, stdout, _) = Run(["build", path, "--warn-as-error", "--out", outDir]);
+
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(stdout).Contains("warning DMREL002: ");
+        await Assert.That(stdout).DoesNotContain("poly: wrote");
+        await Assert.That(SnapshotTree(outDir)).IsEquivalentTo(before);
+    }
+
+    [Test]
+    public async Task Build_WarnAsErrorWithWarnings_Json_ReportsNoWrittenPathAndLeavesOutputUntouched() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "hotel.poly", HostingTestSupport.Hotel());
+        var outDir = Path.Combine(dir, "out");
+        Directory.CreateDirectory(Path.Combine(outDir, "Hotel"));
+        Write(Path.Combine(outDir, "Hotel"), "Prior.cs", "// prior artifact\n");
+        var before = SnapshotTree(outDir);
+
+        var (exit, stdout, stderr) = Run(["build", path, "--warn-as-error", "--out", outDir, "--format", "json"]);
+
+        await Assert.That(exit).IsEqualTo(1);
+        var diagnostics = JsonNode.Parse(stdout)!.AsArray();
+        var parsed = diagnostics.Select(d => DiagnosticFormat.FromJson(d!)).ToList();
+        await Assert.That(parsed.Any(d => d.Code == "DMREL002" && d.IsWarning)).IsTrue();
+        await Assert.That(stderr).DoesNotContain("wrote");
+        await Assert.That(stderr).DoesNotContain(outDir);
+        await Assert.That(SnapshotTree(outDir)).IsEquivalentTo(before);
+    }
+
+    [Test]
+    public async Task Build_WithWarningsAndNoWarnAsError_WritesAndExitsZero() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "hotel.poly", HostingTestSupport.Hotel());
+        var outDir = Path.Combine(dir, "out");
+
+        var (exit, stdout, _) = Run(["build", path, "--out", outDir]);
+
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(stdout).Contains("warning DMREL002: ");
+        await Assert.That(stdout).Contains("poly: wrote ");
+        await Assert.That(File.Exists(Path.Combine(outDir, "Hotel", "Room.cs"))).IsTrue();
+    }
+
+    [Test]
+    public async Task Build_WarnAsErrorWithNoWarnings_WritesAndExitsZero() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
+        var outDir = Path.Combine(dir, "out");
+
+        var (exit, stdout, _) = Run(["build", path, "--warn-as-error", "--out", outDir]);
+
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(stdout).Contains("poly: wrote ");
+        await Assert.That(File.Exists(Path.Combine(outDir, "Orders", "Order.cs"))).IsTrue();
+    }
+
     [Test]
     public async Task TrailingValueLessRepeats_AreUsageErrors() {
         var dir = HostingTestSupport.TempDir();

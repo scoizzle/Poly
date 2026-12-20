@@ -106,6 +106,33 @@ jobs:
       - name: Stop build servers
         run: dotnet build-server shutdown
 
+      # The single shipped poly tool must pack in Release and install without nuget.org:
+      # a <clear/> nuget.config with a local source to the packed nupkg keeps nuget.org's
+      # older Poly package out of resolution. Runs the installed binary on --help and a probe.
+      - name: Packaging smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DOTNET_ROOT="$(dirname "$(readlink -f "$(command -v dotnet)")")"
+          NUPKG="$RUNNER_TEMP/poly-pack"
+          TOOLS="$RUNNER_TEMP/poly-tool"
+          SCRATCH="$RUNNER_TEMP/poly-install"
+          rm -rf "$NUPKG" "$TOOLS" "$SCRATCH"
+          mkdir -p "$NUPKG" "$TOOLS" "$SCRATCH"
+          dotnet pack src/Poly/Poly.csproj -c Release --no-restore --nologo -o "$NUPKG"
+          dotnet build-server shutdown
+          cat > "$SCRATCH/nuget.config" <<EOF
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="local" value="$NUPKG" />
+            </packageSources>
+          </configuration>
+          EOF
+          dotnet tool install --tool-path "$TOOLS" --configfile "$SCRATCH/nuget.config" Poly
+          "$TOOLS/poly" --help
+          "$TOOLS/poly" check docs/probes/smoke/smoke.poly
+
       # The test command runs under scripts/run-with-deadline.sh, which ends the step ITSELF (a
       # failed step, so the next steps run) in three ways, earliest first:
       #   - --timeout 10m in the test host ends an async hang cleanly, with a summary (exit 3);

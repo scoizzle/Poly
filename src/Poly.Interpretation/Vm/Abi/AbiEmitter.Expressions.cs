@@ -1246,11 +1246,13 @@ public static partial class AbiEmitter {
             return Assign(ctx.HoldRing(targetType), Default(targetType));
         var sourceType = ctx.StaticClrTypeOf(t.Operand);
         if (sourceType is null) {
-            // A null literal cast to a reference has the absent handle word.
-            if (t.Operand is Constant { Value: null }) {
-                var nullRing = ctx.OpenRing();
-                nullRing.AddValue(CompileNode(t.Operand, ctx));
-                return Block(nullRing.Steps);
+            // A null literal or an erased open-generic expression cast to a reference
+            // has no concrete operand type; it already carries the handle word.
+            if (t.Operand is Constant { Value: null }
+                || targetForm.Kind == ValueRepresentationKind.HeapRef) {
+                var passthrough = ctx.OpenRing();
+                passthrough.AddValue(CompileNode(t.Operand, ctx));
+                return Block(passthrough.Steps);
             }
             throw new VmCompileRejectedException(
                 $"cannot resolve the type of cast operand '{t.Operand}'.", at: t);

@@ -17,11 +17,17 @@ internal static class LambdaCaptureCollector {
 
     private static void Walk(AnalysisContext context, Node node, VariableAnalysisMetadata meta) {
         if (node is Lambda lambda) {
-            var bindings = Collect(lambda, context.GetNodeReplacement);
+            var bindings = Collect(lambda, context.GetNodeReplacement, meta);
             context.SetMetadata(lambda, new LambdaCaptureMetadata(bindings));
             foreach (var b in bindings) {
-                if (b.Variable is { } v)
-                    meta.CapturedVariables.Add(v);
+                if (b.Variable is { } v) {
+                    if (meta.ParameterReferences.TryGetValue(v, out var bound))
+                        meta.CapturedParameters.Add(bound);
+                    else if (meta.VariableReferences.TryGetValue(v, out var declaration) && declaration is not null)
+                        meta.CapturedVariables.Add(declaration);
+                    else
+                        meta.CapturedVariables.Add(v);
+                }
                 if (b.Parameter is { } p)
                     meta.CapturedParameters.Add(p);
             }
@@ -33,14 +39,17 @@ internal static class LambdaCaptureCollector {
         }
     }
 
-    internal static IReadOnlyList<LambdaCaptureBinding> Collect(Lambda lambda, Func<Node, Node?>? replacement = null) {
+    internal static IReadOnlyList<LambdaCaptureBinding> Collect(
+        Lambda lambda,
+        Func<Node, Node?>? replacement = null,
+        VariableAnalysisMetadata? meta = null) {
         var declared = new HashSet<Variable>(ReferenceEqualityComparer.Instance);
         CollectDeclaredLocals(lambda.Body, declared, replacement);
         var result = new List<LambdaCaptureBinding>();
         var seenVars = new HashSet<Variable>(ReferenceEqualityComparer.Instance);
         var seenParams = new HashSet<Parameter>(ReferenceEqualityComparer.Instance);
         var ownParams = new HashSet<Parameter>(lambda.Parameters, ReferenceEqualityComparer.Instance);
-        CollectRecursive(lambda.Body, declared, ownParams, seenVars, seenParams, result, replacement);
+        CollectRecursive(lambda.Body, declared, ownParams, seenVars, seenParams, result, replacement, meta);
         return result;
     }
 
@@ -76,7 +85,8 @@ internal static class LambdaCaptureCollector {
         HashSet<Variable> seenVars,
         HashSet<Parameter> seenParams,
         List<LambdaCaptureBinding> result,
-        Func<Node, Node?>? replacement) {
+        Func<Node, Node?>? replacement,
+        VariableAnalysisMetadata? meta) {
         if (IsTypeNameReplacement(node, replacement))
             return;
         // A `nameof(arg)` argument is a name, not an expression to capture.
@@ -88,15 +98,32 @@ internal static class LambdaCaptureCollector {
                 nestedOwn.Add(np);
             var nestedDeclared = new HashSet<Variable>(declared, ReferenceEqualityComparer.Instance);
             CollectDeclaredLocals(nested.Body, nestedDeclared, replacement);
-            CollectRecursive(nested.Body, nestedDeclared, nestedOwn, seenVars, seenParams, result, replacement);
+            CollectRecursive(nested.Body, nestedDeclared, nestedOwn, seenVars, seenParams, result, replacement, meta);
             return;
         }
         // The reader emits a fresh Variable per identifier, so a body use of a
         // lambda parameter is a Variable whose name matches an own parameter:
-        // it is the parameter, not a capture of some outer variable.
-        if (node is Variable v && seenVars.Add(v) && !declared.Contains(v)
-            && ownParams.All(p => p.Name != v.Name)) {
-            result.Add(new LambdaCaptureBinding(v, null));
+        // it is the parameter, not a capture of some outer variable. A body use
+        // of a lambda-local variable resolves to its declaration in the body.
+        if (node is Variable v && seenVars.Add(v)) {
+            if (ownParams.Any(p => p.Name == v.Name))
+                return;
+            if (meta is not null && meta.ParameterReferences.TryGetValue(v, out var boundParameter)) {
+                if (ownParams.Contains(boundParameter) || ownParams.Any(p => p.Name == boundParameter.Name))
+                    return;
+                result.Add(new LambdaCaptureBinding(v, null));
+                return;
+            }
+            if (meta is not null && meta.VariableReferences.TryGetValue(v, out var declaration)) {
+                if (declaration is not null && declared.Contains(declaration))
+                    return;
+                result.Add(new LambdaCaptureBinding(v, null));
+                return;
+            }
+            if (!declared.Contains(v)) {
+                result.Add(new LambdaCaptureBinding(v, null));
+                return;
+            }
             return;
         }
         if (node is Parameter p && seenParams.Add(p)) {
@@ -105,7 +132,7 @@ internal static class LambdaCaptureCollector {
             return;
         }
         foreach (var child in node.Children) {
-            CollectRecursive(child, declared, ownParams, seenVars, seenParams, result, replacement);
+            CollectRecursive(child, declared, ownParams, seenVars, seenParams, result, replacement, meta);
         }
     }
 }

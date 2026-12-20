@@ -202,7 +202,7 @@ public static class ModuleScopeOnly {
             if (args is null || !args.TryGetValue(parameter.Name, out raw))
                 throw new ArgumentException($"Missing argument '{parameter.Name}' for '{actionName}'.");
             var declared = action.Parameters.First(p => string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase));
-            callArgs[i] = Call(executor, "CoerceValue", parameter, declared.Type.TypeName, raw, $"Argument '{parameter.Name}'", false);
+            callArgs[i] = Call(executor, "CoerceValue", parameter, declared.Type.TypeName, raw, $"Argument '{parameter.Name}'", $"{target.EntityName}.{actionName}", false);
         }
         var ran = Call(executor, "Run", target.EntityName, method, target.Bag, callArgs);
         if (ran is not IDictionary<string, object?> resultBag)

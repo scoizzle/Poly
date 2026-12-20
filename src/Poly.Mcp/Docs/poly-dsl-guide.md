@@ -1955,14 +1955,16 @@ Board: entity {
 ### Export outputs and their dependencies
 
 `poly_export` returns one artifact: `dsl`, `json-schema`, `csharp`, `markdown`, `html`,
-`json-ld`, or `shacl`. `csharp` prints the compiled module as one or more source files, and
-the success summary names what the project that compiles them needs: a `Poly.Runtime`
-reference for `DomainResult`, `DomainFailure` and `IStoragePort`, and, when the export
-includes a generated `<Domain>DbContext.cs`, `Microsoft.EntityFrameworkCore`; the project targets
-`net11.0`, the framework `Poly.Runtime` ships for. `poly build`
-prints the same requirement after its file count in text output. An export over 4 KB is
-written to a temp file and returned as `{path, bytes, sha256}`; `inline: true` returns the
-text.
+`json-ld`, or `shacl`. `csharp` prints the compiled module as one or more source files. The
+emitted support source is part of the output, so it needs no `Poly.Runtime` package or project
+reference. The success summary names what the project that compiles them needs: the project
+targets `net11.0`; a generated `<Domain>DbContext.cs` needs `Microsoft.EntityFrameworkCore.Relational`
+for its model APIs; and an HTTP host (`Program.cs`) needs the EF provider package matching the
+domain's storage vendor — `Microsoft.EntityFrameworkCore.Sqlite` for `sqlite`,
+`Microsoft.EntityFrameworkCore.SqlServer` for `sqlserver`, or
+`Microsoft.EntityFrameworkCore.InMemory` when the domain names no vendor. `poly build` prints
+the same requirement after its file count in text output. An export over 4 KB is written to a
+temp file and returned as `{path, bytes, sha256}`; `inline: true` returns the text.
 
 ### `uses` Contract Contributions
 

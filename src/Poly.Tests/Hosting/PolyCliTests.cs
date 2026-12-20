@@ -79,8 +79,8 @@ public class PolyCliTests {
     }
 
     /// <summary>
-    /// The build summary says what the written C# needs to compile (#490): a Poly.Runtime
-    /// reference, and EF Core when a generated DbContext was written.
+    /// The build summary says what the written C# needs to compile (#490, #1237): no runtime
+    /// reference, and Relational when a generated DbContext was written without a host.
     /// </summary>
     [Test]
     public async Task Build_SuccessSummary_NamesTheCompileDependencies() {
@@ -90,8 +90,34 @@ public class PolyCliTests {
         var (exit, stdout, _) = Run(["build", path, "--out", outDir]);
         await Assert.That(exit).IsEqualTo(0);
         await Assert.That(stdout).Contains(Poly.Compilation.CSharpHostDependencies.Requirement(["CompiledDbContext.cs"]));
+        await Assert.That(stdout).Contains("Microsoft.EntityFrameworkCore.Relational");
         await Assert.That(Poly.Compilation.CSharpHostDependencies.RequiresEntityFrameworkCore(["CompiledDbContext.cs"])).IsTrue();
         await Assert.That(stdout).DoesNotContain("Poly.Runtime");
+    }
+
+    [Test]
+    public async Task Build_SqliteHttpHost_SummaryNamesSqliteProvider() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "sqlite-http.poly", "domain SqliteHttp\nuses http\nuses sqlite\n\nItem: entity {\n  Name: Text length(1, 20)\n}\n");
+        var outDir = Path.Combine(dir, "out");
+        var (exit, stdout, _) = Run(["build", path, "--out", outDir]);
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(stdout).Contains(Poly.Compilation.CSharpHostDependencies.Requirement(["Program.cs", "SqliteHttpDbContext.cs"], "sqlite"));
+        await Assert.That(stdout).Contains("Microsoft.EntityFrameworkCore.Sqlite");
+        await Assert.That(stdout).DoesNotContain("Microsoft.EntityFrameworkCore.Relational");
+    }
+
+    [Test]
+    public async Task Build_SqlServerHttpHost_SummaryNamesSqlServerProvider() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "sqlserver-http.poly", "domain SqlHttp\nuses http\nuses sqlserver\n\nItem: entity {\n  Name: Text length(1, 20)\n}\n");
+        var outDir = Path.Combine(dir, "out");
+        var (exit, stdout, _) = Run(["build", path, "--out", outDir]);
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(stdout).Contains(Poly.Compilation.CSharpHostDependencies.Requirement(["Program.cs", "SqlHttpDbContext.cs"], "sqlserver"));
+        await Assert.That(stdout).Contains("Microsoft.EntityFrameworkCore.SqlServer");
+        await Assert.That(stdout).DoesNotContain("Microsoft.EntityFrameworkCore.Sqlite");
+        await Assert.That(stdout).DoesNotContain("Microsoft.EntityFrameworkCore.Relational");
     }
 
     [Test]

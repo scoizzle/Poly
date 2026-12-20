@@ -55,7 +55,14 @@ if grep -Eq '^[[:space:]]*uses[[:space:]]+http([[:space:]]|$)' "$PROBE"; then
   [ -n "$OUTDIR" ] || { echo "no export directory produced" >&2; exit 1; }
 
   # The emitted host carries its own Poly.Runtime support unit (including the HTTP status
-  # table) and needs no Poly project reference.
+  # table) and needs no Poly project reference. The provider follows the probe: SQL Server
+  # uses its own provider package; everything else (including seeded sqlite) uses SQLite.
+  if grep -Eq '^[[:space:]]*uses[[:space:]]+sqlserver([[:space:]]|$)' "$TMP/probe.poly"; then
+    PACKAGES='    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.0" />'
+  else
+    PACKAGES='    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.13" />'
+  fi
   cat > "$OUTDIR/ProbeHost.csproj" <<EOF
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
@@ -66,8 +73,7 @@ if grep -Eq '^[[:space:]]*uses[[:space:]]+http([[:space:]]|$)' "$PROBE"; then
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
-    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.13" />
+$PACKAGES
   </ItemGroup>
 </Project>
 EOF
@@ -84,8 +90,13 @@ else
   [ -n "$(find "$OUTDIR" -name '*.cs' -print -quit)" ] || { echo "no .cs files produced" >&2; exit 1; }
 
   # The printed module carries its own Poly.Runtime support unit and the domain's EF
-  # DbContext, so the export is compiled as a library that references only EF Core, the way a
-  # consumer of the export would (#1011).
+  # DbContext, so the export is compiled as a library that references only the provider
+  # package, the way a consumer of the export would (#1011).
+  if grep -Eq '^[[:space:]]*uses[[:space:]]+sqlserver([[:space:]]|$)' "$PROBE"; then
+    PACKAGES='    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.0" />'
+  else
+    PACKAGES='    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />'
+  fi
   cat > "$OUTDIR/ProbeModule.csproj" <<EOF
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -95,7 +106,7 @@ else
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
+$PACKAGES
   </ItemGroup>
 </Project>
 EOF

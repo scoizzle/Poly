@@ -75,13 +75,21 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
 
     /// <summary>Resolve a target-typed <see cref="Default"/> from the expected type at its consumer
     /// site and state that type on the node (replacing it with a typed target reference).</summary>
+    private static bool IsTypelessConditionalArm(Node arm) {
+        while (arm is NullForgiving { Operand: { } operand })
+            arm = operand;
+        return arm is Default { TargetType: null } or Constant { Value: null };
+    }
+
     private static void ResolveTargetTypedDefault(
         AnalysisContext context, Node? node, ITypeDefinition? expected) {
         while (node is NullForgiving { Operand: { } operand })
             node = operand;
         if (node is Conditional conditional && expected is not null) {
-            ResolveTargetTypedDefault(context, conditional.IfTrue, expected);
-            ResolveTargetTypedDefault(context, conditional.IfFalse, expected);
+            if (IsTypelessConditionalArm(conditional.IfTrue) && IsTypelessConditionalArm(conditional.IfFalse)) {
+                ResolveTargetTypedDefault(context, conditional.IfTrue, expected);
+                ResolveTargetTypedDefault(context, conditional.IfFalse, expected);
+            }
             return;
         }
         if (node is not Default { TargetType: null } defaultLiteral || expected is null)

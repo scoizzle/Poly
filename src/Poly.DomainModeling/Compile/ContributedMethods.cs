@@ -544,7 +544,7 @@ internal static class ContributedMethods {
             return node;
         Node Map(Node child) => Rewrite(
             child, enclosing, enclosingMethod, signature, module, methods, threaded, threadedMethods);
-        return node switch {
+        var rewritten = node switch {
             Block block => RewriteBlock(block, Map),
             IfStatement ifStatement => RewriteIf(ifStatement, Map),
             Return ret => ret.Value is null ? ret : ReferenceEquals(Map(ret.Value), ret.Value) ? ret : new Return(Map(ret.Value)),
@@ -592,6 +592,9 @@ internal static class ContributedMethods {
             _ => throw new InvalidOperationException(
                 $"Cannot thread a contributed parameter through {node.GetType().Name} in {module[enclosing].Name}.{enclosingMethod}.")
         };
+        return ReferenceEquals(rewritten, node) || node.Location is null || rewritten is Parameter
+            ? rewritten
+            : rewritten with { Location = node.Location };
     }
 
     private static Invoke RewriteInvoke(

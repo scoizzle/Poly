@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 
@@ -122,7 +123,8 @@ public sealed partial class DomainModuleLowering {
         List<SubscriptionInfo>? targetSubs, string? stageEnumTypeName,
         IReadOnlyDictionary<SubscriptionInfo, string>? handlerNames,
         List<FieldDefinitionNode> fields, List<MethodDefinitionNode> methods,
-        bool defersCreationNotifications) {
+        bool defersCreationNotifications, Domain domain, Entity entity,
+        LoweringProvenance? provenance = null) {
         // ── Target entity: subscription registry ──────────────────
         // One registry field + register method per (relationship, stage, subscriber)
         // triple; the notify method calls EVERY subscription's handler for that
@@ -177,13 +179,18 @@ public sealed partial class DomainModuleLowering {
                         new Member(fieldAcc, "Add"),
                         [subscriber])
                 ]);
+                var registerMethodName = SubscriberRegisterMethodName(infos[0]);
                 methods.Add(new MethodDefinitionNode(
-                    SubscriberRegisterMethodName(infos[0]),
+                    registerMethodName,
                     new TypeReference("void"),
                     Parameters: [subscriber],
                     Body: registerBody,
                     AccessModifier: AccessModifier.Internal
                 ));
+                var registerPath = TargetSubscriptionPath(domain, entity, infos[0].StageName);
+                var registerLocation = LoweringSourceLocations.FirstEffect(infos[0].Subscription.Effects);
+                provenance?.AddMethod(entity.Name, registerMethodName, registerPath, registerLocation);
+                provenance?.AnchorSubtree(registerBody, registerPath, registerLocation);
             }
 
             // One Notify{Stage}Subscribers per watched stage, fanning out every
@@ -237,27 +244,38 @@ public sealed partial class DomainModuleLowering {
                 }
                 // `__depth` is reserved, so no handler local or parameter can collide with it.
                 var depth = new Variable("__depth");
+                var notifyName = $"Notify{stageGroup.Key}Subscribers";
+                var notifyBody = new Block([
+                    new Assignment(depth, new Invoke(
+                        new Member(new ThisReference(), "EnterNotifyCascade"),
+                        new Constant(stageGroup.Key))),
+                    new TryCatchFinally(
+                        notifyNodes.Count == 1 ? notifyNodes[0] : new Block(notifyNodes),
+                        FinallyBlock: new Invoke(
+                            new Member(new ThisReference(), "ExitNotifyCascade"), depth)),
+                    DomainResultSuccess()
+                ], [depth]);
                 methods.Add(new MethodDefinitionNode(
-                    $"Notify{stageGroup.Key}Subscribers",
+                    notifyName,
                     new NamedTypeReference("DomainResult"),
                     Parameters: needsPrevious ? [notifyPrevious] : null,
-                    Body: new Block([
-                        new Assignment(depth, new Invoke(
-                            new Member(new ThisReference(), "EnterNotifyCascade"),
-                            new Constant(stageGroup.Key))),
-                        new TryCatchFinally(
-                            notifyNodes.Count == 1 ? notifyNodes[0] : new Block(notifyNodes),
-                            FinallyBlock: new Invoke(
-                                new Member(new ThisReference(), "ExitNotifyCascade"), depth)),
-                        DomainResultSuccess()
-                    ], [depth]),
+                    Body: notifyBody,
                     AccessModifier: AccessModifier.Internal
                 ));
+                var notifyPath = TargetSubscriptionPath(domain, entity, stageGroup.Key);
+                var notifyLocation = LoweringSourceLocations.FirstEffect(stageGroup.First()[0].Subscription.Effects);
+                provenance?.AddMethod(entity.Name, notifyName, notifyPath, notifyLocation);
+                provenance?.AnchorSubtree(notifyBody, notifyPath, notifyLocation);
             }
             if (defersCreationNotifications)
-                AddDeferredStageNotifications(replayStages, stageEnumTypeName!, fields, methods);
+                AddDeferredStageNotifications(replayStages, stageEnumTypeName!, fields, methods, domain, entity, provenance);
         }
     }
+
+    private static string TargetSubscriptionPath(Domain domain, Entity entity, string stageName) =>
+        entity.Stages.FirstOrDefault(stage => string.Equals(stage.Name, stageName, StringComparison.Ordinal)) is { } stage
+            ? LoweringSourceLocations.Path(domain, stage)
+            : LoweringSourceLocations.Path(domain, entity);
 
     /// <summary>
     /// <c>InitializeSubscriptions</c> — the one registration path: <c>Create</c> calls it after the initial entry, so all
@@ -265,18 +283,24 @@ public sealed partial class DomainModuleLowering {
     /// subscriptions are restored. Internal, not private: the generated host is another type in the same assembly.
     /// </summary>
     private static void AddSubscriptionInitializer(
-        List<SubscriptionInfo>? subscriberSubs, List<MethodDefinitionNode> methods) {
+        List<SubscriptionInfo>? subscriberSubs, List<MethodDefinitionNode> methods,
+        Domain domain, Entity entity, LoweringProvenance? provenance = null) {
         // ── InitializeSubscriptions — for post-load subscription wiring ──
         if (subscriberSubs is { Count: > 0 }) {
             var initBody = new List<Node>();
             AddSubscriberRegistrationNodes(subscriberSubs, initBody);
             if (initBody.Count > 0) {
+                var body = new Block(initBody);
                 methods.Add(new MethodDefinitionNode(
                     "InitializeSubscriptions",
                     new TypeReference("void"),
-                    Body: new Block(initBody),
+                    Body: body,
                     AccessModifier: AccessModifier.Internal
                 ));
+                var path = LoweringSourceLocations.Path(domain, entity);
+                var location = LoweringSourceLocations.FirstEffect(subscriberSubs[0].Subscription.Effects);
+                provenance?.AddMethod(entity.Name, "InitializeSubscriptions", path, location);
+                provenance?.AnchorSubtree(body, path, location);
             }
         }
     }

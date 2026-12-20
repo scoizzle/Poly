@@ -159,8 +159,9 @@ public class SliceCProducerLoopCatalogTests {
     [Test]
     public async Task SliceC_DbContextContributor_NoPersistBag_NoOps() {
         var (domain, analysis, session) = Evolve(SampleDomain);
-        var files = new DbContextArtifactContributor().Contribute(domain, analysis, session.ArtifactCatalog);
-        await Assert.That(files.Count).IsEqualTo(0);
+        var contribution = new DbContextArtifactContributor().Contribute(domain, analysis, session.ArtifactCatalog);
+        await Assert.That(contribution.Artifacts.Count).IsEqualTo(0);
+        await Assert.That(contribution.Refusal).IsNull();
     }
 
     [Test]
@@ -169,8 +170,9 @@ public class SliceCProducerLoopCatalogTests {
         // HttpSurfaceMetadata nor StorageMappingMetadata.
         var (domain, analysis, session) = Evolve(SampleDomain);
         _ = session.Lower(domain, analysis.RequireClean());
-        var files = new MinimalApiHostArtifactContributor().Contribute(domain, analysis, session.ArtifactCatalog);
-        await Assert.That(files.Count).IsEqualTo(0);
+        var contribution = new MinimalApiHostArtifactContributor().Contribute(domain, analysis, session.ArtifactCatalog);
+        await Assert.That(contribution.Artifacts.Count).IsEqualTo(0);
+        await Assert.That(contribution.Refusal).IsNull();
     }
 
     [Test]
@@ -193,8 +195,9 @@ public class SliceCProducerLoopCatalogTests {
         await Assert.That(analysis.GetMetadata<HttpSurfaceMetadata>(domain)).IsNull();
         await Assert.That(analysis.GetMetadata<StorageMappingMetadata>(domain)).IsNotNull();
         _ = session.Lower(domain, analysis.RequireClean());
-        var files = new MinimalApiHostArtifactContributor().Contribute(domain, analysis, session.ArtifactCatalog);
-        await Assert.That(TextFiles(files).Select(ContributedFile.FileName).ToList())
+        var contribution = new MinimalApiHostArtifactContributor().Contribute(domain, analysis, session.ArtifactCatalog);
+        await Assert.That(contribution.Refusal).IsNull();
+        await Assert.That(TextFiles(contribution.Artifacts).Select(ContributedFile.FileName).ToList())
             .IsEquivalentTo(["Program.cs", "demo.http"]);
     }
 
@@ -219,9 +222,9 @@ public class SliceCProducerLoopCatalogTests {
     private sealed class TrackingContributor : IArtifactContributor {
         public bool Called { get; private set; }
 
-        public IReadOnlyList<Artifact> Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) {
+        public ArtifactContribution Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) {
             Called = true;
-            return [ContributedFile.Create(domain, "track.txt", domain.Name, nameof(TrackingContributor))];
+            return ArtifactContribution.From([ContributedFile.Create(domain, "track.txt", domain.Name, nameof(TrackingContributor))]);
         }
     }
 

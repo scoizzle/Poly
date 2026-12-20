@@ -475,7 +475,9 @@ public partial class MinimalApiGeneratorTests {
         session.Lower(filled, analysis.RequireClean());
 
         var contributor = new MinimalApiHostArtifactContributor();
-        var files = contributor.Contribute(filled, analysis, session.ArtifactCatalog);
+        var contribution = contributor.Contribute(filled, analysis, session.ArtifactCatalog);
+        await Assert.That(contribution.Refusal).IsNull();
+        var files = contribution.Artifacts;
         var program = ContributedFile.Text(files.Single(f =>
             f.Descriptor.Id.Type == ContributedFile.Type && ContributedFile.FileName(f) == "Program.cs"));
         var http = ContributedFile.Text(files.Single(f =>

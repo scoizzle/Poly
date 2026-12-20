@@ -37,9 +37,9 @@ public class DslCompilerArtifactContributorTests {
     private sealed class HelloContributor : IArtifactContributor {
         public int Calls { get; private set; }
 
-        public IReadOnlyList<Artifact> Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) {
+        public ArtifactContribution Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) {
             Calls++;
-            return [ContributedFile.Create(domain, "hello.txt", $"hello from {domain.Name}", nameof(HelloContributor))];
+            return ArtifactContribution.From([ContributedFile.Create(domain, "hello.txt", $"hello from {domain.Name}", nameof(HelloContributor))]);
         }
     }
 

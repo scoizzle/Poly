@@ -105,9 +105,9 @@ public static class DomainSessionEmitExtensions {
         files.Add(("Poly.Runtime.cs", runtimeSource));
         catalog.Register(ContributedFile.Create(
             domain, "Poly.Runtime.cs", runtimeSource, EmitProducer, [runtimeTree.Descriptor.Id]));
-        RegisterContributedArtifacts(session, domain, analysis.Result, catalog, files);
+        var accepted = RegisterContributedArtifacts(session, domain, analysis.Result, catalog, files);
         DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
-        return files;
+        return accepted ? files : Array.Empty<(string FileName, string Source)>();
     }
 
     /// <summary>
@@ -186,10 +186,10 @@ public static class DomainSessionEmitExtensions {
     /// </summary>
     private static LoweredPrintResult TryLowerAndPrint(
         DomainSession session, Domain domain, CleanAnalysis analysis) {
-        var (_, lowered) = session.LowerToCatalog(domain, analysis);
+        var (module, lowered) = session.LowerToCatalog(domain, analysis);
         session.ArtifactCatalog = lowered;
         var compiled = session.Compile(domain, analysis);
-        RegisterVmAnalysisReport(lowered, domain, compiled.VmAnalysis);
+        RegisterVmAnalysisReport(lowered, domain, module, compiled.VmAnalysis, compiled.LoweringProvenance);
         var errors = new List<string>(compiled.VmAnalysis.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .Select(d => d.Message));
@@ -208,7 +208,7 @@ public static class DomainSessionEmitExtensions {
     /// returns. A contributed text file whose name is not already in
     /// <paramref name="files"/> is appended. The artifact is stored as returned.
     /// </summary>
-    private static void RegisterContributedArtifacts(
+    private static bool RegisterContributedArtifacts(
         DomainSession session,
         Domain domain,
         AnalysisResult analysis,
@@ -216,7 +216,18 @@ public static class DomainSessionEmitExtensions {
         List<(string FileName, string Source)> files) {
         var seen = new HashSet<string>(files.Select(f => f.FileName), StringComparer.Ordinal);
         foreach (var contributor in session.Artifacts) {
-            foreach (var artifact in contributor.Contribute(domain, analysis, catalog)) {
+            var contribution = contributor.Contribute(domain, analysis, catalog);
+            if (contribution.Refusal is { } refusal) {
+                catalog.DeclareType(ArtifactRefusal.ArtifactType, mayPointAt: []);
+                var producer = contributor.GetType().Name;
+                catalog.Register(new Artifact(
+                    new ArtifactDescriptor(
+                        ArtifactId.Create([domain.Name, producer], ArtifactRefusal.ArtifactType),
+                        producer),
+                    refusal));
+                return false;
+            }
+            foreach (var artifact in contribution.Artifacts) {
                 catalog.Register(artifact);
                 if (artifact.Descriptor.Id.Type != ContributedFile.Type)
                     continue;
@@ -226,21 +237,33 @@ public static class DomainSessionEmitExtensions {
                 files.Add((name, ContributedFile.Text(artifact)));
             }
         }
+        return true;
     }
 
     /// <summary>
     /// One <c>vm-analysis-report</c> per domain, from interpretation analysis of the
     /// whole lowered module. Always registered on Emit (empty when the analyzer
-    /// reported nothing).
+    /// reported nothing). Each finding is mapped through lowering provenance to its
+    /// source domain element path and nearest source location; a module with no
+    /// provenance (hand-built or injected) stays on the domain-root fallback.
     /// </summary>
-    private static void RegisterVmAnalysisReport(ArtifactCatalog catalog, Domain domain, AnalysisResult analysis) {
+    private static void RegisterVmAnalysisReport(
+        ArtifactCatalog catalog,
+        Domain domain,
+        IReadOnlyList<TypeDefinitionNode> module,
+        AnalysisResult analysis,
+        LoweringProvenance provenance) {
         catalog.DeclareType(VmAnalysisReportType, mayPointAt: []);
         var findings = analysis.Diagnostics
-            .Select(d => new AnalysisFinding(
-                d.Code,
-                d.Severity,
-                d.Message,
-                DomainElementPath.Resolve(domain, d.Node)))
+            .Select(d => {
+                if (provenance.TryResolve(module, d.Node, out var elementPath, out var location))
+                    return new AnalysisFinding(d.Code, d.Severity, d.Message, elementPath, location);
+                return new AnalysisFinding(
+                    d.Code,
+                    d.Severity,
+                    d.Message,
+                    DomainElementPath.Resolve(domain, d.Node));
+            })
             .ToArray();
         catalog.Register(new Artifact(
             new ArtifactDescriptor(ArtifactId.Create([domain.Name], VmAnalysisReportType), EmitProducer),

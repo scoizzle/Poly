@@ -2,6 +2,7 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.Extensions.Storage;
 using Poly.Extensions.CSharp;
 
@@ -30,6 +31,9 @@ public sealed partial class MinimalApiGenerator {
 
     private readonly IStorageSyntaxEmitter? _emitter;
     private readonly string? _vendor;
+
+    /// <summary>The first typed domain-shape refusal met while generating, or null when the host emits.</summary>
+    internal ArtifactRefusal? Refusal { get; private set; }
 
     /// <summary>The providers whose database enforces the unique index the model declares. The InMemory
     /// fallback enforces no index, so it has no refusal to map.</summary>
@@ -312,20 +316,30 @@ public sealed partial class MinimalApiGenerator {
             new Block(scopeBody, [.. scopeVariables])));
 
         // ── Endpoints ──
-        foreach (var entity in _entities.Where(e => GetStorageEntity(e).IsRoot))
+        foreach (var entity in _entities.Where(e => GetStorageEntity(e).IsRoot)) {
             AppendEndpointStatements(topLevelStatements, entity, dbContextName);
+            if (Refusal is not null)
+                break;
+        }
 
         // Child list endpoints (S4)
-        foreach (var entity in _entities.Where(e => !GetStorageEntity(e).IsRoot)) {
-            var parentCtx = GetAggregateParent(entity);
-            if (parentCtx is null) continue;
-            var ctx = parentCtx.Value;
-            AppendChildEndpointStatements(topLevelStatements, entity, ctx.Parent, ctx.RelName, ctx.BackRefName, dbContextName);
+        if (Refusal is null) {
+            foreach (var entity in _entities.Where(e => !GetStorageEntity(e).IsRoot)) {
+                var parentCtx = GetAggregateParent(entity);
+                if (parentCtx is null) continue;
+                var ctx = parentCtx.Value;
+                AppendChildEndpointStatements(topLevelStatements, entity, ctx.Parent, ctx.RelName, ctx.BackRefName, dbContextName);
+            }
         }
 
         // Action endpoints (S4)
-        foreach (var entity in _entities)
-            AppendActionEndpointStatements(topLevelStatements, entity, dbContextName);
+        if (Refusal is null) {
+            foreach (var entity in _entities) {
+                AppendActionEndpointStatements(topLevelStatements, entity, dbContextName);
+                if (Refusal is not null)
+                    break;
+            }
+        }
 
         // ── SeedAsync local function followed by DTOs ──
         AppendProblemMethodStatements(topLevelStatements);

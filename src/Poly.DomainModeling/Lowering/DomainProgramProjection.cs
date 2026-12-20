@@ -32,7 +32,7 @@ public static class DomainProgramProjection {
     /// </summary>
     internal static IReadOnlyList<TypeDefinitionNode> ToSyntax(
         Domain domain, INodeMetadataProvider metadata) =>
-        ToSyntax(domain, metadata, policyBodies: null, subscriptionBodies: null);
+        ToSyntax(domain, metadata, policyBodies: null, subscriptionBodies: null, provenance: null);
 
     /// <summary>
     /// Projects the domain and, when collectors are provided, records the same
@@ -44,7 +44,8 @@ public static class DomainProgramProjection {
         INodeMetadataProvider metadata,
         Dictionary<(string Entity, string Policy), Node>? policyBodies,
         Dictionary<SubscriptionDispatchPlanEntry, Dictionary<string, Node>>? subscriptionBodies,
-        IReadOnlyList<ContractContribution>? contractContributions = null) {
+        IReadOnlyList<ContractContribution>? contractContributions = null,
+        LoweringProvenance? provenance = null) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(metadata);
         ContractToleranceGate.ThrowIfAny(domain, metadata);
@@ -93,14 +94,20 @@ public static class DomainProgramProjection {
         }
 
         // ── Build enum type definitions ────────────────────────
-        foreach (var enumType in domain.Types.OfType<EnumType>())
+        foreach (var enumType in domain.Types.OfType<EnumType>()) {
             result.Add(DomainModuleLowering.BuildEnumTypeDef(enumType.Name, enumType.MemberNames, AccessModifier.Public));
+            provenance?.AddType(enumType.Name, LoweringSourceLocations.Path(domain, enumType), LoweringSourceLocations.First(enumType));
+        }
 
-        foreach (var valueType in domain.Types.OfType<ValueType>())
+        foreach (var valueType in domain.Types.OfType<ValueType>()) {
             result.Add(DomainModuleLowering.BuildValueTypeTypeDef(valueType, domain, metadata, DomainAccess.ForValue(valueType)));
+            provenance?.AddType(valueType.Name, LoweringSourceLocations.Path(domain, valueType), LoweringSourceLocations.First(valueType));
+        }
         foreach (var contract in domain.ImportedContracts) {
-            foreach (var valueType in contract.Types)
+            foreach (var valueType in contract.Types) {
                 result.Add(DomainModuleLowering.BuildValueTypeTypeDef(valueType, domain, metadata, AccessModifier.Public));
+                provenance?.AddType(valueType.Name, LoweringSourceLocations.Path(domain, valueType), LoweringSourceLocations.First(valueType));
+            }
         }
 
         // ── Build entity type definitions ─────────────────────────
@@ -112,7 +119,7 @@ public static class DomainProgramProjection {
             result.AddRange(DomainModuleLowering.BuildTypeDefsForEntity(
                 entity, domain, domainRelationships, entityLookup, metadata,
                 targetSubs, subscriberSubs, handlerNames,
-                policyBodies, subscriptionBodies, splice));
+                policyBodies, subscriptionBodies, splice, provenance));
         }
 
         return result;

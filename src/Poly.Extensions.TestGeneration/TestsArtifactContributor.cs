@@ -28,14 +28,18 @@ namespace Poly.Extensions.TestGeneration;
 /// </para>
 /// </summary>
 public sealed class TestsArtifactContributor : IArtifactContributor {
-    public IReadOnlyList<Artifact> Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) {
+    /// <summary>The contributed artifacts (the shipped concrete surface; the interface carries the typed contribution).</summary>
+    public IReadOnlyList<Artifact> Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) =>
+        ((IArtifactContributor)this).Contribute(domain, analysis, catalog).Artifacts;
+
+    ArtifactContribution IArtifactContributor.Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(catalog);
 
         var entities = domain.Types.OfType<Entity>().ToList();
         if (entities.Count == 0)
-            return [];
+            return ArtifactContribution.From([]);
 
         catalog.DeclareType(TestTree.Type, mayPointAt: []);
         catalog.DeclareType(TestFile.Type, mayPointAt: [DomainSession.EntityType, TestTree.Type]);
@@ -55,7 +59,7 @@ public sealed class TestsArtifactContributor : IArtifactContributor {
             artifacts.Add(TestFile.Create(
                 domain, entity.Name, new CSharpWriter().Write(unit), producer, [entityId, tree.Descriptor.Id]));
         }
-        return artifacts;
+        return ArtifactContribution.From(artifacts);
     }
 
     private const string TypeText = "Text";

@@ -445,7 +445,7 @@ public sealed partial class DomainSession {
 
             var vm = AnalyzeModule(module, ModuleTypeSystem);
             VmAnalysisCount++;
-            _compiled = new CompiledDomain(domain, analysis, module, vm);
+            _compiled = new CompiledDomain(domain, analysis, module, vm, RuntimeAnalysisCache.Provenance(domain));
             return _compiled;
         }
     }
@@ -475,7 +475,8 @@ public sealed partial class DomainSession {
                 d.Code,
                 d.Severity,
                 d.Message,
-                DomainElementPath.Resolve(domain, d.Node)))
+                DomainElementPath.Resolve(domain, d.Node),
+                d.Node.Location is { Line: > 0, Column: > 0 } location ? location : null))
             .ToArray();
         catalog.Register(new Artifact(
             new ArtifactDescriptor(ArtifactId.Create([domain.Name], AnalysisReportType), "Analyze"),

@@ -1,4 +1,5 @@
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 
@@ -69,9 +70,11 @@ public sealed partial class DomainModuleLowering {
         IReadOnlyDictionary<SubscriptionInfo, string>? handlerNames = null,
         Dictionary<(string Entity, string Policy), Node>? policyBodies = null,
         Dictionary<SubscriptionDispatchPlanEntry, Dictionary<string, Node>>? subscriptionBodies = null,
-        ContractSplicePlan? splice = null) {
+        ContractSplicePlan? splice = null,
+        LoweringProvenance? provenance = null) {
 
         ArgumentNullException.ThrowIfNull(metadata);
+        provenance?.AddType(entity.Name, LoweringSourceLocations.Path(domain, entity), LoweringSourceLocations.First(entity));
 
         var esm = metadata.GetStructure(entity)
             ?? throw new InvalidOperationException(
@@ -87,6 +90,8 @@ public sealed partial class DomainModuleLowering {
         var stageEnumTypeName = esm.HasStages
             ? StageEnumName.Of(esm, entity.Name)
             : null;
+        if (stageEnumTypeName is not null)
+            provenance?.AddType(stageEnumTypeName, LoweringSourceLocations.Path(domain, entity), LoweringSourceLocations.First(entity));
 
         // ── Properties ────────────────────────────────────────────
         AddEntityProperties(entity, domain, metadata, esm, props);
@@ -114,31 +119,31 @@ public sealed partial class DomainModuleLowering {
         // CurrentStage. Emitting one method per stage produced illegal duplicate members
         // (FieldService WorkOrder.Cancel on Draft/Scheduled/Blocked).
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
-            previousStageNotifyStages, domain, metadata, splice);
+            previousStageNotifyStages, domain, metadata, splice, provenance);
 
         // ── Policies as bool methods ──────────────────────────────
-        AddPolicyMethods(entity, domain, metadata, methods, policyBodies);
+        AddPolicyMethods(entity, domain, metadata, methods, policyBodies, provenance);
 
         // ── Notify dispatch and handlers ──────────────────────────
         var defersCreationNotifications = DefersCreationNotifications(esm, postTransitionNotifyStages);
         AddSubscriptionRegistry(targetSubs, stageEnumTypeName, handlerNames, fields, methods,
-            defersCreationNotifications);
+            defersCreationNotifications, domain, entity, provenance);
         AddSubscriptionHandlers(entity, domain, metadata, esm, subscriberSubs, handlerNames,
             postTransitionNotifyStages, previousStageNotifyStages, stageEnumTypeName,
-            subscriptionBodies, methods);
+            subscriptionBodies, methods, provenance);
 
         // ── Stage enum + CurrentStage property ────────────────────
         AddStageMembers(entity, esm, stageEnumTypeName, typeDefs, props);
 
         // ── Private constructor + public static Create factory ─────
         var ctors = AddCreateFactory(entity, domain, metadata, esm, stageEnumTypeName,
-            postTransitionNotifyStages, previousStageNotifyStages, subscriberSubs, methods);
+            postTransitionNotifyStages, previousStageNotifyStages, subscriberSubs, methods, provenance);
 
         // Generated C# fans out via Notify{Stage}Subscribers; do not emit a
         // no-op Notify(string) (Fleet dogfood).
 
         // ── InitializeSubscriptions — for post-load subscription wiring ──
-        AddSubscriptionInitializer(subscriberSubs, methods);
+        AddSubscriptionInitializer(subscriberSubs, methods, domain, entity, provenance);
 
         if (entity.Properties.Any(p => p.Constraints.OfType<UniqueConstraint>().Any())) {
             methods.Add(EnsureUniqueAssignMethod(entity));

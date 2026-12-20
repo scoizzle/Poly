@@ -179,7 +179,10 @@ public sealed class DslCompiler {
             foreach (var contributor in _extraArtifacts) {
                 if (session.Artifacts.Contains(contributor))
                     continue;
-                foreach (var artifact in contributor.Contribute(domain, compiled.Analysis!, artifacts))
+                var contribution = contributor.Contribute(domain, compiled.Analysis!, artifacts);
+                if (contribution.Refusal is { } refusal)
+                    return Fail(refusal.Message);
+                foreach (var artifact in contribution.Artifacts)
                     artifacts.Register(FromContributor(contributor, artifact));
             }
             // Emit already returned its files. Appending the catalog copies would duplicate them.

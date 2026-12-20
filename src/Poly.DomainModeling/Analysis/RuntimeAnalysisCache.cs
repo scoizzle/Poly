@@ -35,6 +35,8 @@ public static class RuntimeAnalysisCache {
         public Dictionary<SubscriptionDispatchPlanEntry, Dictionary<string, Node>>? SubscriptionBodies { get; set; }
         /// <summary>Policy expression trees from session.Lower (same Lower as print).</summary>
         public Dictionary<(string Entity, string Policy), Node>? PolicyBodies { get; set; }
+        /// <summary>Diagnostic-only source map of the lowered module; dropped with the module.</summary>
+        public LoweringProvenance? Provenance { get; set; }
         /// <summary>Catalog index after Index Lowers; dropped when Bind replaces session or analysis.</summary>
         public CatalogIndex? Index { get; set; }
     }
@@ -116,6 +118,7 @@ public static class RuntimeAnalysisCache {
                 holder.Index = null;
                 holder.SubscriptionBodies = null;
                 holder.PolicyBodies = null;
+                holder.Provenance = null;
             }
         }
     }
@@ -206,8 +209,9 @@ public static class RuntimeAnalysisCache {
             var policyBodies = new Dictionary<(string, string), Node>();
             var subscriptionBodies = new Dictionary<SubscriptionDispatchPlanEntry, Dictionary<string, Node>>(
                 ReferenceEqualityComparer.Instance);
+            var provenance = new LoweringProvenance();
             var module = DomainProgramProjection.ToSyntax(
-                domain, analysis, policyBodies, subscriptionBodies, session.ContractContributions);
+                domain, analysis, policyBodies, subscriptionBodies, session.ContractContributions, provenance);
             var contributed = ConstraintCompilation.Apply(module, domain, analysis, session.ConstraintCompilers);
             var module2 = contributed.Module;
             if (contributed.ReplacedBodies.Count > 0) {
@@ -216,10 +220,18 @@ public static class RuntimeAnalysisCache {
                     Retarget(byStage, contributed.ReplacedBodies);
             }
             holder.Module = module2;
+            holder.Provenance = provenance;
             holder.SubscriptionBodies = subscriptionBodies;
             holder.PolicyBodies = CompletePolicyBodies(domain, analysis, policyBodies);
             return holder.Module;
         }
+    }
+
+    internal static LoweringProvenance? Provenance(Domain domain) {
+        ArgumentNullException.ThrowIfNull(domain);
+        var holder = GetHolder(domain);
+        lock (holder)
+            return holder.Provenance;
     }
 
     internal static bool TryGetModuleMethod(
@@ -429,6 +441,7 @@ public static class RuntimeAnalysisCache {
                 throw new InvalidOperationException(
                     "Module is not cached; Lower the domain before replacing the module.");
             holder.Module = module;
+            holder.Provenance = null;
         }
     }
 

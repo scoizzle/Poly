@@ -256,9 +256,13 @@ public sealed class PolyCompiler {
             return new CompileResult(file, domainName, diags, [], outcome.Root, outcome.Analysis, session, null);
 
         // A contributor never runs over an analysis that already has errors (returned above).
-        var files = ProduceFiles(build, diags, session, outcome.Root, outcome.Analysis);
+        var placement = new FindingPlacement(_frontEnd, document, text, outcome.Root);
+        var files = ProduceFiles(build, diags, session, outcome.Root, outcome.Analysis, placement);
         return new CompileResult(file, domainName, diags, files, outcome.Root, outcome.Analysis, session, session.ArtifactCatalog);
     }
+
+    /// <summary>The source document a produce-stage finding can be located in, or null when no text exists.</summary>
+    private sealed record FindingPlacement(IFrontEnd FrontEnd, FrontEndDocument Document, string Text, Domain Root);
 
     /// <summary>
     /// The fail-closed Lower/VM gate: Emit lowers, analyzes the module, and produces. Findings from
@@ -270,7 +274,8 @@ public sealed class PolyCompiler {
         List<CompileDiagnostic> diags,
         DomainSession session,
         Domain domain,
-        AnalysisResult analysis) {
+        AnalysisResult analysis,
+        FindingPlacement? placement = null) {
         var before = session.ArtifactCatalog;
         IReadOnlyList<(string FileName, string Source)> files = [];
         Exception? refusal = null;
@@ -288,11 +293,17 @@ public sealed class PolyCompiler {
         var vmErrors = false;
         if (!ReferenceEquals(before, catalog)) {
             foreach (var finding in ReportOf(catalog, domain.Name, VmReportType)) {
-                diags.Add(FromFinding(build, finding));
+                diags.Add(FromFinding(build, finding, placement));
                 vmErrors |= finding.Severity == DiagnosticSeverity.Error;
             }
             foreach (var finding in ReportOf(catalog, domain.Name, CatalogReportType))
-                diags.Add(FromFinding(build, finding));
+                diags.Add(FromFinding(build, finding, placement));
+            foreach (var artifact in catalog.Artifacts) {
+                if (artifact.Descriptor.Id.Type != ArtifactRefusal.ArtifactType)
+                    continue;
+                if (artifact.Payload is ArtifactRefusal artifactRefusal)
+                    diags.Add(FromRefusal(build, artifactRefusal, placement));
+            }
         }
         if (refusal is not null && !vmErrors)
             diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, refusal.Message, domain.Name));
@@ -405,7 +416,7 @@ public sealed class PolyCompiler {
         if (root is null)
             return build.Unplaced(severity, code, diagnostic.Message, "");
         var path = DomainElementPath.Resolve(root, diagnostic.Node);
-        if (NodePosition(diagnostic.Node) is { Line: > 0 } position) {
+        if (NodePosition(root, diagnostic.Node) is { Line: > 0 } position) {
             // The node knows where its own keyword sits (a `match`, a call, a literal), so the diagnostic is placed
             // there rather than at the nearest named element that holds it.
             var at = build.Lines.OffsetOf(position.Line, position.Column);
@@ -424,10 +435,33 @@ public sealed class PolyCompiler {
     }
 
     /// <summary>The neutral source position a node records for itself, or null when it records none.</summary>
-    private static SourceLocation? NodePosition(Node node) => node switch {
-        MatchExpr or FunctionCall or Literal => node.Location,
-        _ => null,
-    };
+    private static SourceLocation? NodePosition(Node node) =>
+        node.Location is { Line: > 0 } location ? location : null;
+
+    /// <summary>
+    /// The node's own source position when it records one, else the nearest located ancestor in the
+    /// domain tree (for example the effect statement that holds a literal without its own location).
+    /// </summary>
+    private static SourceLocation? NodePosition(Node root, Node node) {
+        if (NodePosition(node) is { } own)
+            return own;
+        var (found, position) = FindPosition(root, node, inherited: null);
+        return found ? position : null;
+    }
+
+    private static (bool Found, SourceLocation? Position) FindPosition(
+        Node current, Node target, SourceLocation? inherited) {
+        if (NodePosition(current) is { } own)
+            inherited = own;
+        if (ReferenceEquals(current, target))
+            return (true, inherited);
+        foreach (var child in current.Children) {
+            var result = FindPosition(child, target, inherited);
+            if (result.Found)
+                return result;
+        }
+        return (false, null);
+    }
 
     /// <summary>
     /// Analysis writes a position into a message for consumers that carry none. A placed diagnostic carries the
@@ -441,9 +475,58 @@ public sealed class PolyCompiler {
         return at < 0 ? message : string.Concat(message[..at], message[(at + suffix.Length)..]);
     }
 
-    private static CompileDiagnostic FromFinding(DiagnosticBuilder build, AnalysisFinding finding) =>
-        build.Unplaced(SeverityOf(finding.Severity), finding.Code ?? DiagnosticCodes.AnalysisUncoded,
-            finding.Message, finding.ElementPath);
+    private static CompileDiagnostic FromFinding(
+        DiagnosticBuilder build, AnalysisFinding finding, FindingPlacement? placement) =>
+        PlaceFinding(
+            build, SeverityOf(finding.Severity), finding.Code ?? DiagnosticCodes.AnalysisUncoded,
+            finding.Message, finding.ElementPath, finding.Location, placement);
+
+    private static CompileDiagnostic FromRefusal(
+        DiagnosticBuilder build, ArtifactRefusal refusal, FindingPlacement? placement) =>
+        PlaceFinding(
+            build, Severities.Error, DiagnosticCodes.Refused,
+            refusal.Message, refusal.ElementPath, refusal.Location, placement);
+
+    private static CompileDiagnostic PlaceFinding(
+        DiagnosticBuilder build,
+        string severity,
+        string code,
+        string message,
+        string elementPath,
+        SourceLocation? location,
+        FindingPlacement? placement) {
+        if (placement is not null
+            && location is { Line: > 0, Column: > 0 } source
+            && TryLocationOffset(build, source, out var offset)) {
+            return build.Span(offset, build.WordLength(offset), severity, code,
+                WithoutRepeatedPosition(message, source.Line, source.Column), elementPath);
+        }
+        if (placement is not null && placement.Root is not null && !string.IsNullOrWhiteSpace(elementPath)
+            && placement.FrontEnd.Locate(placement.Document, placement.Text, elementPath) is { } placedNode) {
+            var length = string.Equals(build.TextAt(placedNode.Offset, placedNode.Name.Length), placedNode.Name, StringComparison.Ordinal)
+                ? placedNode.Name.Length
+                : 1;
+            var placed = build.Lines.At(placedNode.Offset);
+            return build.Span(placedNode.Offset, length, severity, code,
+                WithoutRepeatedPosition(message, placed.Line, placed.Column), elementPath);
+        }
+        return build.Unplaced(severity, code, message, elementPath);
+    }
+
+    private static bool TryLocationOffset(DiagnosticBuilder build, SourceLocation location, out int offset) {
+        offset = 0;
+        if (location.Line <= 0 || location.Column <= 0)
+            return false;
+        var candidate = build.Lines.OffsetOf(location.Line, location.Column);
+        var (line, column) = build.Lines.At(candidate);
+        if (line != location.Line || column != location.Column)
+            return false;
+        var at = build.TextAt(candidate, 1);
+        if (at.Length == 0 || at is "\n" or "\r")
+            return false;
+        offset = candidate;
+        return true;
+    }
 
     private static IEnumerable<AnalysisFinding> ReportOf(ArtifactCatalog catalog, string domain, string type) =>
         catalog.Find(ArtifactId.Create([domain], type))?.Payload is AnalysisReport report ? report.Findings : [];

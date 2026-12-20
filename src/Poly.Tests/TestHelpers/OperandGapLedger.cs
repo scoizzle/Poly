@@ -32,8 +32,6 @@ public static class KnownOperandGaps {
         new(812, "T-22", "IndexAccess", "IndexDecimal", "analysis=unchanged;compile=ok"),
         new(812, "T-22", "IndexAccess", "IndexOptional", "analysis=unchanged;compile=ok"),
         new(812, "T-22", "IndexAccess", "IndexText", "analysis=unchanged;compile=ok"),
-        new(814, "T-21", "Lambda", "ArgumentNumberForDecimalParameter", "analysis=unchanged;compile=ok"),
-        new(812, "T-22", "Lambda", "ArgumentTextForNumberParameter", "analysis=unchanged;compile=ok"),
         new(814, "T-21", "New", "ArgumentNumberForDecimalParameter", "analysis=unchanged;compile=ok"),
         new(812, "T-22", "NewArray", "LengthDecimal", "analysis=unchanged;compile=ok"),
         new(812, "T-22", "NewArray", "LengthText", "analysis=unchanged;compile=ok"),

@@ -221,14 +221,14 @@ public class CompatibilityProviderTests {
     }
 
     /// <summary>
-    /// Pinned as they are, and three of them are not what C# says (row T-27 replaces the category rule with the
-    /// provider's assignability): <c>char</c> into a <c>long</c> member is rejected though C# converts it implicitly;
-    /// <c>decimal</c> into a <c>long</c> member is accepted though C# needs an explicit cast; <c>char</c> into a
-    /// <c>string</c> member is accepted though C# has no such conversion.
+    /// Pinned as they are: <c>decimal</c> into a <c>long</c> member is accepted though C# needs an explicit cast and
+    /// <c>char</c> into a <c>string</c> member is accepted though C# has no such conversion (row T-27 replaces the
+    /// category rule with the provider's assignability). <c>char</c> into a <c>long</c> member is accepted through
+    /// the conversion rule table's implicit numeric conversion, as in C#.
     /// </summary>
     [Test]
-    public async Task MemberAssign_ByCategory_AsToday_T27InvertsThreeOfThem() {
-        await Assert.That(AssignErrors("Count", 'a')).IsEquivalentTo(["cannot assign 'Char' to 'Count' (type 'Int64')"]);
+    public async Task MemberAssign_ByCategory_AsToday_T27InvertsThem() {
+        await Assert.That(AssignErrors("Count", 'a')).IsEmpty();
         await Assert.That(AssignErrors("Count", 1.5m)).IsEmpty();
         await Assert.That(AssignErrors("Label", 'a')).IsEmpty();
         await Assert.That(AssignErrors("Count", true)).IsEquivalentTo(["cannot assign 'Boolean' to 'Count' (type 'Int64')"]);

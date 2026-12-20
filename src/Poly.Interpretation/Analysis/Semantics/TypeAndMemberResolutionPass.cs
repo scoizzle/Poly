@@ -46,7 +46,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         AnalyzeNode(context, node);
     }
 
-    internal sealed record ReturnSlotMetadata(ITypeDefinition Type) : IAnalysisMetadata;
+    internal sealed record ReturnSlotMetadata(ITypeDefinition Type, bool Typed = false) : IAnalysisMetadata;
 
     private static ITypeDefinition? DeclaredReturnType(AnalysisContext context, MethodDefinitionNode method) {
         var declared = ResolveNodeType(context, method.ReturnType);
@@ -63,7 +63,11 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             foreach (var arm in new[] { cond.IfTrue, cond.IfFalse })
                 MarkReturnSlots(context, arm, target, expressionRoot: true);
         }
-        else if (node is Return ret) MarkReturnSlots(context, ret.Value, target, expressionRoot: true);
+        else if (node is Return ret) {
+            if (ret.Value is not null)
+                context.SetMetadata(ret, new ReturnSlotMetadata(target));
+            MarkReturnSlots(context, ret.Value, target, expressionRoot: true);
+        }
         else if (node is not Conditional)
             foreach (var child in node.Children) MarkReturnSlots(context, child, target);
     }
@@ -1026,30 +1030,37 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     }
 
     private static bool ConvertsImplicitlyTo(
-        AnalysisContext context, ITypeDefinition source, ITypeDefinition destination) =>
-        context.TypeSystem.IsAssignableWithoutConversion(destination, source)
-        || context.TypeSystem.Conversion(source, destination) is { Kind: ConversionOperatorKind.Implicit };
+        AnalysisContext context, ITypeDefinition source, ITypeDefinition destination, object? constant = null) =>
+        ConversionRules.Classify(context.TypeSystem, source, destination, explicitAllowed: false, constant).Exists;
 
-    private static ITypeDefinition? NullArmType(
-        AnalysisContext context, Conditional cond, ITypeDefinition type) =>
-        context.GetMetadata<ReturnSlotMetadata>(cond) is { } slot
-            && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(slot.Type)
-            && ConvertsImplicitlyTo(context, type,
-                IsNullableType(slot.Type) ? PeelNullable(context, slot.Type) : slot.Type)
-            ? IsNullableType(slot.Type) ? Lift(context, type, lift: true) : slot.Type
-            : SyntaxTypeCompatibilityAnalyzer.AcceptsNull(type) ? type : null;
+    private static bool SoundReturnArm(
+        AnalysisContext context, Node? arm, ITypeDefinition? type, ITypeDefinition target) {
+        if (arm is null) return false;
+        if (arm is Constant { Value: null } or TypeCast { Operand: Constant { Value: null } })
+            return SyntaxTypeCompatibilityAnalyzer.AcceptsNull(target);
+        return type is not null
+            && (TypeDefinitionExtensions.IsSameType(type, target)
+                || ConvertsImplicitlyTo(context, type,
+                    IsNullableType(target) ? PeelNullable(context, target) : target,
+                    ConversionRules.ConstantValueOf(context, arm)));
+    }
 
     private static ITypeDefinition? ResolveConditionalType(AnalysisContext context, Conditional cond) {
         var ifTrue = ResolveNodeType(context, cond.IfTrue);
         var ifFalse = ResolveNodeType(context, cond.IfFalse);
-        ITypeDefinition? nullArm = null;
-        if (cond.IfTrue is Constant { Value: null } && ifFalse is not null
-            && (nullArm = NullArmType(context, cond, ifFalse)) is not null)
-            ifTrue = nullArm;
-        else if (cond.IfFalse is Constant { Value: null } && ifTrue is not null
-            && (nullArm = NullArmType(context, cond, ifTrue)) is not null)
-            ifFalse = nullArm;
-        if (nullArm is not null) { context.SetMetadata(cond, new ReturnSlotMetadata(nullArm)); return nullArm; }
+        if (context.GetMetadata<ReturnSlotMetadata>(cond) is { } slot
+            && (slot.Typed || (SoundReturnArm(context, cond.IfTrue, ifTrue, slot.Type)
+                && SoundReturnArm(context, cond.IfFalse, ifFalse, slot.Type)))) {
+            context.SetMetadata(cond, slot with { Typed = true });
+            return slot.Type;
+        }
+        var other = cond.IfTrue is Constant { Value: null } ? ifFalse
+            : cond.IfFalse is Constant { Value: null } ? ifTrue : null;
+        if (other is not null && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(other)) {
+            if (cond.IfTrue is Constant { Value: null }) ifTrue = other; else ifFalse = other;
+            context.SetMetadata(cond, new ReturnSlotMetadata(other, Typed: true));
+            return other;
+        }
         // #803: C# lifts the conditional when one arm is T? and the other converts to T,
         // and the conditional's type is then T?. The tree does not state the lift, so
         // analysis names it here; without this the root was the non-nullable arm's type
@@ -1384,6 +1395,8 @@ internal static class MethodInvocationSemanticResolver {
                 .WithParameterTypes(context.TypeSystem, completeArgumentTypes)
                 .Where(method => OutShapeMatches(method, methodInv))
                 .ToList();
+            if (matches.Count == 0)
+                matches = mostDerived.Where(method => OutShapeMatches(method, methodInv)).ToList();
         }
         else {
             var candidatesByMethod = new List<(ITypeMethod Method, List<CallCandidate> Candidates)>();
@@ -1628,7 +1641,9 @@ internal static class MethodInvocationSemanticResolver {
             return SyntaxTypeCompatibilityAnalyzer.AcceptsNull(parameterType);
         if (argumentType is null)
             return false;
-        return HasImplicitConversion(context, argumentType, parameterType);
+        return HasImplicitConversion(context, argumentType, parameterType)
+            || ConversionRules.Classify(context.TypeSystem, argumentType, parameterType, explicitAllowed: false,
+                ConversionRules.ConstantValueOf(context, argument)).Exists;
     }
 
     /// <summary>C#'s better conversion target (§12.6.4): T1 is better than T2 when an

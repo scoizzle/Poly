@@ -54,6 +54,39 @@ public class ConversionBoundaryVmTests {
             public System.IComparable RetCmp(bool b) { return b ? 5 : null; }
             public object RetDay(bool b) => b ? System.DayOfWeek.Monday : null;
         }
+        public class Sw {
+            public sbyte SB; public byte B; public short S; public ushort US; public uint U; public ulong UL;
+            public sbyte? SBN; public byte? BN; public short? SN; public ushort? USN; public uint? UN; public ulong? ULN;
+            public System.DayOfWeek E; public System.DayOfWeek? NE; public float Fl; public double Dbl;
+            public Sw() { }
+            public sbyte RSb() => 5; public byte RB() => 7; public short RS() => 5; public ushort RUs() => 5;
+            public uint RU() => 5; public ulong RUl() => 5; public sbyte? RSbN() => 5; public byte? RBN() => 7;
+            public short? RSN() => 5; public ushort? RUsN() => 5; public uint? RUN() => 5; public ulong? RUlN() => 5;
+            public byte Fold() => 2 + 3;
+            public System.DayOfWeek E0() => 0; public System.DayOfWeek? EN0() => 0;
+            public ushort CU() => 'a'; public int CI() => 'a'; public long CL() => 'a'; public float CF() => 'a'; public double CD() => 'a';
+            public ushort? CUN() => 'a'; public int? CIN() => 'a'; public long? CLN() => 'a'; public float? CFN() => 'a'; public double? CDN() => 'a';
+            public ulong L2U() => 5L;
+            public double DInt() => 5; public float FInt() => 5; public double DFloat() => 1.5f; public float? FN() => 1.5f; public double? DN() => 1.5f;
+            public int TakeS(short s) => s; public int TakeUS(ushort s) => s; public int TakeU(uint s) => (int)s;
+            public int TakeM(System.DayOfWeek m) => (int)m; public int TakeMN(System.DayOfWeek? m) => m.HasValue ? (int)m.Value : -1;
+            public short? TakeN(short? s) => s;
+        }
+        public class K {
+            public short F; public uint U; public ulong UL; public byte B; public short PS { get; set; }
+            public K() { }
+            public short S() { return 5; }
+            public byte By() => 7;
+            public uint Ui() => 5;
+            public short? NS() { return 5; }
+            public int TakeB(byte b) => b;
+            public short Prop => 5;
+            public short? CastNull() => true ? (short?)null : 5;
+            public async System.Threading.Tasks.Task<short> AS() { await System.Threading.Tasks.Task.CompletedTask; return 5; }
+            public async System.Threading.Tasks.Task<short?> ANull() { await System.Threading.Tasks.Task.CompletedTask; return true ? null : 5; }
+            public async System.Threading.Tasks.Task<short?> AValue() { await System.Threading.Tasks.Task.CompletedTask; return false ? 5 : null; }
+        }
+        public class Gk<T> { public T V; public Gk() { } }
         public class AsyncHost {
             public AsyncHost() { }
             public async System.Threading.Tasks.Task<double> AD(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; } public async System.Threading.Tasks.Task<int?> AI(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; }
@@ -72,6 +105,33 @@ public class ConversionBoundaryVmTests {
         """;
     private const string ErasedBox = """
         public class ErasedBox<T> { public ErasedBox() { } public int Get(object o) { return o; } }
+        """;
+    private const string AlternateTypes = """
+        public class KAlt {
+            public KAlt() { }
+            public byte Pick(bool b) => b ? 1 : 2;
+            public byte? CastNullFalse() => false ? (byte?)null : 7;
+            public short? ValueFirst() => false ? 5 : null;
+            public byte? ByteValueFirst() => false ? 7 : null;
+        }
+        """;
+    private const string OpTypes = """
+        public class Wrap { public int V; public Wrap() { } public Wrap(int v) { this.V = v; } public static short op_Implicit(Wrap w) => (short)w.V; }
+        public class Target { public int V; public Target() { } public Target(int v) { this.V = v; } public static Target op_Implicit(int v) => new Target(v); }
+        public class OpHolder {
+            public short S; public Target T;
+            public OpHolder() { }
+            public short RetShort() => new Wrap(5);
+            public Target RetTarget() => 5;
+            public int TakeS(short s) => s;
+            public int TakeT(Target t) => t.V;
+        }
+        public class OpAsync {
+            public OpAsync() { }
+            public async System.Threading.Tasks.Task<short> AWS() { await System.Threading.Tasks.Task.CompletedTask; return new Wrap(5); }
+        }
+        public class Box<T> { public Box() { } public T Echo(T v) => v; }
+        public class Ob<T> { public Ob() { } public object Obj(T v) { return v; } }
         """;
     private const string LeakTypes = """
         public class L {
@@ -191,6 +251,51 @@ public class ConversionBoundaryVmTests {
     [Arguments("return new D().TakeN(true ? null : 5);", -1L)]
     [Arguments("var b = new Box<int?>(); return b.Echo(true ? null : 5) ?? -1;", -1L)]
     [Arguments("var h = new D(); h.ObjField = 3; h.ObjField = true ? null : 5; return h.ObjField == null ? 1 : 0;", 1L)]
+    [Arguments("System.Func<short, int> f = (short x) => (int)x; return f(5);", 5L)]
+    [Arguments("return ((short x) => (int)x)(5);", 5L)]
+    [Arguments("return new K().S();", 5L)]
+    [Arguments("return new K().By();", 7L)]
+    [Arguments("return (int)new K().Ui();", 5L)]
+    [Arguments("return new K().NS() ?? -1;", 5L)]
+    [Arguments("return new K().Prop;", 5L)]
+    [Arguments("return new K().AS().Result;", 5L)]
+    [Arguments("return new K().CastNull() ?? -1;", -1L)]
+    [Arguments("return new K().ANull().Result ?? -1;", -1L)]
+    [Arguments("return new K().AValue().Result ?? -1;", -1L)]
+    [Arguments("var k = new K(); k.F = 5; return k.F;", 5L)]
+    [Arguments("var k = new K(); k.U = 5; return (int)k.U;", 5L)]
+    [Arguments("var k = new K(); k.UL = 5; return (int)k.UL;", 5L)]
+    [Arguments("var k = new K(); k.B = 7; return k.B;", 7L)]
+    [Arguments("var k = new K(); k.PS = 5; return k.PS;", 5L)]
+    [Arguments("var g = new Gk<short>(); g.V = 5; return g.V;", 5L)]
+    [Arguments("return new Sw().RSb();", 5L)] [Arguments("return new Sw().RB();", 7L)]
+    [Arguments("return new Sw().RS();", 5L)] [Arguments("return new Sw().RUs();", 5L)]
+    [Arguments("return (int)new Sw().RU();", 5L)] [Arguments("return (int)new Sw().RUl();", 5L)]
+    [Arguments("return new Sw().RSbN() ?? -1;", 5L)] [Arguments("return new Sw().RBN() ?? -1;", 7L)]
+    [Arguments("return new Sw().RSN() ?? -1;", 5L)] [Arguments("return new Sw().RUsN() ?? -1;", 5L)]
+    [Arguments("var v = new Sw().RUN(); return v.HasValue ? (int)v.Value : -1;", 5L)] [Arguments("var v = new Sw().RUlN(); return v.HasValue ? (int)v.Value : -1;", 5L)]
+    [Arguments("return new Sw().Fold();", 5L)]
+    [Arguments("return (int)new Sw().E0();", 0L)] [Arguments("var v = new Sw().EN0(); return v.HasValue ? (int)v.Value : -1;", 0L)]
+    [Arguments("return new Sw().CU();", 97L)] [Arguments("return new Sw().CI();", 97L)] [Arguments("return (int)new Sw().CL();", 97L)]
+    [Arguments("return (int)new Sw().CF();", 97L)] [Arguments("return (int)new Sw().CD();", 97L)]
+    [Arguments("return new Sw().CUN() ?? -1;", 97L)] [Arguments("return new Sw().CIN() ?? -1;", 97L)] [Arguments("return (int)(new Sw().CLN() ?? -1);", 97L)]
+    [Arguments("return (int)(new Sw().CFN() ?? -1);", 97L)] [Arguments("return (int)(new Sw().CDN() ?? -1);", 97L)]
+    [Arguments("return (int)new Sw().L2U();", 5L)]
+    [Arguments("return (int)new Sw().DInt();", 5L)] [Arguments("return (int)new Sw().FInt();", 5L)]
+    [Arguments("return (int)(new Sw().DFloat() * 2);", 3L)] [Arguments("return (int)(new Sw().FN() ?? -1);", 1L)] [Arguments("return (int)(new Sw().DN() ?? -1);", 1L)]
+    [Arguments("var s = new Sw(); s.SB = 5; return s.SB;", 5L)] [Arguments("var s = new Sw(); s.B = 7; return s.B;", 7L)]
+    [Arguments("var s = new Sw(); s.S = 5; return s.S;", 5L)] [Arguments("var s = new Sw(); s.US = 5; return s.US;", 5L)]
+    [Arguments("var s = new Sw(); s.SB = -5; return s.SB;", -5L)] [Arguments("var s = new Sw(); s.S = -5; return s.S;", -5L)]
+    [Arguments("var s = new Sw(); s.U = 5; return (int)s.U;", 5L)] [Arguments("var s = new Sw(); s.UL = 5; return (int)s.UL;", 5L)]
+    [Arguments("var s = new Sw(); s.SBN = 5; return s.SBN ?? -1;", 5L)] [Arguments("var s = new Sw(); s.BN = 7; return s.BN ?? -1;", 7L)]
+    [Arguments("var s = new Sw(); s.SN = 5; return s.SN ?? -1;", 5L)] [Arguments("var s = new Sw(); s.USN = 5; return s.USN ?? -1;", 5L)]
+    [Arguments("var s = new Sw(); s.UN = 5; var v = s.UN; return v.HasValue ? (int)v.Value : -1;", 5L)] [Arguments("var s = new Sw(); s.ULN = 5; var v = s.ULN; return v.HasValue ? (int)v.Value : -1;", 5L)]
+    [Arguments("var s = new Sw(); s.E = 0; return (int)s.E;", 0L)] [Arguments("var s = new Sw(); s.NE = 0; var v = s.NE; return v.HasValue ? (int)v.Value : -1;", 0L)]
+    [Arguments("var s = new Sw(); s.B = 2 + 3; return s.B;", 5L)]
+    [Arguments("return new Sw().TakeS(5);", 5L)] [Arguments("return new Sw().TakeUS(5);", 5L)] [Arguments("return new Sw().TakeU(5);", 5L)]
+    [Arguments("return new Sw().TakeM(0);", 0L)] [Arguments("return new Sw().TakeMN(0);", 0L)] [Arguments("return new Sw().TakeN(5) ?? -1;", 5L)]
+    [Arguments("return new Box<short>().Echo(5);", 5L)] [Arguments("return (int)new Box<System.DayOfWeek>().Echo(0);", 0L)]
+    [Arguments("return (short)new Ob<short>().Obj(5);", 5L)]
     [Arguments("var o = new D().RetObj(false); return o == null ? -1 : (int)o;", -1L)]
     [Arguments("return (int)new D().RetObj(true);", 5L)]
     [Arguments("return new D().RetCmp(false) == null ? -1 : 0;", -1L)]
@@ -209,6 +314,77 @@ public class ConversionBoundaryVmTests {
     [Arguments("long? n = true ? null : 5; return (int)(n ?? -1);")]
     public async Task ConstantCondition_NullableLocal_DoesNotThrow(string body) =>
         await Assert.That(RunVm(Typed(body))).IsNotNull();
+
+    private const string NegativeReturnTypes = """
+        public class Bad { public Bad() { } public byte Neg() => -1; public byte Over() => 256; }
+        """;
+
+    private static async Task AssertFailsClosed(string source) {
+        var unit = CSharpScript.ReadUnit(source);
+        var analysis = CSharpInterpreter.Analyze(unit);
+        if (analysis.Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
+            return;
+        var run = unit.Types.SelectMany(t => t.Methods ?? []).Single(m => m.Name == "Run");
+        var thrown = Assert.Throws<VmCompileRejectedException>(
+            () => CSharpInterpreter.Compile(run.Body!, analysis, CompilationMode.Normal));
+        await Assert.That(thrown).IsNotNull();
+    }
+
+    [Test]
+    [Arguments("var k = new K(); k.B = -1; return k.B;")]
+    [Arguments("var k = new K(); k.F = 40000; return k.F;")]
+    [Arguments("System.Func<byte, int> f = (byte x) => (int)x; return f(-1);")]
+    [Arguments("System.Func<short, int> f = (short x) => (int)x; return f(40000);")]
+    [Arguments("return new K().TakeB(-1);")]
+    public async Task ConstantConversion_OutOfRange_FailsClosed(string body) =>
+        await AssertFailsClosed(Typed(body));
+
+    [Test]
+    [Arguments("return new Bad().Neg();")]
+    [Arguments("return new Bad().Over();")]
+    public async Task ConstantConversion_OutOfRangeReturn_FailsClosed(string body) =>
+        await AssertFailsClosed(NegativeReturnTypes + "\n" + With(body));
+
+    [Test]
+    [Arguments("return new OpHolder().RetShort();", 5L)]
+    [Arguments("return new OpHolder().RetTarget().V;", 5L)]
+    [Arguments("var h = new OpHolder(); h.S = new Wrap(5); return h.S;", 5L)]
+    [Arguments("var h = new OpHolder(); h.T = 5; return h.T.V;", 5L)]
+    [Arguments("return new OpHolder().TakeS(new Wrap(5));", 5L)]
+    [Arguments("return new OpHolder().TakeT(5);", 5L)]
+    [Arguments("return new Box<short>().Echo(new Wrap(5));", 5L)]
+    [Arguments("return (short)new Ob<short>().Obj(new Wrap(5));", 5L)]
+    [Arguments("var h = new OpAsync(); return h.AWS().Result;", 5L)]
+    [Arguments("System.Func<short, int> f = (short x) => (int)x; return f(new Wrap(5));", 5L)]
+    [Arguments("return ((short x) => (int)x)(new Wrap(5));", 5L)]
+    public async Task DeclaredOperatorBoundary_MatchesCSharp(string body, long expected) {
+        var source = OpTypes + "\n" + With(body);
+        var csharpSource = source
+            .Replace("public static short op_Implicit(Wrap w)", "public static implicit operator short(Wrap w)")
+            .Replace("public static Target op_Implicit(int v)", "public static implicit operator Target(int v)")
+            .Replace("((short x) => (int)x)(", "((System.Func<short, int>)((short x) => (int)x))(");
+        var assembly = ExportedCSharp.CompileAndLoad(csharpSource, "Operator" + Guid.NewGuid().ToString("N"));
+        var method = assembly.GetType("Ops")!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
+        await Assert.That(Convert.ToInt64(method.Invoke(null, null))).IsEqualTo(expected).Because("Roslyn");
+        await Assert.That(Convert.ToInt64(RunVm(source))).IsEqualTo(expected).Because("VM");
+    }
+
+    [Test]
+    [Arguments("return new KAlt().Pick(true);", 1L)]
+    [Arguments("return new KAlt().CastNullFalse() ?? 255;", 7L)]
+    public async Task ConstantCondition_AlternateShapes_MatchMaster(string body, long expected) =>
+        await Assert.That(Convert.ToInt64(RunVm(AlternateTypes + "\n" + With(body)))).IsEqualTo(expected);
+
+    [Test]
+    [Arguments("var k = new K(); const int c = 6; k.F = c; return k.F;", 6L)]
+    public async Task ConstantConversion_ConstLocal_MatchMaster(string body, long expected) =>
+        await Assert.That(Convert.ToInt64(RunVm(Typed(body)))).IsEqualTo(expected);
+
+    [Test]
+    [Arguments("return new KAlt().ValueFirst() ?? -1;")]
+    [Arguments("return new KAlt().ByteValueFirst() ?? 255;")]
+    public async Task ValueFirstNarrowNullable_DoesNotThrow(string body) =>
+        await Assert.That(RunVm(AlternateTypes + "\n" + With(body))).IsNotNull();
 
     [Test]
     [Arguments("var h = new D(); h.NI = 3; h.NI = true ? null : 5; return h.NI ?? -1;")]

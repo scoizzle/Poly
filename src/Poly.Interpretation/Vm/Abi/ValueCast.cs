@@ -33,7 +33,8 @@ internal static class ValueCast {
             ?? throw Unsupported(sClr.Name, tClr.Name, at);
         var targetDef = system.ClrDefinitionOf(tClr)
             ?? throw Unsupported(sClr.Name, tClr.Name, at);
-        var classification = ConversionRules.Classify(system, sourceDef, targetDef, explicitAllowed);
+        var classification = ConversionRules.Classify(
+            system, sourceDef, targetDef, explicitAllowed, ConversionRules.ConstantValueOf(ctx.Analysis, at));
         switch (classification.Kind) {
             case ConversionKind.Identity:
                 return source.ReadAs(tClr, ctx);

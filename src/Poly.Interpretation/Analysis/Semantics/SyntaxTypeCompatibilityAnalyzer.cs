@@ -86,6 +86,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
                 a.CheckInvokeTarget(c, (Invoke)n);
                 a.RewriteInvokeArgumentConversions(c, (Invoke)n);
             },
+            [typeof(Return)] = static (a, c, n) => a.CheckReturn(c, (Return)n),
             [typeof(TypeCast)] = static (a, c, n) => a.CheckTypeCast(c, (TypeCast)n),
             [typeof(SwitchStatement)] = static (a, c, n) => a.CheckSwitch(c, (SwitchStatement)n),
             [typeof(ForEachLoop)] = static (a, c, n) => a.CheckForEachLoop(c, (ForEachLoop)n),
@@ -531,7 +532,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
                 : null);
         if (shape is not null && MethodInvocationSemanticResolver.AcceptsLambdaArgument(context, shape, paramType))
             return true;
-        if (context.TypeSystem.Conversion(argType, paramType) is { Kind: ConversionOperatorKind.Implicit })
+        if (ConversionRules.Classify(context.TypeSystem, argType, paramType, explicitAllowed: false,
+                ConversionRules.ConstantValueOf(context, arg)).Exists)
             return true;
         if (IsEnumType(context.TypeSystem, paramType) && argType.TryGetRuntimeType(out var enumArg) && enumArg == typeof(string))
             return true; // projected enums are string-valued consts (BuildEnumTypeDef)
@@ -661,7 +663,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var binding = StoredLambdaBinding.BindingOf(context, variable);
         var isNullLiteral = assignment.Value is Constant { Value: null };
         var rhsType = isNullLiteral ? null : ClrTypeOf(context, assignment.Value);
-        if (rhsType == typeof(void)) {
+        if (rhsType is { FullName: "System.Void" }) {
             Report(context, assignment,
                 $"cannot assign void to variable '{variable.Name}'");
             return;
@@ -713,7 +715,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var destDef = context.TypeSystem.ClrDefinitionOf(priorType);
         var srcDef = context.TypeSystem.ClrDefinitionOf(rhsType);
         var classification = destDef is not null && srcDef is not null
-            ? ConversionRules.Classify(context.TypeSystem, srcDef, destDef, explicitAllowed: false)
+            ? ConversionRules.Classify(context.TypeSystem, srcDef, destDef, explicitAllowed: false,
+                ConversionRules.ConstantValueOf(context, assignment.Value))
             : ConversionClassification.None;
         // An implicit native-integer conversion has no method: the tree states it as a cast, which the emitter executes
         // through the word type (a nuint widening to double or decimal is unsigned; a decimal store is a handle).
@@ -740,19 +743,35 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     private void CheckAssign(AnalysisContext context, Assignment assignment, Member destination) {
         var target = ClrTypeOf(context, destination);
         var rhs = ClrTypeOf(context, assignment.Value);
-        if (target is null || rhs is null) return;
-        var destDef = context.TypeSystem.ClrDefinitionOf(target);
-        var srcDef = context.TypeSystem.ClrDefinitionOf(rhs);
+        var destDef = context.GetResolvedMember(destination)?.MemberTypeDefinition
+            ?? (target is null ? null : context.TypeSystem.ClrDefinitionOf(target));
+        var srcDef = context.GetResolvedType(context.GetEffectiveNode(assignment.Value))
+            ?? (rhs is null ? null : context.TypeSystem.ClrDefinitionOf(rhs));
         if (destDef is null || srcDef is null) return;
         if (destDef.IsAssignableFrom(srcDef, context.TypeSystem)) {
             RewriteAssignmentConversion(context, assignment, destDef, srcDef);
             return;
         }
-        var tc = CategoryOf(context.TypeSystem, destDef);
-        var rc = CategoryOf(context.TypeSystem, srcDef);
+        var constant = ConversionRules.ConstantValueOf(context, assignment.Value);
+        var classification = ConversionRules.Classify(context.TypeSystem, srcDef, destDef, explicitAllowed: false, constant);
+        if (classification.Exists) {
+            RewriteAssignmentConversion(context, assignment, destDef, srcDef);
+            return;
+        }
+        if (constant is int or long) {
+            Report(context, destination,
+                $"cannot assign '{rhs?.Name ?? srcDef.Name}' to '{destination.MemberName}' (type '{target?.Name ?? destDef.Name}')");
+            return;
+        }
+        if (target is null || rhs is null) return;
+        var clrDest = context.TypeSystem.ClrDefinitionOf(target);
+        var clrSrc = context.TypeSystem.ClrDefinitionOf(rhs);
+        if (clrDest is null || clrSrc is null) return;
+        var tc = CategoryOf(context.TypeSystem, clrDest);
+        var rc = CategoryOf(context.TypeSystem, clrSrc);
         if (tc is Cat.Unknown or Cat.Null || rc is Cat.Unknown or Cat.Null) return;
         if (tc is Cat.Enum && rc is Cat.Text) return;
-        if (!AssignCategoryRule(context.TypeSystem, tc, destDef, rc, srcDef))
+        if (!AssignCategoryRule(context.TypeSystem, tc, clrDest, rc, clrSrc))
             Report(context, destination,
                 $"cannot assign '{rhs.Name}' to '{destination.MemberName}' (type '{target.Name}')");
     }
@@ -767,7 +786,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             ?? (source is not null ? context.TypeSystem.ClrDefinitionOf(source) : null);
         if (srcDef is null || destDef is null)
             return;
-        var classification = ConversionRules.Classify(context.TypeSystem, srcDef, destDef, explicitAllowed: true);
+        var classification = ConversionRules.Classify(context.TypeSystem, srcDef, destDef, explicitAllowed: true,
+            ConversionRules.ConstantValueOf(context, typeCast.Operand));
         switch (classification.Kind) {
             case ConversionKind.None:
                 // Preserve the category table's acceptance of a definition it cannot categorize (a synthetic
@@ -804,26 +824,44 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private void RewriteInvokeArgumentConversions(AnalysisContext context, Invoke invoke) {
-        if (context.GetResolvedMember(invoke) is not ITypeMethod method)
-            return;
-        var parameters = method.Parameters.ToArray();
-        if (parameters.Length == 0 || invoke.Arguments.Length == 0)
+        var method = context.GetResolvedMember(invoke) as ITypeMethod;
+        ITypeDefinition?[]? parameterTypes;
+        if (method is not null) {
+            parameterTypes = method.Parameters.Select(parameter => (ITypeDefinition?)parameter.ParameterTypeDefinition).ToArray();
+        }
+        else {
+            var lambda = invoke.Delegate as Lambda;
+            if (lambda is null && StoredLambdaBinding.TryGet(context, invoke.Delegate, out var stored))
+                lambda = stored?.Lambda;
+            if (lambda is null)
+                return;
+            parameterTypes = lambda.Parameters.Select(parameter => context.GetResolvedType(parameter)
+                ?? (parameter.TypeReference is { } typeReference ? context.GetResolvedType(typeReference) : null)).ToArray();
+        }
+        if (parameterTypes.Length == 0 || invoke.Arguments.Length == 0)
             return;
         var newArgs = new Node[invoke.Arguments.Length];
         var changed = false;
         for (var i = 0; i < invoke.Arguments.Length; i++) {
             var arg = invoke.Arguments[i];
             newArgs[i] = arg;
-            if (i >= parameters.Length)
+            if (i >= parameterTypes.Length)
                 continue;
-            var destDef = parameters[i].ParameterTypeDefinition;
+            var destDef = parameterTypes[i];
             var srcDef = context.GetResolvedType(arg)
                 ?? (ClrTypeOf(context, arg) is { } clr
                     ? context.TypeSystem.ClrDefinitionOf(clr)
                     : null);
-            if (destDef is null || srcDef is null || !destDef.IsAssignableFrom(srcDef, context.TypeSystem))
+            if (destDef is null || srcDef is null)
                 continue;
-            if (TryConversionInvoke(context, arg, destDef, srcDef, implicitOnly: true) is not { } converted)
+            if (!ConversionRules.Classify(context.TypeSystem, srcDef, destDef, explicitAllowed: false,
+                    ConversionRules.ConstantValueOf(context, arg)).Exists) {
+                if (method is null && arg is not Lambda && !StoredLambdaBinding.TryGet(context, arg, out _))
+                    Report(context, arg, $"cannot convert argument of type '{srcDef.Name}' to parameter type '{destDef.Name}'");
+                continue;
+            }
+            if (!destDef.IsAssignableFrom(srcDef, context.TypeSystem)
+                || TryConversionInvoke(context, arg, destDef, srcDef, implicitOnly: true) is not { } converted)
                 continue;
             newArgs[i] = converted;
             changed = true;
@@ -831,7 +869,10 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (!changed)
             return;
         var rewritten = invoke with { Arguments = newArgs };
-        context.SetResolvedMember(rewritten, method);
+        if (method is not null)
+            context.SetResolvedMember(rewritten, method);
+        else if (context.GetResolvedType(invoke) is { } resolvedType)
+            context.SetResolvedType(rewritten, resolvedType);
         Replace(context, invoke, rewritten);
     }
 
@@ -845,6 +886,21 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var rewritten = assignment with { Value = converted };
         context.SetResolvedType(rewritten, destDef);
         Replace(context, assignment, rewritten);
+    }
+
+    private void CheckReturn(AnalysisContext context, Return ret) {
+        if (ret.Value is null
+            || context.GetMetadata<TypeAndMemberResolver.ReturnSlotMetadata>(ret) is not { } slot
+            || context.GetResolvedType(ret.Value) is not { } source)
+            return;
+        var classification = ConversionRules.Classify(context.TypeSystem, source, slot.Type, explicitAllowed: false,
+            ConversionRules.ConstantValueOf(context, ret.Value));
+        if (classification.Method is null
+            || TryConversionInvoke(context, ret.Value, slot.Type, source, implicitOnly: true) is not { } converted)
+            return;
+        var rewritten = ret with { Value = converted };
+        context.SetResolvedType(rewritten, slot.Type);
+        Replace(context, ret, rewritten);
     }
 
     private static bool RewriteOperatorConversion(

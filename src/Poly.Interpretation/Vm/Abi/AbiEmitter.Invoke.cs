@@ -565,7 +565,9 @@ public static partial class AbiEmitter {
         var sourceDef = system.ClrDefinitionOf(sourceClr);
         var targetDef = system.ClrDefinitionOf(parameterClr);
         return sourceDef is not null && targetDef is not null
-            && ConversionRules.Classify(system, sourceDef, targetDef, explicitAllowed: false).Exists;
+            && ConversionRules.Classify(
+                system, sourceDef, targetDef, explicitAllowed: false,
+                ConversionRules.ConstantValueOf(ctx.Analysis, argument)).Exists;
     }
 
     private static Expression ConvertLambdaArgument(

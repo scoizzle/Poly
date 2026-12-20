@@ -324,12 +324,18 @@ public class OverloadScoringTests {
         return (bool)ArgumentMatchesMethod.Invoke(null, [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), parameter, Clr(argument), Wrap(1)])! ? "A" : ".";
     }
 
+    /// <summary>The type-only path: an unresolved variable, so no constant value is supplied.</summary>
+    private static string AnalyzerAcceptsType(string parameterMethod, Type argument) {
+        var parameter = Clr(typeof(Lone)).Methods.WithName(parameterMethod).Single().Parameters.Single();
+        return (bool)ArgumentMatchesMethod.Invoke(null, [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), parameter, Clr(argument), new Variable("v")])! ? "A" : ".";
+    }
+
     internal static string AnalyzerMatrix() {
         var text = new StringBuilder();
-        text.Append(Matrix(Primitives, Primitives, AnalyzerAccepts));
-        text.Append(Matrix(EnumsAndNumbers.Where(static t => t.IsEnum), EnumsAndNumbers, AnalyzerAccepts));
-        text.Append(Matrix(EnumsAndNumbers.Where(static t => !t.IsEnum), EnumsAndNumbers, AnalyzerAccepts));
-        text.Append(Matrix([typeof(int?), typeof(long?), typeof(decimal?)], Nullables, AnalyzerAccepts));
+        text.Append(Matrix(Primitives, Primitives, AnalyzerAcceptsType));
+        text.Append(Matrix(EnumsAndNumbers.Where(static t => t.IsEnum), EnumsAndNumbers, AnalyzerAcceptsType));
+        text.Append(Matrix(EnumsAndNumbers.Where(static t => !t.IsEnum), EnumsAndNumbers, AnalyzerAcceptsType));
+        text.Append(Matrix([typeof(int?), typeof(long?), typeof(decimal?)], Nullables, AnalyzerAcceptsType));
         return text.ToString();
     }
 
@@ -491,6 +497,23 @@ public class OverloadScoringTests {
         await Assert.That(Trim(GuardTable())).IsEqualTo(MasterGuardTable);
 
     [Test]
+    public async Task AnalyzerArgumentMatches_IntConstantConversions_AreAccepted() {
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
+        bool Accepts(string method, object value) {
+            var parameter = Clr(typeof(Lone)).Methods.WithName(method).Single().Parameters.Single();
+            return (bool)ArgumentMatchesMethod.Invoke(null, [context, parameter, Clr(typeof(int)), Wrap(value)])!;
+        }
+        await Assert.That(Accepts("UInt32", 1)).IsTrue();
+        await Assert.That(Accepts("UInt8", 1)).IsTrue();
+        await Assert.That(Accepts("Int8", -1)).IsTrue();
+        await Assert.That(Accepts("UInt8", -1)).IsFalse();
+        await Assert.That(Accepts("UInt8", 256)).IsFalse();
+        await Assert.That(Accepts("Int64", 1)).IsTrue();
+        await Assert.That(Accepts("Color", 0)).IsTrue();
+        await Assert.That(Accepts("Color", 1)).IsFalse();
+    }
+
+    [Test]
     public async Task AnalyzerArgumentMatches_StringIntoEnumParameter_StaysAccepted() {
         var enumParameter = Clr(typeof(Lone)).Methods.WithName("Color").Single().Parameters.Single();
         await Assert.That((bool)ArgumentMatchesMethod.Invoke(null,
@@ -625,7 +648,6 @@ public class OverloadScoringTests {
     [Arguments("TakesChar", (short)1, "a number into Char")]
     [Arguments("TakesDecimal", 1.5, "Float64 into Decimal (explicit)")]
     [Arguments("TakesInt", ColorEnum.Red, "an enum into a number (explicit)")]
-    [Arguments("TakesColor", 0, "a number into an enum (explicit)")]
     public async Task LoneCandidate_NeedingARemovedConversion_HasNoOverload(string method, object argument, string why) {
         await Assert.That(ErrorsOf(method, argument)).IsEquivalentTo([NoMember(method)]).Because(why);
     }
@@ -638,6 +660,7 @@ public class OverloadScoringTests {
     [Arguments("TakesDouble", 1.5)]
     [Arguments("TakesInt", 12)]
     [Arguments("TakesColor", ColorEnum.Red)]
+    [Arguments("TakesColor", 0)]
     public async Task LoneCandidate_ThatTheSpecificationAccepts_StillBinds(string method, object argument) =>
         await Assert.That(ErrorsOf(method, argument)).IsEmpty();
 
@@ -664,14 +687,12 @@ public class OverloadScoringTests {
     // ---- the one C# reader delta the sweep found ----
 
     [Test]
-    public async Task CSharpIntLiteralIntoAnUnsignedParameter_HasNoOverload_ConstantConversionIsNotModeled() {
-        // C# 10.2.11 converts the constant 1 to uint, so PopCount(1) binds PopCount(uint) in C#. Poly does not model
-        // constant-expression conversions: master reached the same overload through its invented Int32 -> UInt32
-        // widening, which also accepted a non-constant int (an error in C#). Found, not fixed (see the PR).
+    public async Task CSharpIntLiteralIntoAnUnsignedParameter_BindsThroughConstantConversion() {
+        // C# 10.2.11 converts the constant 1 to uint, so PopCount(1) binds PopCount(uint) in C#.
         var run = CSharpScript.Run("System.Numerics.BitOperations.PopCount(1)");
-        await Assert.That(run.Success).IsFalse();
-        await Assert.That(run.Diagnostics).Contains(static d => d.Contains("no matching member 'PopCount'", StringComparison.Ordinal));
-        // The sibling that C# also accepts and that never used a removed pair: an exact argument binds.
+        await Assert.That(run.Success).IsTrue();
+        await Assert.That(run.Value).IsEqualTo("1");
+        // The sibling that C# also accepts: an exact argument binds.
         var exact = CSharpScript.Run("System.Numerics.BitOperations.PopCount((ulong)7)");
         await Assert.That(exact.Success).IsTrue();
         await Assert.That(exact.Value).IsEqualTo("3");

@@ -45,6 +45,15 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         // Post-order traversal: analyze children first, then fold parent
         this.AnalyzeChildren(context, node);
 
+        if (node is Assignment { Destination: Variable variable } assignment
+            && context.GetMetadata<VariableAnalysisMetadata>(variable) is { } variableMeta
+            && variableMeta.VariableDeclarationScope.ContainsKey(variable)
+            && variableMeta.AssignmentCount.TryGetValue(variable, out var writes) && writes == 1) {
+            var valueNode = assignment.Value is TypeCast cast ? cast.Operand : assignment.Value;
+            if (GetConstantValue(context, valueNode) is { HasValue: true, Value: { } constantValue })
+                context.SetMetadata(variable, new ConstantValueMetadata(constantValue));
+        }
+
         // Try to fold this node if all operands are constants
         var foldedValue = TryFold(context, node);
         if (foldedValue.HasValue) {
@@ -446,7 +455,7 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         var selectedBranch = boolCond ? cond.IfTrue : cond.IfFalse;
         var branchValue = GetConstantValue(context, selectedBranch, parameterValues);
         if (branchValue.HasValue && branchValue.Value is null
-            && context.GetMetadata<TypeAndMemberResolver.ReturnSlotMetadata>(cond) is not null)
+            && context.GetMetadata<TypeAndMemberResolver.ReturnSlotMetadata>(cond) is { Typed: true })
             return FoldResult.NotFoldable;
         return branchValue.HasValue ? FoldResult.Success(branchValue.Value) : FoldResult.NotFoldable;
     }

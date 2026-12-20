@@ -71,6 +71,8 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     /// site and state that type on the node (replacing it with a typed target reference).</summary>
     private static void ResolveTargetTypedDefault(
         AnalysisContext context, Node? node, ITypeDefinition? expected) {
+        while (node is NullForgiving { Operand: { } operand })
+            node = operand;
         if (node is not Default { TargetType: null } defaultLiteral || expected is null)
             return;
         var typeReference = new TypeDefinitionReference(expected);
@@ -1900,6 +1902,12 @@ internal static class MethodInvocationSemanticResolver {
         || parameter.IsAssignableFrom(argument, system)
         || TypeDefinitionExtensions.ConversionInto(parameter, argument, system) is { Kind: ConversionOperatorKind.Implicit };
 
+    private static bool IsUnresolvedTargetTypedDefault(Node node) => node switch {
+        Default { TargetType: null } => true,
+        NullForgiving { Operand: { } operand } => IsUnresolvedTargetTypedDefault(operand),
+        _ => false
+    };
+
     private static bool OutAwareArgumentsFit(
         AnalysisContext context, ITypeMethod candidate, Invoke invoke, ITypeDefinition?[] argumentTypes) {
         var parameters = candidate.Parameters.ToArray();
@@ -1915,7 +1923,7 @@ internal static class MethodInvocationSemanticResolver {
                 return false;
             var argType = argumentTypes[i];
             if (argType is null) {
-                if (invoke.Arguments[i] is Default { TargetType: null })
+                if (IsUnresolvedTargetTypedDefault(invoke.Arguments[i]))
                     continue;
                 if (!expectsOut)
                     return false;

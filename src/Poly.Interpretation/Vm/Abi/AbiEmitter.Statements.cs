@@ -1411,12 +1411,6 @@ public static partial class AbiEmitter {
                 var sourceClr = ctx.StaticClrTypeOf(ret.Value);
                 if (sourceClr is null && ret.Value is Invoke { Delegate: Member member })
                     sourceClr = ctx.Analysis?.GetResolvedMember(member)?.MemberTypeDefinition.GetRuntimeType();
-                if (sourceClr == typeof(object)
-                    && Nullable.GetUnderlyingType(declaredReturn) is not null
-                    && result.Type is { } emitted && emitted.Clr == declaredReturn)
-                    sourceClr = declaredReturn;
-                if (sourceClr is null && !declaredReturn.IsValueType)
-                    sourceClr = declaredReturn;
                 if (sourceClr is null)
                     throw new VmCompileRejectedException(
                         $"cannot resolve the type of the returned value '{ret.Value}'.", at: ret.Value);

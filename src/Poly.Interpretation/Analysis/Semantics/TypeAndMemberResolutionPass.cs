@@ -67,12 +67,23 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             ? stack.Peek()
             : null;
 
+    internal static bool IsUnresolvedTargetTypedDefault(Node? node) => node switch {
+        NullForgiving { Operand: { } operand } => IsUnresolvedTargetTypedDefault(operand),
+        Default { TargetType: null } => true,
+        _ => false
+    };
+
     /// <summary>Resolve a target-typed <see cref="Default"/> from the expected type at its consumer
     /// site and state that type on the node (replacing it with a typed target reference).</summary>
     private static void ResolveTargetTypedDefault(
         AnalysisContext context, Node? node, ITypeDefinition? expected) {
         while (node is NullForgiving { Operand: { } operand })
             node = operand;
+        if (node is Conditional conditional && expected is not null) {
+            ResolveTargetTypedDefault(context, conditional.IfTrue, expected);
+            ResolveTargetTypedDefault(context, conditional.IfFalse, expected);
+            return;
+        }
         if (node is not Default { TargetType: null } defaultLiteral || expected is null)
             return;
         var typeReference = new TypeDefinitionReference(expected);
@@ -292,12 +303,12 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             And => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             Or => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             Not => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
-            Equal => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
-            NotEqual => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
-            LessThan => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
-            LessThanOrEqual => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
-            GreaterThan => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
-            GreaterThanOrEqual => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
+            Equal eq => ResolveComparisonType(context, eq.LeftHandValue, eq.RightHandValue),
+            NotEqual neq => ResolveComparisonType(context, neq.LeftHandValue, neq.RightHandValue),
+            LessThan lt => ResolveComparisonType(context, lt.LeftHandValue, lt.RightHandValue),
+            LessThanOrEqual lte => ResolveComparisonType(context, lte.LeftHandValue, lte.RightHandValue),
+            GreaterThan gt => ResolveComparisonType(context, gt.LeftHandValue, gt.RightHandValue),
+            GreaterThanOrEqual gte => ResolveComparisonType(context, gte.LeftHandValue, gte.RightHandValue),
             Member memberAccess => ResolveMemberAccessType(context, memberAccess),
             Invoke methodInv => ResolveMethodInvocationType(context, methodInv),
             New @new => ResolveConstructorInvocationType(context, @new),
@@ -459,9 +470,31 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     /// the provider. A non-negative signed constant beside a <c>ulong</c> or <c>nuint</c> is judged by T-18's shared
     /// <see cref="ConstantOperandRule"/> (T-26 removes it), and enum bitwise by <see cref="EnumBitwiseRule"/> (T-29).
     /// </summary>
+    private static (ITypeDefinition? Left, ITypeDefinition? Right) ResolveBinaryOperands(
+        AnalysisContext context, Node left, Node right) {
+        var leftType = ResolveNodeType(context, left);
+        var rightType = ResolveNodeType(context, right);
+        if (leftType is null && rightType is not null && IsUnresolvedTargetTypedDefault(left)) {
+            ResolveTargetTypedDefault(context, left, rightType);
+            leftType = ResolveNodeType(context, left);
+        }
+        if (rightType is null && leftType is not null && IsUnresolvedTargetTypedDefault(right)) {
+            ResolveTargetTypedDefault(context, right, leftType);
+            rightType = ResolveNodeType(context, right);
+        }
+        return (leftType, rightType);
+    }
+
     private static ITypeDefinition? ResolveOperatorResultType(
         AnalysisContext context, OperatorKind kind, Node left, Node right) {
-        return LiftedOperatorResult(context, kind, left, right, ResolveNodeType(context, left), ResolveNodeType(context, right));
+        var (leftType, rightType) = ResolveBinaryOperands(context, left, right);
+        return LiftedOperatorResult(context, kind, left, right, leftType, rightType);
+    }
+
+    private static ITypeDefinition? ResolveComparisonType(
+        AnalysisContext context, Node left, Node right) {
+        ResolveBinaryOperands(context, left, right);
+        return context.TypeSystem.ClrDefinitionOf(typeof(bool));
     }
 
     /// <summary>The result type of a unary minus or complement: the provider's operator for the operand, lifted as above.</summary>
@@ -1067,8 +1100,17 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     /// operand that converts implicitly to <c>A0</c> yields <c>A0</c>; a nullable right operand
     /// that converts implicitly to <c>A</c> yields <c>A</c>; otherwise the right operand's own type.</summary>
     private static ITypeDefinition? ResolveCoalesceType(AnalysisContext context, Coalesce coal) {
-        var right = ResolveNodeType(context, coal.RightHandValue);
         var left = ResolveNodeType(context, coal.LeftHandValue);
+        if (left is not null && IsUnresolvedTargetTypedDefault(coal.RightHandValue)) {
+            var expected = IsNullableType(left) ? PeelNullable(context, left) : left;
+            ResolveTargetTypedDefault(context, coal.RightHandValue, expected);
+        }
+        var right = ResolveNodeType(context, coal.RightHandValue);
+        if (left is null && right is not null && IsUnresolvedTargetTypedDefault(coal.LeftHandValue)) {
+            var expected = IsNullableType(right) ? PeelNullable(context, right) : right;
+            ResolveTargetTypedDefault(context, coal.LeftHandValue, expected);
+            left = ResolveNodeType(context, coal.LeftHandValue);
+        }
         if (right is null || left is null || !IsNullableType(left))
             return right ?? left;
         var underlying = PeelNullable(context, left);
@@ -1089,9 +1131,25 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         context.TypeSystem.IsAssignableWithoutConversion(destination, source)
         || context.TypeSystem.Conversion(source, destination) is { Kind: ConversionOperatorKind.Implicit };
 
+    private static bool AcceptsNullArm(ITypeDefinition type) =>
+        type.GetRuntimeType() is not { IsValueType: true } runtime
+        || Nullable.GetUnderlyingType(runtime) is not null;
+
     private static ITypeDefinition? ResolveConditionalType(AnalysisContext context, Conditional cond) {
         var ifTrue = ResolveNodeType(context, cond.IfTrue);
         var ifFalse = ResolveNodeType(context, cond.IfFalse);
+        if (ifTrue is null && ifFalse is not null && IsUnresolvedTargetTypedDefault(cond.IfTrue)) {
+            ResolveTargetTypedDefault(context, cond.IfTrue, ifFalse);
+            ifTrue = ResolveNodeType(context, cond.IfTrue);
+        }
+        if (ifFalse is null && ifTrue is not null && IsUnresolvedTargetTypedDefault(cond.IfFalse)) {
+            ResolveTargetTypedDefault(context, cond.IfFalse, ifTrue);
+            ifFalse = ResolveNodeType(context, cond.IfFalse);
+        }
+        if (cond.IfTrue is Constant { Value: null } && ifFalse is not null && AcceptsNullArm(ifFalse))
+            ifTrue = ifFalse;
+        else if (cond.IfFalse is Constant { Value: null } && ifTrue is not null && AcceptsNullArm(ifTrue))
+            ifFalse = ifTrue;
         // #803: C# lifts the conditional when one arm is T? and the other converts to T,
         // and the conditional's type is then T?. The tree does not state the lift, so
         // analysis names it here; without this the root was the non-nullable arm's type
@@ -1902,12 +1960,6 @@ internal static class MethodInvocationSemanticResolver {
         || parameter.IsAssignableFrom(argument, system)
         || TypeDefinitionExtensions.ConversionInto(parameter, argument, system) is { Kind: ConversionOperatorKind.Implicit };
 
-    private static bool IsUnresolvedTargetTypedDefault(Node node) => node switch {
-        Default { TargetType: null } => true,
-        NullForgiving { Operand: { } operand } => IsUnresolvedTargetTypedDefault(operand),
-        _ => false
-    };
-
     private static bool OutAwareArgumentsFit(
         AnalysisContext context, ITypeMethod candidate, Invoke invoke, ITypeDefinition?[] argumentTypes) {
         var parameters = candidate.Parameters.ToArray();
@@ -1923,7 +1975,7 @@ internal static class MethodInvocationSemanticResolver {
                 return false;
             var argType = argumentTypes[i];
             if (argType is null) {
-                if (IsUnresolvedTargetTypedDefault(invoke.Arguments[i]))
+                if (TypeAndMemberResolver.IsUnresolvedTargetTypedDefault(invoke.Arguments[i]))
                     continue;
                 if (!expectsOut)
                     return false;

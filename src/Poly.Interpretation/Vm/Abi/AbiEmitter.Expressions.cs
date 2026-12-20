@@ -1373,10 +1373,14 @@ public static partial class AbiEmitter {
             ?? ClosedOwnerParameterClr(d.TargetType, ctx)
             ?? throw new VmCompileRejectedException(
                 "cannot resolve the target type of 'default'.", at: d);
+        if (Nullable.GetUnderlyingType(target) is not null) {
+            var nullableSlot = ctx.Reserve(target);
+            return Assign(nullableSlot.Read, Default(target));
+        }
         var slot = ctx.Reserve(target == typeof(double) || target == typeof(float) ? target : null);
         if (target == typeof(double) || target == typeof(float))
             return Assign(ctx.RingVar(slot.RingSlot, target), Default(target));
-        if (!target.IsValueType || Nullable.GetUnderlyingType(target) is not null || RingCodec.IsInline(target))
+        if (!target.IsValueType || RingCodec.IsInline(target))
             return Assign(slot.Read, Constant(0L));
         var instance = Activator.CreateInstance(target);
         return Assign(slot.Read,

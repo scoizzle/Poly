@@ -67,6 +67,11 @@ public class NullableReturnPathVmTests {
         await Assert.That(printed).IsEqualTo(wanted).Because("printed C#");
     }
 
+    private static async Task AssertBothSidesDouble(string source, double expected) {
+        await Assert.That(Convert.ToDouble(RunVm(source))).IsEqualTo(expected).Because("VM");
+        await Assert.That(Convert.ToDouble(RunPrinted(source))).IsEqualTo(expected).Because("printed C#");
+    }
+
     private static IReadOnlyList<Diagnostic> Errors(string source) {
         var unit = CSharpLanguage.Read(source);
         return [.. CSharpInterpreter.Analyze(unit).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)];
@@ -524,4 +529,59 @@ public class NullableReturnPathVmTests {
             "public class P { public P() { } public int? Len(string s) { return s?.Length; } }",
             "var p = new P(); var v = p.Len(\"abc\"); return v ?? 4;"), 3);
 
+
+    // Review 8: call-boundary decoded nullable IEEE coalesce and conditional arms.
+    private const string R8Types = """
+        public class P
+        {
+            public P() { }
+            public int? M() { return 7; }
+            public int? N() { return null; }
+            public long? LN() { return null; }
+            public double? D() { return 2.5; }
+            public double? DN() { return null; }
+            public double? WidenNull() { return this.LN(); }
+            public double? Take(double? d) { return d; }
+        }
+        """;
+
+    private static string R8Program(string body) =>
+        R8Types + "\npublic class Ops\n{\n    public Ops() { }\n    public static double Run()\n    {\n        var s0 = \"a\"; var t = s0 == \"a\"; var f = s0 == \"z\";\n        " + body + "\n    }\n}\n";
+
+    // R8-1: an absent long? widened to double? at a return stays absent.
+    [Test]
+    public async Task AbsentLongNullableReturnedAsDoubleNullable_StaysAbsent() =>
+        await AssertBothSidesDouble(R8Program("var p = new P(); return p.WidenNull() ?? -1;"), -1);
+
+    // R8-2: a long? argument widened to a double? parameter keeps its value.
+    [Test]
+    public async Task LongNullableArgumentToDoubleNullableParameter_KeepsValue() =>
+        await AssertBothSidesDouble(R8Program("var p = new P(); long? l = 7; return p.Take(l) ?? -1;"), 7);
+
+    // R8-3: a conditional of double? and int? call arms, the int? arm taken.
+    [Test]
+    public async Task ConditionalDoubleAndIntNullableCallArms_IntArm_KeepsValue() =>
+        await AssertBothSidesDouble(R8Program("var p = new P(); double? v = f ? p.D() : p.M(); return v ?? -1;"), 7);
+
+    [Test]
+    public async Task ConditionalAbsentDoubleAndIntNullableCallArms_IntArm_KeepsValue() =>
+        await AssertBothSidesDouble(R8Program("var p = new P(); double? v = f ? p.DN() : p.M(); return v ?? -1;"), 7);
+
+    // R8-4: a conditional of an int literal and a double? call arm, the literal arm taken.
+    [Test]
+    public async Task ConditionalIntLiteralAndDoubleNullableCallArms_LiteralArm_KeepsValue() =>
+        await AssertBothSidesDouble(R8Program("var p = new P(); double? v = t ? 5 : p.D(); return v ?? -1;"), 5);
+
+    // R8-5: a conditional of a double literal and an int? call arm reads the arm value, not a heap handle.
+    [Test]
+    public async Task ConditionalDoubleLiteralAndIntNullableCallArms_LiteralArm_KeepsValue() =>
+        await AssertBothSidesDouble(R8Program("var p = new P(); double? v = t ? 2.25 : p.M(); return v ?? -1.0;"), 2.25);
+
+    [Test]
+    public async Task ConditionalDoubleLiteralAndIntNullableCallArms_CallArm_KeepsValue() =>
+        await AssertBothSidesDouble(R8Program("var p = new P(); double? v = f ? 2.25 : p.M(); return v ?? -1.0;"), 7);
+
+    [Test]
+    public async Task ConditionalLongLiteralAndAbsentIntNullableCallArms_LiteralArm_KeepsValue() =>
+        await AssertBothSidesDouble(R8Program("var p = new P(); double? v = t ? 5L : p.N(); return v ?? -1.0;"), 5);
 }

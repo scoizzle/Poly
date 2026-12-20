@@ -262,7 +262,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             TypeIs => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             TypeAs asType => ResolveAsType(context, asType.TargetTypeReference),
             Conditional cond => ResolveConditionalType(context, cond),
-            Coalesce coal => ResolveNodeType(context, coal.RightHandValue),
+            Coalesce coal => ResolveCoalesceType(context, coal),
             Block block => ResolveBlockType(context, block),
             Assignment assign => ResolveAssignmentType(context, assign),
             ForEachLoop foreachLoop => ResolveForEachLoopType(context, foreachLoop),
@@ -969,6 +969,27 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         return common is null ? arms[0] : Lift(context, common, lift);
     }
 
+    /// <summary>A coalesce's type: a nullable left operand with a right operand
+    /// that converts implicitly to its underlying type yields that underlying type;
+    /// otherwise the right operand's own type (both arms nullable keeps the right type).</summary>
+    private static ITypeDefinition? ResolveCoalesceType(AnalysisContext context, Coalesce coal) {
+        var right = ResolveNodeType(context, coal.RightHandValue);
+        var left = ResolveNodeType(context, coal.LeftHandValue);
+        if (right is null || left is null || !IsNullableType(left) || IsNullableType(right))
+            return right ?? left;
+        var underlying = PeelNullable(context, left);
+        if (ConvertsImplicitlyTo(context, right, underlying))
+            return underlying;
+        if (ConvertsImplicitlyTo(context, underlying, right))
+            return right;
+        return right;
+    }
+
+    private static bool ConvertsImplicitlyTo(
+        AnalysisContext context, ITypeDefinition source, ITypeDefinition destination) =>
+        context.TypeSystem.IsAssignableWithoutConversion(destination, source)
+        || context.TypeSystem.Conversion(source, destination) is { Kind: ConversionOperatorKind.Implicit };
+
     private static ITypeDefinition? ResolveConditionalType(AnalysisContext context, Conditional cond) {
         var ifTrue = ResolveNodeType(context, cond.IfTrue);
         var ifFalse = ResolveNodeType(context, cond.IfFalse);
@@ -976,6 +997,17 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         // and the conditional's type is then T?. The tree does not state the lift, so
         // analysis names it here; without this the root was the non-nullable arm's type
         // and a null arm read back as a bare word.
+        if (ifTrue is not null && ifFalse is not null && (IsNullableType(ifTrue) || IsNullableType(ifFalse))) {
+            var truePeeled = PeelNullable(context, ifTrue);
+            var falsePeeled = PeelNullable(context, ifFalse);
+            var objectType = ObjectDefinition(context);
+            var universalObject = objectType is not null
+                && (TypeDefinitionExtensions.IsSameType(truePeeled, objectType)
+                    || TypeDefinitionExtensions.IsSameType(falsePeeled, objectType));
+            if (!universalObject
+                && new[] { truePeeled, falsePeeled }.GetCommonType(context.TypeSystem) is { } common)
+                return Lift(context, common, lift: true);
+        }
         if (LiftedConditional(context, ifTrue, ifFalse) is { } lifted)
             return lifted;
         if (ifTrue is not null && ifTrue.GetRuntimeType() != typeof(void))

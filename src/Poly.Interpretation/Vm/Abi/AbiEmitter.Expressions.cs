@@ -1248,15 +1248,8 @@ public static partial class AbiEmitter {
             return Assign(ctx.HoldRing(targetType), Default(targetType));
         if (sourceType is not null && sourceType == targetType) {
             var identity = ValueOf(t.Operand, ctx);
-            if (Nullable.GetUnderlyingType(targetType) is not null
-                && Nullable.GetUnderlyingType(identity.Type) is null)
-                identity = AsNullableOperand(t.Operand, identity, targetType, ctx);
-            else if (identity.Type != targetType
-                && targetType.IsValueType && identity.Type.IsValueType
-                && IsTypedScalarConversion(identity.Type, targetType)
-                && IsNumericCast(LocalType.WordTypeOf(Nullable.GetUnderlyingType(targetType) ?? targetType))
-                && IsNumericCast(LocalType.WordTypeOf(Nullable.GetUnderlyingType(identity.Type) ?? identity.Type)))
-                identity = Convert(identity, targetType);
+            if (identity.Type != targetType && targetType.IsValueType)
+                identity = ConvertOperandTo(t.Operand, identity, targetType, ctx);
             return SpillToRing(identity, ctx);
         }
         // A lifted integer cast: an absent nullable source stays absent; a nullable
@@ -1352,6 +1345,61 @@ public static partial class AbiEmitter {
         return ring.Then(Assign(slot.Read, checkedHandle));
     }
 
+    /// <summary>A node's emitted value as its analysis CLR type: a word is decoded by
+    /// the representation analysis named, and a typed value converts to it.</summary>
+    private static Expression AsAnalysisValue(Node node, Expression value, Context ctx) {
+        var clr = AnalysisClrOf(node, ctx);
+        if (clr is null || value.Type == clr)
+            return value;
+        if (Nullable.GetUnderlyingType(clr) is { } underlying) {
+            if (Nullable.GetUnderlyingType(value.Type) is not null)
+                return Convert(value, clr);
+            if (value.Type == typeof(long) && clr != typeof(long))
+                return LocalType.Of(clr).FromWord(value, clr, ctx.HeapLocal);
+            if (value.Type == underlying)
+                return Convert(value, clr);
+            if (IsNumericCast(value.Type) && IsNumericCast(underlying))
+                return Convert(Convert(value, underlying), clr);
+            return Convert(value, clr);
+        }
+        if (value.Type == typeof(long) && clr != typeof(long))
+            return LocalType.Of(clr).FromWord(value, clr, ctx.HeapLocal);
+        if (Nullable.GetUnderlyingType(value.Type) is { } lifted)
+            return lifted == clr ? Property(value, "Value")
+                : !clr.IsValueType ? Convert(value, clr)
+                : Convert(Property(value, "Value"), clr);
+        return Convert(value, clr);
+    }
+
+    /// <summary>A node's emitted value converted to <paramref name="target"/> using the
+    /// node's analysis type as the source, never its expression tree type.</summary>
+    private static Expression ConvertOperandTo(Node node, Expression value, Type target, Context ctx) {
+        if (node is Constant { Value: null })
+            return Default(target);
+        if (value.Type == target)
+            return value;
+        var source = AsAnalysisValue(node, value, ctx);
+        if (source.Type == target)
+            return source;
+        if (Nullable.GetUnderlyingType(target) is { } targetUnderlying) {
+            if (Nullable.GetUnderlyingType(source.Type) is not null)
+                return Convert(source, target);
+            var scalar = ConvertScalar(source, targetUnderlying);
+            return Convert(scalar, target);
+        }
+        if (Nullable.GetUnderlyingType(source.Type) is not null) {
+            var inner = Property(source, "Value");
+            return ConvertScalar(inner, target);
+        }
+        return ConvertScalar(source, target);
+    }
+
+    private static Expression ConvertScalar(Expression value, Type target) {
+        if (value.Type == target)
+            return value;
+        return Convert(value, target);
+    }
+
     /// <summary>A nullable source expression at its typed Nullable value: a typed
     /// nullable expression is used directly; a handle word is decoded.</summary>
     private static Expression NullableSourceValue(Node operand, Type sourceType, Context ctx) {
@@ -1369,16 +1417,6 @@ public static partial class AbiEmitter {
         if (raw.Type == sourceType)
             return raw;
         return LocalType.Of(sourceType).FromWord(raw, sourceType, ctx.HeapLocal);
-    }
-
-    /// <summary>Whether the identity cast's value is a typed scalar that a numeric
-    /// conversion at the target's type can carry. A plain 64-bit word is the VM's
-    /// opaque value representation: an IEEE or decimal value returned by a call
-    /// already sits in it bitcast, so numerically converting it is wrong.</summary>
-    private static bool IsTypedScalarConversion(Type valueType, Type targetType) {
-        var target = Nullable.GetUnderlyingType(targetType) ?? targetType;
-        return !(valueType == typeof(long)
-            && (target == typeof(double) || target == typeof(float) || target == typeof(decimal)));
     }
 
     /// <summary>An integer width or an enum. The unchecked cast between two of

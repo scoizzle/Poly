@@ -1420,11 +1420,12 @@ public static partial class AbiEmitter {
                 if (sourceClr is null)
                     throw new VmCompileRejectedException(
                         $"cannot resolve the type of the returned value '{ret.Value}'.", at: ret.Value);
+                var explicitAllowed = sourceClr == typeof(object) && declaredReturn != typeof(object);
                 var source = result with { Form = LocalType.Of(sourceClr) };
                 value = sourceClr == declaredReturn
-                    || !ValueCast.CanConvert(source, LocalType.Of(declaredReturn), explicitAllowed: false, ctx)
+                    || !ValueCast.CanConvert(source, LocalType.Of(declaredReturn), explicitAllowed, ctx)
                     ? result.Read
-                    : ConvertCompiledWord(result, sourceClr, declaredReturn, ret.Value, ctx, explicitAllowed: false);
+                    : ConvertCompiledWord(result, sourceClr, declaredReturn, ret.Value, ctx, explicitAllowed);
             }
         }
         if (ctx.AsyncReturn is not null)

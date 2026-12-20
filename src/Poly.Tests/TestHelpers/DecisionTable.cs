@@ -1,5 +1,6 @@
 using System.Reflection;
 
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
@@ -44,9 +45,11 @@ public sealed class DecisionTableScenario {
     readonly Assembly _assembly;
 
     public Domain Domain { get; }
+    public AnalysisResult Analysis { get; }
 
-    DecisionTableScenario(Domain domain, Assembly assembly) {
+    DecisionTableScenario(Domain domain, AnalysisResult analysis, Assembly assembly) {
         Domain = domain;
+        Analysis = analysis;
         _assembly = assembly;
     }
 
@@ -64,7 +67,7 @@ public sealed class DecisionTableScenario {
         var module = session.Lower(domain, outcome.Analysis.RequireClean());
         var cs = new CSharpGenerator().Generate(module);
         var assembly = PrintedModule.CompileForTest(cs);
-        return new(domain, assembly);
+        return new(domain, outcome.Analysis, assembly);
     }
 
     /// <summary>Runs every row on one pair of parity sides and returns each row's own outcome slice.</summary>
@@ -98,16 +101,20 @@ public sealed class DecisionTableScenario {
 
 /// <summary>
 /// Generic generator of the decision-table rows for a domain: a neutral Create per entity, one
-/// violating Create per declared constraint on a Create input, an unknown enum value per enum
-/// property, and one Invoke per action. Rows come from ontology facts only; policies, subscriptions
-/// and OnEntry/OnExit effects get no rows of their own. The generator synthesises plain host data
-/// and never predicts outcomes; a value it cannot synthesise throws rather than silently dropping
-/// a row, and <see cref="DecisionTableExclusions.All"/> removes rows explicitly recorded as excluded.
+/// violating row per declared constraint of every closed <see cref="Constraint"/> kind on a
+/// Create input, one violating Invoke per action-parameter envelope constraint, an unknown enum
+/// value per enum property, and one neutral Invoke per action. Rows come from ontology and
+/// analysis facts only; policies, subscriptions and OnEntry/OnExit effects get no rows of their
+/// own. The generator synthesises plain host data and never predicts outcomes; a value it cannot
+/// synthesise throws rather than silently dropping a row, and
+/// <see cref="DecisionTableExclusions.All"/> removes rows explicitly recorded as excluded.
 /// </summary>
 public static class DecisionTable {
-    public static IReadOnlyList<DecisionTableRow> Rows(string domainName, Domain domain) {
+    public static IReadOnlyList<DecisionTableRow> Rows(
+        string domainName, Domain domain, AnalysisResult analysis) {
         ArgumentException.ThrowIfNullOrWhiteSpace(domainName);
         ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(analysis);
         var facts = new DecisionTableFacts(domain);
         var excluded = DecisionTableExclusions.All
             .Where(entry => string.Equals(entry.Domain, domainName, StringComparison.Ordinal))
@@ -135,49 +142,38 @@ public static class DecisionTable {
             }
 
             foreach (var property in entity.Properties) {
-                if (DecisionTableFacts.IsEntryAssigned(entity, property))
-                    continue;
                 var name = property.Name;
-                foreach (var range in property.Constraints.OfType<RangeConstraint>()) {
-                    if (range.Minimum is not null) {
-                        var value = DecisionTableFacts.Below(property, range);
+                var input = DecisionTableConstraintPlans.ForProperty(entity, property);
+                var constraints = property.Constraints;
+                if (input.IsCreateRequired && !constraints.Any(c => c is RequiredConstraint))
+                    constraints = [.. constraints, new RequiredConstraint()];
+                foreach (var constraint in constraints) {
+                    var plan = DecisionTableConstraintPlans.For(constraint);
+                    var outcome = plan.Plan(constraint, input);
+                    foreach (var spec in outcome.Rows ?? []) {
                         var seed = NextSeed();
-                        Add($"constraint:{name}:range-below", "constraint", CreateWith(facts, entity, name, value, seed));
+                        var value = spec.Value(facts, seed);
+                        var key = $"constraint:{name}:{spec.KeySuffix}";
+                        switch (spec.Operation) {
+                            case ConstraintRowOperation.CreateWithValue:
+                                Add(key, "constraint", CreateWith(facts, entity, name, value, seed));
+                                break;
+                            case ConstraintRowOperation.CreateUniquePair:
+                                Add(key, "constraint", side => {
+                                    var run = new CreationRun(side, facts, seed);
+                                    run.CreateEntity(entity.Name, new Dictionary<string, object?> { [name] = value });
+                                    run.CreateEntity(entity.Name, new Dictionary<string, object?> { [name] = value });
+                                });
+                                break;
+                            case ConstraintRowOperation.InvokeWithValue:
+                                throw new InvalidOperationException(
+                                    $"Decision table property constraint plan '{plan.Kind}' on "
+                                    + $"'{entity.Name}.{property.Name}' requested an Invoke row.");
+                        }
                     }
-                    if (range.Maximum is not null) {
-                        var value = DecisionTableFacts.Above(property, range);
-                        var seed = NextSeed();
-                        Add($"constraint:{name}:range-above", "constraint", CreateWith(facts, entity, name, value, seed));
-                    }
                 }
-                foreach (var length in property.Constraints.OfType<LengthConstraint>()) {
-                    var value = DecisionTableFacts.ViolateLength(property, length);
-                    var seed = NextSeed();
-                    Add($"constraint:{name}:length", "constraint", CreateWith(facts, entity, name, value, seed));
-                }
-                foreach (var pattern in property.Constraints.OfType<PatternConstraint>()) {
-                    var value = DecisionTableFacts.ViolatePattern(property, pattern);
-                    var seed = NextSeed();
-                    Add($"constraint:{name}:pattern", "constraint", CreateWith(facts, entity, name, value, seed));
-                }
-                foreach (var equality in property.Constraints.OfType<EqualityConstraint>()) {
-                    var value = DecisionTableFacts.ViolateEquality(equality);
-                    var seed = NextSeed();
-                    Add($"constraint:{name}:equality", "constraint", CreateWith(facts, entity, name, value, seed));
-                }
-                foreach (var _ in property.Constraints.OfType<UniqueConstraint>()) {
-                    var seed = NextSeed();
-                    var value = DecisionTableFacts.Neutral(property, facts, seed);
-                    Add($"constraint:{name}:unique", "constraint", side => {
-                        var run = new CreationRun(side, facts, seed);
-                        run.CreateEntity(entity.Name, new Dictionary<string, object?> { [name] = value });
-                        run.CreateEntity(entity.Name, new Dictionary<string, object?> { [name] = value });
-                    });
-                }
-                if (DecisionTableFacts.IsCreateRequired(entity, property)) {
-                    var seed = NextSeed();
-                    Add($"constraint:{name}:required-null", "constraint", CreateWith(facts, entity, name, null, seed));
-                }
+                if (input.IsEntryAssigned)
+                    continue;
                 if (facts.Enums.TryGetValue(property.Type.TypeName, out var enumType)) {
                     var value = DecisionTableFacts.UnknownEnumMember(enumType);
                     var seed = NextSeed();
@@ -198,6 +194,40 @@ public static class DecisionTable {
                     side.Use(subject);
                     side.Invoke(action.Name, [.. args]);
                 });
+                foreach (var parameter in action.Parameters) {
+                    var envelope = analysis.GetActionParameterEnvelope(action, parameter.Name)
+                        ?? throw new InvalidOperationException(
+                            $"Decision table analysis published no parameter envelope for "
+                            + $"'{entity.Name}.{action.Name}({parameter.Name})'.");
+                    var input = DecisionTableConstraintPlans.ForParameter(
+                        entity.Name, action.Name, parameter, envelope);
+                    foreach (var constraint in envelope) {
+                        var plan = DecisionTableConstraintPlans.For(constraint);
+                        var outcome = plan.Plan(constraint, input);
+                        foreach (var spec in outcome.Rows ?? []) {
+                            if (spec.Operation != ConstraintRowOperation.InvokeWithValue)
+                                throw new InvalidOperationException(
+                                    $"Decision table envelope constraint plan '{plan.Kind}' on "
+                                    + $"'{entity.Name}.{action.Name}({parameter.Name})' requested a non-Invoke row.");
+                            var rowSeed = NextSeed();
+                            var value = spec.Value(facts, rowSeed);
+                            var key = $"action:{action.Name}:param:{parameter.Name}:{spec.KeySuffix}";
+                            Add(key, "constraint", side => {
+                                var run = new CreationRun(side, facts, rowSeed);
+                                var subject = run.CreateEntity(entity.Name)
+                                    ?? throw new InvalidOperationException(
+                                        $"Decision table neutral create of '{entity.Name}' failed before envelope "
+                                        + $"row for action '{action.Name}'.");
+                                var args = run.ActionArgs(action).ToList();
+                                for (var i = 0; i < args.Count; i++)
+                                    if (string.Equals(args[i].Name, parameter.Name, StringComparison.Ordinal))
+                                        args[i] = (parameter.Name, value);
+                                side.Use(subject);
+                                side.Invoke(action.Name, [.. args]);
+                            });
+                        }
+                    }
+                }
             }
         }
         return rows;

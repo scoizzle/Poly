@@ -203,6 +203,13 @@ internal readonly record struct Value(
             ? ctx.RingWord(ring.Slot, ring.Representation)
             : LocalType.Encode(Read, Read.Type, ctx.HeapLocal);
 
+    /// <summary>Cast this value to <paramref name="target"/> through the one value
+    /// conversion path. The result is a typed nullable expression for a nullable target,
+    /// otherwise the target frame word.</summary>
+    public Expression CastTo(
+        LocalType target, bool @checked, AbiEmitter.Context ctx, Poly.AbstractSyntax.Node? at = null) =>
+        ValueCast.Cast(this, target, @checked, ctx, at);
+
     /// <summary>The ring index of a placed value. Cursor arithmetic is the one
     /// place an index is still named; it is derived from the place, not threaded
     /// through the emitter as a separate operand.</summary>

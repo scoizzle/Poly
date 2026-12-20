@@ -11,127 +11,55 @@ using Poly.Introspection;
 namespace Poly.Tests.Interpretation.Vm.Abi;
 
 /// <summary>
-/// The value layer's conversion invariants: kind is decided once from the type system and
-/// the two forms, and raw word/typed-slot bridges stay inside the value handle/codec.
+/// The value layer's cast invariants: one cast path decides from the type system and the
+/// two forms; raw word/typed-slot bridges stay inside the value handle and codec.
 /// </summary>
-public class ValueConversionTests {
-    private static ValueConversion Resolve<TFrom, TTo>(
-        bool @explicit = false, bool @checked = false) =>
-        ValueConversion.Resolve(
-            LocalType.Of(typeof(TFrom)), LocalType.Of(typeof(TTo)),
-            new ValueConversionRequest(@explicit, @checked), CSharpTypeSystem.Shared);
-
-    [Test]
-    public async Task Conversion_IntToLong_IsImplicitNumeric() {
-        await Assert.That(Resolve<int, long>().Kind).IsEqualTo(ValueConversionKind.Numeric);
-    }
-
-    [Test]
-    public async Task Conversion_LongToInt_IsExplicitNumericOnly() {
-        await Assert.That(Resolve<long, int>().Kind).IsEqualTo(ValueConversionKind.Unsupported);
-        var cast = Resolve<long, int>(@explicit: true);
-        await Assert.That(cast.Kind).IsEqualTo(ValueConversionKind.Numeric);
-        await Assert.That(cast.Request.Checked).IsFalse();
-    }
-
-    [Test]
-    public async Task Conversion_CheckedCast_KeepsTheCheckedFlag() {
-        var checkedCast = Resolve<long, int>(@explicit: true, @checked: true);
-        await Assert.That(checkedCast.Kind).IsEqualTo(ValueConversionKind.Numeric);
-        await Assert.That(checkedCast.Request.Checked).IsTrue();
-    }
-
-    [Test]
-    public async Task Conversion_IntToNullableLong_LiftsTheInnerNumericConversion() {
-        var conversion = Resolve<int, long?>();
-        await Assert.That(conversion.Kind).IsEqualTo(ValueConversionKind.Lift);
-        await Assert.That(conversion.Inner!.Kind).IsEqualTo(ValueConversionKind.Numeric);
-    }
-
-    [Test]
-    public async Task Conversion_NullableIntToNullableLong_IsLiftedNumeric() {
-        await Assert.That(Resolve<int?, long?>().Kind).IsEqualTo(ValueConversionKind.Lifted);
-    }
-
-    [Test]
-    public async Task Conversion_IntToSameNullable_IsLiftNotBoxing() {
-        var conversion = Resolve<int, int?>();
-        await Assert.That(conversion.Kind).IsEqualTo(ValueConversionKind.Lift);
-        await Assert.That(conversion.Inner!.Kind).IsEqualTo(ValueConversionKind.Identity);
-        await Assert.That(Resolve<int?, int?>().Kind).IsEqualTo(ValueConversionKind.Identity);
-    }
-
-    [Test]
-    public async Task Conversion_NullableToNonNullable_ExplicitUnwrap() {
-        var conversion = Resolve<int?, int>(@explicit: true);
-        await Assert.That(conversion.Kind).IsEqualTo(ValueConversionKind.Unwrap);
-        await Assert.That(conversion.Inner!.Kind).IsEqualTo(ValueConversionKind.Identity);
-    }
-
-    [Test]
-    public async Task Conversion_ValueToObject_IsBoxing() {
-        await Assert.That(Resolve<int, object>().Kind).IsEqualTo(ValueConversionKind.Boxing);
-    }
-
-    [Test]
-    public async Task Conversion_ReferenceUpcast_IsIdentity() {
-        await Assert.That(Resolve<string, object>().Kind).IsEqualTo(ValueConversionKind.Identity);
-    }
-
-    [Test]
-    public async Task Conversion_ReferenceCast_IsRuntimeCast() {
-        await Assert.That(Resolve<object, string>(@explicit: true).Kind)
-            .IsEqualTo(ValueConversionKind.RuntimeCast);
-        await Assert.That(Resolve<object, int>(@explicit: true).Kind)
-            .IsEqualTo(ValueConversionKind.RuntimeCast);
-    }
-
-    [Test]
-    public async Task Conversion_IncompatibleImplicit_FailsClosed() {
-        await Assert.That(Resolve<decimal, string>().Kind).IsEqualTo(ValueConversionKind.Unsupported);
-        await Assert.That(Resolve<string, int>().Kind).IsEqualTo(ValueConversionKind.Unsupported);
-        await Assert.That(Resolve<decimal, string>(@explicit: true).Kind)
-            .IsEqualTo(ValueConversionKind.Unsupported);
-    }
-
-    [Test]
-    public async Task Conversion_NativeIntegers_AreNumericThroughTheTypeSystem() {
-        await Assert.That(Resolve<nint, long>().Kind).IsEqualTo(ValueConversionKind.Numeric);
-        await Assert.That(Resolve<int, nint>().Kind).IsEqualTo(ValueConversionKind.Numeric);
-        await Assert.That(Resolve<long, nint>(@explicit: true).Kind)
-            .IsEqualTo(ValueConversionKind.Numeric);
-        await Assert.That(Resolve<nint, int>(@explicit: true).Kind)
-            .IsEqualTo(ValueConversionKind.Numeric);
-        await Assert.That(Resolve<nuint, ulong>().Kind).IsEqualTo(ValueConversionKind.Numeric);
-    }
-
-    [Test]
-    public async Task Conversion_DecimalUsesItsDeclaredConversionMethod() {
-        var implicitToDecimal = Resolve<long, decimal>();
-        await Assert.That(implicitToDecimal.Kind).IsEqualTo(ValueConversionKind.Numeric);
-        await Assert.That(implicitToDecimal.Method).IsNotNull();
-        var explicitFromDecimal = Resolve<decimal, long>(@explicit: true);
-        await Assert.That(explicitFromDecimal.Kind).IsEqualTo(ValueConversionKind.Numeric);
-        await Assert.That(explicitFromDecimal.Method).IsNotNull();
-        await Assert.That(Resolve<decimal, long>().Kind).IsEqualTo(ValueConversionKind.Unsupported);
-    }
-
+public class ValueCastTests {
     private static TOut Cast<TIn, TOut>(TIn value, bool @checked = false) {
         var ctx = new AbiEmitter.Context();
         var input = Expression.Parameter(typeof(TIn), "value");
         var source = Value.WithForm(LocalType.Of(typeof(TIn)), Expression.Empty(), input, null);
-        var conversion = ValueConversion.Resolve(
-            LocalType.Of(typeof(TIn)), LocalType.Of(typeof(TOut)),
-            new ValueConversionRequest(true, @checked), CSharpTypeSystem.Shared);
-        if (conversion.Kind == ValueConversionKind.Unsupported)
-            throw new InvalidOperationException($"{typeof(TIn)} -> {typeof(TOut)} did not convert.");
-        var emitted = ValueConversionEmitter.ApplyCast(source, conversion, ctx);
+        var emitted = source.CastTo(LocalType.Of(typeof(TOut)), @checked, ctx);
         var result = Nullable.GetUnderlyingType(typeof(TOut)) is not null
             ? emitted
             : LocalType.ReadStorageAs(emitted, typeof(long), typeof(TOut), ctx.HeapLocal);
         var compiled = Expression.Lambda<Func<TIn, VmManagedObjectHeap?, TOut>>(
             result, input, ctx.HeapLocal).Compile();
         return compiled(value, null!);
+    }
+
+    [Test]
+    public async Task Conversion_IdentityWideningAndNarrowing_KeepValue() {
+        await Assert.That(Cast<int, int>(7)).IsEqualTo(7);
+        await Assert.That(Cast<int, long>(7)).IsEqualTo(7L);
+        await Assert.That(Cast<long, int>(7L)).IsEqualTo(7);
+        await Assert.That(Cast<short, int>((short)7)).IsEqualTo(7);
+        await Assert.That(Cast<uint, long>(7u)).IsEqualTo(7L);
+        await Assert.That(Cast<decimal, long>(7m)).IsEqualTo(7L);
+    }
+
+    [Test]
+    public async Task Conversion_NullableLiftAndUnwrap_KeepPresence() {
+        await Assert.That(Cast<int, int?>(7)).IsEqualTo(7);
+        await Assert.That(Cast<int, long?>(7)).IsEqualTo(7L);
+        await Assert.That(Cast<int?, long?>(7)).IsEqualTo(7L);
+        await Assert.That(Cast<int?, long?>(null)).IsNull();
+        await Assert.That(Cast<int?, int?>(7)).IsEqualTo(7);
+        await Assert.That(Cast<int?, int>(7)).IsEqualTo(7);
+        await Assert.That(() => Cast<int?, int>(null))
+            .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task Conversion_Unsupported_FailsClosedWithPosition() {
+        var ctx = new AbiEmitter.Context();
+        var operand = new Constant(1.5m);
+        var source = Value.WithForm(
+            LocalType.Of(typeof(decimal)), Expression.Empty(), Expression.Constant(1.5m), null);
+        var at = new TypeCast(operand, TypeReference.To<string>());
+        var thrown = Assert.Throws<VmCompileRejectedException>(
+            () => source.CastTo(LocalType.Of(typeof(string)), false, ctx, at));
+        await Assert.That(thrown.At is TypeCast).IsTrue();
     }
 
     [Test]
@@ -215,7 +143,7 @@ public class ValueCastVmTests {
         var unit = CSharpLanguage.Read(source);
         var analysis = CSharpInterpreter.Analyze(unit);
         var printed = new CSharpWriter(analysis).Write(unit);
-        var assembly = ExportedCSharp.CompileAndLoad(printed, "EmitterValueCast" + Guid.NewGuid().ToString("N"));
+        var assembly = ExportedCSharp.CompileAndLoad(printed, "ValueCast" + Guid.NewGuid().ToString("N"));
         var method = assembly.GetType("Ops")!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
         try { return method.Invoke(null, null); }
         catch (TargetInvocationException exception) { throw exception.InnerException!; }

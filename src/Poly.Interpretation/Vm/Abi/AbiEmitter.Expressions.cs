@@ -1255,13 +1255,7 @@ public static partial class AbiEmitter {
             throw new VmCompileRejectedException(
                 $"cannot resolve the type of cast operand '{t.Operand}'.", at: t);
         }
-        var sourceForm = LocalType.Of(sourceType);
-        var conversion = ValueConversion.Resolve(
-            sourceForm, targetForm, ValueConversionRequest.Cast(t.IsChecked), ctx.Analysis?.TypeSystem);
-        if (conversion.Kind == ValueConversionKind.Unsupported)
-            throw new VmCompileRejectedException(
-                $"cannot convert '{sourceType.Name}' to '{targetType.Name}'.", at: t);
-        if (conversion.Kind == ValueConversionKind.Identity) {
+        if (sourceType == targetType) {
             var source = StaticValueOf(t.Operand, ctx, t);
             var identity = source.Read;
             if (identity.Type != targetType && targetType.IsValueType)
@@ -1271,14 +1265,14 @@ public static partial class AbiEmitter {
         }
         if (targetForm.IsNullable) {
             var source = StaticValueOf(t.Operand, ctx, t);
-            var result = ValueConversionEmitter.ApplyCast(source, conversion, ctx);
+            var result = source.CastTo(targetForm, t.IsChecked, ctx, t);
             var hold = ctx.HoldRing(targetType);
             var assign = Assign(hold, result);
             return source.HasCode ? Block(source.Code, assign) : assign;
         }
         var ring = ctx.OpenRing();
         var valueSource = StaticValueOf(t.Operand, ctx, t);
-        var converted = ValueConversionEmitter.ApplyCast(valueSource, conversion, ctx);
+        var converted = valueSource.CastTo(targetForm, t.IsChecked, ctx, t);
         var targetSlot = Assign(ctx.RingVar(ring.Base), converted);
         ctx.RingDepth = ring.Base + 1;
         return valueSource.HasCode ? Block(valueSource.Code, targetSlot) : targetSlot;

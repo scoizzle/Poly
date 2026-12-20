@@ -272,9 +272,9 @@ public sealed class EmitSessionContractTests {
     }
 
     [Test]
-    public async Task Compile_LoadHttpLibrary_WithoutUsesHttp_EmitsProgramFile() {
+    public async Task Compile_AddHostIdHttp_WithoutUsesHttp_EmitsProgramFile() {
         var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
-            .Load(new HttpLibrary())
+            .AddHostId("http")
             .Compile(CatalogLanguageOnly, CompileMode.All);
         await Assert.That(result.Success).IsTrue();
         await Assert.That(result.Files!.Any(f => f.FileName == "Program.cs")).IsTrue();

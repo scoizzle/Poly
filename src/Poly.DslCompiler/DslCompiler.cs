@@ -43,6 +43,7 @@ public sealed class DslCompiler {
     private readonly Func<string?, LibraryCatalog> _catalogFactory;
     private readonly IReadOnlyList<string> _implicitIds;
     private readonly List<IDomainLibrary> _extraLibraries = [];
+    private readonly List<string> _hostIds = [];
     private readonly List<IArtifactContributor> _extraArtifacts = [];
 
     /// <summary>
@@ -70,11 +71,26 @@ public sealed class DslCompiler {
 
     /// <summary>
     /// Loads an extra library for subsequent compiles. The library is on the
-    /// same session as parse and analyze — not a side bag.
+    /// same session as parse and analyze — not a side bag. Use this for libraries
+    /// not already in the catalog; select a catalog-provided library by id with
+    /// <see cref="AddHostId"/>. A library id that is already in the catalog, or
+    /// supplied more than once by the caller, is refused at compile.
     /// </summary>
     public DslCompiler Load(IDomainLibrary library) {
         ArgumentNullException.ThrowIfNull(library);
         _extraLibraries.Add(library);
+        return this;
+    }
+
+    /// <summary>
+    /// Seeds a catalog-provided extension id as a host-loaded library for subsequent
+    /// compiles, alongside any <see cref="Load"/> library ids. The id resolves against
+    /// the catalog instead of loading a duplicate library. Repeated ids join
+    /// <see cref="SessionOptions.HostIds"/> once, in first-seen order.
+    /// </summary>
+    public DslCompiler AddHostId(string id) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        _hostIds.Add(id);
         return this;
     }
 
@@ -102,8 +118,8 @@ public sealed class DslCompiler {
 
     /// <summary>
     /// Compiles .poly. One session: seed (or source <c>uses</c>) plus
-    /// <see cref="Load"/> libraries. <paramref name="dbms"/> seeds the vendor
-    /// id and selects the Minimal API provider when the HTTP bag is present.
+    /// <see cref="Load"/> libraries and <see cref="AddHostId"/> ids. <paramref name="dbms"/>
+    /// seeds the vendor id and selects the Minimal API provider when the HTTP bag is present.
     /// </summary>
     public CompileResult Compile(string polyText, CompileMode mode, DbmsPack dbms) =>
         CompileCore(polyText, mode, dbms, _extraLibraries);
@@ -134,16 +150,20 @@ public sealed class DslCompiler {
         var vendor = VendorOf(dbms);
         var catalog = _catalogFactory(vendor);
         ArgumentNullException.ThrowIfNull(catalog);
+        if (DuplicateLibraryError(catalog, extraLibraries) is { } duplicateError)
+            return Fail(duplicateError);
         // Selection binds the host vendor here, not in the catalog: Entities mode applies none.
         catalog = catalog.WithSelectionRule(new StorageLibrarySelectionRule(entities ? null : vendor));
-        foreach (var library in extraLibraries) {
-            if (!catalog.Contains(library.Id))
-                catalog = catalog.With(library);
-        }
+        foreach (var library in extraLibraries)
+            catalog = catalog.With(library);
 
+        var hostIds = _hostIds
+            .Concat(extraLibraries.Select(library => library.Id))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
         var options = new SessionOptions(
             catalog, entities ? catalog.Seed("authoring") : _implicitIds) {
-            HostIds = extraLibraries.Select(library => library.Id).Distinct(StringComparer.Ordinal).ToList(),
+            HostIds = hostIds,
         };
         var compiled = new PolyCompiler(catalog, options).Compile(polyText);
         if (!compiled.Succeeded)
@@ -177,6 +197,17 @@ public sealed class DslCompiler {
         catch (Exception ex) {
             return Fail($"Code generation failed: {ex.Message}");
         }
+    }
+
+    private static string? DuplicateLibraryError(LibraryCatalog catalog, IReadOnlyList<IDomainLibrary> libraries) {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var library in libraries) {
+            if (!seen.Add(library.Id))
+                return $"Library '{library.Id}' was supplied more than once.";
+            if (catalog.Contains(library.Id))
+                return $"Library '{library.Id}' is already in the catalog. Select catalog libraries by id with {nameof(AddHostId)} instead of loading a library.";
+        }
+        return null;
     }
 
     private static readonly DbmsPack[] VendorPacks = [DbmsPack.Sqlite, DbmsPack.SqlServer];

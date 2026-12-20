@@ -1,5 +1,10 @@
 using Poly.Extensions.Http;
+using Poly.Extensions.Posix;
+using Poly.Extensions.Product;
+using Poly.Extensions.Storage;
 using Poly.Extensions.Storage.Sqlite;
+using Poly.Extensions.Storage.SqlServer;
+using Poly.Extensions.TestGeneration;
 
 using CompileMode = Poly.DslCompiler.CompileMode;
 using Compiler = Poly.DslCompiler.DslCompiler;
@@ -21,7 +26,24 @@ public class DslCompilerSqliteOracleTests {
         """;
 
     private static Compiler CompilerWithHttpHost() =>
-        new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new HttpLibrary());
+        new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).AddHostId("http");
+
+    // The product catalog already carries sqlite; a catalog lacking that id is the only place a
+    // caller-supplied SqliteLibrary instance can still load. Compose the other product libraries
+    // so the DbContext contributor and C# host target still emit.
+    private static LibraryCatalog CatalogWithoutSqlite(string? hostVendor = null) {
+        var facets = new StorageFacetLibrary();
+        return new LibraryCatalog()
+            .With(new TemporalLibrary())
+            .With(facets)
+            .With(new PersistenceEmitLibrary(new DbContextArtifactContributor()))
+            .With(new TestsLibrary())
+            .With(new SqlServerLibrary(new DbContextArtifactContributor()))
+            .With(new HttpLibrary(new MinimalApiHostArtifactContributor(vendor: hostVendor)))
+            .With(new PosixLibrary())
+            .WithSeed("authoring", [facets.Id])
+            .WithTargetTypeSystem(CSharpTypeSystem.Shared);
+    }
 
     [Test]
     public async Task DslCompiler_OptionalProperty_IsNullableAndASettableCreateDtoMember() {
@@ -78,18 +100,24 @@ public class DslCompilerSqliteOracleTests {
     [Test]
     public async Task DslCompiler_SqlitePack_EmitsSqliteColumnTypesInDbContext_ByEveryEntryPoint() {
         // Host composition proof: compiler + --dbms sqlite path is not test-only. pack-2-5: the pack model is primary,
-        // so compiling with `new SqliteLibrary()` (as an argument or loaded into the compiler's session) must produce
-        // the same DbContext as `--dbms sqlite`.
+        // so compiling with the sqlite id or a `new SqliteLibrary()` (as an argument or loaded into the compiler's
+        // session on a catalog lacking sqlite) must produce the same DbContext as `--dbms sqlite`.
         var viaEnum = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(SampleDomain, CompileMode.Db, DbmsPack.Sqlite);
-        var viaPack = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(SampleDomain, CompileMode.Db, new SqliteLibrary());
-        var viaLoad = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new SqliteLibrary()).Compile(SampleDomain, CompileMode.Db);
+        var viaHostId = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).AddHostId("sqlite").Compile(SampleDomain, CompileMode.Db, DbmsPack.Sqlite);
+        var viaPack = new Compiler(_ => CatalogWithoutSqlite(), ProductCatalog.ImplicitIds)
+            .Compile(SampleDomain, CompileMode.Db, new SqliteLibrary(new DbContextArtifactContributor()));
+        var viaLoad = new Compiler(_ => CatalogWithoutSqlite(), ProductCatalog.ImplicitIds)
+            .Load(new SqliteLibrary(new DbContextArtifactContributor()))
+            .Compile(SampleDomain, CompileMode.Db);
         await Assert.That(viaEnum.Success).IsTrue();
+        await Assert.That(viaHostId.Success).IsTrue();
         await Assert.That(viaPack.Success).IsTrue();
         await Assert.That(viaLoad.Success).IsTrue();
 
         static string DbContext(Compiler.CompileResult result) =>
             result.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
         var db = DbContext(viaEnum);
+        await Assert.That(DbContext(viaHostId)).IsEqualTo(db);
         await Assert.That(DbContext(viaPack)).IsEqualTo(db);
         await Assert.That(DbContext(viaLoad)).IsEqualTo(db);
         await Assert.That(db).Contains(".HasColumnType(\"TEXT\")");

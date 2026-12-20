@@ -1,4 +1,3 @@
-using Poly.Extensions.Http;
 using Poly.Extensions.CSharp;
 
 using CompileMode = Poly.DslCompiler.CompileMode;
@@ -11,7 +10,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// for instead of always binding <c>RangeAttribute(double, double)</c>.</summary>
 public class RangeAttributeArgumentsTests {
     private static Compiler CompilerWithHttpHost() =>
-        new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new HttpLibrary());
+        new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).AddHostId("http");
 
     private static async Task<string> ProgramFor(string poly) {
         var result = CompilerWithHttpHost().Compile(poly, CompileMode.All, DbmsPack.Generic);

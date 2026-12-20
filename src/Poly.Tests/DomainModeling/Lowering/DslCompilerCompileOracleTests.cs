@@ -1,8 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
-using Poly.Extensions.Http;
-
 using CompileMode = Poly.DslCompiler.CompileMode;
 using Compiler = Poly.DslCompiler.DslCompiler;
 using DbmsPack = Poly.DslCompiler.DbmsPack;
@@ -44,7 +42,7 @@ public class DslCompilerCompileOracleTests {
         """;
 
     private static Compiler CompilerWithHttpHost() =>
-        new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new HttpLibrary());
+        new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).AddHostId("http");
 
     private static async Task AssertSolutionCompiles(string? polyText = null) {
         var result = CompilerWithHttpHost().Compile(polyText ?? Dsl, CompileMode.All, DbmsPack.Sqlite);

@@ -1,5 +1,3 @@
-using Poly.Extensions.Http;
-
 using CompileMode = Poly.DslCompiler.CompileMode;
 using Compiler = Poly.DslCompiler.DslCompiler;
 using DbmsPack = Poly.DslCompiler.DbmsPack;
@@ -12,7 +10,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// refused at generation with what to write because no provider can index it.
 /// </summary>
 public class EfTextColumnMappingTests {
-    private static Compiler CompilerWithHttpHost() => new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new HttpLibrary());
+    private static Compiler CompilerWithHttpHost() => new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).AddHostId("http");
 
     private static Compiler.CompileResult Compile(string poly, DbmsPack pack) =>
         CompilerWithHttpHost().Compile(poly, CompileMode.All, pack);

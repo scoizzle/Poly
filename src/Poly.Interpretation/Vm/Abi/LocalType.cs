@@ -27,6 +27,9 @@ internal abstract record LocalType(Type Clr) {
 
     public abstract ValueRepresentationKind Kind { get; }
 
+    /// <summary>True when this form is a <c>Nullable&lt;T&gt;</c>.</summary>
+    public bool IsNullable => Nullable.GetUnderlyingType(Clr) is not null;
+
     /// <summary>The local type of <paramref name="clr"/>. Cached. Nullable
     /// wraps the local type of its underlying type.</summary>
     public static LocalType Of(Type clr) => Forms.GetOrAdd(clr, Create);
@@ -48,6 +51,21 @@ internal abstract record LocalType(Type Clr) {
     public static Expression Decode(Expression word, Type? source, Type target, Expression heap) {
         source ??= word.Type;
         return Of(source).FromWord(word, target, heap);
+    }
+
+    /// <summary>Read an expression stored at <paramref name="storage"/> (a typed slot's
+    /// CLR type or a <c>long</c> frame word) as a CLR value of <paramref name="target"/>.</summary>
+    public static Expression ReadStorageAs(
+        Expression read, Type storage, Type target, Expression heap) {
+        if (target == storage)
+            return read;
+        if (storage == typeof(long)) {
+            var form = Of(target);
+            return form.FromWord(read, form.Clr, heap);
+        }
+        if (target == typeof(long))
+            return Encode(read, storage, heap);
+        return Of(storage).FromWord(read, target, heap);
     }
 
     /// <summary>The frame word for a runtime value stored where <paramref name="declared"/> is the static type, encoded

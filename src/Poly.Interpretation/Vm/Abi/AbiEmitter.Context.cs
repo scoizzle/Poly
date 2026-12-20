@@ -342,6 +342,14 @@ public static partial class AbiEmitter {
 
         public Type? ClrTypeOf(Node node) => RepresentationOf(node).ClrType;
 
+        /// <summary>The static CLR type of a node: the resolved type, a parameter use bound
+        /// to its declaration, or a constant's own value type. One authority for emit-time
+        /// value handling.</summary>
+        internal Type? StaticClrTypeOf(Node node) =>
+            ClrTypeOf(node)
+            ?? BoundParameterClr(node, this)
+            ?? (node is Constant { Value: not null } constant ? constant.Value.GetType() : null);
+
         /// <summary>Contiguous ring slots for a sequence of compiled operands.
         /// <see cref="Add"/> compacts each result to <c>Base + count</c>; any
         /// slots the caller allocates afterwards extend the depth normally.</summary>

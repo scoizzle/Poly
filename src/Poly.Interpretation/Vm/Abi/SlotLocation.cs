@@ -31,17 +31,8 @@ internal abstract record SlotLocation {
     /// <summary>The stored word read as <paramref name="representation"/>. A
     /// <c>long</c> slot uses that form directly. A slot that already holds the
     /// value converts from its own form.</summary>
-    public Expression ReadAs(Context ctx, Type representation) {
-        if (representation == Representation)
-            return Read(ctx);
-        if (Representation == typeof(long)) {
-            var form = LocalType.Of(representation);
-            return form.FromWord(Read(ctx), form.Clr, ctx.HeapLocal);
-        }
-        if (representation == typeof(long))
-            return LocalType.Encode(Read(ctx), Representation, ctx.HeapLocal);
-        return LocalType.Of(Representation).FromWord(Read(ctx), representation, ctx.HeapLocal);
-    }
+    public Expression ReadAs(Context ctx, Type representation) =>
+        LocalType.ReadStorageAs(Read(ctx), Representation, representation, ctx.HeapLocal);
 
     /// <summary>Store <paramref name="value"/> in this slot's form. A <c>long</c>
     /// slot encodes the value's own form. A typed slot decodes into its form.</summary>

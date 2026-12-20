@@ -1,1 +1,1 @@
-M:Poly.Compilation.PolyCompiler.#ctor(Poly.DomainModeling.Compile.LibraryCatalog,Poly.DomainModeling.Compile.SessionOptions);poly builds its compiler through Options.CreateCompiler, the one owner of the implicit set
+M:Poly.Compilation.PolyCompiler.#ctor(Poly.DomainModeling.Compile.LibraryCatalog,Poly.DomainModeling.Compile.SessionOptions,Poly.DomainModeling.Compile.IFrontEnd);poly builds its compiler through Options.CreateCompiler, the one owner of the implicit set

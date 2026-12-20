@@ -236,7 +236,9 @@ internal static class NodeFactCorpus {
         yield return Sample<Comment>("CSharpCommentTests.Comment_Compiles_AsInert", new Block([new Comment("note")]));
         yield return Sample<Coalesce>("LanguageVmTests.Coalesce_EmptyString_KeepsLeft",
             new Coalesce(new Constant("a"), new Constant("b")));
-        yield return Sample<Default>("LanguageVmTests.Default_Untyped_IsZero", new Default());
+        yield return Sample<Default>(
+            "ResolvedTypeVmTests.Default_QualifiedInt64_IsZero",
+            new Default(new TypeReference("System.Int64")));
         yield return Sample<ForEachLoop>("ForEachLoopTests.ForEachLoop_UsesLoopVariableInsideBody", new Block([
             new Assignment(x, new Constant(0L)),
             new ForEachLoop(

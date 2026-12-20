@@ -1346,15 +1346,37 @@ public static partial class AbiEmitter {
     private static bool IsNumericCast(Type type) =>
         (IsIntegralCast(type) && !type.IsEnum) || type == typeof(float) || type == typeof(double) || type == typeof(decimal);
 
+    /// <summary>A generic parameter type reference of the closed owner view that names this body's
+    /// runtime type; analysis does not resolve a bare type parameter in a generic type body.</summary>
+    private static Type? ClosedOwnerParameterClr(Node? typeReference, Context ctx) {
+        if (ctx.ClosedOwnerType is not { IsClosedGeneric: true } owner
+            || owner.Syntax.GenericParameters is not { Count: > 0 } parameters
+            || owner.ClosedTypeArguments is not { } arguments
+            || arguments.Count != parameters.Count)
+            return null;
+        var name = typeReference switch {
+            TypeReference reference => reference.TypeName,
+            NamedTypeReference named when named.Namespace is null && named.TypeArguments is null or { Count: 0 } => named.TypeName,
+            _ => null,
+        };
+        if (name is null)
+            return null;
+        for (var i = 0; i < parameters.Count; i++)
+            if (string.Equals(parameters[i].Name, name, StringComparison.Ordinal))
+                return arguments[i].GetRuntimeType();
+        return null;
+    }
+
     /// <summary>Default of the resolved type (0 / false / ABI null / heap default struct).</summary>
     private static Expression EmitDefault(Default d, Context ctx) {
-        var target = ResolveClrType(d.TargetType, d, ctx);
+        var target = ResolveClrType(d.TargetType, d, ctx)
+            ?? ClosedOwnerParameterClr(d.TargetType, ctx)
+            ?? throw new VmCompileRejectedException(
+                "cannot resolve the target type of 'default'.", at: d);
         var slot = ctx.Reserve(target == typeof(double) || target == typeof(float) ? target : null);
         if (target == typeof(double) || target == typeof(float))
             return Assign(ctx.RingVar(slot.RingSlot, target), Default(target));
-        if (target is null || (target.IsValueType && RingCodec.IsInline(target))
-            || target == typeof(bool)
-            || !target.IsValueType)
+        if (!target.IsValueType || Nullable.GetUnderlyingType(target) is not null || RingCodec.IsInline(target))
             return Assign(slot.Read, Constant(0L));
         var instance = Activator.CreateInstance(target);
         return Assign(slot.Read,

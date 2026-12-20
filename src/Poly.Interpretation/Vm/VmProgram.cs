@@ -41,4 +41,7 @@ public sealed record VmProgram(
     /// <summary>The compilation mode the delegate was emitted for. NoDebug
     /// runs emit no trace activities even when a listener is attached.</summary>
     internal CompilationMode Mode { get; init; } = CompilationMode.Normal;
+
+    /// <summary>Root parameter slots whose frame slots hold upvalue cell handles.</summary>
+    internal IReadOnlySet<int>? RootParameterCellSlots { get; init; }
 }

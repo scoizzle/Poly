@@ -462,9 +462,12 @@ public static partial class AbiEmitter {
         Variable? pattern = ifStmt.Condition is TypeIs typeIs
             ? ctx.Analysis?.GetMetadata<TypeIsPatternMetadata>(typeIs)?.Declaration
             : null;
+        Expression? patternCellInit = null;
         if (pattern is not null) {
             ctx.PushScope();
             ctx.DeclareVariable(pattern);
+            if (ctx.NeedsCell(pattern))
+                patternCellInit = EmitUpvalueCellInit(pattern, ctx);
         }
         try {
             // Every arm starts from the same depth and its slots are dead afterwards, so
@@ -483,7 +486,8 @@ public static partial class AbiEmitter {
                     elseBody = CompileNode(ifStmt.ElseBranch, ctx);
                 }
             }
-            return IfThenElse(test, thenBody, elseBody);
+            var ifThen = IfThenElse(test, thenBody, elseBody);
+            return patternCellInit is null ? ifThen : Block(patternCellInit, ifThen);
         }
         finally {
             if (pattern is not null)
@@ -742,12 +746,15 @@ public static partial class AbiEmitter {
                 var exParam = Parameter(exType, clause.VariableName ?? "ex");
                 ctx.PushScope();
                 Variable? synthetic = null;
+                Expression? syntheticCellInit = null;
                 if (!string.IsNullOrEmpty(clause.VariableName)) {
                     // The bind pass already built the declaration the body uses point at.
                     // A second Variable of the same name would not be that binding.
                     synthetic = ctx.Analysis?.GetMetadata<CatchBindingMetadata>(clause.Body)?.Declaration
                         ?? new Variable(clause.VariableName);
                     ctx.DeclareVariable(synthetic);
+                    if (ctx.NeedsCell(synthetic))
+                        syntheticCellInit = EmitUpvalueCellInit(synthetic, ctx);
                 }
                 var bodyExpr = CompileNode(clause.Body, ctx);
                 var allocate = Call(ctx.HeapLocal, HeapAllocate, Convert(exParam, typeof(object)));
@@ -759,6 +766,8 @@ public static partial class AbiEmitter {
                         bodyExpr
                     );
                 }
+                if (syntheticCellInit is not null)
+                    catchBodyExpr = Block(syntheticCellInit, catchBodyExpr);
                 catchBodyExpr = Block(restoreFrame, catchBodyExpr);
                 var catchStores = ctx.EmitScopeStores();
                 var catchObservation = WhenDebugHookAttached(ctx, catchStores);
@@ -992,6 +1001,8 @@ public static partial class AbiEmitter {
                     $"captured variable '{v.Name}' has no upvalue cell.");
             return Assign(cellVar, RingCodec.CellArray(ctx.HeapLocal, ctx.VariableReadRaw(v)));
         }
+        if (cap.Parameter is { } parameter && ctx.IsCellBackedParameter(parameter))
+            return Assign(cellVar, ctx.ParameterCellHandle(parameter));
         return Block(
             Assign(cellVar, NewArrayBounds(typeof(long), Constant(1))),
             Assign(ArrayAccess(cellVar, Constant(0)), ReadCaptureSource(cap, ctx)));

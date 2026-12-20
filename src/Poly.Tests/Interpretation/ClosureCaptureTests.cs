@@ -1,4 +1,5 @@
 using Poly.Interpretation;
+using Poly.Interpretation.Vm;
 using Poly.Extensions.CSharp;
 
 namespace Poly.Tests.Interpretation;
@@ -155,6 +156,21 @@ public class ClosureCaptureTests {
         var program = CSharpInterpreter.Compile(node);
         using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(7L));
         await Assert.That(exec.RawValue).IsEqualTo(7L);
+    }
+
+    [Test]
+    public async Task Stored_DirectParameterNodeCapture_WriteAfterCreation_SeesLatest() {
+        var p = new Parameter("p", TypeReference.To<long>());
+        var g = new Variable("g");
+        var body = new Block([
+            new Assignment(g, new Lambda([], p)),
+            new Assignment(p, new Constant(9L)),
+            new Invoke(g)
+        ], [g]);
+        var analysis = CSharpInterpreter.Analyze(body);
+        var program = Interpreter.Compile(body, analysis, [p], CompilationMode.Normal);
+        using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(null, 7L));
+        await Assert.That(exec.GetValue<long>()).IsEqualTo(9L);
     }
 
     [Test]

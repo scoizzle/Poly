@@ -80,6 +80,12 @@ internal sealed class ScopeValidator : INodeAnalyzer {
         // Stash the metadata on the root node so any consumer (e.g. lowering)
         // can find it via analysis.GetMetadata<>(rootNode) or FindAnyVariable.
         context.SetMetadata(node, state.Meta);
+        // A compilation unit's top-level statements are also compiled as their own
+        // root (a block), so it must carry the same metadata as the unit.
+        if (node is CompilationUnitNode { TopLevelStatements: { } topLevel })
+            foreach (var statement in topLevel)
+                if (statement is Block topLevelBlock)
+                    context.SetMetadata(topLevelBlock, state.Meta);
 
         AnalyzeNode(context, state, node);
         LambdaCaptureCollector.Attach(context, node, state.Meta);

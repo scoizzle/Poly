@@ -534,7 +534,24 @@ public static class Interpreter {
     /// </summary>
     internal static InterpreterResult Resume(VmState state, params IEnumerable<object?> args) {
         state.Status = InterpreterStatus.Resuming;
-        state.SetArgs(args);
+        if (state.Program.RootParameterCellSlots is not { Count: > 0 } cellSlots) {
+            state.SetArgs(args);
+        }
+        else {
+            var argList = args as IReadOnlyList<object?> ?? args.ToArray();
+            var slots = state.Stack.RawSlots;
+            var handles = new List<(int Slot, long Handle)>();
+            for (int i = 0; i < argList.Count; i++) {
+                if (cellSlots.Contains(i))
+                    handles.Add((i, slots[i]));
+            }
+            state.SetArgs(argList);
+            foreach (var (slot, handle) in handles) {
+                var word = slots[slot];
+                slots[slot] = handle;
+                ((long[])state.Heap.UnsafeGet((int)handle)!)[0] = word;
+            }
+        }
         RunDelegate(state);
         return InterpretResult(state);
     }

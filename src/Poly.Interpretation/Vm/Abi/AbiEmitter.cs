@@ -114,7 +114,10 @@ public static partial class AbiEmitter {
             RootClrType: built.RootClrType,
             StepNodes: built.StepNodes, DebugInfo: built.DebugInfo,
             RootParameterClrTypes: built.RootParameterClrTypes,
-            TypeSystem: analysis.TypeSystem) { Mode = mode };
+            TypeSystem: analysis.TypeSystem) {
+            Mode = mode,
+            RootParameterCellSlots = built.RootParameterCellSlots
+        };
     }
 
     /// <summary>Build the program's <see cref="LambdaExpression"/> and metadata
@@ -179,6 +182,7 @@ public static partial class AbiEmitter {
         ctx.CapturedBindings = capturedBindings;
         ctx.RegisterOutTargets(root, rootParameters);
         var rootParameterCellInits = ctx.EmitParameterCellInits(rootParameters ?? []);
+        var rootParameterCellSlots = ctx.RootParameterCellSlots(rootParameters ?? []);
         var inlineInvoked = new HashSet<Lambda>(ReferenceEqualityComparer.Instance);
         CollectInlineInvokedLambdas(root, inlineInvoked);
         var quoteOnly = CollectQuoteOnlyLambdas(root, analysis);
@@ -217,7 +221,13 @@ public static partial class AbiEmitter {
                 Property(ctx.State, nameof(VmState.FramePos)),
                 Constant(0))));
         body.Add(Assign(ctx.InstanceHandle, ArrayAccess(ctx.SlotsLocal, ctx.FramePosLocal)));
-        body.AddRange(rootParameterCellInits);
+        if (rootParameterCellInits.Count > 0) {
+            body.Add(IfThen(
+                NotEqual(
+                    Property(ctx.State, nameof(VmState.Status)),
+                    Constant(InterpreterStatus.Resuming)),
+                Block([.. rootParameterCellInits, Empty()])));
+        }
 
         if (mode != CompilationMode.NoDebug)
             ctx.DebugHookProp = Property(ctx.State, nameof(VmState.CombinedHook));
@@ -262,7 +272,8 @@ public static partial class AbiEmitter {
             : ctx.VariableLayouts);
         return new BuiltVmProgram(delegateExpr, ctx.MaxRingDepth,
             rootKind is ValueRepresentationKind.Unknown ? null : rootKind,
-            rootClr, ctx.StepNodes, debugInfo, ctx.RootParameterClrTypes, rootResult);
+            rootClr, ctx.StepNodes, debugInfo, ctx.RootParameterClrTypes, rootResult,
+            rootParameterCellSlots);
     }
 
     /// <summary>The expression and metadata produced by <see cref="Build"/>.
@@ -276,7 +287,8 @@ public static partial class AbiEmitter {
         IReadOnlyList<Node>? StepNodes,
         VmDebugInfo DebugInfo,
         IReadOnlyList<Type?>? RootParameterClrTypes,
-        SlotLocation? RootResult);
+        SlotLocation? RootResult,
+        IReadOnlySet<int>? RootParameterCellSlots = null);
 
     private static Value CompileNode(Node node, Context ctx) => CompileValue(node, ctx);
 

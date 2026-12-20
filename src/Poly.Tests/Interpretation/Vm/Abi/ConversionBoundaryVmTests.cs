@@ -38,6 +38,15 @@ public class ConversionBoundaryVmTests {
             public int? Nested1(bool b, bool c) { return b ? null : c ? null : 7; }
             public int? Nested2(bool b, bool c) { return b ? (c ? null : 7) : 8; }
             public long? LongNull(bool b) { return b ? null : 5; }
+            public System.IComparable Cmp(bool b) => b ? null : 5;
+            public System.ValueType Vt(bool b) { return b ? null : 5; }
+            public System.IComparable CmpGet => this.I == 0 ? null : 5;
+            public int? Bang(bool b) { return (b ? null : 5)!; }
+            public object Obj(bool b) => b ? null : 5;
+            public int? ConstNull() { return false ? 5 : null; }
+            public int? ConstNullGet => true ? null : 5;
+            public long? ConstLongGet => true ? null : 5;
+            public int? ConstInt() => true ? null : 5;
         }
         public class AsyncHost {
             public AsyncHost() { }
@@ -156,6 +165,20 @@ public class ConversionBoundaryVmTests {
     [Arguments("return new D().Nested2(false, true) ?? -1;", 8L)]
     [Arguments("return (int)(new D().LongNull(true) ?? -1);", -1L)]
     [Arguments("return (int)(new D().LongNull(false) ?? -1);", 5L)]
+    [Arguments("return new D().Cmp(true) == null ? 1 : 0;", 1L)]
+    [Arguments("return new D().Cmp(false).CompareTo(5);", 0L)]
+    [Arguments("return (int)new D().Vt(false);", 5L)]
+    [Arguments("return new D().Vt(true) == null ? 1 : 0;", 1L)]
+    [Arguments("return new D().CmpGet == null ? 1 : 0;", 1L)]
+    [Arguments("var h = new D(); h.I = 1; return h.CmpGet.CompareTo(5);", 0L)]
+    [Arguments("return new D().Bang(false) ?? -1;", 5L)]
+    [Arguments("return new D().Bang(true) ?? -1;", -1L)]
+    [Arguments("return new D().Obj(true) == null ? 1 : 0;", 1L)]
+    [Arguments("return new D().Obj(false) == null ? 0 : 1;", 1L)]
+    [Arguments("return new D().ConstNull() ?? -1;", -1L)]
+    [Arguments("return new D().ConstNullGet ?? -1;", -1L)]
+    [Arguments("return (int)(new D().ConstLongGet ?? -1);", -1L)]
+    [Arguments("return new D().ConstInt() ?? -1;", -1L)]
     // Getters and their field/list backing shapes.
     [Arguments("var p = new GetterP(); return (int)p.P;", 3L)]
     [Arguments("var o = new Ord(); o.Add(3); o.Add(4); return o.Lines.Count;", 2L)]

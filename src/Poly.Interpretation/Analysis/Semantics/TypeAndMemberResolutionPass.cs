@@ -56,14 +56,14 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
 
     private static void MarkReturnSlots(
         AnalysisContext context, Node? node, ITypeDefinition target, bool expressionRoot = false) {
+        while (node is NullForgiving { Operand: { } operand }) node = operand;
         if (node is null or Lambda) return;
         if (node is Conditional cond && expressionRoot) {
             context.SetMetadata(cond, new ReturnSlotMetadata(target));
-            MarkReturnSlots(context, cond.IfTrue, target, expressionRoot: true);
-            MarkReturnSlots(context, cond.IfFalse, target, expressionRoot: true);
+            foreach (var arm in new[] { cond.IfTrue, cond.IfFalse })
+                MarkReturnSlots(context, arm, target, expressionRoot: true);
         }
-        else if (node is Return ret)
-            MarkReturnSlots(context, ret.Value, target, expressionRoot: true);
+        else if (node is Return ret) MarkReturnSlots(context, ret.Value, target, expressionRoot: true);
         else if (node is not Conditional)
             foreach (var child in node.Children) MarkReturnSlots(context, child, target);
     }
@@ -1032,12 +1032,12 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
 
     private static ITypeDefinition? NullArmType(
         AnalysisContext context, Conditional cond, ITypeDefinition type) =>
-        SyntaxTypeCompatibilityAnalyzer.AcceptsNull(type)
-            ? type
-            : context.GetMetadata<ReturnSlotMetadata>(cond) is { } slot && IsNullableType(slot.Type)
-                && ConvertsImplicitlyTo(context, type, PeelNullable(context, slot.Type))
-                    ? Lift(context, type, lift: true)
-                    : null;
+        context.GetMetadata<ReturnSlotMetadata>(cond) is { } slot
+            && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(slot.Type)
+            && ConvertsImplicitlyTo(context, type,
+                IsNullableType(slot.Type) ? PeelNullable(context, slot.Type) : slot.Type)
+            ? IsNullableType(slot.Type) ? Lift(context, type, lift: true) : slot.Type
+            : SyntaxTypeCompatibilityAnalyzer.AcceptsNull(type) ? type : null;
 
     private static ITypeDefinition? ResolveConditionalType(AnalysisContext context, Conditional cond) {
         var ifTrue = ResolveNodeType(context, cond.IfTrue);

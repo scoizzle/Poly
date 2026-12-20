@@ -63,6 +63,14 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             context.SetMetadata(lambda, new ExpectedLambdaReturnMetadata(returnType));
     }
 
+    /// <summary>Resolve one argument's target-typed default and its lambda return from the
+    /// parameter type at a call, constructor or invocation site.</summary>
+    private static void ResolveArgumentDefaults(
+        AnalysisContext context, Node argument, ITypeDefinition? expected) {
+        ApplyExpectedLambdaReturn(context, argument, expected);
+        ResolveTargetTypedDefault(context, argument, expected);
+    }
+
     private static void PushExpectedReturnType(AnalysisContext context, ITypeDefinition? type) {
         var stack = context.GetMetadata<ExpectedReturnTypeStack>(null);
         if (stack is null) {
@@ -506,20 +514,28 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     /// the provider. A non-negative signed constant beside a <c>ulong</c> or <c>nuint</c> is judged by T-18's shared
     /// <see cref="ConstantOperandRule"/> (T-26 removes it), and enum bitwise by <see cref="EnumBitwiseRule"/> (T-29).
     /// </summary>
-    private static (ITypeDefinition? Left, ITypeDefinition? Right) ResolveBinaryOperands(
-        AnalysisContext context, Node left, Node right) {
-        var leftType = ResolveNodeType(context, left);
-        var rightType = ResolveNodeType(context, right);
-        if (leftType is null && rightType is not null && IsUnresolvedTargetTypedDefault(left)) {
-            ResolveTargetTypedDefault(context, left, rightType);
-            leftType = ResolveNodeType(context, left);
+    /// <summary>Resolve an unresolved target-typed default arm against the other arm's type; a
+    /// coalesce takes the nullable-underlying expected type instead of the arm's type.</summary>
+    private static (ITypeDefinition? Left, ITypeDefinition? Right) ResolveDefaultAgainstOtherArm(
+        AnalysisContext context, Node leftNode, Node rightNode,
+        ITypeDefinition? leftType, ITypeDefinition? rightType, bool unwrapNullable = false) {
+        if (leftType is null && rightType is not null && IsUnresolvedTargetTypedDefault(leftNode)) {
+            var expected = unwrapNullable && IsNullableType(rightType) ? PeelNullable(context, rightType) : rightType;
+            ResolveTargetTypedDefault(context, leftNode, expected);
+            leftType = ResolveNodeType(context, leftNode);
         }
-        if (rightType is null && leftType is not null && IsUnresolvedTargetTypedDefault(right)) {
-            ResolveTargetTypedDefault(context, right, leftType);
-            rightType = ResolveNodeType(context, right);
+        if (rightType is null && leftType is not null && IsUnresolvedTargetTypedDefault(rightNode)) {
+            var expected = unwrapNullable && IsNullableType(leftType) ? PeelNullable(context, leftType) : leftType;
+            ResolveTargetTypedDefault(context, rightNode, expected);
+            rightType = ResolveNodeType(context, rightNode);
         }
         return (leftType, rightType);
     }
+
+    private static (ITypeDefinition? Left, ITypeDefinition? Right) ResolveBinaryOperands(
+        AnalysisContext context, Node left, Node right) =>
+        ResolveDefaultAgainstOtherArm(context, left, right,
+            ResolveNodeType(context, left), ResolveNodeType(context, right));
 
     private static ITypeDefinition? ResolveOperatorResultType(
         AnalysisContext context, OperatorKind kind, Node left, Node right) =>
@@ -705,8 +721,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             }
             var parameters = method.Parameters.ToArray();
             for (var i = 0; i < invoke.Arguments.Length && i < parameters.Length; i++) {
-                ApplyExpectedLambdaReturn(context, invoke.Arguments[i], parameters[i].ParameterTypeDefinition);
-                ResolveTargetTypedDefault(context, invoke.Arguments[i], parameters[i].ParameterTypeDefinition);
+                ResolveArgumentDefaults(context, invoke.Arguments[i], parameters[i].ParameterTypeDefinition);
                 if (MethodInvocationSemanticResolver.IsOutParameter(method, i)
                     && invoke.Arguments[i] is Variable outVariable
                     && context.GetResolvedType(outVariable) is null) {
@@ -729,7 +744,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             var expected = ResolveParameterType(context, parameters[i]);
             if (expected is null)
                 expected = ResolveNodeType(context, parameters[i]);
-            ResolveTargetTypedDefault(context, arguments[i], expected);
+            ResolveArgumentDefaults(context, arguments[i], expected);
         }
     }
 
@@ -810,10 +825,8 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         if (constructor is not null) {
             context.SetResolvedMember(@new, constructor);
             var constructorParameters = constructor.Parameters.ToArray();
-            for (var i = 0; i < @new.Arguments.Length && i < constructorParameters.Length; i++) {
-                ApplyExpectedLambdaReturn(context, @new.Arguments[i], constructorParameters[i].ParameterTypeDefinition);
-                ResolveTargetTypedDefault(context, @new.Arguments[i], constructorParameters[i].ParameterTypeDefinition);
-            }
+            for (var i = 0; i < @new.Arguments.Length && i < constructorParameters.Length; i++)
+                ResolveArgumentDefaults(context, @new.Arguments[i], constructorParameters[i].ParameterTypeDefinition);
             if (constructor is AstConstructorDefinition astConstructor
                 && astConstructor.Definition.Parameters is { } syntaxParameters) {
                 var parameters = astConstructor.Parameters.ToArray();
@@ -842,7 +855,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             context.SetResolvedMember(baseInvocation, constructor);
             var parameters = constructor.Parameters.ToArray();
             for (var i = 0; i < baseInvocation.Arguments.Count && i < parameters.Length; i++)
-                ResolveTargetTypedDefault(context, baseInvocation.Arguments[i], parameters[i].ParameterTypeDefinition);
+                ResolveArgumentDefaults(context, baseInvocation.Arguments[i], parameters[i].ParameterTypeDefinition);
         }
         return baseType;
     }
@@ -1142,17 +1155,10 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     /// operand that converts implicitly to <c>A0</c> yields <c>A0</c>; a nullable right operand
     /// that converts implicitly to <c>A</c> yields <c>A</c>; otherwise the right operand's own type.</summary>
     private static ITypeDefinition? ResolveCoalesceType(AnalysisContext context, Coalesce coal) {
-        var left = ResolveNodeType(context, coal.LeftHandValue);
-        if (left is not null && IsUnresolvedTargetTypedDefault(coal.RightHandValue)) {
-            var expected = IsNullableType(left) ? PeelNullable(context, left) : left;
-            ResolveTargetTypedDefault(context, coal.RightHandValue, expected);
-        }
-        var right = ResolveNodeType(context, coal.RightHandValue);
-        if (left is null && right is not null && IsUnresolvedTargetTypedDefault(coal.LeftHandValue)) {
-            var expected = IsNullableType(right) ? PeelNullable(context, right) : right;
-            ResolveTargetTypedDefault(context, coal.LeftHandValue, expected);
-            left = ResolveNodeType(context, coal.LeftHandValue);
-        }
+        var (left, right) = ResolveDefaultAgainstOtherArm(
+            context, coal.LeftHandValue, coal.RightHandValue,
+            ResolveNodeType(context, coal.LeftHandValue), ResolveNodeType(context, coal.RightHandValue),
+            unwrapNullable: true);
         if (right is null || left is null || !IsNullableType(left))
             return right ?? left;
         var underlying = PeelNullable(context, left);
@@ -1177,16 +1183,9 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         SyntaxTypeCompatibilityAnalyzer.AcceptsNull(type);
 
     private static ITypeDefinition? ResolveConditionalType(AnalysisContext context, Conditional cond) {
-        var ifTrue = ResolveNodeType(context, cond.IfTrue);
-        var ifFalse = ResolveNodeType(context, cond.IfFalse);
-        if (ifTrue is null && ifFalse is not null && IsUnresolvedTargetTypedDefault(cond.IfTrue)) {
-            ResolveTargetTypedDefault(context, cond.IfTrue, ifFalse);
-            ifTrue = ResolveNodeType(context, cond.IfTrue);
-        }
-        if (ifFalse is null && ifTrue is not null && IsUnresolvedTargetTypedDefault(cond.IfFalse)) {
-            ResolveTargetTypedDefault(context, cond.IfFalse, ifTrue);
-            ifFalse = ResolveNodeType(context, cond.IfFalse);
-        }
+        var (ifTrue, ifFalse) = ResolveDefaultAgainstOtherArm(
+            context, cond.IfTrue, cond.IfFalse,
+            ResolveNodeType(context, cond.IfTrue), ResolveNodeType(context, cond.IfFalse));
         if (cond.IfTrue is Constant { Value: null } && ifFalse is not null && AcceptsNullArm(ifFalse))
             ifTrue = ifFalse;
         else if (cond.IfFalse is Constant { Value: null } && ifTrue is not null && AcceptsNullArm(ifTrue))

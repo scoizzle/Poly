@@ -826,14 +826,19 @@ public static partial class AbiEmitter {
         if (!method.DefinitionNode.IsAsync)
             return null;
         var declared = method.MemberTypeDefinition.GetRuntimeType();
-        if (declared == typeof(Task) || declared == typeof(ValueTask))
-            return declared;
-        return declared is { IsGenericType: true }
-            && declared.GetGenericTypeDefinition() is var generic
-            && (generic == typeof(Task<>) || generic == typeof(ValueTask<>))
-            ? declared
-            : null;
+        return declared is not null
+            && (declared == typeof(Task) || declared == typeof(ValueTask) || AsyncResultType(declared) is not null)
+                ? declared
+                : null;
     }
+
+    /// <summary>The result type of <c>Task&lt;T&gt;</c> or <c>ValueTask&lt;T&gt;</c>, or null for any other type.</summary>
+    private static Type? AsyncResultType(Type asyncReturn) =>
+        asyncReturn is { IsGenericType: true }
+        && asyncReturn.GetGenericTypeDefinition() is var generic
+        && (generic == typeof(Task<>) || generic == typeof(ValueTask<>))
+            ? asyncReturn.GetGenericArguments()[0]
+            : null;
 
     /// <summary>True when <paramref name="node"/> or any descendant is an <see cref="Await"/>.</summary>
     private static bool ContainsAwait(Node node) {
@@ -875,7 +880,8 @@ public static partial class AbiEmitter {
             return RingCodec.ToFrame(Property(null, TaskCompletedTaskInfo), asyncReturn, ctx.HeapLocal);
         if (asyncReturn == typeof(ValueTask))
             return RingCodec.ToFrame(Default(typeof(ValueTask)), asyncReturn, ctx.HeapLocal);
-        var resultType = asyncReturn.GetGenericArguments()[0];
+        var resultType = AsyncResultType(asyncReturn)
+            ?? throw new VmCompileRejectedException($"async return type '{asyncReturn}' is not a Task<T> or ValueTask<T>.");
         if (bodyValue is null)
             throw new VmCompileRejectedException(
                 $"async method returning '{asyncReturn}' has no body result.");
@@ -1365,12 +1371,9 @@ public static partial class AbiEmitter {
         try {
             var resolved = AstTypeReferenceResolver.TryResolve(syntax, lookup, analysis.TypeSystem, owner)?.GetRuntimeType();
             if (key is MethodDefinitionNode { IsAsync: true }
-                && resolved is { IsGenericType: true })
-            {
-                var generic = resolved.GetGenericTypeDefinition();
-                if (generic == typeof(Task<>) || generic == typeof(ValueTask<>))
-                    return resolved.GetGenericArguments()[0];
-            }
+                && resolved is { } asyncReturn
+                && AsyncResultType(asyncReturn) is { } result)
+                return result;
             return resolved;
         }
         catch (InvalidOperationException) {
@@ -2327,7 +2330,8 @@ public static partial class AbiEmitter {
         return Nullable.GetUnderlyingType(parameterType) is not null
             && sourceClr is not null
             && Nullable.GetUnderlyingType(sourceClr) is not null
-            ? ConvertNullableBoundary(argument, slot, sourceClr, parameterType, ctx)
+            ? ConvertRingWord(ctx.RingVar(slot), sourceClr, parameterType, argument, ctx,
+                explicitAllowed: false, frameWord: false)
             : RingCodec.ToClr(ctx.RingVar(slot), parameterType, argument, ctx.Analysis, ctx.HeapLocal);
     }
 

@@ -1188,14 +1188,6 @@ public static partial class AbiEmitter {
         && Nullable.GetUnderlyingType(source) is null
         && !RingCodec.IsInline(source);
 
-    /// <summary>A nullable-to-nullable boundary conversion: the ring word is decoded as the source nullable type
-    /// and converted to the target nullable type through the shared boundary helper. The result is a typed
-    /// <c>Nullable&lt;T&gt;</c> expression, so absence is preserved.</summary>
-    private static Expression ConvertNullableBoundary(
-        Node node, int slot, Type sourceClr, Type targetClr, Context ctx) =>
-        ConvertRingWord(
-            ctx.RingVar(slot), sourceClr, targetClr, node, ctx, explicitAllowed: false, frameWord: false);
-
     /// <summary>The object stored for a <c>Nullable&lt;T&gt;</c> member. A nullable
     /// source's word is a handle (0 is null). A scalar word is the number, so 0
     /// stays present. A boxed decimal or enum is already the object.</summary>
@@ -1209,7 +1201,8 @@ public static partial class AbiEmitter {
         // shared conversion owner before the codec reads the target underlying type.
         if (valueClr is not null && Nullable.GetUnderlyingType(valueClr) is not null)
             return Convert(
-                ConvertNullableBoundary(value, valueSlot, valueClr, nullableType, ctx),
+                ConvertRingWord(ctx.RingVar(valueSlot), valueClr, nullableType, value, ctx,
+                    explicitAllowed: false, frameWord: false),
                 typeof(object));
         if (valueClr is not null && NeedsHeapUnbox(valueClr))
             return Call(ctx.HeapLocal, HeapUnsafeGet, Convert(word, typeof(int)));

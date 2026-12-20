@@ -405,7 +405,7 @@ public sealed class PolyCompiler {
         if (root is null)
             return build.Unplaced(severity, code, diagnostic.Message, "");
         var path = DomainElementPath.Resolve(root, diagnostic.Node);
-        if (NodePosition(diagnostic.Node) is { IsPlaced: true } position) {
+        if (NodePosition(diagnostic.Node) is { Line: > 0 } position) {
             // The node knows where its own keyword sits (a `match`, a call, a literal), so the diagnostic is placed
             // there rather than at the nearest named element that holds it.
             var at = build.Lines.OffsetOf(position.Line, position.Column);
@@ -424,10 +424,8 @@ public sealed class PolyCompiler {
     }
 
     /// <summary>The neutral source position a node records for itself, or null when it records none.</summary>
-    private static SourcePosition? NodePosition(Node node) => node switch {
-        MatchExpr match => match.Position,
-        FunctionCall call => call.Position,
-        Literal literal => literal.Position,
+    private static SourceLocation? NodePosition(Node node) => node switch {
+        MatchExpr or FunctionCall or Literal => node.Location,
         _ => null,
     };
 

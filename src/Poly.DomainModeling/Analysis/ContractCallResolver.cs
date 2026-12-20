@@ -33,7 +33,7 @@ internal static class ContractCallResolver {
         if (contracts.Count == 0)
             return;
 
-        var where = call.Position?.Suffix ?? "";
+        var where = call.Location.Suffix();
         var subject = $"Contract call '{call.Name}'";
 
         if (contracts.Count > 1) {
@@ -131,7 +131,7 @@ internal static class ContractCallResolver {
                 ReferenceEquals(d.Node, call)
                 && string.Equals(d.Code, DomainModelDiagnosticCodes.ContractCallNotLowerable, StringComparison.Ordinal)))
             return;
-        var where = call.Position?.Suffix ?? "";
+        var where = call.Location.Suffix();
         context.ReportError(
             call,
             $"Calling imported endpoint '{call.Name}' from an expression is not supported yet; " +

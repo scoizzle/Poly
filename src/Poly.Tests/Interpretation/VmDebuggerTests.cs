@@ -522,6 +522,30 @@ public class VmDebuggerTests {
     }
 
     [Test]
+    public async Task VmDebugger_RootParameters_AppearAmongLocals() {
+        var x = new Variable("x");
+        var amount = new Parameter("amount", TypeReference.To<long>());
+        var body = new Block([
+            new Assignment(x, new Add(amount, new Constant(1L))),
+            x
+        ], [x]);
+        var compiled = Interpreter.TryCompile(
+            body, [], CSharpTypeSystem.Shared, setup: null, rootParameters: [amount], new VmStaticScope());
+        var program = compiled switch {
+            VmProgram emitted => emitted,
+            _ => throw new InvalidOperationException("the program did not compile"),
+        };
+        var state = new VmState(program);
+        state.SetArgs(new object?[] { null, 5L });
+        using var dbg = new VmDebugger(program, state);
+        dbg.Start();
+
+        await Assert.That(dbg.CurrentLocals.Select(local => local.Name)).Contains("amount");
+        await Assert.That(dbg.CurrentLocals.First(local => local.Name == "amount").Value).IsEqualTo(5L);
+        dbg.Continue();
+    }
+
+    [Test]
     public async Task VmDebugger_Return_StopsSteppingAtExit() {
         var x = new Variable("x");
         var program = CSharpInterpreter.Compile(new Block([

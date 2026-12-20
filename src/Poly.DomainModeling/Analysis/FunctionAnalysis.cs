@@ -109,7 +109,7 @@ internal static class FunctionAnalysis {
     }
 
     public static void CheckCall(AnalysisContext context, FunctionCall call) {
-        var where = call.Position?.Suffix ?? "";
+        var where = call.Location.Suffix();
         var function = Find(context, call.Name);
         if (function is null) {
             if (IsEndpointCall(context, call))

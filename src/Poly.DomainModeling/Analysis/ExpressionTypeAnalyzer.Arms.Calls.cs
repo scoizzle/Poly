@@ -77,7 +77,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             }
             // A parameter is never optional: a `null` argument or arm is refused (#606).
             if (AssignMismatch(call.Arguments[i], argument, target) is { } mismatch) {
-                var where = call.Position?.Suffix ?? "";
+                var where = call.Location.Suffix();
                 context.ReportError(ReferenceEquals(mismatch.Where, call.Arguments[i]) ? call : mismatch.Where,
                     $"Argument '{function.Parameters[i].Name}' of '{call.Name}' expects '{parameterType}', " +
                     $"got '{Describe(mismatch.Source)}'{where}.",

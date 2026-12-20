@@ -101,7 +101,7 @@ public static class VmTracer {
             ["node.kind"] = node.GetType().Name,
             ["node.id"] = node.Id.Value,
         };
-        if (node.Location is { } location)
+        if (node.Location is { Line: > 0 } location)
             tags.Add("source.position", FormatPosition(location.Line, location.Column));
         else if (node.Id.TryGetPosition(out var line, out var column))
             tags.Add("source.position", FormatPosition(line, column));

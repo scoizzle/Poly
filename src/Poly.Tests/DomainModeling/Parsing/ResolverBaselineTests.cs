@@ -908,8 +908,8 @@ public sealed class ResolverBaselineTests {
         lock (PropertyCache) {
             if (!PropertyCache.TryGetValue(type, out props!)) {
                 props = [.. type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                    // A NodeId is minted per run, so it is not part of what the input built.
-                    .Where(p => p.GetIndexParameters().Length == 0 && p.Name != "EqualityContract" && p.PropertyType != typeof(NodeId))
+                    // A NodeId is minted per run and a Location is a source position, so neither is part of what the input built.
+                    .Where(p => p.GetIndexParameters().Length == 0 && p.Name is not ("EqualityContract" or "Location") && p.PropertyType != typeof(NodeId))
                     .OrderBy(p => p.Name, StringComparer.Ordinal)];
                 PropertyCache[type] = props;
             }

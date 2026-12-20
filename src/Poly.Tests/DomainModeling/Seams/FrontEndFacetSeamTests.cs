@@ -222,7 +222,7 @@ public sealed class NotUnderstoodLedgerSeamTests {
                 "Observation.LegacyRule",
                 "legacy rule clause",
                 "this front end does not understand it",
-                SourcePosition.Of(4, 7)),
+                new Poly.AbstractSyntax.SourceLocation(4, 7)),
         ]);
         var frontEnd = new OpaqueFrontEnd(EmittedChanges(ledger));
         var compiler = new PolyCompiler(

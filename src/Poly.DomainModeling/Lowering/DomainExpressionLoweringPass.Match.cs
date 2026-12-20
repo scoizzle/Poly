@@ -38,7 +38,7 @@ public sealed partial class DomainExpressionLoweringPass {
     internal LoweredExpression LowerMatch(MatchExpr m, DomainTypeReference? target) {
         var typing = _analysis.GetMetadata<MatchTypingMetadata>(m)
             ?? throw new InvalidOperationException(
-                $"'match' has no analysed type {m.Position?.Suffix}: its arms cannot be converted to one type, so it does not lower.");
+                $"'match' has no analysed type {m.Location.Suffix()}: its arms cannot be converted to one type, so it does not lower.");
         // A match that can be absent (an arm is `null` or optional) fills a local of the optional type instead of a
         // conditional: `(T?)null` cannot share one word with a present arm. Analysis refuses a `null` arm into a required
         // slot (#606). The slot is the target's, or the match's own type when it has no target (an operand, an argument).

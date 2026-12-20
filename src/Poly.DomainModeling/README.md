@@ -78,7 +78,7 @@ Libraries append flags after this list (not mid-list passes). Persistence librar
 
 ## Directory overview
 
-The `.poly` text front end (tokens, grammar, parser/printer, outline and edit) is the `Poly.Extensions.Dsl` extension module above DomainModeling; DomainModeling names no DSL types and analysis/lowering use the neutral `StructuralExpressionPrinter` and optional source-neutral `SourcePosition?`. `DomainSession`/`PolyCompiler` reach the front end through `IFrontEnd`; `AnnotationRegistry`/`ExpressionFormRegistry` stay the neutral registries with front-end state attached through `IRegistryExtension`.
+The `.poly` text front end (tokens, grammar, parser/printer, outline and edit) is the `Poly.Extensions.Dsl` extension module above DomainModeling; DomainModeling names no DSL types and analysis/lowering use the neutral `StructuralExpressionPrinter` and read positions from the optional `Node.Location`. `DomainSession`/`PolyCompiler` reach the front end through `IFrontEnd`; `AnnotationRegistry`/`ExpressionFormRegistry` stay the neutral registries with front-end state attached through `IRegistryExtension`.
 
 Layout matches [`docs/plans/archive/completed-2026-08-late/domainmodeling-target-architecture-2026-08-16.md`](https://github.com/scoizzle/Poly/blob/067bde75f69646fdf134f7c53ffdf62b463f24fd/docs/plans/archive/completed-2026-08-late/domainmodeling-target-architecture-2026-08-16.md). Namespaces follow folders: facts in `Ontology` (and `Ontology.Contract` / `Constraints` / `Effects` / `Bootstrap`), walkers in `Dispatch`, instances in `Runtime`. Do not `global using` `Ontology` in the core `Poly` assembly — `Action`/`Add`/`ValueType`/`PrimitiveType` collide with `System` and `Poly.AbstractSyntax.Nodes`. Sibling folders use explicit usings plus aliases.
 

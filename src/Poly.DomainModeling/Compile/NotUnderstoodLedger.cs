@@ -1,4 +1,4 @@
-using Poly.DomainModeling.Ontology;
+using Poly.AbstractSyntax;
 
 namespace Poly.DomainModeling.Compile;
 
@@ -11,7 +11,7 @@ public sealed record NotUnderstoodEntry(
     string Member,
     string Construct,
     string Reason,
-    SourcePosition? Position = null);
+    SourceLocation? Position = null);
 
 /// <summary>
 /// The per-member "not understood" ledger a front end returns for imported source it could not

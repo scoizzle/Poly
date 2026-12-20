@@ -305,10 +305,10 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             Not => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             Equal eq => ResolveComparisonType(context, eq.LeftHandValue, eq.RightHandValue),
             NotEqual neq => ResolveComparisonType(context, neq.LeftHandValue, neq.RightHandValue),
-            LessThan lt => ResolveComparisonType(context, lt.LeftHandValue, lt.RightHandValue),
-            LessThanOrEqual lte => ResolveComparisonType(context, lte.LeftHandValue, lte.RightHandValue),
-            GreaterThan gt => ResolveComparisonType(context, gt.LeftHandValue, gt.RightHandValue),
-            GreaterThanOrEqual gte => ResolveComparisonType(context, gte.LeftHandValue, gte.RightHandValue),
+            LessThan => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
+            LessThanOrEqual => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
+            GreaterThan => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
+            GreaterThanOrEqual => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             Member memberAccess => ResolveMemberAccessType(context, memberAccess),
             Invoke methodInv => ResolveMethodInvocationType(context, methodInv),
             New @new => ResolveConstructorInvocationType(context, @new),
@@ -486,10 +486,8 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     }
 
     private static ITypeDefinition? ResolveOperatorResultType(
-        AnalysisContext context, OperatorKind kind, Node left, Node right) {
-        var (leftType, rightType) = ResolveBinaryOperands(context, left, right);
-        return LiftedOperatorResult(context, kind, left, right, leftType, rightType);
-    }
+        AnalysisContext context, OperatorKind kind, Node left, Node right) =>
+        LiftedOperatorResult(context, kind, left, right, ResolveNodeType(context, left), ResolveNodeType(context, right));
 
     private static ITypeDefinition? ResolveComparisonType(
         AnalysisContext context, Node left, Node right) {
@@ -1132,8 +1130,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         || context.TypeSystem.Conversion(source, destination) is { Kind: ConversionOperatorKind.Implicit };
 
     private static bool AcceptsNullArm(ITypeDefinition type) =>
-        type.GetRuntimeType() is not { IsValueType: true } runtime
-        || Nullable.GetUnderlyingType(runtime) is not null;
+        SyntaxTypeCompatibilityAnalyzer.AcceptsNull(type);
 
     private static ITypeDefinition? ResolveConditionalType(AnalysisContext context, Conditional cond) {
         var ifTrue = ResolveNodeType(context, cond.IfTrue);

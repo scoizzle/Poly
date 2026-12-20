@@ -38,15 +38,43 @@ public class CSharpReaderClosureCaptureTests {
             "var outer = (long p) => { var g = () => p; return g(); };\nreturn outer(7);");
     }
 
-    private static async Task AssertMatchesRoslyn(string body) {
-        var expected = RoslynRun(body);
-        var result = CSharpScript.Run(body);
+    [Test]
+    public async Task CapturedLambdaParameter_AssignedAfterClosure_MatchesRoslyn() {
+        await AssertMatchesRoslyn(
+            "var outer = (long p) => { var g = () => p; p = 9; return g(); };\nreturn outer(7);");
+    }
+
+    [Test]
+    public async Task CapturedLambdaParameter_AssignedFromClosure_MatchesRoslyn() {
+        await AssertMatchesRoslyn(
+            "var outer = (long p) => { var g = () => { p = p + 1; return p; }; g(); return p; };\nreturn outer(7);");
+    }
+
+    [Test]
+    public async Task PatternVariableDeclaredInsideLambda_MatchesRoslyn() {
+        await AssertMatchesRoslyn(
+            "var f = (object o) => { if (o is int n) { return n; } return 0; };\nreturn f((object)3);");
+    }
+
+    [Test]
+    public async Task CatchVariableDeclaredInsideLambda_MatchesRoslyn() {
+        await AssertMatchesRoslyn(
+            "var f = () => { try { throw new System.Exception(); } catch (System.Exception e) { return e == null ? 0 : 1; } return 0; };\nreturn f();");
+    }
+
+    private static Task AssertMatchesRoslyn(string body) =>
+        AssertMatchesRoslyn("", body);
+
+    private static async Task AssertMatchesRoslyn(string declarations, string body) {
+        var expected = RoslynRun(declarations, body);
+        var snippet = declarations.Length == 0 ? body : declarations + "\n" + body;
+        var result = CSharpScript.Run(snippet);
         await Assert.That(result.Success).IsTrue().Because(string.Join(" | ", result.Diagnostics));
         await Assert.That(result.Value).IsEqualTo(expected);
     }
 
-    private static string RoslynRun(string body) {
-        var text = $"public static class __Snippet {{ public static object __Run() {{ {body} }} }}";
+    private static string RoslynRun(string declarations, string body) {
+        var text = $"public static class __Snippet {{ {declarations} public static object __Run() {{ {body} }} }}";
         var tree = CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.CSharp11));
         var compilation = CSharpCompilation.Create(
             "SnippetOracle",

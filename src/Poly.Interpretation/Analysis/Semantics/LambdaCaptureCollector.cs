@@ -21,15 +21,21 @@ internal static class LambdaCaptureCollector {
             context.SetMetadata(lambda, new LambdaCaptureMetadata(bindings));
             foreach (var b in bindings) {
                 if (b.Variable is { } v) {
-                    if (meta.ParameterReferences.TryGetValue(v, out var bound))
-                        meta.CapturedParameters.Add(bound);
+                    if (meta.ParameterReferences.TryGetValue(v, out var bound)) {
+                        var declared = context.GetMetadata<ParameterBindingMetadata>(bound)?.Declaration ?? bound;
+                        meta.CapturedParameters.Add(declared);
+                        context.SetMetadata(declared, new CapturedParameterMetadata());
+                    }
                     else if (meta.VariableReferences.TryGetValue(v, out var declaration) && declaration is not null)
                         meta.CapturedVariables.Add(declaration);
                     else
                         meta.CapturedVariables.Add(v);
                 }
-                if (b.Parameter is { } p)
-                    meta.CapturedParameters.Add(p);
+                if (b.Parameter is { } p) {
+                    var declared = context.GetMetadata<ParameterBindingMetadata>(p)?.Declaration ?? p;
+                    meta.CapturedParameters.Add(declared);
+                    context.SetMetadata(declared, new CapturedParameterMetadata());
+                }
             }
             Walk(context, lambda.Body, meta);
             return;
@@ -45,6 +51,7 @@ internal static class LambdaCaptureCollector {
         VariableAnalysisMetadata? meta = null) {
         var declared = new HashSet<Variable>(ReferenceEqualityComparer.Instance);
         CollectDeclaredLocals(lambda.Body, declared, replacement);
+        AddScopedDeclarations(lambda.Body, declared, meta);
         var result = new List<LambdaCaptureBinding>();
         var seenVars = new HashSet<Variable>(ReferenceEqualityComparer.Instance);
         var seenParams = new HashSet<Parameter>(ReferenceEqualityComparer.Instance);
@@ -73,6 +80,27 @@ internal static class LambdaCaptureCollector {
         }
     }
 
+    /// <summary>Adds declarations the scope pass created without an AST node of their
+    /// own (declaration patterns and catch variables) when their scope is in this body.</summary>
+    private static void AddScopedDeclarations(Node body, HashSet<Variable> declared, VariableAnalysisMetadata? meta) {
+        if (meta is null)
+            return;
+        foreach (var (declaration, scope) in meta.VariableDeclarationScope) {
+            if (scope is Node scopeNode && ContainsNode(body, scopeNode))
+                declared.Add(declaration);
+        }
+    }
+
+    private static bool ContainsNode(Node root, Node target) {
+        if (ReferenceEquals(root, target))
+            return true;
+        foreach (var child in root.Children) {
+            if (ContainsNode(child, target))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>A member chain rewritten to a type reference is a type name, not a value:
     /// its identifier spine is not a capture.</summary>
     private static bool IsTypeNameReplacement(Node node, Func<Node, Node?>? replacement) =>
@@ -98,6 +126,7 @@ internal static class LambdaCaptureCollector {
                 nestedOwn.Add(np);
             var nestedDeclared = new HashSet<Variable>(declared, ReferenceEqualityComparer.Instance);
             CollectDeclaredLocals(nested.Body, nestedDeclared, replacement);
+            AddScopedDeclarations(nested.Body, nestedDeclared, meta);
             CollectRecursive(nested.Body, nestedDeclared, nestedOwn, seenVars, seenParams, result, replacement, meta);
             return;
         }

@@ -897,8 +897,8 @@ public static partial class AbiEmitter {
             return new SlotLocation.Frame(paramIndex - ParamSlotOffset);
         }
 
-        /// <summary>The raw cell handle a bound parameter's frame slot carries: an out
-        /// parameter's cell from its caller, or a cell-backed parameter's entry cell.</summary>
+        /// <summary>The cell a bound parameter's frame slot points at: an out parameter's
+        /// cell from its caller, or a cell-backed parameter's entry cell.</summary>
         internal Expression ParameterCellHandle(Parameter parameter) {
             var declared = parameter;
             var bound = BoundDeclaredParameter(parameter);
@@ -907,14 +907,19 @@ public static partial class AbiEmitter {
             if (!TryGetParameterSlot(parameter, out int paramIndex)
                 && !TryGetParameterSlot(declared, out paramIndex))
                 paramIndex = DeclareParameter(declared);
-            return FrameSlotRead(paramIndex - ParamSlotOffset);
+            return RingCodec.CellArray(HeapLocal, FrameSlotRead(paramIndex - ParamSlotOffset));
         }
 
         /// <summary>The shared cell handle for an out argument target. A local/parameter is
         /// cell-backed so its raw storage already holds the cell handle.</summary>
         internal Expression OutCellHandle(Variable variable) {
-            if (BoundParameter(variable) is { } bound)
-                return ParameterCellHandle(bound);
+            if (BoundParameter(variable) is { } bound) {
+                var declared = BoundDeclaredParameter(bound) ?? bound;
+                if (!TryGetParameterSlot(bound, out int paramIndex)
+                    && !TryGetParameterSlot(declared, out paramIndex))
+                    paramIndex = DeclareParameter(declared);
+                return FrameSlotRead(paramIndex - ParamSlotOffset);
+            }
             if (ResolveRaw(variable) is { } raw)
                 return raw.Read(this);
             throw new VmCompileRejectedException(
@@ -957,9 +962,10 @@ public static partial class AbiEmitter {
         internal IReadOnlyList<Expression> EmitParameterCellInits(IReadOnlyList<Parameter> parameters) {
             var steps = new List<Expression>();
             foreach (var parameter in parameters) {
-                if (IsOutParameter(parameter) || !OutTargetParameters.Contains(parameter))
+                if (IsOutParameter(parameter) || !NeedsCellParameter(parameter))
                     continue;
-                _cellBackedParameters.Add(parameter);
+                var declared = BoundDeclaredParameter(parameter) ?? parameter;
+                _cellBackedParameters.Add(declared);
                 if (!TryGetParameterSlot(parameter, out int paramIndex))
                     paramIndex = DeclareParameter(parameter);
                 var slot = FrameSlotRead(paramIndex - ParamSlotOffset);
@@ -1065,7 +1071,10 @@ public static partial class AbiEmitter {
         }
         internal bool NeedsCellParameter(Parameter parameter) {
             var declared = BoundDeclaredParameter(parameter) ?? parameter;
-            return _outTargetParameters.Contains(declared) || _cellBackedParameters.Contains(declared);
+            return _outTargetParameters.Contains(declared)
+                || _cellBackedParameters.Contains(declared)
+                || CapturedBindings.Contains(declared)
+                || Analysis?.GetMetadata<CapturedParameterMetadata>(declared) is not null;
         }
 
         /// <summary>The binding's own storage, before any cell indirection.</summary>

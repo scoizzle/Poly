@@ -29,6 +29,9 @@ internal sealed record TypeIsPatternMetadata(Variable Declaration) : IAnalysisMe
 /// parameter in scope. The emitter follows this edge; it does not scan names.</summary>
 public sealed record ParameterBindingMetadata(Parameter Declaration) : IAnalysisMetadata;
 
+/// <summary>A parameter captured by a lambda, so its frame slot holds an upvalue cell.</summary>
+internal sealed record CapturedParameterMetadata : IAnalysisMetadata;
+
 /// <summary>One free binding of a <see cref="Lambda"/>, in tree-walk order.</summary>
 internal readonly record struct LambdaCaptureBinding(Variable? Variable, Parameter? Parameter);
 

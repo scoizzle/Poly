@@ -26,7 +26,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         AnalysisContext context, MatchExpr match,
         Dictionary<string, string> props, Dictionary<string, string>? parameters,
         Dictionary<string, EnumType> enumTypes) {
-        var where = match.Position?.Suffix ?? "";
+        var where = match.Location.Suffix();
         // Lowering passes a match's slot to every arm value, a nested match included (`Arm` to `AdaptTo` to `LowerMatch`), so a
         // child match takes its parent's slot before it is walked.
         if (context.GetMetadata<MatchTargetMetadata>(match) is { } slot)

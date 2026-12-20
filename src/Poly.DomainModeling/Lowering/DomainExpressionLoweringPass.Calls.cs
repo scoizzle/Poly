@@ -24,15 +24,15 @@ public sealed partial class DomainExpressionLoweringPass {
             return LowerBuiltinCall(call, builtin);
         var function = _domain.Functions.FirstOrDefault(f => string.Equals(f.Name, call.Name, StringComparison.Ordinal))
             ?? throw new InvalidOperationException(
-                $"Cannot lower call to '{call.Name}' {call.Position?.Suffix}: " +
+                $"Cannot lower call to '{call.Name}' {call.Location.Suffix()}: " +
                 "no such function is declared in the domain being lowered.");
         if (call.Arguments.Count != function.Parameters.Count)
             throw new InvalidOperationException(
-                $"Cannot lower call to '{call.Name}' {call.Position?.Suffix}: " +
+                $"Cannot lower call to '{call.Name}' {call.Location.Suffix()}: " +
                 $"it expects {function.Parameters.Count} argument(s), got {call.Arguments.Count}.");
         if (_activeCalls.Contains(call.Name, StringComparer.Ordinal))
             throw new InvalidOperationException(
-                $"Cannot lower call to '{call.Name}' {call.Position?.Suffix}: " +
+                $"Cannot lower call to '{call.Name}' {call.Location.Suffix()}: " +
                 $"recursion ({string.Join(" -> ", _activeCalls)} -> {call.Name}) is not supported.");
 
         var arguments = call.Arguments.Select(Route).ToList();
@@ -60,7 +60,7 @@ public sealed partial class DomainExpressionLoweringPass {
     private LoweredExpression LowerBuiltinCall(FunctionCall call, BuiltinFunction builtin) {
         if (call.Arguments.Count != builtin.Parameters.Count)
             throw new InvalidOperationException(
-                $"Cannot lower call to '{call.Name}' {call.Position?.Suffix}: " +
+                $"Cannot lower call to '{call.Name}' {call.Location.Suffix()}: " +
                 $"it expects {builtin.Parameters.Count} argument(s), got {call.Arguments.Count}.");
         var arguments = call.Arguments.Select(Route).ToList();
         var values = arguments.Select(argument => argument.Value).ToList();
@@ -82,7 +82,7 @@ public sealed partial class DomainExpressionLoweringPass {
             (BuiltinNumericFunction.Round or BuiltinNumericFunction.Floor or BuiltinNumericFunction.Ceiling,
                 "Number" or "Int32") => values[0],
             _ => throw new InvalidOperationException(
-                $"Cannot lower call to '{call.Name}' {call.Position?.Suffix}: " +
+                $"Cannot lower call to '{call.Name}' {call.Location.Suffix()}: " +
                 $"the analyzer stated no numeric result type this lowering can emit (got '{word ?? "none"}')."),
         };
         return LoweredExpression.Combine([.. arguments, LoweredExpression.Of(value)], value);

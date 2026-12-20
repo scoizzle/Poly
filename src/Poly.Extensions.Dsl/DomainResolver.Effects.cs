@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
 
@@ -9,6 +10,15 @@ namespace Poly.Extensions.Dsl;
 // DomainResolver (Effects) — action effect bodies (transition, assign, create, invoke, for, if) and property initializers.
 
 public sealed partial class DomainResolver {
+    /// <summary>An effect, with the location of its first token.</summary>
+    private Effect ParseLocatedEffect() {
+        var head = Current;
+        var effect = ParseEffect();
+        return effect.Location is null && head.Line > 0
+            ? effect with { Location = new SourceLocation(head.Line, head.Col) }
+            : effect;
+    }
+
     private Effect ParseEffect() {
         var match = MatchRule("effect");
         if (match is null) {
@@ -147,8 +157,10 @@ public sealed partial class DomainResolver {
     /// </summary>
     private Effect ParseIfEffectCore() {
         // Rungs before the last; a lone `if` (the common case) never allocates the list.
-        List<(DomainExpression Condition, List<Effect> Then)>? outer = null;
+        List<(DomainExpression Condition, List<Effect> Then, SourceLocation? Location)>? outer = null;
         List<Effect>? elseEffects = null;
+        // The first rung's location is its caller's (ParseLocatedEffect); each else-if rung keeps its own 'if'.
+        SourceLocation? rungLocation = null;
         DomainExpression condition;
         List<Effect> thenEffects;
         while (true) {
@@ -157,7 +169,7 @@ public sealed partial class DomainResolver {
             Expect(TokenKind.LBrace);
             thenEffects = new List<Effect>();
             while (Current.Kind != TokenKind.RBrace)
-                thenEffects.Add(ParseEffect());
+                thenEffects.Add(ParseLocatedEffect());
             Expect(TokenKind.RBrace);
 
             if (Current.Kind != TokenKind.Else)
@@ -166,28 +178,32 @@ public sealed partial class DomainResolver {
             if (Current.Kind == TokenKind.If) {
                 // else if → another ConditionalEffect as the sole else branch, one level deeper.
                 // A malformed head is ParseEffect's error, reported where it always was.
+                var rungHead = Current;
                 var rung = MatchRule("effect");
                 if (rung is not { PatternName: "if" }) {
-                    elseEffects = [ParseEffect()];
+                    elseEffects = [ParseLocatedEffect()];
                     break;
                 }
                 EnterStatement(Current);
                 Consume(rung);
-                (outer ??= []).Add((condition, thenEffects));
+                (outer ??= []).Add((condition, thenEffects, rungLocation));
+                rungLocation = new SourceLocation(rungHead.Line, rungHead.Col);
                 continue;
             }
 
             Expect(TokenKind.LBrace);
             elseEffects = new List<Effect>();
             while (Current.Kind != TokenKind.RBrace)
-                elseEffects.Add(ParseEffect());
+                elseEffects.Add(ParseLocatedEffect());
             Expect(TokenKind.RBrace);
             break;
         }
 
-        var folded = new ConditionalEffect(condition, thenEffects, elseEffects);
+        var folded = new ConditionalEffect(condition, thenEffects, elseEffects) { Location = rungLocation };
         for (var i = (outer?.Count ?? 0) - 1; i >= 0; i--)
-            folded = new ConditionalEffect(outer![i].Condition, outer[i].Then, new List<Effect> { folded });
+            folded = new ConditionalEffect(outer![i].Condition, outer[i].Then, new List<Effect> { folded }) {
+                Location = outer[i].Location,
+            };
         return folded;
     }
 
@@ -262,7 +278,7 @@ public sealed partial class DomainResolver {
         _forBodyDepth++;
         try {
             while (Current.Kind != TokenKind.RBrace)
-                body.Add(ParseEffect());
+                body.Add(ParseLocatedEffect());
         }
         finally {
             _forBodyDepth--;

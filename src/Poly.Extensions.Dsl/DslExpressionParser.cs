@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Libraries.Temporal;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
@@ -13,6 +14,10 @@ namespace Poly.Extensions.Dsl;
 /// a time (<c>expr-primary</c>) and the driver supplies every sub-expression.
 /// </summary>
 public sealed class DslExpressionParser {
+    /// <summary>The token's source location, or null for an unplaced token.</summary>
+    internal static SourceLocation? LocationOf(DslToken token) =>
+        token.Line > 0 ? new SourceLocation(token.Line, token.Col) : null;
+
     private readonly IDslParseCursor _c;
     private readonly ExpressionFormRegistry _forms;
     private readonly ExpressionFoldTable _folds;
@@ -571,7 +576,7 @@ public sealed class DslExpressionParser {
             _inWhere = f.SavedInWhere;
             var height = f.MaxHeight + 1;
             CheckNode(f.Token, height);
-            Return(DomainExpression.Call(f.Name, f.Args!, SourcePosition.Of(f.Token.Line, f.Token.Col)), height);
+            Return(DomainExpression.Call(f.Name, f.Args!) with { Location = LocationOf(f.Token) }, height);
         }
 
         // ── match ─────────────────────────────────────────────────────────────────────
@@ -647,7 +652,7 @@ public sealed class DslExpressionParser {
                 _inWhere = f.SavedInWhere;
                 var height = f.MaxHeight + 1;
                 CheckNode(f.Token, height);
-                Return(DomainExpression.Match(f.Arms!, f.ElseValue, SourcePosition.Of(f.Token.Line, f.Token.Col)), height);
+                Return(DomainExpression.Match(f.Arms!, f.ElseValue) with { Location = LocationOf(f.Token) }, height);
                 return;
             }
 

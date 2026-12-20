@@ -43,6 +43,8 @@ public sealed class VmState : IDisposable {
     private sealed class TraceSession {
         public Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? TraceHook { get; set; }
         public string? ElementPath { get; set; }
+        public int RootFramePos { get; set; }
+        public Stack<VmTracer.TraceFrame>? Frames { get; set; }
     }
 
     private Action<Node, ReadOnlySpan<long>, VmManagedObjectHeap>? _debugHook;
@@ -84,6 +86,19 @@ public sealed class VmState : IDisposable {
     internal string? TraceElementPath {
         get => _traceSession?.ElementPath;
         set => (_traceSession ??= new TraceSession()).ElementPath = value;
+    }
+
+    /// <summary>The frame position the traced run's root body runs at.</summary>
+    internal int TraceRootFramePos {
+        get => _traceSession?.RootFramePos ?? 0;
+        set => (_traceSession ??= new TraceSession()).RootFramePos = value;
+    }
+
+    /// <summary>The traced calls live on this state, innermost on top; the tracer decodes a
+    /// statement's locals with the top call's layout.</summary>
+    internal Stack<VmTracer.TraceFrame>? TraceFrames {
+        get => _traceSession?.Frames;
+        set => (_traceSession ??= new TraceSession()).Frames = value;
     }
 
     /// <summary>True only while a traced Normal-mode run is active on this

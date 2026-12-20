@@ -43,6 +43,7 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
         var ch = PeekChar();
 
         if (ch is '{' or '}' or '(' or ')' or '[' or ']' or ';' or ',' or '.' or ':') {
+            var (line, col) = (_line, _col);
             AdvanceChar();
             return Make(ch switch {
                 '{' => CSharpTokenKind.LBrace,
@@ -55,7 +56,7 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
                 ',' => CSharpTokenKind.Comma,
                 '.' => CSharpTokenKind.Dot,
                 _ => CSharpTokenKind.Colon,
-            }, ch.ToString());
+            }, ch.ToString(), line, col);
         }
 
         switch (ch) {
@@ -119,25 +120,31 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
 
     private CSharpToken Make(CSharpTokenKind kind, string text) => new(kind, text, _line, _col);
 
+    /// <summary>A token that started at <paramref name="line"/>:<paramref name="col"/>, before its characters were consumed.</summary>
+    private static CSharpToken Make(CSharpTokenKind kind, string text, int line, int col) => new(kind, text, line, col);
+
     private CSharpToken One(CSharpTokenKind kind) {
+        var (line, col) = (_line, _col);
         var text = PeekChar().ToString();
         AdvanceChar();
-        return Make(kind, text);
+        return Make(kind, text, line, col);
     }
 
     private CSharpToken Two(CSharpTokenKind kind) {
+        var (line, col) = (_line, _col);
         var text = PeekChar().ToString() + PeekChar(1);
         AdvanceChar();
         AdvanceChar();
-        return Make(kind, text);
+        return Make(kind, text, line, col);
     }
 
     private CSharpToken Three(CSharpTokenKind kind) {
+        var (line, col) = (_line, _col);
         var text = PeekChar().ToString() + PeekChar(1) + PeekChar(2);
         AdvanceChar();
         AdvanceChar();
         AdvanceChar();
-        return Make(kind, text);
+        return Make(kind, text, line, col);
     }
 
     private void SkipTrivia() {

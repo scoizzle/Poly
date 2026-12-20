@@ -56,7 +56,7 @@ public sealed partial class DomainResolver {
                         Advance(); // consume 'entry'
                         Expect(TokenKind.LBrace);
                         while (Current.Kind != TokenKind.RBrace) {
-                            var effect = ParseEffect();
+                            var effect = ParseLocatedEffect();
                             changes.Add(new AddOnEntryEffectToStageChange(_currentEntityName, name, effect));
                         }
                         Expect(TokenKind.RBrace);
@@ -69,7 +69,7 @@ public sealed partial class DomainResolver {
                         Advance(); // consume 'exit'
                         Expect(TokenKind.LBrace);
                         while (Current.Kind != TokenKind.RBrace) {
-                            var effect = ParseEffect();
+                            var effect = ParseLocatedEffect();
                             changes.Add(new AddOnExitEffectToStageChange(_currentEntityName, name, effect));
                         }
                         Expect(TokenKind.RBrace);
@@ -131,7 +131,7 @@ public sealed partial class DomainResolver {
 
         var effects = new List<Effect>();
         while (Current.Kind != TokenKind.RBrace) {
-            effects.Add(ParseEffect());
+            effects.Add(ParseLocatedEffect());
         }
         Expect(TokenKind.RBrace);
 
@@ -185,7 +185,7 @@ public sealed partial class DomainResolver {
 
         var effects = new List<Effect>();
         while (Current.Kind != TokenKind.RBrace) {
-            effects.Add(ParseEffect());
+            effects.Add(ParseLocatedEffect());
         }
         Expect(TokenKind.RBrace);
 

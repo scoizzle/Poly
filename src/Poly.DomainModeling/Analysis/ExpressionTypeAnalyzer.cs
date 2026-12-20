@@ -738,7 +738,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                  && AbsentMatchOperand(context, value, props ?? new Dictionary<string, string>(StringComparer.Ordinal), parameters, enumTypes) is { } absent)
             Report(context, absent,
                 $"arithmetic over a 'match' that may be absent (an arm is null or optional) cannot be stored in a required target ({what})"
-                + (absent.Position?.Suffix ?? ""));
+                + absent.Location.Suffix());
         else
             WarnIntegerDivisionIntoDecimal(context, value, target, props ?? new Dictionary<string, string>(StringComparer.Ordinal), parameters, enumTypes);
     }
@@ -878,7 +878,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                 if (FirstMatch(expr) is { } defaultMatch)
                     Report(context, defaultMatch,
                         "a 'match' is not supported in default(...): the generated C# cannot print it as a parameter default"
-                        + (defaultMatch.Position?.Suffix ?? "")
+                        + defaultMatch.Location.Suffix()
                         + "; assign the match in an action instead");
                 StampMatchTarget(context, expr, target);
                 WalkExpression(context, expr, noProps, null, enumTypes);

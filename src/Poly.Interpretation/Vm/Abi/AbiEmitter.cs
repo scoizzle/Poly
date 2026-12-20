@@ -206,7 +206,9 @@ public static partial class AbiEmitter {
                 lam.Body, lam.Parameters, FindBodyCaptures(lam, analysis), functionTable, mode, analysis,
                 capturedBindings, quoteOnlyLambdas: quoteOnly, staticState: ctx.StaticState);
             if (mode != CompilationMode.NoDebug)
-                VmTracer.RegisterCallable(functionTable[i], "<lambda>", lam.Parameters.Select(p => p.Name).ToArray(), hasReceiver: false);
+                VmTracer.RegisterCallable(
+                    functionTable[i], "<lambda>", lam.Parameters.Select(p => p.Name).ToArray(), hasReceiver: false,
+                    LambdaProducesValue(lam, ctx));
         }
 
         body.Add(Label(ctx.EntryLabel));
@@ -259,7 +261,9 @@ public static partial class AbiEmitter {
 
         var (rootKind, rootClr) = ctx.RepresentationOf(root);
         var delegateExpr = Lambda<Action<VmState>>(Block(ctx.Locals, body), ctx.State);
-        var debugInfo = new VmDebugInfo(ctx.VariableLayouts);
+        var debugInfo = new VmDebugInfo(mode != CompilationMode.NoDebug && rootParameters is not null
+            ? ctx.FrameLayout(rootParameters)
+            : ctx.VariableLayouts);
         return new BuiltVmProgram(delegateExpr, ctx.MaxRingDepth,
             rootKind is ValueRepresentationKind.Unknown ? null : rootKind,
             rootClr, ctx.StepNodes, debugInfo, ctx.RootParameterClrTypes, rootResult);

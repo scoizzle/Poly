@@ -42,6 +42,76 @@ public class VmTracerTests {
         }
         """;
 
+    private const string FactProgram = """
+        class M {
+            M() { }
+            long Fact(long n) {
+                if (n <= 1) { return 1; }
+                return n * this.Fact(n - 1);
+            }
+        }
+        {
+            var m = new M();
+            m.Fact(4);
+        }
+        """;
+
+    private const string SafeProgram = """
+        class P {
+            P() { }
+            long Boom() { throw new InvalidOperationException("bad"); }
+            long Safe() {
+                long x = 0;
+                try {
+                    this.Boom();
+                }
+                catch (InvalidOperationException) {
+                    x = 7;
+                }
+                finally {
+                    x = x + 1;
+                }
+                return x;
+            }
+            long Outer() { return this.Safe(); }
+        }
+        {
+            var p = new P();
+            p.Outer();
+        }
+        """;
+
+    private const string VoidCallProgram = """
+        class P {
+            long total;
+            P() { }
+            void Note(long v) { this.total = v; }
+        }
+        {
+            var p = new P();
+            p.Note(5);
+            5;
+        }
+        """;
+
+    /// <summary>The 1-based line and column of <paramref name="statement"/>'s first character in
+    /// the text the reader reads.</summary>
+    private static string PositionOf(string source, string statement) {
+        var lines = source.Split('\n');
+        for (var i = 0; i < lines.Length; i++) {
+            var column = lines[i].IndexOf(statement, StringComparison.Ordinal);
+            if (column >= 0)
+                return $"{i + 1}:{column + 1}";
+        }
+        throw new InvalidOperationException($"'{statement}' is not in the source.");
+    }
+
+    private static IReadOnlyList<TracedEvent> Statements(TracedActivity activity) =>
+        [.. activity.Events.Where(evt => evt.Name == "statement")];
+
+    private static string Joined(IEnumerable<TracedEvent> events, string tag) =>
+        string.Join(",", events.Select(evt => evt.Tag(tag)));
+
     [Test]
     public async Task Trace_MethodCall_ProducesRootCallAndStatementEventsWithLocals() {
         var program = Compile(CallProgram);
@@ -89,6 +159,7 @@ public class VmTracerTests {
             ?? throw new InvalidOperationException(capture.Dump());
         await Assert.That(call.Tag("method")).IsEqualTo("<lambda>");
         await Assert.That(call.Tag("arg.p")).IsEqualTo("41");
+        await Assert.That(call.Tag("return")).IsEqualTo("42");
         await Assert.That(call.Status).IsEqualTo(ActivityStatusCode.Unset);
     }
 
@@ -407,5 +478,113 @@ public class VmTracerTests {
         await Assert.That(root.Name).IsEqualTo("vm.run");
         await Assert.That(root.Events.Any(evt => evt.Name == "statement")).IsTrue();
         await Assert.That(root.Children.Any(child => child.Name == "vm.call")).IsTrue();
+    }
+
+    [Test]
+    public async Task Trace_ReadProgram_StatementEventsCarryTheirSourcePosition() {
+        var program = Compile(CallProgram);
+        using var capture = VmTraceCapture.Start();
+        using var exec = CSharpInterpreter.Execute(program);
+
+        await Assert.That(exec.RawValue).IsEqualTo(42L);
+        var root = capture.Activities.Single();
+        var assignments = Statements(root).Where(evt => Equals(evt.Tag("node.kind"), "Assignment")).ToList();
+        await Assert.That(Joined(assignments, "source.position")).IsEqualTo(string.Join(",",
+            PositionOf(CallProgram, "var x = 40;"),
+            PositionOf(CallProgram, "var p = new P();"),
+            PositionOf(CallProgram, "var y = p.Add(x, 2);"))).Because(capture.Dump());
+        var call = root.Children.Single(child => child.Name == "vm.call");
+        var returnStatement = Statements(call).Single(evt => Equals(evt.Tag("node.kind"), "Return"));
+        await Assert.That(returnStatement.Tag("source.position")).IsEqualTo(PositionOf(CallProgram, "return a + b;"));
+    }
+
+    [Test]
+    public async Task Trace_RecursiveCall_EachFrameDecodesItsOwnLocalsAndTagsItsReturn() {
+        var program = Compile(FactProgram);
+        using var capture = VmTraceCapture.Start();
+        using var exec = CSharpInterpreter.Execute(program);
+
+        await Assert.That(exec.RawValue).IsEqualTo(24L);
+        var calls = capture.All.Where(activity => Equals(activity.Tag("method"), "Fact")).ToList();
+        await Assert.That(string.Join(",", calls.Select(call => call.Tag("arg.n")))).IsEqualTo("4,3,2,1")
+            .Because(capture.Dump());
+        await Assert.That(string.Join(",", calls.Select(call => call.Tag("return")))).IsEqualTo("24,6,2,1")
+            .Because(capture.Dump());
+        foreach (var call in calls) {
+            var statements = Statements(call);
+            await Assert.That(statements).IsNotEmpty();
+            await Assert.That(statements.All(evt => Equals(evt.Tag("local.n"), call.Tag("arg.n")))).IsTrue()
+                .Because(capture.Dump());
+        }
+    }
+
+    [Test]
+    public async Task Trace_TryCatchFinallyInCall_DecodesCalleeLocalsAndReturn() {
+        var program = Compile(SafeProgram);
+        using var capture = VmTraceCapture.Start();
+        using var exec = CSharpInterpreter.Execute(program);
+
+        await Assert.That(exec.RawValue).IsEqualTo(8L);
+        var safe = capture.All.Single(activity => Equals(activity.Tag("method"), "Safe"));
+        await Assert.That(safe.Tag("return")).IsEqualTo("8");
+        var assignments = Statements(safe).Where(evt => Equals(evt.Tag("node.kind"), "Assignment")).ToList();
+        await Assert.That(Joined(assignments, "source.position")).IsEqualTo(string.Join(",",
+            PositionOf(SafeProgram, "long x = 0;"),
+            PositionOf(SafeProgram, "x = 7;"),
+            PositionOf(SafeProgram, "x = x + 1;"))).Because(capture.Dump());
+        // Each event is taken before its statement runs: 0 before x = 7, 7 before x = x + 1.
+        await Assert.That(Joined(assignments.Skip(1), "local.x")).IsEqualTo("0,7").Because(capture.Dump());
+        var returnStatement = Statements(safe).Single(evt => Equals(evt.Tag("node.kind"), "Return"));
+        await Assert.That(returnStatement.Tag("local.x")).IsEqualTo("8");
+        var outer = capture.All.Single(activity => Equals(activity.Tag("method"), "Outer"));
+        await Assert.That(outer.Tag("return")).IsEqualTo("8");
+    }
+
+    [Test]
+    public async Task Trace_VoidCall_HasNoReturnTag() {
+        var program = Compile(VoidCallProgram);
+        using var capture = VmTraceCapture.Start();
+        using var exec = CSharpInterpreter.Execute(program);
+
+        await Assert.That(exec.RawValue).IsEqualTo(5L);
+        var note = capture.All.Single(activity => Equals(activity.Tag("method"), "Note"));
+        await Assert.That(note.Tag("arg.v")).IsEqualTo("5");
+        await Assert.That(note.Tags.Any(tag => tag.Key == "return")).IsFalse().Because(capture.Dump());
+        await Assert.That(Statements(note).Any(evt => Equals(evt.Tag("local.v"), "5"))).IsTrue().Because(capture.Dump());
+    }
+
+    [Test]
+    public async Task Dump_ChildCall_PrintsWhereItRanAmongTheParentsEvents() {
+        var program = Compile(SafeProgram);
+        using var capture = VmTraceCapture.Start();
+        using var exec = CSharpInterpreter.Execute(program);
+
+        await Assert.That(exec.RawValue).IsEqualTo(8L);
+        var lines = capture.Dump().Split('\n').Select(line => line.Trim()).ToList();
+        var safeStart = lines.IndexOf("tag method = Safe");
+        var invoke = lines.FindIndex(safeStart, line => line == "tag node.kind = Invoke");
+        var boom = lines.FindIndex(safeStart, line => line == "tag method = Boom");
+        var exception = lines.FindIndex(boom, line => line == "event exception");
+        var catchAssignment = lines.FindIndex(safeStart, line => line == $"tag source.position = {PositionOf(SafeProgram, "x = 7;")}");
+        var safeReturn = lines.FindIndex(safeStart, line => line == "tag node.kind = Return");
+
+        await Assert.That(safeStart).IsGreaterThanOrEqualTo(0).Because(capture.Dump());
+        await Assert.That(invoke).IsGreaterThan(safeStart).Because(capture.Dump());
+        await Assert.That(boom).IsGreaterThan(invoke).Because(capture.Dump());
+        await Assert.That(exception).IsGreaterThan(boom).Because(capture.Dump());
+        await Assert.That(catchAssignment).IsGreaterThan(exception).Because(capture.Dump());
+        await Assert.That(safeReturn).IsGreaterThan(catchAssignment).Because(capture.Dump());
+    }
+
+    [Test]
+    public async Task Trace_ReadProgram_BlockStatementsCarryTheirOpeningBracePosition() {
+        const string source = "{\n    long a = 1;\n    { a = a + 1; }\n    a;\n}";
+        var program = Compile(source);
+        using var capture = VmTraceCapture.Start();
+        using var exec = CSharpInterpreter.Execute(program);
+
+        await Assert.That(exec.RawValue).IsEqualTo(2L);
+        var blocks = Statements(capture.Activities.Single()).Where(evt => Equals(evt.Tag("node.kind"), "Block"));
+        await Assert.That(Joined(blocks, "source.position")).IsEqualTo("1:1,3:5").Because(capture.Dump());
     }
 }

@@ -18,7 +18,7 @@ public sealed partial class EffectLoweringPass {
         var nodes = new List<Node>();
         var variables = new List<Node>();
         foreach (var sub in c.Effects) {
-            var lowered = Route(sub);
+            var lowered = RoutePlaced(sub);
             CollectNode(nodes, variables, lowered);
         }
         return new Block(nodes, variables);
@@ -31,7 +31,7 @@ public sealed partial class EffectLoweringPass {
         var thenNodes = new List<Node>();
         var thenVars = new List<Node>();
         foreach (var sub in c.ThenEffects) {
-            var lowered = Route(sub);
+            var lowered = RoutePlaced(sub);
             CollectNode(thenNodes, thenVars, lowered);
         }
 
@@ -48,7 +48,7 @@ public sealed partial class EffectLoweringPass {
         var elseNodes = new List<Node>();
         var elseVars = new List<Node>();
         foreach (var sub in c.ElseEffects) {
-            var lowered = Route(sub);
+            var lowered = RoutePlaced(sub);
             CollectNode(elseNodes, elseVars, lowered);
         }
 

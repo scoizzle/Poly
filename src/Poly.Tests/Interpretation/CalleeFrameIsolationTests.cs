@@ -274,7 +274,7 @@ public class CalleeFrameIsolationTests {
     [Test]
     public async Task LowerMatch_WithoutTheTypingStamp_FailsClosed_AtTheMatch() {
         var match = new MatchExpr(
-            [new MatchArm(DomainExpression.Literal(true), DomainExpression.Literal(1L))], DomainExpression.Literal(2L), Position: new SourcePosition(7, 12));
+            [new MatchArm(DomainExpression.Literal(true), DomainExpression.Literal(1L))], DomainExpression.Literal(2L)) { Location = new Poly.AbstractSyntax.SourceLocation(7, 12) };
         var subject = new Poly.AbstractSyntax.Nodes.Parameter("this");
         var pass = new DomainExpressionLoweringPass(LoweringFixtures.MinimalContext(subject));
         string message;

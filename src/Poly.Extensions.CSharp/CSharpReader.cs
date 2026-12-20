@@ -455,7 +455,7 @@ public static class CSharpReader {
             var body = MaybeChild(match, "method-body");
             Node? methodBody = body?.PatternName switch {
                 "block" => FoldStatement(body.Children[0]),
-                "arrow" => new Block(new Return(FoldExpr(body.Children[0]))),
+                "arrow" => new Block(Located(new Return(FoldExpr(body.Children[0])), body.Children[0])),
                 "semi" => null,
                 _ => throw new InvalidOperationException($"Cannot fold method body '{body?.PatternName}'."),
             };
@@ -636,7 +636,19 @@ public static class CSharpReader {
 
         // ── statements ───────────────────────────────────────────────────────
 
-        private Node FoldStatement(MatchResult<CSharpToken, CSharpTokenKind> match) {
+        private Node FoldStatement(MatchResult<CSharpToken, CSharpTokenKind> match) =>
+            Located(FoldStatementCore(match), match);
+
+        /// <summary>The statement with the location of the match's first token. A binding node
+        /// (<see cref="Variable"/>, <see cref="Parameter"/>) is its own identity, so it is never copied.</summary>
+        private static Node Located(Node statement, MatchResult<CSharpToken, CSharpTokenKind> match) {
+            if (statement.Location is not null || statement is Variable or Parameter || match.Tokens.Count == 0)
+                return statement;
+            var first = match.Tokens[0];
+            return statement with { Location = new SourceLocation(first.Line, first.Col) };
+        }
+
+        private Node FoldStatementCore(MatchResult<CSharpToken, CSharpTokenKind> match) {
             switch (match.PatternName) {
                 case "block":
                     return FoldBlock(match.RuleName == "statement" ? Child(match, "block") : match);
@@ -800,7 +812,7 @@ public static class CSharpReader {
                             ? FoldBareDeclaration(statement)
                             : FoldDeclaration(statement);
                         variables.Add(variable);
-                        nodes.Add(new Assignment(variable, value));
+                        nodes.Add(Located(new Assignment(variable, value), statement));
                         continue;
                     }
                     nodes.Add(FoldStatement(statement));

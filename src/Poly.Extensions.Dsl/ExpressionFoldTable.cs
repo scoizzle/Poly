@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
 
@@ -70,6 +71,6 @@ public sealed class ExpressionFoldTable {
             throw new InvalidOperationException($"Fold '{match.PatternName}' matched no tokens.");
         // The 'number' rows match a Number token.
         var token = match.Tokens[0];
-        return DomainExpression.Literal(DslNumberText.ParseLiteral(token), position: SourcePosition.Of(token.Line, token.Col));
+        return DomainExpression.Literal(DslNumberText.ParseLiteral(token)) with { Location = DslExpressionParser.LocationOf(token) };
     }
 }

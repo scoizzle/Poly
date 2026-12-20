@@ -109,4 +109,126 @@ public class ModuleTraceTests {
         await Assert.That(outcome.Succeeded).IsFalse().Because(capture.Dump());
         await Assert.That(outcome.Failure!.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Policy);
     }
+
+    /// <summary>The 1-based line and column of <paramref name="statement"/> in <paramref name="source"/>.</summary>
+    private static string PositionOf(string source, string statement) {
+        var lines = source.Split('\n');
+        for (var i = 0; i < lines.Length; i++) {
+            var column = lines[i].IndexOf(statement, StringComparison.Ordinal);
+            if (column >= 0)
+                return $"{i + 1}:{column + 1}";
+        }
+        throw new InvalidOperationException($"'{statement}' is not in the source.");
+    }
+
+    [Test]
+    public async Task Trace_DomainAction_OperationStatementsCarryTheirDslPosition() {
+        var (_, _, executor) = EvolvedDomain.Executable(Lab);
+        var created = executor.Create("Widget", new Dictionary<string, object?> { ["Code"] = "A" });
+        using var capture = VmTraceCapture.Start();
+        var invoked = executor.Invoke(created.Instance!, "Relabel",
+            new Dictionary<string, object?> { ["code"] = "B" });
+
+        await Assert.That(invoked.Succeeded).IsTrue();
+        var statements = capture.All
+            .SelectMany(activity => activity.Events)
+            .Where(evt => evt.Name == "statement")
+            .ToList();
+        var assignCode = statements
+            .Where(evt => Equals(evt.Tag("source.position"), PositionOf(Lab, "assign Code to code")))
+            .ToList();
+        var assignHits = statements
+            .Where(evt => Equals(evt.Tag("source.position"), PositionOf(Lab, "assign Hits to Hits + 1")))
+            .ToList();
+        await Assert.That(assignCode).IsNotEmpty().Because(capture.Dump());
+        await Assert.That(assignHits.Select(evt => evt.Tag("node.kind"))).Contains("Assignment").Because(capture.Dump());
+        await Assert.That(assignCode.Concat(assignHits).All(evt => Equals(evt.Tag("element.path"), "Widget.Relabel")))
+            .IsTrue();
+    }
+
+    [Test]
+    public async Task Trace_DomainAction_ParameterIsDecodedAsALocal() {
+        var (_, _, executor) = EvolvedDomain.Executable(Lab);
+        var created = executor.Create("Widget", new Dictionary<string, object?> { ["Code"] = "A" });
+        using var capture = VmTraceCapture.Start();
+        var invoked = executor.Invoke(created.Instance!, "Relabel",
+            new Dictionary<string, object?> { ["code"] = "B" });
+
+        await Assert.That(invoked.Succeeded).IsTrue();
+        var invokeVm = capture.Activities.Single().Children.Single(child => child.Name == "vm.run");
+        var body = invokeVm.Children.Single(child => Equals(child.Tag("method"), "__BodyOfRelabel"));
+        var code = body.Tag("arg.code");
+        await Assert.That(code).IsNotNull().Because(capture.Dump());
+        var rootStatements = invokeVm.Events.Where(evt => evt.Name == "statement").ToList();
+        await Assert.That(rootStatements).IsNotEmpty();
+        await Assert.That(rootStatements.All(evt => Equals(evt.Tag("local.code"), code))).IsTrue()
+            .Because(capture.Dump());
+        var bodyStatements = body.Events.Where(evt => evt.Name == "statement").ToList();
+        await Assert.That(bodyStatements).IsNotEmpty();
+        await Assert.That(bodyStatements.All(evt => Equals(evt.Tag("local.code"), code))).IsTrue()
+            .Because(capture.Dump());
+    }
+
+    private static IReadOnlyList<TracedEvent> StatementEvents(VmTraceCapture capture) =>
+        [.. capture.All.SelectMany(activity => activity.Events).Where(evt => evt.Name == "statement")];
+
+    [Test]
+    public async Task Trace_DomainForBody_StatementsCarryTheirDslPosition() {
+        const string source = """
+            domain Lab
+            Line: entity { Qty: Number default(0) }
+            Order: entity {
+              Hits: Number default(0)
+              lines: many Line
+              Bump: action {
+                for l in lines {
+                  assign Hits to Hits + 1
+                }
+              }
+            }
+            """;
+        var (_, _, executor) = EvolvedDomain.Executable(source);
+        var line = executor.Create("Line", new Dictionary<string, object?>()).Instance!;
+        var order = executor.Create("Order", new Dictionary<string, object?>()).Instance!;
+        executor.Link("lines", order, line);
+        using var capture = VmTraceCapture.Start();
+        var invoked = executor.Invoke(order, "Bump");
+
+        await Assert.That(invoked.Succeeded).IsTrue();
+        await Assert.That(Convert.ToInt64(order.Bag["Hits"])).IsEqualTo(1L);
+        var statements = StatementEvents(capture);
+        await Assert.That(statements.Any(evt => Equals(evt.Tag("node.kind"), "ForEachLoop")
+            && Equals(evt.Tag("source.position"), PositionOf(source, "for l in lines")))).IsTrue().Because(capture.Dump());
+        await Assert.That(statements.Any(evt => Equals(evt.Tag("node.kind"), "Assignment")
+            && Equals(evt.Tag("source.position"), PositionOf(source, "assign Hits to Hits + 1")))).IsTrue().Because(capture.Dump());
+    }
+
+    [Test]
+    public async Task Trace_DomainElseIfRung_CarriesItsOwnIfPosition() {
+        const string source = """
+            domain Lab
+            Item: entity {
+              Flag: Boolean default(false)
+              Note: Text default("none")
+              Go: action {
+                if (Flag) { assign Note to "a" } else if (not Flag) { assign Note to "b" }
+              }
+            }
+            """;
+        var (_, _, executor) = EvolvedDomain.Executable(source);
+        var item = executor.Create("Item", new Dictionary<string, object?>()).Instance!;
+        using var capture = VmTraceCapture.Start();
+        var invoked = executor.Invoke(item, "Go");
+
+        await Assert.That(invoked.Succeeded).IsTrue();
+        await Assert.That(item.Bag["Note"]).IsEqualTo("b");
+        var ifPositions = StatementEvents(capture)
+            .Where(evt => Equals(evt.Tag("node.kind"), "IfStatement"))
+            .Select(evt => evt.Tag("source.position"))
+            .ToList();
+        var outerIf = PositionOf(source, "if (Flag)");
+        var innerIf = PositionOf(source, "if (not Flag)");
+        await Assert.That(ifPositions).Contains(outerIf).Because(capture.Dump());
+        await Assert.That(ifPositions).Contains(innerIf).Because(capture.Dump());
+    }
 }

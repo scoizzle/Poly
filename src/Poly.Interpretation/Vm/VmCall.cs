@@ -183,13 +183,15 @@ internal static class VmCall {
         VmState state, Action<VmState> function, ReadOnlySpan<long> args, int closureHandle) {
         var activity = VmTracer.EnterCall(state, function, args);
         try {
-            return InvokeCore(state, function, args, closureHandle);
+            var result = InvokeCore(state, function, args, closureHandle);
+            VmTracer.RecordReturn(state, activity, result);
+            return result;
         }
         catch (Exception exception) when (VmTracer.RecordFault(activity, exception)) {
             throw;
         }
         finally {
-            VmTracer.ExitCall(activity);
+            VmTracer.ExitCall(state, activity);
         }
     }
 }

@@ -242,7 +242,7 @@ public sealed class TemporalGoldenTests {
                 return "null";
             case Node:
                 var parts = node.GetType().GetProperties()
-                    .Where(p => p.Name is not ("Id" or "Children" or "Line" or "Col" or "Position" or "EqualityContract") && p.GetIndexParameters().Length == 0)
+                    .Where(p => p.Name is not ("Id" or "Location" or "Children" or "Line" or "Col" or "Position" or "EqualityContract") && p.GetIndexParameters().Length == 0)
                     .Select(p => $"{p.Name}={Dump(p.GetValue(node))}");
                 return $"{node.GetType().Name}({string.Join(", ", parts)})";
             case string text:

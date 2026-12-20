@@ -59,7 +59,7 @@ public sealed partial class EffectLoweringPass {
                 new Block([new ContinueStatement()])));
         }
         foreach (var sub in e.Body) {
-            var lowered = bodyPass.Route(sub);
+            var lowered = bodyPass.RoutePlaced(sub);
             CollectNode(loopBody, loopLocals, lowered);
         }
 

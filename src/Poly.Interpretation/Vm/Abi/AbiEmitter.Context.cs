@@ -768,6 +768,18 @@ public static partial class AbiEmitter {
         private readonly List<VariableLayout> _variableLayouts = new();
         public IReadOnlyList<VariableLayout> VariableLayouts => _variableLayouts;
 
+        /// <summary>The frame's named slots for the tracer: each parameter at its frame slot
+        /// (after a receiver slot when there is one), then the declared locals.</summary>
+        internal IReadOnlyList<VariableLayout> FrameLayout(IReadOnlyList<Parameter> parameters) {
+            var layout = new List<VariableLayout>(parameters.Count + _variableLayouts.Count);
+            foreach (var parameter in parameters) {
+                if (TryGetParameterSlot(parameter, out var index))
+                    layout.Add(new VariableLayout(parameter.Name, index - ParamSlotOffset, NeedsCellParameter(parameter)));
+            }
+            layout.AddRange(_variableLayouts);
+            return layout;
+        }
+
         public bool IsDeclared(Variable v) =>
             TryGetVariable(v, out _);
 

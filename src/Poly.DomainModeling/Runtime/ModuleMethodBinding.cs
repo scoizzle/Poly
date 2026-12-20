@@ -45,7 +45,7 @@ internal static class ModuleMethodBinding {
             if (problem is not null)
                 return node;
             Node Recurse(Node n) => BindTyped(n);
-            return node switch {
+            var rebuilt = node switch {
                 Block b => new Block(
                     b.Nodes.Select(Recurse),
                     b.Variables.Select(Recurse)),
@@ -102,6 +102,10 @@ internal static class ModuleMethodBinding {
                     or OptionalTypeReference or CollectionTypeReference or MapTypeReference => node,
                 _ => Fail(node),
             };
+            // A rebuilt statement keeps where it was read from; a bound parameter is the method's own node.
+            return ReferenceEquals(rebuilt, node) || node.Location is null || rebuilt is Parameter
+                ? rebuilt
+                : rebuilt with { Location = node.Location };
         }
         var bound = BindTyped(body);
         if (problem is not null)

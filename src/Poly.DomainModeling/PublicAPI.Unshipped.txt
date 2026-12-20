@@ -4387,18 +4387,18 @@ Poly.DomainModeling.Ontology.EntityMemberRef.Kind.get -> Poly.DomainModeling.Ont
 Poly.DomainModeling.Ontology.EntityMemberRef.Kind.init -> void
 Poly.DomainModeling.Ontology.EntityMemberRef.Name.get -> string!
 Poly.DomainModeling.Ontology.EntityMemberRef.Name.init -> void
-Poly.DomainModeling.Ontology.FunctionCall.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! Arguments, out Poly.DomainModeling.Ontology.SourcePosition? Position) -> void
-Poly.DomainModeling.Ontology.FunctionCall.FunctionCall(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! Arguments, Poly.DomainModeling.Ontology.SourcePosition? Position = null) -> void
-Poly.DomainModeling.Ontology.FunctionCall.Position.get -> Poly.DomainModeling.Ontology.SourcePosition?
-Poly.DomainModeling.Ontology.FunctionCall.Position.init -> void
-Poly.DomainModeling.Ontology.Literal.Deconstruct(out object? Value, out Poly.DomainModeling.Ontology.DomainTypeReference? TypeHint, out Poly.DomainModeling.Ontology.SourcePosition? Position) -> void
-Poly.DomainModeling.Ontology.Literal.Literal(object? Value, Poly.DomainModeling.Ontology.DomainTypeReference? TypeHint = null, Poly.DomainModeling.Ontology.SourcePosition? Position = null) -> void
-Poly.DomainModeling.Ontology.Literal.Position.get -> Poly.DomainModeling.Ontology.SourcePosition?
-Poly.DomainModeling.Ontology.Literal.Position.init -> void
-Poly.DomainModeling.Ontology.MatchExpr.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! Arms, out Poly.DomainModeling.Ontology.DomainExpression! Else, out Poly.DomainModeling.Ontology.SourcePosition? Position) -> void
-Poly.DomainModeling.Ontology.MatchExpr.MatchExpr(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! Arms, Poly.DomainModeling.Ontology.DomainExpression! Else, Poly.DomainModeling.Ontology.SourcePosition? Position = null) -> void
-Poly.DomainModeling.Ontology.MatchExpr.Position.get -> Poly.DomainModeling.Ontology.SourcePosition?
-Poly.DomainModeling.Ontology.MatchExpr.Position.init -> void
+*REMOVED*Poly.DomainModeling.Ontology.FunctionCall.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! Arguments, out Poly.DomainModeling.Ontology.SourcePosition? Position) -> void
+*REMOVED*Poly.DomainModeling.Ontology.FunctionCall.FunctionCall(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! Arguments, Poly.DomainModeling.Ontology.SourcePosition? Position = null) -> void
+*REMOVED*Poly.DomainModeling.Ontology.FunctionCall.Position.get -> Poly.DomainModeling.Ontology.SourcePosition?
+*REMOVED*Poly.DomainModeling.Ontology.FunctionCall.Position.init -> void
+*REMOVED*Poly.DomainModeling.Ontology.Literal.Deconstruct(out object? Value, out Poly.DomainModeling.Ontology.DomainTypeReference? TypeHint, out Poly.DomainModeling.Ontology.SourcePosition? Position) -> void
+*REMOVED*Poly.DomainModeling.Ontology.Literal.Literal(object? Value, Poly.DomainModeling.Ontology.DomainTypeReference? TypeHint = null, Poly.DomainModeling.Ontology.SourcePosition? Position = null) -> void
+*REMOVED*Poly.DomainModeling.Ontology.Literal.Position.get -> Poly.DomainModeling.Ontology.SourcePosition?
+*REMOVED*Poly.DomainModeling.Ontology.Literal.Position.init -> void
+*REMOVED*Poly.DomainModeling.Ontology.MatchExpr.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! Arms, out Poly.DomainModeling.Ontology.DomainExpression! Else, out Poly.DomainModeling.Ontology.SourcePosition? Position) -> void
+*REMOVED*Poly.DomainModeling.Ontology.MatchExpr.MatchExpr(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! Arms, Poly.DomainModeling.Ontology.DomainExpression! Else, Poly.DomainModeling.Ontology.SourcePosition? Position = null) -> void
+*REMOVED*Poly.DomainModeling.Ontology.MatchExpr.Position.get -> Poly.DomainModeling.Ontology.SourcePosition?
+*REMOVED*Poly.DomainModeling.Ontology.MatchExpr.Position.init -> void
 Poly.DomainModeling.Ontology.NumberText
 Poly.DomainModeling.Ontology.OrderedMember
 Poly.DomainModeling.Ontology.OrderedMember.Deconstruct(out Poly.DomainModeling.Ontology.EntityMemberKind Kind, out Poly.AbstractSyntax.Node! Node) -> void
@@ -4409,16 +4409,16 @@ Poly.DomainModeling.Ontology.OrderedMember.Node.get -> Poly.AbstractSyntax.Node!
 Poly.DomainModeling.Ontology.OrderedMember.Node.init -> void
 Poly.DomainModeling.Ontology.OrderedMember.OrderedMember() -> void
 Poly.DomainModeling.Ontology.OrderedMember.OrderedMember(Poly.DomainModeling.Ontology.EntityMemberKind Kind, Poly.AbstractSyntax.Node! Node) -> void
-Poly.DomainModeling.Ontology.SourcePosition
-Poly.DomainModeling.Ontology.SourcePosition.Column.get -> int
-Poly.DomainModeling.Ontology.SourcePosition.Column.init -> void
-Poly.DomainModeling.Ontology.SourcePosition.Deconstruct(out int Line, out int Column) -> void
-Poly.DomainModeling.Ontology.SourcePosition.Equals(Poly.DomainModeling.Ontology.SourcePosition other) -> bool
-Poly.DomainModeling.Ontology.SourcePosition.IsPlaced.get -> bool
-Poly.DomainModeling.Ontology.SourcePosition.Line.get -> int
-Poly.DomainModeling.Ontology.SourcePosition.Line.init -> void
-Poly.DomainModeling.Ontology.SourcePosition.SourcePosition() -> void
-Poly.DomainModeling.Ontology.SourcePosition.SourcePosition(int Line, int Column) -> void
+*REMOVED*Poly.DomainModeling.Ontology.SourcePosition
+*REMOVED*Poly.DomainModeling.Ontology.SourcePosition.Column.get -> int
+*REMOVED*Poly.DomainModeling.Ontology.SourcePosition.Column.init -> void
+*REMOVED*Poly.DomainModeling.Ontology.SourcePosition.Deconstruct(out int Line, out int Column) -> void
+*REMOVED*Poly.DomainModeling.Ontology.SourcePosition.Equals(Poly.DomainModeling.Ontology.SourcePosition other) -> bool
+*REMOVED*Poly.DomainModeling.Ontology.SourcePosition.IsPlaced.get -> bool
+*REMOVED*Poly.DomainModeling.Ontology.SourcePosition.Line.get -> int
+*REMOVED*Poly.DomainModeling.Ontology.SourcePosition.Line.init -> void
+*REMOVED*Poly.DomainModeling.Ontology.SourcePosition.SourcePosition() -> void
+*REMOVED*Poly.DomainModeling.Ontology.SourcePosition.SourcePosition(int Line, int Column) -> void
 const Poly.DomainModeling.Analysis.ExactNumber.MaxScale = 28 -> int
 override Poly.DomainModeling.Analysis.ExactNumber.Equals(object? obj) -> bool
 override Poly.DomainModeling.Analysis.ExactNumber.GetHashCode() -> int
@@ -4443,7 +4443,7 @@ override Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.GetHashCode() 
 override Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.ToString() -> string!
 override Poly.DomainModeling.Ontology.EntityMemberRef.GetHashCode() -> int
 override Poly.DomainModeling.Ontology.OrderedMember.GetHashCode() -> int
-override Poly.DomainModeling.Ontology.SourcePosition.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Ontology.SourcePosition.GetHashCode() -> int
 override sealed Poly.DomainModeling.Evolution.SetEntityMemberOrderChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
 static Poly.DomainModeling.Analysis.ExactNumber.TryParseDecimalText(string! text) -> Poly.DomainModeling.Analysis.ExactNumber?
 static Poly.DomainModeling.Analysis.PolicyNegation.IsMarker(string! policyName) -> bool
@@ -4467,9 +4467,9 @@ static Poly.DomainModeling.Libraries.Temporal.DurationForm.ToKind(Poly.DomainMod
 static Poly.DomainModeling.Libraries.Temporal.DurationUnits.IsUnit(System.ReadOnlySpan<char> text) -> bool
 static Poly.DomainModeling.Libraries.Temporal.DurationUnits.LegalUnits.get -> string!
 static Poly.DomainModeling.Libraries.Temporal.DurationUnits.TryGetUnit(System.ReadOnlySpan<char> text, out Poly.DomainModeling.Libraries.Temporal.DurationUnit unit) -> bool
-static Poly.DomainModeling.Ontology.DomainExpression.Call(string! functionName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! arguments, Poly.DomainModeling.Ontology.SourcePosition? position = null) -> Poly.DomainModeling.Ontology.DomainExpression!
-static Poly.DomainModeling.Ontology.DomainExpression.Literal(object? value, Poly.DomainModeling.Ontology.DomainTypeReference? typeHint = null, Poly.DomainModeling.Ontology.SourcePosition? position = null) -> Poly.DomainModeling.Ontology.DomainExpression!
-static Poly.DomainModeling.Ontology.DomainExpression.Match(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! arms, Poly.DomainModeling.Ontology.DomainExpression! else, Poly.DomainModeling.Ontology.SourcePosition? position = null) -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*static Poly.DomainModeling.Ontology.DomainExpression.Call(string! functionName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! arguments, Poly.DomainModeling.Ontology.SourcePosition? position = null) -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*static Poly.DomainModeling.Ontology.DomainExpression.Literal(object? value, Poly.DomainModeling.Ontology.DomainTypeReference? typeHint = null, Poly.DomainModeling.Ontology.SourcePosition? position = null) -> Poly.DomainModeling.Ontology.DomainExpression!
+*REMOVED*static Poly.DomainModeling.Ontology.DomainExpression.Match(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! arms, Poly.DomainModeling.Ontology.DomainExpression! else, Poly.DomainModeling.Ontology.SourcePosition? position = null) -> Poly.DomainModeling.Ontology.DomainExpression!
 static Poly.DomainModeling.Ontology.EntityDeclarationOrder.Members(Poly.DomainModeling.Ontology.Entity! entity) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.OrderedMember>!
 static Poly.DomainModeling.Ontology.EntityMemberRef.operator !=(Poly.DomainModeling.Ontology.EntityMemberRef left, Poly.DomainModeling.Ontology.EntityMemberRef right) -> bool
 static Poly.DomainModeling.Ontology.EntityMemberRef.operator ==(Poly.DomainModeling.Ontology.EntityMemberRef left, Poly.DomainModeling.Ontology.EntityMemberRef right) -> bool
@@ -4477,16 +4477,16 @@ static Poly.DomainModeling.Ontology.NumberText.Format(object? value) -> string!
 static Poly.DomainModeling.Ontology.NumberText.IsNumber(object? value) -> bool
 static Poly.DomainModeling.Ontology.OrderedMember.operator !=(Poly.DomainModeling.Ontology.OrderedMember left, Poly.DomainModeling.Ontology.OrderedMember right) -> bool
 static Poly.DomainModeling.Ontology.OrderedMember.operator ==(Poly.DomainModeling.Ontology.OrderedMember left, Poly.DomainModeling.Ontology.OrderedMember right) -> bool
-static Poly.DomainModeling.Ontology.SourcePosition.Of(int line, int column) -> Poly.DomainModeling.Ontology.SourcePosition?
-static Poly.DomainModeling.Ontology.SourcePosition.operator !=(Poly.DomainModeling.Ontology.SourcePosition left, Poly.DomainModeling.Ontology.SourcePosition right) -> bool
-static Poly.DomainModeling.Ontology.SourcePosition.operator ==(Poly.DomainModeling.Ontology.SourcePosition left, Poly.DomainModeling.Ontology.SourcePosition right) -> bool
+*REMOVED*static Poly.DomainModeling.Ontology.SourcePosition.Of(int line, int column) -> Poly.DomainModeling.Ontology.SourcePosition?
+*REMOVED*static Poly.DomainModeling.Ontology.SourcePosition.operator !=(Poly.DomainModeling.Ontology.SourcePosition left, Poly.DomainModeling.Ontology.SourcePosition right) -> bool
+*REMOVED*static Poly.DomainModeling.Ontology.SourcePosition.operator ==(Poly.DomainModeling.Ontology.SourcePosition left, Poly.DomainModeling.Ontology.SourcePosition right) -> bool
 static readonly Poly.DomainModeling.Analysis.ExactNumber.MaxMantissa -> System.Numerics.BigInteger
 ~override Poly.DomainModeling.Ontology.EntityMemberRef.Equals(object obj) -> bool
 ~override Poly.DomainModeling.Ontology.EntityMemberRef.ToString() -> string
 ~override Poly.DomainModeling.Ontology.OrderedMember.Equals(object obj) -> bool
 ~override Poly.DomainModeling.Ontology.OrderedMember.ToString() -> string
-~override Poly.DomainModeling.Ontology.SourcePosition.Equals(object obj) -> bool
-~override Poly.DomainModeling.Ontology.SourcePosition.ToString() -> string
+*REMOVED*~override Poly.DomainModeling.Ontology.SourcePosition.Equals(object obj) -> bool
+*REMOVED*~override Poly.DomainModeling.Ontology.SourcePosition.ToString() -> string
 Poly.DomainModeling.Meaning.ExpressionFormRegistry.TemporalVocabularyLoaded.get -> bool
 Poly.DomainModeling.Ontology.Constraints.ConstraintKind.HasPrintForm.get -> bool
 Poly.DomainModeling.Compile.FrontEndChanges.NotUnderstood.get -> Poly.DomainModeling.Compile.NotUnderstoodLedger!
@@ -4495,14 +4495,14 @@ Poly.DomainModeling.Compile.NotUnderstoodEntry
 Poly.DomainModeling.Compile.NotUnderstoodEntry.<Clone>$() -> Poly.DomainModeling.Compile.NotUnderstoodEntry!
 Poly.DomainModeling.Compile.NotUnderstoodEntry.Construct.get -> string!
 Poly.DomainModeling.Compile.NotUnderstoodEntry.Construct.init -> void
-Poly.DomainModeling.Compile.NotUnderstoodEntry.Deconstruct(out string! Member, out string! Construct, out string! Reason, out Poly.DomainModeling.Ontology.SourcePosition? Position) -> void
+*REMOVED*Poly.DomainModeling.Compile.NotUnderstoodEntry.Deconstruct(out string! Member, out string! Construct, out string! Reason, out Poly.DomainModeling.Ontology.SourcePosition? Position) -> void
 Poly.DomainModeling.Compile.NotUnderstoodEntry.Equals(Poly.DomainModeling.Compile.NotUnderstoodEntry? other) -> bool
 override Poly.DomainModeling.Compile.NotUnderstoodEntry.Equals(object? obj) -> bool
 override Poly.DomainModeling.Compile.NotUnderstoodEntry.GetHashCode() -> int
 Poly.DomainModeling.Compile.NotUnderstoodEntry.Member.get -> string!
 Poly.DomainModeling.Compile.NotUnderstoodEntry.Member.init -> void
-Poly.DomainModeling.Compile.NotUnderstoodEntry.NotUnderstoodEntry(string! Member, string! Construct, string! Reason, Poly.DomainModeling.Ontology.SourcePosition? Position = null) -> void
-Poly.DomainModeling.Compile.NotUnderstoodEntry.Position.get -> Poly.DomainModeling.Ontology.SourcePosition?
+*REMOVED*Poly.DomainModeling.Compile.NotUnderstoodEntry.NotUnderstoodEntry(string! Member, string! Construct, string! Reason, Poly.DomainModeling.Ontology.SourcePosition? Position = null) -> void
+*REMOVED*Poly.DomainModeling.Compile.NotUnderstoodEntry.Position.get -> Poly.DomainModeling.Ontology.SourcePosition?
 Poly.DomainModeling.Compile.NotUnderstoodEntry.Position.init -> void
 Poly.DomainModeling.Compile.NotUnderstoodEntry.Reason.get -> string!
 Poly.DomainModeling.Compile.NotUnderstoodEntry.Reason.init -> void
@@ -5103,3 +5103,15 @@ static Poly.DomainModeling.Runtime.Support.RuntimeSupport.Types.get -> System.Co
 *REMOVED*Poly.DomainModeling.Analysis.EntityStructureMetadata.KeyClrType.init -> void
 Poly.DomainModeling.Analysis.EntityStructureMetadata.Deconstruct(out bool IsRoot, out bool HasNaturalKey, out string? KeyPropertyName, out bool HasStages, out string? StageEnumTypeName, out System.Collections.Generic.IReadOnlyDictionary<string!, Poly.DomainModeling.Ontology.Stage!>? StageByName, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CreateSlot!>! CreateSlots, out System.Collections.Generic.IReadOnlySet<string!>! RequiredPropertyNames, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? EnumPropertyNames, out System.Collections.Generic.IReadOnlySet<string!>! EntryAssignedPropertyNames, out string? LifecyclePropertyName, out string? LifecycleEnumTypeName, out System.Collections.Generic.IReadOnlySet<string!>? AssignOnlyPropertyNames, out System.Collections.Generic.IReadOnlySet<string!>? GuardClosedPropertyNames, out System.Collections.Generic.IReadOnlyList<string!>? KeyProperties) -> void
 Poly.DomainModeling.Analysis.EntityStructureMetadata.EntityStructureMetadata(bool IsRoot, bool HasNaturalKey, string? KeyPropertyName, bool HasStages, string? StageEnumTypeName, System.Collections.Generic.IReadOnlyDictionary<string!, Poly.DomainModeling.Ontology.Stage!>? StageByName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CreateSlot!>! CreateSlots, System.Collections.Generic.IReadOnlySet<string!>! RequiredPropertyNames, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? EnumPropertyNames = null, System.Collections.Generic.IReadOnlySet<string!>! EntryAssignedPropertyNames = null, string? LifecyclePropertyName = null, string? LifecycleEnumTypeName = null, System.Collections.Generic.IReadOnlySet<string!>? AssignOnlyPropertyNames = null, System.Collections.Generic.IReadOnlySet<string!>? GuardClosedPropertyNames = null, System.Collections.Generic.IReadOnlyList<string!>? KeyProperties = null) -> void
+Poly.DomainModeling.Compile.NotUnderstoodEntry.Deconstruct(out string! Member, out string! Construct, out string! Reason, out Poly.AbstractSyntax.SourceLocation? Position) -> void
+Poly.DomainModeling.Compile.NotUnderstoodEntry.NotUnderstoodEntry(string! Member, string! Construct, string! Reason, Poly.AbstractSyntax.SourceLocation? Position = null) -> void
+Poly.DomainModeling.Compile.NotUnderstoodEntry.Position.get -> Poly.AbstractSyntax.SourceLocation?
+Poly.DomainModeling.Ontology.Literal.Deconstruct(out object? Value, out Poly.DomainModeling.Ontology.DomainTypeReference? TypeHint) -> void
+Poly.DomainModeling.Ontology.Literal.Literal(object? Value, Poly.DomainModeling.Ontology.DomainTypeReference? TypeHint = null) -> void
+static Poly.DomainModeling.Ontology.DomainExpression.Literal(object? value, Poly.DomainModeling.Ontology.DomainTypeReference? typeHint = null) -> Poly.DomainModeling.Ontology.DomainExpression!
+Poly.DomainModeling.Ontology.MatchExpr.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! Arms, out Poly.DomainModeling.Ontology.DomainExpression! Else) -> void
+Poly.DomainModeling.Ontology.MatchExpr.MatchExpr(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! Arms, Poly.DomainModeling.Ontology.DomainExpression! Else) -> void
+Poly.DomainModeling.Ontology.FunctionCall.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! Arguments) -> void
+Poly.DomainModeling.Ontology.FunctionCall.FunctionCall(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! Arguments) -> void
+static Poly.DomainModeling.Ontology.DomainExpression.Match(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! arms, Poly.DomainModeling.Ontology.DomainExpression! else) -> Poly.DomainModeling.Ontology.DomainExpression!
+static Poly.DomainModeling.Ontology.DomainExpression.Call(string! functionName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! arguments) -> Poly.DomainModeling.Ontology.DomainExpression!

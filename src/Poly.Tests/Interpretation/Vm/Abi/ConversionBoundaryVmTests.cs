@@ -30,6 +30,34 @@ public class ConversionBoundaryVmTests {
         public class Ob<T> { public Ob() { } public object Obj(T v) { return v; } public object Arrow(T v) => v; }
         public class Om<T> { public T Value; public Om() { } public object Obj() { return this.Value; } }
         public class Bx<T> { public Bx() { } public T Def() { return default; } public T DefOf() => default(T); }
+        public class Pg<T> { public Pg() { } public T P => default; }
+        public class Lr<T> { public Lr() { } public List<T> L() { return default; } public T[] A() { return default; } public T? N() { return default; } }
+        public class NgP { public NgP() { } public string S => default; public int I => default; public object O() { return default; } }
+        public class Sweep {
+            public Sweep() { }
+            public int IF = default; public string SR = default;
+            public int PI { get; set; } = default; public string PR { get; set; } = default;
+            public int GI { get => default; }
+            public int Arrow() => default; public string SArrow() => default; public int Block() { return default; }
+            public int CondBoth(bool b) => b ? default : default; public int CondTyped(bool b) => b ? default : 5;
+            public string CondRef(bool b) => b ? "x" : default; public int Coal(int? x) => x ?? default;
+            public void OutParam(out int x) { x = default; } public int UseOut() { this.OutParam(out int x); return x; }
+            public int Take(int x) => x; public int UseArg() => this.Take(default);
+            public int TakeRef(string s) => s == null ? 1 : 0; public int UseRefArg() => this.TakeRef(default);
+        }
+        public class SwB { public int V; public SwB(int v) { this.V = v; } }
+        public class SwC { public int V; public SwC(int v) { this.V = v; } }
+        public record Rw(int X);
+        public class SwD : SwB { public SwD() : base(default) { } }
+        public class SwG<T> {
+            public SwG() { }
+            public static T SF = default; public static int SI = default;
+            public T TF = default; public List<T> TL = default; public T TP { get; set; } = default; public List<T> LP { get; set; } = default;
+            public T Arrow => default; public T Block() { return default; } public T Cond(bool b) => b ? default : default;
+            public T Local() { T x = default; return x; } public T Arg() => this.TakeT(default); public T TakeT(T x) => x;
+            public T? Opt() => default; public List<T> L() { return default; } public Dictionary<string, T> D() { return default; }
+            public void Out(out T x) { x = default; }
+        }
         public class AsyncHost {
             public AsyncHost() { }
             public async System.Threading.Tasks.Task<double> AD(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; } public async System.Threading.Tasks.Task<int?> AI(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; }
@@ -135,6 +163,62 @@ public class ConversionBoundaryVmTests {
     [Arguments("var o = new Om<int>(); o.Value = 5; return (int)o.Obj();", 5L)]
     [Arguments("return new Bx<string>().Def() == null ? 1 : 0;", 1L)]
     [Arguments("return new Bx<int?>().Def() ?? -1;", -1L)]
+    [Arguments("return new Pg<string>().P == null ? 1 : 0;", 1L)]
+    [Arguments("return new Pg<int?>().P ?? -1;", -1L)]
+    [Arguments("return new Lr<int>().L() == null ? 1 : 0;", 1L)]
+    [Arguments("return new Lr<int>().A() == null ? 1 : 0;", 1L)]
+    [Arguments("return new Lr<string>().N() == null ? 1 : 0;", 1L)]
+    [Arguments("return new NgP().S == null ? 1 : 0;", 1L)]
+    [Arguments("return new NgP().I;", 0L)]
+    [Arguments("return new NgP().O() == null ? 1 : 0;", 1L)]
+    // Sweep: every contextual default site (initializers, expression bodies, arguments, conditionals, equality, coalesce, out, array elements).
+    [Arguments("return SwG<int>.SF;", 0L)]
+    [Arguments("return SwG<string>.SF == null ? 1 : 0;", 1L)]
+    [Arguments("return SwG<int>.SI;", 0L)]
+    [Arguments("var s = new Sweep(); return s.IF;", 0L)]
+    [Arguments("var s = new Sweep(); return s.SR == null ? 1 : 0;", 1L)]
+    [Arguments("var s = new Sweep(); return s.PI;", 0L)]
+    [Arguments("var s = new Sweep(); return s.PR == null ? 1 : 0;", 1L)]
+    [Arguments("return new Sweep().GI;", 0L)]
+    [Arguments("return new Sweep().Arrow();", 0L)]
+    [Arguments("return new Sweep().SArrow() == null ? 1 : 0;", 1L)]
+    [Arguments("return new Sweep().Block();", 0L)]
+    [Arguments("return new Sweep().CondBoth(true);", 0L)]
+    [Arguments("return new Sweep().CondTyped(true);", 0L)]
+    [Arguments("return new Sweep().CondRef(false) == null ? 1 : 0;", 1L)]
+    [Arguments("return new Sweep().Coal(null);", 0L)]
+    [Arguments("return new Sweep().UseOut();", 0L)]
+    [Arguments("return new Sweep().UseArg();", 0L)]
+    [Arguments("return new Sweep().UseRefArg();", 1L)]
+    [Arguments("return new SwD().V;", 0L)]
+    [Arguments("return new SwC(default).V;", 0L)]
+    [Arguments("var r = new Rw(1); var w = r with { X = default }; return w.X;", 0L)]
+    [Arguments("return new SwG<string>().TF == null ? 1 : 0;", 1L)]
+    [Arguments("return new SwG<int>().TF;", 0L)]
+    [Arguments("return new SwG<int>().TL == null ? 1 : 0;", 1L)]
+    [Arguments("return new SwG<int>().TP;", 0L)]
+    [Arguments("return new SwG<int>().LP == null ? 1 : 0;", 1L)]
+    [Arguments("return new SwG<string>().Arrow == null ? 1 : 0;", 1L)]
+    [Arguments("return new SwG<int?>().Block() ?? -1;", -1L)]
+    [Arguments("return new SwG<int?>().Cond(true) ?? -1;", -1L)]
+    [Arguments("return new SwG<string>().Local() == null ? 1 : 0;", 1L)]
+    [Arguments("return new SwG<string>().Opt() == null ? 1 : 0;", 1L)]
+    [Arguments("return new SwG<int?>().Opt() == null ? 1 : 0;", 1L)]
+    [Arguments("return new SwG<string>().Arg() == null ? 1 : 0;", 1L)]
+    [Arguments("string x; new SwG<string>().Out(out string x); return x == null ? 1 : 0;", 1L)]
+    [Arguments("return new SwG<int>().L() == null ? 1 : 0;", 1L)]
+    [Arguments("return new SwG<int>().D() == null ? 1 : 0;", 1L)]
+    [Arguments("return new SwG<int?>().TF == null ? 1 : 0;", 1L)]
+    [Arguments("return new SwG<int?>().TP == null ? 1 : 0;", 1L)]
+    [Arguments("var a = new int[2]; a[0] = default; return a[0];", 0L)]
+    [Arguments("var a = new string[2]; a[0] = default; return a[0] == null ? 1 : 0;", 1L)]
+    [Arguments("var a = new int[2]; a[0] = 5; return a[default];", 5L)]
+    [Arguments("var l = new List<int>(); l.Add(5); return l[default];", 5L)]
+    [Arguments("return default == 0 ? 1 : 0;", 1L)]
+    [Arguments("return default != 5 ? 1 : 0;", 1L)]
+    [Arguments("System.Func<int, int> f = (int b) => b > 0 ? default : 5; return f(1);", 0L)]
+    [Arguments("System.Func<int, int> f = (int x) => x; return f(default);", 0L)]
+    [Arguments("System.Func<int?, int> f = (int? x) => x ?? default; return f(null);", 0L)]
     // Getters and their field/list backing shapes.
     [Arguments("var p = new GetterP(); return (int)p.P;", 3L)]
     [Arguments("var o = new Ord(); o.Add(3); o.Add(4); return o.Lines.Count;", 2L)]

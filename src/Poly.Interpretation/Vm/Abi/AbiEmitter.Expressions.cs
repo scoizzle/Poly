@@ -877,7 +877,9 @@ public static partial class AbiEmitter {
             closedOwner: ClosedOwnerForType(property.DeclaringTypeDefinition as AstTypeDefinition, ctx));
         if (table is null)
             throw new VmCompileRejectedException(
-                $"property getter '{property.Name}' could not be compiled. {Reason(rejection)}");
+                $"property getter '{property.Name}' could not be compiled. {Reason(rejection)}",
+                rejection,
+                at: rejection is VmCompileRejectedException { At: { } rejectedAt } ? rejectedAt : body);
         var inits = new List<Expression>();
         if (!property.IsStatic) {
             if (receiverWord is null)
@@ -1238,6 +1240,7 @@ public static partial class AbiEmitter {
         if (TargetSyntaxType(t.TargetTypeReference, t, ctx) is { } syntaxTarget)
             return EmitSyntaxTypeCast(t, syntaxTarget, ctx);
         var targetType = ResolveClrType(t.TargetTypeReference, t, ctx)
+            ?? OwnerGenericParameterOf(t.TargetTypeReference, ctx.ClosedOwnerType, ctx.Analysis?.TypeSystem).ClosedClr
             ?? throw new VmCompileRejectedException("TypeCast target type is unresolved.", at: t);
         var targetForm = LocalType.Of(targetType);
         // `(T?)null` is absent. The operand's word is 0, and a bare 0 in a slot read at the
@@ -1348,9 +1351,20 @@ public static partial class AbiEmitter {
 
     /// <summary>Default of the resolved type (0 / false / ABI null / heap default struct).</summary>
     private static Expression EmitDefault(Default d, Context ctx) {
-        var target = ResolveClrType(d.TargetType, d, ctx)
-            ?? OwnerGenericParameterOf(d.TargetType, ctx.ClosedOwnerType).ClosedClr
-            ?? throw new VmCompileRejectedException(
+        var system = ctx.Analysis?.TypeSystem;
+        var ownerType = OwnerGenericParameterOf(d.TargetType, ctx.ClosedOwnerType, system);
+        var target = ResolveClrType(d.TargetType, d, ctx) ?? ownerType.ClosedClr;
+        if (target is null && ownerType.IsErased) {
+            if (d.TargetType is OptionalTypeReference optional
+                && OwnerGenericParameterOf(optional.InnerType, ctx.ClosedOwnerType, system).ClosedClr is { } inner)
+                target = inner.IsValueType && Nullable.GetUnderlyingType(inner) is null
+                    ? typeof(Nullable<>).MakeGenericType(inner)
+                    : inner;
+            else if (d.TargetType is NamedTypeReference or CollectionTypeReference or UnionTypeReference)
+                return Assign(ctx.Reserve().Read, Constant(0L));
+        }
+        if (target is null)
+            throw new VmCompileRejectedException(
                 "cannot resolve the target type of 'default'.", at: d);
         if (Nullable.GetUnderlyingType(target) is not null) {
             var nullableSlot = ctx.Reserve(target);

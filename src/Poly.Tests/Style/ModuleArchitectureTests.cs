@@ -37,36 +37,48 @@ namespace Poly.Tests.Style;
 public class ModuleArchitectureTests {
     private static readonly string Repo = FindRepoRoot();
 
-    /// <summary>Target layering, lowest first. Equal ranks are sibling extensions/hosts (or an app).</summary>
-    private static readonly Dictionary<string, int> Rank = new(StringComparer.Ordinal) {
-        ["Grammar"] = 1,
-        ["Introspection"] = 2,
-        ["AbstractSyntax"] = 3,
-        ["Interpretation"] = 5,
-        ["DomainModeling"] = 6,
-        ["CSharp"] = 7,
-        ["Dsl"] = 7,
-        ["Storage"] = 7,
-        ["Extension"] = 7,
-        ["TestGeneration"] = 7,
-        ["Product"] = 7,
-        ["Http"] = 7,
-        ["Posix"] = 7,
-        // Reserved verification row (not built): independently checks proposed rules and returns
-        // typed verified/unverified evidence; promotion writes only through DomainModeling.Evolution.
-        ["Verification"] = 8,
-        ["Compile"] = 9,
-        ["DslCompiler"] = 10,
-        ["Mcp"] = 10,
-        ["Root"] = 11,
-        ["Benchmarks"] = 12,
-        ["Demo"] = 12,
-    };
+    /// <summary>Explicit allowed module edges; a module key may reference only its listed targets (self included).</summary>
+    private static readonly Dictionary<string, HashSet<string>> AllowedEdges = BuildAllowedEdges();
 
-    /// <summary>Modules Http and Posix may reference: DomainModeling and every module below it.</summary>
-    private static readonly HashSet<string> DomainModelingAndBelow = new(StringComparer.Ordinal) {
-        "Grammar", "Introspection", "AbstractSyntax", "Interpretation", "DomainModeling",
-    };
+    private static Dictionary<string, HashSet<string>> BuildAllowedEdges() {
+        string[] core = ["Grammar", "Introspection", "AbstractSyntax", "Interpretation", "DomainModeling"];
+        string[] extensions = [
+            "CSharp", "Dsl", "Storage", "Storage.Sqlite", "Storage.SqlServer", "Storage.MySql",
+            "TestGeneration", "Product", "Http", "Posix",
+        ];
+        static HashSet<string> Edges(params string[] targets) => new(targets, StringComparer.Ordinal);
+        HashSet<string> AllBelow(params string[] extra) => Edges([.. core, .. extensions, .. extra]);
+
+        return new Dictionary<string, HashSet<string>>(StringComparer.Ordinal) {
+            ["Grammar"] = Edges("Grammar"),
+            ["Introspection"] = Edges("Introspection"),
+            ["AbstractSyntax"] = Edges("Introspection", "AbstractSyntax"),
+            ["Interpretation"] = Edges("Introspection", "AbstractSyntax", "Interpretation"),
+            ["DomainModeling"] = Edges("Introspection", "AbstractSyntax", "Interpretation", "DomainModeling"),
+            // Reserved verification row (not built): independently checks proposed rules and returns
+            // typed verified/unverified evidence; promotion writes only through DomainModeling.Evolution.
+            ["Verification"] = Edges("Grammar", "Introspection", "AbstractSyntax", "Interpretation", "DomainModeling", "Verification"),
+            ["CSharp"] = Edges("DomainModeling", "Grammar", "Interpretation", "Introspection", "AbstractSyntax", "CSharp"),
+            ["Dsl"] = Edges("DomainModeling", "Grammar", "Introspection", "AbstractSyntax", "Dsl"),
+            ["Storage"] = Edges("DomainModeling", "Interpretation", "Introspection", "AbstractSyntax", "Storage"),
+            ["Storage.Sqlite"] = Edges("DomainModeling", "Storage", "Storage.Sqlite"),
+            ["Storage.SqlServer"] = Edges("DomainModeling", "Storage", "Storage.SqlServer"),
+            ["Storage.MySql"] = Edges("DomainModeling", "Storage", "Storage.MySql"),
+            ["TestGeneration"] = Edges("DomainModeling", "CSharp", "AbstractSyntax", "TestGeneration"),
+            ["Product"] = Edges(
+                "DomainModeling", "CSharp", "Storage", "Storage.Sqlite", "Storage.SqlServer", "Http", "Posix",
+                "TestGeneration", "Interpretation", "Introspection", "AbstractSyntax", "Product"),
+            ["Http"] = Edges("DomainModeling", "AbstractSyntax", "Http"),
+            ["Posix"] = Edges("DomainModeling", "Posix"),
+            ["Compile"] = AllBelow("Verification", "Compile"),
+            ["DslCompiler"] = AllBelow("Verification", "Compile", "DslCompiler"),
+            ["Mcp"] = AllBelow("Verification", "Compile", "Mcp"),
+            ["Root"] = AllBelow("Verification", "Compile", "DslCompiler", "Mcp", "Root"),
+            ["Benchmarks"] = AllBelow("Verification", "Compile", "DslCompiler", "Mcp", "Root", "Benchmarks"),
+            ["Demo"] = AllBelow("Verification", "Compile", "DslCompiler", "Mcp", "Root", "Demo"),
+            ["Tests"] = AllBelow("Verification", "Compile", "DslCompiler", "Mcp", "Root", "Benchmarks", "Demo", "Tests"),
+        };
+    }
 
     private static readonly HashSet<string> TestProjects = new(StringComparer.Ordinal) {
         "Poly.Tests",
@@ -116,23 +128,18 @@ public class ModuleArchitectureTests {
                     offenders.Add(executableViolation);
                     continue;
                 }
-                if (source == "Grammar") {
-                    offenders.Add($"{project.RelativePath} -> {target.RelativePath}: Grammar references only Grammar/BCL");
-                    continue;
-                }
-                if (source is "Http" or "Posix" && !DomainModelingAndBelow.Contains(target.Module!)) {
-                    offenders.Add($"{project.RelativePath} -> {target.RelativePath}: {source} references only DomainModeling and modules below it");
-                    continue;
-                }
-                var sourceRank = ModuleRank(source!);
-                var targetRank = ModuleRank(target.Module!);
-                if (targetRank > sourceRank)
-                    offenders.Add($"{project.RelativePath} -> {target.RelativePath}: references a higher module");
+                if (ProjectReferenceModuleViolation(project, target) is { } moduleViolation)
+                    offenders.Add(moduleViolation);
             }
         }
 
         await Assert.That(string.Join("\n", offenders)).IsEmpty();
     }
+
+    private static string? ProjectReferenceModuleViolation(SolutionProject source, SolutionProject target) =>
+        IsForbidden(source.Module, target.Module)
+            ? $"{source.RelativePath} -> {target.RelativePath}: references a forbidden module"
+            : null;
 
     private static readonly HashSet<string> ClrRuntimeTypes = new(StringComparer.Ordinal) {
         "ActionScope", "ActionScopeToken", "AsyncDomainResult",
@@ -232,7 +239,7 @@ public class ModuleArchitectureTests {
                     offenders.Add($"{relative}: references Poly.Runtime");
             }
         }
-        await Assert.That(Rank.ContainsKey("Runtime")).IsFalse();
+        await Assert.That(AllowedEdges.ContainsKey("Runtime")).IsFalse();
         await Assert.That(string.Join("\n", offenders)).IsEmpty()
             .Because("Poly.Runtime is deleted; no project or reference may reintroduce it");
     }
@@ -414,12 +421,15 @@ public class ModuleArchitectureTests {
     public async Task Guard_ReservesVerificationRowWithoutCreatingAProject() {
         await Assert.That(SolutionProjects().Any(project => project.Name == "Poly.Verification")).IsFalse()
             .Because("Poly.Verification is a reserved placement row, not a built project");
-        await Assert.That(Rank.ContainsKey("Verification")).IsTrue();
-        await Assert.That(Rank["Verification"]).IsGreaterThan(Rank["Interpretation"]);
-        await Assert.That(Rank["Verification"]).IsGreaterThan(Rank["DomainModeling"]);
-        await Assert.That(Rank["Verification"]).IsLessThan(Rank["Compile"]);
-        await Assert.That(Rank["Verification"]).IsLessThan(Rank["DslCompiler"]);
-        await Assert.That(Rank["Verification"]).IsLessThan(Rank["Mcp"]);
+        await Assert.That(AllowedEdges.ContainsKey("Verification")).IsTrue();
+        await Assert.That(IsForbidden("DomainModeling", "Verification")).IsTrue();
+        await Assert.That(IsForbidden("Interpretation", "Verification")).IsTrue();
+        await Assert.That(IsForbidden("Compile", "Verification")).IsFalse();
+        await Assert.That(IsForbidden("DslCompiler", "Verification")).IsFalse();
+        await Assert.That(IsForbidden("Mcp", "Verification")).IsFalse();
+        await Assert.That(IsForbidden("Root", "Verification")).IsFalse();
+        await Assert.That(IsForbidden("Benchmarks", "Verification")).IsFalse();
+        await Assert.That(IsForbidden("Demo", "Verification")).IsFalse();
 
         var lower = SolutionProjects().Single(project => project.Name == "Poly.DomainModeling");
         var lowerProbes = new Dictionary<string, string>(StringComparer.Ordinal) {
@@ -438,6 +448,48 @@ public class ModuleArchitectureTests {
         var hostViolations = ScanProject(host, hostProbes);
         await Assert.That(hostViolations.ContainsKey("Poly.Compilation/GuardVerificationProbe.cs")).IsFalse()
             .Because("hosts sit above the reserved verification row and may reference it later");
+    }
+
+    [Test]
+    public async Task Guard_AllowedEdges_ExplicitTableAcceptsAndRejectsEdges() {
+        (string Owner, string Target)[] denied = [
+            ("Dsl", "Storage"), ("CSharp", "Dsl"), ("Storage", "Storage.Sqlite"),
+        ];
+        foreach (var (owner, target) in denied)
+            await Assert.That(IsForbidden(owner, target)).IsTrue().Because($"{owner} -> {target} is forbidden");
+
+        (string Owner, string Target)[] allowed = [
+            ("Dsl", "DomainModeling"), ("Storage.Sqlite", "Storage"), ("Http", "AbstractSyntax"),
+        ];
+        foreach (var (owner, target) in allowed)
+            await Assert.That(IsForbidden(owner, target)).IsFalse().Because($"{owner} -> {target} is allowed");
+
+        foreach (var module in AllowedEdges.Keys)
+            await Assert.That(IsForbidden(module, module)).IsFalse().Because($"{module} -> {module} is a self reference");
+        _ = Assert.Throws<InvalidOperationException>(() => IsForbidden("Unknown", "Grammar"));
+        _ = Assert.Throws<InvalidOperationException>(() => IsForbidden("Grammar", "Unknown"));
+
+        var dsl = new SolutionProject("Poly.Extensions.Dsl", "src/Poly.Extensions.Dsl/Poly.Extensions.Dsl.csproj", "", "", "Dsl");
+        var storage = new SolutionProject("Poly.Extensions.Storage", "src/Poly.Extensions.Storage/Poly.Extensions.Storage.csproj", "", "", "Storage");
+        var domainModeling = new SolutionProject("Poly.DomainModeling", "src/Poly.DomainModeling/Poly.DomainModeling.csproj", "", "", "DomainModeling");
+        await Assert.That(ProjectReferenceModuleViolation(dsl, storage)).IsNotNull()
+            .Because("a forbidden sibling project reference is an offender");
+        await Assert.That(ProjectReferenceModuleViolation(dsl, domainModeling)).IsNull();
+        await Assert.That(InternalsVisibleToModuleViolation("Poly.Extensions.Dsl", "Dsl", "Poly.Extensions.Storage", "Storage")).IsNotNull()
+            .Because("a forbidden sibling InternalsVisibleTo grant is an offender");
+        await Assert.That(InternalsVisibleToModuleViolation("Poly.Extensions.Dsl", "Dsl", "Poly.DomainModeling", "DomainModeling")).IsNull();
+
+        await Assert.That(ProjectModule("Poly.Extensions.Storage.Sqlite")).IsEqualTo("Storage.Sqlite");
+        await Assert.That(ProjectModule("Poly.Extensions.Storage.SqlServer")).IsEqualTo("Storage.SqlServer");
+        await Assert.That(ProjectModule("Poly.Extensions.Storage.MySql")).IsEqualTo("Storage.MySql");
+        await Assert.That(ModuleOfFile("Poly.Extensions.Storage.Sqlite/SqlitePack.cs")).IsEqualTo("Storage.Sqlite");
+        await Assert.That(ModuleOfFile("Poly.Extensions.Storage.SqlServer/SqlServerPack.cs")).IsEqualTo("Storage.SqlServer");
+        await Assert.That(ModuleOfFile("Poly.Extensions.Storage.MySql/MySqlPack.cs")).IsEqualTo("Storage.MySql");
+        await Assert.That(ModuleOfFile("Poly.Extensions.Storage/StorageModel.cs")).IsEqualTo("Storage");
+        await Assert.That(TargetModule("Poly.Extensions.Storage.Sqlite")).IsEqualTo("Storage.Sqlite");
+        await Assert.That(TargetModule("Poly.Extensions.Storage.SqlServer")).IsEqualTo("Storage.SqlServer");
+        await Assert.That(TargetModule("Poly.Extensions.Storage.MySql")).IsEqualTo("Storage.MySql");
+        await Assert.That(TargetModule("Poly.Extensions.Storage")).IsEqualTo("Storage");
     }
 
     [Test]
@@ -844,14 +896,18 @@ public class ModuleArchitectureTests {
                 offenders.Add($"{sourceName} -> {targetName}: source project not found");
             else if (!projectsByName.TryGetValue(targetName, out var target))
                 offenders.Add($"{sourceName} -> {targetName}: target is not a solution project");
-            else if (ModuleRank(target.Module!) > ModuleRank(source.Module!))
-                offenders.Add($"{sourceName} -> {targetName}: InternalsVisibleTo grants a higher module");
-            else if (source.Module == "Grammar")
-                offenders.Add($"{sourceName} -> {targetName}: Grammar references only Grammar/BCL");
+            else if (InternalsVisibleToModuleViolation(sourceName, source.Module, targetName, target.Module) is { } violation)
+                offenders.Add(violation);
         }
 
         await Assert.That(string.Join("\n", offenders)).IsEmpty();
     }
+
+    private static string? InternalsVisibleToModuleViolation(
+        string sourceName, string? sourceModule, string targetName, string? targetModule) =>
+        IsForbidden(sourceModule, targetModule)
+            ? $"{sourceName} -> {targetName}: InternalsVisibleTo grants a forbidden module"
+            : null;
 
     private static readonly string[] GrammarRequiredFiles = [
         "IToken.cs",
@@ -1210,14 +1266,12 @@ public class ModuleArchitectureTests {
     private static bool IsAnalysisNamespace(string namespaceName) =>
         NamespaceIs(namespaceName, "Poly.AbstractSyntax.Analysis");
 
-    private static bool IsForbidden(string owner, string target) {
-        if (owner == "Grammar")
-            return target != "Grammar";
-        if (owner is "Http" or "Posix")
-            return target != owner && !DomainModelingAndBelow.Contains(target);
-        if (target is "Http" or "Posix" && DomainModelingAndBelow.Contains(owner))
-            return true;
-        return ModuleRank(target) > ModuleRank(owner);
+    private static bool IsForbidden(string? owner, string? target) {
+        if (owner is null || !AllowedEdges.TryGetValue(owner, out var allowed))
+            throw new InvalidOperationException($"Unmapped module '{owner ?? "<null>"}'");
+        if (target is null || !AllowedEdges.ContainsKey(target))
+            throw new InvalidOperationException($"Unmapped module '{target ?? "<null>"}'");
+        return !allowed.Contains(target);
     }
 
     private sealed record SolutionProject(string Name, string RelativePath, string FullPath, string Directory, string? Module);
@@ -1251,6 +1305,9 @@ public class ModuleArchitectureTests {
         "Poly.Extensions.Dsl" => "Dsl",
         "Poly.Extensions.TestGeneration" => "TestGeneration",
         "Poly.Extensions.Storage" => "Storage",
+        "Poly.Extensions.Storage.Sqlite" => "Storage.Sqlite",
+        "Poly.Extensions.Storage.SqlServer" => "Storage.SqlServer",
+        "Poly.Extensions.Storage.MySql" => "Storage.MySql",
         "Poly.Extensions.Product" => "Product",
         "Poly.Extensions.Http" => "Http",
         "Poly.Extensions.Posix" => "Posix",
@@ -1262,13 +1319,8 @@ public class ModuleArchitectureTests {
         "Poly.Tests" or "Poly.IntegrationTests" => "Tests",
         "Poly.Benchmarks" => "Benchmarks",
         "Poly.Demo" or "Poly.Demo.Shared" or "Poly.Demo.Web" or "Poly.RestApi" => "Demo",
-        _ when projectName.StartsWith("Poly.Extensions.Storage.", StringComparison.Ordinal) => "Extension",
-        _ when projectName.StartsWith("Poly.Packs.", StringComparison.Ordinal) => "Extension",
         _ => null,
     };
-
-    private static int ModuleRank(string module) =>
-        Rank.TryGetValue(module, out var rank) ? rank : throw new InvalidOperationException($"Unmapped module '{module}'");
 
     private static IEnumerable<string> SourceFiles(string directory) {
         if (!System.IO.Directory.Exists(directory))
@@ -1293,8 +1345,10 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly.Extensions.CSharp/", StringComparison.Ordinal)) return "CSharp";
         if (logicalPath.StartsWith("Poly.Extensions.Dsl/", StringComparison.Ordinal)) return "Dsl";
         if (logicalPath.StartsWith("Poly.Extensions.TestGeneration/", StringComparison.Ordinal)) return "TestGeneration";
+        if (logicalPath.StartsWith("Poly.Extensions.Storage.Sqlite/", StringComparison.Ordinal)) return "Storage.Sqlite";
+        if (logicalPath.StartsWith("Poly.Extensions.Storage.SqlServer/", StringComparison.Ordinal)) return "Storage.SqlServer";
+        if (logicalPath.StartsWith("Poly.Extensions.Storage.MySql/", StringComparison.Ordinal)) return "Storage.MySql";
         if (logicalPath.StartsWith("Poly.Extensions.Storage/", StringComparison.Ordinal)) return "Storage";
-        if (logicalPath.StartsWith("Poly.Extensions.Storage.", StringComparison.Ordinal)) return "Extension";
         if (logicalPath.StartsWith("Poly.Extensions.Product/", StringComparison.Ordinal)) return "Product";
         if (logicalPath.StartsWith("Poly.Extensions.Http/", StringComparison.Ordinal)) return "Http";
         if (logicalPath.StartsWith("Poly.Extensions.Posix/", StringComparison.Ordinal)) return "Posix";
@@ -1307,7 +1361,6 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly.Mcp/", StringComparison.Ordinal)) return "Mcp";
         if (logicalPath.StartsWith("Poly.Compilation/", StringComparison.Ordinal)) return "Compile";
         if (logicalPath.StartsWith("Poly.DslCompiler/", StringComparison.Ordinal)) return "DslCompiler";
-        if (logicalPath.StartsWith("Poly.Packs.", StringComparison.Ordinal)) return "Extension";
         if (logicalPath.StartsWith("Poly/", StringComparison.Ordinal)) return "Root";
         if (logicalPath.StartsWith("Poly.Benchmarks/", StringComparison.Ordinal)) return "Benchmarks";
         if (logicalPath.StartsWith("Poly.Demo/", StringComparison.Ordinal)
@@ -1321,6 +1374,9 @@ public class ModuleArchitectureTests {
         if (NamespaceIs(namespaceName, "Poly.Extensions.CSharp")) return "CSharp";
         if (NamespaceIs(namespaceName, "Poly.Extensions.Dsl")) return "Dsl";
         if (NamespaceIs(namespaceName, "Poly.Extensions.TestGeneration")) return "TestGeneration";
+        if (NamespaceIs(namespaceName, "Poly.Extensions.Storage.Sqlite")) return "Storage.Sqlite";
+        if (NamespaceIs(namespaceName, "Poly.Extensions.Storage.SqlServer")) return "Storage.SqlServer";
+        if (NamespaceIs(namespaceName, "Poly.Extensions.Storage.MySql")) return "Storage.MySql";
         if (NamespaceIs(namespaceName, "Poly.Extensions.Storage")) return "Storage";
         if (NamespaceIs(namespaceName, "Poly.Extensions.Product")) return "Product";
         if (NamespaceIs(namespaceName, "Poly.Extensions.Http")) return "Http";
@@ -1334,7 +1390,6 @@ public class ModuleArchitectureTests {
         if (NamespaceIs(namespaceName, "Poly.Mcp")) return "Mcp";
         if (NamespaceIs(namespaceName, "Poly.Compilation")) return "Compile";
         if (NamespaceIs(namespaceName, "Poly.DslCompiler")) return "DslCompiler";
-        if (NamespaceIs(namespaceName, "Poly.Packs")) return "Extension";
         if (NamespaceIs(namespaceName, "Poly.Hosting")) return "Root";
         return null;
     }

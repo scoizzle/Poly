@@ -54,7 +54,7 @@ Each rule's reason is in `LESSONS.md`.
 |------|-------------|
 | Modules never reference one to their right (`Grammar` → `Introspection` → `AbstractSyntax` → `Interpretation` → `DomainModeling` → extensions → `Compilation` → hosts → `poly`); DomainModeling stays platform-neutral | `ModuleArchitectureTests`; `ProjectReference` graph |
 | Every host is reached through `poly <subcommand>`; no other executable ships | `PolyCommandTests.RootCommand_Subcommands_EqualHostList`; packaging builds one tool |
-| A model change the running software's database cannot follow is refused at build time or ships with a generated migration | Migration test on `hotel.poly`: v1 data survives a v2 image |
+| A model change the running SQLite host's database cannot follow is refused at startup when the existing database's `PRAGMA user_version` differs from the embedded schema id (`MinimalApiGenerator.SchemaId`) or is 0 (no schema id); no build-time refusal and no generated migration; SQL Server and in-memory hosts have no startup check | `Boot_OldSchemaDatabase_ExitsWithClearMessage` and `Boot_DatabaseWithTablesAndNoSchemaId_IsRefused` in `PackOracleTests` (`src/Poly.IntegrationTests/DomainModeling/Packs/PackOracleTests.cs`) |
 | Runtime errors and traces name the `ElementPath` of the DSL element that caused them | Test: a violated rule in the built app reports its `ElementPath` |
 | The Interpreter simulation and the shipped binary agree | Decision-table test run on both for each corpus domain |
 | Analysis answers state their coverage; nothing claims completeness it does not have | Totality test per index walk: every node and effect kind is walked or listed as excluded |

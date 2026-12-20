@@ -23,13 +23,23 @@ public static class SqlServerDefaults {
         registry.OverrideSqlColumnType("String", "nvarchar(max)");
 
         // Numeric types
+        registry.OverrideSqlColumnType("Number", "bigint");
+        registry.OverrideSqlColumnType("Int", "bigint");
+        registry.OverrideSqlColumnType("Int64", "bigint");
+        registry.OverrideSqlColumnType("Int32", "int");
         registry.OverrideSqlColumnType("Boolean", "bit");
         registry.OverrideSqlColumnType("Bool", "bit");
-        registry.OverrideSqlColumnType("Int32", "int");
+        registry.OverrideSqlColumnType("Decimal", "decimal(18,2)");
 
         // Date/time
         registry.OverrideSqlColumnType("DateTime", "datetime2");
         registry.OverrideSqlColumnType("Timestamp", "datetime2");
+        registry.OverrideSqlColumnType("Date", "date");
+        registry.OverrideSqlColumnType("DateOnly", "date");
+        registry.OverrideSqlColumnType("Time", "time");
+        registry.OverrideSqlColumnType("TimeOnly", "time");
+        registry.OverrideSqlColumnType("Duration", "time");
+        registry.OverrideSqlColumnType("TimeSpan", "time");
 
         // Binary
         registry.OverrideSqlColumnType("Binary", "varbinary(max)");
@@ -41,5 +51,7 @@ public static class SqlServerDefaults {
         // Identifier types
         registry.OverrideSqlColumnType("Guid", "uniqueidentifier");
         registry.OverrideSqlColumnType("Uuid", "uniqueidentifier");
+
+        registry.MarkComplete();
     }
 }

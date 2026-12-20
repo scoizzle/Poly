@@ -161,7 +161,8 @@ public static partial class AbiEmitter {
     /// the member's declared CLR type through the one conversion path, then boxed.</summary>
     private static Expression MemberWriteValue(
         Node value, Value compiled, Type memberType, Context ctx) {
-        if (value is Constant { Value: null }) {
+        var effective = ctx.Analysis?.GetNodeReplacement(value) ?? value;
+        if (effective is Constant { Value: null }) {
             if (memberType.IsValueType && Nullable.GetUnderlyingType(memberType) is null)
                 throw new VmCompileRejectedException(
                     $"cannot assign null to a non-nullable value member of type '{memberType.Name}'.", at: value);

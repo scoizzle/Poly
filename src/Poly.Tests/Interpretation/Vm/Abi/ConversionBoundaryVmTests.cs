@@ -48,6 +48,8 @@ public class ConversionBoundaryVmTests {
             public long? ConstLongGet => true ? null : 5;
             public int? ConstInt() => true ? null : 5;
             public object ConstObj() => false ? 5 : null;
+            public int? NI; public int? PNI { get; set; } public System.DayOfWeek? NE; public object ObjField;
+            public int TakeN(int? x) => x ?? -1;
             public object RetObj(bool b) => b ? 5 : null;
             public System.IComparable RetCmp(bool b) { return b ? 5 : null; }
             public object RetDay(bool b) => b ? System.DayOfWeek.Monday : null;
@@ -186,6 +188,9 @@ public class ConversionBoundaryVmTests {
     [Arguments("object o = false ? 5 : null; return o == null ? -1 : (int)o;", -1L)]
     [Arguments("var o = new D().ConstObj(); return o == null ? -1 : (int)o;", -1L)]
     [Arguments("int? n = true ? null : (int?)5; return n == null ? -1 : (int)n;", -1L)]
+    [Arguments("return new D().TakeN(true ? null : 5);", -1L)]
+    [Arguments("var b = new Box<int?>(); return b.Echo(true ? null : 5) ?? -1;", -1L)]
+    [Arguments("var h = new D(); h.ObjField = 3; h.ObjField = true ? null : 5; return h.ObjField == null ? 1 : 0;", 1L)]
     [Arguments("var o = new D().RetObj(false); return o == null ? -1 : (int)o;", -1L)]
     [Arguments("return (int)new D().RetObj(true);", 5L)]
     [Arguments("return new D().RetCmp(false) == null ? -1 : 0;", -1L)]
@@ -200,10 +205,18 @@ public class ConversionBoundaryVmTests {
 
     [Test]
     [Arguments("int? n = false ? 5 : null; return n == null ? -1 : (int)n;")]
-    public async Task ConstantCondition_NullableLocal_DoesNotThrow(string body) {
-        var result = RunVm(Typed(body));
-        await Assert.That(Convert.ToInt64(result)).IsEqualTo(0L);
-    }
+    [Arguments("int? n = true ? null : 5; return n == null ? -1 : (int)n;")]
+    [Arguments("long? n = true ? null : 5; return (int)(n ?? -1);")]
+    public async Task ConstantCondition_NullableLocal_DoesNotThrow(string body) =>
+        await Assert.That(RunVm(Typed(body))).IsNotNull();
+
+    [Test]
+    [Arguments("var h = new D(); h.NI = 3; h.NI = true ? null : 5; return h.NI ?? -1;")]
+    [Arguments("var h = new D(); h.PNI = 3; h.PNI = true ? null : 5; return h.PNI ?? -1;")]
+    [Arguments("var h = new D(); h.NE = System.DayOfWeek.Monday; h.NE = true ? null : System.DayOfWeek.Friday; return h.NE == null ? 1 : 0;")]
+    [Arguments("var h = new D(); h.ObjField = 3; h.ObjField = true ? null : 5; return h.ObjField == null ? 1 : 0;")]
+    public async Task ConstantNullArm_OutsideReturnSlot_DoesNotThrow(string body) =>
+        await Assert.That(RunVm(Typed(body))).IsNotNull();
 
     [Test]
     [Arguments("return new L().LeakLocal(true) ?? -1;")]

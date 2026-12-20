@@ -46,7 +46,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         AnalyzeNode(context, node);
     }
 
-    private sealed record ReturnSlotMetadata(ITypeDefinition Type) : IAnalysisMetadata;
+    internal sealed record ReturnSlotMetadata(ITypeDefinition Type) : IAnalysisMetadata;
 
     private static ITypeDefinition? DeclaredReturnType(AnalysisContext context, MethodDefinitionNode method) {
         var declared = ResolveNodeType(context, method.ReturnType);
@@ -1049,8 +1049,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         else if (cond.IfFalse is Constant { Value: null } && ifTrue is not null
             && (nullArm = NullArmType(context, cond, ifTrue)) is not null)
             ifFalse = nullArm;
-        if (nullArm is not null)
-            return nullArm;
+        if (nullArm is not null) { context.SetMetadata(cond, new ReturnSlotMetadata(nullArm)); return nullArm; }
         // #803: C# lifts the conditional when one arm is T? and the other converts to T,
         // and the conditional's type is then T?. The tree does not state the lift, so
         // analysis names it here; without this the root was the non-nullable arm's type

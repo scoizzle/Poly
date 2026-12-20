@@ -446,8 +446,7 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         var selectedBranch = boolCond ? cond.IfTrue : cond.IfFalse;
         var branchValue = GetConstantValue(context, selectedBranch, parameterValues);
         if (branchValue.HasValue && branchValue.Value is null
-            && context.GetResolvedType(cond) is { } condType
-            && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(condType))
+            && context.GetMetadata<TypeAndMemberResolver.ReturnSlotMetadata>(cond) is not null)
             return FoldResult.NotFoldable;
         return branchValue.HasValue ? FoldResult.Success(branchValue.Value) : FoldResult.NotFoldable;
     }

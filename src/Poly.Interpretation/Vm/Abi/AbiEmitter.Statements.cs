@@ -1420,7 +1420,9 @@ public static partial class AbiEmitter {
                 if (sourceClr is null)
                     throw new VmCompileRejectedException(
                         $"cannot resolve the type of the returned value '{ret.Value}'.", at: ret.Value);
-                var explicitAllowed = sourceClr == typeof(object) && declaredReturn != typeof(object);
+                var explicitAllowed = sourceClr == typeof(object)
+                    && declaredReturn != typeof(object)
+                    && ctx.ClosedOwnerType is { IsClosedGeneric: true };
                 value = sourceClr == declaredReturn
                     ? result.Read
                     : ConvertCompiledWord(result, sourceClr, declaredReturn, ret.Value, ctx, explicitAllowed);

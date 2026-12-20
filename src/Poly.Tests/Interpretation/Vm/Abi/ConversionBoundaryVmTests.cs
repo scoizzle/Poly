@@ -27,6 +27,9 @@ public class ConversionBoundaryVmTests {
             public int Choose(bool b) => b ? 5 : default; public int HasValue(int? v) { return v.HasValue ? 1 : 0; } public int IsNull(object? o) { return o == null ? 1 : 0; }
         }
         public class Box<T> { public Box() { } public T Echo(T v) => v; }
+        public class Ob<T> { public Ob() { } public object Obj(T v) { return v; } public object Arrow(T v) => v; }
+        public class Om<T> { public T Value; public Om() { } public object Obj() { return this.Value; } }
+        public class Bx<T> { public Bx() { } public T Def() { return default; } public T DefOf() => default(T); }
         public class AsyncHost {
             public AsyncHost() { }
             public async System.Threading.Tasks.Task<double> AD(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; } public async System.Threading.Tasks.Task<int?> AI(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; }
@@ -76,6 +79,8 @@ public class ConversionBoundaryVmTests {
     [Arguments("return ((double p) => (int)(p * 2))(5);", 10L)]
     [Arguments("System.Func<float, int> f = (float p) => (int)(p * 2); return f(5);", 10L)]
     [Arguments("System.Func<decimal, int> f = (decimal p) => (int)(p * 2); return f(5);", 10L)]
+    [Arguments("return ((int? p) => p ?? -9)(5);", 5L)]
+    [Arguments("return ((object o) => o == null ? 1 : 0)(5);", 0L)]
     [Arguments("System.Func<int?, int> f = (int? p) => (int)(p ?? -9); return f(5);", 5L)]
     [Arguments("System.Func<object, int> f = (object o) => o == null ? 1 : 0; return f(5);", 0L)]
     [Arguments("var f = (int? p) => p ?? -9; return f(5);", 5L)]
@@ -122,6 +127,14 @@ public class ConversionBoundaryVmTests {
     [Arguments("bool b = false; var p = new P(); return p.IsNull(b ? 5 : default);", 0L)]
     [Arguments("bool b = false; int? n = (int?)(b ? 5 : default); return n.HasValue ? 1 : 0;", 1L)]
     [Arguments("bool b = false; object o = (object)(b ? 5 : default); return o == null ? 1 : 0;", 0L)]
+    // Generic owner returns: erased T parameters read as object; T return defaults resolve from the closed type.
+    [Arguments("return (int)new Ob<int>().Obj(5);", 5L)]
+    [Arguments("return new Ob<int>().Obj(5) == null ? 0 : 1;", 1L)]
+    [Arguments("return new Ob<int>().Arrow(5) == null ? 0 : 1;", 1L)]
+    [Arguments("return (string)new Ob<string>().Obj(\"s\") == \"s\" ? 1 : 0;", 1L)]
+    [Arguments("var o = new Om<int>(); o.Value = 5; return (int)o.Obj();", 5L)]
+    [Arguments("return new Bx<string>().Def() == null ? 1 : 0;", 1L)]
+    [Arguments("return new Bx<int?>().Def() ?? -1;", -1L)]
     // Getters and their field/list backing shapes.
     [Arguments("var p = new GetterP(); return (int)p.P;", 3L)]
     [Arguments("var o = new Ord(); o.Add(3); o.Add(4); return o.Lines.Count;", 2L)]
@@ -152,6 +165,18 @@ public class ConversionBoundaryVmTests {
             thrown = Assert.Throws<VmCompileRejectedException>(
                 () => CSharpInterpreter.Compile(run.Body!, analysis, CompilationMode.Normal));
         }
+        await Assert.That(thrown.At).IsNotNull();
+    }
+
+    [Test]
+    [Arguments("var f = () => { return default; }; return 0;")]
+    public async Task VoidLambdaReturnDefault_FailsClosedWithPosition(string body) {
+        var unit = CSharpScript.ReadUnit(Typed(body));
+        var analysis = CSharpInterpreter.Analyze(unit);
+        await Assert.That(analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var run = unit.Types.SelectMany(t => t.Methods ?? []).Single(m => m.Name == "Run");
+        var thrown = Assert.Throws<VmCompileRejectedException>(
+            () => CSharpInterpreter.Compile(run.Body!, analysis, CompilationMode.Normal));
         await Assert.That(thrown.At).IsNotNull();
     }
 }

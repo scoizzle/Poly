@@ -102,24 +102,35 @@ public static partial class AbiEmitter {
         return value.Then(result);
     }
 
-    /// <summary>The assigned value's CLR type for a member write. A bound parameter use of an owner
-    /// generic parameter has the erased object shape when its generic type reference has no runtime type.</summary>
-    private static Type MemberWriteSourceType(Node value, Context ctx) {
-        if (ctx.StaticClrTypeOf(value) is { } sourceClr)
-            return sourceClr;
-        var declaration = value switch {
-            Variable variable => ctx.BoundParameter(variable) is { } parameter
-                ? ctx.BoundDeclaredParameter(parameter) ?? parameter
-                : null,
-            Parameter parameter => ctx.BoundDeclaredParameter(parameter) ?? parameter,
+    /// <summary>The declared type reference of a bound parameter use or resolved member, when it
+    /// has syntax the analysis did not resolve to a runtime type (an open owner generic parameter).</summary>
+    private static Node? DeclaredTypeReference(Node value, Context ctx) => value switch {
+        Variable variable => ctx.BoundParameter(variable) is { } parameter
+            ? (ctx.BoundDeclaredParameter(parameter) ?? parameter).TypeReference
+            : null,
+        Parameter parameter => (ctx.BoundDeclaredParameter(parameter) ?? parameter).TypeReference,
+        Member member => ctx.Analysis?.GetResolvedMember(member) switch {
+            AstFieldDefinition field => field.Definition.FieldType,
+            AstPropertyDefinition property => property.Definition.MemberType,
             _ => null,
-        };
-        if (declaration?.TypeReference is { } typeReference
-            && OwnerGenericParameterOf(typeReference, ctx.ClosedOwnerType).IsErased)
-            return typeof(object);
-        throw new VmCompileRejectedException(
+        },
+        _ => null,
+    };
+
+    /// <summary>A value's static CLR type, or the erased <c>object</c> shape when its declaration
+    /// is an owner generic parameter. The one rule shared by returns and member writes.</summary>
+    private static Type? SourceClrTypeOrErased(Node value, Context ctx) =>
+        ctx.StaticClrTypeOf(value)
+        ?? (DeclaredTypeReference(value, ctx) is { } typeReference
+            && OwnerGenericParameterOf(typeReference, ctx.ClosedOwnerType).IsErased
+                ? typeof(object)
+                : null);
+
+    /// <summary>The assigned value's CLR type for a member write, through the shared source rule.</summary>
+    private static Type MemberWriteSourceType(Node value, Context ctx) =>
+        SourceClrTypeOrErased(value, ctx)
+        ?? throw new VmCompileRejectedException(
             $"cannot resolve the type of the assigned value '{value}'.", at: value);
-    }
 
     /// <summary>The object a member write stores: the assigned value converted from its analysis type to
     /// the member's declared CLR type through the one conversion path, then boxed.</summary>
@@ -1416,7 +1427,7 @@ public static partial class AbiEmitter {
                     : Constant(0L);
             }
             else {
-                var sourceClr = ctx.StaticClrTypeOf(ret.Value);
+                var sourceClr = SourceClrTypeOrErased(ret.Value, ctx);
                 if (sourceClr is null && ret.Value is Invoke { Delegate: Member member })
                     sourceClr = ctx.Analysis?.GetResolvedMember(member)?.MemberTypeDefinition.GetRuntimeType();
                 if (sourceClr is null)

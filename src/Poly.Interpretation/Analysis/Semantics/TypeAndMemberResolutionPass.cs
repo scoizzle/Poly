@@ -46,8 +46,10 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         AnalyzeNode(context, node);
     }
 
+    private sealed record ExpectedReturn(ITypeDefinition? Type, Node? DeclaredSyntax);
+
     private sealed class ExpectedReturnTypeStack : IAnalysisMetadata {
-        public Stack<ITypeDefinition?> Types { get; } = new();
+        public Stack<ExpectedReturn> Returns { get; } = new();
     }
 
     private sealed record ExpectedLambdaReturnMetadata(ITypeDefinition Type) : IAnalysisMetadata;
@@ -59,7 +61,8 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         if (node is not Lambda lambda || expected is null)
             return;
         var invoke = expected.Methods.WithName("Invoke").FirstOrDefault(static method => !method.IsStatic);
-        if (invoke?.MemberTypeDefinition is { } returnType)
+        if (invoke?.MemberTypeDefinition is { } returnType
+            && returnType.FullName != "System.Void")
             context.SetMetadata(lambda, new ExpectedLambdaReturnMetadata(returnType));
     }
 
@@ -71,20 +74,21 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         ResolveTargetTypedDefault(context, argument, expected);
     }
 
-    private static void PushExpectedReturnType(AnalysisContext context, ITypeDefinition? type) {
+    private static void PushExpectedReturnType(
+        AnalysisContext context, ITypeDefinition? type, Node? declaredSyntax = null) {
         var stack = context.GetMetadata<ExpectedReturnTypeStack>(null);
         if (stack is null) {
             stack = new ExpectedReturnTypeStack();
             context.SetMetadata(null, stack);
         }
-        stack.Types.Push(type);
+        stack.Returns.Push(new ExpectedReturn(type, declaredSyntax));
     }
 
     private static void PopExpectedReturnType(AnalysisContext context) =>
-        context.GetMetadata<ExpectedReturnTypeStack>(null)?.Types.Pop();
+        context.GetMetadata<ExpectedReturnTypeStack>(null)?.Returns.Pop();
 
-    private static ITypeDefinition? CurrentExpectedReturnType(AnalysisContext context) =>
-        context.GetMetadata<ExpectedReturnTypeStack>(null)?.Types is { Count: > 0 } stack
+    private static ExpectedReturn? CurrentExpectedReturn(AnalysisContext context) =>
+        context.GetMetadata<ExpectedReturnTypeStack>(null)?.Returns is { Count: > 0 } stack
             ? stack.Peek()
             : null;
 
@@ -124,14 +128,14 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     }
 
     private void AnalyzeNode(AnalysisContext context, Node node) {
-        if (node is MethodDefinitionNode method && ResolveNodeType(context, method.ReturnType) is { } methodReturn) {
-            PushExpectedReturnType(context, methodReturn);
+        if (node is MethodDefinitionNode method) {
+            PushExpectedReturnType(context, ResolveNodeType(context, method.ReturnType), method.ReturnType);
             try { AnalyzeNodeCore(context, method); }
             finally { PopExpectedReturnType(context); }
             return;
         }
-        if (node is PropertyDefinitionNode property && ResolveNodeType(context, property.MemberType) is { } propertyReturn) {
-            PushExpectedReturnType(context, propertyReturn);
+        if (node is PropertyDefinitionNode property) {
+            PushExpectedReturnType(context, ResolveNodeType(context, property.MemberType), property.MemberType);
             try { AnalyzeNodeCore(context, property); }
             finally { PopExpectedReturnType(context); }
             return;
@@ -942,12 +946,27 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         return target;
     }
 
+    /// <summary>Stamp an unresolved target-typed default with the callable's declared return syntax
+    /// when that syntax is an open owner generic parameter; the emitter resolves it to the closed type.</summary>
+    private static void ResolveTargetTypedDefaultFromSyntax(
+        AnalysisContext context, Node? node, Node declaredReturnSyntax) {
+        while (node is NullForgiving { Operand: { } operand })
+            node = operand;
+        if (node is not Default { TargetType: null } defaultLiteral)
+            return;
+        context.SetNodeReplacement(defaultLiteral, new Default(declaredReturnSyntax));
+    }
+
     private static ITypeDefinition? ResolveReturnType(AnalysisContext context, Return ret) {
         if (ret.Value is null)
             return null;
-        var expectedReturn = CurrentExpectedReturnType(context);
-        ApplyExpectedLambdaReturn(context, ret.Value, expectedReturn);
-        ResolveTargetTypedDefault(context, ret.Value, expectedReturn);
+        var expected = CurrentExpectedReturn(context);
+        ApplyExpectedLambdaReturn(context, ret.Value, expected?.Type);
+        if (expected?.Type is { } expectedReturn)
+            ResolveTargetTypedDefault(context, ret.Value, expectedReturn);
+        else if (expected?.DeclaredSyntax is { } declaredReturnSyntax
+            && AbiEmitter.OwnerGenericParameterOf(declaredReturnSyntax, CurrentEnclosing(context)).IsErased)
+            ResolveTargetTypedDefaultFromSyntax(context, ret.Value, declaredReturnSyntax);
         return ResolveNodeType(context, ret.Value);
     }
 

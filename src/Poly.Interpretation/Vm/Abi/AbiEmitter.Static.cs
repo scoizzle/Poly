@@ -27,9 +27,9 @@ public static partial class AbiEmitter {
     /// type is, or contains, one of the declaring generic type's parameters, so its frame word is the
     /// erased <c>object</c> shape in the open body and the closed type at a closed call. For a direct
     /// parameter of a closed owner view, <see cref="ClosedClr"/> is its substituted runtime type.</summary>
-    private readonly record struct OwnerGenericParameter(bool IsErased, Type? ClosedClr);
+    internal readonly record struct OwnerGenericParameter(bool IsErased, Type? ClosedClr);
 
-    private static OwnerGenericParameter OwnerGenericParameterOf(Node? syntaxType, AstTypeDefinition? owner) {
+    internal static OwnerGenericParameter OwnerGenericParameterOf(Node? syntaxType, AstTypeDefinition? owner) {
         var genericParameters = owner?.Syntax.GenericParameters;
         if (owner is null || genericParameters is not { Count: > 0 })
             return default;

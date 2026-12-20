@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 
 namespace Poly.DomainModeling.Compile;
@@ -40,8 +41,13 @@ public sealed record AnalysisReport {
 /// Name path of the element the diagnostic points at (nearest named ancestor when the
 /// reported node is unnamed), for example <c>Hotel/Reservation</c>.
 /// </param>
+/// <param name="Location">
+/// Optional source position the finding carries from lowering or a front end. Null when
+/// the finding has no recorded source location.
+/// </param>
 public sealed record AnalysisFinding(
     string? Code,
     DiagnosticSeverity Severity,
     string Message,
-    string ElementPath);
+    string ElementPath,
+    SourceLocation? Location = null);

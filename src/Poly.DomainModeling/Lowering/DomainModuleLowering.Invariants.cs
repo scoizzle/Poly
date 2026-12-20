@@ -1,4 +1,5 @@
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 
@@ -63,7 +64,8 @@ public sealed partial class DomainModuleLowering {
     private static void AddPolicyMethods(
         Entity entity, Domain domain, INodeMetadataProvider metadata,
         List<MethodDefinitionNode> methods,
-        Dictionary<(string Entity, string Policy), Node>? policyBodies) {
+        Dictionary<(string Entity, string Policy), Node>? policyBodies,
+        LoweringProvenance? provenance = null) {
         // ── Policies as bool methods ──────────────────────────────
         // One unqualified method per policy name. Entity, stage, and action-local
         // definitions share that namespace with the action methods. A require copy
@@ -85,6 +87,10 @@ public sealed partial class DomainModuleLowering {
                 Body: body,
                 AccessModifier: AccessModifier.Public
             ));
+            var policyPath = LoweringSourceLocations.Path(domain, policy);
+            var policyLocation = LoweringSourceLocations.ForPolicy(policy);
+            provenance?.AddMethod(entity.Name, policy.Name, policyPath, policyLocation);
+            provenance?.AnchorSubtree(body, policyPath, policyLocation);
         }
 
         bool IsRequireUse(Policy policy) =>

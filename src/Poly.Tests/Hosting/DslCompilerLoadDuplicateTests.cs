@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 
 using Artifact = Poly.DomainModeling.Compile.Artifact;
@@ -16,8 +17,9 @@ public sealed class DslCompilerLoadDuplicateTests {
     private const string Entity = "domain D\nItem: entity {\n  Name: Text\n}\n";
 
     private sealed class MarkerContributor(string fileName) : IArtifactContributor {
-        public IReadOnlyList<Artifact> Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) =>
-            [ContributedFile.Create(domain, fileName, $"marker {domain.Name}", nameof(MarkerContributor))];
+        public ArtifactContribution Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) =>
+            ArtifactContribution.From([ContributedFile.Create(
+                domain, fileName, $"marker {domain.Name}", nameof(MarkerContributor))]);
     }
 
     private sealed class RecordingLibrary(string id) : IDomainLibrary {

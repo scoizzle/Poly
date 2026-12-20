@@ -1,6 +1,7 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.Extensions.Storage;
 
 namespace Poly.Extensions.Product;
@@ -9,6 +10,8 @@ namespace Poly.Extensions.Product;
 public sealed partial class MinimalApiGenerator {
     /// <summary>Appends Syntax IR for a root entity's CRUD endpoints (matching string path).</summary>
     private void AppendEndpointStatements(List<Node> statements, Entity entity, string dbContextName) {
+        if (Refusal is not null)
+            return;
         var store = GetStorageEntity(entity);
         var route = $"/api/{Pluralize(entity.Name).ToLowerInvariant()}";
         var key = RouteKeyFor(store);
@@ -17,10 +20,19 @@ public sealed partial class MinimalApiGenerator {
         // A route key arrives as a path segment, which ASP.NET binds only for a type it can parse from text, and
         // the created row's Location is the key's Convert.ToString (for byte[] that is "System.Byte[]"). Refuse the
         // shape when the app is generated instead of serving a key no route can find (#905).
-        if (keyType == "byte[]")
-            throw new InvalidOperationException(
+        if (keyType == "byte[]") {
+            var keyProperty = key.Property ?? entity.Properties.FirstOrDefault(p =>
+                string.Equals(p.Name, keyName, StringComparison.Ordinal));
+            var elementPath = keyProperty is not null
+                ? DomainElementPath.Resolve(_domain, keyProperty)
+                : $"{_domainName}/{entity.Name}/{keyName}";
+            Refusal = new ArtifactRefusal(
                 $"Entity '{entity.Name}' has a Binary route key ('{key.Property?.Name ?? keyName}'): the HTTP host cannot bind a Binary key from a path segment. " +
-                "Give the entity a Text, Number, Uuid or Date unique property to be its key, or remove 'unique' from the Binary property.");
+                "Give the entity a Text, Number, Uuid or Date unique property to be its key, or remove 'unique' from the Binary property.",
+                elementPath,
+                keyProperty?.Location ?? entity.Location ?? _domain.Location);
+            return;
+        }
         var dbParam = new Parameter("db", new TypeReference(dbContextName));
         var locals = new HashSet<string>(["db"], StringComparer.Ordinal);
         var rowName = FreshLocal(locals, ToCamelCase(entity.Name));

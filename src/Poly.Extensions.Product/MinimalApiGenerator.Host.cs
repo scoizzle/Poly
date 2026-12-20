@@ -4,6 +4,7 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.Extensions.CSharp;
 
 using Poly.Interpretation;
@@ -212,7 +213,7 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
         _vendorOverride = vendor;
     }
 
-    public IReadOnlyList<Artifact> Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) {
+    public ArtifactContribution Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -224,7 +225,7 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
         // NoOp only when both http and storage are null (Load gating + both-null harness).
         // http-null + storage-present still emits (intentional harness path).
         if (http is null && storage is null)
-            return [];
+            return ArtifactContribution.From([]);
 
         if (storage is null || aggregate is null) {
             throw new InvalidOperationException(
@@ -239,7 +240,9 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
         var apiGen = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate, _emitter, vendor,
             new CatalogIndex(catalog));
         var httpGen = new HttpFileGenerator(domain, analysis, storage, behavior, aggregate);
-        var programUnit = apiGen.GenerateCompilationUnit(dbContextName);
+        var programUnit = apiGen.TryGenerateCompilationUnit(dbContextName);
+        if (apiGen.Refusal is { } refusal)
+            return ArtifactContribution.Refused(refusal);
         var programTree = GeneratedTree.Create(
             domain, "Program.cs", programUnit, nameof(MinimalApiHostArtifactContributor));
         var artifacts = new List<Artifact> {
@@ -265,7 +268,7 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
                 nameof(MinimalApiHostArtifactContributor),
                 [httpTree.Descriptor.Id]));
         }
-        return artifacts;
+        return ArtifactContribution.From(artifacts);
     }
 
     private static string? ResolveVendor(Domain domain) {

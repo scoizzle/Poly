@@ -15,10 +15,11 @@ namespace Poly.DomainModeling.Compile;
 /// text files from the catalog.
 /// </summary>
 public interface IArtifactContributor {
-    /// <summary>Artifacts for <paramref name="domain"/>, or an empty list when this
-    /// contributor has nothing to emit for the analyzed domain. <paramref name="catalog"/>
-    /// already holds the entity and scaffolding trees Lower registered.</summary>
-    IReadOnlyList<Artifact> Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog);
+    /// <summary>Artifacts for <paramref name="domain"/>, an empty contribution when this
+    /// contributor has nothing to emit for the analyzed domain, or a typed refusal when the
+    /// analyzed shape cannot be emitted. <paramref name="catalog"/> already holds the entity
+    /// and scaffolding trees Lower registered.</summary>
+    ArtifactContribution Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog);
 }
 
 /// <summary>

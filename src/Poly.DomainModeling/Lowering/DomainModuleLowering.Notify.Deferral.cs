@@ -1,4 +1,6 @@
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
@@ -57,7 +59,12 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static void AddDeferredStageNotifications(
         IReadOnlyList<(string Stage, bool NeedsPrevious)> stages, string stageEnumTypeName,
-        List<FieldDefinitionNode> fields, List<MethodDefinitionNode> methods) {
+        List<FieldDefinitionNode> fields, List<MethodDefinitionNode> methods,
+        Domain? domain = null, Entity? entity = null, LoweringProvenance? provenance = null) {
+        var entityPath = domain is not null && entity is not null
+            ? LoweringSourceLocations.Path(domain, entity)
+            : null;
+        var entityLocation = entity is not null ? LoweringSourceLocations.Own(entity) : null;
         var stringType = TypeReference.To(typeof(string));
         var listType = new NamedTypeReference("List", TypeArguments: [stringType]);
         var pending = new Member(new ThisReference(), PendingStageNotificationsFieldName);
@@ -72,18 +79,23 @@ public sealed partial class DomainModuleLowering {
             AccessModifier: AccessModifier.Private));
 
         var stageParameter = new Parameter("stage", stringType);
+        var deferBody = new Block([
+            TouchThis(),
+            new IfStatement(
+                new Equal(pending, new Constant(null!)),
+                new Block([new Assignment(pending, new New(listType))])),
+            new Invoke(new Member(pending, "Add"), stageParameter)
+        ]);
         methods.Add(new MethodDefinitionNode(
             DeferStageNotificationMethodName,
             new TypeReference("void"),
             Parameters: [stageParameter],
-            Body: new Block([
-                TouchThis(),
-                new IfStatement(
-                    new Equal(pending, new Constant(null!)),
-                    new Block([new Assignment(pending, new New(listType))])),
-                new Invoke(new Member(pending, "Add"), stageParameter)
-            ]),
+            Body: deferBody,
             AccessModifier: AccessModifier.Private));
+        if (entity is not null && entityPath is not null) {
+            provenance?.AddMethod(entity.Name, DeferStageNotificationMethodName, entityPath, entityLocation);
+            provenance?.AnchorSubtree(deferBody, entityPath, entityLocation);
+        }
 
         var recorded = new Variable("__pending");
         var stage = new Variable("__stage");
@@ -105,19 +117,24 @@ public sealed partial class DomainModuleLowering {
 
         // Take the record before dispatching: a handler that transitions this entity notifies normally, and a stage
         // it raises is not replayed twice.
+        var replayBody = new Block([
+            TouchThis(),
+            new IfStatement(
+                new Equal(pending, new Constant(null!)),
+                new Block([DomainResultSuccess()])),
+            new Assignment(recorded, pending),
+            new Assignment(pending, new Constant(null!)),
+            new ForEachLoop(stage, recorded, new Block(arms)),
+            DomainResultSuccess()
+        ], [recorded]);
         methods.Add(new MethodDefinitionNode(
             ReplayStageNotificationsMethodName,
             new NamedTypeReference("DomainResult"),
-            Body: new Block([
-                TouchThis(),
-                new IfStatement(
-                    new Equal(pending, new Constant(null!)),
-                    new Block([DomainResultSuccess()])),
-                new Assignment(recorded, pending),
-                new Assignment(pending, new Constant(null!)),
-                new ForEachLoop(stage, recorded, new Block(arms)),
-                DomainResultSuccess()
-            ], [recorded]),
+            Body: replayBody,
             AccessModifier: AccessModifier.Internal));
+        if (entity is not null && entityPath is not null) {
+            provenance?.AddMethod(entity.Name, ReplayStageNotificationsMethodName, entityPath, entityLocation);
+            provenance?.AnchorSubtree(replayBody, entityPath, entityLocation);
+        }
     }
 }

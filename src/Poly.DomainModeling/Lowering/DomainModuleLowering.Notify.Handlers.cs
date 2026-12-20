@@ -1,4 +1,5 @@
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
@@ -27,6 +28,24 @@ public sealed partial class DomainModuleLowering {
             ? new Block([.. block.Nodes, DomainResultSuccess()], [.. block.Variables])
             : new Block([body, DomainResultSuccess()]);
 
+    /// <summary>The authored element and nearest location of a subscription handler.</summary>
+    private static (string Path, SourceLocation? Location) SubscriptionAnchor(Domain domain, SubscriptionInfo info) {
+        Node scope = info.SubscriberStageName is { Length: > 0 } stageName
+            && info.SourceEntity.Stages.FirstOrDefault(s =>
+                string.Equals(s.Name, stageName, StringComparison.Ordinal)) is { } stage
+                ? stage
+                : info.SourceEntity;
+        var subscription = info.SourceEntity.Subscriptions
+            .Concat(info.SourceEntity.Stages.SelectMany(s => s.Subscriptions))
+            .FirstOrDefault(candidate =>
+                ReferenceEquals(candidate.Effects, info.Subscription.Effects)
+                || candidate.Effects.SequenceEqual(info.Subscription.Effects));
+        var source = (Node?)subscription ?? scope;
+        return (
+            LoweringSourceLocations.Path(domain, source),
+            LoweringSourceLocations.FirstEffect(info.Subscription.Effects));
+    }
+
     /// <summary>
     /// Subscriber entity: one handler method per subscription. Each handler carries the
     /// peer parameter (<c>when … as name</c>), the <c>when all</c> previous-stage gate,
@@ -40,7 +59,8 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? previousStageNotifyStages,
         string? stageEnumTypeName,
         Dictionary<SubscriptionDispatchPlanEntry, Dictionary<string, Node>>? subscriptionBodies,
-        List<MethodDefinitionNode> methods) {
+        List<MethodDefinitionNode> methods,
+        LoweringProvenance? provenance = null) {
         // ── Subscriber entity: subscription handler methods ──────
         if (subscriberSubs is { Count: > 0 }) {
             foreach (var info in subscriberSubs) {
@@ -199,6 +219,9 @@ public sealed partial class DomainModuleLowering {
                     Body: handlerBody,
                     AccessModifier: AccessModifier.Internal
                 ));
+                var (subscriptionPath, subscriptionLocation) = SubscriptionAnchor(domain, info);
+                provenance?.AddMethod(entity.Name, handlerName, subscriptionPath, subscriptionLocation);
+                provenance?.AnchorSubtree(handlerBody, subscriptionPath, subscriptionLocation);
             }
         }
     }

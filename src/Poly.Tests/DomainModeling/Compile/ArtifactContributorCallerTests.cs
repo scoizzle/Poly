@@ -113,14 +113,14 @@ public sealed class ArtifactContributorCallerTests {
     private sealed class HostFileContributor : IArtifactContributor {
         public int Calls { get; private set; }
 
-        public IReadOnlyList<Artifact> Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) {
+        public ArtifactContribution Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) {
             Calls++;
             var tree = GeneratedTree.Create(
                 domain,
                 "Host.txt",
                 new CompilationUnitNode([], null, [], null),
                 nameof(HostFileContributor));
-            return [
+            return ArtifactContribution.From([
                 tree,
                 ContributedFile.Create(
                     domain,
@@ -128,7 +128,7 @@ public sealed class ArtifactContributorCallerTests {
                     $"host from {domain.Name}",
                     nameof(HostFileContributor),
                     [tree.Descriptor.Id]),
-            ];
+            ]);
         }
     }
 

@@ -303,9 +303,9 @@ public sealed class EntryAssignedPropertyTests {
         await Assert.That(errors.Count).IsEqualTo(1);
         await Assert.That(errors[0].Placed).IsTrue();
         await Assert.That(errors[0].File).IsEqualTo("entry-assigned.poly");
-        // An initializer has no written path of its own, so the host places the error on the
-        // nearest placed ancestor: the creating action's line (7), not the initializer's (9).
-        await Assert.That(errors[0].Line).IsEqualTo(7);
+        // #1229: the initializer effect now carries its own effect location (the `create` statement,
+        // line 8), instead of the creating action's header line (7).
+        await Assert.That(errors[0].Line).IsEqualTo(8);
         await Assert.That(result.Succeeded).IsFalse();
     }
 

@@ -1,0 +1,54 @@
+using Poly.AbstractSyntax;
+using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Effects;
+
+using Action = Poly.DomainModeling.Ontology.Action;
+
+namespace Poly.DomainModeling.Lowering;
+
+/// <summary>Source-position helpers lowering uses to anchor a lowered member to its authored element.</summary>
+internal static class LoweringSourceLocations {
+    /// <summary>
+    /// The node's own usable source location, or null when the node itself records none. Used for
+    /// containers (entity, type, stage enum, Create, deferral, subscription initializer) whose children
+    /// hold their own later locations and must not lend one to the container anchor.
+    /// </summary>
+    public static SourceLocation? Own(Node? node) =>
+        node?.Location is { Line: > 0, Column: > 0 } location ? location : null;
+
+    /// <summary>The first usable source location in <paramref name="node"/> and its descendants, or null.</summary>
+    public static SourceLocation? First(Node? node) {
+        if (node is null)
+            return null;
+        if (node.Location is { Line: > 0, Column: > 0 } location)
+            return location;
+        foreach (var child in node.Children)
+            if (First(child) is { } found)
+                return found;
+        return null;
+    }
+
+    /// <summary>The first usable source location among <paramref name="nodes"/>, or null.</summary>
+    public static SourceLocation? First(IEnumerable<Node> nodes) {
+        foreach (var node in nodes)
+            if (First(node) is { } found)
+                return found;
+        return null;
+    }
+
+    /// <summary>The first usable source location among <paramref name="effects"/>, or null.</summary>
+    public static SourceLocation? FirstEffect(IEnumerable<Effect> effects) =>
+        First(effects.Cast<Node>());
+
+    /// <summary>The action's anchor location: its first located effect, else its first located policy.</summary>
+    public static SourceLocation? ForAction(Action action) =>
+        FirstEffect(action.Effects)
+        ?? First(action.Policies.Select(policy => (Node)policy.Expression));
+
+    /// <summary>The policy's anchor location: its first located expression node.</summary>
+    public static SourceLocation? ForPolicy(Policy policy) => First(policy.Expression);
+
+    /// <summary>The domain element path of <paramref name="node"/>.</summary>
+    public static string Path(Domain domain, Node node) => DomainElementPath.Resolve(domain, node);
+}

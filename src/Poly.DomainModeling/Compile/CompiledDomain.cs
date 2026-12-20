@@ -18,7 +18,8 @@ public sealed class CompiledDomain {
         Domain domain,
         AnalysisResult domainAnalysis,
         IReadOnlyList<TypeDefinitionNode> module,
-        AnalysisResult vmAnalysis) {
+        AnalysisResult vmAnalysis,
+        LoweringProvenance? loweringProvenance = null) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(domainAnalysis);
         ArgumentNullException.ThrowIfNull(module);
@@ -27,6 +28,7 @@ public sealed class CompiledDomain {
         DomainAnalysis = domainAnalysis;
         Module = module;
         VmAnalysis = vmAnalysis;
+        LoweringProvenance = loweringProvenance ?? new LoweringProvenance();
     }
 
     internal Domain Domain { get; }
@@ -36,4 +38,7 @@ public sealed class CompiledDomain {
     internal IReadOnlyList<TypeDefinitionNode> Module { get; }
 
     public AnalysisResult VmAnalysis { get; }
+
+    /// <summary>Diagnostic-only source map of the lowered module; empty when none was recorded.</summary>
+    public LoweringProvenance LoweringProvenance { get; }
 }

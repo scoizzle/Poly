@@ -498,7 +498,10 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? postTransitionNotifyStages,
         IReadOnlySet<string>? previousStageNotifyStages,
         List<SubscriptionInfo>? subscriberSubs,
-        List<MethodDefinitionNode> methods) {
+        List<MethodDefinitionNode> methods,
+        LoweringProvenance? provenance = null) {
+        var entityPath = LoweringSourceLocations.Path(domain, entity);
+        var entityLocation = LoweringSourceLocations.Own(entity);
         // ── Private constructor + public static Create factory ─────
         // #630: one fact, read here (the entry's record window) and by AddSubscriptionRegistry (the record, its
         // queue and the replay): this entity is a watched subscription target, so a create-time entry notifies.
@@ -574,6 +577,10 @@ public sealed partial class DomainModuleLowering {
                         Body: WithSuccessTail(new Block(entryBody)),
                         AccessModifier: AccessModifier.Private);
                     methods.Add(entryMethod);
+                    var entryPath = LoweringSourceLocations.Path(domain, initialStage);
+                    var entryLocation = LoweringSourceLocations.FirstEffect(initialStage.OnEntryEffects);
+                    provenance?.AddMethod(entity.Name, EnterInitialStageMethodName, entryPath, entryLocation);
+                    provenance?.AnchorSubtree(entryMethod.Body, entryPath, entryLocation);
                 }
             }
         }
@@ -774,6 +781,9 @@ public sealed partial class DomainModuleLowering {
                 AccessModifier.Public, domain,
                 [.. createParams.Select(p => p.TypeReference), createResultType]),
             staticReceiver: new NamedTypeReference(entity.Name));
+        provenance?.AddMethod(entity.Name, "Create", entityPath, entityLocation);
+        provenance?.AddMethod(entity.Name, ActionBodyPrefix + "Create", entityPath, entityLocation);
+        provenance?.AnchorNodes(createSuccessNodes, entityPath, entityLocation);
 
         return ctors;
     }

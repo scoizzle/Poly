@@ -933,9 +933,13 @@ Poly.DomainModeling.Analysis.StoragePass.Analyze(Poly.AbstractSyntax.Analysis.An
 *REMOVED*Poly.DomainModeling.Analysis.StoragePass.StoragePass(Poly.DomainModeling.Meaning.TypeMappingRegistry? typeMaps = null, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Meaning.IStorageConvention!>? conventions = null, Poly.AbstractSyntax.Analysis.AnalysisResult? analysis = null) -> void
 Poly.DomainModeling.Analysis.StoragePass.StoragePass(Poly.DomainModeling.Meaning.TypeMappingRegistry? typeMaps = null, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Libraries.Storage.IStorageConvention!>? conventions = null, Poly.AbstractSyntax.Analysis.AnalysisResult? analysis = null) -> void
 *REMOVED*Poly.DomainModeling.Compile.AnalysisFinding.AnalysisFinding(string? Code, Poly.Analysis.DiagnosticSeverity Severity, string! Message, string! ElementPath) -> void
-Poly.DomainModeling.Compile.AnalysisFinding.AnalysisFinding(string? Code, Poly.AbstractSyntax.Analysis.DiagnosticSeverity Severity, string! Message, string! ElementPath) -> void
+*REMOVED*Poly.DomainModeling.Compile.AnalysisFinding.AnalysisFinding(string? Code, Poly.AbstractSyntax.Analysis.DiagnosticSeverity Severity, string! Message, string! ElementPath) -> void
+Poly.DomainModeling.Compile.AnalysisFinding.AnalysisFinding(string? Code, Poly.AbstractSyntax.Analysis.DiagnosticSeverity Severity, string! Message, string! ElementPath, Poly.AbstractSyntax.SourceLocation? Location = null) -> void
 *REMOVED*Poly.DomainModeling.Compile.AnalysisFinding.Deconstruct(out string? Code, out Poly.Analysis.DiagnosticSeverity Severity, out string! Message, out string! ElementPath) -> void
-Poly.DomainModeling.Compile.AnalysisFinding.Deconstruct(out string? Code, out Poly.AbstractSyntax.Analysis.DiagnosticSeverity Severity, out string! Message, out string! ElementPath) -> void
+*REMOVED*Poly.DomainModeling.Compile.AnalysisFinding.Deconstruct(out string? Code, out Poly.AbstractSyntax.Analysis.DiagnosticSeverity Severity, out string! Message, out string! ElementPath) -> void
+Poly.DomainModeling.Compile.AnalysisFinding.Deconstruct(out string? Code, out Poly.AbstractSyntax.Analysis.DiagnosticSeverity Severity, out string! Message, out string! ElementPath, out Poly.AbstractSyntax.SourceLocation? Location) -> void
+Poly.DomainModeling.Compile.AnalysisFinding.Location.get -> Poly.AbstractSyntax.SourceLocation?
+Poly.DomainModeling.Compile.AnalysisFinding.Location.init -> void
 *REMOVED*Poly.DomainModeling.Compile.AnalysisFinding.Severity.get -> Poly.Analysis.DiagnosticSeverity
 Poly.DomainModeling.Compile.AnalysisFinding.Severity.get -> Poly.AbstractSyntax.Analysis.DiagnosticSeverity
 *REMOVED*Poly.DomainModeling.Compile.CatalogIndex.Method(string! treeName, string! methodName) -> Poly.Ast.Nodes.MethodDefinitionNode?
@@ -974,7 +978,8 @@ Poly.DomainModeling.Compile.ContributedParameter.Type.get -> Poly.AbstractSyntax
 *REMOVED*Poly.DomainModeling.Compile.DomainSession.Analyze(Poly.DomainModeling.Ontology.Domain! domain) -> Poly.Analysis.AnalysisResult!
 Poly.DomainModeling.Compile.DomainSession.Analyze(Poly.DomainModeling.Ontology.Domain! domain) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
 *REMOVED*Poly.DomainModeling.Compile.IArtifactContributor.Contribute(Poly.DomainModeling.Ontology.Domain! domain, Poly.Analysis.AnalysisResult! analysis, Poly.DomainModeling.Compile.ArtifactCatalog! catalog) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.Artifact!>!
-Poly.DomainModeling.Compile.IArtifactContributor.Contribute(Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, Poly.DomainModeling.Compile.ArtifactCatalog! catalog) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.Artifact!>!
+*REMOVED*Poly.DomainModeling.Compile.IArtifactContributor.Contribute(Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, Poly.DomainModeling.Compile.ArtifactCatalog! catalog) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.Artifact!>!
+Poly.DomainModeling.Compile.IArtifactContributor.Contribute(Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, Poly.DomainModeling.Compile.ArtifactCatalog! catalog) -> Poly.DomainModeling.Compile.ArtifactContribution!
 *REMOVED*Poly.DomainModeling.Compile.IConstraintCompiler.AfterApply(System.Collections.Generic.IReadOnlyList<Poly.Ast.Nodes.TypeDefinitionNode!>! module, Poly.Introspection.ITypeSystem? types = null) -> Poly.DomainModeling.Compile.ModuleRewrite
 Poly.DomainModeling.Compile.IConstraintCompiler.AfterApply(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! module, Poly.Introspection.ITypeSystem? types = null) -> Poly.DomainModeling.Compile.ModuleRewrite
 *REMOVED*Poly.DomainModeling.Compile.IConstraintCompiler.AssignObligations(Poly.DomainModeling.Compile.ConstraintCompileRequest! request, Poly.Ast.Nodes.TypeDefinitionNode! type) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.ConstraintContribution!>!
@@ -5115,3 +5120,36 @@ Poly.DomainModeling.Ontology.FunctionCall.Deconstruct(out string! Name, out Syst
 Poly.DomainModeling.Ontology.FunctionCall.FunctionCall(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! Arguments) -> void
 static Poly.DomainModeling.Ontology.DomainExpression.Match(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! arms, Poly.DomainModeling.Ontology.DomainExpression! else) -> Poly.DomainModeling.Ontology.DomainExpression!
 static Poly.DomainModeling.Ontology.DomainExpression.Call(string! functionName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! arguments) -> Poly.DomainModeling.Ontology.DomainExpression!
+Poly.DomainModeling.Compile.ArtifactRefusal
+Poly.DomainModeling.Compile.ArtifactRefusal.<Clone>$() -> Poly.DomainModeling.Compile.ArtifactRefusal!
+Poly.DomainModeling.Compile.ArtifactRefusal.ArtifactRefusal(string! Message, string! ElementPath, Poly.AbstractSyntax.SourceLocation? Location = null) -> void
+const Poly.DomainModeling.Compile.ArtifactRefusal.ArtifactType = "artifact-refusal" -> string!
+Poly.DomainModeling.Compile.ArtifactRefusal.Deconstruct(out string! Message, out string! ElementPath, out Poly.AbstractSyntax.SourceLocation? Location) -> void
+Poly.DomainModeling.Compile.ArtifactRefusal.ElementPath.get -> string!
+Poly.DomainModeling.Compile.ArtifactRefusal.ElementPath.init -> void
+Poly.DomainModeling.Compile.ArtifactRefusal.Equals(Poly.DomainModeling.Compile.ArtifactRefusal? other) -> bool
+override Poly.DomainModeling.Compile.ArtifactRefusal.Equals(object? obj) -> bool
+override Poly.DomainModeling.Compile.ArtifactRefusal.GetHashCode() -> int
+Poly.DomainModeling.Compile.ArtifactRefusal.Location.get -> Poly.AbstractSyntax.SourceLocation?
+Poly.DomainModeling.Compile.ArtifactRefusal.Location.init -> void
+Poly.DomainModeling.Compile.ArtifactRefusal.Message.get -> string!
+Poly.DomainModeling.Compile.ArtifactRefusal.Message.init -> void
+override Poly.DomainModeling.Compile.ArtifactRefusal.ToString() -> string!
+static Poly.DomainModeling.Compile.ArtifactRefusal.operator !=(Poly.DomainModeling.Compile.ArtifactRefusal? left, Poly.DomainModeling.Compile.ArtifactRefusal? right) -> bool
+static Poly.DomainModeling.Compile.ArtifactRefusal.operator ==(Poly.DomainModeling.Compile.ArtifactRefusal? left, Poly.DomainModeling.Compile.ArtifactRefusal? right) -> bool
+Poly.DomainModeling.Compile.ArtifactContribution
+Poly.DomainModeling.Compile.ArtifactContribution.<Clone>$() -> Poly.DomainModeling.Compile.ArtifactContribution!
+Poly.DomainModeling.Compile.ArtifactContribution.Artifacts.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.Artifact!>!
+Poly.DomainModeling.Compile.ArtifactContribution.Equals(Poly.DomainModeling.Compile.ArtifactContribution? other) -> bool
+override Poly.DomainModeling.Compile.ArtifactContribution.Equals(object? obj) -> bool
+static Poly.DomainModeling.Compile.ArtifactContribution.From(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.Artifact!>! artifacts) -> Poly.DomainModeling.Compile.ArtifactContribution!
+override Poly.DomainModeling.Compile.ArtifactContribution.GetHashCode() -> int
+Poly.DomainModeling.Compile.ArtifactContribution.IsRefusal.get -> bool
+Poly.DomainModeling.Compile.ArtifactContribution.Refusal.get -> Poly.DomainModeling.Compile.ArtifactRefusal?
+static Poly.DomainModeling.Compile.ArtifactContribution.Refused(Poly.DomainModeling.Compile.ArtifactRefusal! refusal) -> Poly.DomainModeling.Compile.ArtifactContribution!
+override Poly.DomainModeling.Compile.ArtifactContribution.ToString() -> string!
+static Poly.DomainModeling.Compile.ArtifactContribution.operator !=(Poly.DomainModeling.Compile.ArtifactContribution? left, Poly.DomainModeling.Compile.ArtifactContribution? right) -> bool
+static Poly.DomainModeling.Compile.ArtifactContribution.operator ==(Poly.DomainModeling.Compile.ArtifactContribution? left, Poly.DomainModeling.Compile.ArtifactContribution? right) -> bool
+Poly.DomainModeling.Compile.LoweringProvenance
+Poly.DomainModeling.Compile.LoweringProvenance.TryResolve(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! module, Poly.AbstractSyntax.Node! node, out string! elementPath, out Poly.AbstractSyntax.SourceLocation? location) -> bool
+Poly.DomainModeling.Compile.CompiledDomain.LoweringProvenance.get -> Poly.DomainModeling.Compile.LoweringProvenance!

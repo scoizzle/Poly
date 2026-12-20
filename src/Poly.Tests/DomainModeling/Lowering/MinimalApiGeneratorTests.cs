@@ -475,7 +475,9 @@ public partial class MinimalApiGeneratorTests {
         session.Lower(filled, analysis.RequireClean());
 
         var contributor = new MinimalApiHostArtifactContributor();
-        var files = contributor.Contribute(filled, analysis, session.ArtifactCatalog);
+        var contribution = contributor.Contribute(filled, analysis, session.ArtifactCatalog);
+        await Assert.That(contribution.Refusal).IsNull();
+        var files = contribution.Artifacts;
         var program = ContributedFile.Text(files.Single(f =>
             f.Descriptor.Id.Type == ContributedFile.Type && ContributedFile.FileName(f) == "Program.cs"));
         var http = ContributedFile.Text(files.Single(f =>
@@ -890,6 +892,37 @@ public partial class MinimalApiGeneratorTests {
         var errors = string.Join("; ", http.Errors ?? []);
         await Assert.That(errors).Contains("'Blob'");
         await Assert.That(errors).Contains("'Code'");
+    }
+
+    /// <summary>#1286 review: the public generator API stays fail-closed on a Binary route key instead of
+    /// returning a partial host missing the refused entity and every entity after it. The unrelated
+    /// following entity makes a truncated result visible if the throw regresses.</summary>
+    [Test]
+    public async Task BinaryRouteKey_PublicGenerateAndGenerateCompilationUnit_ThrowInvalidOperation() {
+        const string poly = """
+            domain S
+            uses sqlite
+            uses http
+            Blob: entity {
+              Code: Binary unique
+              Data: Text
+            }
+            Note: entity {
+              Name: Text unique
+            }
+            """;
+        var compiler = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds));
+        var analyzed = compiler.Analyze(poly, "binary-key.poly");
+        await Assert.That(analyzed.Succeeded).IsTrue();
+        var domain = analyzed.Domain!;
+        var analysis = analyzed.Analysis!;
+        var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)!.Storage;
+        var behavior = BehaviorMetadata.From(domain, analysis);
+        var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
+        MinimalApiGenerator NewGenerator() => new(domain, analysis, storage, behavior, aggregate);
+
+        Assert.Throws<InvalidOperationException>(() => NewGenerator().GenerateCompilationUnit("SDbCtx"));
+        Assert.Throws<InvalidOperationException>(() => NewGenerator().Generate("SDbCtx"));
     }
 
     [Test]

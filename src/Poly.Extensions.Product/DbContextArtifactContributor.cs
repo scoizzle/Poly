@@ -1,6 +1,7 @@
 using Poly.Extensions.Storage;
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.Extensions.CSharp;
 
 namespace Poly.Extensions.Product;
@@ -11,12 +12,12 @@ namespace Poly.Extensions.Product;
 /// is loaded — not invented mid-compile from bags.
 /// </summary>
 public sealed class DbContextArtifactContributor : IArtifactContributor {
-    public IReadOnlyList<Artifact> Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) {
+    public ArtifactContribution Contribute(Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
 
         if (analysis.GetMetadata<PersistenceSurfaceMetadata>(domain) is null)
-            return [];
+            return ArtifactContribution.From([]);
 
         var storageModel = analysis.GetMetadata<StorageMappingMetadata>(domain)?.Storage
             ?? throw new InvalidOperationException(
@@ -29,7 +30,7 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
             .GenerateCompilationUnit();
         var tree = GeneratedTree.Create(domain, fileName, unit, nameof(DbContextArtifactContributor));
         var source = new CSharpWriter().Write(unit);
-        return [
+        return ArtifactContribution.From([
             tree,
             ContributedFile.Create(
                 domain,
@@ -37,6 +38,6 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
                 source,
                 nameof(DbContextArtifactContributor),
                 [tree.Descriptor.Id]),
-        ];
+        ]);
     }
 }

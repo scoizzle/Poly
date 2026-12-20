@@ -89,7 +89,10 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(subject);
         _currentSubject = subject;
-        return Route(expression);
+        var lowered = Route(expression);
+        if (expression.Location is not { Line: > 0 } location || lowered.Value.Location is not null)
+            return lowered;
+        return lowered with { Value = lowered.Value is Variable or Parameter ? lowered.Value : lowered.Value with { Location = location } };
     }
 
     /// <summary>

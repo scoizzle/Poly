@@ -1,4 +1,5 @@
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 
@@ -19,7 +20,8 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? postTransitionNotifyStages,
         IReadOnlySet<string>? previousStageNotifyStages,
         Domain domain, INodeMetadataProvider analysis,
-        ContractSplicePlan? splice = null) {
+        ContractSplicePlan? splice = null,
+        LoweringProvenance? provenance = null) {
         var variants = new List<(Action Action, string? SourceStage)>();
         foreach (var action in entity.Actions)
             variants.Add((action, null));
@@ -33,12 +35,12 @@ public sealed partial class DomainModuleLowering {
                 var (action, source) = items[0];
                 AddActionMethod(entity, action, methods, stageEnumTypeName,
                     postTransitionNotifyStages, previousStageNotifyStages,
-                    source, domain, analysis, splice);
+                    source, domain, analysis, splice, provenance: provenance);
                 continue;
             }
 
             AddStageDispatchedActionMethod(entity, items, methods, stageEnumTypeName,
-                postTransitionNotifyStages, previousStageNotifyStages, domain, analysis, splice);
+                postTransitionNotifyStages, previousStageNotifyStages, domain, analysis, splice, provenance);
         }
     }
 
@@ -54,12 +56,17 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? previousStageNotifyStages,
         string? sourceStageName, Domain domain,
         INodeMetadataProvider analysis, ContractSplicePlan? splice = null,
-        AccessModifier? access = null) {
+        AccessModifier? access = null, LoweringProvenance? provenance = null) {
         var isVoid = action.Result is not { Members.Count: > 0 };
         var body = BuildFullActionBody(entity, action, stageEnumTypeName,
             postTransitionNotifyStages, previousStageNotifyStages,
             loweringSourceStage: sourceStageName, guardSourceStage: sourceStageName,
             domain, analysis, isVoid, splice: splice);
+        var actionPath = LoweringSourceLocations.Path(domain, action);
+        var actionLocation = LoweringSourceLocations.ForAction(action);
+        provenance?.AddMethod(entity.Name, action.Name, actionPath, actionLocation);
+        provenance?.AddMethod(entity.Name, ActionBodyPrefix + action.Name, actionPath, actionLocation);
+        provenance?.AnchorSubtree(body, actionPath, actionLocation);
 
         // All actions return DomainResult (void) or DomainResult<T> (typed).
         // This lets callers pattern-match on IsSuccess without exceptions.
@@ -176,7 +183,8 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? postTransitionNotifyStages,
         IReadOnlySet<string>? previousStageNotifyStages,
         Domain domain, INodeMetadataProvider analysis,
-        ContractSplicePlan? splice = null) {
+        ContractSplicePlan? splice = null,
+        LoweringProvenance? provenance = null) {
         var representative = variants[0].Action;
         var paramSignature = DomainAnalysis.ParameterSignature(representative);
         foreach (var (action, _) in variants) {
@@ -231,7 +239,7 @@ public sealed partial class DomainModuleLowering {
             AddActionMethod(entity, chosen, methods,
                 stageEnumTypeName, postTransitionNotifyStages, previousStageNotifyStages,
                 sourceStageName: null, domain, analysis, splice,
-                access: ActionGroupAccess(variants));
+                access: ActionGroupAccess(variants), provenance: provenance);
             return;
         }
 
@@ -273,6 +281,10 @@ public sealed partial class DomainModuleLowering {
                 postTransitionNotifyStages, previousStageNotifyStages,
                 loweringSourceStage: group.Stages[0], guardSourceStage: null,
                 domain, analysis, IsVoidAction(group.Action), names, splice, ResultOverride(group.Action));
+            provenance?.AnchorSubtree(
+                branchBody,
+                LoweringSourceLocations.Path(domain, group.Action),
+                LoweringSourceLocations.ForAction(group.Action));
             nodes.Add(new IfStatement(
                 InWatchedStages(
                     new Member(new ThisReference(), "CurrentStage"),
@@ -286,6 +298,10 @@ public sealed partial class DomainModuleLowering {
                 postTransitionNotifyStages, previousStageNotifyStages,
                 loweringSourceStage: null, guardSourceStage: null,
                 domain, analysis, IsVoidAction(entityLevel), names, splice, ResultOverride(entityLevel));
+            provenance?.AnchorNodes(
+                tail.Nodes,
+                LoweringSourceLocations.Path(domain, entityLevel),
+                LoweringSourceLocations.ForAction(entityLevel));
             nodes.AddRange(tail.Nodes);
             locals.AddRange(tail.Variables);
         }
@@ -308,6 +324,10 @@ public sealed partial class DomainModuleLowering {
             DomainAccess.Demote(
                 ActionGroupAccess(variants), domain,
                 [.. representative.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]));
+        var representativePath = LoweringSourceLocations.Path(domain, representative);
+        var representativeLocation = LoweringSourceLocations.ForAction(representative);
+        provenance?.AddMethod(entity.Name, representative.Name, representativePath, representativeLocation);
+        provenance?.AddMethod(entity.Name, ActionBodyPrefix + representative.Name, representativePath, representativeLocation);
     }
 
     // ── Lowering helpers ────────────────────────────────────────

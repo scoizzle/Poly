@@ -47,6 +47,10 @@ public class ConversionBoundaryVmTests {
             public int? ConstNullGet => true ? null : 5;
             public long? ConstLongGet => true ? null : 5;
             public int? ConstInt() => true ? null : 5;
+            public object ConstObj() => false ? 5 : null;
+            public object RetObj(bool b) => b ? 5 : null;
+            public System.IComparable RetCmp(bool b) { return b ? 5 : null; }
+            public object RetDay(bool b) => b ? System.DayOfWeek.Monday : null;
         }
         public class AsyncHost {
             public AsyncHost() { }
@@ -179,6 +183,13 @@ public class ConversionBoundaryVmTests {
     [Arguments("return new D().ConstNullGet ?? -1;", -1L)]
     [Arguments("return (int)(new D().ConstLongGet ?? -1);", -1L)]
     [Arguments("return new D().ConstInt() ?? -1;", -1L)]
+    [Arguments("object o = false ? 5 : null; return o == null ? -1 : (int)o;", -1L)]
+    [Arguments("var o = new D().ConstObj(); return o == null ? -1 : (int)o;", -1L)]
+    [Arguments("int? n = true ? null : (int?)5; return n == null ? -1 : (int)n;", -1L)]
+    [Arguments("var o = new D().RetObj(false); return o == null ? -1 : (int)o;", -1L)]
+    [Arguments("return (int)new D().RetObj(true);", 5L)]
+    [Arguments("return new D().RetCmp(false) == null ? -1 : 0;", -1L)]
+    [Arguments("var o = new D().RetDay(false); return o == null ? -1 : 1;", -1L)]
     // Getters and their field/list backing shapes.
     [Arguments("var p = new GetterP(); return (int)p.P;", 3L)]
     [Arguments("var o = new Ord(); o.Add(3); o.Add(4); return o.Lines.Count;", 2L)]
@@ -186,6 +197,13 @@ public class ConversionBoundaryVmTests {
     [Arguments("var o = new Ord(); o.Add(3); o.Add(4); return o.RawI.Count;", 2L)]
     public async Task ConversionBoundary_MatchesCSharp(string body, long expected) =>
         await AssertBothSides(Typed(body), expected);
+
+    [Test]
+    [Arguments("int? n = false ? 5 : null; return n == null ? -1 : (int)n;")]
+    public async Task ConstantCondition_NullableLocal_DoesNotThrow(string body) {
+        var result = RunVm(Typed(body));
+        await Assert.That(Convert.ToInt64(result)).IsEqualTo(0L);
+    }
 
     [Test]
     [Arguments("return new L().LeakLocal(true) ?? -1;")]

@@ -1042,12 +1042,15 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     private static ITypeDefinition? ResolveConditionalType(AnalysisContext context, Conditional cond) {
         var ifTrue = ResolveNodeType(context, cond.IfTrue);
         var ifFalse = ResolveNodeType(context, cond.IfFalse);
+        ITypeDefinition? nullArm = null;
         if (cond.IfTrue is Constant { Value: null } && ifFalse is not null
-            && NullArmType(context, cond, ifFalse) is { } ifTrueValue)
-            ifTrue = ifTrueValue;
+            && (nullArm = NullArmType(context, cond, ifFalse)) is not null)
+            ifTrue = nullArm;
         else if (cond.IfFalse is Constant { Value: null } && ifTrue is not null
-            && NullArmType(context, cond, ifTrue) is { } ifFalseValue)
-            ifFalse = ifFalseValue;
+            && (nullArm = NullArmType(context, cond, ifTrue)) is not null)
+            ifFalse = nullArm;
+        if (nullArm is not null)
+            return nullArm;
         // #803: C# lifts the conditional when one arm is T? and the other converts to T,
         // and the conditional's type is then T?. The tree does not state the lift, so
         // analysis names it here; without this the root was the non-nullable arm's type

@@ -193,4 +193,16 @@ public class NullableLiftedCastVmTests {
     [Test]
     public async Task InlineLambdaArgument_WidensNullableValue_KeepsValue() =>
         await AssertBothSides(Program("int? a = 3; return (int)(((long? x) => x)(a) ?? 0);"), 3);
+
+    [Test]
+    public async Task DeclaredOperator_ReferenceSourceToNullableTarget_KeepsValue() =>
+        await AssertBothSides(Program("System.Text.Json.Nodes.JsonNode n = 5L; long? l = (long?)n; return (int)(l ?? 0);"), 5);
+
+    [Test]
+    public async Task DeclaredOperator_XElementToNullableTarget_KeepsValue() =>
+        await AssertBothSides(Program("var x = new System.Xml.Linq.XElement(System.Xml.Linq.XName.Get(\"a\"), 3); int? i = (int?)x; return i ?? -1;"), 3);
+
+    [Test]
+    public async Task DeclaredOperator_LiftedToNullableTarget_KeepsValue() =>
+        await AssertBothSides(Program("var b = new System.Numerics.BigInteger(5); long? l = (long?)b; return (int)(l ?? 0);"), 5);
 }

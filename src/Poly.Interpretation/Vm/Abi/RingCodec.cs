@@ -137,8 +137,8 @@ internal static class RingCodec {
         var underlying = Nullable.GetUnderlyingType(nullableType)
             ?? throw new VmCompileRejectedException(
                 $"'{nullableType}' is not a nullable value.");
-        // The boxed value may be a wider integer than T (a long word passed to
-        // int?). ReadNullable converts to T; a direct cast to Nullable<T> does not.
+        // ReadNullable requires the boxed value to be the underlying type (or a C# char/native-integer word
+        // conversion); a wider boxed integer is a mismatched pair and throws InvalidCastException.
         var word = ToWord(handle);
         var payload = Convert(
             Call(ReadNullableInfo, heap, word, Constant(underlying, typeof(Type))),

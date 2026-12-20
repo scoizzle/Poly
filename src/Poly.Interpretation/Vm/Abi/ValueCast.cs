@@ -56,12 +56,19 @@ internal static class ValueCast {
                 return CastNullableLifted(source, s, target, classification, @checked, ctx, at);
             case ConversionKind.Numeric:
             case ConversionKind.NativeInteger:
-            case ConversionKind.EnumNumeric:
-            case ConversionKind.Declared: {
+            case ConversionKind.EnumNumeric: {
                 var value = ConvertScalar(
                     source.ReadAs(sClr, ctx), sClr, tClr,
                     classification.Kind, classification.Method, @checked, ctx, at);
                 return EncodeTarget(value, target, ctx);
+            }
+            case ConversionKind.Declared: {
+                var value = ConvertScalar(
+                    source.ReadAs(sClr, ctx), sClr, tClr,
+                    classification.Kind, classification.Method, @checked, ctx, at);
+                return target.IsNullable
+                    ? value.Type == tClr ? value : Convert(value, tClr)
+                    : EncodeTarget(value, target, ctx);
             }
             case ConversionKind.None:
                 throw Unsupported(sClr.Name, tClr.Name, at);

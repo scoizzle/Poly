@@ -128,7 +128,8 @@ public sealed class NodeMetadataStore : INodeMetadataProvider {
                 _count++;
             }
             else {
-                Debug.Assert(_inline is not null);
+                if (_inline is null || _count > _inline.Length)
+                    throw new InvalidOperationException($"Node metadata bucket overflowed its inline capacity with an inconsistent inline array (count {_count}).");
 
                 _overflow = new Dictionary<Type, IAnalysisMetadata>(_count + 1, ReferenceEqualityComparer.Instance);
                 foreach (var (key, value) in _inline) {
@@ -145,7 +146,8 @@ public sealed class NodeMetadataStore : INodeMetadataProvider {
             if (_count == 0) return default;
 
             if (_inline is not null) {
-                Debug.Assert(_count <= _inline.Length);
+                if (_count > _inline.Length)
+                    throw new InvalidOperationException($"Node metadata bucket count {_count} exceeds its inline array length {_inline.Length}.");
 
                 foreach (var (key, value) in _inline) {
                     if (key == type) return value;
@@ -154,7 +156,9 @@ public sealed class NodeMetadataStore : INodeMetadataProvider {
                 return default;
             }
 
-            Debug.Assert(_overflow is not null);
+            if (_overflow is null)
+                throw new InvalidOperationException($"Node metadata bucket has count {_count} but neither an inline array nor an overflow dictionary.");
+
             _overflow.TryGetValue(type, out var result);
             return result;
         }
@@ -175,6 +179,8 @@ public sealed class NodeMetadataStore : INodeMetadataProvider {
         }
 
         public void Remove(Type type) {
+            if (_count == 0) return;
+
             if (_inline is not null) {
                 for (var i = 0; i < _count; i++) {
                     var (key, _) = _inline[i];
@@ -187,7 +193,9 @@ public sealed class NodeMetadataStore : INodeMetadataProvider {
                 }
             }
             else {
-                Debug.Assert(_overflow is not null);
+                if (_overflow is null)
+                    throw new InvalidOperationException($"Node metadata bucket has count {_count} but neither an inline array nor an overflow dictionary.");
+
                 _overflow.Remove(type);
                 _count = _overflow.Count;
             }
@@ -204,7 +212,9 @@ public sealed class NodeMetadataStore : INodeMetadataProvider {
                 return result;
             }
 
-            Debug.Assert(_overflow is not null);
+            if (_overflow is null)
+                throw new InvalidOperationException($"Node metadata bucket has count {_count} but neither an inline array nor an overflow dictionary.");
+
             return [.. _overflow.Values];
         }
 
@@ -212,12 +222,25 @@ public sealed class NodeMetadataStore : INodeMetadataProvider {
             var clone = new NodeBucket();
 
             if (_overflow is not null) {
+                if (_inline is not null)
+                    throw new InvalidOperationException("Node metadata bucket has both an inline array and an overflow dictionary.");
+                if (_count < 0 || _count != _overflow.Count)
+                    throw new InvalidOperationException($"Node metadata bucket count {_count} does not match its overflow dictionary count {_overflow.Count}.");
+
                 clone._overflow = new Dictionary<Type, IAnalysisMetadata>(_overflow, ReferenceEqualityComparer.Instance);
-                clone._count = _count;
+                clone._count = _overflow.Count;
+            }
+            else if (_count < 0 || _count > InlineCapacity) {
+                throw new InvalidOperationException($"Node metadata bucket has out-of-range count {_count} with no overflow dictionary.");
             }
             else if (_count > 0) {
+                if (_inline is null)
+                    throw new InvalidOperationException($"Node metadata bucket has count {_count} but no inline array.");
+                if (_count > _inline.Length)
+                    throw new InvalidOperationException($"Node metadata bucket count {_count} exceeds its inline array length {_inline.Length}.");
+
                 clone._inline = new (Type _keys, IAnalysisMetadata _values)[InlineCapacity];
-                Array.Copy(_inline!, clone._inline, _count);
+                Array.Copy(_inline, clone._inline, _count);
                 clone._count = _count;
             }
 

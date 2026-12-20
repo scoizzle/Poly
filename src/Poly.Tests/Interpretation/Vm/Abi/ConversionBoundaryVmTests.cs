@@ -394,4 +394,13 @@ public class ConversionBoundaryVmTests {
     [Test]
     public async Task Getter_FieldToListInterfaceProperty_RunsOnVm() =>
         await AssertBothSides(Run(Nav, "var o = new Ord(); o.Add(3); o.Add(4); return o.RawI.Count;"), 2);
+
+    [Test]
+    public async Task LambdaBody_ReturnDefault_TypesFromItsOwnDelegateReturn() =>
+        await AssertBothSides(With("""
+            System.Func<long> f = () => { return default; };
+            System.Func<string> s = () => { return default; };
+            System.Func<double> d = () => default;
+            return (int)f() + (s() == null ? 10 : 0) + (int)d();
+            """), 10);
 }

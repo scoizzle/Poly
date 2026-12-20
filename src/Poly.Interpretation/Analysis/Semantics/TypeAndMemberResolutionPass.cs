@@ -50,6 +50,19 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         public Stack<ITypeDefinition?> Types { get; } = new();
     }
 
+    private sealed record ExpectedLambdaReturnMetadata(ITypeDefinition Type) : IAnalysisMetadata;
+
+    private static void ApplyExpectedLambdaReturn(
+        AnalysisContext context, Node? node, ITypeDefinition? expected) {
+        while (node is NullForgiving { Operand: { } operand })
+            node = operand;
+        if (node is not Lambda lambda || expected is null)
+            return;
+        var invoke = expected.Methods.WithName("Invoke").FirstOrDefault(static method => !method.IsStatic);
+        if (invoke?.MemberTypeDefinition is { } returnType)
+            context.SetMetadata(lambda, new ExpectedLambdaReturnMetadata(returnType));
+    }
+
     private static void PushExpectedReturnType(AnalysisContext context, ITypeDefinition? type) {
         var stack = context.GetMetadata<ExpectedReturnTypeStack>(null);
         if (stack is null) {
@@ -112,6 +125,12 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         if (node is PropertyDefinitionNode property && ResolveNodeType(context, property.MemberType) is { } propertyReturn) {
             PushExpectedReturnType(context, propertyReturn);
             try { AnalyzeNodeCore(context, property); }
+            finally { PopExpectedReturnType(context); }
+            return;
+        }
+        if (node is Lambda declaredLambda) {
+            PushExpectedReturnType(context, context.GetMetadata<ExpectedLambdaReturnMetadata>(declaredLambda)?.Type);
+            try { AnalyzeNodeCore(context, declaredLambda); }
             finally { PopExpectedReturnType(context); }
             return;
         }
@@ -207,6 +226,15 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             context.SetMetadata(declaration, new UnquotableStoredLambdaMetadata());
     }
 
+    /// <summary>A lambda assigned through a typed delegate declaration is wrapped in the declared
+    /// type's cast; the binding still holds that lambda.</summary>
+    private static Lambda? LambdaValueOf(Node value) => value switch {
+        Lambda lambda => lambda,
+        TypeCast { Operand: Lambda lambda } => lambda,
+        NullForgiving { Operand: { } operand } => LambdaValueOf(operand),
+        _ => null
+    };
+
     /// <summary>Count the writes that reach <paramref name="declaration"/> across its
     /// declaring scope. <c>Direct</c> is true only for a statement of that scope (a
     /// for-init write counts as direct for the variable the loop declares);
@@ -234,7 +262,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
                 && ReferenceEquals(StoredLambdaBinding.BindingOf(context, destination), declaration)) {
                 assignments++;
                 direct |= isDirectStatement;
-                if (assignment.Value is Lambda assigned) {
+                if (LambdaValueOf(assignment.Value) is { } assigned) {
                     singleLambda = assigned;
                     singleValueIsLambda = true;
                 }
@@ -677,6 +705,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             }
             var parameters = method.Parameters.ToArray();
             for (var i = 0; i < invoke.Arguments.Length && i < parameters.Length; i++) {
+                ApplyExpectedLambdaReturn(context, invoke.Arguments[i], parameters[i].ParameterTypeDefinition);
                 ResolveTargetTypedDefault(context, invoke.Arguments[i], parameters[i].ParameterTypeDefinition);
                 if (MethodInvocationSemanticResolver.IsOutParameter(method, i)
                     && invoke.Arguments[i] is Variable outVariable
@@ -781,8 +810,10 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         if (constructor is not null) {
             context.SetResolvedMember(@new, constructor);
             var constructorParameters = constructor.Parameters.ToArray();
-            for (var i = 0; i < @new.Arguments.Length && i < constructorParameters.Length; i++)
+            for (var i = 0; i < @new.Arguments.Length && i < constructorParameters.Length; i++) {
+                ApplyExpectedLambdaReturn(context, @new.Arguments[i], constructorParameters[i].ParameterTypeDefinition);
                 ResolveTargetTypedDefault(context, @new.Arguments[i], constructorParameters[i].ParameterTypeDefinition);
+            }
             if (constructor is AstConstructorDefinition astConstructor
                 && astConstructor.Definition.Parameters is { } syntaxParameters) {
                 var parameters = astConstructor.Parameters.ToArray();
@@ -891,15 +922,19 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
 
     private static ITypeDefinition? ResolveTypeCastType(AnalysisContext context, TypeCast cast) {
         var target = ResolveNodeType(context, cast.TargetTypeReference);
-        if (target is not null)
+        if (target is not null) {
+            ApplyExpectedLambdaReturn(context, cast.Operand, target);
             ResolveTargetTypedDefault(context, cast.Operand, target);
+        }
         return target;
     }
 
     private static ITypeDefinition? ResolveReturnType(AnalysisContext context, Return ret) {
         if (ret.Value is null)
             return null;
-        ResolveTargetTypedDefault(context, ret.Value, CurrentExpectedReturnType(context));
+        var expectedReturn = CurrentExpectedReturnType(context);
+        ApplyExpectedLambdaReturn(context, ret.Value, expectedReturn);
+        ResolveTargetTypedDefault(context, ret.Value, expectedReturn);
         return ResolveNodeType(context, ret.Value);
     }
 
@@ -911,6 +946,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             Member or Parameter or IndexAccess => ResolveNodeType(context, assignment.Destination),
             _ => null
         };
+        ApplyExpectedLambdaReturn(context, assignment.Value, destinationType);
         ResolveTargetTypedDefault(context, assignment.Value, destinationType);
         var valueType = ResolveNodeType(context, assignment.Value);
         NoteDomainResultValue(context, assignment);
@@ -930,7 +966,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             // destination node. A closure produced or copied by the value keeps the
             // shape for the delegate adapter but is not the AST at this position.
             var binding = StoredLambdaBinding.BindingOf(context, variable);
-            if (assignment.Value is Lambda assignedLambda) {
+            if (LambdaValueOf(assignment.Value) is { } assignedLambda) {
                 context.SetMetadata(binding, new StoredLambdaMetadata(assignedLambda));
             }
             else if (StoredLambdaBinding.TryGet(context, assignment.Value, out var produced)
@@ -1221,17 +1257,26 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     /// Tag it as <c>Func&lt;…&gt;</c> / <c>Action&lt;…&gt;</c> from parameter types
     /// plus the body's yield type (what <c>Invoke</c> of that value returns).</summary>
     private static ITypeDefinition? ResolveLambdaType(AnalysisContext context, Lambda lambda) {
-        MarkLambdaParameters(context, lambda);
-        var paramClr = new Type[lambda.Parameters.Count];
-        for (int i = 0; i < paramClr.Length; i++) {
-            paramClr[i] = RuntimeTypeOf(context, lambda.Parameters[i]) ?? typeof(object);
+        var expectedReturn = context.GetMetadata<ExpectedLambdaReturnMetadata>(lambda)?.Type;
+        PushExpectedReturnType(context, expectedReturn);
+        try {
+            MarkLambdaParameters(context, lambda);
+            if (expectedReturn is not null)
+                ResolveTargetTypedDefault(context, lambda.Body, expectedReturn);
+            var paramClr = new Type[lambda.Parameters.Count];
+            for (int i = 0; i < paramClr.Length; i++) {
+                paramClr[i] = RuntimeTypeOf(context, lambda.Parameters[i]) ?? typeof(object);
+            }
+            var yieldType = ResolveYieldType(context, lambda.Body);
+            var yieldClr = yieldType?.GetRuntimeType();
+            return ClrDelegateTypes.TryOf(paramClr, yieldClr) switch {
+                ClrDelegateType found => context.TypeSystem.ClrDefinitionOf(found.Value),
+                ClrDelegateTypeUnavailable => ObjectDefinition(context),
+            };
         }
-        var yieldType = ResolveYieldType(context, lambda.Body);
-        var yieldClr = yieldType?.GetRuntimeType();
-        return ClrDelegateTypes.TryOf(paramClr, yieldClr) switch {
-            ClrDelegateType found => context.TypeSystem.ClrDefinitionOf(found.Value),
-            ClrDelegateTypeUnavailable => ObjectDefinition(context),
-        };
+        finally {
+            PopExpectedReturnType(context);
+        }
     }
 
     private static ITypeDefinition? ObjectDefinition(AnalysisContext context) =>

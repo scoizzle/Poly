@@ -530,8 +530,20 @@ public static partial class AbiEmitter {
         for (int i = 0; i < invoke.Arguments.Length; i++)
             argSlots[i] = ring.Add(CompileNode(invoke.Arguments[i], ctx));
         ctx.PushInlineParameters();
-        for (int i = 0; i < invoke.Arguments.Length; i++)
+        for (int i = 0; i < invoke.Arguments.Length; i++) {
+            var parameterClr = ParameterClrType(lambda.Parameters[i], ctx);
+            var argumentClr = ctx.ClrTypeOf(invoke.Arguments[i]);
+            if (parameterClr is not null && argumentClr is not null
+                && Nullable.GetUnderlyingType(parameterClr) is not null
+                && Nullable.GetUnderlyingType(argumentClr) is not null
+                && parameterClr != argumentClr) {
+                var converted = ConvertNullableBoundary(
+                    invoke.Arguments[i], argSlots[i], argumentClr, parameterClr, ctx);
+                ring.AddUncounted(Assign(
+                    ctx.RingVar(argSlots[i]), LocalType.Encode(converted, parameterClr, ctx.HeapLocal)));
+            }
             ctx.MapInlineParameter(lambda.Parameters[i], argSlots[i]);
+        }
         var bodyExpr = CompileNode(lambda.Body, ctx);
         ctx.PopInlineParameters();
         return ring.Then(bodyExpr);
@@ -2249,7 +2261,7 @@ public static partial class AbiEmitter {
         return Nullable.GetUnderlyingType(parameterType) is not null
             && sourceClr is not null
             && Nullable.GetUnderlyingType(sourceClr) is not null
-            ? new SlotLocation.Ring(slot).ReadAs(ctx, parameterType)
+            ? ConvertNullableBoundary(argument, slot, sourceClr, parameterType, ctx)
             : RingCodec.ToClr(ctx.RingVar(slot), parameterType, argument, ctx.Analysis, ctx.HeapLocal);
     }
 

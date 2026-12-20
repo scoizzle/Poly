@@ -56,7 +56,7 @@ internal static class ValueCast {
                 return CastNullableLifted(source, s, target, classification, @checked, ctx, at);
             case ConversionKind.Numeric:
             case ConversionKind.NativeInteger:
-            case ConversionKind.EnumIntegral:
+            case ConversionKind.EnumNumeric:
             case ConversionKind.Declared: {
                 var value = ConvertScalar(
                     source.ReadAs(sClr, ctx), sClr, tClr,
@@ -108,7 +108,21 @@ internal static class ValueCast {
                     LiftNullable(Call(null, info, argument), tClr, tu),
                     Default(tClr)));
         }
-        if (classification.Inner is ConversionKind.Numeric or ConversionKind.NativeInteger or ConversionKind.EnumIntegral) {
+        if (classification.Inner is ConversionKind.EnumNumeric) {
+            var sourceNumeric = su.IsEnum ? Enum.GetUnderlyingType(su) : su;
+            var targetNumeric = tu.IsEnum ? Enum.GetUnderlyingType(tu) : tu;
+            Expression sourceValue = su.IsEnum
+                ? Convert(sourceNullable, typeof(Nullable<>).MakeGenericType(sourceNumeric))
+                : sourceNullable;
+            var numericTarget = typeof(Nullable<>).MakeGenericType(LocalType.WordTypeOf(targetNumeric));
+            Expression lifted = @checked
+                ? ConvertChecked(sourceValue, numericTarget)
+                : Convert(sourceValue, numericTarget);
+            if (tu.IsEnum)
+                lifted = Convert(lifted, typeof(Nullable<>).MakeGenericType(tu));
+            return lifted.Type == tClr ? lifted : Convert(lifted, tClr);
+        }
+        if (classification.Inner is ConversionKind.Numeric or ConversionKind.NativeInteger) {
             var sourceWord = LocalType.AsWordType(sourceNullable);
             var wordTarget = typeof(Nullable<>).MakeGenericType(LocalType.WordTypeOf(tu));
             Expression lifted = @checked ? ConvertChecked(sourceWord, wordTarget) : Convert(sourceWord, wordTarget);
@@ -127,13 +141,21 @@ internal static class ValueCast {
             case ConversionKind.ReferenceOrBoxing:
                 return sourceClr.Type == targetType ? sourceClr : Convert(sourceClr, targetType);
             case ConversionKind.Numeric:
-            case ConversionKind.NativeInteger:
-            case ConversionKind.EnumIntegral: {
+            case ConversionKind.NativeInteger: {
                 var sourceWord = LocalType.WordTypeOf(sourceType);
                 var targetWord = LocalType.WordTypeOf(targetType);
                 var from = sourceClr.Type == sourceWord ? sourceClr : LocalType.AsWordType(sourceClr);
                 Expression converted = @checked ? ConvertChecked(from, targetWord) : Convert(from, targetWord);
                 return targetWord == targetType ? converted : Convert(converted, targetType);
+            }
+            case ConversionKind.EnumNumeric: {
+                var sourceNumeric = sourceType.IsEnum ? Enum.GetUnderlyingType(sourceType) : sourceType;
+                var targetNumeric = targetType.IsEnum ? Enum.GetUnderlyingType(targetType) : targetType;
+                Expression from = sourceType.IsEnum ? Convert(sourceClr, sourceNumeric) : sourceClr;
+                Expression converted = @checked
+                    ? ConvertChecked(from, targetNumeric)
+                    : Convert(from, targetNumeric);
+                return targetType.IsEnum ? Convert(converted, targetType) : converted;
             }
             case ConversionKind.Declared: {
                 if (method is not ClrMethod { MethodInfo: { } info }

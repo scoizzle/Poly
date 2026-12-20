@@ -13,7 +13,7 @@ internal enum ConversionKind {
     NullableLifted,
     Numeric,
     NativeInteger,
-    EnumIntegral,
+    EnumNumeric,
     Declared,
 }
 
@@ -110,11 +110,11 @@ internal static class ConversionRules {
                 : new(ConversionKind.Numeric);
         }
 
-        // Enum <-> integral explicit conversions: the platform states no operator for them.
+        // Enum <-> numeric (and enum <-> enum) explicit conversions: the platform states no operator for them.
         if (explicitAllowed
-            && ((IsEnum(system, source) && IsIntegral(system, target))
-                || (IsIntegral(system, source) && IsEnum(system, target))))
-            return new(ConversionKind.EnumIntegral);
+            && (IsEnum(system, source) || IsEnum(system, target))
+            && IsEnumNumeric(system, source) && IsEnumNumeric(system, target))
+            return new(ConversionKind.EnumNumeric);
 
         return ConversionClassification.None;
     }
@@ -130,9 +130,10 @@ internal static class ConversionRules {
     private static bool IsEnum(ITypeSystem system, ITypeDefinition definition) =>
         system.Rule<ITypeShapeRules>()?.IsEnumType(definition) == true;
 
-    private static bool IsIntegral(ITypeSystem system, ITypeDefinition definition) =>
-        system.Rule<ITypeShapeRules>()?.ShapeOf(definition) is PrimitiveShape.SByte or PrimitiveShape.Byte
-            or PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Int32 or PrimitiveShape.UInt32
-            or PrimitiveShape.Int64 or PrimitiveShape.UInt64 or PrimitiveShape.Character
-            or PrimitiveShape.NativeInt or PrimitiveShape.NativeUInt;
+    private static bool IsEnumNumeric(ITypeSystem system, ITypeDefinition definition) {
+        var shapes = system.Rule<ITypeShapeRules>();
+        return shapes is not null
+            && (shapes.IsEnumType(definition)
+                || shapes.ShapeOf(definition) is not null and not PrimitiveShape.Boolean);
+    }
 }

@@ -1145,6 +1145,16 @@ public static partial class AbiEmitter {
         && Nullable.GetUnderlyingType(source) is null
         && !RingCodec.IsInline(source);
 
+    /// <summary>A nullable-to-nullable boundary conversion: the ring word is decoded as the source nullable type
+    /// and converted to the target nullable type through the shared conversion owner. The result is a typed
+    /// <c>Nullable&lt;T&gt;</c> expression, so absence is preserved.</summary>
+    private static Expression ConvertNullableBoundary(
+        Node node, int slot, Type sourceClr, Type targetClr, Context ctx) {
+        var source = Value.WithForm(
+            LocalType.Of(sourceClr), Expression.Empty(), ctx.RingVar(slot), new SlotLocation.Ring(slot));
+        return source.CastTo(LocalType.Of(targetClr), @checked: false, ctx, node, explicitAllowed: false);
+    }
+
     /// <summary>The object stored for a <c>Nullable&lt;T&gt;</c> member. A nullable
     /// source's word is a handle (0 is null). A scalar word is the number, so 0
     /// stays present. A boxed decimal or enum is already the object.</summary>
@@ -1154,11 +1164,11 @@ public static partial class AbiEmitter {
             return Constant(null, typeof(object));
         var word = ctx.RingVar(valueSlot);
         var valueClr = ctx.ClrTypeOf(value);
-        // The region word of a nullable is already the handle. The optional
-        // location is the only unbox; the member stores the object it produces.
+        // The region word of a nullable is a handle; a source of another nullable type converts through the
+        // shared conversion owner before the codec reads the target underlying type.
         if (valueClr is not null && Nullable.GetUnderlyingType(valueClr) is not null)
             return Convert(
-                new SlotLocation.Ring(valueSlot).ReadAs(ctx, nullableType),
+                ConvertNullableBoundary(value, valueSlot, valueClr, nullableType, ctx),
                 typeof(object));
         if (valueClr is not null && NeedsHeapUnbox(valueClr))
             return Call(ctx.HeapLocal, HeapUnsafeGet, Convert(word, typeof(int)));

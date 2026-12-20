@@ -154,4 +154,43 @@ public class NullableLiftedCastVmTests {
     [Test]
     public async Task AbsentNullableDoubleCastToNullableInt_StaysAbsent() =>
         await AssertBothSides(Program("double? d = null; int? i = (int?)d; return i ?? -1;"), -1);
+
+    // Nullable-to-nullable implicit conversion at the boundaries that hand the codec a frame word.
+    [Test]
+    public async Task NullableMemberWrite_WidensBoxedValue_KeepsValue() =>
+        await AssertBothSides(Program("var p = new P(); int? a = 3; p.W = a; return (int)(p.W ?? 0);"), 3);
+
+    [Test]
+    public async Task HostMethodArgument_WidensNullableValue_KeepsValue() =>
+        await AssertBothSides(Program("var list = new System.Collections.Generic.List<long?>(); int? a = 3; list.Add(a); return (int)(list[0] ?? 0);"), 3);
+
+    [Test]
+    public async Task ListIndexerWrite_WidensNullableValue_KeepsValue() =>
+        await AssertBothSides(Program("var list = new System.Collections.Generic.List<long?>(); list.Add(0); int? a = 3; list[0] = a; return (int)(list[0] ?? 0);"), 3);
+
+    [Test]
+    public async Task HostConstructorArgument_WidensNullableValue_KeepsValue() =>
+        await AssertBothSides(Program("int? a = 3; var t = new System.Tuple<long?>(a); return (int)(t.Item1 ?? 0);"), 3);
+
+    [Test]
+    public async Task NullablePropertyWrite_WidensBoxedValue_KeepsValue() {
+        const string propertyTypes = """
+            public class P2
+            {
+                public long? W { get; set; }
+                public P2() { }
+            }
+            """;
+        var source = propertyTypes + "\npublic class Ops\n{\n    public Ops() { }\n    public static int Run()\n    {\n"
+            + "        var p = new P2(); int? a = 3; p.W = a; return (int)(p.W ?? 0);\n    }\n}\n";
+        await AssertBothSides(source, 3);
+    }
+
+    [Test]
+    public async Task NullableLocalAssignment_WidensBoxedValue_KeepsValue() =>
+        await AssertBothSides(Program("int? a = 3; long? w = a; return (int)(w ?? 0);"), 3);
+
+    [Test]
+    public async Task InlineLambdaArgument_WidensNullableValue_KeepsValue() =>
+        await AssertBothSides(Program("int? a = 3; return (int)(((long? x) => x)(a) ?? 0);"), 3);
 }

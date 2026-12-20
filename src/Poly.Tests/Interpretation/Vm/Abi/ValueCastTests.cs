@@ -13,6 +13,7 @@ namespace Poly.Tests.Interpretation.Vm.Abi;
 /// <summary>
 /// The value layer's cast invariants: one cast path decides from the type system and the
 /// two forms; raw word/typed-slot bridges stay inside the value handle and codec.
+/// Codec mismatch checks test internals: the fail-closed contract has no public surface that reaches every mismatched pair.
 /// </summary>
 public class ValueCastTests {
     private static AbiEmitter.Context Context() =>
@@ -127,19 +128,34 @@ public class ValueCastTests {
     }
 
     [Test]
-    public async Task Codec_MismatchedPairs_FailClosed() {
+    public async Task LocalType_ReadStorageAs_MismatchedPair_IsRejected() {
         var heap = Expression.Parameter(typeof(VmManagedObjectHeap), "heap");
         await Assert.That(() => LocalType.ReadStorageAs(
                 Expression.Constant(7, typeof(int)), typeof(int), typeof(string), heap))
             .Throws<VmCompileRejectedException>();
+    }
+
+    [Test]
+    public async Task ValueCast_EncodeTarget_LongWordForNonLong_IsRejected() =>
         await Assert.That(() => ValueCast.EncodeTarget(
                 Expression.Constant(7L), LocalType.Of(typeof(int)), Context()))
             .Throws<VmCompileRejectedException>();
+
+    [Test]
+    public async Task LocalType_Numeric_UnrecognizedTarget_IsRejected() =>
         await Assert.That(() => LocalType.Numeric(Expression.Constant(7), typeof(decimal)))
             .Throws<VmCompileRejectedException>();
+
+    [Test]
+    public async Task LocalType_FromWord_BoxedValueHandleAsLong_IsRejected() {
+        var heap = Expression.Parameter(typeof(VmManagedObjectHeap), "heap");
         await Assert.That(() => LocalType.Of(typeof(decimal)).FromWord(
                 Expression.Constant(7L), typeof(long), heap))
             .Throws<VmCompileRejectedException>();
+    }
+
+    [Test]
+    public async Task RingCodec_ReadNullable_MismatchedBoxedType_IsRejected() {
         using var store = new VmManagedObjectHeap();
         var handle = store.Allocate(7);
         await Assert.That(() => RingCodec.ReadNullable(store, handle, typeof(string)))
@@ -230,6 +246,114 @@ public class ValueCastVmTests {
             return (long)(int)d;
             """), 5);
     }
+
+    [Test]
+    public async Task Enum_ExplicitNumericCasts_KeepValue() {
+        await AssertBothSides(With("""
+            var e = System.DayOfWeek.Tuesday;
+            double d = (double)e;
+            return (int)d;
+            """), 2);
+        await AssertBothSides(With("""
+            double d = 2.9;
+            var e = (System.DayOfWeek)d;
+            return (int)e;
+            """), 2);
+        await AssertBothSides(With("""
+            var e = System.DayOfWeek.Tuesday;
+            decimal m = (decimal)e;
+            return (int)m;
+            """), 2);
+        await AssertBothSides(With("""
+            decimal m = 2.9m;
+            var e = (System.DayOfWeek)m;
+            return (int)e;
+            """), 2);
+        await AssertBothSides(With("""
+            var e = System.DayOfWeek.Tuesday;
+            float f = (float)e;
+            return (int)f;
+            """), 2);
+    }
+
+    [Test]
+    public async Task Enum_ExplicitEnumCast_KeepValue() =>
+        await AssertBothSides(With("""
+            var e = (System.DateTimeKind)System.DayOfWeek.Monday;
+            return (int)e;
+            """), 1);
+
+    private static object? RunVmNode(Node node, params object?[] args) {
+        var analysis = CSharpInterpreter.Analyze(node);
+        var errors = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        if (errors.Length > 0)
+            throw new InvalidOperationException(string.Join("; ", errors.Select(d => d.Message)));
+        var program = CSharpInterpreter.Compile(node, analysis, CompilationMode.Normal);
+        using var execution = CSharpInterpreter.Execute(program, state => state.SetArgs(args));
+        return execution.Result.Value;
+    }
+
+    private static object? RunRoslyn(string source) {
+        var assembly = ExportedCSharp.CompileAndLoad(source, "ValueCastOracle" + Guid.NewGuid().ToString("N"));
+        var method = assembly.GetType("Ops")!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
+        try { return method.Invoke(null, null); }
+        catch (TargetInvocationException exception) { throw exception.InnerException!; }
+    }
+
+    [Test]
+    public async Task CheckedCast_DoubleToInt_Overflows_MatchesCSharp() {
+        var node = new TypeCast(new Parameter("d", TypeReference.To<double>()), TypeReference.To<int>(), isChecked: true);
+        await Assert.That(() => RunVmNode(node, 1e20)).Throws<OverflowException>();
+        await Assert.That(() => RunRoslyn(With("double d = 1e20; return checked((int)d);")))
+            .Throws<OverflowException>();
+    }
+
+    [Test]
+    public async Task CheckedCast_IntToByte_Overflows_MatchesCSharp() {
+        var node = new TypeCast(new Parameter("i", TypeReference.To<int>()), TypeReference.To<byte>(), isChecked: true);
+        await Assert.That(() => RunVmNode(node, 300)).Throws<OverflowException>();
+        await Assert.That(() => RunRoslyn(With("int i = 300; return checked((byte)i);")))
+            .Throws<OverflowException>();
+    }
+
+    [Test]
+    public async Task ByteCast_Unchecked_Wraps_MatchesCSharp() =>
+        await AssertBothSides(With("int v = 300; return (byte)v;"), 44);
+
+    [Test]
+    public async Task DoubleToInt_Unchecked_MaxValue_MatchesCSharp() {
+        var source = With("double d = double.MaxValue; return (int)d;");
+        await Assert.That(Convert.ToInt64(RunVm(source)))
+            .IsEqualTo(Convert.ToInt64(RunRoslyn(source)));
+    }
+
+    [Test]
+    public async Task NativeInt_CastToLong_MatchesCSharp() {
+        await AssertBothSides(With("""
+            System.UIntPtr n = System.UIntPtr.MaxValue;
+            return (long)n;
+            """), -1);
+        await AssertBothSides(With("""
+            long v = 7;
+            System.IntPtr n = (System.IntPtr)v;
+            return (long)n;
+            """), 7);
+    }
+
+    [Test]
+    public async Task BigInteger_DeclaredConversions_KeepValue() =>
+        await AssertBothSides(With("""
+            System.Numerics.BigInteger b = 5;
+            return (long)(int)b;
+            """), 5);
+
+    [Test]
+    public async Task CharToDouble_Cast_KeepsValue() =>
+        await AssertBothSides(With("""
+            char c = 'A';
+            double d = (double)c;
+            return (int)d;
+            """), 65);
 
     [Test]
     public async Task Cast_SideEffectingOperand_EvaluatesOnce() =>

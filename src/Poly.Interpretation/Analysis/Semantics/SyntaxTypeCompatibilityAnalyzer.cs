@@ -797,7 +797,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             case ConversionKind.NullableLifted:
             case ConversionKind.Numeric:
             case ConversionKind.NativeInteger:
-            case ConversionKind.EnumIntegral:
+            case ConversionKind.EnumNumeric:
                 // Left as a TypeCast: the value emitter executes the conversion the table classified.
                 return;
         }

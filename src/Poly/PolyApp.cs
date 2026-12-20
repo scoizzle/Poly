@@ -111,7 +111,9 @@ internal static class PolyApp {
                 return Finish(options, units, extra, written, stdout, stderr);
         }
 
-        var failed = units.Any(u => !u.Succeeded) || extra.Any(d => d.IsError);
+        var allDiagnostics = units.SelectMany(u => u.Diagnostics).Concat(extra).ToList();
+        var failed = units.Any(u => !u.Succeeded) || extra.Any(d => d.IsError)
+            || (options.WarnAsError && allDiagnostics.Any(d => d.IsWarning));
         if (options.Command == "build" && !failed) {
             foreach (var (path, text) in plan) {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -140,7 +142,7 @@ internal static class PolyApp {
         else {
             foreach (var line in DiagnosticFormat.TextLines(all, options.Verbosity))
                 stdout.WriteLine(line);
-            if (options.Command == "build" && errors == 0)
+            if (options.Command == "build" && errors == 0 && !(options.WarnAsError && warnings > 0))
                 stdout.WriteLine($"poly: wrote {written.Count} file(s).{CompileDependencies(written)}");
         }
         return errors > 0 || (options.WarnAsError && warnings > 0) ? 1 : 0;

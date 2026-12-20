@@ -162,6 +162,7 @@ public class ConversionBoundaryVmTests {
             public P() { }
             public int UseDefault() { int? q = default; return q ?? -1; }
             public int TakeNullable(int? v) { return v ?? -9; }
+            public int Choose(bool b) => b ? 5 : default;
         }
         """;
 
@@ -227,5 +228,108 @@ public class ConversionBoundaryVmTests {
         var thrown = Assert.Throws<VmCompileRejectedException>(
             () => CSharpInterpreter.Compile(root, context.Declarations()));
         await Assert.That(thrown.At).IsNotNull();
+    }
+
+    // Cond/default and async return regressions from #1284 review.
+    private const string AsyncTypes = """
+        public class AsyncHost
+        {
+            public AsyncHost() { }
+            public async System.Threading.Tasks.Task<double> AD(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; }
+            public async System.Threading.Tasks.Task<int?> AI(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; }
+            public async System.Threading.Tasks.Task<long> AL(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; }
+            public async System.Threading.Tasks.ValueTask<double> VD(int x) { await System.Threading.Tasks.Task.CompletedTask; return x; }
+        }
+        """;
+
+    private static string AsyncProgram(string body) =>
+        AsyncTypes + "\npublic class Ops\n{\n    public Ops() { }\n    public static int Run()\n    {\n" + body + "\n    }\n}\n";
+
+    [Test]
+    public async Task Async_IntToTaskDouble_ConvertsOnce() =>
+        await AssertBothSides(AsyncProgram("var h = new AsyncHost(); return (int)(h.AD(5).Result * 2);"), 10);
+
+    [Test]
+    public async Task Async_IntToTaskNullableInt_ConvertsOnce() =>
+        await AssertBothSides(AsyncProgram("var h = new AsyncHost(); return h.AI(5).Result ?? -1;"), 5);
+
+    [Test]
+    public async Task Async_IntToTaskLong_ConvertsOnce() =>
+        await AssertBothSides(AsyncProgram("var h = new AsyncHost(); return (int)h.AL(5).Result;"), 5);
+
+    [Test]
+    public async Task Async_IntToValueTaskDouble_ConvertsOnce() =>
+        await AssertBothSides(AsyncProgram("var h = new AsyncHost(); return (int)(h.VD(5).Result * 2);"), 10);
+
+    [Test]
+    public async Task Default_ConditionalTrueArm_ResolvesFromOtherArm() =>
+        await AssertBothSides(DefaultProgram("bool b = true; int x = b ? 5 : default; return x;"), 5);
+
+    [Test]
+    public async Task Default_ConditionalFalseArmLong_ResolvesFromOtherArm() =>
+        await AssertBothSides(DefaultProgram("bool b = true; long x = b ? default : 3; return (int)x;"), 0);
+
+    [Test]
+    public async Task Default_ExpressionBodiedConditional_ResolvesFromOtherArm() =>
+        await AssertBothSides(DefaultProgram("var p = new P(); return p.Choose(true);"), 5);
+
+    [Test]
+    public async Task Default_EqualityToInt_IsZero() =>
+        await AssertBothSides(DefaultProgram("int x = 5; return x == default ? 1 : 0;"), 0);
+
+    [Test]
+    public async Task Default_InequalityToString_IsTrue() =>
+        await AssertBothSides(DefaultProgram("string s = \"a\"; return s != default ? 1 : 0;"), 1);
+
+    [Test]
+    public async Task Default_IfEqualityToInt_IsTrue() =>
+        await AssertBothSides(DefaultProgram("int x = 0; if (x == default) { return 1; } return 0;"), 1);
+
+    [Test]
+    public async Task Default_CoalesceWithNullableLeft_IsAbsentDefault() =>
+        await AssertBothSides(DefaultProgram("int? n = null; int x = n ?? default; return x;"), 0);
+
+    [Test]
+    public async Task Default_LambdaEqualityToInt_IsTrue() =>
+        await AssertBothSides(DefaultProgram("var f = (int a) => a == default ? 1 : 0; return f(0);"), 1);
+
+    [Test]
+    public async Task Default_NullableEqualsDefault_IsTrue() =>
+        await AssertBothSides(DefaultProgram("int? n = null; return n == default ? 1 : 0;"), 1);
+
+    private const string ErasedReturnTypes = """
+        public class Box<T>
+        {
+            public Box() { }
+            public int Get(object o) { return o; }
+        }
+        """;
+
+    [Test]
+    public async Task ErasedGenericOwner_ObjectReturnToInt_IsRefused() {
+        var source = ErasedReturnTypes + "\npublic class Ops\n{\n    public Ops() { }\n    public static int Run()\n    {\n        return new Box<object>().Get(5);\n    }\n}\n";
+        var unit = CSharpScript.ReadUnit(source);
+        var analysis = CSharpInterpreter.Analyze(unit);
+        var errors = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        await Assert.That(errors).IsEmpty();
+        var run = unit.Types.SelectMany(t => t.Methods ?? []).Single(m => m.Name == "Run");
+        var thrown = Assert.Throws<VmCompileRejectedException>(
+            () => CSharpInterpreter.Compile(run.Body!, analysis, CompilationMode.Normal));
+        await Assert.That(thrown.At).IsNotNull();
+    }
+
+    private const string ComputedGetterTypes = """
+        public class GetterP
+        {
+            public int x = 3;
+            public GetterP() { }
+            public long P => this.x;
+        }
+        """;
+
+    [Test]
+    public async Task ComputedGetter_IntFieldToDeclaredLong_Converts() {
+        var source = ComputedGetterTypes + "\npublic class Ops\n{\n    public Ops() { }\n    public static int Run()\n    {\n        var p = new GetterP();\n        return (int)p.P;\n    }\n}\n";
+        await AssertBothSides(source, 3);
     }
 }

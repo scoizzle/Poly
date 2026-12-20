@@ -48,7 +48,7 @@ public sealed class EmitGoldenTests {
         var poly = await File.ReadAllTextAsync(
             Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/crm.poly"));
         var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
-            .Load(new HttpLibrary())
+            .AddHostId("http")
             .Compile(poly, CompileMode.All, DbmsPack.Sqlite);
         if (!result.Success)
             throw new InvalidOperationException(
@@ -79,7 +79,7 @@ public sealed class EmitGoldenTests {
         var poly = await File.ReadAllTextAsync(
             Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/hotel.poly"));
         var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
-            .Load(new HttpLibrary())
+            .AddHostId("http")
             .Compile(poly, CompileMode.All, DbmsPack.Sqlite);
         if (!result.Success)
             throw new InvalidOperationException(
@@ -100,7 +100,7 @@ public sealed class EmitGoldenTests {
         var demoDir = Path.Combine(GoldenDomains.RepoRoot, "src", "Poly.RestApi");
         var poly = await File.ReadAllTextAsync(Path.Combine(demoDir, "library.poly"));
         var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
-            .Load(new HttpLibrary())
+            .AddHostId("http")
             .Compile(poly, CompileMode.All, DbmsPack.Sqlite);
         if (!result.Success)
             throw new InvalidOperationException(

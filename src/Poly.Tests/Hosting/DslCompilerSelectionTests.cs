@@ -106,7 +106,7 @@ public sealed class DslCompilerSelectionTests {
     /// </summary>
     [Test]
     public async Task DbMode_GenericWithHostHttp_NoUses_FileOrderIsPinned() {
-        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new Poly.Extensions.Http.HttpLibrary())
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).AddHostId("http")
             .Compile("domain D\n" + Entity, CompileMode.Db, DbmsPack.Generic);
 
         await Assert.That(result.Success).IsTrue().Because(string.Join("; ", result.Errors ?? []));

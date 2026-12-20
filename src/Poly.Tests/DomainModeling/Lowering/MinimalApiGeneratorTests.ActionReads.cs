@@ -325,7 +325,7 @@ public partial class MinimalApiGeneratorTests {
     [Test]
     public async Task ActionReads_HostContributorPath_PassesTheCatalog_SoTheTreeLoads() {
         var result = new global::Poly.DslCompiler.DslCompiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
-            .Load(new Poly.Extensions.Http.HttpLibrary())
+            .AddHostId("http")
             .Compile(Poly.Tests.TestHelpers.PackOracleDomains.ReadDepth912.Poly, global::Poly.DslCompiler.CompileMode.All, global::Poly.DslCompiler.DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue();
         var program = result.Files!.Single(f => f.FileName == "Program.cs").Source;
@@ -987,7 +987,7 @@ public partial class MinimalApiGeneratorTests {
 
     /// <summary>The documents each corpus has that do not compile for a host (their verdicts are pinned by their own
     /// corpus tests). Named, so a shipped document that stops or starts compiling fails this test by name. The host
-    /// compile is the one <c>DslCompiler().Load(HttpLibrary).Compile(All, Sqlite)</c> runs, so this sweep is also #857's
+    /// compile is the one <c>DslCompiler().AddHostId("http").Compile(All, Sqlite)</c> runs, so this sweep is also #857's
     /// gate: every shipped <c>*.poly</c> compiles for the HTTP host, and each file skip is a deliberate fixture.</summary>
     private static readonly IReadOnlyDictionary<string, string[]> KnownSkips = new Dictionary<string, string[]> {
         ["files"] = [

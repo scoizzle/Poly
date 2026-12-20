@@ -7,7 +7,6 @@ using Poly.Compilation;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
-using Poly.Extensions.Http;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.Product;
 
@@ -44,9 +43,9 @@ public partial class MinimalApiGeneratorTests {
     private static CompilationUnitNode IrUnit(Domain d) =>
         GenerationAssertions.MinimalApiIr(d);
 
-    /// <summary>Honest HTTP seed: Load(HttpLibrary), not CompileMode.All inventing a host.</summary>
+    /// <summary>Honest HTTP seed: AddHostId("http"), not CompileMode.All inventing a host.</summary>
     private static Compiler CompilerWithHttpHost() =>
-        new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new HttpLibrary());
+        new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).AddHostId("http");
 
     /// <summary>
     /// The whole Program.cs for one entity with a natural key and an action, against its golden: the builder and its
@@ -492,7 +491,7 @@ public partial class MinimalApiGeneratorTests {
 
     [Test]
     public async Task Compile_All_ParentWithProducedBillingContract_DoesNotEmitLedgerRoutes() {
-        // pack-3c-2 end-to-end: Load(HttpLibrary) + CompileMode.All persistence seed;
+        // pack-3c-2 end-to-end: AddHostId("http") + CompileMode.All persistence seed;
         // a filled internal billing contract still yields composition-root-only output.
         var filled = new DomainSuite([BillingSource(), ParentWithBillingContract()])
             .FillInternalContracts(ParentWithBillingContract());

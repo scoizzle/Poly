@@ -1,6 +1,5 @@
 using Poly.DomainModeling;
 using Poly.DomainModeling.Evolution;
-using Poly.Extensions.Http;
 using Poly.DomainModeling.Ontology;
 
 using CompileMode = Poly.DslCompiler.CompileMode;
@@ -16,7 +15,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// </summary>
 public class ContractBindingExportTests {
     private static Compiler CompilerWithHttpHost() =>
-        new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Load(new HttpLibrary());
+        new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).AddHostId("http");
 
     /// <summary>A billing domain whose public Ledger.Charge action projects to the Billing
     /// contract endpoint (pack-3b producer). The child's Ledger entity must never surface in

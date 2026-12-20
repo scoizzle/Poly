@@ -62,6 +62,18 @@ public class CSharpReaderClosureCaptureTests {
             "var f = () => { try { throw new System.Exception(); } catch (System.Exception e) { return e == null ? 0 : 1; } return 0; };\nreturn f();");
     }
 
+    [Test]
+    public async Task PatternVariableCapturedFromOutside_MatchesRoslyn() {
+        await AssertMatchesRoslyn(
+            "object o = 4;\nif (o is int n) { var g = () => n; return g(); }\nreturn 0;");
+    }
+
+    [Test]
+    public async Task CatchVariableCapturedFromOutside_MatchesRoslyn() {
+        await AssertMatchesRoslyn(
+            "var result = 0;\ntry { throw new System.Exception(); } catch (System.Exception e) { var g = () => e == null ? 0 : 1; result = g(); }\nreturn result;");
+    }
+
     private static Task AssertMatchesRoslyn(string body) =>
         AssertMatchesRoslyn("", body);
 

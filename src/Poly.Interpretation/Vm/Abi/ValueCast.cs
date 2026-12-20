@@ -76,18 +76,6 @@ internal static class ValueCast {
         throw new UnreachableException($"unhandled conversion kind '{classification.Kind}'.");
     }
 
-    /// <summary>Whether the conversion rule table accepts <paramref name="source"/> to <paramref name="target"/>.</summary>
-    internal static bool CanConvert(
-        Value source, LocalType target, bool explicitAllowed, AbiEmitter.Context ctx) {
-        if (source.Form is not { } s || target.Clr == typeof(void)
-            || ctx.Analysis?.TypeSystem is not { } system)
-            return false;
-        var sourceDef = system.ClrDefinitionOf(s.Clr);
-        var targetDef = system.ClrDefinitionOf(target.Clr);
-        return sourceDef is not null && targetDef is not null
-            && ConversionRules.Classify(system, sourceDef, targetDef, explicitAllowed).Exists;
-    }
-
     /// <summary>Cast <paramref name="source"/> and return the target's frame word (a nullable target is
     /// boxed to its handle word, a scalar target is encoded by its local type).</summary>
     internal static Expression CastToFrame(

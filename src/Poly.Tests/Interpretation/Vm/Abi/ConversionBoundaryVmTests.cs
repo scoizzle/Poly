@@ -2,6 +2,7 @@ using System.Reflection;
 
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.CSharp;
 using Poly.Interpretation;
 using Poly.Interpretation.Vm;
@@ -211,4 +212,20 @@ public class ConversionBoundaryVmTests {
     public async Task ClosedGenericArgument_IntToFloat_Converts() =>
         await AssertBothSides(GenericProgram("var b = new Box<float>(); return (int)b.Echo(2);"), 2);
 
+
+    [Test]
+    public async Task DeclaredReturn_Unconvertible_FailsClosedWithPosition() {
+        var method = new MethodDefinitionNode(
+            "M", TypeReference.To<bool>(), Body: new Return(new Constant("text")));
+        var type = new TypeDefinitionNode(
+            "C", "Sample",
+            Constructors: [new ConstructorDefinitionNode([], new Block([]))],
+            Methods: [method]);
+        var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
+        new TypeDefinitionNodeAnalyzer().Analyze(context, type);
+        var root = new Invoke(new Member(new New(new NamedTypeReference("C", "Sample")), "M"));
+        var thrown = Assert.Throws<VmCompileRejectedException>(
+            () => CSharpInterpreter.Compile(root, context.Declarations()));
+        await Assert.That(thrown.At).IsNotNull();
+    }
 }

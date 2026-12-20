@@ -491,7 +491,8 @@ public static partial class AbiEmitter {
                 ? stored.Lambda.Parameters[i]
                 : null;
             var targetClr = parameter is null ? null : ParameterClrType(parameter, ctx);
-            argInits[i] = AddLambdaArgument(ring, invoke.Arguments[i], targetClr, ctx);
+            argInits[i] = ctx.RingVar(
+                AddConvertedArgument(ring, invoke.Arguments[i], targetClr, ctx));
         }
         var outSlot = ctx.Reserve();
         ctx.RingDepth = outSlot.RingSlot + 1;
@@ -530,44 +531,26 @@ public static partial class AbiEmitter {
         // lambda's parameter names.
         var ring = ctx.OpenRing();
         int[] argSlots = new int[invoke.Arguments.Length];
-        for (int i = 0; i < invoke.Arguments.Length; i++) {
-            var parameter = lambda.Parameters[i];
-            var compiled = CompileNode(invoke.Arguments[i], ctx);
-            int slot = ring.Add(compiled);
-            if (LambdaArgumentNeedsConversion(invoke.Arguments[i], ParameterClrType(parameter, ctx), ctx))
-                ring.AddUncounted(Assign(ctx.RingVar(slot), ConvertLambdaArgument(
-                    invoke.Arguments[i], ctx.RingVar(slot), ParameterClrType(parameter, ctx)!, ctx)));
-            argSlots[i] = slot;
-        }
+        for (int i = 0; i < invoke.Arguments.Length; i++)
+            argSlots[i] = AddConvertedArgument(
+                ring, invoke.Arguments[i], ParameterClrType(lambda.Parameters[i], ctx), ctx);
         ctx.PushInlineParameters();
-        for (int i = 0; i < invoke.Arguments.Length; i++) {
-            var parameterClr = ParameterClrType(lambda.Parameters[i], ctx);
-            var argumentClr = ctx.ClrTypeOf(invoke.Arguments[i]);
-            if (parameterClr is not null && argumentClr is not null
-                && Nullable.GetUnderlyingType(parameterClr) is not null
-                && Nullable.GetUnderlyingType(argumentClr) is not null
-                && parameterClr != argumentClr) {
-                var converted = ConvertNullableBoundary(
-                    invoke.Arguments[i], argSlots[i], argumentClr, parameterClr, ctx);
-                ring.AddUncounted(Assign(
-                    ctx.RingVar(argSlots[i]), LocalType.Encode(converted, parameterClr, ctx.HeapLocal)));
-            }
+        for (int i = 0; i < invoke.Arguments.Length; i++)
             ctx.MapInlineParameter(lambda.Parameters[i], argSlots[i]);
-        }
         var bodyExpr = CompileNode(lambda.Body, ctx);
         ctx.PopInlineParameters();
         return ring.Then(bodyExpr);
     }
 
     /// <summary>Compile one lambda call argument into the next ring slot, converting it to the parameter's
-    /// declared CLR type through the one conversion path when the representations differ.</summary>
-    private static Expression AddLambdaArgument(
+    /// declared CLR type through the one boundary helper when the representations differ.</summary>
+    private static int AddConvertedArgument(
         Context.RingRegion ring, Node argument, Type? parameterClr, Context ctx) {
         int slot = ring.Add(CompileNode(argument, ctx));
         if (LambdaArgumentNeedsConversion(argument, parameterClr, ctx))
             ring.AddUncounted(Assign(ctx.RingVar(slot),
                 ConvertLambdaArgument(argument, ctx.RingVar(slot), parameterClr!, ctx)));
-        return ctx.RingVar(slot);
+        return slot;
     }
 
     private static bool LambdaArgumentNeedsConversion(Node argument, Type? parameterClr, Context ctx) {
@@ -590,9 +573,8 @@ public static partial class AbiEmitter {
         var sourceClr = ctx.StaticClrTypeOf(argument)
             ?? throw new VmCompileRejectedException(
                 $"cannot resolve the type of lambda argument '{argument}'.", at: argument);
-        var source = Value.WithForm(LocalType.Of(sourceClr), Empty(), ringWord, null);
-        return ValueCast.CastToFrame(
-            source, LocalType.Of(parameterClr), @checked: false, ctx, argument, explicitAllowed: false);
+        return ConvertRingWord(
+            ringWord, sourceClr, parameterClr, argument, ctx, explicitAllowed: false, frameWord: true);
     }
 
     /// <summary>

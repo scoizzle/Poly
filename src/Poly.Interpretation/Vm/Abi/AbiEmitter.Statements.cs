@@ -126,9 +126,8 @@ public static partial class AbiEmitter {
         var sourceClr = MemberWriteSourceType(value, ctx);
         if (!sourceClr.IsValueType && !memberType.IsValueType)
             return Call(ctx.HeapLocal, HeapUnsafeGet, Convert(compiled.Read, typeof(int)));
-        var source = compiled with { Form = LocalType.Of(sourceClr) };
-        var clrValue = ValueCast.CastToClr(
-            source, memberType, @checked: false, ctx, value, explicitAllowed: false);
+        var clrValue = ConvertBoundary(
+            compiled, sourceClr, memberType, value, ctx, explicitAllowed: false, frameWord: false);
         return Convert(clrValue, typeof(object));
     }
 

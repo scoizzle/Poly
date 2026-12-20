@@ -326,14 +326,34 @@ public static partial class AbiEmitter {
         return Value.WithForm(LocalType.Of(clr), compiled.Code, place.Read(ctx), place);
     }
 
+    /// <summary>The one boundary-conversion helper: convert <paramref name="source"/> from its analysis CLR
+    /// type to <paramref name="targetClr"/> through <see cref="ValueCast"/>. A frame-word boundary gets the
+    /// target's encoded word; a typed boundary gets the target's CLR value (a typed nullable when nullable).</summary>
+    private static Expression ConvertBoundary(
+        Value source, Type sourceClr, Type targetClr, Node? at, Context ctx,
+        bool explicitAllowed = false, bool frameWord = true) {
+        var converted = source with { Form = LocalType.Of(sourceClr) };
+        var target = LocalType.Of(targetClr);
+        return frameWord
+            ? ValueCast.CastToFrame(converted, target, @checked: false, ctx, at, explicitAllowed)
+            : ValueCast.CastToClr(converted, targetClr, @checked: false, ctx, at, explicitAllowed);
+    }
+
+    /// <summary>Convert a ring word from its analysis CLR type to <paramref name="targetClr"/> through the one
+    /// boundary helper, as a frame word (or typed CLR value when <paramref name="frameWord"/> is false).</summary>
+    private static Expression ConvertRingWord(
+        Expression word, Type sourceClr, Type targetClr, Node? at, Context ctx,
+        bool explicitAllowed = false, bool frameWord = true) =>
+        ConvertBoundary(
+            Value.WithForm(LocalType.Of(sourceClr), Expression.Empty(), word, null),
+            sourceClr, targetClr, at, ctx, explicitAllowed, frameWord);
+
     /// <summary>Convert a compiled value from its analysis CLR type to <paramref name="targetClr"/> through
     /// the one conversion path and return the target's frame word.</summary>
     private static Expression ConvertCompiledWord(
         Value compiled, Type sourceClr, Type targetClr, Node at, Context ctx,
-        bool explicitAllowed = false, bool @checked = false) {
-        var source = compiled with { Form = LocalType.Of(sourceClr) };
-        var word = ValueCast.CastToFrame(
-            source, LocalType.Of(targetClr), @checked, ctx, at, explicitAllowed);
+        bool explicitAllowed = false) {
+        var word = ConvertBoundary(compiled, sourceClr, targetClr, at, ctx, explicitAllowed, frameWord: true);
         return compiled.Place is not null ? Block(compiled.Code, word) : word;
     }
 
@@ -1169,14 +1189,12 @@ public static partial class AbiEmitter {
         && !RingCodec.IsInline(source);
 
     /// <summary>A nullable-to-nullable boundary conversion: the ring word is decoded as the source nullable type
-    /// and converted to the target nullable type through the shared conversion owner. The result is a typed
+    /// and converted to the target nullable type through the shared boundary helper. The result is a typed
     /// <c>Nullable&lt;T&gt;</c> expression, so absence is preserved.</summary>
     private static Expression ConvertNullableBoundary(
-        Node node, int slot, Type sourceClr, Type targetClr, Context ctx) {
-        var source = Value.WithForm(
-            LocalType.Of(sourceClr), Expression.Empty(), ctx.RingVar(slot), new SlotLocation.Ring(slot));
-        return source.CastTo(LocalType.Of(targetClr), @checked: false, ctx, node, explicitAllowed: false);
-    }
+        Node node, int slot, Type sourceClr, Type targetClr, Context ctx) =>
+        ConvertRingWord(
+            ctx.RingVar(slot), sourceClr, targetClr, node, ctx, explicitAllowed: false, frameWord: false);
 
     /// <summary>The object stored for a <c>Nullable&lt;T&gt;</c> member. A nullable
     /// source's word is a handle (0 is null). A scalar word is the number, so 0

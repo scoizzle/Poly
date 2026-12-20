@@ -4,7 +4,6 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
-using Poly.Interpretation;
 using Poly.Extensions.CSharp;
 using Poly.Extensions.Product;
 

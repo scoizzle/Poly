@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.Extensions.Http;
@@ -115,6 +117,16 @@ public sealed class EmitGoldenTests {
             var disk = Normalize(await File.ReadAllTextAsync(Path.Combine(demoDir, fileName)));
             await Assert.That(Normalize(source)).IsEqualTo(disk).Because(fileName);
         }
+    }
+
+    // The generated RestApi app is self-contained: printed C# needs no project reference.
+    [Test]
+    public async Task RestApi_Csproj_DeclaresNoProjectReference() {
+        var csprojPath = Path.Combine(GoldenDomains.RepoRoot, "src", "Poly.RestApi", "Poly.RestApi.csproj");
+        var document = XDocument.Load(csprojPath);
+        var projectReferences = document.Descendants("ProjectReference").ToArray();
+        await Assert.That(projectReferences.Length).IsEqualTo(0)
+            .Because($"src/Poly.RestApi/Poly.RestApi.csproj must stay self-contained (no <ProjectReference>); found {projectReferences.Length} in {csprojPath}");
     }
 
     private static (IReadOnlyList<(string FileName, string Source)> Files, string CatalogText)

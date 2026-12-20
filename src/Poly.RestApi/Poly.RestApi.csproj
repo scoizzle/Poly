@@ -15,8 +15,4 @@
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" />
   </ItemGroup>
 
-  <ItemGroup>
-    <ProjectReference Include="..\Poly.DomainModeling\Poly.DomainModeling.csproj" />
-  </ItemGroup>
-
 </Project>

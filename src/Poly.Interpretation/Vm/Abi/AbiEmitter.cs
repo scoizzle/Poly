@@ -1140,6 +1140,8 @@ public static partial class AbiEmitter {
     /// stays present. A boxed decimal or enum is already the object.</summary>
     private static Expression NullableMemberWrite(
         Node value, int valueSlot, Type nullableType, Type underlying, Context ctx) {
+        if (value is Constant { Value: null })
+            return Constant(null, typeof(object));
         var word = ctx.RingVar(valueSlot);
         var valueClr = ctx.ClrTypeOf(value);
         // The region word of a nullable is already the handle. The optional
@@ -1186,32 +1188,60 @@ public static partial class AbiEmitter {
     private static Type IeeeArithmeticType(Type? left, Type? right) =>
         left == typeof(double) || right == typeof(double) ? typeof(double) : typeof(float);
 
+    /// <summary>The CLR type analysis resolved for a node, including a parameter use
+    /// bound to its declaration and a constant's own value type.</summary>
+    private static Type? AnalysisClrOf(Node node, Context ctx) =>
+        ctx.ClrTypeOf(node)
+        ?? BoundParameterClr(node, ctx)
+        ?? (node is Constant { Value: not null } constant ? constant.Value.GetType() : null);
+
     private static Expression EmitConditionalValue(Conditional c, Context ctx) {
         var test = CompileConditionAsBool(c.Condition, ctx);
         var ifTrue = CompileConditionalBranch(c, c.IfTrue, ctx);
         var ifFalse = CompileConditionalBranch(c, c.IfFalse, ctx);
+        var trueIsNull = c.IfTrue is Constant { Value: null } or Default { TargetType: null };
+        var falseIsNull = c.IfFalse is Constant { Value: null } or Default { TargetType: null };
+        Type? nullTarget = null;
+        if (trueIsNull != falseIsNull) {
+            var otherNode = trueIsNull ? c.IfFalse : c.IfTrue;
+            var other = trueIsNull ? ifFalse : ifTrue;
+            nullTarget = NullableConditionalTarget(c, otherNode, other, ctx);
+            if (nullTarget is not null) {
+                if (trueIsNull)
+                    ifTrue = Default(nullTarget);
+                else
+                    ifFalse = Default(nullTarget);
+            }
+        }
         RejectMixedRepresentationArms("conditional", c.IfTrue, c.IfFalse, ctx);
         if (ifTrue.Type != typeof(void) && ifFalse.Type != typeof(void)) {
-            // An IEEE arm keeps the value, so the arms must agree on one width before
-            // Expression.Condition can take them.
-            if (ifTrue.Type != ifFalse.Type) {
-                // A call or cast arm leaves an IEEE value as its bit-pattern word. Converting that
-                // long to double numerically would read the bits as a number, so decode it first.
-                ifTrue = DecodeIeeeWordArm(ifTrue, c.IfTrue, ctx);
-                ifFalse = DecodeIeeeWordArm(ifFalse, c.IfFalse, ctx);
+            var analysisTarget = nullTarget ?? AnalysisClrOf(c, ctx);
+            var useAnalysis = analysisTarget is not null
+                && ConditionalTargetUsable(c, analysisTarget, ctx);
+            var target = useAnalysis ? analysisTarget! : ValueTypeOf(ifTrue.Type, ifFalse.Type);
+            if (useAnalysis) {
+                var failClosedNull = IsValueRepresented(c, ctx) && nullTarget is null;
+                ifTrue = failClosedNull && trueIsNull
+                    ? (ifTrue.Type == target ? ifTrue : Convert(ifTrue, target))
+                    : ConvertOperandTo(c.IfTrue, ifTrue, target, ctx);
+                ifFalse = failClosedNull && falseIsNull
+                    ? (ifFalse.Type == target ? ifFalse : Convert(ifFalse, target))
+                    : ConvertOperandTo(c.IfFalse, ifFalse, target, ctx);
             }
-            if (ifTrue.Type != ifFalse.Type) {
-                var target = ValueTypeOf(ifTrue.Type, ifFalse.Type);
-                if (Nullable.GetUnderlyingType(target) is not null) {
-                    // A lifted conditional (#803): a non-nullable arm of another shape (a
-                    // decimal's heap handle, a narrower number) is decoded from its own
-                    // representation and lifted, never converted from the raw word.
-                    ifTrue = AsNullableOperand(c.IfTrue, ifTrue, target, ctx);
-                    ifFalse = AsNullableOperand(c.IfFalse, ifFalse, target, ctx);
+            else {
+                if (ifTrue.Type != ifFalse.Type) {
+                    ifTrue = DecodeIeeeWordArm(ifTrue, c.IfTrue, ctx);
+                    ifFalse = DecodeIeeeWordArm(ifFalse, c.IfFalse, ctx);
                 }
-                else {
-                    ifTrue = Convert(ifTrue, target);
-                    ifFalse = Convert(ifFalse, target);
+                if (ifTrue.Type != ifFalse.Type) {
+                    if (Nullable.GetUnderlyingType(target) is not null) {
+                        ifTrue = AsNullableOperand(c.IfTrue, ifTrue, target, ctx);
+                        ifFalse = AsNullableOperand(c.IfFalse, ifFalse, target, ctx);
+                    }
+                    else {
+                        ifTrue = Convert(ifTrue, target);
+                        ifFalse = Convert(ifFalse, target);
+                    }
                 }
             }
             return Condition(test, ifTrue, ifFalse);
@@ -1227,6 +1257,38 @@ public static partial class AbiEmitter {
         return ifTrue.Type == typeof(void)
             ? Condition(test, Block(ifTrue, Expression.Default(ifFalse.Type)), ifFalse)
             : Condition(test, ifTrue, Block(ifFalse, Expression.Default(ifTrue.Type)));
+    }
+
+    /// <summary>Whether both non-null arms can convert to the conditional's analysis
+    /// type. Arms of unrelated representations (a decimal against text) keep the
+    /// historical path that lets each taken arm read back as itself.</summary>
+    private static bool ConditionalTargetUsable(Conditional c, Type target, Context ctx) =>
+        CanConvertToTarget(c.IfTrue, target, ctx) && CanConvertToTarget(c.IfFalse, target, ctx);
+
+    private static bool CanConvertToTarget(Node arm, Type target, Context ctx) {
+        if (arm is Constant { Value: null } or Poly.AbstractSyntax.Nodes.Default)
+            return true;
+        if (AnalysisClrOf(arm, ctx) is not { } source)
+            return true;
+        return CanConvertAnalysisType(source, target);
+    }
+
+    private static bool CanConvertAnalysisType(Type source, Type target) {
+        if (source == target)
+            return true;
+        if (Nullable.GetUnderlyingType(target) is { } targetUnderlying) {
+            return Nullable.GetUnderlyingType(source) is { } sourceUnderlying
+                ? CanConvertAnalysisType(sourceUnderlying, targetUnderlying)
+                : CanConvertAnalysisType(source, targetUnderlying);
+        }
+        if (Nullable.GetUnderlyingType(source) is { } peeledSource)
+            return CanConvertAnalysisType(peeledSource, target);
+        if (target.IsAssignableFrom(source) || source.IsAssignableFrom(target))
+            return true;
+        return IsNumericCast(source) && IsNumericCast(target)
+            || source.IsEnum && IsNumericCast(target)
+            || target.IsEnum && IsNumericCast(source)
+            || source == typeof(bool) && target == typeof(bool);
     }
 
     /// <summary>An inline scalar arm against a heap-handle arm (a whole number against a Decimal) merges two
@@ -1258,6 +1320,19 @@ public static partial class AbiEmitter {
         arm.Type == typeof(long) && ctx.ClrTypeOf(branch) is { } clr && RingCodec.IsIeee(clr)
             ? RingCodec.FromFrame(arm, clr, clr, ctx.HeapLocal)
             : arm;
+
+    /// <summary>The nullable type a null or target-typed default arm takes from the
+    /// conditional itself or the other arm, so the null arm is an absent nullable value
+    /// rather than a numeric zero word.</summary>
+    private static Type? NullableConditionalTarget(Node conditional, Node otherNode, Expression other, Context ctx) {
+        if (Nullable.GetUnderlyingType(other.Type) is not null)
+            return other.Type;
+        if (AnalysisClrOf(otherNode, ctx) is { } otherClr && Nullable.GetUnderlyingType(otherClr) is not null)
+            return otherClr;
+        if (AnalysisClrOf(conditional, ctx) is { } conditionalClr && Nullable.GetUnderlyingType(conditionalClr) is not null)
+            return conditionalClr;
+        return null;
+    }
 
     /// <summary>Compiles one arm of a <see cref="Conditional"/>. A literal <c>null</c>
     /// arm of a value-represented conditional — the null-receiver arm of a <c>?.</c>
@@ -1374,19 +1449,20 @@ public static partial class AbiEmitter {
     /// as a statement, and the result is a condition that does not contain the label.</summary>
     private static Expression EmitCoalesceAcrossSuspend(Coalesce n, Context ctx) {
         bool leftSuspends = ContainsSuspend(n.LeftHandValue);
+        var leftAnalysis = AnalysisClrOf(n.LeftHandValue, ctx);
+        var leftNullable = leftAnalysis is not null && Nullable.GetUnderlyingType(leftAnalysis) is not null;
         CompiledNode leftCompiled = default;
         Expression leftRead;
         Type helperType;
         if (!leftSuspends) {
             leftCompiled = Compile(n.LeftHandValue, ctx);
             leftRead = leftCompiled.RequireResult(n.LeftHandValue).Read(ctx);
-            helperType = Nullable.GetUnderlyingType(leftRead.Type) is not null ? leftRead.Type : typeof(long);
+            helperType = leftNullable
+                ? leftAnalysis!
+                : Nullable.GetUnderlyingType(leftRead.Type) is not null ? leftRead.Type : typeof(long);
         }
         else {
-            var declared = ctx.ClrTypeOf(n.LeftHandValue);
-            helperType = declared is not null && Nullable.GetUnderlyingType(declared) is not null
-                ? declared
-                : typeof(long);
+            helperType = leftNullable ? leftAnalysis! : typeof(long);
             leftRead = Constant(0L);
         }
         using var coal = ctx.LeaseHelper(helperType, "_coal");
@@ -1398,24 +1474,20 @@ public static partial class AbiEmitter {
         var rightRead = rightCompiled.RequireResult(n.RightHandValue).Read(ctx);
         var done = Label("coalDone");
         var tmp = coal.Local;
-        if (Nullable.GetUnderlyingType(tmp.Type) is { } underlying) {
-            Expression stored = leftRead!.Type == tmp.Type ? leftRead : Convert(leftRead, tmp.Type);
-            // A call or cast arm leaves an IEEE value as its bit-pattern word; decode it before
-            // the numeric conversion would read the bits as a number.
-            var rightArm = DecodeIeeeWordArm(rightRead, n.RightHandValue, ctx);
-            Expression right = rightArm.Type == underlying || rightArm.Type == tmp.Type
-                ? rightArm
-                // A Boolean or a CLR enum is not a number: the word's own representation decodes it (#907).
-                : rightArm.Type == typeof(long) && IsWordDecoded(underlying)
-                    ? LocalType.Decode(rightArm, underlying, underlying, ctx.HeapLocal)
-                    : Convert(rightArm, underlying);
+        if (leftNullable) {
+            var leftTyped = ConvertOperandTo(n.LeftHandValue, leftRead, leftAnalysis!, ctx);
+            var resultType = AnalysisClrOf(n, ctx) ?? Nullable.GetUnderlyingType(leftAnalysis!)!;
+            var right = ConvertOperandTo(n.RightHandValue, rightRead, resultType, ctx);
+            Expression whenPresent = Nullable.GetUnderlyingType(resultType) is { } resultUnderlying
+                ? Convert(ConvertScalar(Property(tmp, "Value"), resultUnderlying), resultType)
+                : ConvertScalar(Property(tmp, "Value"), resultType);
             return Block(
                 leftCompiled.Code,
-                Assign(tmp, stored),
+                Assign(tmp, leftTyped),
                 IfThen(Property(tmp, "HasValue"), Goto(done)),
                 rightCompiled.Code,
                 Label(done),
-                Condition(Property(tmp, "HasValue"), Property(tmp, "Value"), right));
+                Condition(Property(tmp, "HasValue"), whenPresent, right));
         }
         bool sentinel = RingCodec.UsesNullSentinel(n.LeftHandValue, ctx.Analysis);
         Expression leftWord = leftRead!.Type == typeof(long) ? leftRead : RingCodec.ToWord(leftRead);
@@ -1437,29 +1509,19 @@ public static partial class AbiEmitter {
         if (ContainsSuspend(n))
             return EmitCoalesceAcrossSuspend(n, ctx);
         var leftVal = ValueOf(n.LeftHandValue, ctx);
-        if (Nullable.GetUnderlyingType(leftVal.Type) is { } underlying) {
-            // A call or cast arm leaves an IEEE value as its bit-pattern word; decode it before
-            // the numeric conversion below would read the bits as a number.
-            var rightArm = DecodeIeeeWordArm(ValueOf(n.RightHandValue, ctx), n.RightHandValue, ctx);
-            // A temporal arm is its word, not a number: decode it, do not convert it.
-            Expression right = rightArm.Type == underlying || rightArm.Type == leftVal.Type
-                ? rightArm
-                // A Boolean or a CLR enum is not a number: Convert(long, …) has no coercion for a
-                // Boolean and re-types an enum (#907), so the word's own representation decodes it.
-                : rightArm.Type == typeof(long) && IsWordDecoded(underlying)
-                    ? LocalType.Decode(rightArm, underlying, underlying, ctx.HeapLocal)
-                : rightArm.Type == typeof(long)
-                    && LocalType.Of(underlying) is LocalType.TemporalLocal { IsWord: true }
-                    ? LocalType.Decode(rightArm, underlying, underlying, ctx.HeapLocal)
-                    // A struct-typed call arm (TimeSpan.FromMinutes) answers its heap handle word.
-                    : rightArm.Type == typeof(long)
-                        && LocalType.Of(underlying) is LocalType.StructLocal
-                        && ctx.ClrTypeOf(n.RightHandValue) == underlying
-                        ? LocalType.Decode(rightArm, underlying, underlying, ctx.HeapLocal)
-                        : Convert(rightArm, underlying);
-            using var coal = ctx.LeaseHelper(leftVal.Type, "_coal");
+        var leftAnalysis = AnalysisClrOf(n.LeftHandValue, ctx)
+            ?? (Nullable.GetUnderlyingType(leftVal.Type) is not null ? leftVal.Type : null);
+        if (leftAnalysis is not null && Nullable.GetUnderlyingType(leftAnalysis) is { } leftUnderlying) {
+            var leftTyped = ConvertOperandTo(n.LeftHandValue, leftVal, leftAnalysis, ctx);
+            var resultType = AnalysisClrOf(n, ctx) ?? leftUnderlying;
+            var right = ConvertOperandTo(n.RightHandValue, ValueOf(n.RightHandValue, ctx), resultType, ctx);
+            using var coal = ctx.LeaseHelper(leftAnalysis, "_coal");
             var leftLocal = coal.Local;
-            return Block(Assign(leftLocal, leftVal), Coalesce(leftLocal, right));
+            Expression whenPresent = Nullable.GetUnderlyingType(resultType) is { } resultUnderlying
+                ? Convert(ConvertScalar(Property(leftLocal, "Value"), resultUnderlying), resultType)
+                : ConvertScalar(Property(leftLocal, "Value"), resultType);
+            return Block(Assign(leftLocal, leftTyped),
+                Condition(Property(leftLocal, "HasValue"), whenPresent, right));
         }
         using var held = ctx.LeaseHelper(typeof(long), "_coal");
         var tmp = held.Local;

@@ -116,6 +116,12 @@ internal sealed class StaticState {
         return id;
     }
 
+    private readonly Stack<Type?> _declaredReturns = new();
+    internal void PushDeclaredReturn(Type? type) => _declaredReturns.Push(type);
+    internal void PopDeclaredReturn() => _declaredReturns.Pop();
+    internal Type? CurrentDeclaredReturn =>
+        _declaredReturns.Count > 0 ? _declaredReturns.Peek() : null;
+
     internal ConditionalWeakTable<Node, Dictionary<CompilationMode, Action<VmState>[]>> Callables { get; } = new();
     internal List<(Node Key, CompilationMode Mode, AstTypeDefinition? Owner, Action<VmState>[] Slot)> Pending { get; } = [];
     internal List<(Node Key, CompilationMode Mode, AstTypeDefinition Owner, Action<VmState>[] Slot)> ClosedCallables { get; } = [];

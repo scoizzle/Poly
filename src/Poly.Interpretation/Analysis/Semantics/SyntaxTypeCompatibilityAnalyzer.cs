@@ -779,6 +779,10 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
                 return;
             if (srcDef.IsAssignableFrom(destDef, context.TypeSystem))
                 return;
+            if ((context.TypeSystem.NullableOf(srcDef) is not null
+                    || context.TypeSystem.NullableOf(destDef) is not null)
+                && UncheckedIntegerCast(context.TypeSystem, typeCast, srcDef, destDef))
+                return;
             var srcCat = CategoryOf(context.TypeSystem, srcDef);
             var destCat = CategoryOf(context.TypeSystem, destDef);
             bool srcNumeric = IsNumericLike(context.TypeSystem, srcDef);
@@ -1169,9 +1173,18 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
 
     /// <summary>An unchecked cast between integer widths. The emitter narrows it;
     /// <see cref="Convert"/> would throw instead of wrapping.</summary>
-    private static bool UncheckedIntegerCast(ITypeSystem system, TypeCast typeCast, ITypeDefinition? source, ITypeDefinition? dest) =>
-        !typeCast.IsChecked && source is not null && dest is not null
-        && IsIntegerType(system, source) && IsIntegerType(system, dest);
+    private static bool UncheckedIntegerCast(ITypeSystem system, TypeCast typeCast, ITypeDefinition? source, ITypeDefinition? dest) {
+        if (typeCast.IsChecked || source is null || dest is null)
+            return false;
+        var sourceNullable = system.NullableOf(source);
+        var destNullable = system.NullableOf(dest);
+        if (IsEnumType(system, source) || IsEnumType(system, dest)
+            || (sourceNullable is not null && IsEnumType(system, sourceNullable))
+            || (destNullable is not null && IsEnumType(system, destNullable)))
+            return IsIntegerType(system, source) && IsIntegerType(system, dest);
+        return IsIntegerType(system, sourceNullable ?? source)
+            && IsIntegerType(system, destNullable ?? dest);
+    }
 
     /// <summary>An integer width, char included, and an enum (an enum is integral: its underlying type is an integer).
     /// The platform names the primitive, so this is not a CLR listing.</summary>

@@ -1378,6 +1378,33 @@ public static partial class AbiEmitter {
         var ring = ctx.OpenRing();
         var result = ring.AddValue(CompileNode(ret.Value, ctx));
         Expression value = result.Read;
+        if (ctx.DeclaredReturnType is { } declaredReturn
+            && Nullable.GetUnderlyingType(declaredReturn) is not null) {
+            if (ret.Value is Default defaultLiteral
+                && (defaultLiteral.TargetType is null
+                    || (ctx.ClrTypeOf(defaultLiteral) is { } defaultClr
+                        && Nullable.GetUnderlyingType(defaultClr) is not null))) {
+                value = RingCodec.ToFrame(Default(declaredReturn), declaredReturn, ctx.HeapLocal);
+            }
+            else {
+                var analysisClr = ret.Value is Constant { Value: null } ? null : ctx.ClrTypeOf(ret.Value);
+                var sourceClr = analysisClr is not null && Nullable.GetUnderlyingType(analysisClr) is not null
+                    ? analysisClr
+                    : result.ClrType;
+                if (sourceClr is not null && Nullable.GetUnderlyingType(sourceClr) is not null) {
+                    if (sourceClr != declaredReturn) {
+                        var decoded = LocalType.Of(sourceClr).FromWord(value, sourceClr, ctx.HeapLocal);
+                        value = RingCodec.ToFrame(
+                            Convert(decoded, declaredReturn), declaredReturn, ctx.HeapLocal);
+                    }
+                }
+                else {
+                    value = RingCodec.ToFrame(
+                        AsNullableOperand(ret.Value, value, declaredReturn, ctx),
+                        declaredReturn, ctx.HeapLocal);
+                }
+            }
+        }
         if (ctx.AsyncReturn is not null)
             value = WrapAsyncResult(value, ctx.AsyncReturn, ctx, ret.Value);
 

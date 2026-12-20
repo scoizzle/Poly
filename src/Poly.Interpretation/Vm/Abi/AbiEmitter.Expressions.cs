@@ -584,31 +584,43 @@ public static partial class AbiEmitter {
 
         if (resolved is not null) {
             var declaringTypeDef = resolved.DeclaringTypeDefinition;
-            var inlineClr = declaringTypeDef is ClrTypeDefinition clrDef
-                && clrDef.RuntimeType.IsValueType
-                && RingCodec.IsInline(clrDef.RuntimeType)
-                ? clrDef.RuntimeType
+            var declaringClr = declaringTypeDef is ClrTypeDefinition declaringDefinition
+                ? declaringDefinition.RuntimeType
+                : null;
+            // A Nullable<T> receiver is a value, not a reference: an absent value still
+            // has HasValue / GetValueOrDefault, so it is decoded, never null-guarded.
+            var nullableReceiver = declaringClr is not null
+                && Nullable.GetUnderlyingType(declaringClr) is not null;
+            var inlineClr = declaringClr is not null
+                && (RingCodec.IsInline(declaringClr) || nullableReceiver)
+                ? declaringClr
                 : null;
 
             Expression instanceObj;
             if (inlineClr is not null) {
                 // A temporal word is not a boxed long. DateTime.Year needs the value.
-                instanceObj = LocalType.Of(inlineClr) is LocalType.TemporalLocal { IsWord: true }
+                instanceObj = nullableReceiver
                     ? Convert(
-                        LocalType.Decode(instanceSlot.Read, inlineClr, inlineClr, ctx.HeapLocal),
+                        LocalType.Of(inlineClr).FromWord(instanceSlot.Read, inlineClr, ctx.HeapLocal),
                         typeof(object))
-                    : Convert(instanceSlot.Read, typeof(object));
+                    : LocalType.Of(inlineClr) is LocalType.TemporalLocal { IsWord: true }
+                        ? Convert(
+                            LocalType.Decode(instanceSlot.Read, inlineClr, inlineClr, ctx.HeapLocal),
+                            typeof(object))
+                        : Convert(instanceSlot.Read, typeof(object));
             }
             else {
                 instanceObj = Call(ctx.HeapLocal,
                     HeapUnsafeGet,
                     Convert(instanceSlot.Read, typeof(int)));
             }
-            var prelude = ring.Then(
-                IfThen(
-                    Equal(instanceObj, Constant(null, typeof(object))),
-                    Throw(New(InvalidOperationExceptionStringCtor,
-                        Constant($"Member '{m.MemberName}' requires a non-null instance.")))));
+            var prelude = nullableReceiver
+                ? ring.Then(Empty())
+                : ring.Then(
+                    IfThen(
+                        Equal(instanceObj, Constant(null, typeof(object))),
+                        Throw(New(InvalidOperationExceptionStringCtor,
+                            Constant($"Member '{m.MemberName}' requires a non-null instance.")))));
             return EmitResolvedMember(resolved, instanceObj, ring.Base, ctx, prelude);
         }
 
@@ -631,6 +643,9 @@ public static partial class AbiEmitter {
             return EmitComputedPropertyRead(interfaceProperty, receiverWord, resultSlot, ctx, prelude);
         }
 
+        var propertyReturn = interfaceProperty.MemberTypeDefinition.GetRuntimeType();
+        var nullableProperty = propertyReturn is not null
+            && Nullable.GetUnderlyingType(propertyReturn) is not null;
         var branches = new List<(AstTypeDefinition Type, AstPropertyDefinition? Concrete, AstTypeDefinition? DefaultInterface, AstPropertyDefinition? DefaultProperty)>();
         foreach (var source in ctx.Analysis?.TypeSystem.Sources ?? []) {
             if (source is not ITypeDefinitionNodeProvider provider)
@@ -666,7 +681,7 @@ public static partial class AbiEmitter {
         Expression noImplementation = Throw(
             New(InvalidOperationExceptionStringCtor,
                 Constant($"Type '{interfaceType.FullName}' has no Syntax implementation of property '{interfaceProperty.Name}' for this instance.")),
-            typeof(long));
+            nullableProperty ? propertyReturn! : typeof(long));
 
         Expression dispatch = noImplementation;
         for (int i = branches.Count - 1; i >= 0; i--) {
@@ -682,12 +697,16 @@ public static partial class AbiEmitter {
                         throw new VmCompileRejectedException(
                             $"interface property getter '{candidateType.Name}.{concrete.Name}' could not be compiled. {Reason(rejection)}");
                     readWord = EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), [receiverWord], ctx);
+                    if (nullableProperty)
+                        readWord = DecodeNullableHandle(readWord, propertyReturn!, ctx);
                 }
                 else {
                     var readExpr = BagKeyRead(
                         instanceObj, concrete.Name, concrete.MemberTypeDefinition,
                         concrete.Definition.DefaultValue);
                     readWord = ConvertMemberResult(readExpr, concrete, ctx);
+                    if (nullableProperty && Nullable.GetUnderlyingType(readWord.Type) is null)
+                        readWord = DecodeNullableHandle(readWord, propertyReturn!, ctx);
                 }
             }
             else if (defaultProperty is not null) {
@@ -701,12 +720,11 @@ public static partial class AbiEmitter {
                     throw new VmCompileRejectedException(
                         $"interface default property getter '{defaultInterface!.Name}.{defaultProperty.Name}' could not be compiled. {Reason(rejection)}");
                 readWord = EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), [receiverWord], ctx);
+                if (nullableProperty)
+                    readWord = DecodeNullableHandle(readWord, propertyReturn!, ctx);
             }
             else {
-                readWord = Throw(
-                    New(InvalidOperationExceptionStringCtor,
-                        Constant($"Type '{interfaceType.FullName}' has no Syntax implementation of property '{interfaceProperty.Name}' for this instance.")),
-                    typeof(long));
+                readWord = noImplementation;
             }
             dispatch = Condition(
                 Call(RecordIsInstanceInfo, instanceObj, Constant(candidateType, typeof(AstTypeDefinition))),
@@ -728,6 +746,8 @@ public static partial class AbiEmitter {
                 throw new VmCompileRejectedException(
                     $"interface default property getter '{interfaceType.Name}.{interfaceProperty.Name}' could not be compiled. {Reason(rejection)}");
             fallback = EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), [receiverWord], ctx);
+            if (nullableProperty)
+                fallback = DecodeNullableHandle(fallback, propertyReturn!, ctx);
         }
         else if (allAutoProperties) {
             fallback = ConvertMemberResult(
@@ -735,17 +755,21 @@ public static partial class AbiEmitter {
                     instanceObj, interfaceProperty.Name, interfaceProperty.MemberTypeDefinition,
                     interfaceProperty.Definition.DefaultValue),
                 interfaceProperty, ctx);
+            if (nullableProperty && Nullable.GetUnderlyingType(fallback.Type) is null)
+                fallback = DecodeNullableHandle(fallback, propertyReturn!, ctx);
         }
         else {
             fallback = Throw(
                 New(InvalidOperationExceptionStringCtor,
                     Constant($"Interface property '{interfaceType.FullName}.{interfaceProperty.Name}' cannot be read from an untagged bag: its implementation is not an auto-property.")),
-                typeof(long));
+                nullableProperty ? propertyReturn! : typeof(long));
         }
         var dispatchExpr = Condition(
             Call(SyntaxHasTypeInfo, instanceObj),
             dispatch,
             fallback);
+        if (nullableProperty)
+            return Block(prelude, Assign(ctx.RingVar(resultSlot, propertyReturn!), dispatchExpr));
         return Block(prelude, Assign(ctx.RingVar(resultSlot), dispatchExpr));
     }
 
@@ -829,6 +853,15 @@ public static partial class AbiEmitter {
         return depth;
     }
 
+    /// <summary>A nullable call result word is a heap handle (0 absent); decode it once
+    /// into a typed <c>Nullable&lt;T&gt;</c> value.</summary>
+    private static Expression DecodeNullableHandle(Expression word, Type nullable, Context ctx) {
+        var handle = Variable(typeof(long), "_nullableResult");
+        return Block([handle],
+            Assign(handle, word),
+            LocalType.Of(nullable).FromWord(handle, nullable, ctx.HeapLocal));
+    }
+
     /// <summary>A computed getter body runs on the VM as its own frame, with the receiver
     /// handle at frame slot 0 when the property is instance. Its result is written at
     /// <paramref name="resultSlot"/>; a closed generic getter returning a value type is
@@ -856,12 +889,23 @@ public static partial class AbiEmitter {
             Assign(ctx.RingVar(resultSlot),
                 EmitCallFrame(ArrayIndex(Constant(table), Constant(0)), inits, ctx))
         };
-        if (IsErasedGeneric(property.Definition.MemberType, property.DeclaringTypeDefinition as AstTypeDefinition)
-            && property.MemberTypeDefinition.GetRuntimeType() is { IsValueType: true } returnClr) {
+        var returnClr = property.MemberTypeDefinition.GetRuntimeType();
+        if (returnClr is not null && Nullable.GetUnderlyingType(returnClr) is not null) {
+            var raw = ctx.RingVar(resultSlot);
+            var typed = ctx.RingVar(resultSlot, returnClr);
+            steps.Add(Assign(typed,
+                LocalType.Of(returnClr).FromWord(raw, returnClr, ctx.HeapLocal)));
+            steps.Add(typed);
+        }
+        else if (IsErasedGeneric(property.Definition.MemberType, property.DeclaringTypeDefinition as AstTypeDefinition)
+            && returnClr is { IsValueType: true }) {
             var raw = ctx.RingVar(resultSlot);
             var boxed = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(raw, typeof(int)));
-            steps.Add(Assign(raw, RingCodec.ToFrame(
-                Convert(boxed, returnClr), returnClr, ctx.HeapLocal)));
+            var converted = Condition(
+                Equal(Convert(boxed, typeof(object)), Constant(null, typeof(object))),
+                Default(returnClr),
+                Convert(boxed, returnClr));
+            steps.Add(Assign(raw, RingCodec.ToFrame(converted, returnClr, ctx.HeapLocal)));
         }
         return Block(steps);
     }
@@ -1202,20 +1246,58 @@ public static partial class AbiEmitter {
         // underlying type is a present zero, so the cast writes the nullable's own absent value.
         if (t.Operand is Constant { Value: null } && Nullable.GetUnderlyingType(targetType) is not null)
             return Assign(ctx.HoldRing(targetType), Default(targetType));
-        // A lifted integer cast (`(int?)count` for a nullable count of Poly's shift-count policy): an absent operand stays
-        // absent, a present one converts at the word type, unchecked unless the cast is checked.
-        if (sourceType is not null && Nullable.GetUnderlyingType(sourceType) is { } sourceUnderlying
-            && Nullable.GetUnderlyingType(targetType) is { } targetUnderlying && sourceType != targetType
-            && !sourceUnderlying.IsEnum && !targetUnderlying.IsEnum
-            && IsIntegralCast(LocalType.WordTypeOf(sourceUnderlying)) && IsIntegralCast(LocalType.WordTypeOf(targetUnderlying))) {
-            var source = LocalType.AsWordType(ValueOf(t.Operand, ctx));
-            var wordTarget = typeof(Nullable<>).MakeGenericType(LocalType.WordTypeOf(targetUnderlying));
-            Expression lifted = t.IsChecked ? ConvertChecked(source, wordTarget) : Convert(source, wordTarget);
-            return Assign(ctx.HoldRing(targetType), wordTarget == targetType ? lifted : Convert(lifted, targetType));
+        if (sourceType is not null && sourceType == targetType) {
+            var identity = ValueOf(t.Operand, ctx);
+            if (identity.Type != targetType && targetType.IsValueType)
+                identity = ConvertOperandTo(t.Operand, identity, targetType, ctx);
+            return SpillToRing(identity, ctx);
+        }
+        // A lifted integer cast: an absent nullable source stays absent; a nullable
+        // source to a non-nullable target reads Value (throwing InvalidOperationException
+        // when absent); a non-nullable source to a nullable target lifts. Unchecked
+        // narrowing wraps, checked narrowing throws.
+        var sourceUnderlyingType = sourceType is null ? null : Nullable.GetUnderlyingType(sourceType);
+        var targetUnderlyingType = Nullable.GetUnderlyingType(targetType);
+        var sourceIntegral = sourceUnderlyingType ?? sourceType ?? targetType;
+        var targetIntegral = targetUnderlyingType ?? targetType;
+        if (sourceType is { } sourceClr
+            && (sourceUnderlyingType is not null || targetUnderlyingType is not null)
+            && !sourceIntegral.IsEnum && !targetIntegral.IsEnum
+            && IsIntegralCast(LocalType.WordTypeOf(sourceIntegral))
+            && IsIntegralCast(LocalType.WordTypeOf(targetIntegral))) {
+            var sourceValue = sourceUnderlyingType is not null
+                ? NullableSourceValue(t.Operand, sourceClr, ctx)
+                : ScalarSourceValue(t.Operand, sourceIntegral, ctx);
+            if (sourceUnderlyingType is not null && targetUnderlyingType is not null) {
+                var wordTarget = typeof(Nullable<>).MakeGenericType(LocalType.WordTypeOf(targetIntegral));
+                Expression lifted = t.IsChecked
+                    ? ConvertChecked(sourceValue, wordTarget)
+                    : Convert(sourceValue, wordTarget);
+                return Assign(ctx.HoldRing(targetType),
+                    wordTarget == targetType ? lifted : Convert(lifted, targetType));
+            }
+            if (sourceUnderlyingType is not null) {
+                var sourceNullableType = Nullable.GetUnderlyingType(sourceValue.Type) is not null
+                    ? sourceValue.Type
+                    : sourceType;
+                var sourceLocal = Variable(sourceNullableType, "_liftedCast");
+                Expression converted = t.IsChecked
+                    ? ConvertChecked(Property(sourceLocal, "Value"), targetIntegral)
+                    : Convert(Property(sourceLocal, "Value"), targetIntegral);
+                var resultSlot = ctx.Reserve();
+                return Block([sourceLocal],
+                    Assign(sourceLocal, Convert(sourceValue, sourceNullableType)),
+                    Assign(resultSlot.Read,
+                        LocalType.Encode(converted, targetType, ctx.HeapLocal)));
+            }
+            Expression underlying = t.IsChecked
+                ? ConvertChecked(sourceValue, targetIntegral)
+                : Convert(sourceValue, targetIntegral);
+            return Assign(ctx.HoldRing(targetType), Convert(underlying, targetType));
         }
         var ring = ctx.OpenRing();
         var slot = ring.AddValue(CompileNode(t.Operand, ctx));
-        if (sourceType is null || sourceType == targetType)
+        if (sourceType is null)
             return Block(ring.Steps);
         var targetIsHandle = LocalType.Of(targetType).Kind == ValueRepresentationKind.HeapRef;
         var sourceIsWord = LocalType.Of(sourceType).Kind == ValueRepresentationKind.StackScalar;
@@ -1261,6 +1343,80 @@ public static partial class AbiEmitter {
             return ring.Then(Assign(slot.Read, LocalType.Encode(
                 Convert(RingCodec.DerefObject(ctx.HeapLocal, checkedHandle), targetType), targetType, ctx.HeapLocal)));
         return ring.Then(Assign(slot.Read, checkedHandle));
+    }
+
+    /// <summary>A node's emitted value as its analysis CLR type: a word is decoded by
+    /// the representation analysis named, and a typed value converts to it.</summary>
+    private static Expression AsAnalysisValue(Node node, Expression value, Context ctx) {
+        var clr = AnalysisClrOf(node, ctx);
+        if (clr is null || value.Type == clr)
+            return value;
+        if (Nullable.GetUnderlyingType(clr) is { } underlying) {
+            if (Nullable.GetUnderlyingType(value.Type) is not null)
+                return Convert(value, clr);
+            if (value.Type == typeof(long) && clr != typeof(long))
+                return LocalType.Of(clr).FromWord(value, clr, ctx.HeapLocal);
+            if (value.Type == underlying)
+                return Convert(value, clr);
+            if (IsNumericCast(value.Type) && IsNumericCast(underlying))
+                return Convert(Convert(value, underlying), clr);
+            return Convert(value, clr);
+        }
+        if (value.Type == typeof(long) && clr != typeof(long))
+            return LocalType.Of(clr).FromWord(value, clr, ctx.HeapLocal);
+        if (Nullable.GetUnderlyingType(value.Type) is { } lifted)
+            return lifted == clr ? Property(value, "Value")
+                : !clr.IsValueType ? Convert(value, clr)
+                : Convert(Property(value, "Value"), clr);
+        return Convert(value, clr);
+    }
+
+    /// <summary>A node's emitted value converted to <paramref name="target"/> using the
+    /// node's analysis type as the source, never its expression tree type.</summary>
+    private static Expression ConvertOperandTo(Node node, Expression value, Type target, Context ctx) {
+        if (node is Constant { Value: null })
+            return Default(target);
+        if (value.Type == target)
+            return value;
+        var source = AsAnalysisValue(node, value, ctx);
+        if (source.Type == target)
+            return source;
+        if (Nullable.GetUnderlyingType(target) is { } targetUnderlying) {
+            if (Nullable.GetUnderlyingType(source.Type) is not null)
+                return Convert(source, target);
+            var scalar = ConvertScalar(source, targetUnderlying);
+            return Convert(scalar, target);
+        }
+        if (Nullable.GetUnderlyingType(source.Type) is not null) {
+            var inner = Property(source, "Value");
+            return ConvertScalar(inner, target);
+        }
+        return ConvertScalar(source, target);
+    }
+
+    private static Expression ConvertScalar(Expression value, Type target) {
+        if (value.Type == target)
+            return value;
+        return Convert(value, target);
+    }
+
+    /// <summary>A nullable source expression at its typed Nullable value: a typed
+    /// nullable expression is used directly; a handle word is decoded.</summary>
+    private static Expression NullableSourceValue(Node operand, Type sourceType, Context ctx) {
+        var raw = ValueOf(operand, ctx);
+        if (raw.Type == sourceType || Nullable.GetUnderlyingType(raw.Type) is not null)
+            return raw;
+        if (Nullable.GetUnderlyingType(sourceType) is { } underlying && raw.Type == underlying)
+            return Convert(raw, sourceType);
+        return LocalType.Of(sourceType).FromWord(raw, sourceType, ctx.HeapLocal);
+    }
+
+    /// <summary>A non-nullable scalar source at its own integral type.</summary>
+    private static Expression ScalarSourceValue(Node operand, Type sourceType, Context ctx) {
+        var raw = ValueOf(operand, ctx);
+        if (raw.Type == sourceType)
+            return raw;
+        return LocalType.Of(sourceType).FromWord(raw, sourceType, ctx.HeapLocal);
     }
 
     /// <summary>An integer width or an enum. The unchecked cast between two of

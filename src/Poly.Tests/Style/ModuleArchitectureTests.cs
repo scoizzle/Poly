@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 using Poly.Tests.TestHelpers;
+using static Poly.Tests.TestHelpers.ProjectExecutables;
 
 namespace Poly.Tests.Style;
 
@@ -239,14 +240,24 @@ public class ModuleArchitectureTests {
     [Test]
     public async Task Guard_RejectsNonTestReferencesToExecutableHosts() {
         var demo = SolutionProjects().Single(project => project.Name == "Poly.Demo.Shared");
+        var demoWeb = SolutionProjects().Single(project => project.Name == "Poly.Demo.Web");
+        var restApi = SolutionProjects().Single(project => project.Name == "Poly.RestApi");
         var root = SolutionProjects().Single(project => project.Name == "Poly");
         var tests = SolutionProjects().Single(project => project.Name == "Poly.Tests");
 
         await Assert.That(IsExecutableProject(root.FullPath)).IsTrue();
         await Assert.That(IsExecutableProject(demo.FullPath)).IsFalse();
+        await Assert.That(IsExecutableProject(restApi.FullPath)).IsTrue()
+            .Because("Microsoft.NET.Sdk.Web defaults OutputType to Exe without an explicit OutputType element");
+        await Assert.That(IsExecutableProject(demoWeb.FullPath)).IsTrue()
+            .Because("Microsoft.NET.Sdk.Web defaults OutputType to Exe without an explicit OutputType element");
         await Assert.That(ExecutableHostViolation(demo, root, targetIsExecutable: true)).IsNotNull()
             .Because("a demo or library project may not reference the executable host");
         await Assert.That(ExecutableHostViolation(demo, root, targetIsExecutable: false)).IsNull();
+        await Assert.That(ExecutableHostViolation(demo, restApi, IsExecutableProject(restApi.FullPath))).IsNotNull()
+            .Because("a non-test project may not reference the web executable host");
+        await Assert.That(ExecutableHostViolation(demo, demoWeb, IsExecutableProject(demoWeb.FullPath))).IsNotNull()
+            .Because("a non-test project may not reference the web executable host");
         await Assert.That(ExecutableHostViolation(tests, root, targetIsExecutable: true)).IsNull()
             .Because("test projects may reference the executable host they test");
 
@@ -274,10 +285,6 @@ public class ModuleArchitectureTests {
         source.Module != "Tests" && targetIsExecutable
             ? $"{source.RelativePath} -> {target.RelativePath}: a non-test project cannot reference executable host '{target.Name}'"
             : null;
-
-    private static bool IsExecutableProject(string projectFullPath) =>
-        XDocument.Load(projectFullPath).Descendants("OutputType")
-            .Any(element => string.Equals(element.Value.Trim(), "Exe", StringComparison.OrdinalIgnoreCase));
 
     [Test]
     public async Task SourceReferences_PointOnlyToLowerModules_AndAllowListIsExact() {

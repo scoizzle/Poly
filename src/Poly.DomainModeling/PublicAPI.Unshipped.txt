@@ -5115,4 +5115,3 @@ Poly.DomainModeling.Ontology.FunctionCall.Deconstruct(out string! Name, out Syst
 Poly.DomainModeling.Ontology.FunctionCall.FunctionCall(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! Arguments) -> void
 static Poly.DomainModeling.Ontology.DomainExpression.Match(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.MatchArm!>! arms, Poly.DomainModeling.Ontology.DomainExpression! else) -> Poly.DomainModeling.Ontology.DomainExpression!
 static Poly.DomainModeling.Ontology.DomainExpression.Call(string! functionName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! arguments) -> Poly.DomainModeling.Ontology.DomainExpression!
-Poly.DomainModeling.Runtime.ModuleInstanceExecutor.ModuleInstanceExecutor(Poly.DomainModeling.Ontology.Domain! domain, Poly.Interpretation.Vm.VmTraceOptions! traceOptions) -> void

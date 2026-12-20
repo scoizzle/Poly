@@ -179,11 +179,6 @@ public static class VmTracer {
         return activity;
     }
 
-    internal static bool RecordFault(Activity? activity, Exception exception, VmTraceOptions options) {
-        RecordException(activity, exception, options);
-        return false;
-    }
-
     /// <summary>Tags the call with the value it returned, when the callee produces one and the
     /// host opted in to raw trace values.</summary>
     internal static void RecordReturn(VmState state, Activity? activity, long result) {
@@ -200,7 +195,16 @@ public static class VmTracer {
         activity?.Dispose();
     }
 
-    internal static void RecordException(Activity? activity, Exception exception, VmTraceOptions options) {
+    /// <summary>Records an exception on <paramref name="activity"/>: Error status and an
+    /// <c>exception</c> event carrying <c>exception.type</c>; the status description and
+    /// <c>exception.message</c> are included only when <paramref name="options"/> opts in to
+    /// raw values. Does nothing when <paramref name="activity"/> is null.</summary>
+    /// <param name="activity">The activity to mark; null when tracing was not sampled.</param>
+    /// <param name="exception">The exception that ended the run or call.</param>
+    /// <param name="options">The execution's trace options.</param>
+    public static void RecordException(Activity? activity, Exception exception, VmTraceOptions options) {
+        ArgumentNullException.ThrowIfNull(exception);
+        ArgumentNullException.ThrowIfNull(options);
         if (activity is null)
             return;
         if (options.IncludeValues)

@@ -66,31 +66,6 @@ public class RuntimeFailureProjectionTests {
     }
 
     [Test]
-    public async Task Invoke_UnknownAction_ExposesArgumentFailureWithActionPath() {
-        var (h, ws) = Workspace();
-        var item = h.Create(ws, "Item", """{"N":1}""");
-
-        var step = h.Invoke(ws, item.InstanceId, "NoSuchAction");
-
-        await Assert.That(step.Ok).IsFalse();
-        await AssertFailureShape(FailureOf(step.Data, "invokeActionResult"), "Argument", "Item.NoSuchAction");
-    }
-
-    [Test]
-    public async Task Invoke_UnknownOrMissingArgument_ExposesArgumentFailureWithActionPath() {
-        var (h, ws) = Workspace();
-        var item = h.Create(ws, "Item", """{"N":1}""");
-
-        var unknown = h.Invoke(ws, item.InstanceId, "Set", """{"x":1,"bogus":2}""");
-        var missing = h.Invoke(ws, item.InstanceId, "Set", """{"bogus":2}""");
-
-        await Assert.That(unknown.Ok).IsFalse();
-        await AssertFailureShape(FailureOf(unknown.Data, "invokeActionResult"), "Argument", "Item.Set");
-        await Assert.That(missing.Ok).IsFalse();
-        await AssertFailureShape(FailureOf(missing.Data, "invokeActionResult"), "Argument", "Item.Set");
-    }
-
-    [Test]
     public async Task Create_RangeFailure_ExposesFailureShapeWithGuardNull() {
         var (h, ws) = Workspace();
 

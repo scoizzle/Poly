@@ -162,6 +162,13 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(missing.Error).Contains("Missing argument 'code'");
         await Assert.That(extra.Error).Contains("Unknown argument 'bogus'");
         await Assert.That(internalMethod.Succeeded).IsFalse();
+        foreach (var outcome in new[] { unknown, missing, extra }) {
+            await Assert.That(outcome.Failure!.Kind).IsEqualTo(FailureKind.Argument);
+            await Assert.That(outcome.Failure.Guard).IsNull();
+        }
+        await Assert.That(unknown.Failure!.ElementPath).IsEqualTo("Widget.Nope");
+        await Assert.That(missing.Failure!.ElementPath).IsEqualTo("Widget.Relabel");
+        await Assert.That(extra.Failure!.ElementPath).IsEqualTo("Widget.Relabel");
         await Assert.That(widget.Bag["Code"]).IsEqualTo("A");
     }
 
@@ -495,8 +502,14 @@ public sealed class ModuleInstanceExecutorTests {
 
         await Assert.That(unknown.Succeeded).IsFalse();
         await Assert.That(unknown.Error).Contains("not found");
+        await Assert.That(unknown.Failure!.Kind).IsEqualTo(FailureKind.Argument);
+        await Assert.That(unknown.Failure.ElementPath).IsEqualTo("Customer.nope");
+        await Assert.That(unknown.Failure.Guard).IsNull();
         await Assert.That(wrong.Succeeded).IsFalse();
         await Assert.That(wrong.Error).Contains("not 'Customer'");
+        await Assert.That(wrong.Failure!.Kind).IsEqualTo(FailureKind.Argument);
+        await Assert.That(wrong.Failure.ElementPath).IsEqualTo("Customer.orders");
+        await Assert.That(wrong.Failure.Guard).IsNull();
     }
 
     private const string RequiredLinks = """
@@ -1228,26 +1241,7 @@ public sealed class ModuleInstanceExecutorTests {
     }
 
     [Test]
-    public async Task Invoke_UnknownAction_FailsWithArgumentKindAndActionPath() {
-        var executor = ExecutorFor("""
-            domain M
-            Widget: entity {
-              N: Number default(0)
-              Go: action { assign N to N + 1 }
-            }
-            """);
-        var widget = executor.Create("Widget", Values()).Instance!;
-
-        var outcome = executor.Invoke(widget, "NoSuchAction");
-
-        await Assert.That(outcome.Succeeded).IsFalse();
-        await Assert.That(outcome.Failure!.Kind).IsEqualTo(FailureKind.Argument);
-        await Assert.That(outcome.Failure.ElementPath).IsEqualTo("Widget.NoSuchAction");
-        await Assert.That(outcome.Failure.Guard).IsNull();
-    }
-
-    [Test]
-    public async Task Invoke_MissingUnknownAndWrongTypeArgument_FailWithArgumentKindAndActionPath() {
+    public async Task Invoke_WrongEntityArgument_FailsWithArgumentKindAndActionPath() {
         var executor = ExecutorFor("""
             domain M
             Child: entity { Name: Text }
@@ -1259,19 +1253,13 @@ public sealed class ModuleInstanceExecutorTests {
             }
             """);
         var parent = executor.Create("Parent", Values()).Instance!;
-        var child = executor.Create("Child", Values(("Name", "c"))).Instance!;
 
-        var missing = executor.Invoke(parent, "Take", Values());
-        var unknown = executor.Invoke(parent, "Take",
-            Values(("c", child.Id), ("n", 1L), ("Bogus", 2L)));
-        var wrongEntity = executor.Invoke(parent, "Take", Values(("c", "missing-id"), ("n", 1L)));
+        var outcome = executor.Invoke(parent, "Take", Values(("c", "missing-id"), ("n", 1L)));
 
-        foreach (var outcome in new[] { missing, unknown, wrongEntity }) {
-            await Assert.That(outcome.Succeeded).IsFalse();
-            await Assert.That(outcome.Failure!.Kind).IsEqualTo(FailureKind.Argument);
-            await Assert.That(outcome.Failure.ElementPath).IsEqualTo("Parent.Take");
-            await Assert.That(outcome.Failure.Guard).IsNull();
-        }
+        await Assert.That(outcome.Succeeded).IsFalse();
+        await Assert.That(outcome.Failure!.Kind).IsEqualTo(FailureKind.Argument);
+        await Assert.That(outcome.Failure.ElementPath).IsEqualTo("Parent.Take");
+        await Assert.That(outcome.Failure.Guard).IsNull();
     }
 
     [Test]
@@ -1292,33 +1280,6 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(outcome.Succeeded).IsFalse();
         await Assert.That(outcome.Failure!.Kind).IsEqualTo(FailureKind.Argument);
         await Assert.That(outcome.Failure.ElementPath).IsNull();
-    }
-
-    [Test]
-    public async Task Link_UnknownRelationshipAndWrongTarget_FailWithArgumentKindAndRelationshipPath() {
-        var executor = ExecutorFor("""
-            domain M
-            Child: entity { Name: Text }
-            Other: entity { Name: Text }
-            Parent: entity {
-              child: Child optional
-            }
-            """);
-        var parent = executor.Create("Parent", Values()).Instance!;
-        var child = executor.Create("Child", Values(("Name", "c"))).Instance!;
-        var other = executor.Create("Other", Values(("Name", "o"))).Instance!;
-
-        var unknownRelationship = executor.Link("bogus", parent, child);
-        var wrongTarget = executor.Link("child", parent, other);
-
-        await Assert.That(unknownRelationship.Succeeded).IsFalse();
-        await Assert.That(unknownRelationship.Failure!.Kind).IsEqualTo(FailureKind.Argument);
-        await Assert.That(unknownRelationship.Failure.ElementPath).IsEqualTo("Parent.bogus");
-        await Assert.That(unknownRelationship.Failure.Guard).IsNull();
-        await Assert.That(wrongTarget.Succeeded).IsFalse();
-        await Assert.That(wrongTarget.Failure!.Kind).IsEqualTo(FailureKind.Argument);
-        await Assert.That(wrongTarget.Failure.ElementPath).IsEqualTo("Parent.child");
-        await Assert.That(wrongTarget.Failure.Guard).IsNull();
     }
 
     [Test]

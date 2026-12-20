@@ -86,7 +86,7 @@ public sealed partial class ModuleInstanceExecutor {
     /// Structure-only by default; <see cref="VmTraceOptions.IncludeValues"/> opts this
     /// host in to raw trace values and messages.
     /// </summary>
-    public ModuleInstanceExecutor(Domain domain, VmTraceOptions traceOptions) {
+    internal ModuleInstanceExecutor(Domain domain, VmTraceOptions traceOptions) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(traceOptions);
         _domain = domain;
@@ -161,18 +161,8 @@ public sealed partial class ModuleInstanceExecutor {
     private void FailOperationTrace(Activity? activity, Exception exception) {
         if (activity is null)
             return;
-        var includeValues = _traceOptions.IncludeValues;
         activity.SetTag("outcome", "exception");
-        if (includeValues)
-            activity.SetStatus(ActivityStatusCode.Error, exception.Message);
-        else
-            activity.SetStatus(ActivityStatusCode.Error);
-        var tags = new ActivityTagsCollection {
-            ["exception.type"] = exception.GetType().FullName ?? exception.GetType().Name,
-        };
-        if (includeValues)
-            tags["exception.message"] = exception.Message;
-        activity.AddEvent(new ActivityEvent("exception", tags: tags));
+        VmTracer.RecordException(activity, exception, _traceOptions);
     }
 
     private static (IReadOnlyList<ITypeSource> Sources, AstTypeRegistry Declarations) BuildTypes(

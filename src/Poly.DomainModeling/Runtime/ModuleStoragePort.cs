@@ -38,20 +38,17 @@ internal sealed class ModuleStoragePort : IPort {
     private readonly IPort _keys;
     private readonly List<(bool Added, string Entity, string Property, string Value)> _journal = [];
 
-    /// <summary>The executor's port: the VM-run key set shares the executor's static scope and
-    /// traces structure-only unless the host threads explicit options.</summary>
-    internal ModuleStoragePort(VmStaticScope scope, ITypeSystem typeSystem, AstTypeRegistry declarations)
-        : this(scope, typeSystem, declarations, new VmTraceOptions()) { }
-
     /// <summary>The executor's port with the host's per-execution trace options threaded into
     /// every VM state the key set executes.</summary>
     internal ModuleStoragePort(
         VmStaticScope scope, ITypeSystem typeSystem, AstTypeRegistry declarations, VmTraceOptions traceOptions)
         : this(new VmInMemoryStoragePort(scope, typeSystem, declarations, traceOptions)) { }
 
-    /// <summary>A standalone port, used by tests and host probes: builds the support declarations itself.</summary>
+    /// <summary>A standalone port, used by tests and host probes: builds the support declarations itself
+    /// and traces structure-only.</summary>
     internal ModuleStoragePort(ITypeSystem typeSystem)
-        : this(new VmStaticScope(), typeSystem, SupportDeclarations(typeSystem)) { }
+        : this(new VmInMemoryStoragePort(
+            new VmStaticScope(), typeSystem, SupportDeclarations(typeSystem), new VmTraceOptions())) { }
 
     internal ModuleStoragePort(IPort keys) => _keys = keys;
 
@@ -151,9 +148,6 @@ internal sealed class VmInMemoryStoragePort : IPort {
     private VmProgram? _exists;
     private VmProgram? _tryReserve;
     private VmProgram? _release;
-
-    internal VmInMemoryStoragePort(VmStaticScope scope, ITypeSystem typeSystem, AstTypeRegistry declarations)
-        : this(scope, typeSystem, declarations, new VmTraceOptions()) { }
 
     internal VmInMemoryStoragePort(
         VmStaticScope scope, ITypeSystem typeSystem, AstTypeRegistry declarations, VmTraceOptions traceOptions) {

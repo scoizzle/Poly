@@ -178,6 +178,14 @@ internal static class VmCall {
     /// frame, Error status and an exception event recorded from an exception
     /// filter that returns false (no catch-and-rethrow per live frame, #1115), and
     /// disposal in finally. Kept out of line so the untraced path stays as it was.</summary>
+    /// <summary>Records the exception on the call's activity from an exception filter that never
+    /// catches it: entering a catch-and-rethrow handler at every live frame overflowed the stack
+    /// on a deep chain (#1115). Always returns false so the original exception propagates unchanged.</summary>
+    private static bool RecordFault(Activity? activity, Exception exception, VmTraceOptions options) {
+        VmTracer.RecordException(activity, exception, options);
+        return false;
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static long InvokeTraced(
         VmState state, Action<VmState> function, ReadOnlySpan<long> args, int closureHandle) {
@@ -187,7 +195,7 @@ internal static class VmCall {
             VmTracer.RecordReturn(state, activity, result);
             return result;
         }
-        catch (Exception exception) when (VmTracer.RecordFault(activity, exception, state.TraceOptions)) {
+        catch (Exception exception) when (RecordFault(activity, exception, state.TraceOptions)) {
             throw;
         }
         finally {

@@ -53,6 +53,9 @@ internal sealed class DecisionTableFacts {
     public static T? Constraint<T>(Property property) where T : Constraint =>
         property.Constraints.OfType<T>().FirstOrDefault();
 
+    public static bool NullIsRepresentable(string typeName) =>
+        typeName is "Text" or "String" or "string";
+
     public static string UnknownEnumMember(EnumType enumType) {
         var value = "__unknown__";
         while (enumType.MemberNames.Contains(value, StringComparer.Ordinal))
@@ -139,28 +142,31 @@ internal sealed class DecisionTableFacts {
         return 1m;
     }
 
-    public static object Below(Property property, RangeConstraint range) {
+    public static object Below(ConstraintInput input, RangeConstraint range) {
         var min = range.Minimum ?? throw new InvalidOperationException("Range has no minimum.");
-        if (property.Type.TypeName is "Decimal")
+        if (input.TypeName is "Decimal")
             return Convert.ToDecimal(min, CultureInfo.InvariantCulture) - 1m;
         return Convert.ToInt64(min, CultureInfo.InvariantCulture) - 1L;
     }
 
-    public static object Above(Property property, RangeConstraint range) {
+    public static object Above(ConstraintInput input, RangeConstraint range) {
         var max = range.Maximum ?? throw new InvalidOperationException("Range has no maximum.");
-        if (property.Type.TypeName is "Decimal")
+        if (input.TypeName is "Decimal")
             return Convert.ToDecimal(max, CultureInfo.InvariantCulture) + 1m;
         return Convert.ToInt64(max, CultureInfo.InvariantCulture) + 1L;
     }
 
-    public static string ViolateLength(Property property, LengthConstraint length) {
+    public static string ViolateLength(ConstraintInput input, LengthConstraint length) {
         if (length.MinLength > 0)
             return new string('a', length.MinLength - 1);
+        if (length.MaxLength == int.MaxValue)
+            throw new InvalidOperationException(
+                $"Decision table cannot violate open upper length on '{input.Name}' (no maximum bound).");
         return new string('a', length.MaxLength + 1);
     }
 
-    public static string ViolatePattern(Property property, PatternConstraint pattern) {
-        var length = Constraint<LengthConstraint>(property);
+    public static string ViolatePattern(ConstraintInput input, PatternConstraint pattern) {
+        var length = input.Constraints.OfType<LengthConstraint>().FirstOrDefault();
         var target = length is null ? 9 : Math.Max(length.MinLength, Math.Min(length.MaxLength, Math.Max(1, length.MinLength)));
         if (target == 0)
             target = 1;
@@ -169,7 +175,7 @@ internal sealed class DecisionTableFacts {
             value = "!" + value;
         if (Regex.IsMatch(value, pattern.Pattern))
             throw new InvalidOperationException(
-                $"Decision table could not build a value outside pattern '{pattern.Pattern}' on '{property.Name}'.");
+                $"Decision table could not build a value outside pattern '{pattern.Pattern}' on '{input.Name}'.");
         return value;
     }
 

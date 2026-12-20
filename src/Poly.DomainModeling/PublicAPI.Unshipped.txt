@@ -5143,16 +5143,13 @@ Poly.DomainModeling.Compile.ArtifactContribution.Artifacts.get -> System.Collect
 Poly.DomainModeling.Compile.ArtifactContribution.Equals(Poly.DomainModeling.Compile.ArtifactContribution? other) -> bool
 override Poly.DomainModeling.Compile.ArtifactContribution.Equals(object? obj) -> bool
 static Poly.DomainModeling.Compile.ArtifactContribution.From(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Compile.Artifact!>! artifacts) -> Poly.DomainModeling.Compile.ArtifactContribution!
-static Poly.DomainModeling.Compile.ArtifactContribution.From(params Poly.DomainModeling.Compile.Artifact![]! artifacts) -> Poly.DomainModeling.Compile.ArtifactContribution!
 override Poly.DomainModeling.Compile.ArtifactContribution.GetHashCode() -> int
 Poly.DomainModeling.Compile.ArtifactContribution.IsRefusal.get -> bool
 Poly.DomainModeling.Compile.ArtifactContribution.Refusal.get -> Poly.DomainModeling.Compile.ArtifactRefusal?
 static Poly.DomainModeling.Compile.ArtifactContribution.Refused(Poly.DomainModeling.Compile.ArtifactRefusal! refusal) -> Poly.DomainModeling.Compile.ArtifactContribution!
-static Poly.DomainModeling.Compile.ArtifactContribution.Refused(string! message, string! elementPath, Poly.AbstractSyntax.SourceLocation? location = null) -> Poly.DomainModeling.Compile.ArtifactContribution!
 override Poly.DomainModeling.Compile.ArtifactContribution.ToString() -> string!
 static Poly.DomainModeling.Compile.ArtifactContribution.operator !=(Poly.DomainModeling.Compile.ArtifactContribution? left, Poly.DomainModeling.Compile.ArtifactContribution? right) -> bool
 static Poly.DomainModeling.Compile.ArtifactContribution.operator ==(Poly.DomainModeling.Compile.ArtifactContribution? left, Poly.DomainModeling.Compile.ArtifactContribution? right) -> bool
 Poly.DomainModeling.Compile.LoweringProvenance
-Poly.DomainModeling.Compile.LoweringProvenance.IsEmpty.get -> bool
 Poly.DomainModeling.Compile.LoweringProvenance.TryResolve(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! module, Poly.AbstractSyntax.Node! node, out string! elementPath, out Poly.AbstractSyntax.SourceLocation? location) -> bool
 Poly.DomainModeling.Compile.CompiledDomain.LoweringProvenance.get -> Poly.DomainModeling.Compile.LoweringProvenance!

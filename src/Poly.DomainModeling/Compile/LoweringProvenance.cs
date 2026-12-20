@@ -21,8 +21,7 @@ public sealed class LoweringProvenance {
 
     internal LoweringProvenance() { }
 
-    /// <summary>True when lowering recorded no anchors at all.</summary>
-    public bool IsEmpty => _types.Count == 0 && _methods.Count == 0 && _nodes.Count == 0 && _locations.Count == 0;
+    private bool IsEmpty => _types.Count == 0 && _methods.Count == 0 && _nodes.Count == 0 && _locations.Count == 0;
 
     internal void AddType(string typeName, string elementPath, SourceLocation? location = null) {
         if (string.IsNullOrEmpty(typeName) || string.IsNullOrEmpty(elementPath))

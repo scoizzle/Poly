@@ -102,7 +102,7 @@ public sealed class PolyCompiler {
         // Lower, the lowered module's VM analysis and the C# print all recurse over the tree, so this door runs on the
         // same parse stack Compile and Analyze use: the caller's stack must not decide whether a legal document emits
         // (#882, where a 256-level policy aborted a 512 KB caller in ConstantFoldingPass).
-        var files = ExecutionStack.RunOnParseStack(() => ProduceFiles(build, diags, session, domain, analysis));
+        var files = ExecutionStack.RunOnParseStack(() => ProduceFiles(build, diags, session, domain, analysis, FindingPlacement.NoSource));
         return new CompileResult(file, domain.Name, diags, files, domain, analysis, session, session.ArtifactCatalog);
     }
 
@@ -261,8 +261,10 @@ public sealed class PolyCompiler {
         return new CompileResult(file, domainName, diags, files, outcome.Root, outcome.Analysis, session, session.ArtifactCatalog);
     }
 
-    /// <summary>The source document a produce-stage finding can be located in, or null when no text exists.</summary>
-    private sealed record FindingPlacement(IFrontEnd FrontEnd, FrontEndDocument Document, string Text, Domain Root);
+    /// <summary>The source document a produce-stage finding can be located in; null members when no text exists.</summary>
+    private sealed record FindingPlacement(IFrontEnd? FrontEnd, FrontEndDocument? Document, string Text, Domain? Root) {
+        public static FindingPlacement NoSource { get; } = new(null, null, "", null);
+    }
 
     /// <summary>
     /// The fail-closed Lower/VM gate: Emit lowers, analyzes the module, and produces. Findings from
@@ -275,7 +277,7 @@ public sealed class PolyCompiler {
         DomainSession session,
         Domain domain,
         AnalysisResult analysis,
-        FindingPlacement? placement = null) {
+        FindingPlacement placement) {
         var before = session.ArtifactCatalog;
         IReadOnlyList<(string FileName, string Source)> files = [];
         Exception? refusal = null;
@@ -476,13 +478,13 @@ public sealed class PolyCompiler {
     }
 
     private static CompileDiagnostic FromFinding(
-        DiagnosticBuilder build, AnalysisFinding finding, FindingPlacement? placement) =>
+        DiagnosticBuilder build, AnalysisFinding finding, FindingPlacement placement) =>
         PlaceFinding(
             build, SeverityOf(finding.Severity), finding.Code ?? DiagnosticCodes.AnalysisUncoded,
             finding.Message, finding.ElementPath, finding.Location, placement);
 
     private static CompileDiagnostic FromRefusal(
-        DiagnosticBuilder build, ArtifactRefusal refusal, FindingPlacement? placement) =>
+        DiagnosticBuilder build, ArtifactRefusal refusal, FindingPlacement placement) =>
         PlaceFinding(
             build, Severities.Error, DiagnosticCodes.Refused,
             refusal.Message, refusal.ElementPath, refusal.Location, placement);
@@ -494,15 +496,18 @@ public sealed class PolyCompiler {
         string message,
         string elementPath,
         SourceLocation? location,
-        FindingPlacement? placement) {
-        if (placement is not null
+        FindingPlacement placement) {
+        if (placement.FrontEnd is not null
             && location is { Line: > 0, Column: > 0 } source
             && TryLocationOffset(build, source, out var offset)) {
             return build.Span(offset, build.WordLength(offset), severity, code,
                 WithoutRepeatedPosition(message, source.Line, source.Column), elementPath);
         }
-        if (placement is not null && placement.Root is not null && !string.IsNullOrWhiteSpace(elementPath)
-            && placement.FrontEnd.Locate(placement.Document, placement.Text, elementPath) is { } placedNode) {
+        if (placement.FrontEnd is { } frontEnd
+            && placement.Document is { } document
+            && placement.Root is not null
+            && !string.IsNullOrWhiteSpace(elementPath)
+            && frontEnd.Locate(document, placement.Text, elementPath) is { } placedNode) {
             var length = string.Equals(build.TextAt(placedNode.Offset, placedNode.Name.Length), placedNode.Name, StringComparison.Ordinal)
                 ? placedNode.Name.Length
                 : 1;

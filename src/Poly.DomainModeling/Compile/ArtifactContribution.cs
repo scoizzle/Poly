@@ -46,18 +46,9 @@ public sealed record ArtifactContribution {
         return new ArtifactContribution(copy, null);
     }
 
-    /// <summary>A successful contribution from the given artifacts.</summary>
-    public static ArtifactContribution From(params Artifact[] artifacts) =>
-        From((IReadOnlyList<Artifact>)(artifacts ?? throw new ArgumentNullException(nameof(artifacts))));
-
     /// <summary>A typed refusal with no artifacts.</summary>
     public static ArtifactContribution Refused(ArtifactRefusal refusal) {
         ArgumentNullException.ThrowIfNull(refusal);
         return new ArtifactContribution([], refusal);
     }
-
-    /// <summary>A typed refusal carrying <paramref name="message"/>, <paramref name="elementPath"/> and optional <paramref name="location"/>.</summary>
-    public static ArtifactContribution Refused(
-        string message, string elementPath, SourceLocation? location = null) =>
-        Refused(new ArtifactRefusal(message, elementPath, location));
 }

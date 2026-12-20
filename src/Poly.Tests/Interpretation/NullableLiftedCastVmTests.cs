@@ -81,4 +81,52 @@ public class NullableLiftedCastVmTests {
     [Test]
     public async Task LiftedWideningCast_PassedAsNullableArgument_KeepsValue() =>
         await AssertBothSides(Program("int? i = 5; return (int)(new P().Echo((long?)i) ?? 0);"), 5);
+
+    private const string R7Types = """
+        public class P
+        {
+            public P() { }
+            public int? M() { return 7; }
+            public long? L() { return 7L; }
+        }
+        """;
+
+    private static string R7Program(string body) =>
+        R7Types + "\npublic class Ops\n{\n    public Ops() { }\n    public static int Run()\n    {\n        var s0 = \"a\"; var f = s0 == \"z\";\n        " + body + "\n    }\n}\n";
+
+    // F1: nullable source, non-nullable sub-word (or uint) target.
+    [Test]
+    public async Task NullableIntCastToShort_StoredInLocal_KeepsValue() =>
+        await AssertBothSides(R7Program("int? i = 7; short s = (short)i; return s;"), 7);
+
+    [Test]
+    public async Task NullableIntCastToChar_KeepsValue() =>
+        await AssertBothSides(R7Program("int? i = 66; char c = (char)i; return (int)c;"), 66);
+
+    [Test]
+    public async Task NullableIntCastToUInt_KeepsValue() =>
+        await AssertBothSides(R7Program("int? i = 7; uint u = (uint)i; return (int)u;"), 7);
+
+    // F2: non-nullable enum source, nullable integral target.
+    [Test]
+    public async Task EnumCastToNullableInt_KeepsValue() =>
+        await AssertBothSides(R7Program("var e = System.DayOfWeek.Friday; int? i = (int?)e; return i ?? -1;"), 5);
+
+    [Test]
+    public async Task EnumCastToNullableLong_KeepsValue() =>
+        await AssertBothSides(R7Program("var e = System.DayOfWeek.Friday; long? l = (long?)e; return (int)(l ?? -1);"), 5);
+
+    // F3: non-nullable long cast to double, stored in a double local.
+    [Test]
+    public async Task LongCastToDouble_StoredInLocal_KeepsValue() =>
+        await AssertBothSides(R7Program("long l = 5; double d = (double)l; return (int)d;"), 5);
+
+    [Test]
+    public async Task CoalescedNullableIntCastToDouble_StoredInLocal_KeepsValue() =>
+        await AssertBothSides(R7Program("int? i = 5; double d = (double)(i ?? 0); return (int)d;"), 5);
+
+    // F4: conditional with int? and long? call arms.
+    [Test]
+    public async Task ConditionalNullableIntAndLongCallArms_KeepsValue() =>
+        await AssertBothSides(R7Program("var p = new P(); long? v = f ? p.M() : p.L(); return (int)(v ?? 0);"), 7);
 }

@@ -1253,6 +1253,7 @@ public static partial class AbiEmitter {
                 identity = AsNullableOperand(t.Operand, identity, targetType, ctx);
             else if (identity.Type != targetType
                 && targetType.IsValueType && identity.Type.IsValueType
+                && IsTypedScalarConversion(identity.Type, targetType)
                 && IsNumericCast(LocalType.WordTypeOf(Nullable.GetUnderlyingType(targetType) ?? targetType))
                 && IsNumericCast(LocalType.WordTypeOf(Nullable.GetUnderlyingType(identity.Type) ?? identity.Type)))
                 identity = Convert(identity, targetType);
@@ -1283,13 +1284,18 @@ public static partial class AbiEmitter {
                     wordTarget == targetType ? lifted : Convert(lifted, targetType));
             }
             if (sourceUnderlyingType is not null) {
-                var sourceLocal = Variable(sourceType, "_liftedCast");
+                var sourceNullableType = Nullable.GetUnderlyingType(sourceValue.Type) is not null
+                    ? sourceValue.Type
+                    : sourceType;
+                var sourceLocal = Variable(sourceNullableType, "_liftedCast");
                 Expression converted = t.IsChecked
                     ? ConvertChecked(Property(sourceLocal, "Value"), targetIntegral)
                     : Convert(Property(sourceLocal, "Value"), targetIntegral);
+                var resultSlot = ctx.Reserve();
                 return Block([sourceLocal],
-                    Assign(sourceLocal, Convert(sourceValue, sourceType)),
-                    Assign(ctx.HoldRing(targetType), converted));
+                    Assign(sourceLocal, Convert(sourceValue, sourceNullableType)),
+                    Assign(resultSlot.Read,
+                        LocalType.Encode(converted, targetType, ctx.HeapLocal)));
             }
             Expression underlying = t.IsChecked
                 ? ConvertChecked(sourceValue, targetIntegral)
@@ -1350,8 +1356,10 @@ public static partial class AbiEmitter {
     /// nullable expression is used directly; a handle word is decoded.</summary>
     private static Expression NullableSourceValue(Node operand, Type sourceType, Context ctx) {
         var raw = ValueOf(operand, ctx);
-        if (raw.Type == sourceType)
+        if (raw.Type == sourceType || Nullable.GetUnderlyingType(raw.Type) is not null)
             return raw;
+        if (Nullable.GetUnderlyingType(sourceType) is { } underlying && raw.Type == underlying)
+            return Convert(raw, sourceType);
         return LocalType.Of(sourceType).FromWord(raw, sourceType, ctx.HeapLocal);
     }
 
@@ -1361,6 +1369,16 @@ public static partial class AbiEmitter {
         if (raw.Type == sourceType)
             return raw;
         return LocalType.Of(sourceType).FromWord(raw, sourceType, ctx.HeapLocal);
+    }
+
+    /// <summary>Whether the identity cast's value is a typed scalar that a numeric
+    /// conversion at the target's type can carry. A plain 64-bit word is the VM's
+    /// opaque value representation: an IEEE or decimal value returned by a call
+    /// already sits in it bitcast, so numerically converting it is wrong.</summary>
+    private static bool IsTypedScalarConversion(Type valueType, Type targetType) {
+        var target = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        return !(valueType == typeof(long)
+            && (target == typeof(double) || target == typeof(float) || target == typeof(decimal)));
     }
 
     /// <summary>An integer width or an enum. The unchecked cast between two of

@@ -1178,9 +1178,10 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             return false;
         var sourceNullable = system.NullableOf(source);
         var destNullable = system.NullableOf(dest);
-        if ((sourceNullable is not null && IsEnumType(system, sourceNullable))
+        if (IsEnumType(system, source) || IsEnumType(system, dest)
+            || (sourceNullable is not null && IsEnumType(system, sourceNullable))
             || (destNullable is not null && IsEnumType(system, destNullable)))
-            return false;
+            return IsIntegerType(system, source) && IsIntegerType(system, dest);
         return IsIntegerType(system, sourceNullable ?? source)
             && IsIntegerType(system, destNullable ?? dest);
     }

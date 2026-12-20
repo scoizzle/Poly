@@ -1,6 +1,7 @@
 using Poly.Extensions.CSharp;
 using Poly.Interpretation;
 using Poly.Interpretation.Vm;
+using static Poly.Tests.TestHelpers.EmittedTreeScaling;
 
 namespace Poly.Tests.Interpretation;
 
@@ -79,17 +80,24 @@ public class RecordReviewRound11ReproTests {
         await Assert.That(Outcome(Program(UncompilableOverrideOnUnusedSubtype, "public string M() { A a = new A(); return a.ToString(); }")))
             .IsEqualTo("A { X = 0 }");
 
-    // Record-typed sites are O(subtypes x sites): 300 records deriving one base, 200 base-typed conversions compile in
-    // ~7.8 s; the same program through object-typed sites compiles in ~0.11 s.
+    // Structural guard for the O(subtypes x sites) blow-up originally observed here (300 derived records x 200
+    // base-typed conversions compiled in ~7.8 s): both dimensions scale 5x from small to large, so a quadratic
+    // emitted tree grows 25x while a linear tree grows 5x.
     [Test]
     public async Task ManyDerivedRecordsManyBaseTypedConversions_CompileStaysLinear() {
-        var records = "public record A { public long X { get; init; } } "
-            + string.Concat(Enumerable.Range(0, 300).Select(i => $"public record D{i} : A {{ }} "));
-        var body = "public string M() { A a = new A(); string r = \"\"; "
-            + string.Concat(Enumerable.Repeat("r = string.Concat(r, a); ", 200)) + "return r; }";
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        _ = Compile(Program(records, body));
-        await Assert.That(watch.Elapsed.TotalSeconds).IsLessThan(3);
+        string Records(int count) =>
+            DerivedRecords("public record A { public long X { get; init; } } ", count);
+        string Body(int conversions) =>
+            "public string M() { A a = new A(); string r = \"\"; "
+            + string.Concat(Enumerable.Repeat("r = string.Concat(r, a); ", conversions)) + "return r; }";
+        var smallCount = EmittedNodeCount(Usings, Records(60) + InlineLambda(Body(40)));
+        var largeCount = EmittedNodeCount(Usings, Records(300) + InlineLambda(Body(200)));
+        const double linearFactor = 5;
+        const double slack = 2.5;
+        await Assert.That((double)largeCount)
+            .IsLessThanOrEqualTo(smallCount * linearFactor * slack)
+            .Because($"emitted tree must stay sub-quadratic: small(60 derived records x 40 conversions)={smallCount} nodes, "
+                + $"large(300 derived records x 200 conversions)={largeCount} nodes, linear bound={smallCount * linearFactor * slack}");
     }
 
     // Blocker 2 (ruling 3 / Roslyn): a derived record synthesizes its own ToString even when its base record declares

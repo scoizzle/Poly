@@ -141,4 +141,41 @@ public class RejectedBodyFailClosedTests {
         await Assert.That(ex).IsTypeOf<VmCompileRejectedException>();
         await Assert.That(((VmCompileRejectedException)ex).At).IsNotNull();
     }
+
+    /// <summary>An uncalled method with a capturing stored lambda must not fail the program.</summary>
+    [Test, Timeout(10_000)]
+    public async Task UncalledMethod_WithCapturingNestedStoredLambda_StillRuns(CancellationToken ct) {
+        _ = ct;
+        var result = Run("""
+            class Ld {
+                Ld() { }
+                int M() {
+                    System.Func<int> f = () => { int k = 3; System.Func<int> g = () => k; return g(); };
+                    return f();
+                }
+                int K() { return 2; }
+            }
+            new Ld().K();
+            """);
+        await Assert.That(result).IsEqualTo(2L);
+    }
+
+    /// <summary>An uncalled method with a stored lambda reading <c>this</c> must not fail the program.</summary>
+    [Test, Timeout(10_000)]
+    public async Task UncalledMethod_WithReceiverCapturingNestedStoredLambda_StillRuns(CancellationToken ct) {
+        _ = ct;
+        var result = Run("""
+            class Ld {
+                int X = 6;
+                Ld() { }
+                int M() {
+                    System.Func<int> f = () => { System.Func<int> g = () => X; return g(); };
+                    return f();
+                }
+                int K() { return 2; }
+            }
+            new Ld().K();
+            """);
+        await Assert.That(result).IsEqualTo(2L);
+    }
 }

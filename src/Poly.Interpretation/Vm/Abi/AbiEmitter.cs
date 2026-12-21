@@ -172,11 +172,14 @@ public static partial class AbiEmitter {
         foreach (var source in analysis.TypeSystem.Sources.OfType<ITypeDefinitionNodeProvider>()) {
             foreach (var typeNode in source.GetTypeDefinitionNodes()) {
                 void CollectStoredTypeLambdas(Node node) {
-                    if (node is Lambda lambda
-                        && IsStoredTypedParameterlessLambda(typeNode, lambda)
-                        && seenLambdas.Add(lambda)) {
-                        lambda.LambdaIndex = lambdas.Count;
-                        lambdas.Add(lambda);
+                    if (node is Lambda lambda) {
+                        if (!IsStoredTypedParameterlessLambda(typeNode, lambda)
+                            || !AdmissibleStoredLambdaTree(typeNode, lambda, analysis))
+                            return;
+                        if (seenLambdas.Add(lambda)) {
+                            lambda.LambdaIndex = lambdas.Count;
+                            lambdas.Add(lambda);
+                        }
                     }
                     foreach (var child in node.Children)
                         CollectStoredTypeLambdas(child);

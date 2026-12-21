@@ -591,8 +591,6 @@ public static partial class AbiEmitter {
         }
     }
 
-    /// <summary>A parameterless lambda stored through a typed delegate declaration inside an
-    /// AST method body has a self-contained frame entry in the program's lambda table.</summary>
     private static bool UsesReceiver(Node node) {
         if (node is ThisReference or BaseConstructorInvocationNode)
             return true;
@@ -602,6 +600,31 @@ public static partial class AbiEmitter {
         return false;
     }
 
+    /// <summary>A stored lambda tree is admitted only when every lambda in it has no
+    /// receiver or free-binding capture; an uncalled method never reaches the per-method
+    /// validation, so the table collector must apply the same filter before indexing.</summary>
+    private static bool AdmissibleStoredLambdaTree(Node body, Lambda lambda, AnalysisResult analysis) {
+        if (UsesReceiver(lambda.Body) || FindBodyCaptures(lambda, analysis).Count > 0)
+            return false;
+        foreach (var nested in DescendantLambdas(lambda.Body)) {
+            if (!IsStoredTypedParameterlessLambda(body, nested)
+                || !AdmissibleStoredLambdaTree(body, nested, analysis))
+                return false;
+        }
+        return true;
+    }
+
+    private static IEnumerable<Lambda> DescendantLambdas(Node node) {
+        foreach (var child in node.Children) {
+            if (child is Lambda lambda)
+                yield return lambda;
+            foreach (var nested in DescendantLambdas(child))
+                yield return nested;
+        }
+    }
+
+    /// <summary>A parameterless lambda stored through a typed delegate declaration inside an
+    /// AST method body has a self-contained frame entry in the program's lambda table.</summary>
     internal static bool IsStoredTypedParameterlessLambda(Node body, Lambda lambda) {
         if (lambda.Parameters.Count != 0)
             return false;

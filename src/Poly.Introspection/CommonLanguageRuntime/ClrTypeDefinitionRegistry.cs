@@ -5,13 +5,15 @@ namespace Poly.Introspection.CommonLanguageRuntime;
 
 /// <summary>
 /// Thread-safe registry and provider for CLR-backed <see cref="ClrTypeDefinition"/> instances.
-/// Caches definitions by fully-qualified name and supports deferred resolution.
+/// Identifies definitions by runtime <see cref="Type"/> and indexes named types by their non-null fully-qualified
+/// name for lookup; supports deferred resolution.
 /// </summary>
 public sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNameLookup {
     public static ClrTypeDefinitionRegistry Shared => ClrTypeSystem.Shared.Registry;
 
     internal ITypeSystem Owner { get; }
-    private readonly ConcurrentDictionary<string, ClrTypeDefinition> _types = new();
+    private readonly ConcurrentDictionary<Type, ClrTypeDefinition> _types = new();
+    private readonly ConcurrentDictionary<string, ClrTypeDefinition> _names = new(StringComparer.Ordinal);
 
     internal ClrTypeDefinitionRegistry(ITypeSystem owner) {
         ArgumentNullException.ThrowIfNull(owner);
@@ -37,9 +39,8 @@ public sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNameL
     /// </summary>
     internal Lazy<ClrTypeDefinition> GetDeferredTypeDefinitionResolver(Type type) {
         ArgumentNullException.ThrowIfNull(type);
-        var name = type.FullName ?? type.Name;
 
-        if (_types.TryGetValue(name, out var clrType)) {
+        if (_types.TryGetValue(type, out var clrType)) {
             return new Lazy<ClrTypeDefinition>(clrType);
         }
 
@@ -61,21 +62,22 @@ public sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNameL
     public ClrTypeDefinition GetTypeDefinition(Type type) {
         ArgumentNullException.ThrowIfNull(type);
 
-        var name = type.FullName ?? type.Name;
-        return _types.GetOrAdd(name, CreateTypeDefinition, (type, this));
-
-        static ClrTypeDefinition CreateTypeDefinition(string typeName, (Type clrType, ClrTypeDefinitionRegistry registry) context) {
-            return new ClrTypeDefinition(context.clrType, context.registry, context.registry.Owner);
-        }
+        return _types.GetOrAdd(type, static (clrType, registry) =>
+            new ClrTypeDefinition(clrType, registry, registry.Owner), this);
     }
 
     /// <summary>
-    /// Adds an existing definition instance to the cache.
+    /// Adds an existing definition instance to the cache. The runtime <see cref="Type"/> is always the identity;
+    /// a type with a full name is also reachable by name.
     /// </summary>
     internal void AddType(ClrTypeDefinition type) {
         ArgumentNullException.ThrowIfNull(type);
-        if (_types.ContainsKey(type.FullName)) throw new ArgumentException($"Type with name '{type.FullName}' already exists.", nameof(type));
-        _types.TryAdd(type.FullName, type);
+        if (!_types.TryAdd(type.RuntimeType, type))
+            throw new ArgumentException($"Type with name '{type.FullName}' already exists.", nameof(type));
+        if (type.RuntimeType.FullName is { } fullName && !_names.TryAdd(fullName, type)) {
+            _types.TryRemove(type.RuntimeType, out _);
+            throw new ArgumentException($"Type with name '{fullName}' already exists.", nameof(type));
+        }
     }
 
     /// <summary>
@@ -83,8 +85,10 @@ public sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNameL
     /// </summary>
     internal void RemoveType(ClrTypeDefinition type) {
         ArgumentNullException.ThrowIfNull(type);
-        if (!_types.ContainsKey(type.FullName)) throw new ArgumentException($"Type with name '{type.FullName}' does not exist.", nameof(type));
-        _types.TryRemove(type.FullName, out _);
+        if (!_types.TryRemove(type.RuntimeType, out _))
+            throw new ArgumentException($"Type with name '{type.FullName}' does not exist.", nameof(type));
+        if (type.RuntimeType.FullName is { } fullName)
+            _names.TryRemove(fullName, out _);
     }
 
     /// <summary>
@@ -98,7 +102,7 @@ public sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNameL
         // load.
         if (!name.Contains('.', StringComparison.Ordinal))
             return null;
-        if (_types.TryGetValue(name, out var existing)) {
+        if (_names.TryGetValue(name, out var existing)) {
             return existing;
         }
         // Read before the scan: an assembly that loads during it bumps the generation, so the miss is not kept.
@@ -117,7 +121,7 @@ public sealed class ClrTypeDefinitionRegistry : IQualifiedNameSource, ITypeNameL
         }
 
         var created = GetTypeDefinition(clrType);
-        _types.TryAdd(name, created);
+        _names.TryAdd(name, created);
         return created;
     }
 

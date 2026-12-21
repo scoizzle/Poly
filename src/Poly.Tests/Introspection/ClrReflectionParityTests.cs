@@ -12,12 +12,56 @@ namespace Poly.Tests.Introspection;
 /// every member it inherits, each read through the adapter and compared with the reflection member it wraps. The
 /// adapter differs in these places, each asserted here as the rule it is: a constructor is named after its type; a
 /// parameter with no reflected name is <c>param{position}</c>; an explicit interface indexer (<c>IList.Item</c>) folds
-/// into the type's own indexer of the same parameters; and a type that contains a generic parameter (<c>T</c>,
-/// <c>IEnumerable&lt;T&gt;</c>) has no full name, so the registry keys it by its simple name and only that name is
-/// compared. An array's synthetic indexer is <see cref="ClrTypeIndexerTests"/>; hierarchy composition (hiding,
+/// into the type's own indexer of the same parameters; and a type that contains a generic parameter
+/// (<c>T</c>, <c>IEnumerable&lt;T&gt;</c>) has no full name, so identity is the runtime <see cref="Type"/> itself.
+/// An array's synthetic indexer is <see cref="ClrTypeIndexerTests"/>; hierarchy composition (hiding,
 /// interface members) is <see cref="ClrTypeInheritanceTests"/>.
 /// </summary>
 public class ClrReflectionParityTests {
+    public static IEnumerable<Type> DeclaredSameTypeOperatorTypes() => [
+        typeof(decimal), typeof(TimeSpan), typeof(DateTime), typeof(DateTimeOffset),
+    ];
+
+    [Test]
+    public async Task Operator_SameTypeDecimalAdd_Resolves() =>
+        await AssertOperatorIsDeclared(typeof(decimal), OperatorKind.Add);
+
+    [Test]
+    public async Task Operator_SameTypeTimeSpanAdd_Resolves() =>
+        await AssertOperatorIsDeclared(typeof(TimeSpan), OperatorKind.Add);
+
+    [Test]
+    public async Task Operator_SameTypeDateTimeSubtract_Resolves() =>
+        await AssertOperatorIsDeclared(typeof(DateTime), OperatorKind.Subtract);
+
+    [Test]
+    public async Task Operator_SameTypeDateTimeOffsetSubtract_Resolves() =>
+        await AssertOperatorIsDeclared(typeof(DateTimeOffset), OperatorKind.Subtract);
+
+    [Test]
+    [MethodDataSource(nameof(DeclaredSameTypeOperatorTypes))]
+    public async Task Operator_EveryDeclaredSameTypeOperator_Resolves(Type type) {
+        var definition = ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(type);
+        var sameType = definition.Operators
+            .Where(op => op.Parameters.All(parameter =>
+                TypeDefinitionExtensions.IsSameType(parameter.ParameterTypeDefinition, definition)))
+            .ToArray();
+        await Assert.That(sameType).IsNotEmpty();
+        foreach (var declared in sameType) {
+            var unary = OperatorShape.ArityOf(declared.Kind) == 1;
+            var resolved = ClrTypeSystem.Shared.Operator(declared.Kind, definition, unary ? null : definition);
+            await Assert.That(resolved).IsNotNull()
+                .Because($"{type.Name} declares {declared.Kind} on same-type operands");
+        }
+    }
+
+    private static async Task AssertOperatorIsDeclared(Type type, OperatorKind kind) {
+        var definition = ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(type);
+        var resolved = ClrTypeSystem.Shared.Operator(kind, definition, definition);
+        await Assert.That(resolved).IsNotNull();
+        await Assert.That(resolved!.Kind).IsEqualTo(kind);
+    }
+
     private const BindingFlags Declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
     public static IEnumerable<Type> SampleTypes() => [
@@ -140,11 +184,9 @@ public class ClrReflectionParityTests {
         }
     }
 
-    /// <summary>The registry keys a type by <see cref="Type.FullName"/>, which a type containing a generic parameter lacks: such a type is keyed, and compared, by its simple name.</summary>
+    /// <summary>The registry identifies a definition by its runtime <see cref="Type"/>, generic parameters included.</summary>
     private static bool SameType(ITypeDefinition definition, Type expected) =>
-        expected.ContainsGenericParameters
-            ? definition.GetRuntimeType()?.Name == expected.Name
-            : definition.GetRuntimeType() == expected;
+        definition.GetRuntimeType() == expected;
 
     /// <summary>The adapter's key for a declared property: an explicit interface indexer is keyed as <c>Item</c>.</summary>
     private static string IndexerSignature(PropertyInfo property) {

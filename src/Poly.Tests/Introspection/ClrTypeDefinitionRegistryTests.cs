@@ -113,4 +113,28 @@ public class ClrTypeDefinitionRegistryTests {
         await Assert.That(list).IsNotNull();
         await Assert.That(list!.GetRuntimeType()).IsEqualTo(typeof(List<>));
     }
+
+    [Test]
+    public async Task GetTypeDefinition_TwoGenericParametersNamedT_AreDistinct() {
+        var registry = new ClrTypeDefinitionRegistry(ClrTypeSystem.Shared);
+        var firstParameter = typeof(FirstGeneric<>).GetGenericArguments()[0];
+        var secondParameter = typeof(SecondGeneric<>).GetGenericArguments()[0];
+        await Assert.That(firstParameter.Name).IsEqualTo("T");
+        await Assert.That(secondParameter.Name).IsEqualTo("T");
+        await Assert.That(firstParameter).IsNotSameReferenceAs(secondParameter);
+
+        var firstT = registry.GetTypeDefinition(firstParameter);
+        var secondT = registry.GetTypeDefinition(secondParameter);
+
+        await Assert.That(firstT.GetRuntimeType()).IsEqualTo(firstParameter);
+        await Assert.That(secondT.GetRuntimeType()).IsEqualTo(secondParameter);
+        await Assert.That(firstT).IsNotSameReferenceAs(secondT);
+        await Assert.That(registry.GetDeferredTypeDefinitionResolver(firstParameter).Value)
+            .IsSameReferenceAs(firstT);
+        await Assert.That(registry.GetDeferredTypeDefinitionResolver(secondParameter).Value)
+            .IsSameReferenceAs(secondT);
+    }
+
+    private sealed class FirstGeneric<T>;
+    private sealed class SecondGeneric<T>;
 }

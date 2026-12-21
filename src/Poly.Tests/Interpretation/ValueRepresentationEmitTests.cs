@@ -745,8 +745,7 @@ public class ValueRepresentationEmitTests {
             .Throws<InvalidOperationException>().WithMessageContaining("no matching member 'Take'");
     }
 
-    /// <summary>C# converts the constant 0 to any enum; Poly does not model constant-expression conversions, so a number
-    /// into an enum parameter is refused (<c>LoneCandidate_NeedingARemovedConversion_HasNoOverload</c> pins the same).</summary>
+    /// <summary>C# converts the constant 0 to any enum; module-method constant arguments stay refused as on master (#1290).</summary>
     [Test]
     public async Task ModuleArgument_ConstantZeroIntoAnEnum_IsRefused_WhereCSharpAcceptsTheConstant() {
         await Assert.That(CSharpCallOracle.BindsExpression("0", typeof(IntMark))).IsTrue();

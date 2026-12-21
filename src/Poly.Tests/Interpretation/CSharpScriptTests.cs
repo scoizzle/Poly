@@ -167,19 +167,18 @@ public class CSharpScriptTests {
         var assignment = (Assignment)block.Nodes[0];
         await Assert.That(assignment.Destination).IsTypeOf<Variable>();
         await Assert.That(((Variable)assignment.Destination).Name).IsEqualTo("k");
+        await Assert.That(((Variable)assignment.Destination).IsConst).IsTrue();
         await Assert.That(assignment.Value).IsTypeOf<TypeCast>();
         await Assert.That(block.Variables).Count().IsEqualTo(1);
     }
 
     [Test]
-    public async Task Read_ConstLocal_RoundTripsAsVarDeclaration() {
-        // A const local folds to the same typed declaration a `var`/typed local
-        // produces, so the writer normalizes it to `var`; the second pass is stable.
+    public async Task Read_ConstLocal_RoundTripsAsConstDeclaration() {
         const string text = "class C { void M() { const int k = 3; } }";
         var written = CSharpLanguage.Write(CSharpLanguage.Read(text));
         var second = CSharpLanguage.Write(CSharpLanguage.Read(written));
         await Assert.That(second).IsEqualTo(written);
-        await Assert.That(written).Contains("var k = (int)3;");
+        await Assert.That(written).Contains("const int k = 3;");
     }
 
     [Test]

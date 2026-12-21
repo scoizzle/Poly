@@ -267,6 +267,8 @@ public static partial class AbiEmitter {
         /// <summary>The resolved return type of the AST caller being compiled; a nullable
         /// return normalizes its word to the boxed-handle shape in <c>EmitReturn</c>.</summary>
         internal Type? DeclaredReturnType { get; set; }
+        /// <summary>The callable's declared return type syntax, when it is a member body.</summary>
+        internal Node? DeclaredReturnSyntax { get; set; }
         public Expression? FunctionTableExpr { get; set; }
         public bool IsCompiledFunctionBody { get; set; }
         /// <summary>True only while emitting the compilation-unit body, the one body that
@@ -935,23 +937,10 @@ public static partial class AbiEmitter {
             return new SlotLocation.Cell(cellArray);
         }
 
-        private Type? ClosedParameterClr(Parameter declared) {
-            string? name = declared.TypeReference switch {
-                TypeReference reference => reference.TypeName,
-                NamedTypeReference named when named.Namespace is null && named.TypeArguments is null or { Count: 0 } => named.TypeName,
-                _ => null,
-            };
-            if (name is null
-                || ClosedOwnerType is not { IsClosedGeneric: true } owner
-                || owner.Syntax.GenericParameters is not { Count: > 0 } parameters
-                || owner.ClosedTypeArguments is not { } arguments
-                || arguments.Count != parameters.Count)
-                return null;
-            for (var i = 0; i < parameters.Count; i++)
-                if (string.Equals(parameters[i].Name, name, StringComparison.Ordinal))
-                    return arguments[i].GetRuntimeType();
-            return null;
-        }
+        private Type? ClosedParameterClr(Parameter declared) =>
+            declared.TypeReference is { } typeReference
+                ? OwnerGenericParameterOf(typeReference, ClosedOwnerType).ClosedClr
+                : null;
 
         /// <summary>Wrap non-out parameters that are passed as <c>out</c> targets into the
         /// same shared cell convention out parameters use. The entry argument word is copied
@@ -1018,21 +1007,8 @@ public static partial class AbiEmitter {
             return clr is { IsValueType: true };
         }
 
-        private bool IsGenericParameterTypeReference(Node? typeRef) {
-            if (ClosedOwnerType?.Syntax.GenericParameters is not { Count: > 0 } parameters)
-                return false;
-            string? name = typeRef switch {
-                TypeReference reference => reference.TypeName,
-                NamedTypeReference named when named.Namespace is null && named.TypeArguments is null or { Count: 0 } => named.TypeName,
-                _ => null,
-            };
-            if (name is null)
-                return false;
-            foreach (var parameter in parameters)
-                if (string.Equals(parameter.Name, name, StringComparison.Ordinal))
-                    return true;
-            return false;
-        }
+        private bool IsGenericParameterTypeReference(Node? typeRef) =>
+            OwnerGenericParameterOf(typeRef, ClosedOwnerType).IsErased;
 
         /// <summary>Collect every binding passed as an <c>out</c> argument in this subtree,
         /// so its declaration allocates a shared cell before any call uses it.</summary>

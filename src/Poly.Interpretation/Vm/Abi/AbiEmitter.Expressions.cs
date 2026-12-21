@@ -877,7 +877,9 @@ public static partial class AbiEmitter {
             closedOwner: ClosedOwnerForType(property.DeclaringTypeDefinition as AstTypeDefinition, ctx));
         if (table is null)
             throw new VmCompileRejectedException(
-                $"property getter '{property.Name}' could not be compiled. {Reason(rejection)}");
+                $"property getter '{property.Name}' could not be compiled. {Reason(rejection)}",
+                rejection,
+                at: rejection is VmCompileRejectedException { At: { } rejectedAt } ? rejectedAt : body);
         var inits = new List<Expression>();
         if (!property.IsStatic) {
             if (receiverWord is null)
@@ -897,7 +899,7 @@ public static partial class AbiEmitter {
                 LocalType.Of(returnClr).FromWord(raw, returnClr, ctx.HeapLocal)));
             steps.Add(typed);
         }
-        else if (IsErasedGeneric(property.Definition.MemberType, property.DeclaringTypeDefinition as AstTypeDefinition)
+        else if (OwnerGenericParameterOf(property.Definition.MemberType, property.DeclaringTypeDefinition as AstTypeDefinition).IsErased
             && returnClr is { IsValueType: true }) {
             var raw = ctx.RingVar(resultSlot);
             var boxed = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(raw, typeof(int)));

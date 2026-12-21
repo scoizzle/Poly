@@ -23,37 +23,47 @@ public static partial class AbiEmitter {
     private static readonly MethodInfo StaticFailTypeInitializationInfo =
         typeof(VmStaticStorage).GetMethod(nameof(VmStaticStorage.FailTypeInitialization), BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-    /// <summary>True when <paramref name="syntaxType"/> is, or contains, one of the
-    /// declaring generic type's type parameters — such a member's frame word is the
-    /// erased <c>object</c> shape in the open body, while the closed call site sees the
-    /// substituted argument type.</summary>
-    private static bool IsErasedGeneric(Node? syntaxType, AstTypeDefinition? owner) {
-        if (owner?.Syntax.GenericParameters is not { Count: > 0 } genericParameters)
-            return false;
-        var names = new HashSet<string>(
-            genericParameters.Select(static parameter => parameter.Name), StringComparer.Ordinal);
-        return ReferencesGenericParameter(syntaxType, names);
-    }
+    /// <summary>An owner generic parameter named by a declared type: <see cref="IsErased"/> says the
+    /// type is, or contains, one of the declaring generic type's parameters, so its frame word is the
+    /// erased <c>object</c> shape in the open body and the closed type at a closed call. For a direct
+    /// parameter of a closed owner view, <see cref="ClosedClr"/> is its substituted runtime type.</summary>
+    private readonly record struct OwnerGenericParameter(bool IsErased, Type? ClosedClr);
 
-    private static bool ReferencesGenericParameter(Node? node, HashSet<string> names) {
-        if (node is null)
-            return false;
-        if (node is NamedTypeReference named) {
-            if (named.Namespace is null
-                && named.TypeArguments is null or { Count: 0 }
-                && names.Contains(named.TypeName))
-                return true;
-            return named.TypeArguments?.Any(argument => ReferencesGenericParameter(argument, names)) ?? false;
+    private static OwnerGenericParameter OwnerGenericParameterOf(Node? syntaxType, AstTypeDefinition? owner) {
+        var genericParameters = owner?.Syntax.GenericParameters;
+        if (owner is null || genericParameters is not { Count: > 0 })
+            return default;
+        var directName = syntaxType switch {
+            NamedTypeReference named when named.Namespace is null && named.TypeArguments is null or { Count: 0 } => named.TypeName,
+            TypeReference reference => reference.TypeName,
+            _ => null,
+        };
+        if (directName is not null) {
+            var arguments = owner is { IsClosedGeneric: true } ? owner.ClosedTypeArguments : null;
+            for (var i = 0; i < genericParameters.Count; i++) {
+                if (!string.Equals(genericParameters[i].Name, directName, StringComparison.Ordinal))
+                    continue;
+                var closed = arguments is not null && arguments.Count == genericParameters.Count
+                    ? arguments[i].GetRuntimeType()
+                    : null;
+                return new OwnerGenericParameter(true, closed);
+            }
+            return default;
         }
-        if (node is TypeReference reference)
-            return names.Contains(reference.TypeName);
+        if (syntaxType is NamedTypeReference { TypeArguments: { } typeArguments }) {
+            foreach (var argument in typeArguments)
+                if (OwnerGenericParameterOf(argument, owner).IsErased)
+                    return new OwnerGenericParameter(true, null);
+            return default;
+        }
+        if (syntaxType is null)
+            return default;
         // Type containers (Optional/Collection/Map/Union) carry their type parts as
         // children; any other node in a type position holds no generic parameter.
-        foreach (var child in node.Children) {
-            if (ReferencesGenericParameter(child, names))
-                return true;
-        }
-        return false;
+        foreach (var child in syntaxType.Children)
+            if (OwnerGenericParameterOf(child, owner).IsErased)
+                return new OwnerGenericParameter(true, null);
+        return default;
     }
 
     private static StaticState RequireStaticState(Context ctx) =>

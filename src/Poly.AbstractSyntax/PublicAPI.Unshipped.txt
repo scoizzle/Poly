@@ -302,6 +302,8 @@ Poly.AbstractSyntax.Nodes.Assignment.Deconstruct(out Poly.AbstractSyntax.Node! D
 Poly.AbstractSyntax.Nodes.Assignment.Destination.get -> Poly.AbstractSyntax.Node!
 Poly.AbstractSyntax.Nodes.Assignment.Destination.init -> void
 Poly.AbstractSyntax.Nodes.Assignment.Equals(Poly.AbstractSyntax.Nodes.Assignment? other) -> bool
+Poly.AbstractSyntax.Nodes.Assignment.IsCompound.get -> bool
+Poly.AbstractSyntax.Nodes.Assignment.IsCompound.init -> void
 Poly.AbstractSyntax.Nodes.Assignment.Value.get -> Poly.AbstractSyntax.Node!
 Poly.AbstractSyntax.Nodes.Assignment.Value.init -> void
 Poly.AbstractSyntax.Nodes.AttributeNode
@@ -1921,6 +1923,8 @@ Poly.AbstractSyntax.Nodes.TypeDefinitionNode.DeclarationOrder.get -> System.Coll
 Poly.AbstractSyntax.Nodes.TypeDefinitionNode.DeclarationOrder.init -> void
 Poly.AbstractSyntax.Nodes.TypeDefinitionNode.IsStatic.get -> bool
 Poly.AbstractSyntax.Nodes.TypeDefinitionNode.IsStatic.init -> void
+Poly.AbstractSyntax.Nodes.Variable.IsConst.get -> bool
+Poly.AbstractSyntax.Nodes.Variable.IsConst.init -> void
 Poly.AbstractSyntax.Nodes.Variable.IsOut.get -> bool
 Poly.AbstractSyntax.Nodes.Variable.IsOut.init -> void
 Poly.AbstractSyntax.Nodes.Variable.OutType.get -> Poly.AbstractSyntax.Node?

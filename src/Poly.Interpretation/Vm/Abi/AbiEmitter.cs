@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 
 using Poly.AbstractSyntax.Analysis;
 using Poly.Interpretation.Analysis;
+using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -266,6 +267,10 @@ public static partial class AbiEmitter {
         body.Add(Label(ctx.ExitLabel));
 
         var (rootKind, rootClr) = ctx.RepresentationOf(root);
+        if (RootDeclaredReturnConversionType(root, analysis) is { } convertedRootType) {
+            rootKind = LocalType.Of(convertedRootType).Kind;
+            rootClr = convertedRootType;
+        }
         var delegateExpr = Lambda<Action<VmState>>(Block(ctx.Locals, body), ctx.State);
         var debugInfo = new VmDebugInfo(mode != CompilationMode.NoDebug && rootParameters is not null
             ? ctx.FrameLayout(rootParameters)
@@ -274,6 +279,27 @@ public static partial class AbiEmitter {
             rootKind is ValueRepresentationKind.Unknown ? null : rootKind,
             rootClr, ctx.StepNodes, debugInfo, ctx.RootParameterClrTypes, rootResult,
             rootParameterCellSlots);
+    }
+
+    /// <summary>When a root return was rewritten with a declared-return conversion, the root's
+    /// result word has the converted type rather than the source expression's type.</summary>
+    private static Type? RootDeclaredReturnConversionType(Node root, AnalysisResult analysis) {
+        Type? converted = null;
+        void Visit(Node node) {
+            if (node is Return ret) {
+                var effective = analysis.GetNodeReplacement(node) as Return ?? ret;
+                if (!ReferenceEquals(effective.Value, ret.Value)
+                    && analysis.GetMetadata<TypeAndMemberResolver.ReturnSlotMetadata>(effective) is { } slot
+                    && slot.Type.GetRuntimeType() is { } clr)
+                    converted = clr;
+            }
+            foreach (var child in node.Children) {
+                if (child is not null)
+                    Visit(child);
+            }
+        }
+        Visit(root);
+        return converted;
     }
 
     /// <summary>The expression and metadata produced by <see cref="Build"/>.
@@ -324,6 +350,37 @@ public static partial class AbiEmitter {
             throw new VmCompileRejectedException(
                 $"'{node}' leaves no value.", at: at);
         return Value.WithForm(LocalType.Of(clr), compiled.Code, place.Read(ctx), place);
+    }
+
+    /// <summary>The one boundary-conversion helper: convert <paramref name="source"/> from its analysis CLR
+    /// type to <paramref name="targetClr"/> through <see cref="ValueCast"/>. A frame-word boundary gets the
+    /// target's encoded word; a typed boundary gets the target's CLR value (a typed nullable when nullable).</summary>
+    private static Expression ConvertBoundary(
+        Value source, Type sourceClr, Type targetClr, Node? at, Context ctx,
+        bool explicitAllowed = false, bool frameWord = true) {
+        var converted = source with { Form = LocalType.Of(sourceClr) };
+        var target = LocalType.Of(targetClr);
+        return frameWord
+            ? ValueCast.CastToFrame(converted, target, @checked: false, ctx, at, explicitAllowed)
+            : ValueCast.CastToClr(converted, targetClr, @checked: false, ctx, at, explicitAllowed);
+    }
+
+    /// <summary>Convert a ring word from its analysis CLR type to <paramref name="targetClr"/> through the one
+    /// boundary helper, as a frame word (or typed CLR value when <paramref name="frameWord"/> is false).</summary>
+    private static Expression ConvertRingWord(
+        Expression word, Type sourceClr, Type targetClr, Node? at, Context ctx,
+        bool explicitAllowed = false, bool frameWord = true) =>
+        ConvertBoundary(
+            Value.WithForm(LocalType.Of(sourceClr), Expression.Empty(), word, null),
+            sourceClr, targetClr, at, ctx, explicitAllowed, frameWord);
+
+    /// <summary>Convert a compiled value from its analysis CLR type to <paramref name="targetClr"/> through
+    /// the one conversion path and return the target's frame word.</summary>
+    private static Expression ConvertCompiledWord(
+        Value compiled, Type sourceClr, Type targetClr, Node at, Context ctx,
+        bool explicitAllowed = false) {
+        var word = ConvertBoundary(compiled, sourceClr, targetClr, at, ctx, explicitAllowed, frameWord: true);
+        return compiled.Place is not null ? Block(compiled.Code, word) : word;
     }
 
     /// <summary>A statement's ring answer: <c>0L</c> at <c>RingDepth - 1</c>. A node with no
@@ -722,7 +779,7 @@ public static partial class AbiEmitter {
             for (int i = 0; i < parameters.Count; i++) {
                 var declaredClr = declaredParameters[i].ParameterTypeDefinition.GetRuntimeType();
                 Expression obj;
-                if (IsErasedGeneric(parameters[i].TypeReference, syntaxType))
+                if (OwnerGenericParameterOf(parameters[i].TypeReference, syntaxType).IsErased)
                     obj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(args[i], typeof(int)));
                 else
                     obj = RecordFrameWordValue(i < n.Arguments.Length ? n.Arguments[i] : null, args[i], declaredClr, ctx);
@@ -970,6 +1027,15 @@ public static partial class AbiEmitter {
             return factory(
                 RingCodec.AsRepresentation(leftVal, IntegerWidthOf(left, ctx)),
                 RingCodec.AsRepresentation(rightVal, typeof(int)));
+        if (ctx.Analysis is { } analysis
+            && ConstantNumericPromotion.TryUnsignedResult(
+                analysis.TypeSystem,
+                analysis.TypeSystem.ClrDefinitionOf(leftUnderlying), ConstantFoldingPass.EvaluateConstant(analysis, left),
+                analysis.TypeSystem.ClrDefinitionOf(rightUnderlying), ConstantFoldingPass.EvaluateConstant(analysis, right),
+                out var promoted) && promoted?.GetRuntimeType() is { } promotedClr)
+            return factory(
+                RingCodec.AsRepresentation(leftVal, promotedClr),
+                RingCodec.AsRepresentation(rightVal, promotedClr));
         // decimal wins over an integral operand. decimal with float or double has no
         // operator. Do not convert the decimal to double, and do not ask the integer
         // width: a decimal is not a 32-bit or 64-bit integer, so that width is long
@@ -1012,6 +1078,16 @@ public static partial class AbiEmitter {
             rightType = leftType;
         if (!shift && IsNativeUnsigned(right, ctx) && IsNonNegativeIntegralConstant(left))
             leftType = rightType;
+        // An int constant converts to uint/ulong in binary numeric promotion (C# 10.2.11; the one conversion table).
+        if (!shift && ctx.Analysis is { } analysis
+            && ConstantNumericPromotion.TryUnsignedResult(
+                analysis.TypeSystem,
+                analysis.TypeSystem.ClrDefinitionOf(leftType), ConstantFoldingPass.EvaluateConstant(analysis, left),
+                analysis.TypeSystem.ClrDefinitionOf(rightType), ConstantFoldingPass.EvaluateConstant(analysis, right),
+                out var promoted) && promoted?.GetRuntimeType() is { } promotedClr) {
+            leftType = promotedClr;
+            rightType = promotedClr;
+        }
         return BinaryNumericType(leftType, rightType, shift);
     }
 
@@ -1157,21 +1233,11 @@ public static partial class AbiEmitter {
         && Nullable.GetUnderlyingType(source) is null
         && !RingCodec.IsInline(source);
 
-    /// <summary>A nullable-to-nullable boundary conversion: the ring word is decoded as the source nullable type
-    /// and converted to the target nullable type through the shared conversion owner. The result is a typed
-    /// <c>Nullable&lt;T&gt;</c> expression, so absence is preserved.</summary>
-    private static Expression ConvertNullableBoundary(
-        Node node, int slot, Type sourceClr, Type targetClr, Context ctx) {
-        var source = Value.WithForm(
-            LocalType.Of(sourceClr), Expression.Empty(), ctx.RingVar(slot), new SlotLocation.Ring(slot));
-        return source.CastTo(LocalType.Of(targetClr), @checked: false, ctx, node, explicitAllowed: false);
-    }
-
     /// <summary>The object stored for a <c>Nullable&lt;T&gt;</c> member. A nullable
     /// source's word is a handle (0 is null). A scalar word is the number, so 0
     /// stays present. A boxed decimal or enum is already the object.</summary>
     private static Expression NullableMemberWrite(
-        Node value, int valueSlot, Type nullableType, Type underlying, Context ctx) {
+        Node value, int valueSlot, Type nullableType, Type underlying, bool explicitAllowed, Context ctx) {
         if (value is Constant { Value: null })
             return Constant(null, typeof(object));
         var word = ctx.RingVar(valueSlot);
@@ -1180,7 +1246,8 @@ public static partial class AbiEmitter {
         // shared conversion owner before the codec reads the target underlying type.
         if (valueClr is not null && Nullable.GetUnderlyingType(valueClr) is not null)
             return Convert(
-                ConvertNullableBoundary(value, valueSlot, valueClr, nullableType, ctx),
+                ConvertRingWord(ctx.RingVar(valueSlot), valueClr, nullableType, value, ctx,
+                    explicitAllowed: explicitAllowed, frameWord: false),
                 typeof(object));
         if (valueClr is not null && NeedsHeapUnbox(valueClr))
             return Call(ctx.HeapLocal, HeapUnsafeGet, Convert(word, typeof(int)));

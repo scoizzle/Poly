@@ -376,7 +376,7 @@ public static class CSharpReader {
                 Capture(match, "name"),
                 FoldType(Child(match, "type")),
                 MaybeChild(match, "field-init") is { } init ? FoldExpr(init.Children[0]) : null,
-                IsStatic: modifiers.Static,
+                IsStatic: modifiers.Static || modifiers.Const,
                 IsReadOnly: modifiers.Readonly,
                 IsVolatile: modifiers.Volatile,
                 IsConst: modifiers.Const,
@@ -760,7 +760,9 @@ public static class CSharpReader {
         /// </summary>
         private (Variable Variable, Node Value) FoldDeclaration(
             MatchResult<CSharpToken, CSharpTokenKind> statement) {
-            var variable = new Variable(Capture(statement, "name"));
+            var variable = new Variable(Capture(statement, "name")) {
+                IsConst = statement.PatternName == "const-decl",
+            };
             // var-decl children = [expr]; typed-decl / const-decl children = [type, expr].
             var value = statement.PatternName is "typed-decl" or "const-decl"
                 ? (Node)new TypeCast(FoldExpr(statement.Children[^1]), FoldType(statement.Children[0]))
@@ -795,7 +797,7 @@ public static class CSharpReader {
             var value = match.PatternName == "typed-decl"
                 ? (Node)new TypeCast(FoldExpr(match.Children[^1]), FoldType(match.Children[0]))
                 : FoldExpr(match.Children[^1]);
-            return (new Assignment(variable, value), [variable]);
+            return (Located(new Assignment(variable, value), match), [variable]);
         }
 
         private Block FoldBlock(MatchResult<CSharpToken, CSharpTokenKind> match) {
@@ -846,6 +848,13 @@ public static class CSharpReader {
                 _nextComment++;
             }
         }
+
+        /// <summary>True for the compound assignments that apply C#'s explicit assignment conversion
+        /// (§12.21.4); null-coalescing assignment keeps the plain assignment conversion.</summary>
+        private static bool IsCompoundOperator(string pattern) =>
+            pattern is "compound-add" or "compound-sub" or "compound-mul" or "compound-div"
+                or "compound-mod" or "compound-and" or "compound-or" or "compound-xor"
+                or "compound-shift-left" or "compound-shift-right";
 
         /// <summary>The binary node a compound assignment desugars into.</summary>
         private static Node CompoundOperator(string pattern, Node target, Node value) => pattern switch {
@@ -920,7 +929,9 @@ public static class CSharpReader {
                                 "Compound assignment on a target that cannot be re-evaluated safely is not part of the exported subset.");
                         return new Assignment(
                             destination,
-                            CompoundOperator(tail.PatternName, destination, FoldExpr(tail.Children[0])));
+                            CompoundOperator(tail.PatternName, destination, FoldExpr(tail.Children[0]))) {
+                            IsCompound = IsCompoundOperator(tail.PatternName),
+                        };
                     }
                 case "expr-conditional": {
                         // A `throw` in expression position; the operand is a full
@@ -1398,12 +1409,25 @@ public static class CSharpReader {
                 return uint.Parse(clean[..^1], NumberStyles.Integer, CultureInfo.InvariantCulture);
             if (clean.Contains('.') || clean.Contains('e') || clean.Contains('E'))
                 return double.Parse(clean, NumberStyles.Float, CultureInfo.InvariantCulture);
-            // An unsuffixed integer literal is `int` when it fits (C#), so the int must
-            // not be widened by a ternary's common type — `1 is int` depends on it.
+            // An unsuffixed integer literal takes the first type that holds it (C# §6.4.5.3):
+            // int, uint, long, ulong — the same ladder as the radix path.
             if (int.TryParse(clean, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intValue))
                 return intValue;
-            return long.Parse(clean, NumberStyles.Integer, CultureInfo.InvariantCulture);
+            if (long.TryParse(clean, NumberStyles.Integer, CultureInfo.InvariantCulture, out var longValue)
+                && longValue < 0)
+                return longValue;
+            if (ulong.TryParse(clean, NumberStyles.Integer, CultureInfo.InvariantCulture, out var unsignedValue))
+                return SmallestIntegerType(unsignedValue);
+            throw new OverflowException();
         }
+
+        /// <summary>The first type in C#'s unsuffixed integer ladder that holds a non-negative magnitude:
+        /// int, uint, long, ulong.</summary>
+        private static object SmallestIntegerType(ulong value) =>
+            value <= int.MaxValue ? (int)value
+                : value <= uint.MaxValue ? (uint)value
+                : value <= long.MaxValue ? (long)value
+                : value;
 
         /// <summary>
         /// Folds the digits and suffix of a <c>0x</c>/<c>0b</c> literal. The tokenizer
@@ -1431,10 +1455,7 @@ public static class CSharpReader {
                 "ul" => value,
                 "u" => value <= uint.MaxValue ? (uint)value : value,
                 "l" => value <= long.MaxValue ? (long)value : value,
-                _ => value <= int.MaxValue ? (int)value
-                    : value <= uint.MaxValue ? (uint)value
-                    : value <= long.MaxValue ? (long)value
-                    : value,
+                _ => SmallestIntegerType(value),
             };
         }
     }

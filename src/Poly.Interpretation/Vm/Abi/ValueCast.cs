@@ -33,7 +33,8 @@ internal static class ValueCast {
             ?? throw Unsupported(sClr.Name, tClr.Name, at);
         var targetDef = system.ClrDefinitionOf(tClr)
             ?? throw Unsupported(sClr.Name, tClr.Name, at);
-        var classification = ConversionRules.Classify(system, sourceDef, targetDef, explicitAllowed);
+        var classification = ConversionRules.Classify(
+            system, sourceDef, targetDef, explicitAllowed, ConversionRules.ConstantValueOf(ctx.Analysis, at));
         switch (classification.Kind) {
             case ConversionKind.Identity:
                 return source.ReadAs(tClr, ctx);
@@ -74,6 +75,28 @@ internal static class ValueCast {
                 throw Unsupported(sClr.Name, tClr.Name, at);
         }
         throw new UnreachableException($"unhandled conversion kind '{classification.Kind}'.");
+    }
+
+    /// <summary>Cast <paramref name="source"/> and return the target's frame word (a nullable target is
+    /// boxed to its handle word, a scalar target is encoded by its local type).</summary>
+    internal static Expression CastToFrame(
+        Value source, LocalType target, bool @checked, AbiEmitter.Context ctx, Node? at,
+        bool explicitAllowed = true) {
+        var result = Cast(source, target, @checked, ctx, at, explicitAllowed);
+        return result.Type == typeof(long) ? result : EncodeTarget(result, target, ctx);
+    }
+
+    /// <summary>Cast <paramref name="source"/> and return a CLR value of <paramref name="targetClr"/>.</summary>
+    internal static Expression CastToClr(
+        Value source, Type targetClr, bool @checked, AbiEmitter.Context ctx, Node? at,
+        bool explicitAllowed = true) {
+        var target = LocalType.Of(targetClr);
+        var result = Cast(source, target, @checked, ctx, at, explicitAllowed);
+        if (result.Type == targetClr)
+            return result;
+        if (result.Type == typeof(long))
+            return LocalType.ReadStorageAs(result, typeof(long), targetClr, ctx.HeapLocal);
+        return Convert(result, targetClr);
     }
 
     private static Expression CastReference(Value source, LocalType target, AbiEmitter.Context ctx) {

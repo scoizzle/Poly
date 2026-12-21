@@ -311,7 +311,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
                 && assignment.Destination is Member { Value: ThisReference, MemberName: var destination }
                 && string.Equals(destination, property, StringComparison.Ordinal)
                 && ReferenceEquals(assignment.Value, value)) {
-                match = new AssignMatch(property, value, assignment.Destination, failure);
+                match = new AssignMatch(property, value, assignment, failure);
                 return true;
             }
             throw Shape(where, property);
@@ -340,7 +340,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
                             ]))
                     ])),
                 new Assignment(previous, self),
-                new Assignment(match.Destination, value),
+                match.Assignment with { Id = Poly.AbstractSyntax.NodeId.NewId(), Destination = match.Assignment.Destination, Value = value },
                 new IfStatement(
                     new Poly.AbstractSyntax.Nodes.And(
                         new NotEqual(previous, new Constant(null)),
@@ -395,7 +395,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
     }
 
     private readonly record struct AssignMatch(
-        string Property, Node Value, Node Destination, Invoke Failure);
+        string Property, Node Value, Assignment Assignment, Invoke Failure);
 
     private static bool IsString(Node? type) => type switch {
         TypeDefinitionReference stated => Poly.DomainModeling.Meaning.DomainTypeWords.WordOf(stated.TypeDefinition) is "Text",

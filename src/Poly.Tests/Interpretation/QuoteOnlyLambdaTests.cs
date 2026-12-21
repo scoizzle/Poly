@@ -107,8 +107,8 @@ public class QuoteOnlyLambdaTests {
     private static readonly (string Name, Type Left, Type Right, Func<Parameter, Parameter, Node> Body, object Plain, object Other, string Refusal)[] RefusingBodies = [
         ("arms differ", typeof(decimal), typeof(int), static (x, y) => new Conditional(new Equal(x, x), x, y), 0.1m, 7,
             "conditional arms differ in representation"),
-        ("no operator", typeof(ulong?), typeof(ulong?), static (x, _) => new Add(x, new Constant(1)), 7UL, 7UL,
-            "no operator for 'UInt64' and 'Int32'"),
+        ("no operator", typeof(ulong?), typeof(ulong?), static (x, _) => new Add(x, new Constant(1L)), 7UL, 7UL,
+            "no operator for 'UInt64' and 'Int64'"),
         // T-22a rejects `long & decimal` at analysis, as C# does; a nullable enum `&` is accepted there (the interim
         // EnumBitwiseRule) and the main emitter still refuses it with the raw Expression API message. T-29 removes the rule
         // and must find this case another body the main emitter refuses (KnownInterimRules: BitwiseAnd.OptionalEnumEnum).

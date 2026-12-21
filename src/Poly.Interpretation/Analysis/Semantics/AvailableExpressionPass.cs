@@ -327,7 +327,7 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
             LessThan l => new LessThan(Rebuild(context, l.LeftHandValue, subst), Rebuild(context, l.RightHandValue, subst)),
             LessThanOrEqual l => new LessThanOrEqual(Rebuild(context, l.LeftHandValue, subst), Rebuild(context, l.RightHandValue, subst)),
             ShiftRight s => new ShiftRight(Rebuild(context, s.LeftHandValue, subst), Rebuild(context, s.RightHandValue, subst)),
-            Assignment a => new Assignment(Rebuild(context, a.Destination, subst), Rebuild(context, a.Value, subst)),
+            Assignment a => a with { Id = NodeId.NewId(), Destination = Rebuild(context, a.Destination, subst), Value = Rebuild(context, a.Value, subst) },
             Block b => new Block(b.Nodes.Select(child => Rebuild(context, child, subst)).ToArray(), b.Variables),
             _ => node,
         };

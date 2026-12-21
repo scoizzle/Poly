@@ -255,7 +255,7 @@ internal static class PatternRowChecker {
             ApplyExemptions(entries, candidates);
             CheckRowCoverage(unobservedCover, observed);
             CheckSlotCoverage(entries, optionalSlots, filledSlots);
-            CheckExamples(entries, examples);
+            CheckExamples(entries, examples, observed);
             return _violations;
         }
 
@@ -506,7 +506,9 @@ internal static class PatternRowChecker {
                     $"{entry} names a slot that is not an always-empty optional slot of an observed row"));
         }
 
-        private void CheckExamples(List<PatternRowEntry> entries, IReadOnlyList<PatternRowExample> examples) {
+        private void CheckExamples(
+            List<PatternRowEntry> entries, IReadOnlyList<PatternRowExample> examples,
+            HashSet<(string Rule, string Pattern)> observed) {
             var heads = new HashSet<(string Rule, string Pattern)>();
             // Reader heads and reader-only rows are read but never printed through the table, so an
             // example the matcher must select stands in for the observation (it is what finds a shadowed row).
@@ -530,8 +532,9 @@ internal static class PatternRowChecker {
                     Report("names a row that is not in the table");
                     continue;
                 }
-                if (!heads.Contains((example.Rule, example.Pattern))) {
-                    Report("is for a row that is neither a reader head nor reader-only: delete the example, or the row's entry is missing");
+                if (!heads.Contains((example.Rule, example.Pattern))
+                    && !observed.Contains((example.Rule, example.Pattern))) {
+                    Report("is for a row that is neither a reader head, reader-only, nor observed: delete the example, or the row's entry is missing");
                     continue;
                 }
                 exampled.Add((example.Rule, example.Pattern));

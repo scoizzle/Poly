@@ -1,5 +1,6 @@
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.AbstractSyntax.Analysis;
+using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using static System.Linq.Expressions.Expression;
@@ -138,6 +139,19 @@ public static partial class AbiEmitter {
     internal static bool HasComputedGetter(AstPropertyDefinition property) =>
         property.Definition.Getter?.Body is not null && GetterBackingField(property) is null;
 
+    /// <summary>True when a field-backed getter and its property have the same representation: the same type or
+    /// a reference/boxing conversion between them. A representation-changing conversion runs the getter body
+    /// through the return conversion instead of reading the field's slot as the property's type.</summary>
+    private static bool KeepsFieldBacking(AstFieldDefinition field, AstPropertyDefinition property) {
+        var fieldType = field.MemberTypeDefinition;
+        var propertyType = property.MemberTypeDefinition;
+        if (TypeDefinitionExtensions.IsSameType(fieldType, propertyType))
+            return true;
+        var classification = ConversionRules.Classify(
+            propertyType.System, fieldType, propertyType, explicitAllowed: false);
+        return classification.Kind is ConversionKind.Identity or ConversionKind.ReferenceOrBoxing;
+    }
+
     private static GetterBacking? GetterBackingField(AstPropertyDefinition property) {
         var (name, copies) = property.Definition.Getter?.Body switch {
             Member { Value: ThisReference, MemberName: var fieldName } => (fieldName, false),
@@ -147,9 +161,10 @@ public static partial class AbiEmitter {
         if (name is null)
             return null;
         foreach (var field in property.DeclaringTypeDefinition.Fields) {
-            if (field is AstFieldDefinition
-                && string.Equals(field.Name, name, StringComparison.Ordinal))
-                return new GetterBacking(field, copies);
+            if (field is AstFieldDefinition astField
+                && string.Equals(astField.Name, name, StringComparison.Ordinal)
+                && KeepsFieldBacking(astField, property))
+                return new GetterBacking(astField, copies);
         }
         return null;
     }

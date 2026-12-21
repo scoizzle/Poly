@@ -1,5 +1,6 @@
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.Interpretation.Analysis.ConstantFolding;
 
 namespace Poly.Interpretation.Analysis.Semantics;
 
@@ -46,7 +47,37 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         AnalyzeNode(context, node);
     }
 
+    internal sealed record ReturnSlotMetadata(ITypeDefinition Type, bool Typed = false) : IAnalysisMetadata;
+
+    private static ITypeDefinition? DeclaredReturnType(AnalysisContext context, MethodDefinitionNode method) {
+        var declared = ResolveNodeType(context, method.ReturnType);
+        return method.IsAsync && declared is not null && AwaitPattern.TryBind(declared) is { } awaitable
+            ? context.TypeSystem.ClrDefinitionOf(awaitable.GetResult.ReturnType) : declared;
+    }
+
+    private static void MarkReturnSlots(
+        AnalysisContext context, Node? node, ITypeDefinition target, bool expressionRoot = false) {
+        while (node is NullForgiving { Operand: { } operand }) node = operand;
+        if (node is null or Lambda) return;
+        if (node is Conditional cond && expressionRoot) {
+            context.SetMetadata(cond, new ReturnSlotMetadata(target));
+            foreach (var arm in new[] { cond.IfTrue, cond.IfFalse })
+                MarkReturnSlots(context, arm, target, expressionRoot: true);
+        }
+        else if (node is Return ret) {
+            if (ret.Value is not null)
+                context.SetMetadata(ret, new ReturnSlotMetadata(target));
+            MarkReturnSlots(context, ret.Value, target, expressionRoot: true);
+        }
+        else if (node is not Conditional)
+            foreach (var child in node.Children) MarkReturnSlots(context, child, target);
+    }
+
     private void AnalyzeNode(AnalysisContext context, Node node) {
+        if (node is MethodDefinitionNode method && DeclaredReturnType(context, method) is { } methodReturn)
+            MarkReturnSlots(context, method.Body, methodReturn);
+        else if (node is PropertyDefinitionNode property && ResolveNodeType(context, property.MemberType) is { } propertyReturn)
+            MarkReturnSlots(context, property.Getter?.Body, propertyReturn, expressionRoot: true);
         if (node is TryCatchFinally tcf) {
             AnalyzeTryCatchFinally(context, tcf);
             return;
@@ -55,6 +86,9 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             ApplyForLoopStoredLambdas(context, loop);
         if (node is Lambda declaring)
             MarkLambdaParameters(context, declaring);
+        if (node is Assignment { Destination: Member member } assignment
+            && MemberTypeForAssignmentTarget(context, member) is { } assignmentTarget)
+            MarkReturnSlots(context, assignment.Value, assignmentTarget, expressionRoot: true);
 
         var resolvedType = ResolveNodeType(context, node);
 
@@ -74,6 +108,11 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
 
         this.AnalyzeChildren(context, node);
 
+        // A const local's use in a coalesce needs its constant before the folding pass
+        // stamps it; evaluate the declared initializer through the one folding evaluator.
+        if (node is Assignment { Destination: Variable { IsConst: true } variable } constantAssignment)
+            StampConstLocal(context, variable, constantAssignment.Value);
+
         // A block's or lambda's yield can only be typed once its children are: the
         // declaration a tail reads may be assigned inside a nested loop/block. The
         // pre-order pass above resolves structure; this settles the yield.
@@ -81,6 +120,25 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             context.SetResolvedType(block, blockType);
         else if (node is Lambda lambda && ResolveLambdaType(context, lambda) is { } lambdaType)
             context.SetResolvedType(lambda, lambdaType);
+    }
+
+    /// <summary>Early constant metadata for a single-write <c>const</c> local. Resolution
+    /// asks for the constant of a coalesce right operand before the folding pass runs;
+    /// the declared initializer is evaluated through the same folding evaluator, so the
+    /// one constant row still decides every conversion.</summary>
+    private static void StampConstLocal(
+        AnalysisContext context, Variable variable, Node initializer, ITypeDefinition? resolvedType = null) {
+        if (!variable.IsConst
+            || context.GetMetadata<ConstantValueMetadata>(variable) is not null
+            || context.GetMetadata<VariableAnalysisMetadata>(variable) is not { } variableMeta
+            || !variableMeta.VariableDeclarationScope.ContainsKey(variable)
+            || !variableMeta.AssignmentCount.TryGetValue(variable, out var writes)
+            || writes != 1)
+            return;
+        if (resolvedType is not null)
+            context.SetResolvedType(initializer, resolvedType);
+        if (ConstantFoldingPass.EvaluateConstant(context, initializer) is { } constantValue)
+            context.SetMetadata(variable, new ConstantValueMetadata(constantValue));
     }
 
     /// <summary>Stamp the catch variable's synthetic declaration from the resolved
@@ -257,7 +315,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             CollectionTypeReference collection => ResolveCollectionReference(context, collection),
             OptionalTypeReference optional => ResolveOptionalType(context, optional),
             TypeReference typeRef => context.TypeSystem.Resolve(typeRef.TypeName),
-            TypeCast cast => ResolveNodeType(context, cast.TargetTypeReference),
+            TypeCast cast => ResolveCastType(context, cast),
             Default d => d.TargetType is null ? null : ResolveNodeType(context, d.TargetType),
             TypeIs => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             TypeAs asType => ResolveAsType(context, asType.TargetTypeReference),
@@ -399,6 +457,13 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     private static ITypeDefinition? ResolveThisReferenceType(AnalysisContext context, ThisReference thisReference) =>
         context.GetResolvedType(thisReference);
 
+    /// <summary>A cast's resolved type is its target; its operand is resolved first so a constant target
+    /// evaluation reads the operand's member/cast resolution metadata in the same pre-order visit.</summary>
+    private static ITypeDefinition? ResolveCastType(AnalysisContext context, TypeCast cast) {
+        ResolveNodeType(context, cast.Operand);
+        return ResolveNodeType(context, cast.TargetTypeReference);
+    }
+
     /// <summary>
     /// The result type of an arithmetic, bitwise or shift operator is the type provider's operator for the operands with
     /// their nullable unwrapped; a nullable operand lifts a value-type result to <c>Nullable&lt;R&gt;</c>. A pair the
@@ -441,10 +506,20 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         }
         else if (DateOffsetRule.Applies(context.TypeSystem, kind, leftType, rightType))
             result = leftUnderlying;
+        else if (ConstantNumericPromotion.Applies(kind)
+            && ConstantNumericPromotion.TryUnsignedResult(
+                context.TypeSystem,
+                leftUnderlying, ConstantPromotionValue(context, left),
+                rightUnderlying, ConstantPromotionValue(context, right),
+                out var unsignedType))
+            result = unsignedType;
         else
             result = context.TypeSystem.Operator(kind, leftUnderlying, rightUnderlying)?.ResultTypeDefinition ?? EnumBitwiseRule.Of(kind, leftUnderlying, rightUnderlying);
         return result is null ? null : Lift(context, result, lift);
     }
+
+    private static object? ConstantPromotionValue(AnalysisContext context, Node node) =>
+        ConstantFoldingPass.EvaluateConstant(context, node);
 
     private static ITypeDefinition Lift(AnalysisContext context, ITypeDefinition result, bool lift) {
         if (!lift || result.GetRuntimeType() is not { IsValueType: true } runtime
@@ -776,6 +851,26 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         return context.GetMetadata<DomainResultValueMetadata>(result)?.Type;
     }
 
+    /// <summary>The declared type a member assignment writes into, without reporting an error for a
+    /// missing member (the member's own traversal does that). Used to target-type the assigned
+    /// conditional expression.</summary>
+    private static ITypeDefinition? MemberTypeForAssignmentTarget(AnalysisContext context, Member member) {
+        var instanceType = context.GetResolvedType(member.Value) ?? ResolveNodeType(context, member.Value);
+        if (instanceType is null)
+            return null;
+        var resolved = instanceType.Members.WithName(member.MemberName)
+            .FirstOrDefault(static candidate => candidate is not ITypeConstructor);
+        if (resolved?.MemberTypeDefinition is not { } memberType)
+            return null;
+        var syntaxType = resolved switch {
+            AstFieldDefinition field => field.Definition.FieldType,
+            AstPropertyDefinition property => property.Definition.MemberType,
+            AstMethodDefinition method => method.DefinitionNode.ReturnType,
+            _ => null
+        };
+        return EraseSyntaxType(context, syntaxType, memberType);
+    }
+
     private static ITypeDefinition? ResolveAssignmentType(
         AnalysisContext context,
         Assignment assignment) {
@@ -822,16 +917,20 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         foreach (var variable in block.Variables) {
             if (variable is not Variable v) continue;
             ITypeDefinition? resolved = null;
+            Node? initializer = null;
             for (int i = 0; i < n; i++) {
                 if (nodes[i] is Assignment a && ReferenceEquals(a.Destination, v)) {
                     resolved = ResolveNodeType(context, a.Value);
                     NoteDomainResultValue(context, a);
                     resolved = DomainResultValueType(context, a.Value) ?? resolved;
+                    initializer = a.Value;
                     break;
                 }
             }
             if (resolved != null)
                 context.SetResolvedType(v, resolved);
+            if (initializer is not null)
+                StampConstLocal(context, v, initializer, resolved);
             // A stored lambda's shape and its quotability both live on the
             // declaration; each use projects through the binding.
             ApplyStoredLambdaBinding(context, block, v);
@@ -983,7 +1082,8 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
                 || ConvertsImplicitlyTo(context, PeelNullable(context, right), underlying)
                 ? left
                 : right;
-        if (ConvertsImplicitlyTo(context, right, underlying))
+        var constant = ConstantFoldingPass.EvaluateConstant(context, coal.RightHandValue);
+        if (ConvertsImplicitlyTo(context, right, underlying, constant))
             return underlying;
         if (ConvertsImplicitlyTo(context, underlying, right))
             return right;
@@ -991,13 +1091,37 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     }
 
     private static bool ConvertsImplicitlyTo(
-        AnalysisContext context, ITypeDefinition source, ITypeDefinition destination) =>
-        context.TypeSystem.IsAssignableWithoutConversion(destination, source)
-        || context.TypeSystem.Conversion(source, destination) is { Kind: ConversionOperatorKind.Implicit };
+        AnalysisContext context, ITypeDefinition source, ITypeDefinition destination, object? constant = null) =>
+        ConversionRules.Classify(context.TypeSystem, source, destination, explicitAllowed: false, constant).Exists;
+
+    private static bool SoundReturnArm(
+        AnalysisContext context, Node? arm, ITypeDefinition? type, ITypeDefinition target) {
+        if (arm is null) return false;
+        if (arm is Constant { Value: null } or TypeCast { Operand: Constant { Value: null } })
+            return SyntaxTypeCompatibilityAnalyzer.AcceptsNull(target);
+        return type is not null
+            && (TypeDefinitionExtensions.IsSameType(type, target)
+                || ConvertsImplicitlyTo(context, type,
+                    IsNullableType(target) ? PeelNullable(context, target) : target,
+                    ConversionRules.ConstantValueOf(context, arm)));
+    }
 
     private static ITypeDefinition? ResolveConditionalType(AnalysisContext context, Conditional cond) {
         var ifTrue = ResolveNodeType(context, cond.IfTrue);
         var ifFalse = ResolveNodeType(context, cond.IfFalse);
+        if (context.GetMetadata<ReturnSlotMetadata>(cond) is { } slot
+            && (slot.Typed || (SoundReturnArm(context, cond.IfTrue, ifTrue, slot.Type)
+                && SoundReturnArm(context, cond.IfFalse, ifFalse, slot.Type)))) {
+            context.SetMetadata(cond, slot with { Typed = true });
+            return slot.Type;
+        }
+        var other = cond.IfTrue is Constant { Value: null } ? ifFalse
+            : cond.IfFalse is Constant { Value: null } ? ifTrue : null;
+        if (other is not null && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(other)) {
+            if (cond.IfTrue is Constant { Value: null }) ifTrue = other; else ifFalse = other;
+            context.SetMetadata(cond, new ReturnSlotMetadata(other, Typed: true));
+            return other;
+        }
         // #803: C# lifts the conditional when one arm is T? and the other converts to T,
         // and the conditional's type is then T?. The tree does not state the lift, so
         // analysis names it here; without this the root was the non-nullable arm's type
@@ -1328,10 +1452,14 @@ internal static class MethodInvocationSemanticResolver {
                     applicable.Add(method);
             }
             var mostDerived = MostDerivedApplicableMethods(applicable, context.TypeSystem);
-            matches = mostDerived
-                .WithParameterTypes(context.TypeSystem, completeArgumentTypes)
-                .Where(method => OutShapeMatches(method, methodInv))
-                .ToList();
+            var comparable = new List<CallCandidate>();
+            foreach (var method in mostDerived) {
+                if (TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out var candidate)
+                    && LegacyParameterScore(context, candidate, methodInv.Arguments, argumentTypes) is not null)
+                    comparable.Add(candidate);
+            }
+            var narrowed = PreferNumericBetterConversionTargets(context, argumentTypes, comparable);
+            matches = SelectNormalMatches(context, methodInv.Arguments, argumentTypes, narrowed);
         }
         else {
             var candidatesByMethod = new List<(ITypeMethod Method, List<CallCandidate> Candidates)>();
@@ -1576,7 +1704,9 @@ internal static class MethodInvocationSemanticResolver {
             return SyntaxTypeCompatibilityAnalyzer.AcceptsNull(parameterType);
         if (argumentType is null)
             return false;
-        return HasImplicitConversion(context, argumentType, parameterType);
+        return HasImplicitConversion(context, argumentType, parameterType)
+            || ConversionRules.Classify(context.TypeSystem, argumentType, parameterType, explicitAllowed: false,
+                ConversionRules.ConstantValueOf(context, argument)).Exists;
     }
 
     /// <summary>C#'s better conversion target (§12.6.4): T1 is better than T2 when an
@@ -1592,6 +1722,168 @@ internal static class MethodInvocationSemanticResolver {
         if (secondToFirst && !firstToSecond)
             return -1;
         return 0;
+    }
+
+    /// <summary>C#'s better conversion target (§12.6.4.7) for numeric targets only: an
+    /// implicit conversion T1 → T2 (through <see cref="ConversionRules"/>) makes T1 better,
+    /// and between a signed and an unsigned integral target the signed one wins when its
+    /// width does not exceed the unsigned one's (long over ulong, int over uint).</summary>
+    private static int CompareNumericBetterConversionTarget(
+        AnalysisContext context, ITypeDefinition first, ITypeDefinition second) {
+        var system = context.TypeSystem;
+        if (system.NullableOf(first) is not null || system.NullableOf(second) is not null)
+            return 0;
+        if (system.Rule<ITypeShapeRules>() is not { } shapes)
+            return 0;
+        var firstShape = shapes.ShapeOf(first);
+        var secondShape = shapes.ShapeOf(second);
+        if (!IsNumericTargetShape(firstShape) || !IsNumericTargetShape(secondShape))
+            return 0;
+        var firstToSecond = ConversionRules.Classify(system, first, second, explicitAllowed: false).Exists;
+        var secondToFirst = ConversionRules.Classify(system, second, first, explicitAllowed: false).Exists;
+        if (firstToSecond && !secondToFirst)
+            return 1;
+        if (secondToFirst && !firstToSecond)
+            return -1;
+        if (!firstToSecond && !secondToFirst) {
+            if (IsSignedIntegralShape(firstShape) && IsUnsignedIntegralShape(secondShape)
+                && IntegralWidth(firstShape) <= IntegralWidth(secondShape))
+                return 1;
+            if (IsUnsignedIntegralShape(firstShape) && IsSignedIntegralShape(secondShape)
+                && IntegralWidth(secondShape) <= IntegralWidth(firstShape))
+                return -1;
+        }
+        return 0;
+    }
+
+    private static bool IsNumericTargetShape(PrimitiveShape? shape) => shape is
+        PrimitiveShape.Character or PrimitiveShape.SByte or PrimitiveShape.Byte
+        or PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Int32 or PrimitiveShape.UInt32
+        or PrimitiveShape.Int64 or PrimitiveShape.UInt64 or PrimitiveShape.NativeInt or PrimitiveShape.NativeUInt
+        or PrimitiveShape.Float32 or PrimitiveShape.Float64 or PrimitiveShape.Decimal;
+
+    private static bool IsSignedIntegralShape(PrimitiveShape? shape) =>
+        shape is PrimitiveShape.SByte or PrimitiveShape.Int16 or PrimitiveShape.Int32 or PrimitiveShape.Int64;
+
+    private static bool IsUnsignedIntegralShape(PrimitiveShape? shape) =>
+        shape is PrimitiveShape.Byte or PrimitiveShape.UInt16 or PrimitiveShape.UInt32 or PrimitiveShape.UInt64;
+
+    private static int IntegralWidth(PrimitiveShape? shape) => shape switch {
+        PrimitiveShape.SByte or PrimitiveShape.Byte => 1,
+        PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Character => 2,
+        PrimitiveShape.Int32 or PrimitiveShape.UInt32 => 4,
+        PrimitiveShape.Int64 or PrimitiveShape.UInt64 => 8,
+        _ => 0,
+    };
+
+    /// <summary>Drops a candidate when another applicable candidate's numeric parameter
+    /// targets are better by §12.6.4.7 for every differing argument and equal for the rest.</summary>
+    private static List<CallCandidate> PreferNumericBetterConversionTargets(
+        AnalysisContext context, ITypeDefinition?[] argumentTypes, List<CallCandidate> candidates) {
+        if (candidates.Count <= 1)
+            return candidates;
+        var kept = new List<CallCandidate>(candidates.Count);
+        foreach (var candidate in candidates) {
+            var dominated = false;
+            foreach (var other in candidates) {
+                if (ReferenceEquals(other, candidate))
+                    continue;
+                if (NumericCandidateBetter(context, argumentTypes, other, candidate)) {
+                    dominated = true;
+                    break;
+                }
+            }
+            if (!dominated)
+                kept.Add(candidate);
+        }
+        return kept.Count == 0 ? candidates : kept;
+    }
+
+    private static bool NumericCandidateBetter(
+        AnalysisContext context, ITypeDefinition?[] argumentTypes,
+        CallCandidate first, CallCandidate second) {
+        var firstTypes = first.ArgumentParameterTypes;
+        var secondTypes = second.ArgumentParameterTypes;
+        if (firstTypes.Length != secondTypes.Length)
+            return false;
+        var better = false;
+        for (var i = 0; i < firstTypes.Length; i++) {
+            var firstType = firstTypes[i];
+            var secondType = secondTypes[i];
+            if (TypeDefinitionExtensions.IsSameType(firstType, secondType))
+                continue;
+            if (!IsNumericTargetType(context, firstType) || !IsNumericTargetType(context, secondType))
+                return false;
+            var comparison = 0;
+            if (argumentTypes[i] is { } argumentType) {
+                var firstExact = TypeDefinitionExtensions.IsSameType(firstType, argumentType);
+                var secondExact = TypeDefinitionExtensions.IsSameType(secondType, argumentType);
+                if (firstExact != secondExact)
+                    comparison = firstExact ? 1 : -1;
+            }
+            if (comparison == 0)
+                comparison = CompareNumericBetterConversionTarget(context, firstType, secondType);
+            if (comparison <= 0)
+                return false;
+            better = true;
+        }
+        return better;
+    }
+
+    private static bool IsNumericTargetType(AnalysisContext context, ITypeDefinition type) =>
+        context.TypeSystem.NullableOf(type) is null
+        && context.TypeSystem.Rule<ITypeShapeRules>()?.ShapeOf(type) is { } shape
+        && IsNumericTargetShape(shape);
+
+    /// <summary>The existing tier score (0 exact, 1 assignable or declared implicit, 2 a
+    /// conversion with no method or a constant conversion) over the surviving candidates.</summary>
+    private static List<ITypeMethod> SelectNormalMatches(
+        AnalysisContext context, IReadOnlyList<Node> arguments, ITypeDefinition?[] argumentTypes,
+        List<CallCandidate> candidates) {
+        if (candidates.Count == 0)
+            return [];
+        var bestScore = int.MaxValue;
+        var best = new List<ITypeMethod>();
+        foreach (var candidate in candidates) {
+            if (LegacyParameterScore(context, candidate, arguments, argumentTypes) is not { } score)
+                continue;
+            if (score < bestScore) {
+                bestScore = score;
+                best = [candidate.Method];
+            }
+            else if (score == bestScore) {
+                best.Add(candidate.Method);
+            }
+        }
+        return best;
+    }
+
+    private static int? LegacyParameterScore(
+        AnalysisContext context, CallCandidate candidate, IReadOnlyList<Node> arguments,
+        ITypeDefinition?[] argumentTypes) {
+        var system = context.TypeSystem;
+        var score = 0;
+        for (var i = 0; i < candidate.ArgumentParameterTypes.Length && i < arguments.Count; i++) {
+            var parameter = candidate.ArgumentParameterTypes[i];
+            var argumentType = argumentTypes[i];
+            if (argumentType is null)
+                return null;
+            if (TypeDefinitionExtensions.IsSameType(parameter, argumentType))
+                continue;
+            if (parameter.IsAssignableFrom(argumentType, system)) {
+                score++;
+                continue;
+            }
+            if (TypeDefinitionExtensions.ConversionInto(parameter, argumentType, system) is { Kind: ConversionOperatorKind.Implicit }) {
+                score += 2;
+                continue;
+            }
+            // The tier score keeps the old applicability: a constant-only conversion (int constant
+            // into uint/byte) does not score here, module methods included (#1290); the numeric
+            // better-target rule ranks the candidates that survive this score.
+            return null;
+        }
+        return score;
     }
 
     private static int CompareArgumentConversion(

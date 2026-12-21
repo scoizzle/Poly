@@ -208,6 +208,7 @@ public class CSharpReaderTests {
         var body = (Block)unit.Types[0].Methods![0].Body!;
         var assignment = (Assignment)body.Nodes[0];
         await Assert.That(assignment.Destination).IsTypeOf<Variable>();
+        await Assert.That(assignment.IsCompound).IsTrue();
         var add = (Add)assignment.Value;
         await Assert.That(add.LeftHandValue).IsTypeOf<Variable>();
         await Assert.That(add.RightHandValue).IsTypeOf<Constant>();
@@ -218,6 +219,7 @@ public class CSharpReaderTests {
         var left = CSharpLanguage.Read("class C { void M() { x <<= 1; } }");
         var leftAssignment = (Assignment)((Block)left.Types[0].Methods![0].Body!).Nodes[0];
         await Assert.That(leftAssignment.Value).IsTypeOf<ShiftLeft>();
+        await Assert.That(leftAssignment.IsCompound).IsTrue();
 
         // `>>=` is deferred: the tokenizer must not merge `>` (a nested type argument closes
         // on a single `>`), so `x >>= 1` is not read yet and fails closed.
@@ -245,6 +247,7 @@ public class CSharpReaderTests {
         var body = (Block)unit.Types[0].Methods![0].Body!;
         var assignment = (Assignment)body.Nodes[0];
         await Assert.That(assignment.Value).IsTypeOf<BitwiseAnd>();
+        await Assert.That(assignment.IsCompound).IsTrue();
     }
 
     [Test]
@@ -253,6 +256,7 @@ public class CSharpReaderTests {
         var body = (Block)unit.Types[0].Methods![0].Body!;
         var assignment = (Assignment)body.Nodes[0];
         await Assert.That(assignment.Destination).IsTypeOf<Variable>();
+        await Assert.That(assignment.IsCompound).IsFalse();
         var coalesce = (Coalesce)assignment.Value;
         await Assert.That(coalesce.LeftHandValue).IsTypeOf<Variable>();
         await Assert.That(coalesce.RightHandValue).IsTypeOf<Constant>();
@@ -279,6 +283,7 @@ public class CSharpReaderTests {
         var assignment = (Assignment)body.Nodes[0];
         await Assert.That(assignment.Destination).IsTypeOf<Member>();
         await Assert.That(assignment.Value).IsTypeOf<Add>();
+        await Assert.That(assignment.IsCompound).IsTrue();
 
         var again = CSharpLanguage.Write(unit);
         await Assert.That(again).Contains("o.P = o.P + 1;");
@@ -458,5 +463,16 @@ public class CSharpReaderTests {
         await Assert.That(methods[0].Conversion).IsEqualTo(Poly.Introspection.ConversionOperatorKind.Implicit);
         await Assert.That(methods[1].Conversion).IsNull();
         await Assert.That(methods[2].Conversion).IsNull();
+    }
+
+    [Test]
+    public async Task Read_UnsuffixedDecimalLiteral_TakesFirstFittingType() {
+        var unit = CSharpLanguage.Read("{ 2147483648; 4000000000; 9223372036854775808; 3000000000L; 3000000000u; }");
+        var block = (Block)unit.TopLevelStatements![0];
+        await Assert.That(((Constant)block.Nodes[0]).Value).IsTypeOf<uint>();
+        await Assert.That(((Constant)block.Nodes[1]).Value).IsTypeOf<uint>();
+        await Assert.That(((Constant)block.Nodes[2]).Value).IsTypeOf<ulong>();
+        await Assert.That(((Constant)block.Nodes[3]).Value).IsTypeOf<long>();
+        await Assert.That(((Constant)block.Nodes[4]).Value).IsTypeOf<uint>();
     }
 }

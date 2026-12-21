@@ -463,4 +463,30 @@ public class CSharpWriterUnitTests {
         await Assert.That(round).DoesNotContain("typeof(@decimal)");
         await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(round))).IsEqualTo(round);
     }
+
+    [Test]
+    public async Task Write_ConstLocal_PlainConstant_PrintsConstDeclaration() {
+        var k = new Variable("k") { IsConst = true };
+        var block = new Block([new Assignment(k, new Constant(5))], [k]);
+        var printed = CSharpLanguage.Write(block);
+        await Assert.That(printed).Contains("const int k = 5;");
+    }
+
+    [Test]
+    public async Task Write_ConstLocal_TypeCastConstant_PrintsConstDeclaration() {
+        var k = new Variable("k") { IsConst = true };
+        var block = new Block([new Assignment(k, new TypeCast(new Constant(7), TypeReference.To<short>()))], [k]);
+        var printed = CSharpLanguage.Write(block);
+        await Assert.That(printed).Contains("const short k = 7;");
+    }
+
+    [Test]
+    public async Task Write_ConstLocal_NonConstant_PrintsVarWithCast() {
+        var k = new Variable("k") { IsConst = true };
+        var x = new Variable("x");
+        var block = new Block([new Assignment(k, new TypeCast(x, TypeReference.To<int>()))], [k]);
+        var printed = CSharpLanguage.Write(block);
+        await Assert.That(printed).Contains("var k = (int)x;");
+        await Assert.That(printed).DoesNotContain("const ");
+    }
 }

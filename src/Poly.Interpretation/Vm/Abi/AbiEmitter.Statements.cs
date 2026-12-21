@@ -59,29 +59,14 @@ public static partial class AbiEmitter {
 
             var memberTypeDef = resolved.MemberTypeDefinition;
             var clrMemberType = memberTypeDef.GetRuntimeType();
-            Expression writeValue;
-            if (clrMemberType is not null && Nullable.GetUnderlyingType(clrMemberType) is { } memberUnderlying) {
-                writeValue = NullableMemberWrite(a.Value, valueSlot.RingSlot, clrMemberType, memberUnderlying, ctx);
-            }
-            else if (clrMemberType is not null
-                && clrMemberType.IsValueType
-                && RingCodec.IsInline(clrMemberType)) {
-                if (clrMemberType == typeof(bool))
-                    writeValue = Condition(Equal(valueSlot.Read, Constant(0L)),
-                        Constant(false, typeof(object)),
-                        Constant(true, typeof(object)));
-                else if (LocalType.Of(clrMemberType) is LocalType.TemporalLocal { IsWord: true })
-                    writeValue = Convert(
-                        LocalType.Decode(valueSlot.Read, clrMemberType, clrMemberType, ctx.HeapLocal),
-                        typeof(object));
-                else
-                    writeValue = Convert(Convert(valueSlot.Read, clrMemberType), typeof(object));
-            }
-            else {
-                writeValue = Call(ctx.HeapLocal,
-                    HeapUnsafeGet,
-                    Convert(valueSlot.Read, typeof(int)));
-            }
+            var compoundExplicit = ctx.Analysis is { } analysis
+                && CompoundAssignmentConversion.Classify(a, analysis, analysis.TypeSystem) is CompoundConversionKind.Explicit;
+            var writeValue = clrMemberType is not null
+                && Nullable.GetUnderlyingType(clrMemberType) is { } memberUnderlying
+                ? NullableMemberWrite(a.Value, valueSlot.RingSlot, clrMemberType, memberUnderlying, compoundExplicit, ctx)
+                : clrMemberType is null
+                    ? Call(ctx.HeapLocal, HeapUnsafeGet, Convert(valueSlot.Read, typeof(int)))
+                    : MemberWriteValue(a.Value, valueSlot, clrMemberType, compoundExplicit, ctx);
 
             var writeExpr = EmitMemberWrite(resolved, instanceObj, writeValue);
             var outSlot = ctx.Reserve();
@@ -117,6 +102,82 @@ public static partial class AbiEmitter {
         value.Add(compiled);
         var result = destination.Write(ctx, AssignedValue(ctx, destVar, a.Value, valueIndex, compiled));
         return value.Then(result);
+    }
+
+    /// <summary>The declared type reference of a bound parameter use or resolved member, when it
+    /// has syntax the analysis did not resolve to a runtime type (an open owner generic parameter).</summary>
+    private static Node? DeclaredTypeReference(Node value, Context ctx) => value switch {
+        Variable variable => ctx.BoundParameter(variable) is { } parameter
+            ? (ctx.BoundDeclaredParameter(parameter) ?? parameter).TypeReference
+            : null,
+        Parameter parameter => (ctx.BoundDeclaredParameter(parameter) ?? parameter).TypeReference,
+        Member member => ctx.Analysis?.GetResolvedMember(member) switch {
+            AstFieldDefinition field => field.Definition.FieldType,
+            AstPropertyDefinition property => property.Definition.MemberType,
+            _ => null,
+        },
+        _ => null,
+    };
+
+    /// <summary>A value's static CLR type, or the erased <c>object</c> shape when its declaration
+    /// is an owner generic parameter. The one rule shared by returns and member writes.</summary>
+    private static Type? SourceClrTypeOrErased(Node value, Context ctx) =>
+        ctx.StaticClrTypeOf(value)
+        ?? (DeclaredTypeReference(value, ctx) is { } typeReference
+            && OwnerGenericParameterOf(typeReference, ctx.ClosedOwnerType).IsErased
+                ? typeof(object)
+                : null);
+
+    /// <summary>The assigned value's CLR type for a member write, through the shared source rule.</summary>
+    private static Type MemberWriteSourceType(Node value, Context ctx) =>
+        SourceClrTypeOrErased(value, ctx)
+        ?? throw new VmCompileRejectedException(
+            $"cannot resolve the type of the assigned value '{value}'.", at: value);
+
+    /// <summary>The raw-word interim rule (#1224): an unresolved untyped <c>default</c> keeps
+    /// master's zero word. A null-forgiving operator around it does not change that.</summary>
+    private static bool IsUntypedDefaultValue(Node value, Context ctx) {
+        while (value is NullForgiving { Operand: { } operand })
+            value = operand;
+        return value is Default && ctx.StaticClrTypeOf(value) is null;
+    }
+
+    /// <summary>An untyped <c>default</c> keeps master's raw-word member write path: the
+    /// compiler has no source type to convert, so the zero word is stored as it is.</summary>
+    private static Expression UntypedDefaultMemberWrite(
+        Value compiled, Type memberType, Context ctx) {
+        if (memberType.IsValueType && RingCodec.IsInline(memberType)) {
+            if (memberType == typeof(bool))
+                return Condition(Equal(compiled.Read, Constant(0L)),
+                    Constant(false, typeof(object)),
+                    Constant(true, typeof(object)));
+            if (LocalType.Of(memberType) is LocalType.TemporalLocal { IsWord: true })
+                return Convert(
+                    LocalType.Decode(compiled.Read, memberType, memberType, ctx.HeapLocal), typeof(object));
+            return Convert(Convert(compiled.Read, memberType), typeof(object));
+        }
+        return Call(ctx.HeapLocal, HeapUnsafeGet, Convert(compiled.Read, typeof(int)));
+    }
+
+    /// <summary>The object a member write stores: the assigned value converted from its analysis type to
+    /// the member's declared CLR type through the one conversion path, then boxed.</summary>
+    private static Expression MemberWriteValue(
+        Node value, Value compiled, Type memberType, bool explicitAllowed, Context ctx) {
+        var effective = ctx.Analysis?.GetNodeReplacement(value) ?? value;
+        if (effective is Constant { Value: null }) {
+            if (memberType.IsValueType && Nullable.GetUnderlyingType(memberType) is null)
+                throw new VmCompileRejectedException(
+                    $"cannot assign null to a non-nullable value member of type '{memberType.Name}'.", at: value);
+            return Constant(null, typeof(object));
+        }
+        if (IsUntypedDefaultValue(value, ctx))
+            return UntypedDefaultMemberWrite(compiled, memberType, ctx);
+        var sourceClr = MemberWriteSourceType(value, ctx);
+        if (!sourceClr.IsValueType && !memberType.IsValueType)
+            return Call(ctx.HeapLocal, HeapUnsafeGet, Convert(compiled.Read, typeof(int)));
+        var clrValue = ConvertBoundary(
+            compiled, sourceClr, memberType, value, ctx, explicitAllowed: explicitAllowed, frameWord: false);
+        return Convert(clrValue, typeof(object));
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
@@ -1389,31 +1450,29 @@ public static partial class AbiEmitter {
         var ring = ctx.OpenRing();
         var result = ring.AddValue(CompileNode(ret.Value, ctx));
         Expression value = result.Read;
-        if (ctx.DeclaredReturnType is { } declaredReturn
-            && Nullable.GetUnderlyingType(declaredReturn) is not null) {
-            if (ret.Value is Default defaultLiteral
-                && (defaultLiteral.TargetType is null
-                    || (ctx.ClrTypeOf(defaultLiteral) is { } defaultClr
-                        && Nullable.GetUnderlyingType(defaultClr) is not null))) {
-                value = RingCodec.ToFrame(Default(declaredReturn), declaredReturn, ctx.HeapLocal);
+        if (ctx.DeclaredReturnType is { } declaredReturn) {
+            if (IsUntypedDefaultValue(ret.Value, ctx)) {
+                value = result.Read;
+            }
+            else if (ret.Value is Constant { Value: null }) {
+                value = Nullable.GetUnderlyingType(declaredReturn) is not null
+                    ? LocalType.Encode(Default(declaredReturn), declaredReturn, ctx.HeapLocal)
+                    : Constant(0L);
             }
             else {
-                var analysisClr = ret.Value is Constant { Value: null } ? null : ctx.ClrTypeOf(ret.Value);
-                var sourceClr = analysisClr is not null && Nullable.GetUnderlyingType(analysisClr) is not null
-                    ? analysisClr
-                    : result.ClrType;
-                if (sourceClr is not null && Nullable.GetUnderlyingType(sourceClr) is not null) {
-                    if (sourceClr != declaredReturn) {
-                        var decoded = LocalType.Of(sourceClr).FromWord(value, sourceClr, ctx.HeapLocal);
-                        value = RingCodec.ToFrame(
-                            Convert(decoded, declaredReturn), declaredReturn, ctx.HeapLocal);
-                    }
-                }
-                else {
-                    value = RingCodec.ToFrame(
-                        AsNullableOperand(ret.Value, value, declaredReturn, ctx),
-                        declaredReturn, ctx.HeapLocal);
-                }
+                var sourceClr = SourceClrTypeOrErased(ret.Value, ctx);
+                if (sourceClr is null && ret.Value is Invoke { Delegate: Member member })
+                    sourceClr = ctx.Analysis?.GetResolvedMember(member)?.MemberTypeDefinition.GetRuntimeType();
+                if (sourceClr is null)
+                    throw new VmCompileRejectedException(
+                        $"cannot resolve the type of the returned value '{ret.Value}'.", at: ret.Value);
+                var explicitAllowed = sourceClr == typeof(object)
+                    && declaredReturn != typeof(object)
+                    && ctx.DeclaredReturnSyntax is { } returnSyntax
+                    && OwnerGenericParameterOf(returnSyntax, ctx.ClosedOwnerType).IsErased;
+                value = sourceClr == declaredReturn
+                    ? result.Read
+                    : ConvertCompiledWord(result, sourceClr, declaredReturn, ret.Value, ctx, explicitAllowed);
             }
         }
         if (ctx.AsyncReturn is not null)

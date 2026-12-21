@@ -311,7 +311,7 @@ public class LoweredTreeOperandCoverageTests {
         Row(typeof(Equal), "DateTimeOffsetBesideOptionalDateTime", Accepts, () => Wrap(new Equal(P<DateTimeOffset>("a"), P<DateTime?>("b"))), [OffsetWhen, OptionalWhen], typeof(bool), OffsetEqualsOptionalWhenAsCSharp),
         Row(typeof(Equal), "DelegateBesideDelegateSameMethod", Accepts, () => Wrap(new Equal(P<Action>("a"), P<Delegate>("b"))), [DelegateLeft, DelegateRight], typeof(bool), DelegateEqualAsCSharp),
         Row(typeof(NotEqual), "DelegateBesideDelegateSameMethod", Accepts, () => Wrap(new NotEqual(P<Action>("a"), P<Delegate>("b"))), [DelegateLeft, DelegateRight], typeof(bool), DelegateNotEqualAsCSharp),
-        Row(typeof(BitwiseAnd), "UInt32WithIntConstant", Accepts, () => Wrap(new BitwiseAnd(P<uint>("a"), new Constant(1))), [uint.MaxValue], typeof(long), 1L),
+        Row(typeof(BitwiseAnd), "UInt32WithIntConstant", Accepts, () => Wrap(new BitwiseAnd(P<uint>("a"), new Constant(1))), [uint.MaxValue], typeof(uint), 1u),
     ];
 
     const string Declaration = "declaration: carries a name, a type and a body, not an operand pair";

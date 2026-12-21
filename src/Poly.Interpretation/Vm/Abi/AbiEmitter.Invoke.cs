@@ -528,25 +528,51 @@ public static partial class AbiEmitter {
         var ring = ctx.OpenRing();
         int[] argSlots = new int[invoke.Arguments.Length];
         for (int i = 0; i < invoke.Arguments.Length; i++)
-            argSlots[i] = ring.Add(CompileNode(invoke.Arguments[i], ctx));
+            argSlots[i] = AddConvertedArgument(
+                ring, invoke.Arguments[i], ParameterClrType(lambda.Parameters[i], ctx), ctx);
         ctx.PushInlineParameters();
-        for (int i = 0; i < invoke.Arguments.Length; i++) {
-            var parameterClr = ParameterClrType(lambda.Parameters[i], ctx);
-            var argumentClr = ctx.ClrTypeOf(invoke.Arguments[i]);
-            if (parameterClr is not null && argumentClr is not null
-                && Nullable.GetUnderlyingType(parameterClr) is not null
-                && Nullable.GetUnderlyingType(argumentClr) is not null
-                && parameterClr != argumentClr) {
-                var converted = ConvertNullableBoundary(
-                    invoke.Arguments[i], argSlots[i], argumentClr, parameterClr, ctx);
-                ring.AddUncounted(Assign(
-                    ctx.RingVar(argSlots[i]), LocalType.Encode(converted, parameterClr, ctx.HeapLocal)));
-            }
+        for (int i = 0; i < invoke.Arguments.Length; i++)
             ctx.MapInlineParameter(lambda.Parameters[i], argSlots[i]);
-        }
         var bodyExpr = CompileNode(lambda.Body, ctx);
         ctx.PopInlineParameters();
         return ring.Then(bodyExpr);
+    }
+
+    /// <summary>Compile one lambda call argument into the next ring slot, converting it to the parameter's
+    /// declared CLR type through the one boundary helper when the representations differ.</summary>
+    private static int AddConvertedArgument(
+        Context.RingRegion ring, Node argument, Type? parameterClr, Context ctx) {
+        int slot = ring.Add(CompileNode(argument, ctx));
+        if (LambdaArgumentNeedsConversion(argument, parameterClr, ctx))
+            ring.AddUncounted(Assign(ctx.RingVar(slot),
+                ConvertLambdaArgument(argument, ctx.RingVar(slot), parameterClr!, ctx)));
+        return slot;
+    }
+
+    private static bool LambdaArgumentNeedsConversion(Node argument, Type? parameterClr, Context ctx) {
+        if (parameterClr is null
+            || argument is Constant { Value: null }
+            || argument is Lambda
+            || ctx.StaticClrTypeOf(argument) is not { } sourceClr
+            || sourceClr == parameterClr)
+            return false;
+        if (ctx.Analysis?.TypeSystem is not { } system)
+            return false;
+        var sourceDef = system.ClrDefinitionOf(sourceClr);
+        var targetDef = system.ClrDefinitionOf(parameterClr);
+        return sourceDef is not null && targetDef is not null
+            && ConversionRules.Classify(
+                system, sourceDef, targetDef, explicitAllowed: false,
+                ConversionRules.ConstantValueOf(ctx.Analysis, argument)).Exists;
+    }
+
+    private static Expression ConvertLambdaArgument(
+        Node argument, Expression ringWord, Type parameterClr, Context ctx) {
+        var sourceClr = ctx.StaticClrTypeOf(argument)
+            ?? throw new VmCompileRejectedException(
+                $"cannot resolve the type of lambda argument '{argument}'.", at: argument);
+        return ConvertRingWord(
+            ringWord, sourceClr, parameterClr, argument, ctx, explicitAllowed: false, frameWord: true);
     }
 
     /// <summary>
@@ -674,12 +700,14 @@ public static partial class AbiEmitter {
         StaticState? staticState = null,
         AstTypeDefinition? closedOwner = null,
         ConstructorDefinitionNode? constructorDefinition = null,
-        AstTypeDefinition? constructorOwner = null) {
+        AstTypeDefinition? constructorOwner = null,
+        Node? declaredReturnSyntax = null) {
 
         var fnCtx = new Context();
         fnCtx.StaticState = staticState ?? new StaticState();
         fnCtx.ClosedOwnerType = closedOwner;
         fnCtx.DeclaredReturnType = fnCtx.StaticState.CurrentDeclaredReturn;
+        fnCtx.DeclaredReturnSyntax = declaredReturnSyntax;
         if (iteratorElement is not null) {
             fnCtx.IsIteratorBody = true;
             fnCtx.IteratorElement = iteratorElement;
@@ -796,13 +824,19 @@ public static partial class AbiEmitter {
         if (!method.DefinitionNode.IsAsync)
             return null;
         var declared = method.MemberTypeDefinition.GetRuntimeType();
-        if (declared == typeof(Task))
-            return declared;
-        return declared is { IsGenericType: true }
-            && declared.GetGenericTypeDefinition() == typeof(Task<>)
-            ? declared
-            : null;
+        return declared is not null
+            && (declared == typeof(Task) || declared == typeof(ValueTask) || AsyncResultType(declared) is not null)
+                ? declared
+                : null;
     }
+
+    /// <summary>The result type of <c>Task&lt;T&gt;</c> or <c>ValueTask&lt;T&gt;</c>, or null for any other type.</summary>
+    private static Type? AsyncResultType(Type asyncReturn) =>
+        asyncReturn is { IsGenericType: true }
+        && asyncReturn.GetGenericTypeDefinition() is var generic
+        && (generic == typeof(Task<>) || generic == typeof(ValueTask<>))
+            ? asyncReturn.GetGenericArguments()[0]
+            : null;
 
     /// <summary>True when <paramref name="node"/> or any descendant is an <see cref="Await"/>.</summary>
     private static bool ContainsAwait(Node node) {
@@ -842,7 +876,10 @@ public static partial class AbiEmitter {
     private static Expression WrapAsyncResult(Expression? bodyValue, Type asyncReturn, Context ctx, Node? source) {
         if (asyncReturn == typeof(Task))
             return RingCodec.ToFrame(Property(null, TaskCompletedTaskInfo), asyncReturn, ctx.HeapLocal);
-        var resultType = asyncReturn.GetGenericArguments()[0];
+        if (asyncReturn == typeof(ValueTask))
+            return RingCodec.ToFrame(Default(typeof(ValueTask)), asyncReturn, ctx.HeapLocal);
+        var resultType = AsyncResultType(asyncReturn)
+            ?? throw new VmCompileRejectedException($"async return type '{asyncReturn}' is not a Task<T> or ValueTask<T>.");
         if (bodyValue is null)
             throw new VmCompileRejectedException(
                 $"async method returning '{asyncReturn}' has no body result.");
@@ -850,8 +887,12 @@ public static partial class AbiEmitter {
         if (!IsTaskLike(resultType) && IsTaskLike(yieldedClr))
             throw new VmCompileRejectedException(
                 $"async method returning '{asyncReturn}' yields '{yieldedClr}' — return the value, not the task.");
-        var yielded = RingCodec.ToClr(bodyValue, resultType, source, ctx.Analysis, ctx.HeapLocal);
-        var task = Call(TaskFromResultInfo.MakeGenericMethod(resultType), yielded);
+        var yielded = LocalType.Decode(bodyValue, resultType, resultType, ctx.HeapLocal);
+        Expression task = asyncReturn.GetGenericTypeDefinition() == typeof(ValueTask<>)
+            ? New(asyncReturn.GetConstructor([resultType])
+                ?? throw new VmCompileRejectedException(
+                    $"async return type '{asyncReturn}' has no result constructor."), yielded)
+            : Call(TaskFromResultInfo.MakeGenericMethod(resultType), yielded);
         return RingCodec.ToFrame(task, asyncReturn, ctx.HeapLocal);
     }
 
@@ -1076,8 +1117,10 @@ public static partial class AbiEmitter {
                 continue;
             }
             int got = ring.Add(CompileNode(argument, ctx));
-            values.Add(IsErasedGeneric(parameters[i].TypeReference, erasedOwner)
-                ? AdaptArgumentToErased(argument, ctx.RingVar(got), ctx)
+            values.Add(OwnerGenericParameterOf(parameters[i].TypeReference, erasedOwner).IsErased
+                ? AdaptArgumentToErased(
+                    argument, ctx.RingVar(got),
+                    declaredParameters[i].ParameterTypeDefinition.GetRuntimeType(), ctx)
                 : ArgumentFrameWord(argument, ctx.RingVar(got), declaredParameters[i], callee, ctx));
         }
         for (int i = providedFixed; i < fixedCount; i++) {
@@ -1087,7 +1130,7 @@ public static partial class AbiEmitter {
             if (!declaredParameters[i].IsOptional)
                 throw new VmCompileRejectedException(
                     $"{callee} has {parameters.Count} parameter(s) but the call has {arguments.Count} argument(s).");
-            if (IsErasedGeneric(parameters[i].TypeReference, erasedOwner)) {
+            if (OwnerGenericParameterOf(parameters[i].TypeReference, erasedOwner).IsErased) {
                 var defaultValue = parameters[i].DefaultValue is Constant constant ? constant.Value : null;
                 values.Add(defaultValue is null
                     ? Constant(0L)
@@ -1152,22 +1195,38 @@ public static partial class AbiEmitter {
     /// <summary>A closed generic method's <c>T</c> parameter is erased to the open body's
     /// <c>object</c> shape: a scalar argument is boxed to a heap handle, a reference is
     /// already one.</summary>
-    private static Expression AdaptArgumentToErased(Node argument, Expression word, Context ctx) {
+    private static Expression AdaptArgumentToErased(
+        Node argument, Expression word, Type? closedClr, Context ctx) {
         var (kind, clr) = ctx.RepresentationOf(argument);
-        if (kind == ValueRepresentationKind.HeapRef)
-            return word;
         // `default!` in a lowered result (`DomainResult<T>.Success(default!)` for a void
         // stage branch) has no resolved CLR type; the emitted default word is already the
         // erased heap shape (the absent reference handle).
         if (kind == ValueRepresentationKind.Unknown
             && argument is Poly.AbstractSyntax.Nodes.Default or NullForgiving { Operand: Poly.AbstractSyntax.Nodes.Default })
             return word;
+        if (kind == ValueRepresentationKind.HeapRef)
+            return word;
+        if (closedClr is not null) {
+            var sourceClr = ctx.StaticClrTypeOf(argument);
+            if (sourceClr is null)
+                throw new VmCompileRejectedException(
+                    $"cannot resolve the type of erased generic argument '{argument}'.");
+            var converted = sourceClr == closedClr
+                ? word
+                : ConvertLambdaArgument(argument, word, closedClr, ctx);
+            if (LocalType.Of(closedClr).Kind == ValueRepresentationKind.HeapRef)
+                return converted;
+            var value = LocalType.ReadStorageAs(converted, typeof(long), closedClr, ctx.HeapLocal);
+            return Convert(
+                Call(ctx.HeapLocal, HeapAllocate, Convert(value, typeof(object))),
+                typeof(long));
+        }
         if (kind != ValueRepresentationKind.StackScalar || clr is null)
             throw new VmCompileRejectedException(
                 $"cannot tell whether argument '{argument}' is a scalar or a reference.");
-        var value = LocalType.Decode(word, clr, clr, ctx.HeapLocal);
+        var unboxed = LocalType.Decode(word, clr, clr, ctx.HeapLocal);
         return Convert(
-            Call(ctx.HeapLocal, HeapAllocate, Convert(value, typeof(object))),
+            Call(ctx.HeapLocal, HeapAllocate, Convert(unboxed, typeof(object))),
             typeof(long));
     }
 
@@ -1286,28 +1345,34 @@ public static partial class AbiEmitter {
     /// nullable body word is normalized by the one return path.</summary>
     private static Node WrapExpressionBody(Node body, Type? declaredReturn) =>
         declaredReturn is not null
-        && Nullable.GetUnderlyingType(declaredReturn) is not null
+        && declaredReturn != typeof(void)
         && body is not Poly.AbstractSyntax.Nodes.Block
             ? new Poly.AbstractSyntax.Nodes.Block([new Poly.AbstractSyntax.Nodes.Return(body)])
             : body;
+
+    private static Node? CallableDeclaredReturnSyntax(Node key, AnalysisResult analysis) => key switch {
+        MethodDefinitionNode method => method.ReturnType,
+        PropertyGetterDefinitionNode getter => FindGetterProperty(analysis, getter)?.MemberType,
+        _ => null,
+    };
 
     /// <summary>The runtime return type of the AST callable whose body is compiled, from
     /// its own definition node. A return that is a generic parameter is left to the
     /// erased handle shape (null here); a concrete <c>Nullable&lt;T&gt;</c> resolves so
     /// every body returns the one handle representation.</summary>
     private static Type? ResolveCallableDeclaredReturn(
-        Node key, AstTypeDefinition? owner, AnalysisResult analysis) {
-        var syntax = key switch {
-            MethodDefinitionNode method => method.ReturnType,
-            PropertyGetterDefinitionNode getter => FindGetterProperty(analysis, getter)?.MemberType,
-            _ => null,
-        };
-        if (syntax is null || IsErasedGeneric(syntax, owner))
+        Node? syntax, Node key, AstTypeDefinition? owner, AnalysisResult analysis) {
+        if (syntax is null || OwnerGenericParameterOf(syntax, owner).IsErased)
             return null;
         if (analysis.TypeSystem is not ITypeNameLookup lookup)
             return null;
         try {
-            return AstTypeReferenceResolver.TryResolve(syntax, lookup, analysis.TypeSystem, owner)?.GetRuntimeType();
+            var resolved = AstTypeReferenceResolver.TryResolve(syntax, lookup, analysis.TypeSystem, owner)?.GetRuntimeType();
+            if (key is MethodDefinitionNode { IsAsync: true }
+                && resolved is { } asyncReturn
+                && AsyncResultType(asyncReturn) is { } result)
+                return result;
+            return resolved;
         }
         catch (InvalidOperationException) {
             return null;
@@ -1389,7 +1454,7 @@ public static partial class AbiEmitter {
         // contract, void included), so the caller only moves it into its own slot.
         seq.Add(Assign(ctx.RingVar(result), EmitCallFrame(
             ArrayIndex(Constant(table), Constant(0)), inits, ctx)));
-        if (IsErasedGeneric(definition.ReturnType, method.DeclaringTypeDefinition as AstTypeDefinition)
+        if (OwnerGenericParameterOf(definition.ReturnType, method.DeclaringTypeDefinition as AstTypeDefinition).IsErased
             && method.MemberTypeDefinition.GetRuntimeType() is { IsValueType: true } returnClr) {
             var raw = ctx.RingVar(result);
             var boxed = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(raw, typeof(int)));
@@ -1526,7 +1591,8 @@ public static partial class AbiEmitter {
             // Keep the full unit analysis on the frame. A nested callable must see
             // its own callee's diagnostics; handing it the narrowed copy would
             // make a dirty callee look clean.
-            var declaredReturn = ResolveCallableDeclaredReturn(key, closedOwner, unitAnalysis);
+            var returnSyntax = CallableDeclaredReturnSyntax(key, unitAnalysis);
+            var declaredReturn = ResolveCallableDeclaredReturn(returnSyntax, key, closedOwner, unitAnalysis);
             state.PushDeclaredReturn(declaredReturn);
             pushed = true;
             slot[0] = CompileFunctionBody(
@@ -1543,7 +1609,8 @@ public static partial class AbiEmitter {
                 staticState: state,
                 closedOwner: closedKey,
                 constructorDefinition: constructorDefinition,
-                constructorOwner: constructorOwner);
+                constructorOwner: constructorOwner,
+                declaredReturnSyntax: returnSyntax);
             if (mode != CompilationMode.NoDebug)
                 RegisterTracedCallable(slot[0], key, parameters, instanceSlot, caller);
         }
@@ -2261,7 +2328,8 @@ public static partial class AbiEmitter {
         return Nullable.GetUnderlyingType(parameterType) is not null
             && sourceClr is not null
             && Nullable.GetUnderlyingType(sourceClr) is not null
-            ? ConvertNullableBoundary(argument, slot, sourceClr, parameterType, ctx)
+            ? ConvertRingWord(ctx.RingVar(slot), sourceClr, parameterType, argument, ctx,
+                explicitAllowed: false, frameWord: false)
             : RingCodec.ToClr(ctx.RingVar(slot), parameterType, argument, ctx.Analysis, ctx.HeapLocal);
     }
 

@@ -370,9 +370,10 @@ public class RecordAndDimTests {
         var print = new MethodDefinitionNode(
             "PrintMembers", Bool, [builder],
             new Block([
-                new Return(new Invoke(
+                new Invoke(
                     new Member(new Invoke(new Member(builder, "Append"), new Constant("X = ")), "Append"),
-                    new Member(new ThisReference(), "X")))
+                    new Member(new ThisReference(), "X")),
+                new Return(new Constant(true))
             ]),
             AccessModifier: AccessModifier.Private);
         var type = new TypeDefinitionNode(

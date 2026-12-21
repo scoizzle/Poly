@@ -1,3 +1,6 @@
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
+using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Introspection;
 
 namespace Poly.Interpretation.Analysis.Semantics;
@@ -38,7 +41,8 @@ internal static class ConversionRules {
     /// <paramref name="explicitAllowed"/> is false only an implicit conversion is answered; an explicit-only one is
     /// <see cref="ConversionKind.None"/>.</summary>
     public static ConversionClassification Classify(
-        ITypeSystem system, ITypeDefinition source, ITypeDefinition target, bool explicitAllowed) {
+        ITypeSystem system, ITypeDefinition source, ITypeDefinition target, bool explicitAllowed,
+        object? constant = null) {
         ArgumentNullException.ThrowIfNull(system);
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(target);
@@ -69,7 +73,7 @@ internal static class ConversionRules {
         if (sourceUnderlying is not null && targetUnderlying is not null) {
             if (system.IsSame(sourceUnderlying, targetUnderlying))
                 return new(ConversionKind.Identity);
-            var inner = Classify(system, sourceUnderlying, targetUnderlying, explicitAllowed);
+            var inner = Classify(system, sourceUnderlying, targetUnderlying, explicitAllowed, constant);
             return inner.Exists
                 ? new(ConversionKind.NullableLifted, inner.Method, inner.Kind)
                 : ConversionClassification.None;
@@ -92,7 +96,7 @@ internal static class ConversionRules {
                     : ConversionClassification.None;
             }
             // S -> U? where S -> U is a conversion (S -> S? was the lift above).
-            var inner = Classify(system, source, targetUnderlying, explicitAllowed);
+            var inner = Classify(system, source, targetUnderlying, explicitAllowed, constant);
             if (!inner.Exists || inner.Kind is ConversionKind.Identity or ConversionKind.ReferenceOrBoxing
                 or ConversionKind.ExplicitReference or ConversionKind.NullableLift
                 or ConversionKind.NullableUnwrap or ConversionKind.NullableLifted)
@@ -111,6 +115,9 @@ internal static class ConversionRules {
             return new(ConversionKind.NativeInteger);
         }
 
+        if (ConstantConversion(system, source, target, constant) is { } constantKind)
+            return constantKind;
+
         // The platform's conversion: a declared method, or a built-in numeric conversion.
         if (system.Conversion(source, target) is { } conversion) {
             if (!explicitAllowed && conversion.Kind is not ConversionOperatorKind.Implicit)
@@ -127,6 +134,66 @@ internal static class ConversionRules {
             return new(ConversionKind.EnumNumeric);
 
         return ConversionClassification.None;
+    }
+
+    /// <summary>The compile-time constant value of a node: a literal, a folded replacement, a const
+    /// local's or const field's declared value, or null when not constant.</summary>
+    internal static object? ConstantValueOf(INodeMetadataProvider? provider, Poly.AbstractSyntax.Node? node) {
+        if (provider is null || node is null)
+            return null;
+        var effective = provider.GetEffectiveNode(node);
+        if (effective is Constant { Value: { } literal })
+            return literal;
+        if (provider.GetMetadata<ConstantValueMetadata>(node)?.Value is { } direct)
+            return direct;
+        if (provider.GetMetadata<ConstantValueMetadata>(effective)?.Value is { } folded)
+            return folded;
+        if (node is Poly.AbstractSyntax.Nodes.Variable variable
+            && provider.GetMetadata<VariableAnalysisMetadata>(variable) is { } meta
+            && meta.VariableReferences.TryGetValue(variable, out var declaration)
+            && declaration is { IsConst: true }
+            && provider.GetMetadata<ConstantValueMetadata>(declaration)?.Value is { } variableValue)
+            return variableValue;
+        if (node is Poly.AbstractSyntax.Nodes.Member member) {
+            if (provider.GetResolvedMember(member) is AstFieldDefinition { Definition: { IsConst: true, DefaultValue: { } fieldValue } })
+                return ConstantValueOf(provider, fieldValue);
+            if (provider.GetResolvedMember(member) is Poly.Introspection.CommonLanguageRuntime.ClrTypeField { FieldInfo.IsLiteral: true } clrLiteral
+                && clrLiteral.FieldInfo.GetRawConstantValue() is { } clrLiteralValue)
+                return clrLiteralValue;
+        }
+        return null;
+    }
+
+    /// <summary>C#'s implicit constant-expression conversions: an int constant into the integral
+    /// targets whose range holds it, a non-negative long constant into ulong, and constant zero
+    /// into any enum (and through the nullable path, its nullable form).</summary>
+    private static ConversionClassification? ConstantConversion(
+        ITypeSystem system, ITypeDefinition source, ITypeDefinition target, object? constant) {
+        if (constant is null || system.Rule<ITypeShapeRules>() is not { } shapes)
+            return null;
+        var sourceShape = shapes.ShapeOf(source);
+        var targetShape = shapes.ShapeOf(target);
+        if (sourceShape is PrimitiveShape.Int32 && constant is int i) {
+            if (i == 0 && shapes.IsEnumType(target))
+                return new(ConversionKind.EnumNumeric);
+            var fits = targetShape switch {
+                PrimitiveShape.SByte => i is >= sbyte.MinValue and <= sbyte.MaxValue,
+                PrimitiveShape.Byte => i is >= byte.MinValue and <= byte.MaxValue,
+                PrimitiveShape.Int16 => i is >= short.MinValue and <= short.MaxValue,
+                PrimitiveShape.UInt16 => i is >= ushort.MinValue and <= ushort.MaxValue,
+                PrimitiveShape.UInt32 => i >= 0,
+                PrimitiveShape.UInt64 => i >= 0,
+                _ => false,
+            };
+            return fits ? new(ConversionKind.Numeric) : null;
+        }
+        if (sourceShape is PrimitiveShape.Int64 && constant is long l) {
+            if (l == 0 && shapes.IsEnumType(target))
+                return new(ConversionKind.EnumNumeric);
+            return targetShape is PrimitiveShape.UInt64 && l >= 0
+                ? new(ConversionKind.Numeric) : null;
+        }
+        return null;
     }
 
     private static ConversionClassification? TryDeclaredConversion(

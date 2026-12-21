@@ -498,7 +498,7 @@ public class LambdaBridgeVmTests {
         // 3 > threshold is false only when the quote reads the captured parameter;
         // a dropped capture compares against 0 and would return true.
         using var exec = CSharpInterpreter.Execute(
-            CSharpInterpreter.Compile(new Invoke(outer, new Constant(3L))));
+            CSharpInterpreter.Compile(new Invoke(outer, new Constant(3))));
 
         await Assert.That(exec.GetValue<bool>()).IsFalse();
     }

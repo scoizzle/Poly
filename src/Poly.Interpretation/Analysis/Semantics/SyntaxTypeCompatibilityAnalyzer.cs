@@ -5,6 +5,7 @@ using Poly.Introspection.CommonLanguageRuntime;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
+using Poly.Interpretation.Analysis.ConstantFolding;
 
 namespace Poly.Interpretation.Analysis.Semantics;
 
@@ -86,6 +87,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
                 a.CheckInvokeTarget(c, (Invoke)n);
                 a.RewriteInvokeArgumentConversions(c, (Invoke)n);
             },
+            [typeof(Return)] = static (a, c, n) => a.CheckReturn(c, (Return)n),
             [typeof(TypeCast)] = static (a, c, n) => a.CheckTypeCast(c, (TypeCast)n),
             [typeof(SwitchStatement)] = static (a, c, n) => a.CheckSwitch(c, (SwitchStatement)n),
             [typeof(ForEachLoop)] = static (a, c, n) => a.CheckForEachLoop(c, (ForEachLoop)n),
@@ -128,7 +130,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         changed |= !ReferenceEquals(fallback, swt.DefaultCase);
         if (!changed)
             return;
-        var rewritten = swt with { Cases = cases, DefaultCase = fallback };
+        var rewritten = CopyReplacement(context, swt, id => swt with { Id = id, Cases = cases, DefaultCase = fallback });
         context.SetResolvedType(rewritten, target);
         Replace(context, swt, rewritten);
     }
@@ -206,6 +208,13 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var noOperator = $"{incompatible}: no {kind} operator for these types";
         var leftUnderlying = Underlying(context, leftDefinition);
         var rightUnderlying = Underlying(context, rightDefinition);
+        if (ConstantNumericPromotion.Applies(kind)
+            && ConstantNumericPromotion.TryUnsignedResult(
+                context.TypeSystem,
+                leftUnderlying, ConstantPromotionValue(context, leftNode),
+                rightUnderlying, ConstantPromotionValue(context, rightNode),
+                out _))
+            return;
 
         if (comparison) {
             if (EnumOperandRule(context.TypeSystem, leftUnderlying, rightUnderlying) is { } sameEnum) {
@@ -281,8 +290,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var cast = new TypeCast(count, targetNode);
         context.SetResolvedType(cast, targetDefinition);
         Node stated = shift switch {
-            ShiftLeft left => left with { RightHandValue = cast },
-            ShiftRight right => right with { RightHandValue = cast },
+            ShiftLeft left => CopyReplacement(context, shift, id => left with { Id = id, RightHandValue = cast }),
+            ShiftRight right => CopyReplacement(context, shift, id => right with { Id = id, RightHandValue = cast }),
             _ => throw new InvalidOperationException($"'{shift.GetType().Name}' is not a shift")
         };
         if (context.GetResolvedType(shift) is { } shiftType)
@@ -499,7 +508,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
                 continue;
             var ok = true;
             for (var i = 0; i < invoke.Arguments.Length; i++) {
-                if (ArgumentMatches(context, parameters[i], argTypes[i], invoke.Arguments[i]))
+                if (ArgumentMatchesCore(context, parameters[i], argTypes[i], invoke.Arguments[i],
+                        allowConstantConversion: candidate is not AstMethodDefinition))
                     continue;
                 ok = false;
                 break;
@@ -521,7 +531,12 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private static bool ArgumentMatches(
-        AnalysisContext context, IParameter parameter, ITypeDefinition argType, Node arg) {
+        AnalysisContext context, IParameter parameter, ITypeDefinition argType, Node arg) =>
+        ArgumentMatchesCore(context, parameter, argType, arg, allowConstantConversion: true);
+
+    private static bool ArgumentMatchesCore(
+        AnalysisContext context, IParameter parameter, ITypeDefinition argType, Node arg,
+        bool allowConstantConversion) {
         var paramType = parameter.ParameterTypeDefinition;
         if (ReferenceEquals(paramType, argType) || paramType.IsAssignableFrom(argType, context.TypeSystem))
             return true;
@@ -531,7 +546,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
                 : null);
         if (shape is not null && MethodInvocationSemanticResolver.AcceptsLambdaArgument(context, shape, paramType))
             return true;
-        if (context.TypeSystem.Conversion(argType, paramType) is { Kind: ConversionOperatorKind.Implicit })
+        if (ConversionRules.Classify(context.TypeSystem, argType, paramType, explicitAllowed: false,
+                allowConstantConversion ? ConversionRules.ConstantValueOf(context, arg) : null).Exists)
             return true;
         if (IsEnumType(context.TypeSystem, paramType) && argType.TryGetRuntimeType(out var enumArg) && enumArg == typeof(string))
             return true; // projected enums are string-valued consts (BuildEnumTypeDef)
@@ -661,7 +677,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var binding = StoredLambdaBinding.BindingOf(context, variable);
         var isNullLiteral = assignment.Value is Constant { Value: null };
         var rhsType = isNullLiteral ? null : ClrTypeOf(context, assignment.Value);
-        if (rhsType == typeof(void)) {
+        if (rhsType is { FullName: "System.Void" }) {
             Report(context, assignment,
                 $"cannot assign void to variable '{variable.Name}'");
             return;
@@ -713,14 +729,15 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var destDef = context.TypeSystem.ClrDefinitionOf(priorType);
         var srcDef = context.TypeSystem.ClrDefinitionOf(rhsType);
         var classification = destDef is not null && srcDef is not null
-            ? ConversionRules.Classify(context.TypeSystem, srcDef, destDef, explicitAllowed: false)
+            ? ConversionRules.Classify(context.TypeSystem, srcDef, destDef, explicitAllowed: false,
+                ConversionRules.ConstantValueOf(context, assignment.Value))
             : ConversionClassification.None;
         // An implicit native-integer conversion has no method: the tree states it as a cast, which the emitter executes
         // through the word type (a nuint widening to double or decimal is unsigned; a decimal store is a handle).
         if (classification.Kind is ConversionKind.NativeInteger) {
             var cast = new TypeCast(assignment.Value, new TypeDefinitionReference(destDef!));
             context.SetResolvedType(cast, destDef!);
-            var stated = assignment with { Value = cast };
+            var stated = CopyReplacement(context, assignment, id => assignment with { Id = id, Value = cast });
             context.SetResolvedType(stated, destDef!);
             Replace(context, assignment, stated);
             return;
@@ -740,21 +757,83 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     private void CheckAssign(AnalysisContext context, Assignment assignment, Member destination) {
         var target = ClrTypeOf(context, destination);
         var rhs = ClrTypeOf(context, assignment.Value);
-        if (target is null || rhs is null) return;
-        var destDef = context.TypeSystem.ClrDefinitionOf(target);
-        var srcDef = context.TypeSystem.ClrDefinitionOf(rhs);
+        var destDef = context.GetResolvedMember(destination)?.MemberTypeDefinition
+            ?? (target is null ? null : context.TypeSystem.ClrDefinitionOf(target));
+        var srcDef = context.GetResolvedType(context.GetEffectiveNode(assignment.Value))
+            ?? (rhs is null ? null : context.TypeSystem.ClrDefinitionOf(rhs));
+        if (assignment.IsCompound) {
+            var conversion = CompoundAssignmentConversion.Classify(assignment, context, context.TypeSystem);
+            // An unresolved operand or operator result already named by an earlier pass
+            // keeps that error alone; the compound refusal repeats only when nothing else covers it.
+            if (destDef is not null
+                && (conversion is CompoundConversionKind.None
+                    || (conversion is CompoundConversionKind.Unresolved
+                        && !HasExistingError(context, assignment.Value))))
+                Report(context, assignment,
+                    $"compound assignment cannot convert the operator result to '{destination.MemberName}'");
+            return;
+        }
         if (destDef is null || srcDef is null) return;
+        if (assignment.Value is Constant { Value: null } && AcceptsNull(destDef))
+            return;
         if (destDef.IsAssignableFrom(srcDef, context.TypeSystem)) {
             RewriteAssignmentConversion(context, assignment, destDef, srcDef);
             return;
         }
-        var tc = CategoryOf(context.TypeSystem, destDef);
-        var rc = CategoryOf(context.TypeSystem, srcDef);
+        var constant = ConversionRules.ConstantValueOf(context, assignment.Value);
+        var classification = ConversionRules.Classify(context.TypeSystem, srcDef, destDef, explicitAllowed: false, constant);
+        if (classification.Exists) {
+            RewriteAssignmentConversion(context, assignment, destDef, srcDef);
+            return;
+        }
+        if (constant is int or long) {
+            Report(context, assignment,
+                $"cannot assign '{rhs?.Name ?? srcDef.Name}' to '{destination.MemberName}' (type '{target?.Name ?? destDef.Name}')");
+            return;
+        }
+        if (IsIntegralShape(ShapeOf(context.TypeSystem, srcDef))
+            && IsIntegralShape(ShapeOf(context.TypeSystem, destDef))) {
+            Report(context, assignment,
+                $"cannot assign '{rhs?.Name ?? srcDef.Name}' to '{destination.MemberName}' (type '{target?.Name ?? destDef.Name}')");
+            return;
+        }
+        if (target is null || rhs is null) return;
+        var clrDest = context.TypeSystem.ClrDefinitionOf(target);
+        var clrSrc = context.TypeSystem.ClrDefinitionOf(rhs);
+        if (clrDest is null || clrSrc is null) return;
+        var tc = CategoryOf(context.TypeSystem, clrDest);
+        var rc = CategoryOf(context.TypeSystem, clrSrc);
         if (tc is Cat.Unknown or Cat.Null || rc is Cat.Unknown or Cat.Null) return;
         if (tc is Cat.Enum && rc is Cat.Text) return;
-        if (!AssignCategoryRule(context.TypeSystem, tc, destDef, rc, srcDef))
-            Report(context, destination,
+        if (!AssignCategoryRule(context.TypeSystem, tc, clrDest, rc, clrSrc))
+            Report(context, assignment,
                 $"cannot assign '{rhs.Name}' to '{destination.MemberName}' (type '{target.Name}')");
+    }
+
+    private static bool IsIntegralShape(PrimitiveShape? shape) => shape is
+        PrimitiveShape.Character or PrimitiveShape.SByte or PrimitiveShape.Byte
+        or PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Int32 or PrimitiveShape.UInt32
+        or PrimitiveShape.Int64 or PrimitiveShape.UInt64;
+
+    private static object? ConstantPromotionValue(AnalysisContext context, Node node) =>
+        ConstantFoldingPass.EvaluateConstant(context, node);
+
+    private static bool HasExistingError(AnalysisContext context, Node node) {
+        foreach (var diagnostic in context.Diagnostics) {
+            if (diagnostic.Severity == DiagnosticSeverity.Error && IsWithin(node, diagnostic.Node))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsWithin(Node root, Node candidate) {
+        if (ReferenceEquals(root, candidate))
+            return true;
+        foreach (var child in root.Children) {
+            if (child is not null && IsWithin(child, candidate))
+                return true;
+        }
+        return false;
     }
 
     private void CheckTypeCast(AnalysisContext context, TypeCast typeCast) {
@@ -767,7 +846,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             ?? (source is not null ? context.TypeSystem.ClrDefinitionOf(source) : null);
         if (srcDef is null || destDef is null)
             return;
-        var classification = ConversionRules.Classify(context.TypeSystem, srcDef, destDef, explicitAllowed: true);
+        var classification = ConversionRules.Classify(context.TypeSystem, srcDef, destDef, explicitAllowed: true,
+            ConversionRules.ConstantValueOf(context, typeCast.Operand));
         switch (classification.Kind) {
             case ConversionKind.None:
                 // Preserve the category table's acceptance of a definition it cannot categorize (a synthetic
@@ -830,7 +910,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         }
         if (!changed)
             return;
-        var rewritten = invoke with { Arguments = newArgs };
+        var rewritten = CopyReplacement(context, invoke, id => invoke with { Id = id, Arguments = newArgs });
         context.SetResolvedMember(rewritten, method);
         Replace(context, invoke, rewritten);
     }
@@ -842,9 +922,24 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         ITypeDefinition srcDef) {
         if (TryConversionInvoke(context, assignment.Value, destDef, srcDef, implicitOnly: true) is not { } converted)
             return;
-        var rewritten = assignment with { Value = converted };
+        var rewritten = CopyReplacement(context, assignment, id => assignment with { Id = id, Value = converted });
         context.SetResolvedType(rewritten, destDef);
         Replace(context, assignment, rewritten);
+    }
+
+    private void CheckReturn(AnalysisContext context, Return ret) {
+        if (ret.Value is null or Constant { Value: null }
+            || context.GetMetadata<TypeAndMemberResolver.ReturnSlotMetadata>(ret) is not { } slot
+            || context.GetResolvedType(ret.Value) is not { } source)
+            return;
+        var classification = ConversionRules.Classify(context.TypeSystem, source, slot.Type, explicitAllowed: false,
+            ConversionRules.ConstantValueOf(context, ret.Value));
+        if (classification.Method is null
+            || TryConversionInvoke(context, ret.Value, slot.Type, source, implicitOnly: true) is not { } converted)
+            return;
+        var rewritten = CopyReplacement(context, ret, id => ret with { Id = id, Value = converted });
+        context.SetResolvedType(rewritten, slot.Type);
+        Replace(context, ret, rewritten);
     }
 
     private static bool RewriteOperatorConversion(
@@ -1081,6 +1176,31 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         StampConversion(context, date, member, invoke, method);
         Replace(context, parent, invoke);
         return true;
+    }
+
+    /// <summary>Builds a replacement node under a fresh NodeId and copies the original node's identity and
+    /// binding metadata through an explicit allow-list; pass-computed subtree summaries (such as
+    /// <see cref="SideEffectMetadata"/>) and <c>NodeReplacementMetadata</c> are never copied.</summary>
+    private static T CopyReplacement<T>(AnalysisContext context, Node original, Func<NodeId, T> build)
+        where T : Node {
+        var replacement = build(NodeId.NewId());
+        foreach (var metadata in context.Metadata.GetAll(original)) {
+            switch (metadata) {
+                case TypeAndMemberResolver.ReturnSlotMetadata returnSlot:
+                    context.SetMetadata(replacement, returnSlot);
+                    break;
+                case ParamsExpansionMetadata paramsExpansion:
+                    context.SetMetadata(replacement, paramsExpansion);
+                    break;
+                case AssignmentValueUsedMetadata assignmentValueUsed:
+                    context.SetMetadata(replacement, assignmentValueUsed);
+                    break;
+                case ElisionMetadata elision:
+                    context.SetMetadata(replacement, elision);
+                    break;
+            }
+        }
+        return replacement;
     }
 
     private static void Replace(AnalysisContext context, Node original, Node replacement) {

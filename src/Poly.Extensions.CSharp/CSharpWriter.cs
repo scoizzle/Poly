@@ -504,7 +504,7 @@ public sealed class CSharpWriter {
                 && fused.Remove(dest, out var printed)
                 && !MentionsVariableBefore(block, dest, i)) {
                 inner.Append(Pad(indent + 1));
-                inner.Append(Render("statement", "var-decl", Fills.Of(("name", EscapeIdent(printed))), Expr(a.Value)));
+                inner.Append(FusedDeclarationText(dest, printed, a.Value));
                 inner.AppendLine();
                 continue;
             }
@@ -516,6 +516,20 @@ public sealed class CSharpWriter {
 
     private string DeclaredLocalText(Variable variable, Block block, string printed) =>
         $"var {EscapeIdent(printed)} = default({TypeNameForVariable(variable, block)});";
+
+    private string FusedDeclarationText(Variable variable, string printed, Node value) {
+        if (variable.IsConst) {
+            if (value is Constant { Value: { } literal }) {
+                return Render("statement", "const-decl", Fills.Of(("name", EscapeIdent(printed))),
+                    TypeText(TypeReference.To(literal.GetType())), Expr(value));
+            }
+            if (value is TypeCast { Operand: Constant, TargetTypeReference: { } type } cast) {
+                return Render("statement", "const-decl", Fills.Of(("name", EscapeIdent(printed))),
+                    TypeText(type), Expr(cast.Operand));
+            }
+        }
+        return Render("statement", "var-decl", Fills.Of(("name", EscapeIdent(printed))), Expr(value));
+    }
 
     private static bool MentionsVariableBefore(Block block, Variable variable, int exclusiveEnd) {
         for (var i = 0; i < exclusiveEnd; i++) {
@@ -941,7 +955,7 @@ public sealed class CSharpWriter {
         var attrs = AttributesText(field.Attributes, indent);
         var mut = field.Mutability;
         var mods = AccessModifierText(field.AccessModifier)
-            + (field.IsStatic ? "static " : "")
+            + (field.IsStatic && !field.IsConst ? "static " : "")
             + (mut.HasFlag(Mutability.CompileTimeConst) ? "const " : mut.HasFlag(Mutability.ReadOnlyAfterInit) ? "readonly " : "")
             + (mut.HasFlag(Mutability.VolatileAccess) ? "volatile " : "");
         return attrs + Pad(indent) + Render("member", "field", Fills.Of(("name", EscapeIdent(field.Name))),
@@ -1264,7 +1278,7 @@ public sealed class CSharpWriter {
     private string AssignmentStatementText(Assignment assign) {
         if (assign.Destination is Variable dest && _fuseUndeclaredName && !DeclaredHere(dest.Name)) {
             MarkDeclared(dest.Name);
-            return Render("statement", "var-decl", Fills.Of(("name", EscapeIdent(dest.Name))), Expr(assign.Value));
+            return FusedDeclarationText(dest, dest.Name, assign.Value);
         }
         return Render("statement", "expr-stmt", Expr(assign));
     }

@@ -4,6 +4,7 @@ using System.Diagnostics;
 
 using Poly.Compilation;
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Queries;
 
 namespace Poly.Hosting;
 
@@ -225,6 +226,9 @@ internal static class PolyApp {
                 if (type == ContributedFile.Type) {
                     result.Add((ContributedFile.FileName(artifact), ContributedFile.Text(artifact)));
                 }
+                else if (DocumentExportArtifact.Types.Contains(type, StringComparer.Ordinal)) {
+                    result.Add((artifact.Descriptor.Id.Segments[^1], DocumentExportArtifact.Text(artifact)));
+                }
                 else if (artifact.Payload is AnalysisReport report) {
                     var findings = report.Findings.Select(f => new {
                         code = f.Code,
@@ -236,7 +240,7 @@ internal static class PolyApp {
                         System.Text.Json.JsonSerializer.Serialize(findings, new System.Text.Json.JsonSerializerOptions { WriteIndented = true })));
                 }
                 else {
-                    return new PlanFailure($"Artifact type '{type}' is not a file or a report, so poly cannot write it.");
+                    return new PlanFailure($"Artifact type '{type}' is not a file, a text document or a report, so poly cannot write it.");
                 }
             }
         }

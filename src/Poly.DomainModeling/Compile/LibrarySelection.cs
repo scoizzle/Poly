@@ -144,6 +144,8 @@ public static class LibrarySelection {
         }
         foreach (var rule in catalog.SelectionRules)
             rule.Complete(builder, options);
+        foreach (var contributor in catalog.ArtifactContributors)
+            builder.AddArtifactContributor(contributor);
         return builder.Build(options);
     }
 

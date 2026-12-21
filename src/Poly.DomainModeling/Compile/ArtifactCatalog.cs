@@ -16,6 +16,20 @@ public sealed class ArtifactCatalog {
     public ImmutableList<Artifact> Artifacts => _artifacts;
 
     /// <summary>
+    /// The session that lowered this catalog, or null for a hand-built catalog. A session's
+    /// <see cref="DomainSession.LowerToCatalog"/> records it so <c>PrintSingleUnit</c> can refuse a
+    /// catalog from another session instead of printing it.
+    /// </summary>
+    public DomainSession? Session { get; private set; }
+
+    internal void AttachTo(DomainSession session) {
+        ArgumentNullException.ThrowIfNull(session);
+        if (Session is not null && !ReferenceEquals(Session, session))
+            throw new InvalidOperationException("An artifact catalog cannot belong to two sessions.");
+        Session = session;
+    }
+
+    /// <summary>
     /// Declares an artifact type and the types its artifacts may point at. Call it once, before
     /// registering artifacts of that type; which producer calls it is a convention, the catalog does
     /// not check. Type names follow the same rule as in <see cref="ArtifactId"/>, and <paramref name="mayPointAt"/>

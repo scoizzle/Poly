@@ -1,6 +1,8 @@
 using System.Text.Json.Nodes;
 
 using Poly.Compilation;
+using Poly.DomainModeling.Queries;
+using Poly.Extensions.Product;
 
 using Poly.Hosting;
 
@@ -611,5 +613,75 @@ public class PolyCliTests {
         await Assert.That(trailingArtifact.Exit).IsEqualTo(1);
         await Assert.That(trailingArtifact.Out).IsEmpty();
         await Assert.That(Directory.Exists(outDir)).IsFalse();
+    }
+
+    [Test]
+    public async Task Build_ArtifactFilter_EveryDocumentExportMatchesTheCatalogArtifact() {
+        const string doc = """
+            domain Parity
+            uses temporal
+
+            Order: entity {
+              Total: Number range(0, 100)
+              Due: DateTime
+              Note: Text optional
+              InTime: policy { Due > Now }
+            }
+            """;
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "parity.poly", doc);
+        var compiled = new PolyCompiler(
+                ProductCatalog.Catalog,
+                new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds))
+            .Compile(doc, "parity.poly");
+        await Assert.That(compiled.Succeeded).IsTrue()
+            .Because(string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
+
+        foreach (var type in DocumentExportArtifact.Types) {
+            var outDir = Path.Combine(dir, "out-" + type);
+            var (exit, _, _) = Run(["build", path, "--out", outDir, "--artifact", type]);
+            await Assert.That(exit).IsEqualTo(0).Because(type);
+            var files = Directory.GetFiles(Path.Combine(outDir, "Parity"));
+            await Assert.That(files.Length).IsEqualTo(1).Because(type);
+            await Assert.That(Path.GetFileName(files[0]))
+                .IsEqualTo(DocumentExportArtifact.FileName("Parity", type));
+            var artifact = DocumentExportArtifact.Find(compiled.Catalog!, "Parity", type);
+            await Assert.That(artifact).IsNotNull().Because(type);
+            await Assert.That(await File.ReadAllTextAsync(files[0]))
+                .IsEqualTo(DocumentExportArtifact.Text(artifact!)).Because(type);
+        }
+
+        var defaultOut = Path.Combine(dir, "out-default");
+        var (defaultExit, _, _) = Run(["build", path, "--out", defaultOut]);
+        await Assert.That(defaultExit).IsEqualTo(0);
+        var defaults = Directory.GetFiles(Path.Combine(defaultOut, "Parity")).Select(Path.GetFileName).ToList();
+        await Assert.That(defaults).Contains("Order.cs");
+        foreach (var type in DocumentExportArtifact.Types)
+            await Assert.That(defaults).DoesNotContain(DocumentExportArtifact.FileName("Parity", type));
+    }
+
+    [Test]
+    public async Task Build_ArtifactFilter_NonDocumentStringArtifactsStillFailClosed() {
+        const string doc = """
+            domain Tt
+            uses persistence
+            uses tests
+            Order: entity {
+              Total: Number
+              Open: stage {
+                Close: action { transition to Closed }
+              }
+              Closed: stage { }
+            }
+            """;
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "tt.poly", doc);
+
+        foreach (var type in new[] { "test-file", "test-unsupported" }) {
+            var outDir = Path.Combine(dir, "out-" + type);
+            var (exit, _, _) = Run(["build", path, "--out", outDir, "--artifact", type]);
+            await Assert.That(exit).IsEqualTo(1).Because(type);
+            await Assert.That(Directory.Exists(outDir)).IsFalse().Because(type);
+        }
     }
 }

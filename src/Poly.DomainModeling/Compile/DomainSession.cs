@@ -331,6 +331,7 @@ public sealed partial class DomainSession {
         Domain domain, CleanAnalysis analysis) {
         var module = RuntimeAnalysisCache.GetOrLower(domain, this, analysis);
         var catalog = new ArtifactCatalog();
+        catalog.AttachTo(this);
         RegisterSourceElements(catalog, domain);
         RegisterTrees(catalog, domain, module);
         RegisterAnalysisReport(catalog, domain, analysis.Result);

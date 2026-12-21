@@ -1612,6 +1612,17 @@ internal static class ConversionCorpusData {
                 System.Func<int> f = () => { return default; }; return f();
             """),
         new(
+            "lambda-stored-nested-parameterless",
+            Issue: null,
+            Roslyn: "value:Int64:5",
+            Vm: "value:Int64:5",
+            Types: """
+                public class Ln { public Ln() { } public int M() { System.Func<int> f = () => { System.Func<int> g = () => 4; return g() + 1; }; return f(); } }
+            """,
+            Body: """
+                return new Ln().M();
+            """),
+        new(
             "1224-default-int-local",
             Issue: null,
             Roslyn: "value:Int64:0",

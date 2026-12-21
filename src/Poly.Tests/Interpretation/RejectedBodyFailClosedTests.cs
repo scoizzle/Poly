@@ -122,4 +122,23 @@ public class RejectedBodyFailClosedTests {
 
         await Assert.That(result).IsEqualTo(2L);
     }
+
+    /// <summary>A stored typed lambda inside an AST method cannot capture the receiver.</summary>
+    [Test, Timeout(10_000)]
+    public async Task StoredLambdaCapturingReceiver_InAstMethod_IsCompileReject(CancellationToken ct) {
+        _ = ct;
+        var ex = CompileOrRun("""
+            class Lt {
+                int X = 7;
+                Lt() { }
+                int Run() {
+                    System.Func<int> f = () => this.X;
+                    return f();
+                }
+            }
+            new Lt().Run();
+            """);
+        await Assert.That(ex).IsTypeOf<VmCompileRejectedException>();
+        await Assert.That(((VmCompileRejectedException)ex).At).IsNotNull();
+    }
 }

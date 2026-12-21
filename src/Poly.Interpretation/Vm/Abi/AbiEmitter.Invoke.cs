@@ -593,6 +593,15 @@ public static partial class AbiEmitter {
 
     /// <summary>A parameterless lambda stored through a typed delegate declaration inside an
     /// AST method body has a self-contained frame entry in the program's lambda table.</summary>
+    private static bool UsesReceiver(Node node) {
+        if (node is ThisReference or BaseConstructorInvocationNode)
+            return true;
+        foreach (var child in node.Children)
+            if (UsesReceiver(child))
+                return true;
+        return false;
+    }
+
     internal static bool IsStoredTypedParameterlessLambda(Node body, Lambda lambda) {
         if (lambda.Parameters.Count != 0)
             return false;
@@ -1349,9 +1358,17 @@ public static partial class AbiEmitter {
     private static AnalysisResult ValidateCallableBody(Node body, Node key, Context caller) {
         var lambdas = new List<Lambda>();
         CollectLambdas(body, lambdas);
-        if (lambdas.Count > 0 && !lambdas.All(lambda => IsStoredTypedParameterlessLambda(body, lambda)))
-            throw new VmCompileRejectedException(
-                "a lambda inside an AST constructor or method is not yet compiled as its own frame.");
+        if (lambdas.Count > 0) {
+            if (!lambdas.All(lambda => IsStoredTypedParameterlessLambda(body, lambda)))
+                throw new VmCompileRejectedException(
+                    "a lambda inside an AST constructor or method is not yet compiled as its own frame.");
+            foreach (var lambda in lambdas) {
+                if (UsesReceiver(lambda.Body)
+                    || (caller.Analysis is { } captureAnalysis && FindBodyCaptures(lambda, captureAnalysis).Count > 0))
+                    throw new VmCompileRejectedException(
+                        "a stored lambda inside an AST method cannot capture state.");
+            }
+        }
         var unitAnalysis = caller.Analysis ?? throw new VmCompileRejectedException(
             "emit requires the analysis of the compilation unit.");
         var bodyAnalysis = AnalysisForAstBody(unitAnalysis, key);

@@ -1359,8 +1359,6 @@ public static partial class AbiEmitter {
             if (d.TargetType is OptionalTypeReference optional
                 && OwnerGenericParameterOf(optional.InnerType, ctx.ClosedOwnerType, system).ClosedClr is { } inner)
                 target = inner;
-            else if (d.TargetType is NamedTypeReference or CollectionTypeReference or UnionTypeReference)
-                return Assign(ctx.Reserve().Read, Constant(0L));
         }
         if (target is null)
             throw new VmCompileRejectedException(

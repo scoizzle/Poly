@@ -119,6 +119,28 @@ public class DslCompilerCompileOracleTests {
         await Assert.That(program).Contains("UseSqlServer");
     }
 
+    /// <summary>#1335: a SQL Server host with required and optional Duration ticks conversion and a
+    /// declared-precision Decimal compiles warning-free.</summary>
+    [Test]
+    public async Task Compile_All_SqlServer_DurationTicksAndDeclaredDecimal_EmitsCompilableSolution() {
+        const string poly = """
+            domain Timing
+            uses temporal
+            uses sqlserver
+
+            Job: entity {
+              Title: Text
+              Span: Duration
+              Deadline: Duration optional
+              Price: Decimal column("price", "decimal(38, 28)")
+            }
+            """;
+        var result = await AssertSolutionCompiles(poly, DbmsPack.SqlServer);
+        var db = result.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
+        await Assert.That(db).Contains(".HasColumnType(\"bigint\").HasConversion(v => v.Ticks, v => new TimeSpan(v))");
+        await Assert.That(db).Contains(".HasColumnType(\"decimal(38, 28)\")");
+    }
+
     /// <summary>
     /// #562: a unique key that is not Text. The save-time conflict mapping compares it the way the port's
     /// key is encoded (both sides <c>ToString()</c>), and the host must stay warning-free with a provider

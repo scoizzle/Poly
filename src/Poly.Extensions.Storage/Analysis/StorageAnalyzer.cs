@@ -1,6 +1,7 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology.Constraints;
 
@@ -99,9 +100,10 @@ public sealed class StorageAnalyzer {
 
     /// <summary>
     /// Reads the last <c>column("NAME" [, "TYPE"])</c> on property facets (last wins).
-    /// Empty/whitespace names fail closed.
+    /// Empty/whitespace names and malformed shapes are reported at the property's
+    /// <see cref="Node"/> position in the analysis pipeline (fail closed).
     /// </summary>
-    internal static (string? ColumnName, string? ColumnType) ResolveColumnAnnotation(Property property) {
+    private (string? ColumnName, string? ColumnType) ResolveColumnAnnotation(Property property) {
         ArgumentNullException.ThrowIfNull(property);
         string? name = null;
         string? type = null;
@@ -117,22 +119,32 @@ public sealed class StorageAnalyzer {
             name = null;
             type = null;
 
-            if (ann.Arguments.TryGetValue("0", out var arg0)) {
-                if (arg0 is not AnnotationString nameStr || string.IsNullOrWhiteSpace(nameStr.Value)) {
-                    throw new InvalidOperationException(
-                        $"Property '{property.Name}': column annotation argument 0 must be a non-empty string.");
-                }
-                name = nameStr.Value;
+            if (ann.Arguments.Count is < 1 or > 2
+                || !ann.Arguments.ContainsKey("0")
+                || ann.Arguments.Keys.Any(static key => key is not ("0" or "1"))) {
+                ReportAnnotationError(property,
+                    $"Property '{property.Name}': column annotation takes one or two arguments: column(\"NAME\" [, \"TYPE\"]).");
+                continue;
             }
-            else {
-                throw new InvalidOperationException(
+
+            if (!ann.Arguments.TryGetValue("0", out var arg0)) {
+                ReportAnnotationError(property,
                     $"Property '{property.Name}': column annotation requires a non-empty name argument.");
+                continue;
             }
+            if (arg0 is not AnnotationString nameStr || string.IsNullOrWhiteSpace(nameStr.Value)) {
+                ReportAnnotationError(property,
+                    $"Property '{property.Name}': column annotation argument 0 must be a non-empty string.");
+                continue;
+            }
+            name = nameStr.Value;
 
             if (ann.Arguments.TryGetValue("1", out var arg1)) {
                 if (arg1 is not AnnotationString typeStr || string.IsNullOrWhiteSpace(typeStr.Value)) {
-                    throw new InvalidOperationException(
+                    ReportAnnotationError(property,
                         $"Property '{property.Name}': column annotation argument 1 must be a non-empty string when present.");
+                    name = null;
+                    continue;
                 }
                 type = typeStr.Value;
             }
@@ -143,9 +155,10 @@ public sealed class StorageAnalyzer {
 
     /// <summary>
     /// Reads the last <c>table("NAME")</c> on entity facets (last wins).
-    /// Empty/whitespace names fail closed.
+    /// Empty/whitespace names and malformed shapes are reported at the entity's
+    /// position in the analysis pipeline (fail closed).
     /// </summary>
-    internal static string? ResolveTableAnnotation(Entity entity) {
+    private string? ResolveTableAnnotation(Entity entity) {
         ArgumentNullException.ThrowIfNull(entity);
         string? tableName = null;
         var sawTable = false;
@@ -157,16 +170,31 @@ public sealed class StorageAnalyzer {
             }
 
             sawTable = true;
-            if (!ann.Arguments.TryGetValue("0", out var arg0)
+            tableName = null;
+            if (ann.Arguments.Count != 1
+                || !ann.Arguments.TryGetValue("0", out var arg0)
                 || arg0 is not AnnotationString nameStr
                 || string.IsNullOrWhiteSpace(nameStr.Value)) {
-                throw new InvalidOperationException(
+                ReportAnnotationError(entity,
                     $"Entity '{entity.Name}': table annotation requires a non-empty name argument.");
+                continue;
             }
             tableName = nameStr.Value;
         }
 
         return sawTable ? tableName : null;
+    }
+
+    private void ReportAnnotationError(Node node, string message) {
+        if (_context is null)
+            throw new InvalidOperationException(message);
+        _context.ReportDiagnostic(node, DiagnosticSeverity.Error, message, StorageDiagnosticCodes.InvalidAnnotation);
+    }
+
+    private void ReportColumnError(Node node, string message, string code) {
+        if (_context is null)
+            throw new InvalidOperationException(message);
+        _context.ReportDiagnostic(node, DiagnosticSeverity.Error, message, code);
     }
 
     private StorageEntity BuildStorageEntity(
@@ -267,6 +295,18 @@ public sealed class StorageAnalyzer {
         foreach (var conv in _conventions)
             conv.Validate(storageEntity);
 
+        // The vendor pack answers whether its dialect can index each final unique column.
+        foreach (var col in storageEntity.Columns) {
+            if (!col.IsUnique || _conventions.All(conv => conv.IsUniqueKeyIndexable(col)))
+                continue;
+            var message = col.DomainType is "Text" or "String"
+                ? $"Column '{entity.Name}.{col.Name}' is unique but has no length: a {col.ColumnType} column "
+                    + "cannot be a unique index key on this provider. Give the property a length, for example length(1, 255)."
+                : $"Column '{entity.Name}.{col.Name}' is unique but its {col.ColumnType} column "
+                    + "cannot be a unique index key on this provider.";
+            ReportColumnError(col.Source, message, StorageDiagnosticCodes.UnindexableUnique);
+        }
+
         return storageEntity;
     }
 
@@ -316,21 +356,43 @@ public sealed class StorageAnalyzer {
 
             var isEnum = enumTypes.Contains(prop.Type.TypeName);
 
-            // P2: Default column type from registry, then apply column annotation override
-            // An enum property's CLR type is the generated (int-backed) enum, so the column
-            // type is the pack's mapping for that backing type. Using the enum's own name
-            // leaks a type no provider recognises (SQL Server rejects the DDL; SQLite
-            // silently accepts it).
-            var baseColumnType = isEnum
-                ? _typeMaps.ToSqlColumnType(EnumColumnBackingDomainType)
-                : _typeMaps.ToSqlColumnType(prop.Type.TypeName);
+            // P2: Column annotation first: an explicit TYPE is the author's declared column
+            // type (never consulted against the default map). Otherwise ask the pack's type
+            // map; an enum property maps its generated int backing type.
+            var (colName, colType) = ResolveColumnAnnotation(prop);
+            string columnType;
+            if (colType is not null) {
+                columnType = colType;
+            }
+            else if (_typeMaps.RequiresDeclaredSqlColumnType(prop.Type.TypeName)) {
+                ReportColumnError(prop,
+                    $"Property '{entity.Name}.{prop.Name}': domain type '{prop.Type.TypeName}' has no lossless default "
+                    + $"column type on this provider; declare one with column(\"{DomainTypeMapping.ToCamelCase(prop.Name)}\", \"TYPE\") "
+                    + "(for example \"decimal(p, s)\").",
+                    StorageDiagnosticCodes.LosslessTypeMapping);
+                columnType = "unknown";
+            }
+            else {
+                try {
+                    columnType = isEnum
+                        ? _typeMaps.ToSqlColumnType(EnumColumnBackingDomainType)
+                        : _typeMaps.ToSqlColumnType(prop.Type.TypeName);
+                }
+                catch (InvalidOperationException ex) {
+                    ReportColumnError(prop,
+                        $"Property '{entity.Name}.{prop.Name}': {ex.Message}",
+                        StorageDiagnosticCodes.UnresolvedTypeMapping);
+                    columnType = "unknown";
+                }
+            }
             var baseClrType = isEnum
                 ? prop.Type.TypeName
                 : _typeMaps.ToClrTypeName(prop.Type.TypeName);
 
-            var (colName, colType) = ResolveColumnAnnotation(prop);
-            var columnType = colType ?? baseColumnType;
-
+            var lengthConstraint = prop.Constraints.OfType<LengthConstraint>().FirstOrDefault();
+            int? maxLength = lengthConstraint is null || lengthConstraint.MaxLength == int.MaxValue
+                ? null
+                : lengthConstraint.MaxLength;
             var (verifiedRange, verified) = verifiedRanges is not null && verifiedRanges.TryGetValue(prop.Name, out var vr)
                 ? vr
                 : (null, false);
@@ -342,10 +404,11 @@ public sealed class StorageAnalyzer {
                 requiredPropertyNames.Contains(prop.Name),
                 prop.Constraints.Any(c => c is DefaultValueConstraint),
                 prop.Constraints.Any(c => c is UniqueConstraint),
-                prop.Constraints.OfType<LengthConstraint>().FirstOrDefault()?.MaxLength,
+                maxLength,
                 columnName: colName,
                 verifiedRange: verifiedRange,
-                isRangeVerified: verified);
+                isRangeVerified: verified,
+                isColumnTypeDeclared: colType is not null);
 
             // P2: Apply convention chain
             foreach (var conv in _conventions) {

@@ -16,3 +16,19 @@ static Poly.Extensions.Storage.StorageTypeMappingSessionExtensions.get_StorageTy
 *REMOVED*Poly.Extensions.Storage.StorageLibrarySelectionRule.HandlesHostVendor.get -> bool
 Poly.Extensions.Storage.StorageLibrarySelectionRule.StorageLibrarySelectionRule(string? hostVendor = null) -> void
 Poly.Extensions.Storage.IStorageConvention.Validate(Poly.Extensions.Storage.StorageEntity! entity) -> void
+Poly.Extensions.Storage.StorageDiagnosticCodes
+const Poly.Extensions.Storage.StorageDiagnosticCodes.InvalidAnnotation = "DMSTG001" -> string!
+const Poly.Extensions.Storage.StorageDiagnosticCodes.UnresolvedTypeMapping = "DMSTG002" -> string!
+const Poly.Extensions.Storage.StorageDiagnosticCodes.LosslessTypeMapping = "DMSTG003" -> string!
+const Poly.Extensions.Storage.StorageDiagnosticCodes.UnindexableUnique = "DMSTG004" -> string!
+Poly.Extensions.Storage.Pluralizer
+static Poly.Extensions.Storage.Pluralizer.Pluralize(string! name) -> string!
+Poly.Extensions.Storage.IStorageConvention.IsUniqueKeyIndexable(Poly.Extensions.Storage.StorageColumn! column) -> bool
+*REMOVED*Poly.Extensions.Storage.StorageColumn.StorageColumn(Poly.DomainModeling.Ontology.Property! source, string! columnType, string! clrTypeName, bool isEnum, bool isRequired, bool hasDefault, bool isUnique, int? maxLength, string? columnName = null, Poly.DomainModeling.Analysis.ValueRange? verifiedRange = null, bool isRangeVerified = false) -> void
+Poly.Extensions.Storage.StorageColumn.StorageColumn(Poly.DomainModeling.Ontology.Property! source, string! columnType, string! clrTypeName, bool isEnum, bool isRequired, bool hasDefault, bool isUnique, int? maxLength, string? columnName = null, Poly.DomainModeling.Analysis.ValueRange? verifiedRange = null, bool isRangeVerified = false, bool isColumnTypeDeclared = false) -> void
+Poly.Extensions.Storage.StorageColumn.IsColumnTypeDeclared.get -> bool
+Poly.Extensions.Storage.StorageColumn.IsColumnTypeDeclared.init -> void
+Poly.Extensions.Storage.StorageEntity.TableNameIsDeclared.get -> bool
+Poly.Extensions.Storage.StorageEntity.TableNameIsDeclared.init -> void
+Poly.Extensions.Storage.TypeMappingRegistry.RequireDeclaredSqlColumnType(string! domainType) -> void
+Poly.Extensions.Storage.TypeMappingRegistry.RequiresDeclaredSqlColumnType(string! domainType) -> bool

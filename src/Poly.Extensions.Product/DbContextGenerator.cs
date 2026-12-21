@@ -32,13 +32,11 @@ public sealed partial class DbContextGenerator {
     private readonly string _contextName;
     private readonly StorageModel _storageModel;
     private readonly Dictionary<string, StorageEntity> _storageLookup;
-    private readonly IStorageSyntaxEmitter? _emitter;
     private readonly bool _implementsStoragePort;
     private readonly string _versionProperty;
 
     public DbContextGenerator(Domain domain, StorageModel storageModel,
-        IStorageSyntaxEmitter? emitter = null, bool implementsStoragePort = false) {
-        _emitter = emitter;
+        bool implementsStoragePort = false) {
         _implementsStoragePort = implementsStoragePort;
         _domain = domain;
         _entities = domain.Types.OfType<Entity>().ToList();
@@ -144,10 +142,6 @@ public sealed partial class DbContextGenerator {
             Types: [contextType],
             TopLevelStatements: null
         );
-
-        // Allow storage emitter to decorate the tree (no-op when null)
-        if (_emitter != null)
-            return _emitter.EmitDbContext(unit, _storageModel);
 
         return unit;
     }

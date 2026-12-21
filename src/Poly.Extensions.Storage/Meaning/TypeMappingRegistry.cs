@@ -12,6 +12,7 @@ namespace Poly.Extensions.Storage;
 public sealed class TypeMappingRegistry : ICloneable, IDomainTypeSpelling {
     private readonly Dictionary<string, string> _sqlOverrides = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _clrOverrides = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _declaredTypeRequired = new(StringComparer.OrdinalIgnoreCase);
     private readonly DomainTypeMap _words;
     private readonly ITypeSystem? _target;
     private bool _complete;
@@ -30,6 +31,8 @@ public sealed class TypeMappingRegistry : ICloneable, IDomainTypeSpelling {
             _sqlOverrides[pair.Key] = pair.Value;
         foreach (var pair in source._clrOverrides)
             _clrOverrides[pair.Key] = pair.Value;
+        foreach (var domainType in source._declaredTypeRequired)
+            _declaredTypeRequired.Add(domainType);
         _complete = source._complete;
     }
 
@@ -43,6 +46,9 @@ public sealed class TypeMappingRegistry : ICloneable, IDomainTypeSpelling {
         ArgumentException.ThrowIfNullOrWhiteSpace(domainType);
         if (_sqlOverrides.TryGetValue(domainType, out var sqlType))
             return sqlType;
+        if (_declaredTypeRequired.Contains(domainType))
+            throw new InvalidOperationException(
+                $"The storage type map requires a declared column type for domain type '{domainType}'.");
         if (_complete)
             throw new InvalidOperationException(
                 $"The complete storage type map has no SQL column type for domain type '{domainType}'.");
@@ -94,6 +100,21 @@ public sealed class TypeMappingRegistry : ICloneable, IDomainTypeSpelling {
         ArgumentException.ThrowIfNullOrWhiteSpace(domainType);
         ArgumentException.ThrowIfNullOrWhiteSpace(sqlColumnType);
         _sqlOverrides[domainType] = sqlColumnType;
+    }
+
+    /// <summary>
+    /// Marks a domain type as requiring an explicit <c>column("NAME", "TYPE")</c> declaration on this
+    /// dialect: no default SQL type holds the primitive's value range losslessly.
+    /// </summary>
+    public void RequireDeclaredSqlColumnType(string domainType) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(domainType);
+        _declaredTypeRequired.Add(domainType);
+    }
+
+    /// <summary>True when <paramref name="domainType"/> requires a declared column type on this dialect.</summary>
+    public bool RequiresDeclaredSqlColumnType(string domainType) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(domainType);
+        return _declaredTypeRequired.Contains(domainType);
     }
 
     /// <summary>Registers a per-key override for CLR type names. Last call wins.</summary>

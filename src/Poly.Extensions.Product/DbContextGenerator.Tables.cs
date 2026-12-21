@@ -18,7 +18,7 @@ public sealed partial class DbContextGenerator {
     /// <summary>Builds Syntax IR for a single entity's OnModelCreating config block.</summary>
     private Node BuildEntityConfig(Entity entity) {
         var store = GetStorageEntity(entity);
-        var tableName = EmitTableName(entity, store);
+        var tableName = store.TableName;
 
         // Lambda parameter: b
         var bParam = new Parameter("b");
@@ -85,15 +85,6 @@ public sealed partial class DbContextGenerator {
         bodyNodes.Add(new Invoke(new Member(concurrencyToken, "HasDefaultValue"), new Constant(0L)));
 
         // Column configurations
-        // A unique text column whose mapped type is unbounded cannot be an index key on the provider that
-        // declares it (SQL Server: nvarchar(max) → error 1919). Refuse the schema at generation, with what to
-        // write, rather than emit DDL the database rejects — and never invent a length the model does not
-        // state (#627).
-        foreach (var unbounded in store.Columns.Where(IsUnindexableUniqueText))
-            throw new InvalidOperationException(
-                $"Column '{entity.Name}.{unbounded.Name}' is unique but has no length: a {unbounded.ColumnType} column "
-                + "cannot be a unique index key on this provider. Give the property a length, for example length(1, 255).");
-
         foreach (var col in store.Columns)
             bodyNodes.Add(BuildColumnConfigNode(bParam, col));
 
@@ -237,29 +228,12 @@ public sealed partial class DbContextGenerator {
         );
     }
 
-    /// <summary>
-    /// Default storage table is <c>Name + "s"</c> (<c>Opportunitys</c>). The host
-    /// emits the English plural unless <c>table("…")</c> overrode the name.
-    /// </summary>
-    private static string EmitTableName(Entity entity, StorageEntity store) =>
-        string.Equals(store.TableName, entity.Name + "s", StringComparison.Ordinal)
-            ? Pluralize(entity.Name)
-            : store.TableName;
-
     /// <summary>The shadow key's EF property name, shared with the create route's <c>Location</c> (#589).</summary>
     internal static string ShadowKeyName(Entity entity, StorageEntity store) {
         var taken = entity.Properties.Any(p => p.Name == "Id")
             || store.Columns.Any(c => c.Name == "Id");
         return taken ? "PolyId" : "Id";
     }
-
-    /// <summary>A <c>unique</c> Text column whose provider type is unbounded (<c>nvarchar(max)</c>): no such
-    /// provider can use it as an index key, so the schema is refused at generation (#627).</summary>
-    private static bool IsUnindexableUniqueText(StorageColumn col) =>
-        col.IsUnique
-        && col.MaxLength is null
-        && col.DomainType is "Text" or "String"
-        && col.ColumnType.EndsWith("(max)", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The shadow column the optimistic-concurrency token lives in: <c>Version</c>, or the first <c>PolyVersion</c>,

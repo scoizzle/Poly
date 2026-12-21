@@ -197,7 +197,6 @@ public sealed partial class MinimalApiGenerator {
 /// never child-entity routes.
 /// </summary>
 public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
-    private readonly IStorageSyntaxEmitter? _emitter;
     private readonly string? _vendorOverride;
 
     /// <summary>
@@ -206,10 +205,7 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
     /// Program.cs provider selection. When null, the vendor is the first of those ids the
     /// domain lists, resolved at contribute time.
     /// </summary>
-    public MinimalApiHostArtifactContributor(
-        IStorageSyntaxEmitter? emitter = null,
-        string? vendor = null) {
-        _emitter = emitter;
+    public MinimalApiHostArtifactContributor(string? vendor = null) {
         _vendorOverride = vendor;
     }
 
@@ -237,7 +233,7 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
         RequireHttpActionsInModule(domain, analysis, catalog);
 
         var dbContextName = $"{domain.Name}DbContext";
-        var apiGen = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate, _emitter, vendor,
+        var apiGen = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate, vendor,
             new CatalogIndex(catalog));
         var httpGen = new HttpFileGenerator(domain, analysis, storage, behavior, aggregate);
         var programUnit = apiGen.TryGenerateCompilationUnit(dbContextName);

@@ -63,7 +63,8 @@ public sealed class StorageEntity {
         SubscriptionLists = subscriptionLists;
         if (tableName is not null && string.IsNullOrWhiteSpace(tableName))
             throw new ArgumentException("Table name must be non-empty when provided.", nameof(tableName));
-        TableName = tableName ?? Name + "s";
+        TableNameIsDeclared = tableName is not null;
+        TableName = tableName ?? Pluralizer.Pluralize(Name);
     }
 
     /// <summary>The source domain entity.</summary>
@@ -72,8 +73,12 @@ public sealed class StorageEntity {
     /// <summary>Entity name (also the table/collection name basis).</summary>
     public string Name => Source.Name;
 
-    /// <summary>Physical table name. Defaults to <c>Name + "s"</c>; overridable via <c>table("…")</c>.</summary>
+    /// <summary>Physical table name: the English plural of <see cref="Name"/> unless
+    /// declared with <c>table("…")</c>. This is the name emitted to the database.</summary>
     public string TableName { get; init; }
+
+    /// <summary>True when <c>table("…")</c> declared <see cref="TableName"/> explicitly.</summary>
+    public bool TableNameIsDeclared { get; init; }
 
     /// <summary>
     /// The unique index over the entity's declared <c>key(...)</c> designation (#405), in key
@@ -147,7 +152,8 @@ public sealed class StorageColumn {
         int? maxLength,
         string? columnName = null,
         ValueRange? verifiedRange = null,
-        bool isRangeVerified = false) {
+        bool isRangeVerified = false,
+        bool isColumnTypeDeclared = false) {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(columnType);
         ArgumentException.ThrowIfNullOrWhiteSpace(clrTypeName);
@@ -165,6 +171,7 @@ public sealed class StorageColumn {
         MaxLength = maxLength;
         VerifiedRange = verifiedRange;
         IsRangeVerified = isRangeVerified;
+        IsColumnTypeDeclared = isColumnTypeDeclared;
     }
 
     public Property Source { get; }
@@ -178,6 +185,13 @@ public sealed class StorageColumn {
     public string DomainType => Source.Type.TypeName;
     public string ClrTypeName { get; init; }
     public string ColumnType { get; init; }
+
+    /// <summary>True when <see cref="ColumnType"/> came from an explicit <c>column("NAME", "TYPE")</c>
+    /// annotation rather than the type map.</summary>
+    public bool IsColumnTypeDeclared { get; init; }
+
+    /// <summary>The declared upper length bound, or null when the property declares none (including an
+    /// open-ended <c>length(n, )</c>, which is never stored as <see cref="int.MaxValue"/>).</summary>
     public int? MaxLength { get; init; }
 
     /// <summary>The analysis-verified value envelope for the column: non-null only when the

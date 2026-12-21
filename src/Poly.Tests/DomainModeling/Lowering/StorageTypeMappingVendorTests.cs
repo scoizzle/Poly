@@ -46,7 +46,6 @@ public class StorageTypeMappingVendorTests {
             ["Int32"] = "int",
             ["Boolean"] = "bit",
             ["Bool"] = "bit",
-            ["Decimal"] = "decimal(18,2)",
             ["Float"] = "float",
             ["Double"] = "float",
             ["Guid"] = "uniqueidentifier",
@@ -58,8 +57,8 @@ public class StorageTypeMappingVendorTests {
             ["DateOnly"] = "date",
             ["Time"] = "time",
             ["TimeOnly"] = "time",
-            ["Duration"] = "time",
-            ["TimeSpan"] = "time",
+            ["Duration"] = "bigint",
+            ["TimeSpan"] = "bigint",
         }, SqlServerDefaults.ApplyTypeMaps);
     }
 
@@ -75,7 +74,7 @@ public class StorageTypeMappingVendorTests {
             ["Boolean"] = "tinyint(1)",
             ["Bool"] = "tinyint(1)",
             ["Decimal"] = "decimal(65,30)",
-            ["Float"] = "float",
+            ["Float"] = "double",
             ["Double"] = "double",
             ["Guid"] = "char(36)",
             ["Uuid"] = "char(36)",
@@ -86,8 +85,8 @@ public class StorageTypeMappingVendorTests {
             ["DateOnly"] = "date",
             ["Time"] = "time",
             ["TimeOnly"] = "time",
-            ["Duration"] = "time(6)",
-            ["TimeSpan"] = "time(6)",
+            ["Duration"] = "bigint",
+            ["TimeSpan"] = "bigint",
         }, MySqlDefaults.ApplyTypeMaps);
     }
 
@@ -147,7 +146,15 @@ public class StorageTypeMappingVendorTests {
         SqlServerDefaults.ApplyTypeMaps(registry);
         var clone = registry.Clone();
         Assert.Throws<InvalidOperationException>(() => clone.ToSqlColumnType("NotADomainWord"));
-        await Assert.That(clone.ToSqlColumnType("Duration")).IsEqualTo("time");
+        await Assert.That(clone.ToSqlColumnType("Duration")).IsEqualTo("bigint");
+    }
+
+    [Test]
+    public async Task SqlServerDecimal_RequiresADeclaredColumnType() {
+        var registry = new TypeMappingRegistry();
+        SqlServerDefaults.ApplyTypeMaps(registry);
+        await Assert.That(registry.RequiresDeclaredSqlColumnType("Decimal")).IsTrue();
+        Assert.Throws<InvalidOperationException>(() => registry.ToSqlColumnType("Decimal"));
     }
 
     [Test]
@@ -157,14 +164,16 @@ public class StorageTypeMappingVendorTests {
     }
 
     [Test]
-    public async Task SqlServerCompile_DurationProperty_EmitsTimeNotInterval() {
+    public async Task SqlServerCompile_DurationProperty_EmitsBigintTicksNotTime() {
         var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .Compile(DurationDomain("sqlserver"), CompileMode.Db, DbmsPack.SqlServer);
 
         await Assert.That(result.Success).IsTrue().Because(string.Join("; ", result.Errors ?? []));
         var db = result.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
-        await Assert.That(db).Contains("x.Length).HasColumnName(\"length\").HasColumnType(\"time\")");
+        await Assert.That(db).Contains(
+            "x.Length).HasColumnName(\"length\").HasColumnType(\"bigint\").HasConversion(v => v.Ticks, v => new TimeSpan(v))");
         await Assert.That(db).DoesNotContain("interval");
+        await Assert.That(db).DoesNotContain("\"time\"");
     }
 
     [Test]
@@ -190,7 +199,7 @@ public class StorageTypeMappingVendorTests {
     }
 
     [Test]
-    public async Task MySqlCompile_DurationProperty_EmitsTime6NotInterval() {
+    public async Task MySqlCompile_DurationProperty_EmitsBigintTicksNotTime() {
         var catalog = new LibraryCatalog()
             .With(new MySqlLibrary(new DbContextArtifactContributor()))
             .WithTargetTypeSystem(CSharpTypeSystem.Shared);
@@ -200,7 +209,9 @@ public class StorageTypeMappingVendorTests {
         await Assert.That(compiled.Succeeded).IsTrue()
             .Because(string.Join("; ", compiled.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
         var db = compiled.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
-        await Assert.That(db).Contains("x.Length).HasColumnName(\"length\").HasColumnType(\"time(6)\")");
+        await Assert.That(db).Contains(
+            "x.Length).HasColumnName(\"length\").HasColumnType(\"bigint\").HasConversion(v => v.Ticks, v => new TimeSpan(v))");
         await Assert.That(db).DoesNotContain("interval");
+        await Assert.That(db).DoesNotContain("time(6)");
     }
 }

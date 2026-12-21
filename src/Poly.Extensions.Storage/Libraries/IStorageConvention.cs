@@ -22,6 +22,12 @@ public interface IStorageConvention {
     StorageColumn? ProjectColumn(Property property, StorageColumn baseline);
 
     /// <summary>
+    /// True when the pack can index this final column as a unique key. The vendor pack owns what its
+    /// dialect can index; the default (and SQLite) allow every unique column.
+    /// </summary>
+    bool IsUniqueKeyIndexable(StorageColumn column) => true;
+
+    /// <summary>
     /// Validates the final projected entity after every convention has projected it.
     /// Throws when the final table or column names violate a store rule (fail closed).
     /// </summary>

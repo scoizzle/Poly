@@ -1208,6 +1208,9 @@ public partial class MinimalApiGeneratorTests {
     [Arguments("a navigation is removed", Tally1 + "}\nOwner: entity {\n  Code: Text unique\n  tallies: many Tally\n}", Tally1 + "}\nOwner: entity {\n  Code: Text unique\n}")]
     [Arguments("a link becomes owned", Tally1 + "}\nOwner: entity {\n  Code: Text unique\n  tallies: many Tally\n}", Tally1 + "}\nOwner: entity {\n  Code: Text unique\n  tallies: many owned Tally\n}")]
     [Arguments("an entity is removed", Tally1 + "}\nOther: entity {\n  Code: Text unique\n}", Tally1 + "}")]
+    [Arguments("an enum reorder", "Level: enum { Low, High }\n" + Tally1 + "  Kind: Level optional\n}", "Level: enum { High, Low }\n" + Tally1 + "  Kind: Level optional\n}")]
+    [Arguments("an enum member inserted", "Level: enum { Low, High }\n" + Tally1 + "  Kind: Level optional\n}", "Level: enum { Low, Medium, High }\n" + Tally1 + "  Kind: Level optional\n}")]
+    [Arguments("a stage reorder", Tally1 + "  Open: stage { Close: action { transition to Done } }\n  Done: stage { }\n}", Tally1 + "  Done: stage { }\n  Open: stage { Close: action { transition to Done } }\n}")]
     public async Task SchemaId_BetweenTwoDocuments_Differs(string change, string a, string b) {
         await Assert.That(SchemaIdOf(CounterHeader + b)).IsNotEqualTo(SchemaIdOf(CounterHeader + a)).Because(change);
     }
@@ -1293,7 +1296,8 @@ public partial class MinimalApiGeneratorTests {
             .Compile(poly, "Counter.poly", CancellationToken.None).Files.Single(f => f.FileName == "CounterDbContext.cs").Source;
         var input = GeneratorFor(poly).SchemaIdInput();
         var body = input.Split('\n').Skip(1).TakeWhile(l => !l.StartsWith("column ", StringComparison.Ordinal)
-            && !l.StartsWith("stage ", StringComparison.Ordinal) && !l.StartsWith("navigation ", StringComparison.Ordinal));
+            && !l.StartsWith("stage ", StringComparison.Ordinal) && !l.StartsWith("navigation ", StringComparison.Ordinal)
+            && !l.StartsWith("enum ", StringComparison.Ordinal) && !l.StartsWith("stage-enum ", StringComparison.Ordinal));
 
         await Assert.That(WithoutWhitespace(emitted)).Contains(WithoutWhitespace(string.Join("\n", body)));
     }

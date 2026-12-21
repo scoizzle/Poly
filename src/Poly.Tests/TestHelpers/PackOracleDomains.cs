@@ -1199,6 +1199,22 @@ public static class PackOracleDomains {
         """,
         "/api/readings");
 
+    /// <summary>#1330: keyword-named length and range columns emit quoted SQLite CHECKs, so
+    /// EnsureCreated creates the schema and the host boots. It stays out of <see cref="All"/>.</summary>
+    public static PackOracleDomain KeywordChecks1330 { get; } = new(
+        "KeywordChecks1330",
+        """
+        domain Keywords
+        uses sqlite
+        uses http
+
+        Item: entity {
+          Group: Text length(3, 3)
+          Order: Number range(0, 10)
+        }
+        """,
+        "/api/items");
+
     public static IReadOnlyList<PackOracleDomain> All { get; } =
         [Inventory588, Logistics559, Warehouse620, Inventory626, Desk658, Tally653, Fulfillment675];
 

@@ -77,6 +77,19 @@ public sealed class StorageLibrarySelectionRule : ILibrarySelectionRule {
         var other = ids.Exists(id =>
             !string.Equals(id, PersistenceEmitLibrary.LibraryId, StringComparison.Ordinal)
             && providers.Contains(id, StringComparer.Ordinal));
+        // A host's DbmsPack (when it names a real vendor) and a vendor the document names are one
+        // fact; conflicting guesses are refused instead of silently serving the document's DbContext
+        // through the host pack's provider. Generic persistence is not a vendor and never conflicts.
+        if (fromDocument
+            && !string.Equals(vendor, PersistenceEmitLibrary.LibraryId, StringComparison.Ordinal)) {
+            var conflicting = ids.FirstOrDefault(id =>
+                !string.Equals(id, PersistenceEmitLibrary.LibraryId, StringComparison.Ordinal)
+                && !string.Equals(id, vendor, StringComparison.Ordinal)
+                && providers.Contains(id, StringComparer.Ordinal));
+            if (conflicting is not null)
+                throw new InvalidOperationException(
+                    $"Host storage vendor '{vendor}' conflicts with the document's storage vendor '{conflicting}'.");
+        }
         if (other) {
             var vendorIsPersistence = string.Equals(vendor, PersistenceEmitLibrary.LibraryId, StringComparison.Ordinal);
             if (persistence >= 0 && (!fromDocument || !vendorIsPersistence))

@@ -28,6 +28,7 @@ public sealed partial class MinimalApiGenerator {
     private readonly Dictionary<string, EntityStructureMetadata> _entityStructureLookup;
     private readonly CatalogIndex? _catalog;
     private readonly AnalysisResult _analysis;
+    private readonly Lazy<IReadOnlyList<ApiRoute>> _routes;
 
     private readonly string? _vendor;
 
@@ -36,7 +37,12 @@ public sealed partial class MinimalApiGenerator {
 
     /// <summary>The providers whose database enforces the unique index the model declares. The InMemory
     /// fallback enforces no index, so it has no refusal to map.</summary>
-    private bool EnforcesUniqueIndex => _vendor is "sqlite" or "sqlserver";
+    private bool EnforcesUniqueIndex => _vendor switch {
+        "sqlite" or "sqlserver" => true,
+        null => false,
+        _ => throw new InvalidOperationException(
+            $"Unknown host storage vendor '{_vendor}'; the Minimal API host supports 'sqlite' and 'sqlserver' (or no vendor for in-memory)."),
+    };
 
     /// <param name="catalog">
     /// The lowered module the host reads. Without one (shape-only generation, a few tests) there is nothing to read, so an action
@@ -67,7 +73,18 @@ public sealed partial class MinimalApiGenerator {
             .Where(x => x.Metadata is not null)
             .ToDictionary(x => x.Name, x => x.Metadata!, StringComparer.Ordinal);
         _actionDtoCollisions = new Lazy<HashSet<string>>(ComputeActionDtoCollisions);
+        _routes = new Lazy<IReadOnlyList<ApiRoute>>(() =>
+            ApiRouteTable.Build(_domain, _analysis, _storageModel, behaviorModel, aggregateModel, GetActionDtoName));
     }
+
+    internal IReadOnlyList<ApiRoute> Routes => _routes.Value;
+
+    private ApiRoute RouteFor(ApiRouteKind kind, Entity entity, string? action = null) =>
+        Routes.FirstOrDefault(route => route.Kind == kind
+            && ReferenceEquals(route.Entity, entity)
+            && (action is null || string.Equals(route.ActionName, action, StringComparison.Ordinal)))
+        ?? throw new InvalidOperationException(
+            $"No generated route {kind} for entity '{entity.Name}'" + (action is null ? "." : $" action '{action}'."));
 
     /// <summary>Action DTO type name for an endpoint contract: <c>{Action}Dto</c>, or
     /// <c>{Entity}{Action}Dto</c> when the plain name collides (see
@@ -105,6 +122,9 @@ public sealed partial class MinimalApiGenerator {
     /// <summary>True when the entity's POST body carries at least one member: any scalar create slot, or a
     /// Required link. False means the route takes no body at all: a record with no members is a parameter no
     /// client can set, and emitting it undeclared is a compile error (#641).</summary>
+    internal static bool HasCreateDto(Entity entity, IReadOnlyList<CreateSlot> slots) =>
+        slots.Any(s => s.Shape == CreateSlotShape.Scalar) || slots.Any(IsRequiredLink);
+
     private bool HasCreateDto(Entity entity) =>
         GetCreateSlots(entity).Any(s => s.Shape == CreateSlotShape.Scalar) || GetRequiredLinkSlots(entity).Count > 0;
 
@@ -181,19 +201,19 @@ public sealed partial class MinimalApiGenerator {
         return new Block(list, locals);
     }
 
-    private static string Pluralize(string name) => Pluralizer.Pluralize(name);
-    private static string ToCamelCase(string name) => DomainTypeMapping.ToCamelCase(name);
-    private static string Pascalize(string name) => DomainTypeMapping.ToPascalCase(name);
+    internal static string Pluralize(string name) => Pluralizer.Pluralize(name);
+    internal static string ToCamelCase(string name) => DomainTypeMapping.ToCamelCase(name);
+    internal static string Pascalize(string name) => DomainTypeMapping.ToPascalCase(name);
 
     /// <summary>Action DTO member: PascalCase, like an entity DTO. An entity ref is the id string.</summary>
-    private static string ActionDtoPropertyName(BehaviorParameter param) =>
+    internal static string ActionDtoPropertyName(BehaviorParameter param) =>
         param.IsEntityRef ? Pascalize(param.Name) + "Id" : Pascalize(param.Name);
 
     /// <summary>
     /// When parent and child share a key token (both shadow <c>id</c>), the child
     /// route/param becomes <c>{entity}{Key}</c> so ASP.NET does not see two <c>{id}</c>.
     /// </summary>
-    private static string DistinctChildKeyParam(string parentKey, string childKey, string childEntityName) {
+    internal static string DistinctChildKeyParam(string parentKey, string childKey, string childEntityName) {
         if (!string.Equals(parentKey, childKey, StringComparison.OrdinalIgnoreCase))
             return childKey;
         return ToCamelCase(childEntityName) + Pascalize(childKey);

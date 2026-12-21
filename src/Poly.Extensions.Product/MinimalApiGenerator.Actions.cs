@@ -28,7 +28,7 @@ public sealed partial class MinimalApiGenerator {
             string? backReference = null;
             IReadOnlySet<string> parentLoaded = new HashSet<string>();
 
-            string actionRoute;
+            var actionRoute = RouteFor(ApiRouteKind.Action, entity, ia.Name).Template;
             string routeKeyName;
             List<Parameter> actionParams = [];
             List<Node> preActionNodes = [];
@@ -42,10 +42,6 @@ public sealed partial class MinimalApiGenerator {
                 var pascalRel = Pascalize(relNameRaw);
                 var childKeyParam = DistinctChildKeyParam(pKeyName, keyName, entity.Name);
                 var isCollection = IsCollectionNavigation(pStore, pascalRel);
-                var parentRoute = $"/api/{Pluralize(pEntity.Name).ToLowerInvariant()}/{{{pKeyName}}}/{ToCamelCase(relNameRaw).ToLowerInvariant()}";
-                actionRoute = isCollection
-                    ? $"{parentRoute}/{{{childKeyParam}}}/{ToCamelCase(ia.Name).ToLowerInvariant()}"
-                    : $"{parentRoute}/{ToCamelCase(ia.Name).ToLowerInvariant()}";
                 routeKeyName = isCollection ? childKeyParam : pKeyName;
                 actionParams.Add(new Parameter(pKeyName, ClrTypeNode(pKeyType)));
                 if (isCollection)
@@ -89,8 +85,6 @@ public sealed partial class MinimalApiGenerator {
                 }
             }
             else {
-                var baseRoute = $"/api/{Pluralize(entity.Name).ToLowerInvariant()}";
-                actionRoute = $"{baseRoute}/{{{keyName}}}/{ToCamelCase(ia.Name).ToLowerInvariant()}";
                 routeKeyName = keyName;
                 actionParams.Add(new Parameter(keyName, ClrTypeNode(keyType)));
                 if (ia.Parameters.Count > 0)

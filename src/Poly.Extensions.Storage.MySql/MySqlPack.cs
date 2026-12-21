@@ -44,24 +44,10 @@ internal sealed class MySqlUniqueKeyConvention : IStorageConvention {
 
     public StorageColumn? ProjectColumn(Property property, StorageColumn baseline) => null;
 
+    public StorageDialect Dialect => MySqlDefaults.Dialect;
+
     public bool IsUniqueKeyIndexable(StorageColumn column) {
         ArgumentNullException.ThrowIfNull(column);
-        if (!column.IsUnique)
-            return true;
-        if (column.IsColumnTypeDeclared)
-            return !IsUnbounded(column.ColumnType);
-        if (column.DomainType is "Text" or "String")
-            return column.MaxLength is not null;
-        return !IsUnbounded(column.ColumnType);
+        return Dialect.IsUniqueKeyIndexable(column);
     }
-
-    private static bool IsUnbounded(string columnType) =>
-        string.Equals(columnType, "longtext", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(columnType, "mediumtext", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(columnType, "text", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(columnType, "tinytext", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(columnType, "blob", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(columnType, "mediumblob", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(columnType, "longblob", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(columnType, "tinyblob", StringComparison.OrdinalIgnoreCase);
 }

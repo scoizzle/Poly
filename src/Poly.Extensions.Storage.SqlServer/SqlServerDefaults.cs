@@ -12,6 +12,29 @@ namespace Poly.Extensions.Storage.SqlServer;
 /// Load via <c>builder.Load(new SqlServerLibrary())</c>.
 /// </summary>
 public static class SqlServerDefaults {
+    /// <summary>SQL Server's dialect facts: T-SQL length/cast expressions, schema-scoped table-qualified
+    /// constraint names, and unbounded text/binary not indexable as unique keys.</summary>
+    public static StorageDialect Dialect { get; } = new("sqlserver") {
+        LengthAtLeastSql = static (column, min) => $"DATALENGTH({column}) >= {min}",
+        LengthAtMostSql = static (column, max) => $"LEN({column} + N'.') - 1 <= {max}",
+        StoresNumberAsText = StorageDialect.IsTextStoredNumeric,
+        TextStoredNumberIsComparable = false,
+        ConstraintNameFor = static (table, column, suffix) => $"CK_{table}_{column}{suffix}",
+        UniqueKeyIndexable = static column => {
+            if (!column.IsUnique)
+                return true;
+            if (column.IsColumnTypeDeclared)
+                return !IsUnbounded(column.ColumnType);
+            if (column.DomainType is "Text" or "String")
+                return column.MaxLength is not null;
+            return !IsUnbounded(column.ColumnType);
+        },
+    };
+
+    private static bool IsUnbounded(string columnType) =>
+        string.Equals(columnType, "nvarchar(max)", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(columnType, "varbinary(max)", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Registers SQL Server type-map overrides on the given registry.
     /// </summary>

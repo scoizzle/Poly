@@ -11,6 +11,36 @@ namespace Poly.Extensions.Storage.MySql;
 /// Load via <c>builder.Load(new MySqlLibrary())</c>.
 /// </summary>
 public static class MySqlDefaults {
+    /// <summary>MySQL's dialect facts: backtick identifiers, LENGTH/CHAR_LENGTH checks, schema-scoped
+    /// table-qualified constraint names, and unbounded text/blob not indexable as unique keys.</summary>
+    public static StorageDialect Dialect { get; } = new("mysql") {
+        IdentifierQuoter = static name => "`" + name.Replace("`", "``", StringComparison.Ordinal) + "`",
+        LengthAtLeastSql = static (column, min) => $"LENGTH({column}) >= {min}",
+        LengthAtMostSql = static (column, max) => $"CHAR_LENGTH({column}) <= {max}",
+        StoresNumberAsText = StorageDialect.IsTextStoredNumeric,
+        TextStoredNumberIsComparable = false,
+        ConstraintNameFor = static (table, column, suffix) => $"CK_{table}_{column}{suffix}",
+        UniqueKeyIndexable = static column => {
+            if (!column.IsUnique)
+                return true;
+            if (column.IsColumnTypeDeclared)
+                return !IsUnbounded(column.ColumnType);
+            if (column.DomainType is "Text" or "String")
+                return column.MaxLength is not null;
+            return !IsUnbounded(column.ColumnType);
+        },
+    };
+
+    private static bool IsUnbounded(string columnType) =>
+        string.Equals(columnType, "longtext", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(columnType, "mediumtext", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(columnType, "text", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(columnType, "tinytext", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(columnType, "blob", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(columnType, "mediumblob", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(columnType, "longblob", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(columnType, "tinyblob", StringComparison.OrdinalIgnoreCase);
+
     public static void ApplyTypeMaps(TypeMappingRegistry registry) {
         ArgumentNullException.ThrowIfNull(registry);
 

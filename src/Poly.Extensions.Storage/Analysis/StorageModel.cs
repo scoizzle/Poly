@@ -19,7 +19,10 @@ public sealed record StorageModel(
     string DomainName,
     IReadOnlyList<StorageEntity> Entities,
     IReadOnlyList<StorageRelationship> Relationships
-);
+) {
+    /// <summary>The storage pack's SQL dialect facts; generic/SQLite-compatible when no vendor dialect was loaded.</summary>
+    public StorageDialect Dialect { get; init; } = StorageDialect.Generic;
+}
 
 /// <summary>
 /// Storage-level view of an entity — how it maps to a persistent store.

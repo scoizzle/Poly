@@ -27,6 +27,9 @@ public interface IStorageConvention {
     /// </summary>
     bool IsUniqueKeyIndexable(StorageColumn column) => true;
 
+    /// <summary>The vendor SQL dialect this convention supplies, or null for a non-dialect convention.</summary>
+    StorageDialect? Dialect => null;
+
     /// <summary>
     /// Validates the final projected entity after every convention has projected it.
     /// Throws when the final table or column names violate a store rule (fail closed).

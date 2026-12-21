@@ -544,9 +544,9 @@ public class DbContextGeneratorTests {
 
         var checks = OnModelCreating(domain).FindInvocations("HasCheckConstraint");
         await Assert.That(checks.Count).IsEqualTo(1);
-        await Assert.That(((Constant)checks[0].Arguments[0]).Value).IsEqualTo("CK_code_length");
+        await Assert.That(((Constant)checks[0].Arguments[0]).Value).IsEqualTo("CK_Items_code_length");
         await Assert.That(((Constant)checks[0].Arguments[1]).Value)
-            .IsEqualTo("length(CAST(code AS BLOB)) >= 2 AND length(code) <= 80");
+            .IsEqualTo("length(CAST(\"code\" AS BLOB)) >= 2 AND length(\"code\") <= 80");
     }
 
     /// <summary>#563: the CHECK is built from the property's <c>LengthConstraint</c>, not from

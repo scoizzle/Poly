@@ -120,7 +120,7 @@ public class DomainExtensionSeedingTests {
     [Test]
     public async Task Compile_VendorDropsPersistence_LaterAuthoredPinsFollowTheirId() {
         var result = SqliteVendorCompiler().Analyze(
-            "domain D\nuses persistence\nuses stripe 2024-11-20\nuses sqlserver\n", "p.poly");
+            "domain D\nuses persistence\nuses stripe 2024-11-20\nuses sqlite\n", "p.poly");
 
         await Assert.That(result.Diagnostics.Any(d => d.Message.Contains("pinned to '2024-11-20' on `uses stripe`")))
             .IsTrue().Because(string.Join("; ", result.Diagnostics.Select(d => d.Message)));

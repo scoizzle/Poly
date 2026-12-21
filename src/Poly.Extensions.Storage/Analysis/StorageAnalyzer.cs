@@ -37,6 +37,7 @@ public sealed class StorageAnalyzer {
     private readonly AnalysisResult? _analysis;
     private readonly TypeMappingRegistry _typeMaps;
     private readonly IReadOnlyList<IStorageConvention> _conventions;
+    private readonly StorageDialect _dialect;
 
     public StorageAnalyzer(
         Domain domain,
@@ -49,6 +50,8 @@ public sealed class StorageAnalyzer {
         _context = context;
         _typeMaps = typeMaps ?? new TypeMappingRegistry();
         _conventions = conventions ?? [];
+        _dialect = _conventions.Select(static convention => convention.Dialect).FirstOrDefault(static dialect => dialect is not null)
+            ?? StorageDialect.Generic;
         _valueTypeNames = domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>()
             .Select(v => v.Name)
             .ToHashSet(StringComparer.Ordinal);
@@ -91,7 +94,7 @@ public sealed class StorageAnalyzer {
             storageEntities.Add(BuildStorageEntity(entity, aggLookup, topology));
 
         var rels = _relationships.Select(r => new StorageRelationship(r)).ToList();
-        return new StorageModel(_domain.Name, storageEntities, rels);
+        return new StorageModel(_domain.Name, storageEntities, rels) { Dialect = _dialect };
     }
 
     /// <summary>Recognised annotation keywords for storage facets.</summary>

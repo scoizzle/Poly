@@ -19,25 +19,14 @@ public sealed class SqlServerIdentifierConvention : IStorageConvention {
     /// <summary>Projection is identity; limits are checked on final names by <see cref="Validate"/>.</summary>
     public StorageColumn? ProjectColumn(Property property, StorageColumn baseline) => null;
 
-    /// <summary>
-    /// SQL Server cannot index <c>nvarchar(max)</c> or <c>varbinary(max)</c> as a unique key (error 1919).
-    /// A length-bounded Text column is emitted as length-bearing (EF derives <c>nvarchar(n)</c>), and a
-    /// declared bounded type is the author's own choice; every other unique column is indexable.
-    /// </summary>
+    /// <summary>The SQL Server dialect facts this convention also carries.</summary>
+    public StorageDialect Dialect => SqlServerDefaults.Dialect;
+
+    /// <summary>SQL Server cannot index <c>nvarchar(max)</c> or <c>varbinary(max)</c> as a unique key (error 1919).</summary>
     public bool IsUniqueKeyIndexable(StorageColumn column) {
         ArgumentNullException.ThrowIfNull(column);
-        if (!column.IsUnique)
-            return true;
-        if (column.IsColumnTypeDeclared)
-            return !IsUnbounded(column.ColumnType);
-        if (column.DomainType is "Text" or "String")
-            return column.MaxLength is not null;
-        return !IsUnbounded(column.ColumnType);
+        return Dialect.IsUniqueKeyIndexable(column);
     }
-
-    private static bool IsUnbounded(string columnType) =>
-        string.Equals(columnType, "nvarchar(max)", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(columnType, "varbinary(max)", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Rejects final table and column names exceeding 128 characters.</summary>
     public void Validate(StorageEntity entity) {

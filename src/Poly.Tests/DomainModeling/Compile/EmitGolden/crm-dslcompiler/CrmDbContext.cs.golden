@@ -76,8 +76,8 @@ internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
 });
         modelBuilder.Entity<Product>(b => {
     b.ToTable("Products", t => {
-    t.HasCheckConstraint("CK_listPrice", "CAST(\"listPrice\" AS REAL) >= 0.0 AND CAST(\"listPrice\" AS REAL) <= 100000000.0");
-    t.HasCheckConstraint("CK_sku_length", "length(CAST(sku AS BLOB)) >= 3 AND length(sku) <= 32");
+    t.HasCheckConstraint("CK_Products_listPrice", "CAST(\"listPrice\" AS REAL) >= 0.0 AND CAST(\"listPrice\" AS REAL) <= 100000000.0");
+    t.HasCheckConstraint("CK_Products_sku_length", "length(CAST(\"sku\" AS BLOB)) >= 3 AND length(\"sku\") <= 32");
 });
     b.Property<int>("Id");
     b.HasKey("Id");
@@ -122,7 +122,7 @@ internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
 });
         modelBuilder.Entity<Opportunity>(b => {
     b.ToTable("Opportunities", t => {
-    t.HasCheckConstraint("CK_probability", "\"probability\" >= 0 AND \"probability\" <= 100");
+    t.HasCheckConstraint("CK_Opportunities_probability", "\"probability\" >= 0 AND \"probability\" <= 100");
 });
     b.Property<int>("Id");
     b.HasKey("Id");
@@ -175,8 +175,8 @@ internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
 });
         modelBuilder.Entity<Line>(b => {
     b.ToTable("Lines", t => {
-    t.HasCheckConstraint("CK_qty", "\"qty\" >= 1 AND \"qty\" <= 10000");
-    t.HasCheckConstraint("CK_unitPrice", "CAST(\"unitPrice\" AS REAL) >= 0.0 AND CAST(\"unitPrice\" AS REAL) <= 100000000.0");
+    t.HasCheckConstraint("CK_Lines_qty", "\"qty\" >= 1 AND \"qty\" <= 10000");
+    t.HasCheckConstraint("CK_Lines_unitPrice", "CAST(\"unitPrice\" AS REAL) >= 0.0 AND CAST(\"unitPrice\" AS REAL) <= 100000000.0");
 });
     b.Property<int>("Id");
     b.HasKey("Id");
@@ -186,8 +186,8 @@ internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
 });
         modelBuilder.Entity<QuoteLine>(b => {
     b.ToTable("QuoteLines", t => {
-    t.HasCheckConstraint("CK_qty", "\"qty\" >= 1 AND \"qty\" <= 10000");
-    t.HasCheckConstraint("CK_unitPrice", "CAST(\"unitPrice\" AS REAL) >= 0.0 AND CAST(\"unitPrice\" AS REAL) <= 100000000.0");
+    t.HasCheckConstraint("CK_QuoteLines_qty", "\"qty\" >= 1 AND \"qty\" <= 10000");
+    t.HasCheckConstraint("CK_QuoteLines_unitPrice", "CAST(\"unitPrice\" AS REAL) >= 0.0 AND CAST(\"unitPrice\" AS REAL) <= 100000000.0");
 });
     b.Property<int>("Id");
     b.HasKey("Id");

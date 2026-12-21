@@ -18,21 +18,21 @@ public class ProductPackScalarTests {
         var csharp = CSharpTypeSystem.Shared;
         foreach (var type in new[] { typeof(int), typeof(long), typeof(bool), typeof(char), typeof(decimal), typeof(string),
                      typeof(DateTime), typeof(DateOnly), typeof(TimeSpan), typeof(Guid), typeof(byte[]), typeof(nint) })
-            await Assert.That(Poly.Extensions.Product.ActionReadsWalker.IsScalarDefinition(csharp, Clr(type))).IsTrue().Because($"'{type}'");
+            await Assert.That(Poly.Extensions.Product.ProductTypeShape.IsScalarDefinition(csharp, Clr(type))).IsTrue().Because($"'{type}'");
         foreach (var type in new[] { typeof(Uri), typeof(int[]), typeof(DayOfWeek), typeof(int?) })
-            await Assert.That(Poly.Extensions.Product.ActionReadsWalker.IsScalarDefinition(csharp, Clr(type))).IsFalse().Because($"'{type}'");
+            await Assert.That(Poly.Extensions.Product.ProductTypeShape.IsScalarDefinition(csharp, Clr(type))).IsFalse().Because($"'{type}'");
 
-        await Assert.That(Poly.Extensions.Product.ActionReadsWalker.IsScalarDefinition(csharp, new ForeignUnsignedWord())).IsFalse()
+        await Assert.That(Poly.Extensions.Product.ProductTypeShape.IsScalarDefinition(csharp, new ForeignUnsignedWord())).IsFalse()
             .Because("a foreign definition is no C# scalar, though it answers that it is a number");
-        await Assert.That(Poly.Extensions.Product.ActionReadsWalker.IsScalarDefinition(csharp, new LedgerHost().Amount)).IsFalse();
+        await Assert.That(Poly.Extensions.Product.ProductTypeShape.IsScalarDefinition(csharp, new LedgerHost().Amount)).IsFalse();
     }
 
     [Test]
     public async Task Top_IsTheDefinitionCSharpsObjectBinds() {
         var csharp = CSharpTypeSystem.Shared;
-        await Assert.That(Poly.Extensions.Product.ActionReadsWalker.IsTopDefinition(csharp, Clr(typeof(object)))).IsTrue();
-        await Assert.That(Poly.Extensions.Product.ActionReadsWalker.IsTopDefinition(csharp, Clr(typeof(string)))).IsFalse();
-        await Assert.That(Poly.Extensions.Product.ActionReadsWalker.IsTopDefinition(new LedgerHost(), Clr(typeof(object)))).IsFalse()
+        await Assert.That(Poly.Extensions.Product.ProductTypeShape.IsTopDefinition(csharp, Clr(typeof(object)))).IsTrue();
+        await Assert.That(Poly.Extensions.Product.ProductTypeShape.IsTopDefinition(csharp, Clr(typeof(string)))).IsFalse();
+        await Assert.That(Poly.Extensions.Product.ProductTypeShape.IsTopDefinition(new LedgerHost(), Clr(typeof(object)))).IsFalse()
             .Because("a target with no word for object has no top type to match");
     }
 }

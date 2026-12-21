@@ -15,9 +15,6 @@
 ### List sites for account
 GET http://localhost:5201/api/accounts/1/hq
 
-### Get site by id for account
-GET http://localhost:5201/api/accounts/1/hq/1
-
 ### ──────────── Products ────────────
 
 ### List all products
@@ -81,7 +78,7 @@ Content-Type: application/json
 }
 
 ### Action: PlaceHq
-POST http://localhost:5201/api/accounts/1/placeHq
+POST http://localhost:5201/api/accounts/1/placehq
 Content-Type: application/json
 
 {
@@ -90,7 +87,7 @@ Content-Type: application/json
 }
 
 ### Action: AddContact
-POST http://localhost:5201/api/accounts/1/addContact
+POST http://localhost:5201/api/accounts/1/addcontact
 Content-Type: application/json
 
 {
@@ -99,7 +96,7 @@ Content-Type: application/json
 }
 
 ### Action: ConvertLead
-POST http://localhost:5201/api/accounts/1/convertLead
+POST http://localhost:5201/api/accounts/1/convertlead
 Content-Type: application/json
 
 {
@@ -107,7 +104,7 @@ Content-Type: application/json
 }
 
 ### Action: OpenDeal
-POST http://localhost:5201/api/accounts/1/openDeal
+POST http://localhost:5201/api/accounts/1/opendeal
 Content-Type: application/json
 
 {
@@ -119,7 +116,7 @@ Content-Type: application/json
 POST http://localhost:5201/api/accounts/1/archive
 
 ### Action: OpenTicket
-POST http://localhost:5201/api/accounts/1/openTicket
+POST http://localhost:5201/api/accounts/1/openticket
 Content-Type: application/json
 
 {
@@ -152,7 +149,7 @@ GET http://localhost:5201/api/accounts/1/opportunities
 GET http://localhost:5201/api/accounts/1/opportunities/1
 
 ### Action: CompleteOpenWork
-POST http://localhost:5201/api/accounts/1/opportunities/1/completeOpenWork
+POST http://localhost:5201/api/accounts/1/opportunities/1/completeopenwork
 
 ### Action: Propose
 POST http://localhost:5201/api/accounts/1/opportunities/1/propose
@@ -169,7 +166,7 @@ Content-Type: application/json
 }
 
 ### Action: AddLine
-POST http://localhost:5201/api/accounts/1/opportunities/1/addLine
+POST http://localhost:5201/api/accounts/1/opportunities/1/addline
 Content-Type: application/json
 
 {
@@ -178,7 +175,7 @@ Content-Type: application/json
 }
 
 ### Action: QuoteDeal
-POST http://localhost:5201/api/accounts/1/opportunities/1/quoteDeal
+POST http://localhost:5201/api/accounts/1/opportunities/1/quotedeal
 
 ### Action: Commit
 POST http://localhost:5201/api/accounts/1/opportunities/1/commit
@@ -217,7 +214,7 @@ GET http://localhost:5201/api/opportunities/1/quotes
 GET http://localhost:5201/api/opportunities/1/quotes/1
 
 ### Action: AddLine
-POST http://localhost:5201/api/opportunities/1/quotes/1/addLine
+POST http://localhost:5201/api/opportunities/1/quotes/1/addline
 Content-Type: application/json
 
 {

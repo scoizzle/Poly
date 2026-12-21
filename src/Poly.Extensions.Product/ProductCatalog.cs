@@ -21,7 +21,7 @@ namespace Poly.Extensions.Product;
 /// (<c>MySqlRefusal</c>), never silently unknown: the pack ships but has no host provider.
 /// </summary>
 public static class ProductCatalog {
-    public static LibraryCatalog Catalog { get; } = Build(wired: true, hostVendor: null);
+    public static LibraryCatalog Catalog { get; } = Build(wired: true);
 
     /// <summary>The composition root's <c>authoring</c> seed: the storage facet pack's id.</summary>
     internal static IReadOnlyList<string> AuthoringSeed { get; } = Catalog.Seed("authoring");
@@ -50,16 +50,17 @@ public static class ProductCatalog {
     /// document export artifacts only. The MCP harness simulates and exports from this, so a
     /// workspace never emits a DbContext or a Program.cs it did not ask for.
     /// </summary>
-    public static LibraryCatalog Model { get; } = Build(wired: false, hostVendor: null);
+    public static LibraryCatalog Model { get; } = Build(wired: false);
 
     /// <summary>
-    /// A fresh wired catalog. <paramref name="hostVendor"/> pins the vendor the Minimal API host
-    /// emits (<c>sqlite</c>, <c>sqlserver</c>, anything else means the in-memory provider);
-    /// null takes it from the vendor id the domain loads.
+    /// A fresh wired catalog. <c>hostVendor</c> is accepted for the host-compilation factory
+    /// (<see cref="Compilation.HostCompilation"/>) but never becomes the Minimal API provider:
+    /// the provider is the storage vendor the session selected, resolved by the contributor
+    /// from the domain's own loaded libraries (#1338).
     /// </summary>
-    public static LibraryCatalog Create(string? hostVendor = null) => Build(wired: true, hostVendor);
+    public static LibraryCatalog Create(string? hostVendor = null) => Build(wired: true);
 
-    private static LibraryCatalog Build(bool wired, string? hostVendor) {
+    private static LibraryCatalog Build(bool wired) {
         var facets = new StorageFacetLibrary();
         return new LibraryCatalog()
             .With(new TemporalLibrary())
@@ -69,7 +70,7 @@ public static class ProductCatalog {
             .WithArtifactContributor(new DocumentExportArtifactContributor())
             .With(new SqliteLibrary(wired ? new DbContextArtifactContributor() : null))
             .With(new SqlServerLibrary(wired ? new DbContextArtifactContributor() : null))
-            .With(new HttpLibrary(wired ? new MinimalApiHostArtifactContributor(vendor: hostVendor) : null))
+            .With(new HttpLibrary(wired ? new MinimalApiHostArtifactContributor() : null))
             .With(new PosixLibrary())
             .WithUnavailable("mysql", MySqlRefusal)
             .WithSeed("authoring", [facets.Id])

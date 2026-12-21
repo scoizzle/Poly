@@ -40,8 +40,31 @@ public sealed partial class MinimalApiGenerator {
                     + $"collection={navigation.IsCollection} owns={navigation.SourceOwnsTarget} "
                     + $"cardinality={navigation.Source.Cardinality} inverse={navigation.InversePropertyName}\n");
         }
+        // Enum columns persist by member ordinal, so member order is schema: reordering or inserting a
+        // member changes every stored value of that enum. Append each stored enum's member ordinals and
+        // each stage enum's stage ordinals (the one enum ordering the columns do not name directly).
+        var emittedEnums = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var store in _storageModel.Entities) {
+            foreach (var column in store.Columns.Where(static c => c.IsEnum)) {
+                if (!emittedEnums.Add(column.DomainType))
+                    continue;
+                var enumType = _domain.Types.OfType<EnumType>().FirstOrDefault(e =>
+                    string.Equals(e.Name, column.DomainType, StringComparison.Ordinal));
+                if (enumType is not null)
+                    input.Append($"enum {enumType.Name}: {Ordinals(enumType.MemberNames)}\n");
+            }
+            if (store.HasStages && store.StageEnumTypeName is { } stageEnum) {
+                var entity = _domain.Types.OfType<Entity>().FirstOrDefault(e =>
+                    string.Equals(e.Name, store.Name, StringComparison.Ordinal));
+                if (entity is not null && emittedEnums.Add(stageEnum))
+                    input.Append($"stage-enum {stageEnum}: {Ordinals(entity.Stages.Select(s => s.Name))}\n");
+            }
+        }
         return NormalizeSchemaIdInput(input.ToString());
     }
+
+    private static string Ordinals(IEnumerable<string> members) =>
+        string.Join(",", members.Select((member, ordinal) => $"{member}={ordinal}"));
 
     /// <summary>Line endings only: the writer joins lines with <see cref="Environment.NewLine"/>.</summary>
     internal static string NormalizeSchemaIdInput(string raw) => raw.Replace("\r\n", "\n", StringComparison.Ordinal);

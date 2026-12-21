@@ -3,9 +3,9 @@ using Poly.Compilation;
 using Poly.Extensions.Product;
 using Poly.Extensions.Storage;
 
-using CompileMode = Poly.DslCompiler.CompileMode;
-using Compiler = Poly.DslCompiler.DslCompiler;
-using DbmsPack = Poly.DslCompiler.DbmsPack;
+using CompileMode = Poly.Compilation.CompileMode;
+using Compiler = Poly.Compilation.HostCompilation;
+using DbmsPack = Poly.Compilation.DbmsPack;
 
 namespace Poly.Tests.Hosting;
 

@@ -5,10 +5,10 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.Extensions.Http;
 using Poly.DomainModeling.Ontology;
-using Poly.DslCompiler;
+using Poly.Compilation;
 using Poly.Extensions.Storage.Sqlite;
 
-using Compiler = Poly.DslCompiler.DslCompiler;
+using Compiler = Poly.Compilation.HostCompilation;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 

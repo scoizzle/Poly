@@ -1,4 +1,3 @@
-using Poly.Extensions.Storage;
 using System.Collections.Concurrent;
 
 using Microsoft.Extensions.Logging;
@@ -6,9 +5,11 @@ using Microsoft.Extensions.Options;
 
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
-using Poly.Extensions.Dsl;
+using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
+using Poly.Extensions.Dsl;
 
 namespace Poly.Mcp.Sessions;
 
@@ -100,10 +101,15 @@ internal sealed record McpSessionState(
         // same document on the request thread and refuses what define accepted (#1115).
         return DslLimits.RunOnParseStack(() => {
             var ids = Domain.Extensions.ToList();
-            var hasOverlay = ids.Any(id => id is "persistence" or "sqlite" or "sqlserver");
-            var session = hasOverlay
+            var overlay = Catalog.ExecutionOverlayId;
+            var providers = Catalog.Catalog.ProvidersOf(new UniqueConstraint());
+            var hasStorage = ids.Any(id => providers.Contains(id, StringComparer.Ordinal));
+            var withOverlay = overlay is null || hasStorage || ids.Contains(overlay, StringComparer.Ordinal)
+                ? ids
+                : [.. ids, overlay];
+            var session = withOverlay.Count == ids.Count
                 ? Modeling
-                : DomainSession.ForExtensions([.. ids, "persistence"], Catalog.Catalog);
+                : DomainSession.ForExtensions(withOverlay, Catalog.Catalog);
             var analysis = session.Analyze(Domain);
             // Publish the pair before lowering: lowering refuses a domain whose execution analysis has
             // errors, and a caller that catches the throw still needs this analysis to report why.
@@ -157,6 +163,12 @@ internal sealed class McpSessionStore(
 
     /// <summary>The composition root's implicit library ids.</summary>
     public IReadOnlyList<string> ImplicitIds => catalog.ImplicitIds;
+
+    /// <summary>The composition root's optional execution overlay library.</summary>
+    public string? ExecutionOverlayId => catalog.ExecutionOverlayId;
+
+    /// <summary>The composition root's optional host-wired validation catalog.</summary>
+    public LibraryCatalog? GateCatalog => catalog.GateCatalog;
 
     private sealed class Entry(McpSessionState state, long now) {
         /// <summary>Per-session lock; never replaced, so concurrent mutators serialize.</summary>

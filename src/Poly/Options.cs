@@ -22,19 +22,9 @@ internal sealed class Options {
     public string? Target { get; set; }
 
     /// <summary>
-    /// The one compiler factory: a named seed, or the product implicit set when the
-    /// driver names none. The LSP server and <c>poly</c> both build through it. The CLI word
-    /// <c>authoring</c> is an alias for the implicit set (the facet pack is a compile fact now,
-    /// not a seed); the catalog's <c>Seed("authoring")</c> is the composition root's seed.
+    /// The one compiler factory: the host compilation factory applies the seed alias and implicit set.
+    /// The LSP server and <c>poly</c> both build through it.
     /// </summary>
-#pragma warning disable RS0030 // the one construction in poly (BannedSymbols.txt)
     internal static PolyCompiler CreateCompiler(string? seed) =>
-        new PolyCompiler(
-            ProductCatalog.Catalog,
-            new SessionOptions(
-                ProductCatalog.Catalog,
-                seed is null || string.Equals(seed.Trim(), "authoring", StringComparison.OrdinalIgnoreCase)
-                    ? ProductCatalog.ImplicitIds
-                    : ProductCatalog.Catalog.Seed(seed)));
-#pragma warning restore RS0030
+        HostCompilation.CreateCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds, seed);
 }

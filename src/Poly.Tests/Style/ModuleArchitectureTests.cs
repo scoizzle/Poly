@@ -71,12 +71,11 @@ public class ModuleArchitectureTests {
             ["Http"] = Edges("DomainModeling", "AbstractSyntax", "Http"),
             ["Posix"] = Edges("DomainModeling", "Posix"),
             ["Compile"] = AllBelow("Verification", "Compile"),
-            ["DslCompiler"] = AllBelow("Verification", "Compile", "DslCompiler"),
             ["Mcp"] = AllBelow("Verification", "Compile", "Mcp"),
-            ["Root"] = AllBelow("Verification", "Compile", "DslCompiler", "Mcp", "Root"),
-            ["Benchmarks"] = AllBelow("Verification", "Compile", "DslCompiler", "Mcp", "Root", "Benchmarks"),
-            ["Demo"] = AllBelow("Verification", "Compile", "DslCompiler", "Mcp", "Root", "Demo"),
-            ["Tests"] = AllBelow("Verification", "Compile", "DslCompiler", "Mcp", "Root", "Benchmarks", "Demo", "Tests"),
+            ["Root"] = AllBelow("Verification", "Compile", "Mcp", "Root"),
+            ["Benchmarks"] = AllBelow("Verification", "Compile", "Mcp", "Root", "Benchmarks"),
+            ["Demo"] = AllBelow("Verification", "Compile", "Mcp", "Root", "Demo"),
+            ["Tests"] = AllBelow("Verification", "Compile", "Mcp", "Root", "Benchmarks", "Demo", "Tests"),
         };
     }
 
@@ -425,7 +424,6 @@ public class ModuleArchitectureTests {
         await Assert.That(IsForbidden("DomainModeling", "Verification")).IsTrue();
         await Assert.That(IsForbidden("Interpretation", "Verification")).IsTrue();
         await Assert.That(IsForbidden("Compile", "Verification")).IsFalse();
-        await Assert.That(IsForbidden("DslCompiler", "Verification")).IsFalse();
         await Assert.That(IsForbidden("Mcp", "Verification")).IsFalse();
         await Assert.That(IsForbidden("Root", "Verification")).IsFalse();
         await Assert.That(IsForbidden("Benchmarks", "Verification")).IsFalse();
@@ -1314,7 +1312,6 @@ public class ModuleArchitectureTests {
         "Poly.Verification" => "Verification",
         "Poly.Mcp" => "Mcp",
         "Poly.Compilation" => "Compile",
-        "Poly.DslCompiler" => "DslCompiler",
         "Poly" => "Root",
         "Poly.Tests" or "Poly.IntegrationTests" => "Tests",
         "Poly.Benchmarks" => "Benchmarks",
@@ -1360,7 +1357,6 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly.AbstractSyntax/", StringComparison.Ordinal)) return "AbstractSyntax";
         if (logicalPath.StartsWith("Poly.Mcp/", StringComparison.Ordinal)) return "Mcp";
         if (logicalPath.StartsWith("Poly.Compilation/", StringComparison.Ordinal)) return "Compile";
-        if (logicalPath.StartsWith("Poly.DslCompiler/", StringComparison.Ordinal)) return "DslCompiler";
         if (logicalPath.StartsWith("Poly/", StringComparison.Ordinal)) return "Root";
         if (logicalPath.StartsWith("Poly.Benchmarks/", StringComparison.Ordinal)) return "Benchmarks";
         if (logicalPath.StartsWith("Poly.Demo/", StringComparison.Ordinal)
@@ -1389,7 +1385,6 @@ public class ModuleArchitectureTests {
         if (NamespaceIs(namespaceName, "Poly.DomainModeling")) return "DomainModeling";
         if (NamespaceIs(namespaceName, "Poly.Mcp")) return "Mcp";
         if (NamespaceIs(namespaceName, "Poly.Compilation")) return "Compile";
-        if (NamespaceIs(namespaceName, "Poly.DslCompiler")) return "DslCompiler";
         if (NamespaceIs(namespaceName, "Poly.Hosting")) return "Root";
         return null;
     }

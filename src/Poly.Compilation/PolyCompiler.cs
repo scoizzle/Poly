@@ -24,6 +24,12 @@ public sealed record CompileResult(
     DomainSession? Session,
     ArtifactCatalog? Catalog) {
     public bool Succeeded => !Diagnostics.Any(d => d.IsError);
+
+    /// <summary>
+    /// The analysis reports from this compile's own produced catalog: the VM analysis report and
+    /// the catalog-reference report when one was emitted. Never read from shared session state.
+    /// </summary>
+    public IReadOnlyList<AnalysisReport> Reports { get; init; } = [];
 }
 
 /// <summary>
@@ -102,8 +108,10 @@ public sealed class PolyCompiler {
         // Lower, the lowered module's VM analysis and the C# print all recurse over the tree, so this door runs on the
         // same parse stack Compile and Analyze use: the caller's stack must not decide whether a legal document emits
         // (#882, where a 256-level policy aborted a 512 KB caller in ConstantFoldingPass).
-        var files = ExecutionStack.RunOnParseStack(() => ProduceFiles(build, diags, session, domain, analysis, FindingPlacement.NoSource));
-        return new CompileResult(file, domain.Name, diags, files, domain, analysis, session, session.ArtifactCatalog);
+        var outcome = ExecutionStack.RunOnParseStack(() => ProduceFiles(build, diags, session, domain, analysis, FindingPlacement.NoSource));
+        return new CompileResult(file, domain.Name, diags, outcome.Files, domain, analysis, session, outcome.Catalog) {
+            Reports = outcome.Reports,
+        };
     }
 
     private CompileResult CompileCore(
@@ -257,8 +265,10 @@ public sealed class PolyCompiler {
 
         // A contributor never runs over an analysis that already has errors (returned above).
         var placement = new FindingPlacement(_frontEnd, document, text, outcome.Root);
-        var files = ProduceFiles(build, diags, session, outcome.Root, outcome.Analysis, placement);
-        return new CompileResult(file, domainName, diags, files, outcome.Root, outcome.Analysis, session, session.ArtifactCatalog);
+        var produced = ProduceFiles(build, diags, session, outcome.Root, outcome.Analysis, placement);
+        return new CompileResult(file, domainName, diags, produced.Files, outcome.Root, outcome.Analysis, session, produced.Catalog) {
+            Reports = produced.Reports,
+        };
     }
 
     /// <summary>The source document a produce-stage finding can be located in; null members when no text exists.</summary>
@@ -266,23 +276,31 @@ public sealed class PolyCompiler {
         public static FindingPlacement NoSource { get; } = new(null, null, "", null);
     }
 
+    /// <summary>The immutable output of one produce run: its files, its own catalog, and its reports.</summary>
+    private sealed record ProduceOutcome(
+        IReadOnlyList<(string FileName, string Source)> Files,
+        ArtifactCatalog Catalog,
+        IReadOnlyList<AnalysisReport> Reports);
+
     /// <summary>
     /// The fail-closed Lower/VM gate: Emit lowers, analyzes the module, and produces. Findings from
     /// the VM and catalog-reference reports join <paramref name="diags"/>; files come back only
-    /// when nothing in <paramref name="diags"/> is an error.
+    /// when nothing in <paramref name="diags"/> is an error. Every report is read from the catalog
+    /// this run emitted, never from the session's shared last-catalog view.
     /// </summary>
-    private static IReadOnlyList<(string FileName, string Source)> ProduceFiles(
+    private static ProduceOutcome ProduceFiles(
         DiagnosticBuilder build,
         List<CompileDiagnostic> diags,
         DomainSession session,
         Domain domain,
         AnalysisResult analysis,
         FindingPlacement placement) {
-        var before = session.ArtifactCatalog;
         IReadOnlyList<(string FileName, string Source)> files = [];
+        EmitResult? emitted = null;
         Exception? refusal = null;
         try {
-            files = session.Emit(domain, analysis.RequireClean()).ToList();
+            emitted = session.EmitToCatalog(domain, analysis.RequireClean());
+            files = emitted.Files;
         }
         catch (OperationCanceledException) {
             throw;
@@ -291,26 +309,41 @@ public sealed class PolyCompiler {
             refusal = ex;
         }
 
-        var catalog = session.ArtifactCatalog;
+        var catalog = emitted?.Catalog ?? new ArtifactCatalog();
         var vmErrors = false;
-        if (!ReferenceEquals(before, catalog)) {
-            foreach (var finding in ReportOf(catalog, domain.Name, VmReportType)) {
-                diags.Add(FromFinding(build, finding, placement));
-                vmErrors |= finding.Severity == DiagnosticSeverity.Error;
-            }
-            foreach (var finding in ReportOf(catalog, domain.Name, CatalogReportType))
-                diags.Add(FromFinding(build, finding, placement));
-            foreach (var artifact in catalog.Artifacts) {
-                if (artifact.Descriptor.Id.Type != ArtifactRefusal.ArtifactType)
-                    continue;
-                if (artifact.Payload is ArtifactRefusal artifactRefusal)
-                    diags.Add(FromRefusal(build, artifactRefusal, placement));
-            }
+        foreach (var finding in ReportOf(catalog, domain.Name, VmReportType)) {
+            diags.Add(FromFinding(build, finding, placement));
+            vmErrors |= finding.Severity == DiagnosticSeverity.Error;
         }
+        foreach (var finding in ReportOf(catalog, domain.Name, CatalogReportType))
+            diags.Add(FromFinding(build, finding, placement));
+        foreach (var artifact in catalog.Artifacts) {
+            if (artifact.Descriptor.Id.Type != ArtifactRefusal.ArtifactType)
+                continue;
+            if (artifact.Payload is ArtifactRefusal artifactRefusal)
+                diags.Add(FromRefusal(build, artifactRefusal, placement));
+        }
+        if (emitted?.Refusal is { Count: > 0 } emitRefusal && !vmErrors)
+            diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, emitRefusal[0], domain.Name));
         if (refusal is not null && !vmErrors)
             diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, refusal.Message, domain.Name));
 
-        return refusal is null && !diags.Any(d => d.IsError) ? files : [];
+        var reports = ReportsOf(catalog, domain.Name);
+        var cleanFiles = refusal is null
+            && (emitted?.Refusal is null || emitted.Refusal.Count == 0)
+            && !diags.Any(d => d.IsError)
+            ? files
+            : [];
+        return new ProduceOutcome(cleanFiles, catalog, reports);
+    }
+
+    private static IReadOnlyList<AnalysisReport> ReportsOf(ArtifactCatalog catalog, string domain)
+    {
+        var reports = new List<AnalysisReport>();
+        foreach (var type in new[] { VmReportType, CatalogReportType })
+            if (catalog.Find(ArtifactId.Create([domain], type))?.Payload is AnalysisReport report)
+                reports.Add(report);
+        return reports;
     }
 
     private SessionLoadResult TrySessionFor(IReadOnlyList<string> ids, string? target) {

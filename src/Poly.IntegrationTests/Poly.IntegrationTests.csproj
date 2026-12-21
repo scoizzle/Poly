@@ -23,7 +23,6 @@
 		<ProjectReference Include="..\Poly.Extensions.CSharp\Poly.Extensions.CSharp.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.Dsl\Poly.Extensions.Dsl.csproj" />
 		<ProjectReference Include="..\Poly\Poly.csproj" />
-		<ProjectReference Include="..\Poly.DslCompiler\Poly.DslCompiler.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.Product\Poly.Extensions.Product.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.Storage.Sqlite\Poly.Extensions.Storage.Sqlite.csproj" />
 			<ProjectReference Include="..\Poly.AbstractSyntax\Poly.AbstractSyntax.csproj" />

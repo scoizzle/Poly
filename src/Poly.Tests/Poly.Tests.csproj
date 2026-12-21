@@ -32,7 +32,6 @@
 		<ProjectReference Include="..\Poly.Mcp\Poly.Mcp.csproj" />
 		<ProjectReference Include="..\Poly.Compilation\Poly.Compilation.csproj" />
 		<ProjectReference Include="..\Poly\Poly.csproj" />
-		<ProjectReference Include="..\Poly.DslCompiler\Poly.DslCompiler.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.Product\Poly.Extensions.Product.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.Storage.Sqlite\Poly.Extensions.Storage.Sqlite.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.Storage.SqlServer\Poly.Extensions.Storage.SqlServer.csproj" />

@@ -4,12 +4,12 @@ using Poly.DomainModeling.Evolution;
 using Poly.Extensions.Http;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
-using Poly.DslCompiler;
+using Poly.Compilation;
 using Poly.Extensions.CSharp;
 using Poly.Extensions.Product;
 using Poly.Extensions.Storage.Sqlite;
 
-using Compiler = Poly.DslCompiler.DslCompiler;
+using Compiler = Poly.Compilation.HostCompilation;
 
 using Poly.Interpretation;
 namespace Poly.Tests.DomainModeling.Compile;

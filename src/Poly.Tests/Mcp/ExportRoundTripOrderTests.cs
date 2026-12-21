@@ -63,16 +63,20 @@ public sealed class ExportRoundTripOrderTests {
     }
 
     [Test]
-    public async Task Export_AuthoredUses_SurvivesALaterApplyThatListsNone() {
+    public async Task Export_NewDocumentWithNoUses_UsesTheImplicitSet_NotThePreviousDocumentsLibraries() {
+        // #1227: a document that lists no `uses` loads the implicit set [storage, persistence],
+        // never the previous document's extension ids. The host shape that can build needs storage metadata.
         var sessionId = Surface.Open("UsesHttp");
         var first = Surface.Define(sessionId, """
             domain D
+            uses storage
+            uses persistence
             uses http
             E: entity {
               N: Number
             }
             """);
-        await Assert.That(first.Success).IsTrue();
+        await Assert.That(first.Success).IsTrue().Because(first.Summary);
         await Assert.That(ExportDsl(sessionId)).Contains("uses http");
 
         var second = Surface.Define(sessionId, """
@@ -81,9 +85,10 @@ public sealed class ExportRoundTripOrderTests {
               N: Number
             }
             """);
-        await Assert.That(second.Success).IsTrue();
+        await Assert.That(second.Success).IsTrue().Because(second.Summary);
 
-        await Assert.That(ExportDsl(sessionId)).Contains("uses http");
+        var exported = ExportDsl(sessionId);
+        await Assert.That(exported).DoesNotContain("uses http").Because(exported);
     }
 
     [Test]

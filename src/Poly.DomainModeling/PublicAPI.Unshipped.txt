@@ -3548,7 +3548,7 @@ Poly.DomainModeling.Evolution.DomainEvolution.DomainEvolution(Poly.DomainModelin
 Poly.DomainModeling.Compile.CompiledDomain
 Poly.DomainModeling.Compile.CompiledDomain.VmAnalysis.get -> Poly.AbstractSyntax.Analysis.AnalysisResult!
 Poly.DomainModeling.Compile.DomainElementPath
-Poly.DomainModeling.Compile.DomainSession.ArtifactCatalog.set -> void
+*REMOVED*Poly.DomainModeling.Compile.DomainSession.ArtifactCatalog.set -> void
 Poly.DomainModeling.Compile.DomainSession.Compile(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> Poly.DomainModeling.Compile.CompiledDomain!
 Poly.DomainModeling.Compile.DomainSession.LowerToCatalog(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> (System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! Module, Poly.DomainModeling.Compile.ArtifactCatalog! Catalog)
 Poly.DomainModeling.Compile.DomainSession.RequireCoreLoaded() -> void

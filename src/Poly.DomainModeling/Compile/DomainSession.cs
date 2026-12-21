@@ -79,24 +79,11 @@ public sealed partial class DomainSession {
     public IReadOnlyList<IConstraintCompiler> ConstraintCompilers { get; }
 
     /// <summary>
-    /// Empty before the first Lower or Emit. Each <see cref="Lower"/> or <see cref="Emit"/> replaces
-    /// it with a new catalog holding the trees it made and the domain elements they came from
-    /// (when calls overlap, the last to finish wins): one <c>scaffolding</c> tree for the domain
-    /// pointing at a <c>source-domain</c> artifact, one <c>entity</c> tree per entity
-    /// (the entity type and its stage enum) pointing at a <c>source-entity</c> artifact,
-    /// and one <c>analysis-report</c> for the domain's findings.
-    /// Lower declares <c>file</c> and <c>tree</c> and registers neither. Emit registers
-    /// one <c>vm-analysis-report</c> for the interpretation analysis of the whole module
-    /// (empty when the analyzer reported nothing) and each printed <c>.cs</c> file with
-    /// a reference to the entity or scaffolding tree it printed. Emit then runs each
-    /// <see cref="Artifacts"/> contributor once and registers what
-    /// <see cref="IArtifactContributor.Contribute"/> returns. After that catalog is
-    /// complete, Lower and Emit each register one <c>catalog-reference-report</c>
-    /// (empty when every reference resolves). The compiler may still register extra
-    /// contributors that are not on the session, after Emit returns. The next Lower
-    /// or Emit drops anything registered after that, including those files.
+    /// The catalog the most recent <see cref="Lower"/> or Emit produced. It is a read-only "last"
+    /// view for diagnostics and legacy callers; a produce gate reads the catalog returned by its
+    /// own emit instead, so overlapping runs on one session never swap findings.
     /// </summary>
-    public ArtifactCatalog ArtifactCatalog { get; set; } = new();
+    public ArtifactCatalog ArtifactCatalog { get; private set; } = new();
 
     /// <summary>
     /// Times this session has run VM analysis of a lowered module.
@@ -333,12 +320,13 @@ public sealed partial class DomainSession {
         RequireCoreLoaded();
         var (module, catalog) = LowerToCatalog(domain, analysis);
         RegisterCatalogReferenceReport(catalog, domain, LowerProducer);
-        ArtifactCatalog = catalog;
         return module;
     }
 
-    // Emit uses the catalog returned here, not the ArtifactCatalog property, which another
-    // Lower or Emit on this session may replace at any time.
+    /// <summary>
+    /// Lowers <paramref name="domain"/> into a fresh catalog and returns the module with that
+    /// catalog. The session's <see cref="ArtifactCatalog"/> is updated as the last view only.
+    /// </summary>
     public (IReadOnlyList<TypeDefinitionNode> Module, ArtifactCatalog Catalog) LowerToCatalog(
         Domain domain, CleanAnalysis analysis) {
         var module = RuntimeAnalysisCache.GetOrLower(domain, this, analysis);
@@ -348,6 +336,7 @@ public sealed partial class DomainSession {
         RegisterAnalysisReport(catalog, domain, analysis.Result);
         catalog.DeclareType(GeneratedTree.Type, mayPointAt: []);
         catalog.DeclareType(ContributedFile.Type, mayPointAt: [EntityType, ScaffoldingType, GeneratedTree.Type]);
+        ArtifactCatalog = catalog;
         return (module, catalog);
     }
 

@@ -18,6 +18,7 @@
     <ProjectReference Include="../Poly.Grammar/Poly.Grammar.csproj" />
     <ProjectReference Include="../Poly.Extensions.CSharp/Poly.Extensions.CSharp.csproj" />
     <ProjectReference Include="../Poly.Extensions.Dsl/Poly.Extensions.Dsl.csproj" />
+    <ProjectReference Include="../Poly.Extensions.Storage/Poly.Extensions.Storage.csproj" />
     <ProjectReference Include="../Poly.AbstractSyntax/Poly.AbstractSyntax.csproj" />
 </ItemGroup>
 

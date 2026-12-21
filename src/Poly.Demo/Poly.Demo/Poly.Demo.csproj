@@ -15,7 +15,7 @@
     <OutputType>Exe</OutputType>
     <RootNamespace>Poly.Demo</RootNamespace>
     <UseMaui>true</UseMaui>
-    <!-- Poly.Demo.Shared calls the Poly.DslCompiler library API (its project is an Exe). -->
+    <!-- Poly.Demo.Shared calls the Poly.Compilation host factory (its project is an Exe). -->
     <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
     <SingleProject>true</SingleProject>
     <ImplicitUsings>enable</ImplicitUsings>

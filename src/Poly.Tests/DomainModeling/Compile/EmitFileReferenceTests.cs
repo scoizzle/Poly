@@ -1,9 +1,9 @@
 using Poly.DomainModeling.Analysis;
 using Poly.Extensions.CSharp;
 
-using CompileMode = Poly.DslCompiler.CompileMode;
-using Compiler = Poly.DslCompiler.DslCompiler;
-using DbmsPack = Poly.DslCompiler.DbmsPack;
+using CompileMode = Poly.Compilation.CompileMode;
+using Compiler = Poly.Compilation.HostCompilation;
+using DbmsPack = Poly.Compilation.DbmsPack;
 
 namespace Poly.Tests.DomainModeling.Compile;
 

@@ -18,6 +18,7 @@ public class EditSpliceTests {
     private const string Doc = """
         domain Shop
         uses storage
+        uses persistence
         uses http
         Order: entity {
           Total: Number
@@ -299,6 +300,7 @@ public class EditSpliceTests {
         const string Versioned = """
             domain Shop
             uses storage v1
+            uses persistence
             uses http
             Order: entity {
               Total: Number

@@ -1,8 +1,8 @@
 using Poly.DomainModeling.Ontology;
 
 using Artifact = Poly.DomainModeling.Compile.Artifact;
-using CompileMode = Poly.DslCompiler.CompileMode;
-using Compiler = Poly.DslCompiler.DslCompiler;
+using CompileMode = Poly.Compilation.CompileMode;
+using Compiler = Poly.Compilation.HostCompilation;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 

@@ -681,7 +681,7 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
         if (string.IsNullOrWhiteSpace(polyText))
             return DslFailure(sessionId, "DSL text is empty. Provide a .poly document with at least a domain header.");
 
-        var compile = CompileDsl(store, state, polyText);
+        var compile = CompileDsl(store, polyText);
         if (!compile.Succeeded)
             return Rejected(sessionId, compile, state.Revision);
 
@@ -727,7 +727,7 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
             return DslFailure(sessionId, "DSL text is empty. Provide a .poly document with at least a domain header.");
 
         // ── 1. Parse and analyze a fresh domain (no session mutation yet) ──
-        var compile = CompileDsl(store, parseState, polyText);
+        var compile = CompileDsl(store, polyText);
         if (!compile.Succeeded)
             return Rejected(sessionId, compile, parseState.Revision);
 
@@ -969,16 +969,22 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
             Core.Diagnostics.Where(d => d.IsError).Select(d => d.Message).Take(3));
     }
 
-    private static DslCompileResult CompileDsl(ISessionStore store, McpSessionState state, string polyText) {
-        var seed = state.Domain.Extensions.Count > 0
-            ? state.Domain.Extensions
-            : store.ImplicitIds;
-        // The harness catalog loads the libraries without host-file contributors; the check
-        // and produce rules are the ones poly check and poly build run.
-        var compiler = new PolyCompiler(store.ModelCatalog, new SessionOptions(store.ModelCatalog, seed)) {
-            DefaultDomainName = "Imported",
-        };
-        var core = compiler.Analyze(polyText, "<workspace>");
+    private static DslCompileResult CompileDsl(ISessionStore store, string polyText) {
+        var modelCatalog = store.ModelCatalog;
+        var gateCatalog = store.GateCatalog ?? modelCatalog;
+        // Run the production fail-closed produce gate first so a shape build/check refuses is
+        // refused here too. The workspace keeps the model catalog, so export and simulation never
+        // emit host files it did not ask for; the model analysis is a fresh domain/session that
+        // has not bound a lowered module to the cache yet.
+        var gateCompiler = HostCompilation.CreateCompiler(
+            gateCatalog, store.ImplicitIds, defaultDomainName: "Imported");
+        var gated = gateCompiler.Compile(polyText, "<workspace>");
+        if (!gated.Succeeded)
+            return new DslCompileResult(gated, gated.DomainName ?? "",
+                gated.Analysis is null ? RejectedBeforeAnalysis(gated) : null);
+        var modelCompiler = HostCompilation.CreateCompiler(
+            modelCatalog, store.ImplicitIds, defaultDomainName: "Imported");
+        var core = modelCompiler.Analyze(polyText, "<workspace>");
         if (core.Analysis is null)
             return new DslCompileResult(core, core.DomainName ?? "", RejectedBeforeAnalysis(core));
         return new DslCompileResult(core, core.DomainName ?? "Imported", null);

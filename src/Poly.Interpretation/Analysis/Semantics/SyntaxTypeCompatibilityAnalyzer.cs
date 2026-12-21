@@ -130,7 +130,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         changed |= !ReferenceEquals(fallback, swt.DefaultCase);
         if (!changed)
             return;
-        var rewritten = swt with { Id = NodeId.NewId(), Cases = cases, DefaultCase = fallback };
+        var rewritten = CopyReplacement(context, swt, id => swt with { Id = id, Cases = cases, DefaultCase = fallback });
         context.SetResolvedType(rewritten, target);
         Replace(context, swt, rewritten);
     }
@@ -290,8 +290,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var cast = new TypeCast(count, targetNode);
         context.SetResolvedType(cast, targetDefinition);
         Node stated = shift switch {
-            ShiftLeft left => left with { Id = NodeId.NewId(), RightHandValue = cast },
-            ShiftRight right => right with { Id = NodeId.NewId(), RightHandValue = cast },
+            ShiftLeft left => CopyReplacement(context, shift, id => left with { Id = id, RightHandValue = cast }),
+            ShiftRight right => CopyReplacement(context, shift, id => right with { Id = id, RightHandValue = cast }),
             _ => throw new InvalidOperationException($"'{shift.GetType().Name}' is not a shift")
         };
         if (context.GetResolvedType(shift) is { } shiftType)
@@ -737,7 +737,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (classification.Kind is ConversionKind.NativeInteger) {
             var cast = new TypeCast(assignment.Value, new TypeDefinitionReference(destDef!));
             context.SetResolvedType(cast, destDef!);
-            var stated = assignment with { Id = NodeId.NewId(), Value = cast };
+            var stated = CopyReplacement(context, assignment, id => assignment with { Id = id, Value = cast });
             context.SetResolvedType(stated, destDef!);
             Replace(context, assignment, stated);
             return;
@@ -933,7 +933,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         }
         if (!changed)
             return;
-        var rewritten = invoke with { Id = NodeId.NewId(), Arguments = newArgs };
+        var rewritten = CopyReplacement(context, invoke, id => invoke with { Id = id, Arguments = newArgs });
         if (method is not null)
             context.SetResolvedMember(rewritten, method);
         else if (context.GetResolvedType(invoke) is { } resolvedType)
@@ -948,7 +948,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         ITypeDefinition srcDef) {
         if (TryConversionInvoke(context, assignment.Value, destDef, srcDef, implicitOnly: true) is not { } converted)
             return;
-        var rewritten = assignment with { Id = NodeId.NewId(), Value = converted };
+        var rewritten = CopyReplacement(context, assignment, id => assignment with { Id = id, Value = converted });
         context.SetResolvedType(rewritten, destDef);
         Replace(context, assignment, rewritten);
     }
@@ -963,7 +963,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (classification.Method is null
             || TryConversionInvoke(context, ret.Value, slot.Type, source, implicitOnly: true) is not { } converted)
             return;
-        var rewritten = ret with { Id = NodeId.NewId(), Value = converted };
+        var rewritten = CopyReplacement(context, ret, id => ret with { Id = id, Value = converted });
         context.SetResolvedType(rewritten, slot.Type);
         Replace(context, ret, rewritten);
     }
@@ -1203,6 +1203,25 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         Replace(context, parent, invoke);
         return true;
     }
+
+    /// <summary>Builds a replacement node under a fresh NodeId and copies the original node's
+    /// per-node analysis metadata to the new id. NodeReplacementMetadata is not copied: the
+    /// original's replacement edge is registered separately, and copying an older replacement
+    /// onto the new node would chain or re-enter it.</summary>
+    private static T CopyReplacement<T>(AnalysisContext context, Node original, Func<NodeId, T> build)
+        where T : Node {
+        var replacement = build(NodeId.NewId());
+        foreach (var metadata in context.Metadata.GetAll(original)) {
+            if (string.Equals(metadata.GetType().Name, "NodeReplacementMetadata", StringComparison.Ordinal))
+                continue;
+            CopyMetadata(context, replacement, (dynamic)metadata);
+        }
+        return replacement;
+    }
+
+    private static void CopyMetadata<TMetadata>(AnalysisContext context, Node node, TMetadata metadata)
+        where TMetadata : class, IAnalysisMetadata =>
+        context.SetMetadata(node, metadata);
 
     private static void Replace(AnalysisContext context, Node original, Node replacement) {
         context.SetNodeReplacement(original, replacement);

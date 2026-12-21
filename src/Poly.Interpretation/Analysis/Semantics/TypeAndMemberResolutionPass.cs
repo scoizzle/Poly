@@ -1261,7 +1261,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     }
 
     /// <summary>Marks a parameter a lambda declares, so an untyped one is left to its delegate rather than <c>object</c>.</summary>
-    private sealed record LambdaParameterMetadata : IAnalysisMetadata {
+    internal sealed record LambdaParameterMetadata : IAnalysisMetadata {
         public static readonly LambdaParameterMetadata Instance = new();
     }
 
@@ -1380,7 +1380,7 @@ internal sealed record DomainResultValueMetadata(ITypeDefinition Type) : IAnalys
 internal sealed record WithExpressionMembersMetadata(IReadOnlyDictionary<string, ITypeMember> Members) : IAnalysisMetadata;
 
 public static class TypeResolutionMetadataExtensions {
-    private sealed record TypeResolutionMetadata : IAnalysisMetadata {
+    internal sealed record TypeResolutionMetadata : IAnalysisMetadata {
         public ITypeDefinition? ResolvedTypeDefinition { get; set; }
     };
 
@@ -1676,7 +1676,7 @@ internal static class MethodInvocationSemanticResolver {
     private sealed record CallCandidate(
         ITypeMethod Method, bool Expanded, ITypeDefinition[] ArgumentParameterTypes,
         bool IsGeneric, int DeclaredParameterCount, bool UsesDefaultArguments);
-    private sealed record AmbiguousCallMarker : IAnalysisMetadata {
+    internal sealed record AmbiguousCallMarker : IAnalysisMetadata {
         public static readonly AmbiguousCallMarker Instance = new();
     }
 
@@ -2284,7 +2284,7 @@ internal static class ConstructorInvocationSemanticResolver {
     private sealed record ConstructorCandidate(
         ITypeConstructor Constructor, bool Expanded, ITypeDefinition[] ArgumentParameterTypes,
         int DeclaredParameterCount, bool UsesDefaultArguments);
-    private sealed record AmbiguousConstructorMarker : IAnalysisMetadata {
+    internal sealed record AmbiguousConstructorMarker : IAnalysisMetadata {
         public static readonly AmbiguousConstructorMarker Instance = new();
     }
 
@@ -2533,7 +2533,7 @@ internal static class ConstructorInvocationSemanticResolver {
 // ── Member resolution metadata (populated by TypeAndMemberResolver) ──
 
 public static class MemberResolutionMetadataExtensions {
-    private sealed class MemberResolutionMetadata : IAnalysisMetadata {
+    internal sealed class MemberResolutionMetadata : IAnalysisMetadata {
         public ITypeMember? ResolvedMember { get; set; }
     };
 

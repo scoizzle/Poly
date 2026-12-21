@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 
 using Poly.AbstractSyntax.Analysis;
 using Poly.Interpretation.Analysis;
+using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -1004,8 +1005,8 @@ public static partial class AbiEmitter {
         if (ctx.Analysis is { } analysis
             && ConstantNumericPromotion.TryUnsignedResult(
                 analysis.TypeSystem,
-                analysis.TypeSystem.ClrDefinitionOf(leftUnderlying), ConversionRules.ConstantValueOf(analysis, left),
-                analysis.TypeSystem.ClrDefinitionOf(rightUnderlying), ConversionRules.ConstantValueOf(analysis, right),
+                analysis.TypeSystem.ClrDefinitionOf(leftUnderlying), ConstantFoldingPass.EvaluateConstant(analysis, left),
+                analysis.TypeSystem.ClrDefinitionOf(rightUnderlying), ConstantFoldingPass.EvaluateConstant(analysis, right),
                 out var promoted) && promoted?.GetRuntimeType() is { } promotedClr)
             return factory(
                 RingCodec.AsRepresentation(leftVal, promotedClr),
@@ -1056,8 +1057,8 @@ public static partial class AbiEmitter {
         if (!shift && ctx.Analysis is { } analysis
             && ConstantNumericPromotion.TryUnsignedResult(
                 analysis.TypeSystem,
-                analysis.TypeSystem.ClrDefinitionOf(leftType), ConversionRules.ConstantValueOf(analysis, left),
-                analysis.TypeSystem.ClrDefinitionOf(rightType), ConversionRules.ConstantValueOf(analysis, right),
+                analysis.TypeSystem.ClrDefinitionOf(leftType), ConstantFoldingPass.EvaluateConstant(analysis, left),
+                analysis.TypeSystem.ClrDefinitionOf(rightType), ConstantFoldingPass.EvaluateConstant(analysis, right),
                 out var promoted) && promoted?.GetRuntimeType() is { } promotedClr) {
             leftType = promotedClr;
             rightType = promotedClr;

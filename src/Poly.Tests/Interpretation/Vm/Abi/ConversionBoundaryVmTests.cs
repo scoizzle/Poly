@@ -775,8 +775,32 @@ public class ConversionBoundaryVmTests {
     [Arguments("var x = 3000000000; return (long)(x << 1);", 1705032704L)]
     [Arguments("var x = 3000000000; x = x + 1; return (int)(x - 3000000000);", 1L)]
     [Arguments("var x = 3000000000; x += 1; return (int)(x - 3000000000);", 1L)]
+    [Arguments("uint u = 4000000000; var r = u + (int)300000000; return r > 4294967295L ? 1 : 0;", 0L)]
+    [Arguments("uint u = 4000000000; return u + (int)300000000;", 5032704L)]
+    [Arguments("uint u = 1; var r = u + int.MaxValue; return r.GetType() == typeof(uint) ? 1 : 0;", 1L)]
+    [Arguments("uint u = 4294967295; return (long)(u + (int)1);", 0L)]
+    [Arguments("uint u = 4294967295; var r = u + (int)1; return r.GetType() == typeof(uint) ? 1 : 0;", 1L)]
+    [Arguments("uint u = 4294967295; return (long)(u + (int)(1 + 0));", 0L)]
+    [Arguments("uint u = 4294967295; return (long)(u + (int)5L);", 4L)]
+    [Arguments("return (int)1.9;", 1L)]
     public async Task UIntLiteralArithmetic_MatchesCSharp(string body, long expected) =>
         await AssertSourceAndVm(WideTyped(body), expected);
+
+    private const string ParamsConversionTypes = """
+        public class Money { public int V; public Money() { } public static Money op_Implicit(int v) { var m = new Money(); m.V = v; return m; } }
+        public class Calc { public Calc() { } public int Pm(Money m, params int[] xs) { return m.V + xs.Length; } }
+        """;
+
+    [Test]
+    [Arguments("return new Calc().Pm(5, 1, 2);", 7L)]
+    [Arguments("return new Calc().Pm(5);", 5L)]
+    public async Task ParamsCall_FixedUserImplicitConversion_MatchesCSharp(string body, long expected) {
+        var source = ParamsConversionTypes + "\n" + With(body);
+        var roslynSource = source.Replace(
+            "public static Money op_Implicit(int v)",
+            "public static implicit operator Money(int v)", StringComparison.Ordinal);
+        await AssertSourceAndVm(source, expected, roslynSource);
+    }
 
     private const string UserOperatorCompoundTypes = """
         public class OpOther { public int V; public OpOther() { this.V = 9; } }

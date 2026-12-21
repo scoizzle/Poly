@@ -167,11 +167,57 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
 
     /// <summary>The folded value of a constant expression, reusing this pass's one folding evaluator without a pass
     /// walk. Null when the node is not constant. Used by resolution where a later pass's value is needed early.
-    /// A cast is judged as a declared initializer is: its operand folds and the explicit cast applies.</summary>
-    internal static object? EvaluateConstant(AnalysisContext context, Node node) =>
-        node is TypeCast
-            ? new ConstantFoldingPass().ConstantDeclarationValue(context, node)
-            : new ConstantFoldingPass().GetConstantValue(context, node) is { HasValue: true } value ? value.Value : null;
+    /// A cast is judged as a declared initializer is: its operand folds and the explicit cast applies. A cast to a
+    /// primitive named in source applies the same integral cast even when its type reference is not resolved yet.</summary>
+    internal static object? EvaluateConstant(AnalysisContext context, Node node) {
+        if (node is TypeCast cast) {
+            if (SyntacticIntegralShape(cast.TargetTypeReference) is { } shape)
+                return EvaluateSyntacticIntegralCast(shape, cast, operand => EvaluateConstant(context, operand));
+            return new ConstantFoldingPass().ConstantDeclarationValue(context, node);
+        }
+        return new ConstantFoldingPass().GetConstantValue(context, node) is { HasValue: true } value ? value.Value : null;
+    }
+
+    /// <summary>The folded value for a provider that only exposes analysis metadata (the emitter's
+    /// <see cref="AnalysisResult"/>): the same lookup as resolution, over metadata and syntactic casts.</summary>
+    internal static object? EvaluateConstant(INodeMetadataProvider provider, Node node) {
+        if (provider is AnalysisContext context)
+            return EvaluateConstant(context, node);
+        if (ConversionRules.ConstantValueOf(provider, node) is { } constant)
+            return constant;
+        if (node is TypeCast cast && SyntacticIntegralShape(cast.TargetTypeReference) is { } shape)
+            return EvaluateSyntacticIntegralCast(shape, cast, operand => EvaluateConstant(provider, operand));
+        return null;
+    }
+
+    private static object? EvaluateSyntacticIntegralCast(
+        PrimitiveShape shape, TypeCast cast, Func<Node, object?> operandValue) {
+        if (operandValue(cast.Operand) is not { } value)
+            return null;
+        try {
+            return CastConstantToIntegral(shape, value);
+        }
+        catch (Exception ex) when (ex is InvalidCastException or OverflowException or FormatException) {
+            return null;
+        }
+    }
+
+    /// <summary>The integral primitive a cast names in source, by keyword or its <c>System</c> name.</summary>
+    private static PrimitiveShape? SyntacticIntegralShape(Node targetReference) {
+        var name = targetReference is TypeReference reference ? reference.TypeName : null;
+        return name switch {
+            "sbyte" or "System.SByte" => PrimitiveShape.SByte,
+            "byte" or "System.Byte" => PrimitiveShape.Byte,
+            "short" or "System.Int16" => PrimitiveShape.Int16,
+            "ushort" or "System.UInt16" => PrimitiveShape.UInt16,
+            "int" or "System.Int32" => PrimitiveShape.Int32,
+            "uint" or "System.UInt32" => PrimitiveShape.UInt32,
+            "long" or "System.Int64" => PrimitiveShape.Int64,
+            "ulong" or "System.UInt64" => PrimitiveShape.UInt64,
+            "char" or "System.Char" => PrimitiveShape.Character,
+            _ => null,
+        };
+    }
 
     private static string LastNameSegment(string name) {
         var dot = name.LastIndexOf('.');

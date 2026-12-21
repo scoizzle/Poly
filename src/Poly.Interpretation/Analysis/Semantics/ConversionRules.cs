@@ -154,9 +154,13 @@ internal static class ConversionRules {
             && declaration is { IsConst: true }
             && provider.GetMetadata<ConstantValueMetadata>(declaration)?.Value is { } variableValue)
             return variableValue;
-        if (node is Poly.AbstractSyntax.Nodes.Member member
-            && provider.GetResolvedMember(member) is AstFieldDefinition { Definition: { IsConst: true, DefaultValue: { } fieldValue } })
-            return ConstantValueOf(provider, fieldValue);
+        if (node is Poly.AbstractSyntax.Nodes.Member member) {
+            if (provider.GetResolvedMember(member) is AstFieldDefinition { Definition: { IsConst: true, DefaultValue: { } fieldValue } })
+                return ConstantValueOf(provider, fieldValue);
+            if (provider.GetResolvedMember(member) is Poly.Introspection.CommonLanguageRuntime.ClrTypeField { FieldInfo.IsLiteral: true } clrLiteral
+                && clrLiteral.FieldInfo.GetRawConstantValue() is { } clrLiteralValue)
+                return clrLiteralValue;
+        }
         return null;
     }
 

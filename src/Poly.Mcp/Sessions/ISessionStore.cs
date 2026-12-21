@@ -37,8 +37,14 @@ internal interface ISessionStore {
     /// <summary>All active session ids.</summary>
     IReadOnlyList<string> ListSessions();
 
-    /// <summary>Removes a session. True when it existed.</summary>
+    /// <summary>Removes a session and deletes the artifact files it exported. True when it existed.</summary>
     bool Remove(string sessionId);
+
+    /// <summary>
+    /// Records an artifact file the session wrote so removing or evicting the session deletes it.
+    /// When the session is already gone the file is deleted immediately.
+    /// </summary>
+    void RecordExportedFile(string sessionId, string path);
 
     /// <summary>
     /// Atomically replaces a session's domain and analysis (revision + 1) and clears

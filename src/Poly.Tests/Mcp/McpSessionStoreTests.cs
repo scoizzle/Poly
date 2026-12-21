@@ -42,6 +42,34 @@ public class McpSessionStoreTests {
     }
 
     [Test]
+    public async Task EvictIdle_DeletesExportFilesOfEvictedSession_KeepsTouchedSessionFiles() {
+        var time = new FakeTime(new DateTimeOffset(2026, 10, 14, 12, 0, 0, TimeSpan.Zero));
+        var store = NewStore(time, TimeSpan.FromHours(1));
+        var (idle, _) = store.Create("Idle");
+        var (touched, _) = store.Create("Touched");
+        var idleFile = Path.Combine(Path.GetTempPath(), $"poly-{Guid.NewGuid():N}-idle.cs");
+        var touchedFile = Path.Combine(Path.GetTempPath(), $"poly-{Guid.NewGuid():N}-touched.cs");
+        await File.WriteAllTextAsync(idleFile, "idle");
+        await File.WriteAllTextAsync(touchedFile, "touched");
+        try {
+            store.RecordExportedFile(idle, idleFile);
+            store.RecordExportedFile(touched, touchedFile);
+
+            time.Advance(TimeSpan.FromMinutes(30));
+            await Assert.That(store.TryGet(touched, out _)).IsTrue();
+            time.Advance(TimeSpan.FromMinutes(45));
+            await Assert.That(store.EvictIdle()).IsEqualTo(1);
+
+            await Assert.That(File.Exists(idleFile)).IsFalse();
+            await Assert.That(File.Exists(touchedFile)).IsTrue();
+        }
+        finally {
+            File.Delete(idleFile);
+            File.Delete(touchedFile);
+        }
+    }
+
+    [Test]
     public async Task EvictIdle_WhenTimeoutDisabled_DoesNotEvict() {
         var time = new FakeTime(new DateTimeOffset(2026, 10, 14, 12, 0, 0, TimeSpan.Zero));
         var store = NewStore(time, TimeSpan.Zero);

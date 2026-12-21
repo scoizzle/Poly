@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -42,14 +41,6 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
 
     private const int FindingCap = 20;
     private const int InlineLimit = 4000;
-
-    /// <summary>
-    /// The artifact files each workspace has written: <c>poly-&lt;workspace&gt;-&lt;format&gt;-&lt;sha16&gt;.&lt;ext&gt;</c> in
-    /// the OS temp directory, content-addressed so an unchanged export reuses one file. Closing the
-    /// workspace removes them; without that a long-lived session grows the temp directory per call (#598).
-    /// </summary>
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _exportedFiles =
-        new(StringComparer.Ordinal);
 
     /// <summary>
     /// The one tool builder: the host serves exactly what this returns and every test builds its
@@ -163,7 +154,6 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                     ErrorCode: "WORKSPACE_NOT_FOUND");
             }
             store.Remove(workspace);
-            RemoveExportedFiles(workspace);
             return new PolyResponse(
                 Ok: true,
                 Summary: "Workspace closed. Its model, instances and exported artifact files are gone.",
@@ -517,8 +507,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             var path = Path.Combine(Path.GetTempPath(), name);
             if (!File.Exists(path))
                 File.WriteAllText(path, content);
-            _exportedFiles.GetOrAdd(workspace, _ => new ConcurrentDictionary<string, byte>(StringComparer.Ordinal))
-                .TryAdd(path, 0);
+            store.RecordExportedFile(workspace, path);
             data = new { format = normalized, path, bytes, sha256 = hash };
         }
         else {
@@ -861,22 +850,6 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
 
     private static string Sanitize(string value) =>
         string.Concat(value.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
-
-    /// <summary>Deletes the artifact files this workspace wrote; a failed delete never fails the close.</summary>
-    private void RemoveExportedFiles(string workspace) {
-        if (!_exportedFiles.TryRemove(workspace, out var files))
-            return;
-        foreach (var path in files.Keys) {
-            try {
-                File.Delete(path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-                // File I/O at the workspace-close boundary: a failed delete never fails the close,
-                // so name the file the server could not remove instead of swallowing it.
-                logger.LogDebug(ex, "Could not delete exported artifact {Path}", path);
-            }
-        }
-    }
 
     private const string Quickstart = """
         Poly models a domain as one executable .poly document: entities, typed properties

@@ -163,6 +163,8 @@ internal sealed class McpSessionStore(
         public readonly Lock Sync = new();
         public McpSessionState State = state;
         public long LastUsedTicks = now;
+        /// <summary>Artifact files this session exported; deleted when the session is removed or evicted.</summary>
+        public readonly ConcurrentDictionary<string, byte> ExportedFiles = new(StringComparer.Ordinal);
     }
 
     private readonly ConcurrentDictionary<string, Entry> _sessions = new(StringComparer.Ordinal);
@@ -185,7 +187,10 @@ internal sealed class McpSessionStore(
         var modeling = DomainSession.Open(domain, catalog.Catalog);
         var analysis = modeling.Analyze(domain);
         var state = new McpSessionState(domain, analysis, Revision: 0, modeling, Catalog: catalog);
+        var previous = _sessions.TryRemove(sessionId, out var old) ? old : null;
         _sessions[sessionId] = new Entry(state, NowTicks);
+        if (previous is not null)
+            DeleteExportedFiles(previous.ExportedFiles.Keys);
         logger.LogInformation("MCP session {SessionId} created ({Domain})", sessionId, domainName);
         return (sessionId, state);
     }
@@ -246,15 +251,39 @@ internal sealed class McpSessionStore(
     }
 
     /// <summary>
-    /// Removes a session by ID. Returns true if it existed.
+    /// Removes a session by ID and deletes the artifact files it exported. Returns true if it existed.
     /// </summary>
     public bool Remove(string sessionId) {
         if (string.IsNullOrWhiteSpace(sessionId))
             return false;
-        var removed = _sessions.TryRemove(sessionId, out _);
-        if (removed)
-            logger.LogInformation("MCP session {SessionId} removed", sessionId);
-        return removed;
+        if (!_sessions.TryGetValue(sessionId, out var entry))
+            return false;
+        IReadOnlyCollection<string> files;
+        lock (entry.Sync) {
+            if (!_sessions.TryRemove(new KeyValuePair<string, Entry>(sessionId, entry)))
+                return false;
+            files = [.. entry.ExportedFiles.Keys];
+        }
+        logger.LogInformation("MCP session {SessionId} removed", sessionId);
+        DeleteExportedFiles(files);
+        return true;
+    }
+
+    /// <summary>
+    /// Records an artifact file the session wrote so removing or evicting the session deletes it.
+    /// When the session is already gone the file is deleted immediately.
+    /// </summary>
+    public void RecordExportedFile(string sessionId, string path) {
+        if (!string.IsNullOrWhiteSpace(sessionId)
+            && _sessions.TryGetValue(sessionId, out var entry)) {
+            lock (entry.Sync) {
+                if (_sessions.TryGetValue(sessionId, out var current) && ReferenceEquals(current, entry)) {
+                    entry.ExportedFiles.TryAdd(path, 0);
+                    return;
+                }
+            }
+        }
+        DeleteExportedFile(path);
     }
 
     /// <summary>
@@ -324,19 +353,40 @@ internal sealed class McpSessionStore(
                 continue;
             if (!entry.Sync.TryEnter())
                 continue;
+            IReadOnlyCollection<string>? files = null;
             try {
                 if (Interlocked.Read(ref entry.LastUsedTicks) > cutoff)
                     continue;
                 if (_sessions.TryRemove(new KeyValuePair<string, Entry>(sessionId, entry))) {
                     logger.LogInformation(
                         "MCP session {SessionId} evicted after {IdleTimeout} idle", sessionId, _idleTimeout);
+                    files = [.. entry.ExportedFiles.Keys];
                     evicted++;
                 }
             }
             finally {
                 entry.Sync.Exit();
             }
+            if (files is not null)
+                DeleteExportedFiles(files);
         }
         return evicted;
+    }
+
+    /// <summary>Deletes the artifact files a removed session exported; a failed delete never fails the caller.</summary>
+    private void DeleteExportedFiles(IEnumerable<string> files) {
+        foreach (var path in files)
+            DeleteExportedFile(path);
+    }
+
+    private void DeleteExportedFile(string path) {
+        try {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            // File I/O at the workspace-close boundary: a failed delete never fails the close,
+            // so name the file the server could not remove instead of swallowing it.
+            logger.LogDebug(ex, "Could not delete exported artifact {Path}", path);
+        }
     }
 }

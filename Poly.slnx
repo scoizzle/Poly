@@ -11,7 +11,6 @@
     <Project Path="src/Poly.Compilation/Poly.Compilation.csproj" />
     <Project Path="src/Poly.Demo/Poly.Demo.Shared/Poly.Demo.Shared.csproj" />
     <Project Path="src/Poly.Demo/Poly.Demo.Web/Poly.Demo.Web.csproj" />
-    <Project Path="src/Poly.DslCompiler/Poly.DslCompiler.csproj" />
     <Project Path="src/Poly.Extensions.CSharp/Poly.Extensions.CSharp.csproj" />
     <Project Path="src/Poly.Extensions.Dsl/Poly.Extensions.Dsl.csproj" />
     <Project Path="src/Poly.Extensions.Storage/Poly.Extensions.Storage.csproj" />

@@ -21,9 +21,11 @@ public static class PolyMcpHost {
         string[] args,
         LibraryCatalog catalog,
         IReadOnlyList<string> implicitIds,
-        CancellationToken cancel = default) {
+        CancellationToken cancel = default,
+        string? executionOverlayId = null,
+        LibraryCatalog? gateCatalog = null) {
         ArgumentNullException.ThrowIfNull(args);
-        var composition = new McpSessionCatalog(catalog, implicitIds);
+        var composition = new McpSessionCatalog(catalog, implicitIds, executionOverlayId, gateCatalog);
         var builder = Host.CreateApplicationBuilder(args);
 
         builder.Logging.AddConsole(consoleLogOptions => {

@@ -165,7 +165,7 @@ public static class RuntimeAnalysisCache {
     internal static AnalysisResult Analysis(Domain domain) => EnsureAnalysis(domain);
 
     /// <summary>
-    /// Lowers so <see cref="DomainSession.ArtifactCatalog"/> is filled, then indexes it.
+    /// Lowers into a fresh catalog and indexes it.
     /// The index is reused until Bind replaces the session or analysis.
     /// <see cref="GetOrLower(Domain)"/> does not fill the catalog.
     /// </summary>
@@ -180,8 +180,9 @@ public static class RuntimeAnalysisCache {
             if (holder.Index is not null)
                 return holder.Index;
             var session = holder.Session;
-            session.Lower(domain, analysis.RequireClean());
-            holder.Index = new CatalogIndex(session.ArtifactCatalog);
+            var (_, catalog) = session.LowerToCatalog(domain, analysis.RequireClean());
+            DomainSession.RegisterCatalogReferenceReport(catalog, domain, "Lower");
+            holder.Index = new CatalogIndex(catalog);
             return holder.Index;
         }
     }

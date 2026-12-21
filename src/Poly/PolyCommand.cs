@@ -160,7 +160,9 @@ internal static class PolyCommand {
                 [.. parseResult.UnmatchedTokens],
                 ProductCatalog.Model,
                 ProductCatalog.ImplicitIds,
-                cancellationToken);
+                cancellationToken,
+                executionOverlayId: ProductCatalog.GenericStorageId,
+                gateCatalog: ProductCatalog.Catalog);
             return 0;
         });
         return command;

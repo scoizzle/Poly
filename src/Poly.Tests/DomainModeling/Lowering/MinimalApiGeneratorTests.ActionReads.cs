@@ -324,9 +324,9 @@ public partial class MinimalApiGeneratorTests {
     /// fails if that argument is removed.</summary>
     [Test]
     public async Task ActionReads_HostContributorPath_PassesTheCatalog_SoTheTreeLoads() {
-        var result = new global::Poly.DslCompiler.DslCompiler(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+        var result = new global::Poly.Compilation.HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .AddHostId("http")
-            .Compile(Poly.Tests.TestHelpers.PackOracleDomains.ReadDepth912.Poly, global::Poly.DslCompiler.CompileMode.All, global::Poly.DslCompiler.DbmsPack.Sqlite);
+            .Compile(Poly.Tests.TestHelpers.PackOracleDomains.ReadDepth912.Poly, global::Poly.Compilation.CompileMode.All, global::Poly.Compilation.DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue();
         var program = result.Files!.Single(f => f.FileName == "Program.cs").Source;
 
@@ -874,7 +874,7 @@ public partial class MinimalApiGeneratorTests {
         // Every assembly the solution builds that can define a node; a kind in a pack outside it refuses at run time.
         var kinds = new[] {
                 typeof(Node).Assembly, typeof(MinimalApiGenerator).Assembly, typeof(PolyCompiler).Assembly,
-                typeof(Poly.DslCompiler.DslCompiler).Assembly, typeof(Poly.Extensions.Storage.Sqlite.SqliteLibrary).Assembly,
+                typeof(Poly.Compilation.HostCompilation).Assembly, typeof(Poly.Extensions.Storage.Sqlite.SqliteLibrary).Assembly,
                 typeof(Poly.Extensions.Storage.SqlServer.SqlServerLibrary).Assembly, typeof(Poly.Extensions.Storage.MySql.MySqlLibrary).Assembly,
                 typeof(Poly.Mcp.Surface.PolySurfaceTools).Assembly,
             }

@@ -15,6 +15,12 @@ internal interface ISessionStore {
     /// <summary>The implicit library ids the composition root supplied for this host.</summary>
     IReadOnlyList<string> ImplicitIds { get; }
 
+    /// <summary>The optional library the composition root supplies for executable workspaces.</summary>
+    string? ExecutionOverlayId { get; }
+
+    /// <summary>The optional host-wired catalog whose produce gate validates documents.</summary>
+    Poly.DomainModeling.Compile.LibraryCatalog? GateCatalog { get; }
+
     /// <summary>Creates a session with a bootstrapped domain. Overwrites an existing id.</summary>
     (string SessionId, McpSessionState State) Create(string domainName, string? preferredSessionId = null);
 

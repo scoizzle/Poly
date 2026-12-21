@@ -38,7 +38,6 @@ src/Poly.Mcp/                  MCP tool surface (class library; the host is `pol
 src/Poly.Benchmarks/           BenchmarkDotNet benchmarks
 
 src/                       Extension packs
-  Poly.DslCompiler/        DSL compiler
   Poly.Extensions.Product/  Product door set (packs + HTTP), the MCP catalog
   Poly.Extensions.Storage.Sqlite/       SQLite persistence pack
   Poly.Extensions.Storage.SqlServer/    SQL Server persistence pack
@@ -100,7 +99,7 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   `--seed language` loads no ids. A document's non-empty `uses` list replaces the seed, so a `unique` property
   needs `persistence` or a vendor library (`sqlite`, `sqlserver`) in that list: a loaded library
   that compiles no `unique` is `DMLIB001` at define time in `poly`, `poly_define`,
-  `validate_dsl` and the DslCompiler facade, rather than a silently dropped constraint.
+  `validate_dsl` and the host compilation factory, rather than a silently dropped constraint.
   An unknown id is `DSL0002` on its header token.
 - **`poly build` output:** a domain that lists no `uses` writes `<Domain>DbContext.cs`
   (persistence is implicit), and a `unique` entity's `Create` gains a `db` parameter.

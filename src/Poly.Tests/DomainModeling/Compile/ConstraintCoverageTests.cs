@@ -169,7 +169,7 @@ public class ConstraintCoverageTests {
 
     [Test]
     public async Task DslCompiler_Entities_UniqueWithoutPersistence_IsDMLIB001() {
-        var compiler = new DslCompiler.DslCompiler(ProductCatalog.Create, ProductCatalog.ImplicitIds);
+        var compiler = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds);
 
         var rejected = compiler.Compile("domain Lab\n\nA: entity {\n  X: Text unique\n}\n");
         await Assert.That(rejected.Success).IsFalse();

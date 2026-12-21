@@ -66,3 +66,26 @@ static Poly.Extensions.CSharp.CSharpScript.ReadProgram(string! snippet) -> Poly.
 Poly.Extensions.CSharp.CSharpTokenKind.KwOut = 115 -> Poly.Extensions.CSharp.CSharpTokenKind
 Poly.Extensions.CSharp.CSharpTokenKind.KwSealed = 114 -> Poly.Extensions.CSharp.CSharpTokenKind
 Poly.Extensions.CSharp.CSharpTokenKind.KwStruct = 116 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.EmitResult
+override Poly.Extensions.CSharp.EmitResult.ToString() -> string!
+static Poly.Extensions.CSharp.EmitResult.operator !=(Poly.Extensions.CSharp.EmitResult? left, Poly.Extensions.CSharp.EmitResult? right) -> bool
+static Poly.Extensions.CSharp.EmitResult.operator ==(Poly.Extensions.CSharp.EmitResult? left, Poly.Extensions.CSharp.EmitResult? right) -> bool
+override Poly.Extensions.CSharp.EmitResult.GetHashCode() -> int
+override Poly.Extensions.CSharp.EmitResult.Equals(object? obj) -> bool
+Poly.Extensions.CSharp.EmitResult.Equals(Poly.Extensions.CSharp.EmitResult? other) -> bool
+Poly.Extensions.CSharp.EmitResult.<Clone>$() -> Poly.Extensions.CSharp.EmitResult!
+Poly.Extensions.CSharp.EmitResult.Files.get -> System.Collections.Generic.IReadOnlyList<(string! FileName, string! Source)>!
+Poly.Extensions.CSharp.EmitResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<(string! FileName, string! Source)>! Files, out Poly.DomainModeling.Compile.ArtifactCatalog! Catalog, out System.Collections.Generic.IReadOnlyList<string!>? Refusal) -> void
+Poly.Extensions.CSharp.EmitResult.Files.init -> void
+Poly.Extensions.CSharp.EmitResult.Catalog.get -> Poly.DomainModeling.Compile.ArtifactCatalog!
+Poly.Extensions.CSharp.EmitResult.Catalog.init -> void
+Poly.Extensions.CSharp.EmitResult.Refusal.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Poly.Extensions.CSharp.EmitResult.Refusal.init -> void
+Poly.Extensions.CSharp.GeneratedSource.Catalog.get -> Poly.DomainModeling.Compile.ArtifactCatalog?
+Poly.Extensions.CSharp.GeneratedSource.Catalog.init -> void
+Poly.Extensions.CSharp.EmitResult.EmitResult(System.Collections.Generic.IReadOnlyList<(string! FileName, string! Source)>! Files, Poly.DomainModeling.Compile.ArtifactCatalog! Catalog, System.Collections.Generic.IReadOnlyList<string!>? Refusal = null) -> void
+Poly.Extensions.CSharp.EmitResult.Succeeded.get -> bool
+Poly.Extensions.CSharp.EmitRefusal.Catalog.get -> Poly.DomainModeling.Compile.ArtifactCatalog?
+Poly.Extensions.CSharp.EmitRefusal.Catalog.init -> void
+static Poly.Extensions.CSharp.DomainSessionEmitExtensions.EmitToCatalog(this Poly.DomainModeling.Compile.DomainSession! session, Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> Poly.Extensions.CSharp.EmitResult!
+static Poly.Extensions.CSharp.DomainSessionEmitExtensions.PrintSingleUnit(this Poly.DomainModeling.Compile.DomainSession! session, Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis, Poly.DomainModeling.Compile.ArtifactCatalog! catalog) -> Poly.Extensions.CSharp.SingleUnitResult

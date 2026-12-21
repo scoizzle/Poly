@@ -2,7 +2,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.Extensions.Http;
 using Poly.DomainModeling.Ontology;
-using Poly.DslCompiler;
+using Poly.Compilation;
 using Poly.Extensions.Storage.Sqlite;
 using Poly.Tests.TestHelpers;
 

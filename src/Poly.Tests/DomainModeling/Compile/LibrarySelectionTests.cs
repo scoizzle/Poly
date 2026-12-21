@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Poly.Extensions.Http;
 using Poly.Extensions.Posix;
 using Poly.DomainModeling.Ontology;
-using Poly.DslCompiler;
+using Poly.Compilation;
 using Poly.Mcp.Sessions;
 using Poly.Extensions.Product;
 using Poly.Extensions.Storage.Sqlite;
@@ -342,7 +342,7 @@ public sealed class LibrarySelectionTests {
         var (_, state) = store.Create("D");
         await Assert.That(state.Domain.Extensions).IsEquivalentTo(expected);
 
-        var dsl = new Poly.DslCompiler.DslCompiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(
+        var dsl = new Poly.Compilation.HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(
             "domain Holder\n\nItem: entity {\n  Email: Text unique\n}\n", CompileMode.All, DbmsPack.Generic);
         await Assert.That(dsl.Success).IsTrue();
         var source = string.Join("\n", dsl.Files!.Select(file => file.Source));

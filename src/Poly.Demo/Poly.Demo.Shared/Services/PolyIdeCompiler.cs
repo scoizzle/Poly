@@ -4,12 +4,13 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
+using Poly.Compilation;
 using Poly.Extensions.CSharp;
 using Poly.Extensions.Product;
 
-using CompileMode = Poly.DslCompiler.CompileMode;
-using DbmsPack = Poly.DslCompiler.DbmsPack;
-using DslCompileResult = Poly.DslCompiler.DslCompiler.CompileResult;
+using CompileMode = Poly.Compilation.CompileMode;
+using DbmsPack = Poly.Compilation.DbmsPack;
+using DslCompileResult = Poly.Compilation.HostCompilation.CompileResult;
 
 namespace Poly.Demo.Shared.Services;
 
@@ -35,7 +36,7 @@ public sealed class PolyIdeCompiler {
         var watch = Stopwatch.StartNew();
         DslCompileResult result;
         try {
-            result = new Poly.DslCompiler.DslCompiler(
+            result = new HostCompilation(
                 ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(polyText, mode, dbms);
         }
         catch (Exception ex) {

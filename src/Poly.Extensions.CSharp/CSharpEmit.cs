@@ -13,10 +13,25 @@ namespace Poly.Extensions.CSharp;
 public union SingleUnitResult(GeneratedSource, EmitRefusal);
 
 /// <summary>The one compilation unit a domain lowers and prints to.</summary>
-public sealed record GeneratedSource(string Source);
+public sealed record GeneratedSource(string Source) {
+    /// <summary>The catalog the single unit was printed from, when a caller ran it through the gate.</summary>
+    public ArtifactCatalog? Catalog { get; init; }
+}
 
 /// <summary>The VM analysis error messages that refused an emit.</summary>
-public sealed record EmitRefusal(IReadOnlyList<string> Errors);
+public sealed record EmitRefusal(IReadOnlyList<string> Errors) {
+    /// <summary>The catalog the refused emit produced, when one exists.</summary>
+    public ArtifactCatalog? Catalog { get; init; }
+}
+
+/// <summary>The files and the catalog one Emit produced; the gate reads reports from this catalog, never from session state.</summary>
+public sealed record EmitResult(
+    IReadOnlyList<(string FileName, string Source)> Files,
+    ArtifactCatalog Catalog,
+    IReadOnlyList<string>? Refusal = null) {
+    /// <summary>True when emit did not refuse the lowered module.</summary>
+    public bool Succeeded => Refusal is null || Refusal.Count == 0;
+}
 
 /// <summary>C# naming rules the emission path and generated host files share.</summary>
 public static class CSharpEmit {
@@ -71,13 +86,32 @@ public static class DomainSessionEmitExtensions {
     /// </summary>
     public static IReadOnlyList<(string FileName, string Source)> Emit(
         this DomainSession session, Domain domain, CleanAnalysis analysis) {
+        var result = session.EmitToCatalog(domain, analysis);
+        if (result.Refusal is { Count: > 0 } refusal)
+            throw new InvalidOperationException(refusal[0]);
+        return result.Files;
+    }
+
+    /// <summary>
+    /// The whole produce of <see cref="Emit"/> as a result: its files and the fresh catalog it
+    /// built, with the VM analysis report, every printed file, each contributor's artifacts and
+    /// the catalog-reference report. A refused lowered module returns no files plus its errors and
+    /// the catalog holding the VM report; a contributor refusal registers its refusal artifact and
+    /// returns no files. No gate reads the session's last catalog.
+    /// </summary>
+    public static EmitResult EmitToCatalog(
+        this DomainSession session, Domain domain, CleanAnalysis analysis) {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
         session.RequireCoreLoaded();
         var ns = CSharpEmit.CSharpNamespace(domain);
         var files = new List<(string FileName, string Source)>();
-        var (writer, catalog) = LowerAndPrint(session, domain, analysis);
+        var attempt = TryLowerAndPrint(session, domain, analysis);
+        if (attempt.Writer is null)
+            return new EmitResult([], attempt.Catalog, attempt.Errors);
+        var writer = attempt.Writer;
+        var catalog = attempt.Catalog;
         // Files come in registration order: entities in domain order, then the scaffolding.
         // Snapshot first: registering a file appends to the catalog being enumerated.
         var entityTrees = catalog.Artifacts.Where(a => a.Descriptor.Id.Type == EntityType).ToList();
@@ -107,9 +141,15 @@ public static class DomainSessionEmitExtensions {
         files.Add(("Poly.Runtime.cs", runtimeSource));
         catalog.Register(ContributedFile.Create(
             domain, "Poly.Runtime.cs", runtimeSource, EmitProducer, [runtimeTree.Descriptor.Id]));
-        var accepted = RegisterContributedArtifacts(session, domain, analysis.Result, catalog, files);
+        bool accepted;
+        try {
+            accepted = RegisterContributedArtifacts(session, domain, analysis.Result, catalog, files);
+        }
+        catch (Exception ex) {
+            return new EmitResult([], catalog, [ex.Message]);
+        }
         DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
-        return accepted ? files : Array.Empty<(string FileName, string Source)>();
+        return new EmitResult(accepted ? files : [], catalog);
     }
 
     /// <summary>
@@ -125,12 +165,16 @@ public static class DomainSessionEmitExtensions {
         ArgumentNullException.ThrowIfNull(analysis);
         session.RequireCoreLoaded();
         var ns = CSharpEmit.CSharpNamespace(domain);
-        var (writer, catalog) = LowerAndPrint(session, domain, analysis);
+        var attempt = TryLowerAndPrint(session, domain, analysis);
+        if (attempt.Writer is null)
+            throw new InvalidOperationException(
+                attempt.Errors.Count > 0 ? attempt.Errors[0] : "VM analysis reported errors.");
+        var catalog = attempt.Catalog;
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
             .ToList();
-        var source = writer.WriteBlockUnit(
+        var source = attempt.Writer.WriteBlockUnit(
             [(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
         DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
         return source;
@@ -138,8 +182,8 @@ public static class DomainSessionEmitExtensions {
 
     /// <summary>
     /// <see cref="EmitSingleUnit"/> as a result: the refusal case when the VM refuses the lowered module,
-    /// carrying every error message. The catalog and the VM report stay on the session for inspection, as
-    /// the throwing form leaves them.
+    /// carrying every error message and the catalog this run built. The catalog and the VM report stay
+    /// on the session's last view for inspection, as the throwing form leaves them.
     /// </summary>
     public static SingleUnitResult TryEmitSingleUnit(this DomainSession session, Domain domain, CleanAnalysis analysis) {
         ArgumentNullException.ThrowIfNull(session);
@@ -148,61 +192,75 @@ public static class DomainSessionEmitExtensions {
         session.RequireCoreLoaded();
         // A domain name that is not a C# namespace is the domain's own refusal, not the VM's: it still throws.
         var ns = CSharpEmit.CSharpNamespace(domain);
-        switch (TryLowerAndPrint(session, domain, analysis)) {
-            case EmitRefusal refusal:
-                return refusal;
-            case LoweredPrint printed:
-                var types = printed.Catalog.Artifacts
-                    .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
-                    .SelectMany(TypesOf)
-                    .ToList();
-                var source = printed.Writer.WriteBlockUnit(
-                    [(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
-                DomainSession.RegisterCatalogReferenceReport(printed.Catalog, domain, EmitProducer);
-                return new GeneratedSource(source);
-        }
-        throw new UnreachableException("Unreachable lower/print outcome.");
+        var attempt = TryLowerAndPrint(session, domain, analysis);
+        if (attempt.Writer is null)
+            return new EmitRefusal(attempt.Errors) { Catalog = attempt.Catalog };
+        var catalog = attempt.Catalog;
+        var types = catalog.Artifacts
+            .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
+            .SelectMany(TypesOf)
+            .ToList();
+        var source = attempt.Writer.WriteBlockUnit(
+            [(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
+        DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
+        return new GeneratedSource(source) { Catalog = catalog };
     }
 
-    /// <summary>A lowered-and-printed module, or the VM refusal that stopped it.</summary>
-    private union LoweredPrintResult(LoweredPrint, EmitRefusal);
-
-    private sealed record LoweredPrint(CSharpWriter Writer, ArtifactCatalog Catalog);
-
     /// <summary>
-    /// The preamble both printing paths share: lower to this call's own catalog, compile, register the VM
-    /// analysis report, and refuse a module the VM rejects (leaving the reference report registered, as
-    /// before). Returns the writer bound to that analysis and the catalog it printed from.
+    /// Prints the single-unit C# source from a catalog a prior <see cref="EmitToCatalog"/> produced
+    /// for the same compilation. It reuses the cached lowered module and VM analysis; it does not
+    /// lower, analyze the module again, run contributors, or register another reference report.
     /// </summary>
-    private static (CSharpWriter Writer, ArtifactCatalog Catalog) LowerAndPrint(
-        DomainSession session, Domain domain, CleanAnalysis analysis) =>
-        TryLowerAndPrint(session, domain, analysis) switch {
-            LoweredPrint printed => (printed.Writer, printed.Catalog),
-            EmitRefusal refusal => throw new InvalidOperationException(
-                refusal.Errors.Count > 0 ? refusal.Errors[0] : "VM analysis reported errors."),
-        };
-
-    /// <summary>
-    /// The shared body of <see cref="LowerAndPrint"/>: a refused module is a refusal case with the VM's
-    /// error messages, after the refusal report is registered on this call's catalog.
-    /// </summary>
-    private static LoweredPrintResult TryLowerAndPrint(
-        DomainSession session, Domain domain, CleanAnalysis analysis) {
-        var (module, lowered) = session.LowerToCatalog(domain, analysis);
-        session.ArtifactCatalog = lowered;
+    public static SingleUnitResult PrintSingleUnit(
+        this DomainSession session, Domain domain, CleanAnalysis analysis, ArtifactCatalog catalog) {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(analysis);
+        ArgumentNullException.ThrowIfNull(catalog);
+        session.RequireCoreLoaded();
+        var ns = CSharpEmit.CSharpNamespace(domain);
         var compiled = session.Compile(domain, analysis);
-        RegisterVmAnalysisReport(lowered, domain, module, compiled.VmAnalysis, compiled.LoweringProvenance);
+        var errors = compiled.VmAnalysis.Diagnostics
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Select(d => d.Message)
+            .ToList();
+        if (errors.Count > 0)
+            return new EmitRefusal(errors) { Catalog = catalog };
+        var types = catalog.Artifacts
+            .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
+            .SelectMany(TypesOf)
+            .ToList();
+        var source = new CSharpWriter(compiled.VmAnalysis).WriteBlockUnit(
+            [(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
+        return new GeneratedSource(source) { Catalog = catalog };
+    }
+
+    /// <summary>A lowered-and-printed module attempt, or the VM refusal that stopped it.</summary>
+    private sealed record LowerAttempt(CSharpWriter? Writer, ArtifactCatalog Catalog, IReadOnlyList<string> Errors) {
+        public bool Refused => Writer is null;
+    }
+
+    /// <summary>
+    /// The shared body of <see cref="EmitToCatalog"/> and the single-unit printers: lower to this call's
+    /// own catalog, compile, register the VM analysis report, and refuse a module the VM rejects (leaving
+    /// the reference report registered, as before). Returns the writer bound to that analysis and the
+    /// catalog it printed from.
+    /// </summary>
+    private static LowerAttempt TryLowerAndPrint(
+        DomainSession session, Domain domain, CleanAnalysis analysis) {
+        var (module, catalog) = session.LowerToCatalog(domain, analysis);
+        var compiled = session.Compile(domain, analysis);
+        RegisterVmAnalysisReport(catalog, domain, module, compiled.VmAnalysis, compiled.LoweringProvenance);
         var errors = new List<string>(compiled.VmAnalysis.Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .Select(d => d.Message));
         if (errors.Count > 0) {
-            // A refused Emit leaves the new catalog on the session (and the VM report
-            // above) so the failure is inspectable; the reference report is normally
-            // registered after printing.
-            DomainSession.RegisterCatalogReferenceReport(lowered, domain, EmitProducer);
-            return new EmitRefusal(errors);
+            // A refused Emit returns the catalog (with the VM report above) so the failure is
+            // inspectable; the reference report is normally registered after printing.
+            DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
+            return new LowerAttempt(null, catalog, errors);
         }
-        return new LoweredPrint(new CSharpWriter(compiled.VmAnalysis), lowered);
+        return new LowerAttempt(new CSharpWriter(compiled.VmAnalysis), catalog, []);
     }
 
     /// <summary>

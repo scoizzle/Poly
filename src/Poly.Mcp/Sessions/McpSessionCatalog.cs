@@ -4,11 +4,22 @@ namespace Poly.Mcp.Sessions;
 
 /// <summary>
 /// The catalog and implicit library ids the composition root supplies to the MCP host. The host
-/// library composes no fixed catalog of its own.
+/// library composes no fixed catalog of its own. <see cref="ExecutionOverlayId"/> is the optional
+/// library the composition root wants every executable workspace to load when the document lists
+/// no storage compiler; null keeps the catalog exactly as supplied. <see cref="GateCatalog"/> is
+/// the optional host-wired catalog whose produce gate validates documents before this workspace
+/// accepts them (null validates with <see cref="Catalog"/> itself).
 /// </summary>
-internal sealed record McpSessionCatalog(LibraryCatalog Catalog, IReadOnlyList<string> ImplicitIds) {
+internal sealed record McpSessionCatalog(
+    LibraryCatalog Catalog,
+    IReadOnlyList<string> ImplicitIds,
+    string? ExecutionOverlayId = null,
+    LibraryCatalog? GateCatalog = null) {
     public LibraryCatalog Catalog { get; } = Catalog ?? throw new ArgumentNullException(nameof(Catalog));
     public IReadOnlyList<string> ImplicitIds { get; } = Validate(ImplicitIds);
+
+    public string? ExecutionOverlayId { get; } = ValidateOverlay(ExecutionOverlayId, Catalog);
+    public LibraryCatalog? GateCatalog { get; } = ValidateGate(GateCatalog, Catalog);
 
     private static IReadOnlyList<string> Validate(IReadOnlyList<string> ids) {
         ArgumentNullException.ThrowIfNull(ids);
@@ -23,5 +34,21 @@ internal sealed record McpSessionCatalog(LibraryCatalog Catalog, IReadOnlyList<s
             copy[i] = id;
         }
         return copy;
+    }
+
+    private static string? ValidateOverlay(string? id, LibraryCatalog catalog) {
+        if (id is null)
+            return null;
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        if (!catalog.Contains(id))
+            throw new ArgumentException(
+                $"Execution overlay library '{id}' is not in the supplied catalog.", nameof(id));
+        return id;
+    }
+
+    private static LibraryCatalog? ValidateGate(LibraryCatalog? gate, LibraryCatalog catalog) {
+        if (gate is null || ReferenceEquals(gate, catalog))
+            return null;
+        return gate;
     }
 }

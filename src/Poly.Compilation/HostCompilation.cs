@@ -1,12 +1,11 @@
 using Poly.AbstractSyntax.Nodes;
-using Poly.Compilation;
 using Poly.DomainModeling.Compile;
 using Poly.Extensions.Storage;
 
-namespace Poly.DslCompiler;
+namespace Poly.Compilation;
 
 /// <summary>
-/// Controls which extension ids the DslCompiler loads when source lists no <c>uses</c>.
+/// Controls which extension ids a host compilation loads when source lists no <c>uses</c>.
 /// CompileMode never invents a process door; HTTP host files require <c>uses http</c>
 /// (or an honest seed of that catalog id) and the HTTP analysis bag.
 /// </summary>
@@ -34,12 +33,12 @@ public enum DbmsPack {
 }
 
 /// <summary>
-/// Compiles .poly DSL text into C# files. A thin facade over <see cref="PolyCompiler"/> for
-/// hosts that still pick a <see cref="CompileMode"/> and a <see cref="DbmsPack"/>; poly does not.
-/// The composition root supplies the catalog factory and implicit ids; this library composes no
-/// fixed catalog of its own.
+/// The one host-compilation factory in <see cref="Poly.Compilation"/>: CLI, LSP, MCP and the demo
+/// all build through this type. It owns the seed alias (<c>authoring</c> = implicit set) and the
+/// catalog-plus-options pairing; it composes no fixed catalog of its own. The catalog-factory
+/// constructor also serves hosts that pick a <see cref="CompileMode"/> and a <see cref="DbmsPack"/>.
 /// </summary>
-public sealed class DslCompiler {
+public sealed class HostCompilation {
     private readonly Func<string?, LibraryCatalog> _catalogFactory;
     private readonly IReadOnlyList<string> _implicitIds;
     private readonly List<IDomainLibrary> _extraLibraries = [];
@@ -47,15 +46,35 @@ public sealed class DslCompiler {
     private readonly List<IArtifactContributor> _extraArtifacts = [];
 
     /// <summary>
-    /// Creates the facade over <paramref name="catalogFactory"/>: the composition root's wired
-    /// catalog for a host vendor (<c>sqlite</c>, <c>sqlserver</c>, or the generic storage id), and
-    /// <paramref name="implicitIds"/> for a document that lists no <c>uses</c>.
+    /// Creates the host compiler recipe over <paramref name="catalogFactory"/>: the composition
+    /// root's wired catalog for a host vendor (<c>sqlite</c>, <c>sqlserver</c>, or the generic
+    /// storage id), and <paramref name="implicitIds"/> for a document that lists no <c>uses</c>.
     /// </summary>
-    public DslCompiler(Func<string?, LibraryCatalog> catalogFactory, IReadOnlyList<string> implicitIds) {
+    public HostCompilation(Func<string?, LibraryCatalog> catalogFactory, IReadOnlyList<string> implicitIds) {
         ArgumentNullException.ThrowIfNull(catalogFactory);
         ArgumentNullException.ThrowIfNull(implicitIds);
         _catalogFactory = catalogFactory;
         _implicitIds = [.. implicitIds];
+    }
+
+    /// <summary>
+    /// Builds the one <see cref="PolyCompiler"/> for a fixed host catalog. CLI, LSP and MCP use this
+    /// factory so the seed alias and options pair are decided in one place. A named seed other than
+    /// the implicit-set alias <c>authoring</c> resolves through <see cref="LibraryCatalog.Seed"/>.
+    /// </summary>
+    public static PolyCompiler CreateCompiler(
+        LibraryCatalog catalog,
+        IReadOnlyList<string> implicitIds,
+        string? seed = null,
+        string? defaultDomainName = null) {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(implicitIds);
+        var ids = seed is null || string.Equals(seed.Trim(), "authoring", StringComparison.OrdinalIgnoreCase)
+            ? implicitIds
+            : catalog.Seed(seed);
+        return new PolyCompiler(catalog, new SessionOptions(catalog, ids)) {
+            DefaultDomainName = defaultDomainName,
+        };
     }
 
     /// <summary>
@@ -76,7 +95,7 @@ public sealed class DslCompiler {
     /// <see cref="AddHostId"/>. A library id that is already in the catalog, or
     /// supplied more than once by the caller, is refused at compile.
     /// </summary>
-    public DslCompiler Load(IDomainLibrary library) {
+    public HostCompilation Load(IDomainLibrary library) {
         ArgumentNullException.ThrowIfNull(library);
         _extraLibraries.Add(library);
         return this;
@@ -88,7 +107,7 @@ public sealed class DslCompiler {
     /// the catalog instead of loading a duplicate library. Repeated ids join
     /// <see cref="SessionOptions.HostIds"/> once, in first-seen order.
     /// </summary>
-    public DslCompiler AddHostId(string id) {
+    public HostCompilation AddHostId(string id) {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         _hostIds.Add(id);
         return this;
@@ -97,7 +116,7 @@ public sealed class DslCompiler {
     /// <summary>
     /// Registers a one-off artifact contributor (not a <c>uses</c> id).
     /// </summary>
-    public DslCompiler AddArtifactContributor(IArtifactContributor contributor) {
+    public HostCompilation AddArtifactContributor(IArtifactContributor contributor) {
         ArgumentNullException.ThrowIfNull(contributor);
         _extraArtifacts.Add(contributor);
         return this;
@@ -171,13 +190,13 @@ public sealed class DslCompiler {
 
         try {
             var domain = compiled.Domain!;
-            var session = compiled.Session!;
             var files = compiled.Files.ToList();
-            var artifacts = session.ArtifactCatalog;
+            var artifacts = compiled.Catalog
+                ?? throw new InvalidOperationException("A successful compile produced no artifact catalog.");
             // Emit already ran session.Artifacts. An extra that is that same instance
             // is skipped. Running it again would register the same artifact id.
             foreach (var contributor in _extraArtifacts) {
-                if (session.Artifacts.Contains(contributor))
+                if (compiled.Session!.Artifacts.Contains(contributor))
                     continue;
                 var contribution = contributor.Contribute(domain, compiled.Analysis!, artifacts);
                 if (contribution.Refusal is { } refusal)

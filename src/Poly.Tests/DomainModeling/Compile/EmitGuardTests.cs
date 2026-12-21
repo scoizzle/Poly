@@ -34,8 +34,9 @@ public sealed class EmitGuardTests {
         var second = Evolve();
         var emitted = first.Session.EmitToCatalog(first.Domain, first.Analysis.RequireClean());
 
+        // Same domain and analysis, different session: only the session guard can reject this.
         Assert.Throws<ArgumentException>(() =>
-            second.Session.PrintSingleUnit(second.Domain, second.Analysis.RequireClean(), emitted.Catalog));
+            second.Session.PrintSingleUnit(first.Domain, first.Analysis.RequireClean(), emitted.Catalog));
     }
 
     [Test]

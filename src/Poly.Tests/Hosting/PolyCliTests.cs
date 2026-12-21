@@ -659,4 +659,29 @@ public class PolyCliTests {
         foreach (var type in DocumentExportArtifact.Types)
             await Assert.That(defaults).DoesNotContain(DocumentExportArtifact.FileName("Parity", type));
     }
+
+    [Test]
+    public async Task Build_ArtifactFilter_NonDocumentStringArtifactsStillFailClosed() {
+        const string doc = """
+            domain Tt
+            uses persistence
+            uses tests
+            Order: entity {
+              Total: Number
+              Open: stage {
+                Close: action { transition to Closed }
+              }
+              Closed: stage { }
+            }
+            """;
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "tt.poly", doc);
+
+        foreach (var type in new[] { "test-file", "test-unsupported" }) {
+            var outDir = Path.Combine(dir, "out-" + type);
+            var (exit, _, _) = Run(["build", path, "--out", outDir, "--artifact", type]);
+            await Assert.That(exit).IsEqualTo(1).Because(type);
+            await Assert.That(Directory.Exists(outDir)).IsFalse().Because(type);
+        }
+    }
 }

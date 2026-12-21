@@ -4,6 +4,7 @@ using System.Diagnostics;
 
 using Poly.Compilation;
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Queries;
 
 namespace Poly.Hosting;
 
@@ -225,8 +226,8 @@ internal static class PolyApp {
                 if (type == ContributedFile.Type) {
                     result.Add((ContributedFile.FileName(artifact), ContributedFile.Text(artifact)));
                 }
-                else if (artifact.Payload is string text) {
-                    result.Add((artifact.Descriptor.Id.Segments[^1], text));
+                else if (DocumentExportArtifact.Types.Contains(type, StringComparer.Ordinal)) {
+                    result.Add((artifact.Descriptor.Id.Segments[^1], DocumentExportArtifact.Text(artifact)));
                 }
                 else if (artifact.Payload is AnalysisReport report) {
                     var findings = report.Findings.Select(f => new {

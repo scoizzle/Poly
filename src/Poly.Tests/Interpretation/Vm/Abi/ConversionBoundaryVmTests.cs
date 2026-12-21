@@ -181,13 +181,8 @@ public class ConversionBoundaryVmTests {
     // #1220: lambda call boundaries convert arguments. One inline-callee row stays on the inline path;
     // the other shapes store the lambda in a typed delegate first.
     [Arguments("return ((double p) => (int)(p * 2))(5);", 10L)]
-    [Arguments("System.Func<float, int> f = (float p) => (int)(p * 2); return f(5);", 10L)]
-    [Arguments("System.Func<decimal, int> f = (decimal p) => (int)(p * 2); return f(5);", 10L)]
     [Arguments("return ((int? p) => p ?? -9)(5);", 5L)]
     [Arguments("return ((object o) => o == null ? 1 : 0)(5);", 0L)]
-    [Arguments("System.Func<int?, int> f = (int? p) => (int)(p ?? -9); return f(5);", 5L)]
-    [Arguments("System.Func<object, int> f = (object o) => o == null ? 1 : 0; return f(5);", 0L)]
-    [Arguments("var f = (int? p) => p ?? -9; return f(5);", 5L)]
     // #1221: declared returns convert from the expression type to the declared type.
     [Arguments("var p = new P(); return (int)(p.GetLit() * 2);", 10L)]
     [Arguments("var p = new P(); return (int)(p.GetFloat() * 2);", 10L)]
@@ -260,8 +255,6 @@ public class ConversionBoundaryVmTests {
     [Arguments("return new D().TakeN(true ? null : 5);", -1L)]
     [Arguments("var b = new Box<int?>(); return b.Echo(true ? null : 5) ?? -1;", -1L)]
     [Arguments("var h = new D(); h.ObjField = 3; h.ObjField = true ? null : 5; return h.ObjField == null ? 1 : 0;", 1L)]
-    [Arguments("System.Func<short, int> f = (short x) => (int)x; return f(5);", 5L)]
-    [Arguments("System.Func<short, int> f = (short x) => (int)(x + 1); return f(4);", 5L)]
     [Arguments("return new K().S();", 5L)]
     [Arguments("return new K().By();", 7L)]
     [Arguments("return (int)new K().Ui();", 5L)]
@@ -363,8 +356,6 @@ public class ConversionBoundaryVmTests {
     [Arguments("return new Box<short>().Echo(new Wrap(5));", 5L)]
     [Arguments("return (short)new Ob<short>().Obj(new Wrap(5));", 5L)]
     [Arguments("var h = new OpAsync(); return h.AWS().Result;", 5L)]
-    [Arguments("System.Func<short, int> f = (short x) => (int)x; return f(new Wrap(5));", 5L)]
-    [Arguments("System.Func<short, int> f = (short x) => (int)(x + 1); return f(new Wrap(4));", 5L)]
     public async Task DeclaredOperatorBoundary_MatchesCSharp(string body, long expected) {
         var source = OpTypes + "\n" + With(body);
         var csharpSource = source
@@ -823,57 +814,23 @@ public class ConversionBoundaryVmTests {
         }
     }
 
-    private const string TypedDelegateProbeTypes = """
+    private const string StoredLambdaHardConditionTypes = """
         public class Cell { public int V; public Cell() { this.V = 1; } }
-        public class Money { public int V; public Money() { this.V = 7; } }
-        public interface IThing { }
-        public class Thing : IThing { public Thing() { } }
         """;
 
     [Test]
-    [Arguments("System.Func<Cell, int> f = (Cell c) => c.V; return f(new Cell());")]
-    [Arguments("System.Func<Money, System.Func<int, int>> mk = (Money m) => (int x) => x + 1; var g = mk(new Money()); return g(5);")]
-    [Arguments("System.Func<System.Func<string, int>, int> f = g => g(\"abc\"); return f(s => s.Length);")]
-    [Arguments("System.Func<int, System.Func<Cell, int>> mk = (int x) => (Cell c) => c.V + x; var g = mk(4); return g(new Cell());")]
-    [Arguments("System.Func<System.Func<Cell, int>> mk = () => (Cell c) => c.V + 1; var g = mk(); return g(new Cell());")]
-    [Arguments("var f = ((System.Func<Cell, int>)((Cell c) => c.V))!; return f(new Cell());")]
-    [Arguments("var f = ((System.Func<Cell, int>)((Cell c) => c.V))!; return 1;")]
-    [Arguments("var f = ((System.Func<List<Cell>, int>)((List<Cell> x) => x.Count))!; return f(new List<Cell>());")]
-    [Arguments("var f = ((System.Func<Cell?, int>)((Cell? c) => c == null ? 0 : c.V))!; return f(new Cell());")]
-    [Arguments("var f = ((System.Func<IThing, int>)((IThing t) => 1))!; return f(new Thing());")]
-    [Arguments("for (System.Func<Cell, int> f = (Cell c) => c.V; false; ) { } return 0;")]
-    [Arguments("System.Func<string, int> f = s => s.Length; return f(\"abc\");")]
-    [Arguments("System.Func<System.Func<string, int>, int> f = (System.Func<string, int> g) => g(\"abc\"); return f(s => s.Length) + 1;")]
-    [Arguments("System.Func<System.Func<string, int>, int> f = (System.Func<string, int> g) => g(\"abc\"); int n = f(s => s.Length) + 1; return n;")]
-    [Arguments("System.Func<System.Func<string, int>, int> f = (System.Func<string, int> g) => g(\"abc\"); return System.Math.Max(f(s => s.Length), 0);")]
-    [Arguments("System.Func<System.Func<string, int>, int> f = (System.Func<string, int> g) => g(\"abc\"); return (int)f(s => s.Length);")]
-    [Arguments("System.Action<System.Func<string, int>> a = (System.Func<string, int> g) => { var z = g(\"abc\"); }; a(s => s.Length); return 1;")]
-    [Arguments("System.Func<System.Func<string, int>, int> f = (System.Func<string, int> g) => g(\"abc\"); f(s => s.Length); return 0;")]
-    [Arguments("System.Func<System.Func<string, int>, int> f = (System.Func<string, int> g) => g(\"abc\"); return 1 + f(s => s.Length);")]
-    [Arguments("System.Func<Cell, int> f = ((System.Func<Cell, int>)((Cell c) => c.V))!; return f(new Cell());")]
-    [Arguments("System.Func<List<Cell>, int> f = ((System.Func<List<Cell>, int>)((List<Cell> x) => x.Count))!; return f(new List<Cell>());")]
-    [Arguments("System.Func<IThing, int> f = ((System.Func<IThing, int>)((IThing t) => 1))!; return f(new Thing());")]
-    [Arguments("System.Func<Cell?, int> f = ((System.Func<Cell?, int>)((Cell? c) => c == null ? 0 : c.V))!; return f(new Cell());")]
-    [Arguments("var f = (System.Func<Cell, int>)((System.Func<Cell, int>)((Cell c) => c.V)); return f(new Cell());")]
-    [Arguments("var g = (Cell c) => c.V; var f = ((System.Func<Cell, int>)g)!; return f(new Cell());")]
-    [Arguments("System.Func<int, int> f = (int x) => x + 1; object o = f; var g = (System.Func<int, int>)o; return g(2);")]
-    [Arguments("System.Func<int, int> f = (int x) => x + 1; System.Delegate d = f; var g = (System.Func<int, int>)d; return g(2);")]
-    [Arguments("System.Func<int, int> f = (int x) => x + 1; object o = f; System.Func<int, int> g = (System.Func<int, int>)o; return g(2);")]
-    [Arguments("var f = (int x) => x + 1; object o = f; var g = (System.Func<int, int>)o; return g(2);")]
-    [Arguments("System.Func<int, int> f = (int x) => x + 1; System.Func<int, int> g = (int y) => y * 2; var b = true; g = b ? f : g; return g(5);")]
-    [Arguments("var g = (int x) => x + 1; var f = ((System.Func<int, int>)((object)g))!; return f(2);")]
-    [Arguments("var g = (int x) => x + 1; var f = (System.Func<int, int>)((object)g); return f(2);")]
-    [Arguments("var g = (int x) => x + 1; object o = g; var f = ((System.Func<int, int>)o)!; return f(2);")]
-    public async Task TypedDelegateModeledParameter_IsRefusedAtPosition(string body) =>
-        await AssertTypeRefusalAtPosition(TypedDelegateProbeTypes + "\n" + With(body));
-
-    [Test]
-    [Arguments("System.Func<int, Cell> f = (int x) => new Cell(); return f(1).V;", 1L)]
-    [Arguments("System.Func<Cell> f = () => new Cell(); return f().V;", 1L)]
-    [Arguments("System.Func<object, Cell> f = (object o) => new Cell(); return f(\"x\").V;", 1L)]
-    [Arguments("System.Func<int, System.Func<System.Collections.Generic.List<Cell>, int>> mk = (int x) => (System.Collections.Generic.List<Cell> l) => l.Count + x; var g = mk(4); return g(new System.Collections.Generic.List<Cell>());", 4L)]
-    public async Task TypedDelegateModeledReturn_RunsOnBothSides(string body, long expected) =>
-        await AssertSourceAndVm(TypedDelegateProbeTypes + "\n" + With(body), expected);
+    [Arguments("var apply = (System.Func<int, int> h) => { var k = h; return k(3); }; return apply((int x) => x + 1);", 4L)]
+    [Arguments("var apply = (System.Func<int, int> h) => { var k = (int y) => y; k = h; return k(3); }; return apply((int x) => x + 1);", 4L)]
+    [Arguments("var apply = (System.Func<int, int> h) => { var k = h; k = (int y) => y * 10; return k(3); }; return apply((int x) => x + 1);", 30L)]
+    [Arguments("var apply = (System.Func<Cell, int> h) => { var k = h; return k(new Cell()); }; return apply((Cell c) => c.V + 1);", 2L)]
+    [Arguments("var apply = (System.Func<int> h) => { var k = h; return k(); }; return apply(() => 9);", 9L)]
+    [Arguments("var outer = (System.Func<int, int> h) => { var inner = (int y) => { var k = h; return k(y); }; return inner(3); }; return outer((int x) => x + 1);", 4L)]
+    [Arguments("var f = (int x) => x + 1; var g = f; f = g; return f(2);", 3L)]
+    [Arguments("var f = (int x) => x + 1; var g = (int x) => x * 2; var t = f; f = g; g = t; return f(2);", 4L)]
+    [Arguments("var f = (int x) => x + 1; var g = f; var h = g; f = h; return f(2);", 3L)]
+    [Arguments("var mk = (int a) => (int b) => a + b; var g = mk(1); var h = g; g = h; return g(2);", 3L)]
+    public async Task StoredLambdaHardCondition_MatchesCSharp(string body, long expected) =>
+        await AssertSourceAndVm(StoredLambdaHardConditionTypes + "\n" + With(body), expected);
 
     private const string ParamsConversionTypes = """
         public class Money { public int V; public Money() { } public static Money op_Implicit(int v) { var m = new Money(); m.V = v; return m; } }

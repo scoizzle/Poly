@@ -476,24 +476,20 @@ public static partial class AbiEmitter {
     }
 
     private static Expression EmitInvokeIndirect(Invoke invoke, Context ctx) {
-        StoredLambdaMetadata? stored = null;
         if (ctx.Analysis is { } analysis
-            && StoredLambdaBinding.TryGet(analysis, invoke.Delegate, out stored)
+            && StoredLambdaBinding.TryGet(analysis, invoke.Delegate, out var stored)
             && stored is not null
             && invoke.Arguments.Length != stored.Lambda.Parameters.Count)
             throw new VmCompileRejectedException(
                 $"lambda has {stored.Lambda.Parameters.Count} parameter(s) but invoke has {invoke.Arguments.Length} argument(s).");
         var ring = ctx.OpenRing();
         var targetSlot = ring.AddValue(CompileNode(invoke.Delegate, ctx));
+        var argSlots = new Value[invoke.Arguments.Length];
+        for (int i = 0; i < invoke.Arguments.Length; i++)
+            argSlots[i] = ring.AddValue(CompileNode(invoke.Arguments[i], ctx));
         var argInits = new Expression[invoke.Arguments.Length];
-        for (int i = 0; i < invoke.Arguments.Length; i++) {
-            var parameter = stored is not null && i < stored.Lambda.Parameters.Count
-                ? stored.Lambda.Parameters[i]
-                : null;
-            var targetClr = parameter is null ? null : ParameterClrType(parameter, ctx);
-            argInits[i] = ctx.RingVar(
-                AddConvertedArgument(ring, invoke.Arguments[i], targetClr, ctx));
-        }
+        for (int i = 0; i < invoke.Arguments.Length; i++)
+            argInits[i] = argSlots[i].Read;
         var outSlot = ctx.Reserve();
         ctx.RingDepth = outSlot.RingSlot + 1;
         var call = Assign(outSlot.Read,

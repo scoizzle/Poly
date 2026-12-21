@@ -193,11 +193,6 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             context.SetMetadata(declaration, new UnquotableStoredLambdaMetadata());
     }
 
-    /// <summary>A lambda assigned through a typed delegate declaration is wrapped in the declared
-    /// type's cast; the binding still holds that lambda.</summary>
-    private static Lambda? LambdaValueOf(AnalysisContext context, Node value, ITypeDefinition? targetType) =>
-        StoredLambdaBinding.Unwrap(context, value, targetType) as Lambda;
-
     /// <summary>Count the writes that reach <paramref name="declaration"/> across its
     /// declaring scope. <c>Direct</c> is true only for a statement of that scope (a
     /// for-init write counts as direct for the variable the loop declares);
@@ -225,9 +220,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
                 && ReferenceEquals(StoredLambdaBinding.BindingOf(context, destination), declaration)) {
                 assignments++;
                 direct |= isDirectStatement;
-                var declarationType = context.GetResolvedType(declaration)
-                    ?? TypeAndMemberResolver.ResolveNodeType(context, declaration);
-                if (LambdaValueOf(context, assignment.Value, declarationType) is { } assigned) {
+                if (assignment.Value is Lambda assigned) {
                     singleLambda = assigned;
                     singleValueIsLambda = true;
                 }
@@ -284,7 +277,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     /// The type of a node. An operator node the provider defines no operator for gets none, and neither does a parent that
     /// reads it.
     /// </summary>
-    internal static ITypeDefinition? ResolveNodeType(AnalysisContext context, Node node) {
+    private static ITypeDefinition? ResolveNodeType(AnalysisContext context, Node node) {
         // A node may have been rewritten to a type reference (a dotted CLR type name folded
         // as a member chain); resolve through the replacement, as the emitter does.
         if (context.GetNodeReplacement(node) is { } replaced && replaced != node)
@@ -899,9 +892,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             // destination node. A closure produced or copied by the value keeps the
             // shape for the delegate adapter but is not the AST at this position.
             var binding = StoredLambdaBinding.BindingOf(context, variable);
-            var declarationType = context.GetResolvedType(variable)
-                ?? TypeAndMemberResolver.ResolveNodeType(context, variable);
-            if (LambdaValueOf(context, assignment.Value, declarationType) is { } assignedLambda) {
+            if (assignment.Value is Lambda assignedLambda) {
                 context.SetMetadata(binding, new StoredLambdaMetadata(assignedLambda));
             }
             else if (StoredLambdaBinding.TryGet(context, assignment.Value, out var produced)
@@ -1339,74 +1330,9 @@ internal sealed record UnquotableStoredLambdaMetadata : IAnalysisMetadata;
 /// binding the bind pass linked a use to, never on the use itself. A parameter binding
 /// is never quotable — it has no write history to prove the AST is its value.</summary>
 internal static class StoredLambdaBinding {
-    /// <summary>True for delegate types the runtime adapter can invoke.</summary>
-    public static bool IsDelegateType(ITypeDefinition? definition) =>
-        definition is not null
-        && definition.Methods.Any(static method => string.Equals(method.Name, "Invoke", StringComparison.Ordinal))
-        && definition.BaseType?.BaseType?.Name == "Delegate";
-
-    /// <summary>Peel only null-forgiving and casts to the same delegate type as the
-    /// binding or outer cast; a cast to object, Delegate or any other type stops.</summary>
-    public static Node Unwrap(AnalysisContext context, Node value, ITypeDefinition? targetType) =>
-        UnwrapCore(value, targetType, node => context.GetResolvedType(node) ?? TypeAndMemberResolver.ResolveNodeType(context, node));
-
-    /// <summary>Peel null-forgiving and same-delegate-type casts through analysis metadata.</summary>
-    public static Node Unwrap(INodeMetadataProvider provider, Node value, ITypeDefinition? targetType) =>
-        UnwrapCore(value, targetType, node => provider.GetResolvedType(node));
-
-    private static Node UnwrapCore(
-        Node value, ITypeDefinition? targetType, Func<Node, ITypeDefinition?> typeOf) {
-        var required = targetType;
-        while (true) {
-            if (value is NullForgiving { Operand: { } operand }) {
-                value = operand;
-                continue;
-            }
-            if (value is TypeCast { Operand: { } castOperand } cast) {
-                var castType = typeOf(cast) ?? typeOf(cast.TargetTypeReference);
-                if (castType is null || !IsDelegateType(castType))
-                    return value;
-                if (required is null)
-                    required = castType;
-                else if (!TypeDefinitionExtensions.IsSameType(required, castType))
-                    return value;
-                value = castOperand;
-                continue;
-            }
-            return value;
-        }
-    }
-
     /// <summary>The declaration a node is bound to: a use projects through the bind
-    /// pass; a declaration, parameter, or any other node is its own binding. A cast is
-    /// transparent only when its target and operand resolve to the same delegate type.</summary>
-    public static Node BindingOf(AnalysisContext context, Node node) =>
-        BindingOfCore(context, node, value => context.GetResolvedType(value) ?? TypeAndMemberResolver.ResolveNodeType(context, value));
-
-    /// <summary>The declaration a node is bound to through stored analysis metadata.</summary>
-    public static Node BindingOf(INodeMetadataProvider provider, Node node) =>
-        BindingOfCore(provider, node, value => provider.GetResolvedType(value));
-
-    private static Node BindingOfCore(
-        INodeMetadataProvider provider, Node node, Func<Node, ITypeDefinition?> typeOf) {
-        while (true) {
-            if (node is NullForgiving { Operand: { } operand }) {
-                node = operand;
-                continue;
-            }
-            if (node is TypeCast { Operand: { } castOperand } cast) {
-                var targetType = typeOf(cast) ?? typeOf(cast.TargetTypeReference);
-                var operandType = typeOf(castOperand);
-                if (targetType is not null && operandType is not null
-                    && IsDelegateType(targetType) && IsDelegateType(operandType)
-                    && TypeDefinitionExtensions.IsSameType(targetType, operandType)) {
-                    node = castOperand;
-                    continue;
-                }
-                return cast;
-            }
-            break;
-        }
+    /// pass; a declaration, parameter, or any other node is its own binding.</summary>
+    public static Node BindingOf(INodeMetadataProvider provider, Node node) {
         if (node is not Variable use)
             return node;
         if (provider.GetMetadata<VariableAnalysisMetadata>(use) is not { } metadata)
@@ -1422,14 +1348,6 @@ internal static class StoredLambdaBinding {
 
     /// <summary>True when the node holds a stored module lambda. Quotable only when the
     /// binding is a local declaration whose AST really is that lambda.</summary>
-    public static bool TryGet(
-        AnalysisContext context, Node node, out StoredLambdaMetadata? stored) {
-        var binding = BindingOf(context, node);
-        stored = context.GetMetadata<StoredLambdaMetadata>(binding);
-        return stored is not null;
-    }
-
-    /// <summary>True when the metadata node holds a stored module lambda.</summary>
     public static bool TryGet(
         INodeMetadataProvider provider, Node node, out StoredLambdaMetadata? stored) {
         var binding = BindingOf(provider, node);

@@ -97,28 +97,9 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     internal static IReadOnlyCollection<Type> CheckedKinds => Checks.Keys;
 
     public void Analyze(AnalysisContext context, Node node) {
-        context.SetMetadata(default, new AnalysisRootMetadata(node));
-        AnalyzeNode(context, node, positioned: null);
-    }
-
-    private sealed record AnalysisRootMetadata(Node Root) : IAnalysisMetadata;
-    private sealed record StoredDelegateInvokeRefusedMetadata : IAnalysisMetadata {
-        public static readonly StoredDelegateInvokeRefusedMetadata Instance = new();
-    }
-    private sealed record StoredDelegateInvokeAcceptedMetadata : IAnalysisMetadata {
-        public static readonly StoredDelegateInvokeAcceptedMetadata Instance = new();
-    }
-
-    private void AnalyzeNode(AnalysisContext context, Node node, Node? positioned) {
-        if (node.Location is not null)
-            positioned = node;
-        if (node is Invoke invoke)
-            CheckStoredDelegateInvoke(context, invoke, positioned ?? invoke);
         if (Checks.TryGetValue(node.GetType(), out var check))
             check(this, context, node);
-        ExecutionStack.Ensure();
-        foreach (var child in node.Children)
-            AnalyzeNode(context, child, positioned);
+        this.AnalyzeChildren(context, node);
     }
 
     /// <summary>#805: a switch's value merges its case bodies and default into one type. The tree
@@ -491,15 +472,11 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             return;
         }
         if (invoke.Delegate is Variable or Parameter) {
-            if (context.GetMetadata<StoredDelegateInvokeRefusedMetadata>(invoke) is not null)
-                return;
             if (StoredLambdaBinding.TryGet(context, invoke.Delegate, out var stored)
                 && stored is not null) {
                 CheckInvokeArity(context, invoke, stored.Lambda, allowZeroArgsAsSetArgs: false);
                 return;
             }
-            if (context.GetMetadata<StoredDelegateInvokeAcceptedMetadata>(invoke) is not null)
-                return;
             Report(context, invoke,
                 $"Invoke target must be a member, lambda, or stored closure, got {invoke.Delegate.GetType().Name}");
             return;
@@ -697,24 +674,6 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private void CheckVariableAssign(AnalysisContext context, Variable variable, Assignment assignment) {
-        var assignedValue = assignment.Value;
-        while (assignedValue is NullForgiving { Operand: { } operand })
-            assignedValue = operand;
-        if (assignedValue is TypeCast typeCast
-            && IsStoredLambda(context, typeCast.Operand, context.GetResolvedType(typeCast) ?? context.GetResolvedType(typeCast.TargetTypeReference))
-            && TypedDelegateHasUnsupportedShape(context, typeCast)) {
-            Report(context, assignment,
-                $"cannot bind a stored lambda to typed delegate variable '{variable.Name}' whose parameter shape the VM cannot execute");
-            return;
-        }
-        if (assignedValue is TypeCast untypedCast
-            && IsTypedDelegateCast(context, untypedCast)
-            && StoredLambdaOf(context, untypedCast.Operand, context.GetResolvedType(untypedCast) ?? context.GetResolvedType(untypedCast.TargetTypeReference)) is { } untypedLambda
-            && UntypedLambdaBodyReadsParameterMember(context, untypedLambda)) {
-            Report(context, assignment,
-                $"cannot bind an untyped-parameter stored lambda to typed delegate variable '{variable.Name}' whose body reads a parameter member");
-            return;
-        }
         var binding = StoredLambdaBinding.BindingOf(context, variable);
         var isNullLiteral = assignment.Value is Constant { Value: null };
         var rhsType = isNullLiteral ? null : ClrTypeOf(context, assignment.Value);
@@ -792,272 +751,6 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         Report(context, assignment,
             $"cannot assign '{rhsType.Name}' to variable '{variable.Name}' (incompatible with prior '{priorType.Name}')");
     }
-
-    private static bool IsStoredLambda(AnalysisContext context, Node value, ITypeDefinition? targetType) =>
-        StoredLambdaOf(context, value, targetType) is not null;
-
-    private static Lambda? StoredLambdaOf(AnalysisContext context, Node value, ITypeDefinition? targetType) {
-        value = StoredLambdaBinding.Unwrap(context, value, targetType);
-        if (value is Lambda lambda)
-            return lambda;
-        return StoredLambdaBinding.TryGet(context, value, out var stored) ? stored?.Lambda : null;
-    }
-
-    private static bool IsTypedDelegateCast(AnalysisContext context, TypeCast typeCast) {
-        var target = context.GetResolvedType(typeCast) ?? context.GetResolvedType(typeCast.TargetTypeReference);
-        return target is not null
-            && target.Methods.Any(static method => string.Equals(method.Name, "Invoke", StringComparison.Ordinal));
-    }
-
-    /// <summary>True when the typed delegate cast places a modeled class in a delegate parameter position, or a
-    /// returned delegate's parameter position: the CLR delegate erases over object and the runtime cast fails closed.</summary>
-    private static bool TypedDelegateHasUnsupportedShape(AnalysisContext context, TypeCast typeCast) {
-        if (typeCast.TargetTypeReference is not NamedTypeReference { TypeArguments: { Count: > 0 } arguments })
-            return false;
-        var target = context.GetResolvedType(typeCast) ?? context.GetResolvedType(typeCast.TargetTypeReference);
-        var invoke = target?.Methods.FirstOrDefault(static method => string.Equals(method.Name, "Invoke", StringComparison.Ordinal));
-        if (invoke is null)
-            return false;
-        var inputCount = Math.Min(invoke.Parameters.Count(), arguments.Count);
-        for (var i = 0; i < inputCount; i++) {
-            if (ContainsModeledParameterShape(context, arguments[i]))
-                return true;
-        }
-        for (var i = inputCount; i < arguments.Count; i++) {
-            if (ReturnedDelegateHasModeledParameter(context, arguments[i]))
-                return true;
-        }
-        return false;
-    }
-
-    private static bool ReturnedDelegateHasModeledParameter(AnalysisContext context, Node typeNode) {
-        var resolved = ResolveTypeNode(context, typeNode);
-        if (!IsDelegateDefinition(resolved) || typeNode is not NamedTypeReference { TypeArguments: { Count: > 0 } arguments })
-            return false;
-        var invoke = resolved!.Methods.FirstOrDefault(static method => string.Equals(method.Name, "Invoke", StringComparison.Ordinal));
-        if (invoke is null)
-            return false;
-        var inputCount = Math.Min(invoke.Parameters.Count(), arguments.Count);
-        for (var i = 0; i < inputCount; i++) {
-            if (ContainsModeledParameterShape(context, arguments[i]))
-                return true;
-        }
-        for (var i = inputCount; i < arguments.Count; i++) {
-            if (ReturnedDelegateHasModeledParameter(context, arguments[i]))
-                return true;
-        }
-        return false;
-    }
-
-    private static bool ContainsModeledParameterShape(AnalysisContext context, Node typeNode) =>
-        IsModeledParameterType(ResolveTypeNode(context, typeNode));
-
-    private static bool IsModeledParameterType(ITypeDefinition? definition) =>
-        definition is AstTypeDefinition
-        || (definition is AstCollectionTypeDefinition collection && IsModeledParameterType(collection.ElementType));
-
-    private static ITypeDefinition? ResolveTypeNode(AnalysisContext context, Node typeNode) {
-        try {
-            return context.GetResolvedType(typeNode)
-                ?? AstTypeReferenceResolver.TryResolve(typeNode, context.Layer, context.TypeSystem);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) {
-            return null;
-        }
-    }
-
-    private void CheckStoredDelegateInvoke(AnalysisContext context, Invoke invoke, Node located) {
-        var delegateNode = StoredLambdaBinding.Unwrap(context, invoke.Delegate, null);
-        if (delegateNode is not (Variable or Parameter))
-            return;
-        var accepted = false;
-        if (delegateNode is Variable variableUse) {
-            var binding = StoredLambdaBinding.BindingOf(context, variableUse);
-            var targetType = context.GetResolvedType(variableUse)
-                ?? (binding is Variable ? context.GetResolvedType(binding) : null);
-            if (binding is Variable targetBinding && targetType is not null && IsDelegateDefinition(targetType)) {
-                var writes = EvaluateStoredDelegateWrites(
-                    context, targetBinding, targetType,
-                    new HashSet<Node>(ReferenceEqualityComparer.Instance) { targetBinding });
-                if (writes.Exists) {
-                    if (!writes.Allowed) {
-                        if (HasRefusedStoredDelegateSource(context, targetBinding)) {
-                            accepted = true;
-                            context.SetMetadata(invoke, StoredDelegateInvokeAcceptedMetadata.Instance);
-                        }
-                        else {
-                            context.SetMetadata(invoke, StoredDelegateInvokeRefusedMetadata.Instance);
-                            if (!context.Diagnostics.Any(d => d.Code == DiagnosticCode && ReferenceEquals(d.Node, located)))
-                                Report(context, located,
-                                    "cannot invoke a stored delegate variable whose writes are not all stored-lambda values");
-                            return;
-                        }
-                    }
-                    else if (writes.HasLambda) {
-                        accepted = true;
-                        context.SetMetadata(invoke, StoredDelegateInvokeAcceptedMetadata.Instance);
-                    }
-                }
-            }
-        }
-        if (!accepted && !StoredLambdaBinding.TryGet(context, delegateNode, out _))
-            return;
-        var delegateType = context.GetResolvedType(delegateNode)
-            ?? context.GetResolvedType(StoredLambdaBinding.BindingOf(context, delegateNode));
-        var parameters = delegateType?.Methods
-            .FirstOrDefault(static method => string.Equals(method.Name, "Invoke", StringComparison.Ordinal))
-            ?.Parameters.ToArray();
-        if (parameters is null)
-            return;
-        for (var i = 0; i < invoke.Arguments.Length && i < parameters.Length; i++) {
-            if (StoredLambdaBinding.Unwrap(context, invoke.Arguments[i], parameters[i].ParameterTypeDefinition) is Lambda lambda
-                && IsDelegateDefinition(parameters[i].ParameterTypeDefinition)
-                && UntypedLambdaBodyReadsParameterMember(context, lambda)) {
-                Report(context, located,
-                    "cannot invoke a typed stored delegate with an untyped lambda for its delegate parameter");
-                return;
-            }
-        }
-    }
-
-    private readonly record struct StoredDelegateWriteEvaluation(bool Exists, bool Allowed, bool HasLambda);
-
-    private static bool HasRefusedStoredDelegateSource(AnalysisContext context, Variable targetBinding) {
-        var refused = new HashSet<Node>(ReferenceEqualityComparer.Instance);
-        foreach (var diagnostic in context.Diagnostics) {
-            if (diagnostic.Severity == DiagnosticSeverity.Error
-                && diagnostic.Code == DiagnosticCode
-                && diagnostic.Node is Assignment { Destination: Variable destination })
-                refused.Add(StoredLambdaBinding.BindingOf(context, destination));
-        }
-        if (refused.Count == 0)
-            return false;
-        if (refused.Contains(targetBinding))
-            return true;
-        var root = context.GetMetadata<AnalysisRootMetadata>(default)?.Root;
-        if (root is null)
-            return false;
-        var writes = new List<Node>();
-        CollectVariableWrites(context, root, targetBinding, writes);
-        return writes.Any(write => ReferencesRefusedBinding(context, write, refused));
-    }
-
-    private static bool ReferencesRefusedBinding(AnalysisContext context, Node node, HashSet<Node> refused) {
-        if (node is Variable variable
-            && refused.Contains(StoredLambdaBinding.BindingOf(context, variable)))
-            return true;
-        foreach (var child in node.Children) {
-            if (child is not null && ReferencesRefusedBinding(context, child, refused))
-                return true;
-        }
-        return false;
-    }
-
-    private static StoredDelegateWriteEvaluation EvaluateStoredDelegateWrites(
-        AnalysisContext context, Variable binding, ITypeDefinition targetType, HashSet<Node> visiting) {
-        var root = context.GetMetadata<AnalysisRootMetadata>(default)?.Root;
-        if (root is null)
-            return default;
-        var writes = new List<Node>();
-        CollectVariableWrites(context, root, binding, writes);
-        if (writes.Count == 0)
-            return default;
-        var allowed = true;
-        var hasLambda = false;
-        foreach (var value in writes) {
-            if (!IsAllowedDelegateWrite(context, value, targetType, visiting, out var writeHasLambda))
-                allowed = false;
-            hasLambda |= writeHasLambda;
-        }
-        return new StoredDelegateWriteEvaluation(true, allowed, hasLambda);
-    }
-
-    private static void CollectVariableWrites(
-        AnalysisContext context, Node node, Variable binding, List<Node> writes) {
-        if (node is Assignment assignment
-            && assignment.Destination is Variable destination
-            && ReferenceEquals(StoredLambdaBinding.BindingOf(context, destination), binding)) {
-            writes.Add(assignment.Value);
-        }
-        foreach (var child in node.Children) {
-            if (child is not null)
-                CollectVariableWrites(context, child, binding, writes);
-        }
-    }
-
-    private static bool IsAllowedDelegateWrite(
-        AnalysisContext context, Node value, ITypeDefinition targetType, HashSet<Node> visiting, out bool hasLambda) {
-        hasLambda = false;
-        value = StoredLambdaBinding.Unwrap(context, value, targetType);
-        switch (value) {
-            case Lambda:
-                hasLambda = true;
-                return true;
-            case Constant { Value: null }:
-            case Default:
-                return true;
-            case Invoke produced when StoredLambdaBinding.TryGet(context, produced, out var producedLambda)
-                && producedLambda is not null:
-                var producedType = context.GetResolvedType(produced);
-                if (producedType is null || !TypeDefinitionExtensions.IsSameType(targetType, producedType))
-                    return false;
-                hasLambda = true;
-                return true;
-            case Variable sourceUse:
-                var sourceBinding = StoredLambdaBinding.BindingOf(context, sourceUse);
-                if (sourceBinding is not Variable source)
-                    return false;
-                var sourceType = context.GetResolvedType(source) ?? context.GetResolvedType(sourceUse);
-                if (sourceType is null || !TypeDefinitionExtensions.IsSameType(targetType, sourceType))
-                    return false;
-                if (!visiting.Add(source))
-                    return true;
-                try {
-                    var result = EvaluateStoredDelegateWrites(context, source, targetType, visiting);
-                    if (!result.Exists || !result.Allowed || !result.HasLambda)
-                        return false;
-                    hasLambda = true;
-                    return true;
-                }
-                finally {
-                    visiting.Remove(source);
-                }
-            default:
-                return false;
-        }
-    }
-
-
-    private static bool UntypedLambdaBodyReadsParameterMember(AnalysisContext context, Lambda lambda) {
-        var untyped = lambda.Parameters.Where(static parameter => parameter.TypeReference is null).ToArray();
-        return untyped.Length > 0 && ContainsMemberOfParameter(context, lambda.Body, untyped);
-    }
-
-    private static bool ContainsMemberOfParameter(AnalysisContext context, Node node, Parameter[] parameters) {
-        if (node is Member member && ParameterOfUse(context, member.Value) is { } parameter
-            && parameters.Any(candidate => ReferenceEquals(candidate, parameter)))
-            return true;
-        foreach (var child in node.Children) {
-            if (child is not null && ContainsMemberOfParameter(context, child, parameters))
-                return true;
-        }
-        return false;
-    }
-
-    private static Parameter? ParameterOfUse(AnalysisContext context, Node value) {
-        value = StoredLambdaBinding.Unwrap(context, value, null);
-        Node? bound = value switch {
-            Variable => StoredLambdaBinding.BindingOf(context, value),
-            Parameter parameter => parameter,
-            _ => null
-        };
-        if (bound is not Parameter declared)
-            return null;
-        return context.GetMetadata<ParameterBindingMetadata>(declared)?.Declaration ?? declared;
-    }
-
-    private static bool IsDelegateDefinition(ITypeDefinition? definition) =>
-        StoredLambdaBinding.IsDelegateType(definition);
 
     private static string TypeLabel(Type? type) => type?.Name ?? "unknown";
 
@@ -1191,49 +884,26 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private void RewriteInvokeArgumentConversions(AnalysisContext context, Invoke invoke) {
-        var method = context.GetResolvedMember(invoke) as ITypeMethod;
-        ITypeDefinition?[]? parameterTypes;
-        if (method is not null) {
-            parameterTypes = method.Parameters.Select(parameter => (ITypeDefinition?)parameter.ParameterTypeDefinition).ToArray();
-        }
-        else {
-            var lambda = invoke.Delegate as Lambda;
-            if (lambda is null && StoredLambdaBinding.TryGet(context, invoke.Delegate, out var stored))
-                lambda = stored?.Lambda;
-            if (lambda is null)
-                return;
-            parameterTypes = lambda.Parameters.Select(parameter => context.GetResolvedType(parameter)
-                ?? (parameter.TypeReference is { } typeReference ? context.GetResolvedType(typeReference) : null)).ToArray();
-        }
-        if (parameterTypes.Length == 0 || invoke.Arguments.Length == 0)
+        if (context.GetResolvedMember(invoke) is not ITypeMethod method)
+            return;
+        var parameters = method.Parameters.ToArray();
+        if (parameters.Length == 0 || invoke.Arguments.Length == 0)
             return;
         var newArgs = new Node[invoke.Arguments.Length];
         var changed = false;
         for (var i = 0; i < invoke.Arguments.Length; i++) {
             var arg = invoke.Arguments[i];
             newArgs[i] = arg;
-            if (i >= parameterTypes.Length)
+            if (i >= parameters.Length)
                 continue;
-            var destDef = parameterTypes[i];
+            var destDef = parameters[i].ParameterTypeDefinition;
             var srcDef = context.GetResolvedType(arg)
                 ?? (ClrTypeOf(context, arg) is { } clr
                     ? context.TypeSystem.ClrDefinitionOf(clr)
                     : null);
-            if (destDef is null || srcDef is null)
+            if (destDef is null || srcDef is null || !destDef.IsAssignableFrom(srcDef, context.TypeSystem))
                 continue;
-            if (arg is Constant { Value: null }) {
-                if (!AcceptsNull(destDef) && method is null)
-                    Report(context, arg, $"cannot convert argument of type '{srcDef.Name}' to parameter type '{destDef.Name}'");
-                continue;
-            }
-            if (!ConversionRules.Classify(context.TypeSystem, srcDef, destDef, explicitAllowed: false,
-                    ConversionRules.ConstantValueOf(context, arg)).Exists) {
-                if (method is null && arg is not Lambda && !StoredLambdaBinding.TryGet(context, arg, out _))
-                    Report(context, arg, $"cannot convert argument of type '{srcDef.Name}' to parameter type '{destDef.Name}'");
-                continue;
-            }
-            if (!destDef.IsAssignableFrom(srcDef, context.TypeSystem)
-                || TryConversionInvoke(context, arg, destDef, srcDef, implicitOnly: true) is not { } converted)
+            if (TryConversionInvoke(context, arg, destDef, srcDef, implicitOnly: true) is not { } converted)
                 continue;
             newArgs[i] = converted;
             changed = true;
@@ -1241,10 +911,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (!changed)
             return;
         var rewritten = CopyReplacement(context, invoke, id => invoke with { Id = id, Arguments = newArgs });
-        if (method is not null)
-            context.SetResolvedMember(rewritten, method);
-        else if (context.GetResolvedType(invoke) is { } resolvedType)
-            context.SetResolvedType(rewritten, resolvedType);
+        context.SetResolvedMember(rewritten, method);
         Replace(context, invoke, rewritten);
     }
 
@@ -1530,9 +1197,6 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
                     break;
                 case ElisionMetadata elision:
                     context.SetMetadata(replacement, elision);
-                    break;
-                case StoredLambdaMetadata storedLambda:
-                    context.SetMetadata(replacement, storedLambda);
                     break;
             }
         }

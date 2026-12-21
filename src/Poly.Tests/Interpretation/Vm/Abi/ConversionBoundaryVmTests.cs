@@ -856,6 +856,14 @@ public class ConversionBoundaryVmTests {
     [Arguments("System.Func<Cell?, int> f = ((System.Func<Cell?, int>)((Cell? c) => c == null ? 0 : c.V))!; return f(new Cell());")]
     [Arguments("var f = (System.Func<Cell, int>)((System.Func<Cell, int>)((Cell c) => c.V)); return f(new Cell());")]
     [Arguments("var g = (Cell c) => c.V; var f = ((System.Func<Cell, int>)g)!; return f(new Cell());")]
+    [Arguments("System.Func<int, int> f = (int x) => x + 1; object o = f; var g = (System.Func<int, int>)o; return g(2);")]
+    [Arguments("System.Func<int, int> f = (int x) => x + 1; System.Delegate d = f; var g = (System.Func<int, int>)d; return g(2);")]
+    [Arguments("System.Func<int, int> f = (int x) => x + 1; object o = f; System.Func<int, int> g = (System.Func<int, int>)o; return g(2);")]
+    [Arguments("var f = (int x) => x + 1; object o = f; var g = (System.Func<int, int>)o; return g(2);")]
+    [Arguments("System.Func<int, int> f = (int x) => x + 1; System.Func<int, int> g = (int y) => y * 2; var b = true; g = b ? f : g; return g(5);")]
+    [Arguments("var g = (int x) => x + 1; var f = ((System.Func<int, int>)((object)g))!; return f(2);")]
+    [Arguments("var g = (int x) => x + 1; var f = (System.Func<int, int>)((object)g); return f(2);")]
+    [Arguments("var g = (int x) => x + 1; object o = g; var f = ((System.Func<int, int>)o)!; return f(2);")]
     public async Task TypedDelegateModeledParameter_IsRefusedAtPosition(string body) =>
         await AssertTypeRefusalAtPosition(TypedDelegateProbeTypes + "\n" + With(body));
 

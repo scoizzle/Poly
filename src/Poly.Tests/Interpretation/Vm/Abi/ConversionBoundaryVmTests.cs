@@ -783,8 +783,44 @@ public class ConversionBoundaryVmTests {
     [Arguments("uint u = 4294967295; return (long)(u + (int)(1 + 0));", 0L)]
     [Arguments("uint u = 4294967295; return (long)(u + (int)5L);", 4L)]
     [Arguments("return (int)1.9;", 1L)]
+    [Arguments("uint u = 4294967295; var r = u + (int)System.DayOfWeek.Monday; return r - 1u;", 4294967295L)]
+    [Arguments("uint u = 4294967295; return (long)(u + (int)System.DayOfWeek.Monday);", 0L)]
+    [Arguments("uint u = 1; var r = u + (int)System.DayOfWeek.Monday; return r.GetType() == typeof(uint) ? 1 : 0;", 1L)]
+    [Arguments("uint u = 4294967295; return (long)(u + (Int32)1);", 0L)]
+    [Arguments("uint u = 4294967295; return (long)(u + (int)(System.DayOfWeek)1);", 0L)]
     public async Task UIntLiteralArithmetic_MatchesCSharp(string body, long expected) =>
         await AssertSourceAndVm(WideTyped(body), expected);
+
+    private const string ReturnConversionProbeTypes = """
+        public class ReturnMoney { public int V; public ReturnMoney() { }
+          public static ReturnMoney op_Implicit(int v) { var m = new ReturnMoney(); m.V = v; return m; } }
+        public class ReturnHost { public ReturnHost() { } public ReturnMoney R(int x) { return x; } }
+        """;
+
+    [Test]
+    public async Task ReturnConversionReplacement_DoesNotCarryStaleSideEffectSummary() {
+        var unit = CSharpScript.ReadUnit(ReturnConversionProbeTypes);
+        var analysis = CSharpInterpreter.Analyze(unit);
+        var method = unit.Types.Single(t => t.Name == "ReturnHost").Methods!.Single(m => m.Name == "R");
+        var ret = FindReturn(method.Body!);
+        await Assert.That(ret).IsNotNull();
+        var effective = analysis.GetEffectiveNode(ret!);
+        await Assert.That(effective).IsNotSameReferenceAs(ret!);
+        var metadata = analysis.GetMetadata<SideEffectMetadata>(effective);
+        var acceptable = metadata is null
+            || (metadata.Effects & (NodeEffect.External | NodeEffect.Throws)) == (NodeEffect.External | NodeEffect.Throws);
+        await Assert.That(acceptable).IsTrue();
+
+        static Return? FindReturn(Node node) {
+            if (node is Return ret)
+                return ret;
+            foreach (var child in node.Children) {
+                if (child is not null && FindReturn(child) is { } found)
+                    return found;
+            }
+            return null;
+        }
+    }
 
     private const string ParamsConversionTypes = """
         public class Money { public int V; public Money() { } public static Money op_Implicit(int v) { var m = new Money(); m.V = v; return m; } }

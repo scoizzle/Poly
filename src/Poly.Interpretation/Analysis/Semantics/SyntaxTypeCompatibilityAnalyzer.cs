@@ -816,7 +816,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         or PrimitiveShape.Int64 or PrimitiveShape.UInt64;
 
     private static object? ConstantPromotionValue(AnalysisContext context, Node node) =>
-        ConversionRules.ConstantValueOf(context, node) ?? ConstantFoldingPass.EvaluateConstant(context, node);
+        ConstantFoldingPass.EvaluateConstant(context, node);
 
     private static bool HasExistingError(AnalysisContext context, Node node) {
         foreach (var diagnostic in context.Diagnostics) {
@@ -1204,24 +1204,30 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         return true;
     }
 
-    /// <summary>Builds a replacement node under a fresh NodeId and copies the original node's
-    /// per-node analysis metadata to the new id. NodeReplacementMetadata is not copied: the
-    /// original's replacement edge is registered separately, and copying an older replacement
-    /// onto the new node would chain or re-enter it.</summary>
+    /// <summary>Builds a replacement node under a fresh NodeId and copies the original node's identity and
+    /// binding metadata through an explicit allow-list; pass-computed subtree summaries (such as
+    /// <see cref="SideEffectMetadata"/>) and <c>NodeReplacementMetadata</c> are never copied.</summary>
     private static T CopyReplacement<T>(AnalysisContext context, Node original, Func<NodeId, T> build)
         where T : Node {
         var replacement = build(NodeId.NewId());
         foreach (var metadata in context.Metadata.GetAll(original)) {
-            if (string.Equals(metadata.GetType().Name, "NodeReplacementMetadata", StringComparison.Ordinal))
-                continue;
-            CopyMetadata(context, replacement, (dynamic)metadata);
+            switch (metadata) {
+                case TypeAndMemberResolver.ReturnSlotMetadata returnSlot:
+                    context.SetMetadata(replacement, returnSlot);
+                    break;
+                case ParamsExpansionMetadata paramsExpansion:
+                    context.SetMetadata(replacement, paramsExpansion);
+                    break;
+                case AssignmentValueUsedMetadata assignmentValueUsed:
+                    context.SetMetadata(replacement, assignmentValueUsed);
+                    break;
+                case ElisionMetadata elision:
+                    context.SetMetadata(replacement, elision);
+                    break;
+            }
         }
         return replacement;
     }
-
-    private static void CopyMetadata<TMetadata>(AnalysisContext context, Node node, TMetadata metadata)
-        where TMetadata : class, IAnalysisMetadata =>
-        context.SetMetadata(node, metadata);
 
     private static void Replace(AnalysisContext context, Node original, Node replacement) {
         context.SetNodeReplacement(original, replacement);

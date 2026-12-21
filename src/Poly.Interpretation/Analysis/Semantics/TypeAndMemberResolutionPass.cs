@@ -324,7 +324,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             CollectionTypeReference collection => ResolveCollectionReference(context, collection),
             OptionalTypeReference optional => ResolveOptionalType(context, optional),
             TypeReference typeRef => context.TypeSystem.Resolve(typeRef.TypeName),
-            TypeCast cast => ResolveNodeType(context, cast.TargetTypeReference),
+            TypeCast cast => ResolveCastType(context, cast),
             Default d => d.TargetType is null ? null : ResolveNodeType(context, d.TargetType),
             TypeIs => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             TypeAs asType => ResolveAsType(context, asType.TargetTypeReference),
@@ -466,6 +466,13 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     private static ITypeDefinition? ResolveThisReferenceType(AnalysisContext context, ThisReference thisReference) =>
         context.GetResolvedType(thisReference);
 
+    /// <summary>A cast's resolved type is its target; its operand is resolved first so a constant target
+    /// evaluation reads the operand's member/cast resolution metadata in the same pre-order visit.</summary>
+    private static ITypeDefinition? ResolveCastType(AnalysisContext context, TypeCast cast) {
+        ResolveNodeType(context, cast.Operand);
+        return ResolveNodeType(context, cast.TargetTypeReference);
+    }
+
     /// <summary>
     /// The result type of an arithmetic, bitwise or shift operator is the type provider's operator for the operands with
     /// their nullable unwrapped; a nullable operand lifts a value-type result to <c>Nullable&lt;R&gt;</c>. A pair the
@@ -521,7 +528,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     }
 
     private static object? ConstantPromotionValue(AnalysisContext context, Node node) =>
-        ConversionRules.ConstantValueOf(context, node) ?? ConstantFoldingPass.EvaluateConstant(context, node);
+        ConstantFoldingPass.EvaluateConstant(context, node);
 
     private static ITypeDefinition Lift(AnalysisContext context, ITypeDefinition result, bool lift) {
         if (!lift || result.GetRuntimeType() is not { IsValueType: true } runtime
@@ -1084,8 +1091,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
                 || ConvertsImplicitlyTo(context, PeelNullable(context, right), underlying)
                 ? left
                 : right;
-        var constant = ConversionRules.ConstantValueOf(context, coal.RightHandValue)
-            ?? ConstantFoldingPass.EvaluateConstant(context, coal.RightHandValue);
+        var constant = ConstantFoldingPass.EvaluateConstant(context, coal.RightHandValue);
         if (ConvertsImplicitlyTo(context, right, underlying, constant))
             return underlying;
         if (ConvertsImplicitlyTo(context, underlying, right))
@@ -1261,7 +1267,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     }
 
     /// <summary>Marks a parameter a lambda declares, so an untyped one is left to its delegate rather than <c>object</c>.</summary>
-    internal sealed record LambdaParameterMetadata : IAnalysisMetadata {
+    private sealed record LambdaParameterMetadata : IAnalysisMetadata {
         public static readonly LambdaParameterMetadata Instance = new();
     }
 
@@ -1380,7 +1386,7 @@ internal sealed record DomainResultValueMetadata(ITypeDefinition Type) : IAnalys
 internal sealed record WithExpressionMembersMetadata(IReadOnlyDictionary<string, ITypeMember> Members) : IAnalysisMetadata;
 
 public static class TypeResolutionMetadataExtensions {
-    internal sealed record TypeResolutionMetadata : IAnalysisMetadata {
+    private sealed record TypeResolutionMetadata : IAnalysisMetadata {
         public ITypeDefinition? ResolvedTypeDefinition { get; set; }
     };
 
@@ -1676,7 +1682,7 @@ internal static class MethodInvocationSemanticResolver {
     private sealed record CallCandidate(
         ITypeMethod Method, bool Expanded, ITypeDefinition[] ArgumentParameterTypes,
         bool IsGeneric, int DeclaredParameterCount, bool UsesDefaultArguments);
-    internal sealed record AmbiguousCallMarker : IAnalysisMetadata {
+    private sealed record AmbiguousCallMarker : IAnalysisMetadata {
         public static readonly AmbiguousCallMarker Instance = new();
     }
 
@@ -2284,7 +2290,7 @@ internal static class ConstructorInvocationSemanticResolver {
     private sealed record ConstructorCandidate(
         ITypeConstructor Constructor, bool Expanded, ITypeDefinition[] ArgumentParameterTypes,
         int DeclaredParameterCount, bool UsesDefaultArguments);
-    internal sealed record AmbiguousConstructorMarker : IAnalysisMetadata {
+    private sealed record AmbiguousConstructorMarker : IAnalysisMetadata {
         public static readonly AmbiguousConstructorMarker Instance = new();
     }
 
@@ -2533,7 +2539,7 @@ internal static class ConstructorInvocationSemanticResolver {
 // ── Member resolution metadata (populated by TypeAndMemberResolver) ──
 
 public static class MemberResolutionMetadataExtensions {
-    internal sealed class MemberResolutionMetadata : IAnalysisMetadata {
+    private sealed class MemberResolutionMetadata : IAnalysisMetadata {
         public ITypeMember? ResolvedMember { get; set; }
     };
 

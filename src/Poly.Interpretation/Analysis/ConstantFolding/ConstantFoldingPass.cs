@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Reflection;
 
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
@@ -101,23 +102,8 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         return folded.HasValue ? folded.Value : null;
     }
 
-    private static object? CastConstantValue(AnalysisContext context, TypeCast cast, object value) {
-        var target = context.GetResolvedType(cast) ?? context.GetResolvedType(cast.TargetTypeReference);
-        if (target is null)
-            return null;
-        var targetType = context.TypeSystem.NullableOf(target) ?? target;
-        var shape = context.TypeSystem.Rule<ITypeShapeRules>()?.ShapeOf(targetType);
-        try {
-            if (shape is PrimitiveShape.SByte or PrimitiveShape.Byte or PrimitiveShape.Int16 or PrimitiveShape.UInt16
-                or PrimitiveShape.Int32 or PrimitiveShape.UInt32 or PrimitiveShape.Int64 or PrimitiveShape.UInt64
-                or PrimitiveShape.Character)
-                return CastConstantToIntegral(shape.Value, value);
-            return TryConvert(value, target, out var converted) ? converted : null;
-        }
-        catch (Exception ex) when (ex is InvalidCastException or OverflowException or FormatException) {
-            return null;
-        }
-    }
+    private static object? CastConstantValue(AnalysisContext context, TypeCast cast, object value) =>
+        CastConstantValue((INodeMetadataProvider)context, cast, value);
 
     /// <summary>C#'s explicit constant conversion to an integral type: truncate toward zero, then fail as not
     /// constant when the value is outside the target range (the checked constant context §12.23).</summary>
@@ -132,6 +118,7 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             long v => v,
             ulong v => v,
             char v => v,
+            Enum e => Convert.ToDecimal(Convert.ChangeType(e, Enum.GetUnderlyingType(e.GetType()), CultureInfo.InvariantCulture)),
             float v => decimal.Truncate(Convert.ToDecimal(v)),
             double v => decimal.Truncate(Convert.ToDecimal(v)),
             decimal v => decimal.Truncate(v),
@@ -165,58 +152,67 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         };
     }
 
-    /// <summary>The folded value of a constant expression, reusing this pass's one folding evaluator without a pass
-    /// walk. Null when the node is not constant. Used by resolution where a later pass's value is needed early.
-    /// A cast is judged as a declared initializer is: its operand folds and the explicit cast applies. A cast to a
-    /// primitive named in source applies the same integral cast even when its type reference is not resolved yet.</summary>
-    internal static object? EvaluateConstant(AnalysisContext context, Node node) {
-        if (node is TypeCast cast) {
-            if (SyntacticIntegralShape(cast.TargetTypeReference) is { } shape)
-                return EvaluateSyntacticIntegralCast(shape, cast, operand => EvaluateConstant(context, operand));
-            return new ConstantFoldingPass().ConstantDeclarationValue(context, node);
-        }
-        return new ConstantFoldingPass().GetConstantValue(context, node) is { HasValue: true } value ? value.Value : null;
-    }
-
-    /// <summary>The folded value for a provider that only exposes analysis metadata (the emitter's
-    /// <see cref="AnalysisResult"/>): the same lookup as resolution, over metadata and syntactic casts.</summary>
+    /// <summary>The folded value of a constant expression, one lookup shared by resolution and the emitter in the
+    /// same order: literal/folded/const metadata (<see cref="ConversionRules.ConstantValueOf"/>), then a cast whose
+    /// target resolves through the existing named-type lookup, then full folding for an analysis context. Null when
+    /// the node is not constant. A cast is judged as a declared initializer is: its operand folds and the explicit
+    /// cast applies.</summary>
     internal static object? EvaluateConstant(INodeMetadataProvider provider, Node node) {
-        if (provider is AnalysisContext context)
-            return EvaluateConstant(context, node);
         if (ConversionRules.ConstantValueOf(provider, node) is { } constant)
             return constant;
-        if (node is TypeCast cast && SyntacticIntegralShape(cast.TargetTypeReference) is { } shape)
-            return EvaluateSyntacticIntegralCast(shape, cast, operand => EvaluateConstant(provider, operand));
+        if (node is TypeCast cast) {
+            if (CastTargetOf(provider, cast) is not null) {
+                if (EvaluateConstant(provider, cast.Operand) is { } operandValue)
+                    return CastConstantValue(provider, cast, operandValue);
+                return null;
+            }
+            if (provider is AnalysisContext context)
+                return new ConstantFoldingPass().ConstantDeclarationValue(context, node);
+            return null;
+        }
+        if (provider is AnalysisContext analysis)
+            return new ConstantFoldingPass().GetConstantValue(analysis, node) is { HasValue: true } value ? value.Value : null;
         return null;
     }
 
-    private static object? EvaluateSyntacticIntegralCast(
-        PrimitiveShape shape, TypeCast cast, Func<Node, object?> operandValue) {
-        if (operandValue(cast.Operand) is not { } value)
+    private static (ITypeSystem System, ITypeNameLookup Lookup)? TypeContextOf(INodeMetadataProvider provider) =>
+        provider switch {
+            AnalysisContext context => (context.TypeSystem, context.Layer),
+            AnalysisResult result when result.TypeSystem is ITypeNameLookup lookup => (result.TypeSystem, lookup),
+            _ => null,
+        };
+
+    /// <summary>A cast target through the existing named-type lookup, honoring usings and aliases without
+    /// depending on the target reference having been resolved; falls back to analyzed resolution metadata.</summary>
+    private static ITypeDefinition? CastTargetOf(INodeMetadataProvider provider, TypeCast cast) {
+        if (TypeContextOf(provider) is var (system, lookup)
+            && cast.TargetTypeReference is TypeReference
+            && AstTypeReferenceResolver.TryResolve(cast.TargetTypeReference, lookup, system) is { } resolved)
+            return resolved;
+        return provider.GetResolvedType(cast) ?? provider.GetResolvedType(cast.TargetTypeReference);
+    }
+
+    private static object? CastConstantValue(INodeMetadataProvider provider, TypeCast cast, object value) {
+        var target = CastTargetOf(provider, cast);
+        if (target is null || TypeContextOf(provider) is not var (system, _))
             return null;
+        var targetType = system.NullableOf(target) ?? target;
+        var shape = system.Rule<ITypeShapeRules>()?.ShapeOf(targetType);
         try {
-            return CastConstantToIntegral(shape, value);
+            if (shape is PrimitiveShape.SByte or PrimitiveShape.Byte or PrimitiveShape.Int16 or PrimitiveShape.UInt16
+                or PrimitiveShape.Int32 or PrimitiveShape.UInt32 or PrimitiveShape.Int64 or PrimitiveShape.UInt64
+                or PrimitiveShape.Character)
+                return CastConstantToIntegral(shape.Value, value);
+            if (system.Rule<ITypeShapeRules>()?.IsEnumType(targetType) == true) {
+                if (value is Enum enumValue)
+                    return Convert.ChangeType(enumValue, Enum.GetUnderlyingType(enumValue.GetType()), CultureInfo.InvariantCulture);
+                return value is sbyte or byte or short or ushort or int or uint or long or ulong or char ? value : null;
+            }
+            return TryConvert(value, target, out var converted) ? converted : null;
         }
         catch (Exception ex) when (ex is InvalidCastException or OverflowException or FormatException) {
             return null;
         }
-    }
-
-    /// <summary>The integral primitive a cast names in source, by keyword or its <c>System</c> name.</summary>
-    private static PrimitiveShape? SyntacticIntegralShape(Node targetReference) {
-        var name = targetReference is TypeReference reference ? reference.TypeName : null;
-        return name switch {
-            "sbyte" or "System.SByte" => PrimitiveShape.SByte,
-            "byte" or "System.Byte" => PrimitiveShape.Byte,
-            "short" or "System.Int16" => PrimitiveShape.Int16,
-            "ushort" or "System.UInt16" => PrimitiveShape.UInt16,
-            "int" or "System.Int32" => PrimitiveShape.Int32,
-            "uint" or "System.UInt32" => PrimitiveShape.UInt32,
-            "long" or "System.Int64" => PrimitiveShape.Int64,
-            "ulong" or "System.UInt64" => PrimitiveShape.UInt64,
-            "char" or "System.Char" => PrimitiveShape.Character,
-            _ => null,
-        };
     }
 
     private static string LastNameSegment(string name) {

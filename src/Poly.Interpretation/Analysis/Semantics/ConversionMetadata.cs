@@ -41,6 +41,7 @@ public sealed record ConversionCatalogMetadata(IReadOnlyList<ConversionMetadata>
 
 internal sealed class ConversionCatalogState : IAnalysisMetadata {
     public List<ConversionMetadata> Conversions { get; } = [];
+    public HashSet<(NodeId Node, bool Implicit, ConversionKind Kind, string Source, string Target)> Seen { get; } = [];
 }
 
 /// <summary>Public queries over recorded conversion metadata.</summary>
@@ -71,31 +72,30 @@ internal static class ConversionRecorder {
         ITypeDefinition? sourceType,
         ITypeDefinition? targetType,
         bool isImplicit,
-        object? constant = null,
+        Node? constantSource = null,
         SourceLocation? span = null) {
         if (sourceType is null || targetType is null)
             return;
+        if (isImplicit && context.TypeSystem.IsSame(sourceType, targetType))
+            return;
+        var constant = constantSource is null ? null : ConversionRules.ConstantValueOf(context, constantSource);
         var classification = ConversionRules.Classify(
             context.TypeSystem, sourceType, targetType, explicitAllowed: !isImplicit, constant);
         if (!classification.Exists
             || (isImplicit && classification.Kind is ConversionKind.Identity))
             return;
-        var metadata = new ConversionMetadata(
-            node, sourceType, targetType, classification.Kind, isImplicit,
-            span ?? node.Location, classification.Method, classification.Inner, constant);
         var state = context.GetMetadata<ConversionCatalogState>(null);
         if (state is null) {
             state = new ConversionCatalogState();
             context.SetMetadata(null, state);
         }
-        var duplicate = state.Conversions.Any(existing =>
-            ReferenceEquals(existing.Node, node)
-            && existing.IsImplicit == isImplicit
-            && existing.Kind == classification.Kind
-            && context.TypeSystem.IsSame(existing.SourceType, sourceType)
-            && context.TypeSystem.IsSame(existing.TargetType, targetType));
-        if (!duplicate)
-            state.Conversions.Add(metadata);
+        var key = (node.Id, isImplicit, classification.Kind, sourceType.FullName, targetType.FullName);
+        if (!state.Seen.Add(key))
+            return;
+        var metadata = new ConversionMetadata(
+            node, sourceType, targetType, classification.Kind, isImplicit,
+            span ?? node.Location, classification.Method, classification.Inner, constant);
+        state.Conversions.Add(metadata);
         if (context.GetMetadata<ConversionMetadata>(node) is null)
             context.SetMetadata(node, metadata);
         var effective = context.GetEffectiveNode(node);

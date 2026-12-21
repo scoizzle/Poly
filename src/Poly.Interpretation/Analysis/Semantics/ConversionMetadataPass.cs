@@ -34,7 +34,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     var target = TypeOf(context, cast.TargetTypeReference) ?? TypeOf(context, cast);
                     Visit(context, cast.Operand, span, returnTarget, yieldTarget);
                     Record(context, cast, source, target, isImplicit: declarationCast,
-                        ConstantValueOf(context, cast.Operand), span);
+                        cast.Operand, span);
                     return;
                 }
             case Assignment assignment: {
@@ -53,16 +53,16 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                         var kind = CompoundAssignmentConversion.Classify(assignment, context, context.TypeSystem);
                         if (kind is CompoundConversionKind.Implicit or CompoundConversionKind.Explicit) {
                             Record(context, assignment, source, target, isImplicit: kind is CompoundConversionKind.Implicit,
-                                ConstantValueOf(context, assignment.Value), span);
+                                assignment.Value, span);
                         }
                     }
                     else if (!declaration) {
                         Record(context, assignment, source, target, isImplicit: true,
-                            ConstantValueOf(context, assignment.Value), span);
+                            assignment.Value, span);
                     }
                     else {
                         Record(context, assignment, source, target, isImplicit: true,
-                            ConstantValueOf(context, assignment.Value), span);
+                            assignment.Value, span);
                     }
                     return;
                 }
@@ -70,7 +70,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     Visit(context, ret.Value, span, returnTarget, yieldTarget);
                     var target = context.GetMetadata<TypeAndMemberResolver.ReturnSlotMetadata>(ret)?.Type ?? returnTarget;
                     Record(context, ret, TypeOf(context, ret.Value), target, isImplicit: true,
-                        ConstantValueOf(context, ret.Value), span);
+                        ret.Value, span);
                     return;
                 }
             case Invoke invoke: {
@@ -113,7 +113,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     for (var i = 0; i < indexAccess.Arguments.Length && i < parameters.Length; i++)
                         Record(context, indexAccess.Arguments[i], TypeOf(context, indexAccess.Arguments[i]),
                             parameters[i], isImplicit: true,
-                            ConstantValueOf(context, indexAccess.Arguments[i]), span);
+                            indexAccess.Arguments[i], span);
                     return;
                 }
             case WithExpression withExpression: {
@@ -124,7 +124,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                         if (members is not null && members.TryGetValue(assignment.Name, out var member))
                             Record(context, assignment.Value, TypeOf(context, assignment.Value),
                                 member.MemberTypeDefinition, isImplicit: true,
-                                ConstantValueOf(context, assignment.Value), span);
+                                assignment.Value, span);
                     }
                     return;
                 }
@@ -134,9 +134,9 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     Visit(context, conditional.IfFalse, span, returnTarget, yieldTarget);
                     var target = TypeOf(context, conditional);
                     Record(context, conditional.IfTrue, TypeOf(context, conditional.IfTrue), target,
-                        isImplicit: true, ConstantValueOf(context, conditional.IfTrue), span);
+                        isImplicit: true, conditional.IfTrue, span);
                     Record(context, conditional.IfFalse, TypeOf(context, conditional.IfFalse), target,
-                        isImplicit: true, ConstantValueOf(context, conditional.IfFalse), span);
+                        isImplicit: true, conditional.IfFalse, span);
                     return;
                 }
             case Coalesce coalesce: {
@@ -144,7 +144,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     Visit(context, coalesce.RightHandValue, span, returnTarget, yieldTarget);
                     var target = TypeOf(context, coalesce) ?? TypeOf(context, coalesce.LeftHandValue);
                     Record(context, coalesce.RightHandValue, TypeOf(context, coalesce.RightHandValue),
-                        target, isImplicit: true, ConstantValueOf(context, coalesce.RightHandValue), span);
+                        target, isImplicit: true, coalesce.RightHandValue, span);
                     return;
                 }
             case ForEachLoop loop: {
@@ -161,7 +161,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
             case YieldStatement yieldStatement: {
                     Visit(context, yieldStatement.Value, span, returnTarget, yieldTarget);
                     Record(context, yieldStatement, TypeOf(context, yieldStatement.Value), yieldTarget,
-                        isImplicit: true, ConstantValueOf(context, yieldStatement.Value), span);
+                        isImplicit: true, yieldStatement.Value, span);
                     return;
                 }
             case SwitchStatement switchStatement: {
@@ -171,12 +171,12 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                         Visit(context, item.Pattern, span, returnTarget, yieldTarget);
                         Visit(context, item.Body, span, returnTarget, yieldTarget);
                         Record(context, item.Body, TypeOf(context, item.Body), target, isImplicit: true,
-                            ConstantValueOf(context, item.Body), span);
+                            item.Body, span);
                     }
                     if (switchStatement.DefaultCase is not null) {
                         Visit(context, switchStatement.DefaultCase, span, returnTarget, yieldTarget);
                         Record(context, switchStatement.DefaultCase, TypeOf(context, switchStatement.DefaultCase),
-                            target, isImplicit: true, ConstantValueOf(context, switchStatement.DefaultCase), span);
+                            target, isImplicit: true, switchStatement.DefaultCase, span);
                     }
                     return;
                 }
@@ -198,13 +198,13 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     if (property.Initializer?.Value is { } initializer) {
                         Visit(context, initializer, span, target, yieldTarget);
                         Record(context, property, TypeOf(context, initializer), target, isImplicit: true,
-                            ConstantValueOf(context, initializer), span);
+                            initializer, span);
                     }
                     if (property.Getter?.Body is { } getterBody) {
                         Visit(context, getterBody, span, target, yieldTarget);
                         if (getterBody is not (Block or Return))
                             Record(context, property, TypeOf(context, getterBody), target, isImplicit: true,
-                                ConstantValueOf(context, getterBody), span);
+                                getterBody, span);
                     }
                     if (property.Setter?.Body is { } setterBody)
                         Visit(context, setterBody, span, returnTarget, yieldTarget);
@@ -215,7 +215,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     if (field.DefaultValue is { } defaultValue) {
                         Visit(context, defaultValue, span, target, yieldTarget);
                         Record(context, field, TypeOf(context, defaultValue), target, isImplicit: true,
-                            ConstantValueOf(context, defaultValue), span);
+                            defaultValue, span);
                     }
                     return;
                 }
@@ -229,7 +229,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     Visit(context, lambda.Body, span, lambdaReturn, yieldTarget);
                     if (lambda.Body is not (Block or Return))
                         Record(context, lambda, TypeOf(context, lambda.Body), lambdaReturn, isImplicit: true,
-                            ConstantValueOf(context, lambda.Body), span);
+                            lambda.Body, span);
                     return;
                 }
             case TypeAs typeAs: {
@@ -237,7 +237,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     Visit(context, typeAs.TargetTypeReference, span, returnTarget, yieldTarget);
                     Record(context, typeAs, TypeOf(context, typeAs.Operand),
                         TypeOf(context, typeAs.TargetTypeReference), isImplicit: false,
-                        ConstantValueOf(context, typeAs.Operand), span);
+                        typeAs.Operand, span);
                     return;
                 }
             case Add or Subtract or Multiply or Divide or Modulo
@@ -291,7 +291,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         var target = TypeOf(context, parameter)
             ?? TypeOf(context, context.GetMetadata<ParameterBindingMetadata>(parameter)?.Declaration);
         Record(context, parameter, TypeOf(context, defaultValue), target, isImplicit: true,
-            ConstantValueOf(context, defaultValue), span);
+            defaultValue, span);
     }
 
     private static void RecordArguments(
@@ -308,7 +308,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
             else
                 target = i < parameters.Count ? parameters[i] : null;
             Record(context, arguments[i], TypeOf(context, arguments[i]), target, isImplicit: true,
-                ConstantValueOf(context, arguments[i]), span);
+                arguments[i], span);
         }
     }
 
@@ -425,7 +425,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         var target = context.TypeSystem.NullableOf(source) is not null
             ? context.TypeSystem.NullableOf(parameter) ?? parameter
             : parameter;
-        Record(context, operand, source, target, isImplicit: true, ConstantValueOf(context, operand), span);
+        Record(context, operand, source, target, isImplicit: true, operand, span);
     }
 
     private static void Record(
@@ -434,9 +434,9 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         ITypeDefinition? source,
         ITypeDefinition? target,
         bool isImplicit,
-        object? constant,
+        Node? constantSource,
         SourceLocation? span) =>
-        ConversionRecorder.Record(context, site, source, target, isImplicit, constant, span);
+        ConversionRecorder.Record(context, site, source, target, isImplicit, constantSource, span);
 
     private static ITypeDefinition? TypeOf(AnalysisContext context, Node? node) {
         if (node is null)
@@ -444,7 +444,4 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         return context.GetResolvedType(node)
             ?? context.GetResolvedType(context.GetEffectiveNode(node));
     }
-
-    private static object? ConstantValueOf(AnalysisContext context, Node? node) =>
-        node is null ? null : ConversionRules.ConstantValueOf(context, node);
 }

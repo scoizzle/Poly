@@ -843,6 +843,19 @@ public class ConversionBoundaryVmTests {
     [Arguments("var f = ((System.Func<IThing, int>)((IThing t) => 1))!; return f(new Thing());")]
     [Arguments("for (System.Func<Cell, int> f = (Cell c) => c.V; false; ) { } return 0;")]
     [Arguments("System.Func<string, int> f = s => s.Length; return f(\"abc\");")]
+    [Arguments("System.Func<System.Func<string, int>, int> f = (System.Func<string, int> g) => g(\"abc\"); return f(s => s.Length) + 1;")]
+    [Arguments("System.Func<System.Func<string, int>, int> f = (System.Func<string, int> g) => g(\"abc\"); int n = f(s => s.Length) + 1; return n;")]
+    [Arguments("System.Func<System.Func<string, int>, int> f = (System.Func<string, int> g) => g(\"abc\"); return System.Math.Max(f(s => s.Length), 0);")]
+    [Arguments("System.Func<System.Func<string, int>, int> f = (System.Func<string, int> g) => g(\"abc\"); return (int)f(s => s.Length);")]
+    [Arguments("System.Action<System.Func<string, int>> a = (System.Func<string, int> g) => { var z = g(\"abc\"); }; a(s => s.Length); return 1;")]
+    [Arguments("System.Func<System.Func<string, int>, int> f = (System.Func<string, int> g) => g(\"abc\"); f(s => s.Length); return 0;")]
+    [Arguments("System.Func<System.Func<string, int>, int> f = (System.Func<string, int> g) => g(\"abc\"); return 1 + f(s => s.Length);")]
+    [Arguments("System.Func<Cell, int> f = ((System.Func<Cell, int>)((Cell c) => c.V))!; return f(new Cell());")]
+    [Arguments("System.Func<List<Cell>, int> f = ((System.Func<List<Cell>, int>)((List<Cell> x) => x.Count))!; return f(new List<Cell>());")]
+    [Arguments("System.Func<IThing, int> f = ((System.Func<IThing, int>)((IThing t) => 1))!; return f(new Thing());")]
+    [Arguments("System.Func<Cell?, int> f = ((System.Func<Cell?, int>)((Cell? c) => c == null ? 0 : c.V))!; return f(new Cell());")]
+    [Arguments("var f = (System.Func<Cell, int>)((System.Func<Cell, int>)((Cell c) => c.V)); return f(new Cell());")]
+    [Arguments("var g = (Cell c) => c.V; var f = ((System.Func<Cell, int>)g)!; return f(new Cell());")]
     public async Task TypedDelegateModeledParameter_IsRefusedAtPosition(string body) =>
         await AssertTypeRefusalAtPosition(TypedDelegateProbeTypes + "\n" + With(body));
 
@@ -965,9 +978,9 @@ public class ConversionBoundaryVmTests {
         var unit = CSharpScript.ReadUnit(source);
         var analysis = CSharpInterpreter.Analyze(unit);
         var errors = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
-        var diagnostic = errors.SingleOrDefault(d => d.Code == SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
-        await Assert.That(diagnostic).IsNotNull();
-        await Assert.That(diagnostic!.Node.Location).IsNotNull();
+        await Assert.That(errors.Length).IsEqualTo(1);
+        await Assert.That(errors[0].Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
+        await Assert.That(errors[0].Node.Location).IsNotNull();
         var run = unit.Types.SelectMany(t => t.Methods ?? []).Single(m => m.Name == "Run");
         var rejected = Assert.Throws<VmCompileRejectedException>(
             () => CSharpInterpreter.Compile(run.Body!, analysis, CompilationMode.Normal));

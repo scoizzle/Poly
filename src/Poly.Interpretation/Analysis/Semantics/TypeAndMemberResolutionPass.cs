@@ -195,12 +195,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
 
     /// <summary>A lambda assigned through a typed delegate declaration is wrapped in the declared
     /// type's cast; the binding still holds that lambda.</summary>
-    private static Lambda? LambdaValueOf(Node value) => value switch {
-        Lambda lambda => lambda,
-        TypeCast { Operand: Lambda lambda } => lambda,
-        NullForgiving { Operand: { } operand } => LambdaValueOf(operand),
-        _ => null
-    };
+    private static Lambda? LambdaValueOf(Node value) => StoredLambdaBinding.Unwrap(value) as Lambda;
 
     /// <summary>Count the writes that reach <paramref name="declaration"/> across its
     /// declaring scope. <c>Direct</c> is true only for a statement of that scope (a
@@ -1339,9 +1334,25 @@ internal sealed record UnquotableStoredLambdaMetadata : IAnalysisMetadata;
 /// binding the bind pass linked a use to, never on the use itself. A parameter binding
 /// is never quotable — it has no write history to prove the AST is its value.</summary>
 internal static class StoredLambdaBinding {
+    /// <summary>Read through null-forgiving and nested casts to the value they wrap.</summary>
+    public static Node Unwrap(Node value) {
+        while (true) {
+            if (value is NullForgiving { Operand: { } operand }) {
+                value = operand;
+                continue;
+            }
+            if (value is TypeCast { Operand: { } castOperand }) {
+                value = castOperand;
+                continue;
+            }
+            return value;
+        }
+    }
+
     /// <summary>The declaration a node is bound to: a use projects through the bind
     /// pass; a declaration, parameter, or any other node is its own binding.</summary>
     public static Node BindingOf(INodeMetadataProvider provider, Node node) {
+        node = Unwrap(node);
         if (node is not Variable use)
             return node;
         if (provider.GetMetadata<VariableAnalysisMetadata>(use) is not { } metadata)

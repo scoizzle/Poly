@@ -96,10 +96,18 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     /// <summary>The node kinds this analyzer has a check for.</summary>
     internal static IReadOnlyCollection<Type> CheckedKinds => Checks.Keys;
 
-    public void Analyze(AnalysisContext context, Node node) {
+    public void Analyze(AnalysisContext context, Node node) => AnalyzeNode(context, node, positioned: null);
+
+    private void AnalyzeNode(AnalysisContext context, Node node, Node? positioned) {
+        if (node.Location is not null)
+            positioned = node;
+        if (node is Invoke invoke)
+            CheckStoredDelegateInvoke(context, invoke, positioned ?? invoke);
         if (Checks.TryGetValue(node.GetType(), out var check))
             check(this, context, node);
-        this.AnalyzeChildren(context, node);
+        ExecutionStack.Ensure();
+        foreach (var child in node.Children)
+            AnalyzeNode(context, child, positioned);
     }
 
     /// <summary>#805: a switch's value merges its case bodies and default into one type. The tree
@@ -674,7 +682,6 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private void CheckVariableAssign(AnalysisContext context, Variable variable, Assignment assignment) {
-        CheckStoredDelegateInvoke(context, assignment.Value, assignment);
         var assignedValue = assignment.Value;
         while (assignedValue is NullForgiving { Operand: { } operand })
             assignedValue = operand;
@@ -775,17 +782,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         StoredLambdaOf(context, value) is not null;
 
     private static Lambda? StoredLambdaOf(AnalysisContext context, Node value) {
-        while (true) {
-            if (value is NullForgiving { Operand: { } operand }) {
-                value = operand;
-                continue;
-            }
-            if (value is TypeCast { Operand: { } castOperand }) {
-                value = castOperand;
-                continue;
-            }
-            break;
-        }
+        value = StoredLambdaBinding.Unwrap(value);
         if (value is Lambda lambda)
             return lambda;
         return StoredLambdaBinding.TryGet(context, value, out var stored) ? stored?.Lambda : null;
@@ -854,22 +851,21 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         }
     }
 
-    private void CheckStoredDelegateInvoke(AnalysisContext context, Node value, Node located) {
-        while (value is NullForgiving { Operand: { } operand })
-            value = operand;
-        if (value is not Invoke invoke || invoke.Delegate is not (Variable or Parameter))
+    private void CheckStoredDelegateInvoke(AnalysisContext context, Invoke invoke, Node located) {
+        var delegateNode = StoredLambdaBinding.Unwrap(invoke.Delegate);
+        if (delegateNode is not (Variable or Parameter))
             return;
-        if (!StoredLambdaBinding.TryGet(context, invoke.Delegate, out _))
+        if (!StoredLambdaBinding.TryGet(context, delegateNode, out _))
             return;
-        var delegateType = context.GetResolvedType(invoke.Delegate)
-            ?? context.GetResolvedType(StoredLambdaBinding.BindingOf(context, invoke.Delegate));
+        var delegateType = context.GetResolvedType(delegateNode)
+            ?? context.GetResolvedType(StoredLambdaBinding.BindingOf(context, delegateNode));
         var parameters = delegateType?.Methods
             .FirstOrDefault(static method => string.Equals(method.Name, "Invoke", StringComparison.Ordinal))
             ?.Parameters.ToArray();
         if (parameters is null)
             return;
         for (var i = 0; i < invoke.Arguments.Length && i < parameters.Length; i++) {
-            if (invoke.Arguments[i] is Lambda lambda
+            if (StoredLambdaBinding.Unwrap(invoke.Arguments[i]) is Lambda lambda
                 && IsDelegateDefinition(parameters[i].ParameterTypeDefinition)
                 && UntypedLambdaBodyReadsParameterMember(context, lambda)) {
                 Report(context, located,
@@ -896,8 +892,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private static Parameter? ParameterOfUse(AnalysisContext context, Node value) {
-        while (value is NullForgiving { Operand: { } operand })
-            value = operand;
+        value = StoredLambdaBinding.Unwrap(value);
         Node? bound = value switch {
             Variable => StoredLambdaBinding.BindingOf(context, value),
             Parameter parameter => parameter,
@@ -916,7 +911,6 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     private static string TypeLabel(Type? type) => type?.Name ?? "unknown";
 
     private void CheckAssign(AnalysisContext context, Assignment assignment, Member destination) {
-        CheckStoredDelegateInvoke(context, assignment.Value, assignment);
         var target = ClrTypeOf(context, destination);
         var rhs = ClrTypeOf(context, assignment.Value);
         var destDef = context.GetResolvedMember(destination)?.MemberTypeDefinition
@@ -1116,8 +1110,6 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private void CheckReturn(AnalysisContext context, Return ret) {
-        if (ret.Value is not null)
-            CheckStoredDelegateInvoke(context, ret.Value, ret);
         if (ret.Value is null or Constant { Value: null }
             || context.GetMetadata<TypeAndMemberResolver.ReturnSlotMetadata>(ret) is not { } slot
             || context.GetResolvedType(ret.Value) is not { } source)

@@ -259,6 +259,7 @@ internal static class PatternRowFloors {
         ("postfix-tail", "invoke"),
         ("type-decl", "record"),
         ("statement", "var-decl"),
+        ("statement", "const-decl"),
         ("statement", "label"),
         ("expr-primary", "lambda-block-ident"),
         ("expr-primary", "lambda-block-parens"),

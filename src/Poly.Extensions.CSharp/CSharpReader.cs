@@ -376,7 +376,7 @@ public static class CSharpReader {
                 Capture(match, "name"),
                 FoldType(Child(match, "type")),
                 MaybeChild(match, "field-init") is { } init ? FoldExpr(init.Children[0]) : null,
-                IsStatic: modifiers.Static,
+                IsStatic: modifiers.Static || modifiers.Const,
                 IsReadOnly: modifiers.Readonly,
                 IsVolatile: modifiers.Volatile,
                 IsConst: modifiers.Const,

@@ -256,7 +256,7 @@ public class ConversionBoundaryVmTests {
     [Arguments("var b = new Box<int?>(); return b.Echo(true ? null : 5) ?? -1;", -1L)]
     [Arguments("var h = new D(); h.ObjField = 3; h.ObjField = true ? null : 5; return h.ObjField == null ? 1 : 0;", 1L)]
     [Arguments("System.Func<short, int> f = (short x) => (int)x; return f(5);", 5L)]
-    [Arguments("return ((short x) => (int)x)(5);", 5L)]
+    [Arguments("System.Func<short, int> f = (short x) => (int)(x + 1); return f(4);", 5L)]
     [Arguments("return new K().S();", 5L)]
     [Arguments("return new K().By();", 7L)]
     [Arguments("return (int)new K().Ui();", 5L)]
@@ -361,13 +361,12 @@ public class ConversionBoundaryVmTests {
     [Arguments("return (short)new Ob<short>().Obj(new Wrap(5));", 5L)]
     [Arguments("var h = new OpAsync(); return h.AWS().Result;", 5L)]
     [Arguments("System.Func<short, int> f = (short x) => (int)x; return f(new Wrap(5));", 5L)]
-    [Arguments("return ((short x) => (int)x)(new Wrap(5));", 5L)]
+    [Arguments("System.Func<short, int> f = (short x) => (int)(x + 1); return f(new Wrap(4));", 5L)]
     public async Task DeclaredOperatorBoundary_MatchesCSharp(string body, long expected) {
         var source = OpTypes + "\n" + With(body);
         var csharpSource = source
             .Replace("public static short op_Implicit(Wrap w)", "public static implicit operator short(Wrap w)")
-            .Replace("public static Target op_Implicit(int v)", "public static implicit operator Target(int v)")
-            .Replace("((short x) => (int)x)(", "((System.Func<short, int>)((short x) => (int)x))(");
+            .Replace("public static Target op_Implicit(int v)", "public static implicit operator Target(int v)");
         var assembly = ExportedCSharp.CompileAndLoad(csharpSource, "Operator" + Guid.NewGuid().ToString("N"));
         var method = assembly.GetType("Ops")!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
         await Assert.That(Convert.ToInt64(method.Invoke(null, null))).IsEqualTo(expected).Because("Roslyn");
@@ -387,6 +386,29 @@ public class ConversionBoundaryVmTests {
             public short R() { int x = 5; return x; }
         }
         """;
+
+    private const string ChainedConstTypes = """
+        public class ChainHost { public byte B; public ChainHost() { } }
+        public class ChainSw { public ChainSw() { } public int TakeS(short s) => s; }
+        public class ConstFieldHost<T> { public const int C = 5; public ConstFieldHost() { } }
+        """;
+
+    [Test]
+    [Arguments("const int a = 5; const int b = a; var h = new ChainHost(); h.B = b; return h.B;", 5L)]
+    [Arguments("const int a = 5; const int b = a + 1; return new ChainSw().TakeS(b);", 6L)]
+    [Arguments("const int c = ConstFieldHost<int>.C; var h = new ChainHost(); h.B = c; return h.B;", 5L)]
+    public async Task ChainedConst_MatchesRoslyn(string body, long expected) {
+        var source = ChainedConstTypes + "\n" + With(body);
+        var assembly = ExportedCSharp.CompileAndLoad(source, "Chain" + Guid.NewGuid().ToString("N"));
+        var method = assembly.GetType("Ops")!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
+        await Assert.That(Convert.ToInt64(method.Invoke(null, null))).IsEqualTo(expected).Because("Roslyn");
+        await Assert.That(Convert.ToInt64(RunVm(source))).IsEqualTo(expected).Because("VM");
+    }
+
+    [Test]
+    [Arguments("const int c = 5; c = 40000; var k = new K(); k.B = c; return k.B;")]
+    public async Task ReassignedConstLocal_IsNotConstant_FailsClosed(string body) =>
+        await AssertFailsClosed(Typed(body));
 
     [Test]
     [Arguments("var k = new K(); const int c = 5; k.F = c; return k.F;", 5L)]

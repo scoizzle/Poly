@@ -45,7 +45,10 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         // Post-order traversal: analyze children first, then fold parent
         this.AnalyzeChildren(context, node);
 
-        if (node is Assignment { Destination: Variable { IsConst: true } variable } assignment) {
+        if (node is Assignment { Destination: Variable { IsConst: true } variable } assignment
+            && context.GetMetadata<VariableAnalysisMetadata>(variable) is { } variableMeta
+            && variableMeta.VariableDeclarationScope.ContainsKey(variable)
+            && variableMeta.AssignmentCount.TryGetValue(variable, out var writes) && writes == 1) {
             var valueNode = assignment.Value is TypeCast cast ? cast.Operand : assignment.Value;
             if (GetConstantValue(context, valueNode) is { HasValue: true, Value: { } constantValue })
                 context.SetMetadata(variable, new ConstantValueMetadata(constantValue));
@@ -529,6 +532,10 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         if (node is Constant c) {
             return FoldResult.Success(c.Value);
         }
+
+        if (node is Variable or Member
+            && ConversionRules.ConstantValueOf(context, node) is { } constant)
+            return FoldResult.Success(constant);
 
         return TryFold(context, node, parameterValues);
     }

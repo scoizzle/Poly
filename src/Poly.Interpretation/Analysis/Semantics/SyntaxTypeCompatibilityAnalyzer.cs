@@ -748,6 +748,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var srcDef = context.GetResolvedType(context.GetEffectiveNode(assignment.Value))
             ?? (rhs is null ? null : context.TypeSystem.ClrDefinitionOf(rhs));
         if (destDef is null || srcDef is null) return;
+        if (assignment.Value is Constant { Value: null } && AcceptsNull(destDef))
+            return;
         if (destDef.IsAssignableFrom(srcDef, context.TypeSystem)) {
             RewriteAssignmentConversion(context, assignment, destDef, srcDef);
             return;
@@ -854,6 +856,11 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
                     : null);
             if (destDef is null || srcDef is null)
                 continue;
+            if (arg is Constant { Value: null }) {
+                if (!AcceptsNull(destDef) && method is null)
+                    Report(context, arg, $"cannot convert argument of type '{srcDef.Name}' to parameter type '{destDef.Name}'");
+                continue;
+            }
             if (!ConversionRules.Classify(context.TypeSystem, srcDef, destDef, explicitAllowed: false,
                     ConversionRules.ConstantValueOf(context, arg)).Exists) {
                 if (method is null && arg is not Lambda && !StoredLambdaBinding.TryGet(context, arg, out _))
@@ -889,7 +896,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private void CheckReturn(AnalysisContext context, Return ret) {
-        if (ret.Value is null
+        if (ret.Value is null or Constant { Value: null }
             || context.GetMetadata<TypeAndMemberResolver.ReturnSlotMetadata>(ret) is not { } slot
             || context.GetResolvedType(ret.Value) is not { } source)
             return;

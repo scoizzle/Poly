@@ -3878,7 +3878,7 @@
 ## csharp src/Poly.Tests/Interpretation/CSharpQualifiedNameTests.cs #3
   errors: 6
 ## csharp src/Poly.Tests/Interpretation/CSharpQualifiedNameTests.cs #4
-  errors: 2
+  errors: 1
 ## csharp src/Poly.Tests/Interpretation/CSharpQualifiedNameTests.cs #5
   errors: 1
   System.Math.Abs(System.Int32)

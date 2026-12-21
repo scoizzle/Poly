@@ -745,14 +745,15 @@ public class ValueRepresentationEmitTests {
             .Throws<InvalidOperationException>().WithMessageContaining("no matching member 'Take'");
     }
 
-    /// <summary>C# converts the constant 0 to any enum; Poly does not model constant-expression conversions, so a number
-    /// into an enum parameter is refused (<c>LoneCandidate_NeedingARemovedConversion_HasNoOverload</c> pins the same).</summary>
+    /// <summary>C# converts the constant 0 to any enum; the conversion rule table models it as EnumNumeric.</summary>
     [Test]
-    public async Task ModuleArgument_ConstantZeroIntoAnEnum_IsRefused_WhereCSharpAcceptsTheConstant() {
+    public async Task ModuleArgument_ConstantZeroIntoAnEnum_ArrivesAsCSharpAcceptsTheConstant() {
         await Assert.That(CSharpCallOracle.BindsExpression("0", typeof(IntMark))).IsTrue();
         await Assert.That(CSharpCallOracle.BindsExpression("0", typeof(IntMark?))).IsTrue();
-        var (context, root) = ModuleCallTree(R(typeof(int), typeof(IntMark?), 0, null, Shape.ZeroLiteral));
-        await Assert.That(() => CSharpInterpreter.Compile(root, context.Declarations())).Throws<InvalidOperationException>();
+        var row = R(typeof(int), typeof(IntMark?), 0, IntMark.None, Shape.ZeroLiteral);
+        var seen = ModuleCall(row);
+        await Assert.That(seen).IsEqualTo(IntMark.None);
+        await Assert.That(seen!.GetType()).IsEqualTo(typeof(IntMark));
     }
 }
 

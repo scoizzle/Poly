@@ -681,7 +681,7 @@ internal static class ContributedMethods {
         var target = map(cast.TargetTypeReference);
         if (ReferenceEquals(operand, cast.Operand) && ReferenceEquals(target, cast.TargetTypeReference))
             return cast;
-        return new TypeCast(operand, target, cast.IsChecked);
+        return new TypeCast(operand, target, cast.IsChecked) { IsImplicit = cast.IsImplicit };
     }
 
     private static New RewriteNew(New n, Func<Node, Node> map) {

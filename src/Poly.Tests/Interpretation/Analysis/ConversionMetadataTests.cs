@@ -170,4 +170,178 @@ public class ConversionMetadataTests {
         await Assert.That(meta.TargetType.FullName).Contains("Nullable");
     }
 
+
+    [Test]
+    [Arguments("public long M(long l) { var x = (int)l; return x; }", "System.Int64", "System.Int32")]
+    [Arguments("public long M(int i) { var y = (long)i; return y; }", "System.Int32", "System.Int64")]
+    public async Task VarDeclaration_SourceExplicitCast_RecordsExplicit(string member, string source, string target) {
+        var unit = CSharpScript.ReadUnit("public class P { public P() { } " + member + " }");
+        var analysis = CSharpInterpreter.Analyze(unit);
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var body = (Block)unit.Types.Single().Methods!.Single(m => m.Name == "M").Body!;
+        var cast = (TypeCast)body.Nodes.OfType<Assignment>().First().Value;
+        var meta = analysis.GetConversionMetadata(cast);
+        await Assert.That(meta).IsNotNull();
+        await Assert.That(meta!.IsExplicit).IsTrue();
+        await Assert.That(meta.SourceType.FullName).IsEqualTo(source);
+        await Assert.That(meta.TargetType.FullName).IsEqualTo(target);
+    }
+
+    [Test]
+    public async Task TypedDeclaration_UserExplicitCast_RecordsOnlyTheExplicitInnerConversion() {
+        const string source = """
+            public class P {
+                public P() { }
+                public long M(long l) { int x = (int)l; return x; }
+            }
+            """;
+        var (unit, analysis) = Analyze(source);
+        var method = unit.Types.Single(t => t.Name == "P").Methods!.Single(m => m.Name == "M");
+        var body = (Block)method.Body!;
+        var declaration = body.Nodes.OfType<Assignment>().First();
+        var outer = (TypeCast)declaration.Value;
+        await Assert.That(analysis.GetConversionMetadata(outer)).IsNull();
+        var inner = (TypeCast)outer.Operand;
+        var meta = analysis.GetConversionMetadata(inner);
+        await Assert.That(meta).IsNotNull();
+        await Assert.That(meta!.IsExplicit).IsTrue();
+        await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int64");
+        await Assert.That(meta.TargetType.FullName).IsEqualTo("System.Int32");
+    }
+
+    [Test]
+    public async Task OperatorOperands_RecordImplicitNumericConversions() {
+        const string source = """
+            public class P {
+                public P() { }
+                public bool Less(int i, long l) => i < l;
+                public long Shift(long l, byte b) => l << b;
+            }
+            """;
+        var (unit, analysis) = Analyze(source);
+        var less = Method(unit, "Less");
+        var comparison = Walk(less).OfType<LessThan>().Single();
+        var leftMeta = analysis.GetConversionMetadata(comparison.LeftHandValue);
+        await Assert.That(leftMeta).IsNotNull();
+        await Assert.That(leftMeta!.IsImplicit).IsTrue();
+        await Assert.That(leftMeta.SourceType.FullName).IsEqualTo("System.Int32");
+        await Assert.That(leftMeta.TargetType.FullName).IsEqualTo("System.Int64");
+
+        var shift = Method(unit, "Shift");
+        var shiftNode = Walk(shift).OfType<ShiftLeft>().Single();
+        var countMeta = analysis.GetConversionMetadata(shiftNode.RightHandValue);
+        await Assert.That(countMeta).IsNotNull();
+        await Assert.That(countMeta!.IsImplicit).IsTrue();
+        await Assert.That(countMeta.SourceType.FullName).IsEqualTo("System.Byte");
+        await Assert.That(countMeta.TargetType.FullName).IsEqualTo("System.Int32");
+    }
+
+    [Test]
+    public async Task Coalesce_Foreach_ParamsAndDefaults_RecordImplicitConversions() {
+        const string source = """
+            public class Params {
+                public Params() { }
+                public long Take(params long[] xs) => xs[0];
+            }
+            public class P {
+                public P() { }
+                public long Coalesce(long? l) => l ?? 1;
+                public long Loop(int[] values) {
+                    long sum = 0;
+                    foreach (long value in values) sum += value;
+                    return sum;
+                }
+                public long Expanded() {
+                    var p = new Params();
+                    return p.Take(1, 2);
+                }
+                public long Default(long x = 1) => x;
+            }
+            """;
+        var (unit, analysis) = Analyze(source);
+        var coalesce = Walk(Method(unit, "Coalesce")).OfType<Coalesce>().Single();
+        var coalesceMeta = analysis.GetConversionMetadata(coalesce.RightHandValue);
+        await Assert.That(coalesceMeta).IsNotNull();
+        await Assert.That(coalesceMeta!.IsImplicit).IsTrue();
+        await Assert.That(coalesceMeta.SourceType.FullName).IsEqualTo("System.Int32");
+        await Assert.That(coalesceMeta.TargetType.FullName).IsEqualTo("System.Int64");
+
+        var loop = Walk(Method(unit, "Loop")).OfType<ForEachLoop>().Single();
+        var loopMeta = analysis.GetConversionMetadata(loop);
+        await Assert.That(loopMeta).IsNotNull();
+        await Assert.That(loopMeta!.IsImplicit).IsTrue();
+        await Assert.That(loopMeta.SourceType.FullName).IsEqualTo("System.Int32");
+        await Assert.That(loopMeta.TargetType.FullName).IsEqualTo("System.Int64");
+
+        var expanded = Walk(Method(unit, "Expanded")).OfType<Invoke>().Single(i => i.Delegate is Member m && m.MemberName == "Take");
+        await Assert.That(expanded.Arguments.Count).IsEqualTo(2);
+        foreach (var argument in expanded.Arguments) {
+            var meta = analysis.GetConversionMetadata(argument);
+            await Assert.That(meta).IsNotNull();
+            await Assert.That(meta!.IsImplicit).IsTrue();
+            await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int32");
+            await Assert.That(meta.TargetType.FullName).IsEqualTo("System.Int64");
+        }
+
+        var defaulted = Method(unit, "Default").Parameters!.Single();
+        var defaultMeta = analysis.GetConversionMetadata(defaulted);
+        await Assert.That(defaultMeta).IsNotNull();
+        await Assert.That(defaultMeta!.IsImplicit).IsTrue();
+        await Assert.That(defaultMeta.SourceType.FullName).IsEqualTo("System.Int32");
+        await Assert.That(defaultMeta.TargetType.FullName).IsEqualTo("System.Int64");
+    }
+
+    [Test]
+    public async Task IndexerAndWithAssignments_RecordImplicitConversions() {
+        const string source = """
+            using System.Collections.Generic;
+            public record Line(long X);
+            public class P {
+                public P() { }
+                public long Index() {
+                    var xs = new List<byte>();
+                    byte i = 0;
+                    return xs[i];
+                }
+                public long With() {
+                    var line = new Line(1);
+                    var copy = line with { X = 2 };
+                    return copy.X;
+                }
+            }
+            """;
+        var (unit, analysis) = Analyze(source);
+        var index = Walk(Method(unit, "Index")).OfType<IndexAccess>().Single();
+        var indexMeta = analysis.GetConversionMetadata(index.Arguments[0]);
+        await Assert.That(indexMeta).IsNotNull();
+        await Assert.That(indexMeta!.IsImplicit).IsTrue();
+        await Assert.That(indexMeta.SourceType.FullName).IsEqualTo("System.Byte");
+        await Assert.That(indexMeta.TargetType.FullName).IsEqualTo("System.Int32");
+
+        var with = Walk(Method(unit, "With")).OfType<WithExpression>().Single();
+        var withMeta = analysis.GetConversionMetadata(with.Assignments[0].Value);
+        await Assert.That(withMeta).IsNotNull();
+        await Assert.That(withMeta!.IsImplicit).IsTrue();
+        await Assert.That(withMeta.SourceType.FullName).IsEqualTo("System.Int32");
+        await Assert.That(withMeta.TargetType.FullName).IsEqualTo("System.Int64");
+    }
+
+
+    [Test]
+    public async Task SwitchArm_RecordsImplicitCommonTypeConversion() {
+        var arm = new Constant(2);
+        var switchNode = new SwitchStatement(
+            new Constant(1L),
+            [new SwitchCase(new Constant(1L), arm)],
+            new Constant(3L));
+        var root = new Block([new Return(switchNode)]);
+        var analysis = CSharpInterpreter.Analyze(root);
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var meta = analysis.GetConversionMetadata(arm);
+        await Assert.That(meta).IsNotNull();
+        await Assert.That(meta!.IsImplicit).IsTrue();
+        await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int32");
+        await Assert.That(meta.TargetType.FullName).IsEqualTo("System.Int64");
+    }
+
 }

@@ -765,7 +765,9 @@ public static class CSharpReader {
             };
             // var-decl children = [expr]; typed-decl / const-decl children = [type, expr].
             var value = statement.PatternName is "typed-decl" or "const-decl"
-                ? (Node)new TypeCast(FoldExpr(statement.Children[^1]), FoldType(statement.Children[0]))
+                ? (Node)new TypeCast(FoldExpr(statement.Children[^1]), FoldType(statement.Children[0])) {
+                    IsImplicit = true,
+                }
                 : FoldExpr(statement.Children[^1]);
             return (variable, value);
         }
@@ -795,7 +797,9 @@ public static class CSharpReader {
             var variable = new Variable(Capture(match, "name"));
             // var-decl children = [expr]; typed-decl children = [type, expr].
             var value = match.PatternName == "typed-decl"
-                ? (Node)new TypeCast(FoldExpr(match.Children[^1]), FoldType(match.Children[0]))
+                ? (Node)new TypeCast(FoldExpr(match.Children[^1]), FoldType(match.Children[0])) {
+                    IsImplicit = true,
+                }
                 : FoldExpr(match.Children[^1]);
             return (Located(new Assignment(variable, value), match), [variable]);
         }

@@ -165,7 +165,7 @@ public static partial class AbiEmitter {
         var body = new List<Expression>();
 
         var lambdas = new List<Lambda>();
-        CollectLambdas(root, lambdas);
+        lambdas.AddRange(CollectBodyLambdas(root));
         // The root is the program block, not the compilation unit, so a stored typed-delegate
         // lambda declared inside an AST method also needs its frame in the shared lambda table.
         var seenLambdas = new HashSet<Lambda>(lambdas, ReferenceEqualityComparer.Instance);

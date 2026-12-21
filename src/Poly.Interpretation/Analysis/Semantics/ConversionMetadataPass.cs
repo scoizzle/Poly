@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
@@ -22,8 +24,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         Node? node,
         SourceLocation? span,
         ITypeDefinition? returnTarget,
-        ITypeDefinition? yieldTarget,
-        bool declarationCast = false) {
+        ITypeDefinition? yieldTarget) {
         if (node is null)
             return;
         ExecutionStack.Ensure();
@@ -33,18 +34,11 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     var source = TypeOf(context, cast.Operand);
                     var target = TypeOf(context, cast.TargetTypeReference) ?? TypeOf(context, cast);
                     Visit(context, cast.Operand, span, returnTarget, yieldTarget);
-                    Record(context, cast, source, target, isImplicit: declarationCast,
+                    Record(context, cast, source, target, isImplicit: cast.IsImplicit,
                         cast.Operand, span);
                     return;
                 }
             case Assignment assignment: {
-                    var declaration = assignment.Destination is Variable variable
-                        && ReferenceEquals(StoredLambdaBinding.BindingOf(context, variable), variable);
-                    if (declaration && assignment.Value is TypeCast declarationValue) {
-                        Visit(context, declarationValue, span, returnTarget, yieldTarget, declarationCast: true);
-                        Visit(context, assignment.Destination, span, returnTarget, yieldTarget);
-                        return;
-                    }
                     Visit(context, assignment.Value, span, returnTarget, yieldTarget);
                     Visit(context, assignment.Destination, span, returnTarget, yieldTarget);
                     var target = AssignmentTargetType(context, assignment.Destination);
@@ -55,10 +49,6 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                             Record(context, assignment, source, target, isImplicit: kind is CompoundConversionKind.Implicit,
                                 assignment.Value, span);
                         }
-                    }
-                    else if (!declaration) {
-                        Record(context, assignment, source, target, isImplicit: true,
-                            assignment.Value, span);
                     }
                     else {
                         Record(context, assignment, source, target, isImplicit: true,
@@ -372,7 +362,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
             LessThanOrEqual n => (OperatorKind.LessThanOrEqual, n.LeftHandValue, n.RightHandValue),
             GreaterThan n => (OperatorKind.GreaterThan, n.LeftHandValue, n.RightHandValue),
             GreaterThanOrEqual n => (OperatorKind.GreaterThanOrEqual, n.LeftHandValue, n.RightHandValue),
-            _ => (OperatorKind.Add, null, null),
+            _ => throw new UnreachableException(),
         };
         Visit(context, left, span, returnTarget, yieldTarget);
         Visit(context, right, span, returnTarget, yieldTarget);
@@ -401,7 +391,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         var (kind, operand) = node switch {
             UnaryMinus n => (OperatorKind.UnaryMinus, n.Operand),
             BitwiseNot n => (OperatorKind.BitwiseNot, n.Operand),
-            _ => (OperatorKind.UnaryMinus, (Node?)null),
+            _ => throw new UnreachableException(),
         };
         Visit(context, operand, span, returnTarget, yieldTarget);
         var operandType = TypeOf(context, operand);

@@ -47,7 +47,9 @@ internal sealed class ConversionCatalogState : IAnalysisMetadata {
 /// <summary>Public queries over recorded conversion metadata.</summary>
 public static class ConversionMetadataExtensions {
     extension(INodeMetadataProvider provider) {
-        /// <summary>The conversion metadata for <paramref name="node"/>, when a conversion was recorded there.</summary>
+        /// <summary>The first conversion metadata recorded for <paramref name="node"/>, when one was
+        /// recorded there. A node can carry more than one conversion (for example a conditional arm
+        /// used as a call argument); <see cref="GetConversions"/> lists every recorded conversion.</summary>
         public ConversionMetadata? GetConversionMetadata(Node node) =>
             provider.GetMetadata<ConversionMetadata>(node);
 

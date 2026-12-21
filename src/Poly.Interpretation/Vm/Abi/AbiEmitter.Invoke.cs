@@ -578,9 +578,6 @@ public static partial class AbiEmitter {
     /// <summary>
     /// Recursively collect all Lambda nodes from an AST subtree.
     /// </summary>
-    private static void CollectLambdas(Node node, List<Lambda> result) =>
-        result.AddRange(CollectBodyLambdas(node));
-
     private static bool UsesReceiver(Node node) {
         if (node is ThisReference or BaseConstructorInvocationNode)
             return true;

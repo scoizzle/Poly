@@ -21,6 +21,11 @@ public sealed record TypeCast : Expression {
 
     public bool IsChecked { get; }
 
+    /// <summary>True when the reader or an analysis pass inserted this cast to
+    /// represent an implicit conversion (for example <c>int x = e;</c>), rather than a
+    /// cast written by the source. A source explicit cast is false.</summary>
+    public bool IsImplicit { get; init; }
+
     public override IEnumerable<Node> Children => [Operand, TargetTypeReference];
 
     /// <inheritdoc />

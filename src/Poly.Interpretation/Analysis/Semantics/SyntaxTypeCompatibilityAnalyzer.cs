@@ -287,7 +287,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         // own, and the emitter reads a type node's CLR type from the analysis.
         var targetNode = TypeReference.To(target);
         context.SetResolvedType(targetNode, targetDefinition);
-        var cast = new TypeCast(count, targetNode);
+        var cast = new TypeCast(count, targetNode) { IsImplicit = true };
         context.SetResolvedType(cast, targetDefinition);
         Node stated = shift switch {
             ShiftLeft left => CopyReplacement(context, shift, id => left with { Id = id, RightHandValue = cast }),
@@ -735,7 +735,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         // An implicit native-integer conversion has no method: the tree states it as a cast, which the emitter executes
         // through the word type (a nuint widening to double or decimal is unsigned; a decimal store is a handle).
         if (classification.Kind is ConversionKind.NativeInteger) {
-            var cast = new TypeCast(assignment.Value, new TypeDefinitionReference(destDef!));
+            var cast = new TypeCast(assignment.Value, new TypeDefinitionReference(destDef!)) { IsImplicit = true };
             context.SetResolvedType(cast, destDef!);
             var stated = CopyReplacement(context, assignment, id => assignment with { Id = id, Value = cast });
             context.SetResolvedType(stated, destDef!);

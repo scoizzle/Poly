@@ -264,9 +264,9 @@ public static partial class AbiEmitter {
         /// <summary>The per-program static state (storage and callable cache), shared by nested bodies.</summary>
         internal StaticState? StaticState { get; set; }
         internal AstTypeDefinition? ClosedOwnerType { get; set; }
+        internal Dictionary<Lambda, int> LambdaIndexMap { get; set; } = new(ReferenceEqualityComparer.Instance);
         /// <summary>The resolved return type of the AST caller being compiled; a nullable
         /// return normalizes its word to the boxed-handle shape in <c>EmitReturn</c>.</summary>
-        internal Dictionary<Lambda, int> LambdaIndexMap { get; set; } = new(ReferenceEqualityComparer.Instance);
         internal Type? DeclaredReturnType { get; set; }
         /// <summary>The callable's declared return type syntax, when it is a member body.</summary>
         internal Node? DeclaredReturnSyntax { get; set; }

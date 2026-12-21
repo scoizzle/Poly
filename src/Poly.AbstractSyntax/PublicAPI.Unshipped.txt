@@ -1618,6 +1618,7 @@ static Poly.AbstractSyntax.NodeExtensions.And(this Poly.AbstractSyntax.Node! lef
 static Poly.AbstractSyntax.NodeExtensions.AnyChild(this Poly.AbstractSyntax.Node! node, System.Func<Poly.AbstractSyntax.Node!, bool>! predicate) -> bool
 static Poly.AbstractSyntax.NodeExtensions.As(this Poly.AbstractSyntax.Node! operand, Poly.AbstractSyntax.Node! targetType) -> Poly.AbstractSyntax.Nodes.TypeAs!
 static Poly.AbstractSyntax.NodeExtensions.Assign(this Poly.AbstractSyntax.Node! destination, Poly.AbstractSyntax.Node! value) -> Poly.AbstractSyntax.Nodes.Assignment!
+static Poly.AbstractSyntax.NodeExtensions.NewTempAssignment(string! name, Poly.AbstractSyntax.Node! value) -> (Poly.AbstractSyntax.Nodes.Variable! Temp, Poly.AbstractSyntax.Nodes.Assignment! Store)
 static Poly.AbstractSyntax.NodeExtensions.CastTo(this Poly.AbstractSyntax.Node! operand, Poly.AbstractSyntax.Node! targetType, bool isChecked = false) -> Poly.AbstractSyntax.Nodes.TypeCast!
 static Poly.AbstractSyntax.NodeExtensions.Coalesce(this Poly.AbstractSyntax.Node! left, Poly.AbstractSyntax.Node! fallback) -> Poly.AbstractSyntax.Nodes.Coalesce!
 static Poly.AbstractSyntax.NodeExtensions.Conditional(this Poly.AbstractSyntax.Node! condition, Poly.AbstractSyntax.Node! ifTrue, Poly.AbstractSyntax.Node! ifFalse) -> Poly.AbstractSyntax.Nodes.Conditional!

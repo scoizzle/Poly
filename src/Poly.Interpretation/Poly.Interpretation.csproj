@@ -29,6 +29,7 @@
     <AdditionalFiles Include="PublicAPI.Shipped.txt" />
     <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
     <AdditionalFiles Include="../Poly.DomainModeling/BannedSymbols.Lowering.txt" />
+    <AdditionalFiles Include="BannedSymbols.Interpretation.txt" />
   </ItemGroup>
 
 </Project>

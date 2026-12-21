@@ -5,6 +5,7 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
 using static System.Linq.Expressions.Expression;
@@ -27,43 +28,71 @@ public static partial class AbiEmitter {
     /// type is, or contains, one of the declaring generic type's parameters, so its frame word is the
     /// erased <c>object</c> shape in the open body and the closed type at a closed call. For a direct
     /// parameter of a closed owner view, <see cref="ClosedClr"/> is its substituted runtime type.</summary>
-    private readonly record struct OwnerGenericParameter(bool IsErased, Type? ClosedClr);
+    internal readonly record struct OwnerGenericParameter(bool IsErased, Type? ClosedClr);
 
-    private static OwnerGenericParameter OwnerGenericParameterOf(Node? syntaxType, AstTypeDefinition? owner) {
+    internal static OwnerGenericParameter OwnerGenericParameterOf(
+        Node? syntaxType, AstTypeDefinition? owner, ITypeSystem? system = null) {
         var genericParameters = owner?.Syntax.GenericParameters;
         if (owner is null || genericParameters is not { Count: > 0 })
             return default;
+        var names = new HashSet<string>(
+            genericParameters.Select(static parameter => parameter.Name), StringComparer.Ordinal);
+        if (!ReferencesOwnerGeneric(syntaxType, names))
+            return default;
+        return new OwnerGenericParameter(true, ClosedOwnerGenericType(syntaxType, owner, system));
+    }
+
+    private static bool ReferencesOwnerGeneric(Node? node, HashSet<string> names) {
+        if (node is null)
+            return false;
+        if (node is NamedTypeReference named) {
+            if (named.Namespace is null
+                && named.TypeArguments is null or { Count: 0 }
+                && names.Contains(named.TypeName))
+                return true;
+            return named.TypeArguments?.Any(argument => ReferencesOwnerGeneric(argument, names)) ?? false;
+        }
+        if (node is TypeReference reference)
+            return names.Contains(reference.TypeName);
+        // Type containers (Optional/Collection/Map/Union) carry their type parts as
+        // children; any other node in a type position holds no generic parameter.
+        foreach (var child in node.Children)
+            if (ReferencesOwnerGeneric(child, names))
+                return true;
+        return false;
+    }
+
+    private static Type? ClosedOwnerGenericType(
+        Node? syntaxType, AstTypeDefinition owner, ITypeSystem? system) {
+        if (syntaxType is null || owner is not { IsClosedGeneric: true })
+            return null;
+        var ownerParameters = owner.Syntax.GenericParameters;
+        var names = new HashSet<string>(
+            (ownerParameters ?? []).Select(static parameter => parameter.Name), StringComparer.Ordinal);
+        // An unconstrained T? is the annotated type T, not Nullable<T>: closed over int it is int.
+        if (syntaxType is OptionalTypeReference optional && ReferencesOwnerGeneric(optional.InnerType, names))
+            return ClosedOwnerGenericType(optional.InnerType, owner, system);
+        if (system is ITypeNameLookup lookup) {
+            try {
+                if (AstTypeReferenceResolver.TryResolve(syntaxType, lookup, system, owner)?.GetRuntimeType() is { } resolved)
+                    return resolved;
+            }
+            catch (InvalidOperationException) { }
+            catch (ArgumentException) { }
+        }
+        var parameters = owner.Syntax.GenericParameters;
+        var arguments = owner.ClosedTypeArguments;
         var directName = syntaxType switch {
             NamedTypeReference named when named.Namespace is null && named.TypeArguments is null or { Count: 0 } => named.TypeName,
             TypeReference reference => reference.TypeName,
             _ => null,
         };
-        if (directName is not null) {
-            var arguments = owner is { IsClosedGeneric: true } ? owner.ClosedTypeArguments : null;
-            for (var i = 0; i < genericParameters.Count; i++) {
-                if (!string.Equals(genericParameters[i].Name, directName, StringComparison.Ordinal))
-                    continue;
-                var closed = arguments is not null && arguments.Count == genericParameters.Count
-                    ? arguments[i].GetRuntimeType()
-                    : null;
-                return new OwnerGenericParameter(true, closed);
-            }
-            return default;
-        }
-        if (syntaxType is NamedTypeReference { TypeArguments: { } typeArguments }) {
-            foreach (var argument in typeArguments)
-                if (OwnerGenericParameterOf(argument, owner).IsErased)
-                    return new OwnerGenericParameter(true, null);
-            return default;
-        }
-        if (syntaxType is null)
-            return default;
-        // Type containers (Optional/Collection/Map/Union) carry their type parts as
-        // children; any other node in a type position holds no generic parameter.
-        foreach (var child in syntaxType.Children)
-            if (OwnerGenericParameterOf(child, owner).IsErased)
-                return new OwnerGenericParameter(true, null);
-        return default;
+        if (directName is null || parameters is not { Count: > 0 } || arguments is null || arguments.Count != parameters.Count)
+            return null;
+        for (var i = 0; i < parameters.Count; i++)
+            if (string.Equals(parameters[i].Name, directName, StringComparison.Ordinal))
+                return arguments[i].GetRuntimeType();
+        return null;
     }
 
     private static StaticState RequireStaticState(Context ctx) =>

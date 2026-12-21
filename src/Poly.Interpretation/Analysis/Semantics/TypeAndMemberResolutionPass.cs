@@ -13,7 +13,7 @@ using Poly.Introspection.CommonLanguageRuntime;
 /// Merged from the former separate TypeResolver + MemberResolver passes
 /// to avoid duplicate tree walks — both call the same resolvers for
 /// Invoke, New, Member, and IndexAccess nodes.</summary>
-internal sealed class TypeAndMemberResolver : INodeAnalyzer {
+internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
     public const string Id = "TypeAndMember";
     public string PassName => Id;
 
@@ -26,7 +26,31 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             ? stack.Types.Peek()
             : null;
 
+    private sealed class WalkState : IAnalysisMetadata {
+        public int Depth;
+        public bool ExpectedTypesApplied;
+    }
+
     public void Analyze(AnalysisContext context, Node node) {
+        var state = context.GetMetadata<WalkState>(default);
+        if (state is null) {
+            state = new WalkState();
+            context.SetMetadata(default, state);
+        }
+        state.Depth++;
+        try {
+            AnalyzeEntry(context, node);
+        }
+        finally {
+            state.Depth--;
+            if (state.Depth == 0 && !state.ExpectedTypesApplied) {
+                state.ExpectedTypesApplied = true;
+                ApplyExpectedTypes(context, node);
+            }
+        }
+    }
+
+    private void AnalyzeEntry(AnalysisContext context, Node node) {
         if (node is TypeDefinitionNode typeDefinition
             && context.GetMetadata<TypeDefinitionMetadata>(typeDefinition)?.TypeDefinition is AstTypeDefinition definition) {
             var stack = context.GetMetadata<EnclosingTypeStack>(default);
@@ -47,7 +71,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         AnalyzeNode(context, node);
     }
 
-    internal sealed record ReturnSlotMetadata(ITypeDefinition Type, bool Typed = false) : IAnalysisMetadata;
+    internal sealed record ReturnSlotMetadata(ITypeDefinition Type) : IAnalysisMetadata;
 
     private static ITypeDefinition? DeclaredReturnType(AnalysisContext context, MethodDefinitionNode method) {
         var declared = ResolveNodeType(context, method.ReturnType);
@@ -56,28 +80,21 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
     }
 
     private static void MarkReturnSlots(
-        AnalysisContext context, Node? node, ITypeDefinition target, bool expressionRoot = false) {
-        while (node is NullForgiving { Operand: { } operand }) node = operand;
+        AnalysisContext context, Node? node, ITypeDefinition target) {
         if (node is null or Lambda) return;
-        if (node is Conditional cond && expressionRoot) {
-            context.SetMetadata(cond, new ReturnSlotMetadata(target));
-            foreach (var arm in new[] { cond.IfTrue, cond.IfFalse })
-                MarkReturnSlots(context, arm, target, expressionRoot: true);
-        }
-        else if (node is Return ret) {
+        if (node is Return ret) {
             if (ret.Value is not null)
                 context.SetMetadata(ret, new ReturnSlotMetadata(target));
-            MarkReturnSlots(context, ret.Value, target, expressionRoot: true);
+            return;
         }
-        else if (node is not Conditional)
-            foreach (var child in node.Children) MarkReturnSlots(context, child, target);
+        foreach (var child in node.Children) MarkReturnSlots(context, child, target);
     }
 
     private void AnalyzeNode(AnalysisContext context, Node node) {
         if (node is MethodDefinitionNode method && DeclaredReturnType(context, method) is { } methodReturn)
             MarkReturnSlots(context, method.Body, methodReturn);
         else if (node is PropertyDefinitionNode property && ResolveNodeType(context, property.MemberType) is { } propertyReturn)
-            MarkReturnSlots(context, property.Getter?.Body, propertyReturn, expressionRoot: true);
+            MarkReturnSlots(context, property.Getter?.Body, propertyReturn);
         if (node is TryCatchFinally tcf) {
             AnalyzeTryCatchFinally(context, tcf);
             return;
@@ -86,9 +103,6 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             ApplyForLoopStoredLambdas(context, loop);
         if (node is Lambda declaring)
             MarkLambdaParameters(context, declaring);
-        if (node is Assignment { Destination: Member member } assignment
-            && MemberTypeForAssignmentTarget(context, member) is { } assignmentTarget)
-            MarkReturnSlots(context, assignment.Value, assignmentTarget, expressionRoot: true);
 
         var resolvedType = ResolveNodeType(context, node);
 
@@ -185,6 +199,23 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             context.SetMetadata(declaration, new UnquotableStoredLambdaMetadata());
     }
 
+    /// <summary>A lambda assigned through a typed delegate declaration is wrapped in the
+    /// declared type's cast; the binding still holds that lambda when the cast targets a
+    /// delegate shape. Only the parameterless shape is recognized here; parameterized stored
+    /// delegate bindings stay refused by analysis as on master (#1304).</summary>
+    private static Lambda? LambdaValueOf(AnalysisContext context, Node value) {
+        while (value is NullForgiving { Operand: { } operand })
+            value = operand;
+        if (value is Lambda lambda)
+            return lambda;
+        if (value is TypeCast { Operand: Lambda parameterless } cast
+            && parameterless.Parameters.Count == 0
+            && ResolveNodeType(context, cast.TargetTypeReference) is { } target
+            && target.Methods.Any(static method => string.Equals(method.Name, "Invoke", StringComparison.Ordinal)))
+            return parameterless;
+        return null;
+    }
+
     /// <summary>Count the writes that reach <paramref name="declaration"/> across its
     /// declaring scope. <c>Direct</c> is true only for a statement of that scope (a
     /// for-init write counts as direct for the variable the loop declares);
@@ -212,7 +243,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
                 && ReferenceEquals(StoredLambdaBinding.BindingOf(context, destination), declaration)) {
                 assignments++;
                 direct |= isDirectStatement;
-                if (assignment.Value is Lambda assigned) {
+                if (LambdaValueOf(context, assignment.Value) is { } assigned) {
                     singleLambda = assigned;
                     singleValueIsLambda = true;
                 }
@@ -884,7 +915,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             // destination node. A closure produced or copied by the value keeps the
             // shape for the delegate adapter but is not the AST at this position.
             var binding = StoredLambdaBinding.BindingOf(context, variable);
-            if (assignment.Value is Lambda assignedLambda) {
+            if (LambdaValueOf(context, assignment.Value) is { } assignedLambda) {
                 context.SetMetadata(binding, new StoredLambdaMetadata(assignedLambda));
             }
             else if (StoredLambdaBinding.TryGet(context, assignment.Value, out var produced)
@@ -1086,32 +1117,13 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         AnalysisContext context, ITypeDefinition source, ITypeDefinition destination, object? constant = null) =>
         ConversionRules.Classify(context.TypeSystem, source, destination, explicitAllowed: false, constant).Exists;
 
-    private static bool SoundReturnArm(
-        AnalysisContext context, Node? arm, ITypeDefinition? type, ITypeDefinition target) {
-        if (arm is null) return false;
-        if (arm is Constant { Value: null } or TypeCast { Operand: Constant { Value: null } })
-            return SyntaxTypeCompatibilityAnalyzer.AcceptsNull(target);
-        return type is not null
-            && (TypeDefinitionExtensions.IsSameType(type, target)
-                || ConvertsImplicitlyTo(context, type,
-                    IsNullableType(target) ? PeelNullable(context, target) : target,
-                    ConversionRules.ConstantValueOf(context, arm)));
-    }
-
     private static ITypeDefinition? ResolveConditionalType(AnalysisContext context, Conditional cond) {
         var ifTrue = ResolveNodeType(context, cond.IfTrue);
         var ifFalse = ResolveNodeType(context, cond.IfFalse);
-        if (context.GetMetadata<ReturnSlotMetadata>(cond) is { } slot
-            && (slot.Typed || (SoundReturnArm(context, cond.IfTrue, ifTrue, slot.Type)
-                && SoundReturnArm(context, cond.IfFalse, ifFalse, slot.Type)))) {
-            context.SetMetadata(cond, slot with { Typed = true });
-            return slot.Type;
-        }
         var other = cond.IfTrue is Constant { Value: null } ? ifFalse
             : cond.IfFalse is Constant { Value: null } ? ifTrue : null;
         if (other is not null && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(other)) {
             if (cond.IfTrue is Constant { Value: null }) ifTrue = other; else ifFalse = other;
-            context.SetMetadata(cond, new ReturnSlotMetadata(other, Typed: true));
             return other;
         }
         // #803: C# lifts the conditional when one arm is T? and the other converts to T,
@@ -2107,7 +2119,7 @@ internal static class MethodInvocationSemanticResolver {
                 return false;
             var argType = argumentTypes[i];
             if (argType is null) {
-                if (!expectsOut)
+                if (!expectsOut && !TypeAndMemberResolver.IsUnresolvedTargetTypedDefault(invoke.Arguments[i]))
                     return false;
                 continue;
             }

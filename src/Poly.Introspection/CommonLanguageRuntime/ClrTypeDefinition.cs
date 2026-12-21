@@ -105,12 +105,13 @@ public sealed class ClrTypeDefinition : IClrTypeDefinition {
     /// or <c>object</c> for a non-generic sequence.</summary>
     public ITypeDefinition? SequenceElementType {
         get {
-            var enumerableType = RuntimeType.IsArray
-                ? null
-                : RuntimeType.GetInterfaces().FirstOrDefault(static i =>
-                    i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>));
             if (RuntimeType.IsArray)
                 return _provider.GetTypeDefinition(RuntimeType.GetElementType()!);
+            var enumerableType = RuntimeType.IsGenericType
+                && RuntimeType.GetGenericTypeDefinition() == typeof(IEnumerable<>)
+                ? RuntimeType
+                : RuntimeType.GetInterfaces().FirstOrDefault(static i =>
+                    i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>));
             if (enumerableType is not null)
                 return _provider.GetTypeDefinition(enumerableType.GetGenericArguments()[0]);
             return typeof(IEnumerable).IsAssignableFrom(RuntimeType)

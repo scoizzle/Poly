@@ -1197,9 +1197,9 @@ internal static class ConversionCorpusData {
             """),
         new(
             "cond-value-arm-local",
-            Issue: 1224,
+            Issue: null,
             Roslyn: "value:Int64:-1",
-            Vm: "throw:InvalidOperationException",
+            Vm: "value:Int64:-1",
             Types: "",
             Body: """
                 bool b = false; int? n = b ? 5 : null; return n ?? -1;
@@ -1287,27 +1287,27 @@ internal static class ConversionCorpusData {
             """),
         new(
             "coalesce-default-nullable",
-            Issue: 1224,
+            Issue: null,
             Roslyn: "value:Int64:0",
-            Vm: "error:VmCompileRejected",
+            Vm: "value:Int64:0",
             Types: "",
             Body: """
                 int? n = null; return n ?? default;
             """),
         new(
             "equality-default-nullable",
-            Issue: 1224,
+            Issue: null,
             Roslyn: "value:Int64:1",
-            Vm: "value:Int64:0",
+            Vm: "value:Int64:1",
             Types: "",
             Body: """
                 int? n = null; return n == default ? 1 : 0;
             """),
         new(
             "inequality-default-nullable",
-            Issue: 1224,
+            Issue: null,
             Roslyn: "value:Int64:0",
-            Vm: "value:Int64:1",
+            Vm: "value:Int64:0",
             Types: "",
             Body: """
                 int? n = null; return n != default ? 1 : 0;
@@ -1438,9 +1438,9 @@ internal static class ConversionCorpusData {
             """),
         new(
             "1224-unconstrained-nullable-default",
-            Issue: 1224,
+            Issue: null,
             Roslyn: "value:Int64:3",
-            Vm: "throw:InvalidOperationException",
+            Vm: "value:Int64:3",
             Types: """
                 public class Lr<T> { public Lr() { } public T? N() { return default; } }
             """,
@@ -1515,9 +1515,9 @@ internal static class ConversionCorpusData {
             """),
         new(
             "1224-yield-default-int",
-            Issue: 1224,
+            Issue: null,
             Roslyn: "value:Int64:0",
-            Vm: "error:VmTypeCompatibility",
+            Vm: "value:Int64:0",
             Types: """
                 public class YieldHost { public YieldHost() { } public System.Collections.Generic.IEnumerable<int> Ints() { yield return default; } }
             """,
@@ -1526,9 +1526,9 @@ internal static class ConversionCorpusData {
             """),
         new(
             "1224-yield-default-string",
-            Issue: 1224,
+            Issue: null,
             Roslyn: "value:Int64:-1",
-            Vm: "error:VmTypeCompatibility",
+            Vm: "value:Int64:-1",
             Types: """
                 public class YieldHost { public YieldHost() { } public System.Collections.Generic.IEnumerable<string> Strs() { yield return default; } }
             """,
@@ -1573,9 +1573,9 @@ internal static class ConversionCorpusData {
             """),
         new(
             "1224-keyvaluepair-default",
-            Issue: 1224,
+            Issue: null,
             Roslyn: "value:Int64:1",
-            Vm: "throw:NullReferenceException",
+            Vm: "value:Int64:1",
             Types: """
                 public class Kv<T> { public Kv() { } public System.Collections.Generic.KeyValuePair<T, int> K() => default; }
             """,
@@ -1584,9 +1584,9 @@ internal static class ConversionCorpusData {
             """),
         new(
             "1224-default-method-argument",
-            Issue: 1224,
+            Issue: null,
             Roslyn: "value:Int64:0",
-            Vm: "error:VmCompileRejected",
+            Vm: "value:Int64:0",
             Types: """
                 public class MHost { public MHost() { } public int M(int x) => x; }
             """,
@@ -1604,36 +1604,36 @@ internal static class ConversionCorpusData {
             """),
         new(
             "1224-default-lambda-return",
-            Issue: 1224,
+            Issue: null,
             Roslyn: "value:Int64:0",
-            Vm: "error:VmTypeCompatibility",
+            Vm: "value:Int64:0",
             Types: "",
             Body: """
                 System.Func<int> f = () => { return default; }; return f();
             """),
         new(
             "1224-default-int-local",
-            Issue: 1224,
+            Issue: null,
             Roslyn: "value:Int64:0",
-            Vm: "error:VmCompileRejected",
+            Vm: "value:Int64:0",
             Types: "",
             Body: """
                 int x = default; return x;
             """),
         new(
             "1224-default-intnullable-local",
-            Issue: 1224,
+            Issue: null,
             Roslyn: "value:Int64:-1",
-            Vm: "value:Int64:0",
+            Vm: "value:Int64:-1",
             Types: "",
             Body: """
                 int? q = default; return q ?? -1;
             """),
         new(
             "1224-default-double-parameter",
-            Issue: 1224,
+            Issue: null,
             Roslyn: "value:Int64:-9",
-            Vm: "error:VmCompileRejected",
+            Vm: "value:Int64:-9",
             Types: """
                 public class DefaultParamHost { public DefaultParamHost() { } public int TakeNullable(int? x) { return x.HasValue ? 1 : -9; } }
             """,
@@ -1642,18 +1642,18 @@ internal static class ConversionCorpusData {
             """),
         new(
             "1224-default-decimal-local",
-            Issue: 1224,
+            Issue: null,
             Roslyn: "value:Int64:1",
-            Vm: "throw:NullReferenceException",
+            Vm: "value:Int64:1",
             Types: "",
             Body: """
                 decimal d = default; return (int)(d + 1m);
             """),
         new(
             "1224-default-double-nullable-hasvalue",
-            Issue: 1224,
+            Issue: null,
             Roslyn: "value:Int64:0",
-            Vm: "value:Int64:1",
+            Vm: "value:Int64:0",
             Types: "",
             Body: """
                 double? q = default; return q.HasValue ? 1 : 0;

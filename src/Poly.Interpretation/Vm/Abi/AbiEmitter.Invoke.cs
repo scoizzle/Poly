@@ -591,6 +591,31 @@ public static partial class AbiEmitter {
         }
     }
 
+    /// <summary>A parameterless lambda stored through a typed delegate declaration inside an
+    /// AST method body has a self-contained frame entry in the program's lambda table.</summary>
+    internal static bool IsStoredTypedParameterlessLambda(Node body, Lambda lambda) {
+        if (lambda.Parameters.Count != 0)
+            return false;
+        var found = false;
+        void Visit(Node node) {
+            if (found)
+                return;
+            if (node is Assignment assignment) {
+                var value = assignment.Value;
+                while (value is NullForgiving { Operand: { } operand })
+                    value = operand;
+                if (value is TypeCast { Operand: Lambda candidate } && ReferenceEquals(candidate, lambda)) {
+                    found = true;
+                    return;
+                }
+            }
+            foreach (var child in node.Children)
+                Visit(child);
+        }
+        Visit(body);
+        return found;
+    }
+
     /// <summary>A lambda an <see cref="Invoke"/> names as its delegate is emitted in the
     /// caller's frame, never materialized as a closure, so it needs no function-table entry.
     /// </summary>
@@ -712,7 +737,7 @@ public static partial class AbiEmitter {
             fnCtx.IsIteratorBody = true;
             fnCtx.IteratorElement = iteratorElement;
         }
-        fnCtx.FunctionTableExpr = Constant(functionTable);
+        fnCtx.FunctionTableExpr = Constant(fnCtx.StaticState.FunctionTable ?? functionTable);
         fnCtx.Mode = mode;
         fnCtx.Analysis = analysis;
         fnCtx.AsyncReturn = asyncReturn;
@@ -1324,7 +1349,7 @@ public static partial class AbiEmitter {
     private static AnalysisResult ValidateCallableBody(Node body, Node key, Context caller) {
         var lambdas = new List<Lambda>();
         CollectLambdas(body, lambdas);
-        if (lambdas.Count > 0)
+        if (lambdas.Count > 0 && !lambdas.All(lambda => IsStoredTypedParameterlessLambda(body, lambda)))
             throw new VmCompileRejectedException(
                 "a lambda inside an AST constructor or method is not yet compiled as its own frame.");
         var unitAnalysis = caller.Analysis ?? throw new VmCompileRejectedException(

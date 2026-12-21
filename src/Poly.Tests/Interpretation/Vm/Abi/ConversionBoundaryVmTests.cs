@@ -18,6 +18,9 @@ public class ConversionBoundaryVmTests {
     private const string Program = """
         public class Ops { public Ops() { } public static int Run() { BODY } }
         """;
+    private const string WideProgram = """
+        public class Ops { public Ops() { } public static long Run() { BODY } }
+        """;
     private const string Types = """
         public interface IGet { double Get(); }
         public class Getter : IGet { public Getter() { } public double Get() { return 5; } }
@@ -148,6 +151,7 @@ public class ConversionBoundaryVmTests {
         """;
     private static string With(string body) => Program.Replace("BODY", body);
     private static string Typed(string body) => Types + "\n" + With(body);
+    private static string WideTyped(string body) => ReviewTypes + "\n" + WideProgram.Replace("BODY", body);
     private static object? RunVm(string source) {
         var unit = CSharpScript.ReadUnit(source);
         var analysis = CSharpInterpreter.Analyze(unit);
@@ -394,9 +398,10 @@ public class ConversionBoundaryVmTests {
     private const string ReviewTypes = """
         public class Q {
             public byte B; public short S; public int? NI; public byte? NB; public byte PB { get; set; }
-            public string Str; public char Ch; public uint UI; public uint? NUI;
+            public string Str; public char Ch; public uint UI; public uint? NUI; public uint? PUI; public bool Flag;
             public int X; public int I; public long L; public short? NS; public short PS { get; set; } public double Dbl;
             public Q() { }
+            public uint RetUI() => 4000000000;
             public int TakeB(byte b) => b;
             public int Pick(ushort x) => 1; public int Pick(short x) => 2;
             public short FromConst() { const int a = 2; const int b = a * 3; return b; }
@@ -663,6 +668,42 @@ public class ConversionBoundaryVmTests {
     }
 
     [Test]
+    [Arguments("var q = new Q(); q.UI = 4000000000; return q.UI;", 4000000000L)]
+    [Arguments("var q = new Q(); q.PUI = 2147483648; return q.PUI ?? 0;", 2147483648L)]
+    [Arguments("return new Q().RetUI();", 4000000000L)]
+    [Arguments("var q = new Q(); q.NB = null; q.UI = q.NB ?? 4000000000; return q.UI;", 4000000000L)]
+    public async Task DecimalUnsuffixedLiteral_MatchesCSharp(string body, long expected) {
+        var source = WideTyped(body);
+        var assembly = ExportedCSharp.CompileAndLoad(source, "ReviewLiteral" + Guid.NewGuid().ToString("N"));
+        var method = assembly.GetType("Ops")!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
+        await Assert.That(Convert.ToInt64(method.Invoke(null, null))).IsEqualTo(expected).Because("Roslyn");
+        await Assert.That(Convert.ToInt64(RunVm(source))).IsEqualTo(expected).Because("VM");
+    }
+
+    [Test]
+    [Arguments("var q = new Q(); const int k = 3; q.NB = null; q.B = q.NB ?? k; return q.B;", 3L)]
+    [Arguments("var q = new Q(); const int k = 1 + 2; q.NB = null; q.B = q.NB ?? k; return q.B;", 3L)]
+    [Arguments("var q = new Q(); const int k = 3; q.S = q.NS ?? k; return q.S;", 3L)]
+    [Arguments("const int k = 7; byte? nb = 200; var x = nb ?? k; return x.GetType() == typeof(byte) ? 1 : 0;", 1L)]
+    public async Task CoalesceConstLocal_MatchesCSharp(string body, long expected) {
+        var source = ReviewTypes + "\n" + With(body);
+        var assembly = ExportedCSharp.CompileAndLoad(source, "ReviewConstCoalesce" + Guid.NewGuid().ToString("N"));
+        var method = assembly.GetType("Ops")!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
+        await Assert.That(Convert.ToInt64(method.Invoke(null, null))).IsEqualTo(expected).Because("Roslyn");
+        await Assert.That(Convert.ToInt64(RunVm(source))).IsEqualTo(expected).Because("VM");
+    }
+
+    [Test]
+    public async Task CompoundWrite_UnresolvedRightOperand_KeepsResolverDiagnostics() {
+        var source = ReviewTypes + "\n" + With("var q = new Q(); q.I += q.Nope; return q.I;");
+        var unit = CSharpScript.ReadUnit(source);
+        var analysis = CSharpInterpreter.Analyze(unit);
+        var errors = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        await Assert.That(errors.Length).IsEqualTo(3);
+        await Assert.That(errors.Any(d => d.Code == SyntaxTypeCompatibilityAnalyzer.DiagnosticCode)).IsFalse();
+    }
+
+    [Test]
     [Arguments("var q = new Q(); q.NB = null; q.B = q.NB ?? 300; return q.B;")]
     public async Task CoalesceIntFallback_IntoByteMember_IsRefused(string body) =>
         await AssertTypeRefusalAtPosition(ReviewTypes + "\n" + With(body));
@@ -675,6 +716,31 @@ public class ConversionBoundaryVmTests {
         await AssertHandBuiltAssignmentRefused(body,
             assignment => assignment.Destination is Member member && member.MemberName == memberName,
             assignment => assignment with { IsCompound = true });
+
+    [Test]
+    [Arguments("equal")]
+    [Arguments("less-than")]
+    [Arguments("coalesce")]
+    [Arguments("logical-and")]
+    public async Task HandBuiltIsCompound_NonCompoundAssignableOperator_IsRefused(string kind) {
+        var body = kind switch {
+            "equal" => "var q = new Q(); q.B = 1; q.B += 1; return q.B;",
+            "less-than" => "var q = new Q(); q.I = 1; q.I += 1; return q.I;",
+            "coalesce" => "var q = new Q(); q.NI = 1; q.NI += 1; return q.NI ?? -1;",
+            "logical-and" => "var q = new Q(); q.Flag = true; q.Flag |= false; return q.Flag ? 1 : 0;",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+        await AssertHandBuiltAssignmentRefused(body,
+            assignment => assignment.IsCompound,
+            assignment => assignment with {
+                Value = kind switch {
+                    "equal" => new Equal(assignment.Destination, assignment.Destination),
+                    "less-than" => new LessThan(assignment.Destination, assignment.Destination),
+                    "coalesce" => new Coalesce(assignment.Destination, new Constant(5)),
+                    _ => new And(assignment.Destination, new Constant(false)),
+                },
+            });
+    }
 
     [Test]
     public async Task HandBuiltIsCompound_UnresolvedOperatorResult_IsRefused() =>

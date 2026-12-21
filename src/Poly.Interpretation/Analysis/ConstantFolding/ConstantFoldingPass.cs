@@ -166,9 +166,12 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
     }
 
     /// <summary>The folded value of a constant expression, reusing this pass's one folding evaluator without a pass
-    /// walk. Null when the node is not constant. Used by resolution where a later pass's value is needed early.</summary>
+    /// walk. Null when the node is not constant. Used by resolution where a later pass's value is needed early.
+    /// A cast is judged as a declared initializer is: its operand folds and the explicit cast applies.</summary>
     internal static object? EvaluateConstant(AnalysisContext context, Node node) =>
-        new ConstantFoldingPass().GetConstantValue(context, node) is { HasValue: true } value ? value.Value : null;
+        node is TypeCast
+            ? new ConstantFoldingPass().ConstantDeclarationValue(context, node)
+            : new ConstantFoldingPass().GetConstantValue(context, node) is { HasValue: true } value ? value.Value : null;
 
     private static string LastNameSegment(string name) {
         var dot = name.LastIndexOf('.');

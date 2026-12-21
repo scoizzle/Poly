@@ -1409,12 +1409,25 @@ public static class CSharpReader {
                 return uint.Parse(clean[..^1], NumberStyles.Integer, CultureInfo.InvariantCulture);
             if (clean.Contains('.') || clean.Contains('e') || clean.Contains('E'))
                 return double.Parse(clean, NumberStyles.Float, CultureInfo.InvariantCulture);
-            // An unsuffixed integer literal is `int` when it fits (C#), so the int must
-            // not be widened by a ternary's common type — `1 is int` depends on it.
+            // An unsuffixed integer literal takes the first type that holds it (C# §6.4.5.3):
+            // int, uint, long, ulong — the same ladder as the radix path.
             if (int.TryParse(clean, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intValue))
                 return intValue;
-            return long.Parse(clean, NumberStyles.Integer, CultureInfo.InvariantCulture);
+            if (long.TryParse(clean, NumberStyles.Integer, CultureInfo.InvariantCulture, out var longValue)
+                && longValue < 0)
+                return longValue;
+            if (ulong.TryParse(clean, NumberStyles.Integer, CultureInfo.InvariantCulture, out var unsignedValue))
+                return SmallestIntegerType(unsignedValue);
+            throw new OverflowException();
         }
+
+        /// <summary>The first type in C#'s unsuffixed integer ladder that holds a non-negative magnitude:
+        /// int, uint, long, ulong.</summary>
+        private static object SmallestIntegerType(ulong value) =>
+            value <= int.MaxValue ? (int)value
+                : value <= uint.MaxValue ? (uint)value
+                : value <= long.MaxValue ? (long)value
+                : value;
 
         /// <summary>
         /// Folds the digits and suffix of a <c>0x</c>/<c>0b</c> literal. The tokenizer
@@ -1442,10 +1455,7 @@ public static class CSharpReader {
                 "ul" => value,
                 "u" => value <= uint.MaxValue ? (uint)value : value,
                 "l" => value <= long.MaxValue ? (long)value : value,
-                _ => value <= int.MaxValue ? (int)value
-                    : value <= uint.MaxValue ? (uint)value
-                    : value <= long.MaxValue ? (long)value
-                    : value,
+                _ => SmallestIntegerType(value),
             };
         }
     }

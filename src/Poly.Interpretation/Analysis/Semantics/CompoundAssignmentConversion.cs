@@ -9,19 +9,22 @@ namespace Poly.Interpretation.Analysis.Semantics;
 
 /// <summary>How a compound member write converts its operator result under C# §12.21.4.</summary>
 internal enum CompoundConversionKind {
-    /// <summary>The shape is not a qualifying compound member write, an operand is unresolved, or no conversion exists.</summary>
+    /// <summary>The shape is not a qualifying compound member write or no conversion exists.</summary>
     None,
+    /// <summary>The operator result or the right operand has no resolved type yet; another diagnostic may cover it.</summary>
+    Unresolved,
     /// <summary>The operator result converts implicitly to the destination: a plain <c>x = x op y</c>.</summary>
     Implicit,
-    /// <summary>The right operand converts implicitly (constant-aware) or the operator is a shift, so the §12.21.4 explicit result conversion applies.</summary>
+    /// <summary>The result, right operand and operator qualify for the §12.21.4 explicit result conversion.</summary>
     Explicit,
 }
 
 /// <summary>C#'s compound-assignment result conversion (§12.21.4), shared by analysis and the VM emitter.</summary>
 internal static class CompoundAssignmentConversion {
-    /// <summary>Classifies a compound member assignment. A qualifying shape is a binary operator whose left operand
-    /// is the same member access as the assignment destination; the result converts implicitly first, otherwise the
-    /// right operand must convert implicitly to the destination (constant-aware) or the operator must be a shift.</summary>
+    /// <summary>Classifies a compound member assignment. A qualifying shape is one of C#'s compound-assignable
+    /// binary operators whose left operand is the same member access as the assignment destination; the result
+    /// converts implicitly first, otherwise the result must convert explicitly, and the right operand must convert
+    /// implicitly to the destination (constant-aware) or the operator must be a shift.</summary>
     public static CompoundConversionKind Classify(
         Assignment assignment, INodeMetadataProvider provider, ITypeSystem system) {
         ArgumentNullException.ThrowIfNull(assignment);
@@ -29,7 +32,9 @@ internal static class CompoundAssignmentConversion {
         ArgumentNullException.ThrowIfNull(system);
         if (!assignment.IsCompound || assignment.Destination is not Member destination)
             return CompoundConversionKind.None;
-        if (assignment.Value is not BinaryOperation binary || !SameMemberAccess(binary.LeftHandValue, destination))
+        if (assignment.Value is not BinaryOperation binary
+            || !IsCompoundAssignableOperator(binary)
+            || !SameMemberAccess(binary.LeftHandValue, destination))
             return CompoundConversionKind.None;
         if (provider.GetResolvedMember(destination)?.MemberTypeDefinition is not { } destinationType)
             return CompoundConversionKind.None;
@@ -41,10 +46,12 @@ internal static class CompoundAssignmentConversion {
                 ? system.ClrDefinitionOf(constant.Value.GetType())
                 : null);
         if (resultType is null || rightType is null)
-            return CompoundConversionKind.None;
+            return CompoundConversionKind.Unresolved;
         if (ConversionRules.Classify(system, resultType, destinationType, explicitAllowed: false).Exists)
             return CompoundConversionKind.Implicit;
-        if (binary is ShiftLeft or ShiftRight)
+        if (!ConversionRules.Classify(system, resultType, destinationType, explicitAllowed: true).Exists)
+            return CompoundConversionKind.None;
+        if (binary is ShiftLeft)
             return CompoundConversionKind.Explicit;
         if (right is Constant { Value: null })
             return SyntaxTypeCompatibilityAnalyzer.AcceptsNull(destinationType)
@@ -55,6 +62,13 @@ internal static class CompoundAssignmentConversion {
             ? CompoundConversionKind.Explicit
             : CompoundConversionKind.None;
     }
+
+    /// <summary>The binary operators the reader desugars with <c>IsCompound</c> and C# makes
+    /// compound-assignable (§12.21.4): arithmetic, bitwise and left shift. Comparison, coalesce and
+    /// logical operators are never compound-assignable.</summary>
+    private static bool IsCompoundAssignableOperator(BinaryOperation binary) =>
+        binary is Add or Subtract or Multiply or Divide or Modulo
+            or BitwiseAnd or BitwiseOr or BitwiseXor or ShiftLeft;
 
     private static bool SameMemberAccess(Node node, Member destination) =>
         node is Member candidate

@@ -464,4 +464,15 @@ public class CSharpReaderTests {
         await Assert.That(methods[1].Conversion).IsNull();
         await Assert.That(methods[2].Conversion).IsNull();
     }
+
+    [Test]
+    public async Task Read_UnsuffixedDecimalLiteral_TakesFirstFittingType() {
+        var unit = CSharpLanguage.Read("{ 2147483648; 4000000000; 9223372036854775808; 3000000000L; 3000000000u; }");
+        var block = (Block)unit.TopLevelStatements![0];
+        await Assert.That(((Constant)block.Nodes[0]).Value).IsTypeOf<uint>();
+        await Assert.That(((Constant)block.Nodes[1]).Value).IsTypeOf<uint>();
+        await Assert.That(((Constant)block.Nodes[2]).Value).IsTypeOf<ulong>();
+        await Assert.That(((Constant)block.Nodes[3]).Value).IsTypeOf<long>();
+        await Assert.That(((Constant)block.Nodes[4]).Value).IsTypeOf<uint>();
+    }
 }

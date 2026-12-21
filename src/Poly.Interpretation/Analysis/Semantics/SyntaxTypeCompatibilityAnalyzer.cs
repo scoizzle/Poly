@@ -754,8 +754,13 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var srcDef = context.GetResolvedType(context.GetEffectiveNode(assignment.Value))
             ?? (rhs is null ? null : context.TypeSystem.ClrDefinitionOf(rhs));
         if (assignment.IsCompound) {
+            var conversion = CompoundAssignmentConversion.Classify(assignment, context, context.TypeSystem);
+            // An unresolved operand or operator result already named by an earlier pass
+            // keeps that error alone; the compound refusal repeats only when nothing else covers it.
             if (destDef is not null
-                && CompoundAssignmentConversion.Classify(assignment, context, context.TypeSystem) is CompoundConversionKind.None)
+                && (conversion is CompoundConversionKind.None
+                    || (conversion is CompoundConversionKind.Unresolved
+                        && !HasExistingError(context, assignment.Value))))
                 Report(context, assignment,
                     $"compound assignment cannot convert the operator result to '{destination.MemberName}'");
             return;
@@ -801,6 +806,24 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         PrimitiveShape.Character or PrimitiveShape.SByte or PrimitiveShape.Byte
         or PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Int32 or PrimitiveShape.UInt32
         or PrimitiveShape.Int64 or PrimitiveShape.UInt64;
+
+    private static bool HasExistingError(AnalysisContext context, Node node) {
+        foreach (var diagnostic in context.Diagnostics) {
+            if (diagnostic.Severity == DiagnosticSeverity.Error && IsWithin(node, diagnostic.Node))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsWithin(Node root, Node candidate) {
+        if (ReferenceEquals(root, candidate))
+            return true;
+        foreach (var child in root.Children) {
+            if (child is not null && IsWithin(child, candidate))
+                return true;
+        }
+        return false;
+    }
 
     private void CheckTypeCast(AnalysisContext context, TypeCast typeCast) {
         var source = ClrTypeOf(context, typeCast.Operand);

@@ -108,6 +108,11 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
 
         this.AnalyzeChildren(context, node);
 
+        // A const local's use in a coalesce needs its constant before the folding pass
+        // stamps it; evaluate the declared initializer through the one folding evaluator.
+        if (node is Assignment { Destination: Variable { IsConst: true } variable } constantAssignment)
+            StampConstLocal(context, variable, constantAssignment.Value);
+
         // A block's or lambda's yield can only be typed once its children are: the
         // declaration a tail reads may be assigned inside a nested loop/block. The
         // pre-order pass above resolves structure; this settles the yield.
@@ -115,6 +120,25 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             context.SetResolvedType(block, blockType);
         else if (node is Lambda lambda && ResolveLambdaType(context, lambda) is { } lambdaType)
             context.SetResolvedType(lambda, lambdaType);
+    }
+
+    /// <summary>Early constant metadata for a single-write <c>const</c> local. Resolution
+    /// asks for the constant of a coalesce right operand before the folding pass runs;
+    /// the declared initializer is evaluated through the same folding evaluator, so the
+    /// one constant row still decides every conversion.</summary>
+    private static void StampConstLocal(
+        AnalysisContext context, Variable variable, Node initializer, ITypeDefinition? resolvedType = null) {
+        if (!variable.IsConst
+            || context.GetMetadata<ConstantValueMetadata>(variable) is not null
+            || context.GetMetadata<VariableAnalysisMetadata>(variable) is not { } variableMeta
+            || !variableMeta.VariableDeclarationScope.ContainsKey(variable)
+            || !variableMeta.AssignmentCount.TryGetValue(variable, out var writes)
+            || writes != 1)
+            return;
+        if (resolvedType is not null)
+            context.SetResolvedType(initializer, resolvedType);
+        if (ConstantFoldingPass.EvaluateConstant(context, initializer) is { } constantValue)
+            context.SetMetadata(variable, new ConstantValueMetadata(constantValue));
     }
 
     /// <summary>Stamp the catch variable's synthetic declaration from the resolved
@@ -885,16 +909,20 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         foreach (var variable in block.Variables) {
             if (variable is not Variable v) continue;
             ITypeDefinition? resolved = null;
+            Node? initializer = null;
             for (int i = 0; i < n; i++) {
                 if (nodes[i] is Assignment a && ReferenceEquals(a.Destination, v)) {
                     resolved = ResolveNodeType(context, a.Value);
                     NoteDomainResultValue(context, a);
                     resolved = DomainResultValueType(context, a.Value) ?? resolved;
+                    initializer = a.Value;
                     break;
                 }
             }
             if (resolved != null)
                 context.SetResolvedType(v, resolved);
+            if (initializer is not null)
+                StampConstLocal(context, v, initializer, resolved);
             // A stored lambda's shape and its quotability both live on the
             // declaration; each use projects through the binding.
             ApplyStoredLambdaBinding(context, block, v);

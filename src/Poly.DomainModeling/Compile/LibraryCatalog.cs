@@ -83,7 +83,7 @@ public sealed class LibraryCatalog {
         var seeds = new Dictionary<string, IReadOnlyList<string>>(_seeds, StringComparer.Ordinal) {
             [key] = seed.ToArray()
         };
-        return new LibraryCatalog(_libraries, _unavailable, TargetTypeSystem, seeds, _selectionRules);
+        return new LibraryCatalog(_libraries, _unavailable, TargetTypeSystem, seeds, _selectionRules, _artifactContributors);
     }
 
     private IReadOnlyList<string> SeedCore(string name) {
@@ -107,6 +107,7 @@ public sealed class LibraryCatalog {
     private readonly IReadOnlyDictionary<string, string> _unavailable;
     private readonly IReadOnlyDictionary<string, IReadOnlyList<string>> _seeds;
     private readonly IReadOnlyList<ILibrarySelectionRule> _selectionRules;
+    private readonly IReadOnlyList<IArtifactContributor> _artifactContributors = [];
     private readonly ConcurrentDictionary<string, Lazy<LibraryProbe>> _probes = new(StringComparer.Ordinal);
 
     /// <summary>The target type system the host supplies for a session created from this catalog, or null when the
@@ -150,12 +151,28 @@ public sealed class LibraryCatalog {
     private LibraryCatalog(Dictionary<string, IDomainLibrary> libraries, IReadOnlyDictionary<string, string> unavailable,
         Poly.Introspection.ITypeSystem? targetTypeSystem = null,
         IReadOnlyDictionary<string, IReadOnlyList<string>>? seeds = null,
-        IReadOnlyList<ILibrarySelectionRule>? selectionRules = null) {
+        IReadOnlyList<ILibrarySelectionRule>? selectionRules = null,
+        IReadOnlyList<IArtifactContributor>? artifactContributors = null) {
         _libraries = libraries;
         _unavailable = unavailable;
         TargetTypeSystem = targetTypeSystem;
         _seeds = seeds ?? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         _selectionRules = selectionRules ?? [];
+        _artifactContributors = artifactContributors ?? [];
+    }
+
+    /// <summary>The artifact contributors this catalog installs on every session it loads.</summary>
+    internal IReadOnlyList<IArtifactContributor> ArtifactContributors => _artifactContributors;
+
+    /// <summary>
+    /// Returns a copy of this catalog that installs <paramref name="contributor"/> on every session
+    /// loaded from it, without becoming a document <c>uses</c> id. The composition root uses this
+    /// for projections that are not selectable libraries (the document export artifacts).
+    /// </summary>
+    public LibraryCatalog WithArtifactContributor(IArtifactContributor contributor) {
+        ArgumentNullException.ThrowIfNull(contributor);
+        return new LibraryCatalog(_libraries, _unavailable, TargetTypeSystem, _seeds, _selectionRules,
+            [.. _artifactContributors, contributor]);
     }
 
     /// <summary>
@@ -166,13 +183,14 @@ public sealed class LibraryCatalog {
     public LibraryCatalog WithSelectionRule(ILibrarySelectionRule rule) {
         ArgumentNullException.ThrowIfNull(rule);
         return new LibraryCatalog(_libraries, _unavailable, TargetTypeSystem, _seeds,
-            [.. _selectionRules.Where(existing => existing.GetType() != rule.GetType()), rule]);
+            [.. _selectionRules.Where(existing => existing.GetType() != rule.GetType()), rule],
+            _artifactContributors);
     }
 
     /// <summary>Returns a copy of this catalog with the host's explicit target type system.</summary>
     public LibraryCatalog WithTargetTypeSystem(Poly.Introspection.ITypeSystem targetTypeSystem) {
         ArgumentNullException.ThrowIfNull(targetTypeSystem);
-        return new LibraryCatalog(_libraries, _unavailable, targetTypeSystem, _seeds, _selectionRules);
+        return new LibraryCatalog(_libraries, _unavailable, targetTypeSystem, _seeds, _selectionRules, _artifactContributors);
     }
 
     public LibraryCatalog With(IDomainLibrary library) {
@@ -184,7 +202,7 @@ public sealed class LibraryCatalog {
         var next = new Dictionary<string, IDomainLibrary>(_libraries, StringComparer.Ordinal) {
             [library.Id] = library
         };
-        return new LibraryCatalog(next, _unavailable, TargetTypeSystem, _seeds, _selectionRules);
+        return new LibraryCatalog(next, _unavailable, TargetTypeSystem, _seeds, _selectionRules, _artifactContributors);
     }
 
     /// <summary>
@@ -204,7 +222,7 @@ public sealed class LibraryCatalog {
         var next = new Dictionary<string, string>(_unavailable, StringComparer.Ordinal) {
             [id] = reason
         };
-        return new LibraryCatalog(_libraries, next, TargetTypeSystem, _seeds, _selectionRules);
+        return new LibraryCatalog(_libraries, next, TargetTypeSystem, _seeds, _selectionRules, _artifactContributors);
     }
 
     /// <summary>

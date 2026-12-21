@@ -557,14 +557,16 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
                     .ToList(),
                 Affordances: ["get_domain_analysis", "validate_dsl"]);
 
-        var markdown = DomainReportExporter.Export(state.Domain);
+        var markdown = McpDocumentExport.Produce(state, sessionId, DocumentExportArtifact.MarkdownType, out var failure);
+        if (failure is not null)
+            return failure;
         var entityCount = state.Domain.Types.OfType<Entity>().Count();
         return new DomainToolResponse(
             Success: true,
             Message: $"Domain report generated for '{state.Domain.Name}': {entityCount} entities.",
             SessionId: sessionId,
             Revision: state.Revision,
-            Data: new DomainReportData(markdown, entityCount),
+            Data: new DomainReportData(markdown!, entityCount),
             Affordances: ["get_domain_overview", "get_entity_detail", "export_dsl"]);
     }
 

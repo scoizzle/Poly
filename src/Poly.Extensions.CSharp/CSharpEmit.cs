@@ -145,6 +145,9 @@ public static class DomainSessionEmitExtensions {
         try {
             accepted = RegisterContributedArtifacts(session, domain, analysis.Result, catalog, files);
         }
+        catch (OperationCanceledException) {
+            throw;
+        }
         catch (Exception ex) {
             return new EmitResult([], catalog, [ex.Message]);
         }
@@ -217,6 +220,11 @@ public static class DomainSessionEmitExtensions {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(catalog);
+        if (!ReferenceEquals(catalog.Session, session))
+            throw new ArgumentException("The catalog was not produced by this session.", nameof(catalog));
+        var sourceElement = catalog.Find(ArtifactId.Create([domain.Name], "source-domain"))?.Payload;
+        if (!ReferenceEquals(sourceElement, domain))
+            throw new ArgumentException("The catalog was not produced for this domain.", nameof(catalog));
         session.RequireCoreLoaded();
         var ns = CSharpEmit.CSharpNamespace(domain);
         var compiled = session.Compile(domain, analysis);

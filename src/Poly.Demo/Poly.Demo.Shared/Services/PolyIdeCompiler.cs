@@ -28,7 +28,7 @@ public sealed record IdeCompileResult(
     double ElapsedMs);
 
 /// <summary>
-/// Compiles .poly source through the Poly.DslCompiler facade and renders every
+/// Compiles .poly source through the HostCompilation facade and renders every
 /// catalog artifact payload to text for display.
 /// </summary>
 public sealed class PolyIdeCompiler {

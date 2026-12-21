@@ -472,7 +472,7 @@ payload members are always required fields; `optional` there is a positioned par
 
 Annotations are metadata attached to entities (`table`) or properties (`column`)
 that inform code generation without changing domain semantics. They require the
-Sql annotation pack (enabled by default in MCP `apply_dsl` and the DslCompiler).
+Sql annotation pack (enabled by default in MCP `apply_dsl` and the host compiler).
 
 | Annotation | Scope | Syntax | Example |
 |-----------|-------|--------|---------|

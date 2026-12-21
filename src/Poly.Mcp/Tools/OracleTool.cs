@@ -119,14 +119,16 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         if (state.LatestAnalysis.HasErrors)
             return new DomainToolResponse(Success: false, Message: "Domain has analysis errors; nothing was exported.", SessionId: sessionId, Diagnostics: ErrorMessages(state.LatestAnalysis), Affordances: ["get_domain_analysis", "validate_dsl"]);
 
-        var json = JsonSchemaExporter.Export(state.Domain);
+        var json = McpDocumentExport.Produce(state, sessionId, DocumentExportArtifact.JsonSchemaType, out var failure);
+        if (failure is not null)
+            return failure;
         var entityCount = state.Domain.Types.OfType<Entity>().Count();
         return new DomainToolResponse(
             Success: true,
             Message: $"Domain exported as JSON Schema: {entityCount} entities.",
             SessionId: sessionId,
             Revision: state.Revision,
-            Data: new JsonSchemaExportData(json, entityCount),
+            Data: new JsonSchemaExportData(json!, entityCount),
             Affordances: ["get_domain_overview", "export_dsl", "export_domain_to_csharp"]);
     }
 
@@ -141,7 +143,9 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         if (state.LatestAnalysis.HasErrors)
             return new DomainToolResponse(Success: false, Message: "Domain has analysis errors; nothing was exported.", SessionId: sessionId, Diagnostics: ErrorMessages(state.LatestAnalysis), Affordances: ["get_domain_analysis", "validate_dsl"]);
 
-        var jsonLd = JsonLdExporter.Export(state.Domain);
+        var jsonLd = McpDocumentExport.Produce(state, sessionId, DocumentExportArtifact.JsonLdType, out var failure);
+        if (failure is not null)
+            return failure;
         var entities = state.Domain.Types.OfType<Entity>().ToList();
         var valueTypes = state.Domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>().ToList();
         var classCount = entities.Count + valueTypes.Count
@@ -153,7 +157,7 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
             Message: $"Domain exported as JSON-LD: {classCount} classes, {propertyCount} properties.",
             SessionId: sessionId,
             Revision: state.Revision,
-            Data: new JsonLdExportData(jsonLd, classCount, propertyCount),
+            Data: new JsonLdExportData(jsonLd!, classCount, propertyCount),
             Affordances: ["get_domain_overview", "export_domain_to_json_schema", "export_dsl"]);
     }
 
@@ -168,7 +172,9 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         if (state.LatestAnalysis.HasErrors)
             return new DomainToolResponse(Success: false, Message: "Domain has analysis errors; nothing was exported.", SessionId: sessionId, Diagnostics: ErrorMessages(state.LatestAnalysis), Affordances: ["get_domain_analysis", "validate_dsl"]);
 
-        var shapes = ShaclExporter.Export(state.Domain);
+        var shapes = McpDocumentExport.Produce(state, sessionId, DocumentExportArtifact.ShaclType, out var failure);
+        if (failure is not null)
+            return failure;
         var entities = state.Domain.Types.OfType<Entity>().ToList();
         var propertyCount = entities.Sum(e => e.Properties.Count + e.Navigations.Count);
         return new DomainToolResponse(
@@ -176,7 +182,7 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
             Message: $"Domain exported as SHACL: {entities.Count} node shapes, {propertyCount} property shapes.",
             SessionId: sessionId,
             Revision: state.Revision,
-            Data: new ShaclExportData(shapes, entities.Count, propertyCount),
+            Data: new ShaclExportData(shapes!, entities.Count, propertyCount),
             Affordances: ["get_domain_overview", "export_domain_to_json_ld", "export_domain_to_json_schema"]);
     }
 
@@ -191,14 +197,16 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
         if (state.LatestAnalysis.HasErrors)
             return new DomainToolResponse(Success: false, Message: "Domain has analysis errors; nothing was exported.", SessionId: sessionId, Diagnostics: ErrorMessages(state.LatestAnalysis), Affordances: ["get_domain_analysis", "validate_dsl"]);
 
-        var html = DomainHtmlExporter.Export(state.Domain);
+        var html = McpDocumentExport.Produce(state, sessionId, DocumentExportArtifact.HtmlType, out var failure);
+        if (failure is not null)
+            return failure;
         var entityCount = state.Domain.Types.OfType<Entity>().Count();
         return new DomainToolResponse(
             Success: true,
             Message: $"Domain exported as HTML documentation: {entityCount} entities.",
             SessionId: sessionId,
             Revision: state.Revision,
-            Data: new HtmlExportData(html, entityCount),
+            Data: new HtmlExportData(html!, entityCount),
             Affordances: ["get_domain_report", "export_domain_to_json_schema", "export_dsl"]);
     }
 

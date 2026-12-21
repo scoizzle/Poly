@@ -102,7 +102,7 @@ internal static class PolyCommand {
         Option<string[]>? artifactOption = null;
         if (build) {
             artifactOption = new Option<string[]>("--artifact") {
-                Description = "Artifact type to write (repeatable).",
+                Description = "Artifact type to write (repeatable): file, analysis-report, json-schema, json-ld, shacl, html, markdown.",
                 Arity = ArgumentArity.ZeroOrMore,
                 AllowMultipleArgumentsPerToken = false,
             };

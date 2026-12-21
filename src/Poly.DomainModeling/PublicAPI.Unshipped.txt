@@ -5153,3 +5153,21 @@ static Poly.DomainModeling.Compile.ArtifactContribution.operator ==(Poly.DomainM
 Poly.DomainModeling.Compile.LoweringProvenance
 Poly.DomainModeling.Compile.LoweringProvenance.TryResolve(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! module, Poly.AbstractSyntax.Node! node, out string! elementPath, out Poly.AbstractSyntax.SourceLocation? location) -> bool
 Poly.DomainModeling.Compile.CompiledDomain.LoweringProvenance.get -> Poly.DomainModeling.Compile.LoweringProvenance!
+const Poly.DomainModeling.Queries.DocumentExportArtifact.JsonSchemaType = "json-schema" -> string!
+const Poly.DomainModeling.Queries.DocumentExportArtifact.JsonLdType = "json-ld" -> string!
+const Poly.DomainModeling.Queries.DocumentExportArtifact.ShaclType = "shacl" -> string!
+const Poly.DomainModeling.Queries.DocumentExportArtifact.HtmlType = "html" -> string!
+const Poly.DomainModeling.Queries.DocumentExportArtifact.MarkdownType = "markdown" -> string!
+const Poly.DomainModeling.Queries.DocumentExportArtifactContributor.Producer = "DocumentExportArtifactContributor" -> string!
+Poly.DomainModeling.Queries.DocumentExportArtifactContributor.DocumentExportArtifactContributor() -> void
+Poly.DomainModeling.Compile.ArtifactCatalog.Session.get -> Poly.DomainModeling.Compile.DomainSession?
+static Poly.DomainModeling.Queries.DocumentExportArtifact.Types.get -> System.Collections.Generic.IReadOnlyList<string!>!
+static Poly.DomainModeling.Queries.DocumentExportArtifact.FileName(string! domainName, string! type) -> string!
+static Poly.DomainModeling.Queries.DocumentExportArtifact.Render(Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, string! type) -> string!
+static Poly.DomainModeling.Queries.DocumentExportArtifact.Create(Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, string! type, string! producer) -> Poly.DomainModeling.Compile.Artifact!
+static Poly.DomainModeling.Queries.DocumentExportArtifact.Text(Poly.DomainModeling.Compile.Artifact! artifact) -> string!
+static Poly.DomainModeling.Queries.DocumentExportArtifact.Find(Poly.DomainModeling.Compile.ArtifactCatalog! catalog, string! domainName, string! type) -> Poly.DomainModeling.Compile.Artifact?
+Poly.DomainModeling.Queries.DocumentExportArtifactContributor.Contribute(Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, Poly.DomainModeling.Compile.ArtifactCatalog! catalog) -> Poly.DomainModeling.Compile.ArtifactContribution!
+Poly.DomainModeling.Queries.DocumentExportArtifact
+Poly.DomainModeling.Queries.DocumentExportArtifactContributor
+Poly.DomainModeling.Compile.LibraryCatalog.WithArtifactContributor(Poly.DomainModeling.Compile.IArtifactContributor! contributor) -> Poly.DomainModeling.Compile.LibraryCatalog!

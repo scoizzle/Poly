@@ -1,4 +1,5 @@
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Queries;
 using Poly.Extensions.Http;
 using Poly.Extensions.Posix;
 using Poly.Extensions.Storage;
@@ -45,9 +46,9 @@ public static class ProductCatalog {
     public const string GenericStorageId = PersistenceEmitLibrary.LibraryId;
 
     /// <summary>
-    /// The same libraries with no host-file contributors: the model and its C# types only. The
-    /// MCP harness simulates and exports from this, so a workspace never emits a DbContext or a
-    /// Program.cs it did not ask for.
+    /// The same libraries with no host-file contributors: the model, its C# types and the five
+    /// document export artifacts only. The MCP harness simulates and exports from this, so a
+    /// workspace never emits a DbContext or a Program.cs it did not ask for.
     /// </summary>
     public static LibraryCatalog Model { get; } = Build(wired: false, hostVendor: null);
 
@@ -65,6 +66,7 @@ public static class ProductCatalog {
             .With(facets)
             .With(new PersistenceEmitLibrary(wired ? new DbContextArtifactContributor() : null))
             .With(new TestsLibrary())
+            .WithArtifactContributor(new DocumentExportArtifactContributor())
             .With(new SqliteLibrary(wired ? new DbContextArtifactContributor() : null))
             .With(new SqlServerLibrary(wired ? new DbContextArtifactContributor() : null))
             .With(new HttpLibrary(wired ? new MinimalApiHostArtifactContributor(vendor: hostVendor) : null))

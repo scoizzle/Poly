@@ -577,7 +577,7 @@ public sealed partial class ModuleInstanceExecutor {
             return new ThisReference();
         return node switch {
             Block b => new Block(b.Nodes.Select(RewriteEntityParameter), b.Variables.Select(RewriteEntityParameter)),
-            Assignment a => new Assignment(RewriteEntityParameter(a.Destination), RewriteEntityParameter(a.Value)),
+            Assignment a => a with { Id = Poly.AbstractSyntax.NodeId.NewId(), Destination = RewriteEntityParameter(a.Destination), Value = RewriteEntityParameter(a.Value) },
             Member m => new Member(RewriteEntityParameter(m.Value), m.MemberName),
             _ => node
         };

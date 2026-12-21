@@ -667,7 +667,7 @@ internal static class ContributedMethods {
         var value = map(assignment.Value);
         if (ReferenceEquals(destination, assignment.Destination) && ReferenceEquals(value, assignment.Value))
             return assignment;
-        return new Assignment(destination, value);
+        return assignment with { Id = Poly.AbstractSyntax.NodeId.NewId(), Destination = destination, Value = value };
     }
 
     private static Node Binary(Node node, Node left, Node right, Func<Node, Node> map, Func<Node, Node, Node> create) {

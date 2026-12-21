@@ -394,14 +394,17 @@ public class ConversionBoundaryVmTests {
     private const string ReviewTypes = """
         public class Q {
             public byte B; public short S; public int? NI; public byte? NB; public byte PB { get; set; }
+            public int X; public int I; public long L; public short? NS; public short PS { get; set; } public double Dbl;
             public Q() { }
             public int TakeB(byte b) => b;
             public int Pick(ushort x) => 1; public int Pick(short x) => 2;
             public short FromConst() { const int a = 2; const int b = a * 3; return b; }
             public byte Alias() { const int a = 5; const int j = a; return j; }
             public byte CastInit() { const int k = (int)5L; return k; }
+            public byte InMethod() { var q = new Q(); q.B = 250; q.B += 10; return q.B; }
         }
         public class G<T> { public G() { } public T Echo(T v) => v; }
+        public class GP<T> { public T P { get; set; } public GP() { } }
         """;
 
     [Test]
@@ -419,7 +422,7 @@ public class ConversionBoundaryVmTests {
     [Test]
     [Arguments("const int c = 5; c = 40000; var k = new K(); k.B = c; return k.B;")]
     public async Task ReassignedConstLocal_IsNotConstant_FailsClosed(string body) =>
-        await AssertFailsClosed(Typed(body));
+        await AssertTypeRefusalAtPosition(Typed(body));
 
     [Test]
     [Arguments("var k = new K(); const int c = 5; k.F = c; return k.F;", 5L)]
@@ -527,6 +530,9 @@ public class ConversionBoundaryVmTests {
     [Arguments("return new Q().Alias();", 5L)]
     [Arguments("return new Q().CastInit();", 5L)]
     [Arguments("const int a = 2; const int b = a + 1; var q = new Q(); q.B = b; return q.B;", 3L)]
+    [Arguments("const int n = (int)1.5; var q = new Q(); q.B = n; return q.B;", 1L)]
+    [Arguments("const int n = (int)3.9; var q = new Q(); q.B = n; return q.B;", 3L)]
+    [Arguments("const int n = (int)(1 + 2); var q = new Q(); q.B = n; return q.B;", 3L)]
     public async Task ConstLocalInitializer_MatchesRoslyn(string body, long expected) {
         var source = ReviewTypes + "\n" + With(body);
         var assembly = ExportedCSharp.CompileAndLoad(source, "Review" + Guid.NewGuid().ToString("N"));
@@ -538,7 +544,7 @@ public class ConversionBoundaryVmTests {
     [Test]
     [Arguments("const int k = 3; k = 300; return new Q().TakeB(k);")]
     public async Task AssignmentToConstLocal_IsRefused(string body) =>
-        await AssertFailsClosed(ReviewTypes + "\n" + With(body));
+        await AssertTypeRefusalAtPosition(ReviewTypes + "\n" + With(body));
 
     [Test]
     [Arguments("var q = new Q(); q.B = 250; q.B += 10; return q.B;", 4L)]
@@ -547,6 +553,11 @@ public class ConversionBoundaryVmTests {
     [Arguments("var q = new Q(); q.NB = 250; q.NB += 10; return q.NB ?? -1;", 4L)]
     [Arguments("var q = new Q(); q.NB = null; q.NB += 1; return q.NB ?? -1;", -1L)]
     [Arguments("var q = new Q(); q.PB = 250; q.PB += 10; return q.PB;", 4L)]
+    [Arguments("var q = new Q(); q.Dbl = 1; q.Dbl += 1; return (int)q.Dbl;", 2L)]
+    [Arguments("var g = new GP<byte>(); g.P = 250; g.P += 10; return g.P;", 4L)]
+    [Arguments("var q = new Q(); q.B = 1; q.B <<= 3; return q.B;", 8L)]
+    [Arguments("return new Q().InMethod();", 4L)]
+    [Arguments("var q = new Q(); byte[] arr = new byte[4]; arr[0] = 7; int p = 0; int k = 0; int i = 0; while (i < 1) { q.B += arr[p + k]; i = i + 1; } return q.B;", 7L)]
     public async Task CompoundMemberWrite_MatchesCSharp(string body, long expected) {
         var source = ReviewTypes + "\n" + With(body);
         var assembly = ExportedCSharp.CompileAndLoad(source, "ReviewCompound" + Guid.NewGuid().ToString("N"));
@@ -559,15 +570,85 @@ public class ConversionBoundaryVmTests {
     [Arguments("var q = new Q(); q.B = 250; q.B = q.B + 10; return q.B;")]
     [Arguments("var q = new Q(); q.PB = 250; q.PB = q.PB + 10; return q.PB;")]
     public async Task PlainMemberWrite_WithOperatorResult_IsRefused(string body) =>
-        await AssertFailsClosed(ReviewTypes + "\n" + With(body));
+        await AssertTypeRefusalAtPosition(ReviewTypes + "\n" + With(body));
 
-    private static async Task AssertNoMatchingMemberRefusal(string source) {
+    [Test]
+    [Arguments("var q = new Q(); q.B = 250; q.B += 1.5; return q.B;")]
+    [Arguments("var q = new Q(); q.B += 300; return q.B;")]
+    [Arguments("var q = new Q(); q.X = 3; q.B += q.X; return q.B;")]
+    [Arguments("var q = new Q(); q.NI = 1; q.NI += 1.5; return q.NI ?? -1;")]
+    [Arguments("var q = new Q(); q.NS = 1; q.NS += 1.5; return q.NS ?? -1;")]
+    [Arguments("var q = new Q(); q.I = 1; q.I += 1.5; return q.I;")]
+    [Arguments("var q = new Q(); q.L = 1; q.L += 1.5; return (int)q.L;")]
+    [Arguments("var q = new Q(); q.PS = 1; q.PS += 1.5; return q.PS;")]
+    public async Task CompoundMemberWrite_InvalidResultConversion_IsRefused(string body) =>
+        await AssertTypeRefusalAtPosition(ReviewTypes + "\n" + With(body));
+
+    [Test]
+    public async Task CompoundMemberWrite_HandBuiltMismatchedLeftMember_IsRefused() {
+        var unit = CSharpScript.ReadUnit(ReviewTypes + "\n" + With("var q = new Q(); q.B = 1; q.B += 10; return q.B;"));
+        var containingType = unit.Types.Single(t => t.Methods?.Any(m => m.Name == "Run") == true);
+        var run = containingType.Methods!.Single(m => m.Name == "Run");
+        var block = (Block)run.Body!;
+        var index = block.Nodes.Select((node, index) => (node, index))
+            .Single(item => item.node is Assignment { IsCompound: true }).index;
+        var original = (Assignment)block.Nodes[index];
+        var destination = (Member)original.Destination;
+        var rebuilt = original with {
+            Value = new Add(new Member(destination.Value, "X"), new Constant(1)),
+            IsCompound = true,
+        };
+        var rewrittenBlock = new Block(
+            [.. block.Nodes.Select((node, i) => i == index ? rebuilt : node)], block.Variables) {
+            Location = block.Location,
+        };
+        var rewrittenRun = run with { Body = rewrittenBlock };
+        var rewrittenType = containingType with {
+            Methods = [.. containingType.Methods!.Select(m => ReferenceEquals(m, run) ? rewrittenRun : m)],
+        };
+        var rewrittenUnit = unit with {
+            Types = [.. unit.Types.Select(t => ReferenceEquals(t, containingType) ? rewrittenType : t)],
+        };
+        var analysis = CSharpInterpreter.Analyze(rewrittenUnit);
+        var error = analysis.Diagnostics.Single(d =>
+            d.Severity == DiagnosticSeverity.Error
+            && d.Code == SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
+        await Assert.That(error.Node.Location).IsNotNull();
+        var rejected = Assert.Throws<VmCompileRejectedException>(
+            () => CSharpInterpreter.Compile(rewrittenRun.Body!, analysis, CompilationMode.Normal));
+        await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
+        await Assert.That(rejected.At).IsNotNull();
+        await Assert.That(PositionOf(rewrittenRun.Body!, rejected.At!)).IsNotNull();
+    }
+
+    private static async Task AssertNoMatchingMemberRefusal(string source) =>
+        await AssertTypeRefusalAtPosition(source);
+
+    private static async Task AssertTypeRefusalAtPosition(string source) {
         var unit = CSharpScript.ReadUnit(source);
         var analysis = CSharpInterpreter.Analyze(unit);
         var errors = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
         await Assert.That(errors.Any(d => d.Code == SyntaxTypeCompatibilityAnalyzer.DiagnosticCode)).IsTrue();
         var run = unit.Types.SelectMany(t => t.Methods ?? []).Single(m => m.Name == "Run");
-        await Assert.That(() => CSharpInterpreter.Compile(run.Body!, analysis, CompilationMode.Normal))
-            .Throws<VmCompileRejectedException>();
+        var rejected = Assert.Throws<VmCompileRejectedException>(
+            () => CSharpInterpreter.Compile(run.Body!, analysis, CompilationMode.Normal));
+        await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
+        await Assert.That(rejected.At).IsNotNull();
+        await Assert.That(PositionOf(run.Body!, rejected.At!)).IsNotNull();
+    }
+
+    private static SourceLocation? PositionOf(Node root, Node target) =>
+        FindPosition(root, target, inherited: null);
+
+    private static SourceLocation? FindPosition(Node current, Node target, SourceLocation? inherited) {
+        if (current.Location is { } own)
+            inherited = own;
+        if (ReferenceEquals(current, target))
+            return inherited;
+        foreach (var child in current.Children) {
+            if (FindPosition(child, target, inherited) is { } found)
+                return found;
+        }
+        return null;
     }
 }

@@ -213,7 +213,7 @@ public sealed class LoopInvariantMotionPass : INodeAnalyzer {
                 }
             case Assignment assignment: {
                     var value = Sub(assignment.Value);
-                    return Same(ReferenceEquals(value, assignment.Value), () => new Assignment(assignment.Destination, value));
+                    return Same(ReferenceEquals(value, assignment.Value), () => assignment with { Id = NodeId.NewId(), Value = value });
                 }
             case IfStatement ifStatement: {
                     var condition = Sub(ifStatement.Condition);

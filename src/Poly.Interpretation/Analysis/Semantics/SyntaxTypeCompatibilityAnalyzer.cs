@@ -756,6 +756,11 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (destDef is null || srcDef is null) return;
         if (assignment.Value is Constant { Value: null } && AcceptsNull(destDef))
             return;
+        if (assignment.IsCompound && !CompoundAssignmentConversion.AllowsExplicitResult(assignment, context, context.TypeSystem)) {
+            Report(context, assignment,
+                $"compound assignment cannot convert the operator result to '{destination.MemberName}' (type '{destDef.Name}')");
+            return;
+        }
         if (destDef.IsAssignableFrom(srcDef, context.TypeSystem)) {
             RewriteAssignmentConversion(context, assignment, destDef, srcDef);
             return;
@@ -767,7 +772,13 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             return;
         }
         if (constant is int or long) {
-            Report(context, destination,
+            Report(context, assignment,
+                $"cannot assign '{rhs?.Name ?? srcDef.Name}' to '{destination.MemberName}' (type '{target?.Name ?? destDef.Name}')");
+            return;
+        }
+        if (!assignment.IsCompound && IsIntegralShape(ShapeOf(context.TypeSystem, srcDef))
+            && IsIntegralShape(ShapeOf(context.TypeSystem, destDef))) {
+            Report(context, assignment,
                 $"cannot assign '{rhs?.Name ?? srcDef.Name}' to '{destination.MemberName}' (type '{target?.Name ?? destDef.Name}')");
             return;
         }
@@ -780,9 +791,14 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (tc is Cat.Unknown or Cat.Null || rc is Cat.Unknown or Cat.Null) return;
         if (tc is Cat.Enum && rc is Cat.Text) return;
         if (!AssignCategoryRule(context.TypeSystem, tc, clrDest, rc, clrSrc))
-            Report(context, destination,
+            Report(context, assignment,
                 $"cannot assign '{rhs.Name}' to '{destination.MemberName}' (type '{target.Name}')");
     }
+
+    private static bool IsIntegralShape(PrimitiveShape? shape) => shape is
+        PrimitiveShape.Character or PrimitiveShape.SByte or PrimitiveShape.Byte
+        or PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Int32 or PrimitiveShape.UInt32
+        or PrimitiveShape.Int64 or PrimitiveShape.UInt64;
 
     private void CheckTypeCast(AnalysisContext context, TypeCast typeCast) {
         var source = ClrTypeOf(context, typeCast.Operand);

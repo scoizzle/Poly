@@ -105,22 +105,65 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         var target = context.GetResolvedType(cast) ?? context.GetResolvedType(cast.TargetTypeReference);
         if (target is null)
             return null;
+        var targetType = context.TypeSystem.NullableOf(target) ?? target;
+        var shape = context.TypeSystem.Rule<ITypeShapeRules>()?.ShapeOf(targetType);
         try {
-            if (TryConvert(value, target, out var converted)) {
-                if (converted.GetType() == value.GetType())
-                    return converted;
-                if (IsIntegralConstant(value))
-                    return converted;
-            }
+            if (shape is PrimitiveShape.SByte or PrimitiveShape.Byte or PrimitiveShape.Int16 or PrimitiveShape.UInt16
+                or PrimitiveShape.Int32 or PrimitiveShape.UInt32 or PrimitiveShape.Int64 or PrimitiveShape.UInt64
+                or PrimitiveShape.Character)
+                return CastConstantToIntegral(shape.Value, value);
+            return TryConvert(value, target, out var converted) ? converted : null;
         }
         catch (Exception ex) when (ex is InvalidCastException or OverflowException or FormatException) {
             return null;
         }
-        return null;
     }
 
-    private static bool IsIntegralConstant(object value) =>
-        value is sbyte or byte or short or ushort or int or uint or long or ulong or char;
+    /// <summary>C#'s explicit constant conversion to an integral type: truncate toward zero, then fail as not
+    /// constant when the value is outside the target range (the checked constant context §12.23).</summary>
+    private static object? CastConstantToIntegral(PrimitiveShape shape, object value) {
+        var truncated = value switch {
+            sbyte v => (decimal)v,
+            byte v => v,
+            short v => v,
+            ushort v => v,
+            int v => v,
+            uint v => v,
+            long v => v,
+            ulong v => v,
+            char v => v,
+            float v => decimal.Truncate(Convert.ToDecimal(v)),
+            double v => decimal.Truncate(Convert.ToDecimal(v)),
+            decimal v => decimal.Truncate(v),
+            _ => throw new InvalidCastException(),
+        };
+        var (min, max) = shape switch {
+            PrimitiveShape.SByte => ((decimal)sbyte.MinValue, (decimal)sbyte.MaxValue),
+            PrimitiveShape.Byte => ((decimal)byte.MinValue, (decimal)byte.MaxValue),
+            PrimitiveShape.Int16 => ((decimal)short.MinValue, (decimal)short.MaxValue),
+            PrimitiveShape.UInt16 => ((decimal)ushort.MinValue, (decimal)ushort.MaxValue),
+            PrimitiveShape.Int32 => ((decimal)int.MinValue, (decimal)int.MaxValue),
+            PrimitiveShape.UInt32 => ((decimal)uint.MinValue, (decimal)uint.MaxValue),
+            PrimitiveShape.Int64 => ((decimal)long.MinValue, (decimal)long.MaxValue),
+            PrimitiveShape.UInt64 => ((decimal)ulong.MinValue, (decimal)ulong.MaxValue),
+            PrimitiveShape.Character => ((decimal)char.MinValue, (decimal)char.MaxValue),
+            _ => throw new InvalidCastException(),
+        };
+        if (truncated < min || truncated > max)
+            return null;
+        return shape switch {
+            PrimitiveShape.SByte => (sbyte)truncated,
+            PrimitiveShape.Byte => (byte)truncated,
+            PrimitiveShape.Int16 => (short)truncated,
+            PrimitiveShape.UInt16 => (ushort)truncated,
+            PrimitiveShape.Int32 => (int)truncated,
+            PrimitiveShape.UInt32 => (uint)truncated,
+            PrimitiveShape.Int64 => (long)truncated,
+            PrimitiveShape.UInt64 => (ulong)truncated,
+            PrimitiveShape.Character => (char)truncated,
+            _ => throw new InvalidCastException(),
+        };
+    }
 
     private static string LastNameSegment(string name) {
         var dot = name.LastIndexOf('.');

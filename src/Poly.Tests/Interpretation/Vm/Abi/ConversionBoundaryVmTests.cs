@@ -929,6 +929,29 @@ public class ConversionBoundaryVmTests {
         await Assert.That(rejected.At!.Location).IsNotNull();
     }
 
+    private static async Task AssertRootReturnMatchesRoslyn(string returnType, string body) {
+        var source = $"using System;\npublic class RootReturnOps {{ public RootReturnOps() {{ }} public static {returnType} Run() {{ {body} }} }}\n"
+            + "public class Xd { public Xd() { } public decimal N() { return 5; } }";
+        var assembly = ExportedCSharp.CompileAndLoad(source, "RootReturn" + Guid.NewGuid().ToString("N"));
+        var roslyn = assembly.GetType("RootReturnOps")!.GetMethod("Run")!.Invoke(null, null);
+        var unit = CSharpScript.ReadUnit(source);
+        var analysis = CSharpInterpreter.Analyze(unit);
+        var run = unit.Types.SelectMany(t => t.Methods ?? []).Single(m => m.Name == "Run");
+        using var execution = CSharpInterpreter.Execute(CSharpInterpreter.Compile(run.Body!, analysis, CompilationMode.Normal));
+        await Assert.That(Convert.ToDecimal(execution.Result.Value)).IsEqualTo(Convert.ToDecimal(roslyn)).Because("VM == Roslyn");
+    }
+
+    [Test]
+    [Arguments("decimal", "return 5;")]
+    [Arguments("decimal", "int i = 5; return i;")]
+    [Arguments("decimal", "var f = (int x) => x; return f(5);")]
+    [Arguments("decimal", "return new Xd().N();")]
+    [Arguments("double", "return 5;")]
+    [Arguments("long", "return 5;")]
+    [Arguments("int?", "return 5;")]
+    public async Task RootDeclaredReturn_MatchesRoslyn(string returnType, string body) =>
+        await AssertRootReturnMatchesRoslyn(returnType, body);
+
     private static async Task AssertSourceAndVm(string source, long expected, string? roslynSource = null) {
         const string Usings = "using System;\n";
         var vmSource = Usings + source;

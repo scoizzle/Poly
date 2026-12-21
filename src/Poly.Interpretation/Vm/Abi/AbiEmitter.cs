@@ -267,6 +267,10 @@ public static partial class AbiEmitter {
         body.Add(Label(ctx.ExitLabel));
 
         var (rootKind, rootClr) = ctx.RepresentationOf(root);
+        if (RootDeclaredReturnConversionType(root, analysis) is { } convertedRootType) {
+            rootKind = LocalType.Of(convertedRootType).Kind;
+            rootClr = convertedRootType;
+        }
         var delegateExpr = Lambda<Action<VmState>>(Block(ctx.Locals, body), ctx.State);
         var debugInfo = new VmDebugInfo(mode != CompilationMode.NoDebug && rootParameters is not null
             ? ctx.FrameLayout(rootParameters)
@@ -275,6 +279,27 @@ public static partial class AbiEmitter {
             rootKind is ValueRepresentationKind.Unknown ? null : rootKind,
             rootClr, ctx.StepNodes, debugInfo, ctx.RootParameterClrTypes, rootResult,
             rootParameterCellSlots);
+    }
+
+    /// <summary>When a root return was rewritten with a declared-return conversion, the root's
+    /// result word has the converted type rather than the source expression's type.</summary>
+    private static Type? RootDeclaredReturnConversionType(Node root, AnalysisResult analysis) {
+        Type? converted = null;
+        void Visit(Node node) {
+            if (node is Return ret) {
+                var effective = analysis.GetNodeReplacement(node) as Return ?? ret;
+                if (!ReferenceEquals(effective.Value, ret.Value)
+                    && analysis.GetMetadata<TypeAndMemberResolver.ReturnSlotMetadata>(effective) is { } slot
+                    && slot.Type.GetRuntimeType() is { } clr)
+                    converted = clr;
+            }
+            foreach (var child in node.Children) {
+                if (child is not null)
+                    Visit(child);
+            }
+        }
+        Visit(root);
+        return converted;
     }
 
     /// <summary>The expression and metadata produced by <see cref="Build"/>.

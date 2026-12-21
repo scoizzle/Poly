@@ -31,10 +31,12 @@ public static class MySqlDefaults {
         registry.OverrideSqlColumnType("DateOnly", "date");
         registry.OverrideSqlColumnType("Time", "time");
         registry.OverrideSqlColumnType("TimeOnly", "time");
-        registry.OverrideSqlColumnType("Duration", "time(6)");
-        registry.OverrideSqlColumnType("TimeSpan", "time(6)");
+        // MySQL time(6) spans only about ±838 hours; store the full .NET TimeSpan range as ticks.
+        registry.OverrideSqlColumnType("Duration", "bigint");
+        registry.OverrideSqlColumnType("TimeSpan", "bigint");
 
-        registry.OverrideSqlColumnType("Float", "float");
+        // Domain Float is a 64-bit IEEE double; MySQL float is only 32-bit.
+        registry.OverrideSqlColumnType("Float", "double");
         registry.OverrideSqlColumnType("Double", "double");
 
         registry.OverrideSqlColumnType("Decimal", "decimal(65,30)");

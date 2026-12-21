@@ -1,4 +1,4 @@
-namespace Poly.Extensions.Product;
+namespace Poly.Extensions.Storage;
 
 /// <summary>
 /// English plural for generated names (route segments, <c>demo.http</c> labels,
@@ -6,7 +6,7 @@ namespace Poly.Extensions.Product;
 /// the override map covers irregular nouns and uncountables, and a name that
 /// already ends in a plural -s is returned unchanged so it is not doubled.
 /// </summary>
-internal static class Pluralizer {
+public static class Pluralizer {
     private static readonly Dictionary<string, string> Overrides = new(StringComparer.OrdinalIgnoreCase) {
         // Irregular plurals (the plural form maps to itself so it stays put).
         ["person"] = "people",

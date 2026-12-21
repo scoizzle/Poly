@@ -29,7 +29,9 @@ public static class SqlServerDefaults {
         registry.OverrideSqlColumnType("Int32", "int");
         registry.OverrideSqlColumnType("Boolean", "bit");
         registry.OverrideSqlColumnType("Bool", "bit");
-        registry.OverrideSqlColumnType("Decimal", "decimal(18,2)");
+        // No SQL Server decimal(p, s) holds the whole .NET decimal range losslessly; require an
+        // explicit column("NAME", "decimal(p, s)") declaration instead of silently rounding.
+        registry.RequireDeclaredSqlColumnType("Decimal");
 
         // Date/time
         registry.OverrideSqlColumnType("DateTime", "datetime2");
@@ -38,8 +40,9 @@ public static class SqlServerDefaults {
         registry.OverrideSqlColumnType("DateOnly", "date");
         registry.OverrideSqlColumnType("Time", "time");
         registry.OverrideSqlColumnType("TimeOnly", "time");
-        registry.OverrideSqlColumnType("Duration", "time");
-        registry.OverrideSqlColumnType("TimeSpan", "time");
+        // SQL Server time is 00:00-23:59:59.9999999: map the full .NET TimeSpan range to ticks.
+        registry.OverrideSqlColumnType("Duration", "bigint");
+        registry.OverrideSqlColumnType("TimeSpan", "bigint");
 
         // Binary
         registry.OverrideSqlColumnType("Binary", "varbinary(max)");

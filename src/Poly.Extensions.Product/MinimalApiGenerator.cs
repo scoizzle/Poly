@@ -29,7 +29,6 @@ public sealed partial class MinimalApiGenerator {
     private readonly CatalogIndex? _catalog;
     private readonly AnalysisResult _analysis;
 
-    private readonly IStorageSyntaxEmitter? _emitter;
     private readonly string? _vendor;
 
     /// <summary>The first typed domain-shape refusal met while generating, or null when the host emits.</summary>
@@ -49,12 +48,10 @@ public sealed partial class MinimalApiGenerator {
         StorageModel storageModel,
         BehaviorModel behaviorModel,
         AggregateModel aggregateModel,
-        IStorageSyntaxEmitter? emitter = null,
         string? vendor = null,
         CatalogIndex? catalog = null) {
         ArgumentNullException.ThrowIfNull(analysis);
         _analysis = analysis;
-        _emitter = emitter;
         _vendor = vendor;
         _catalog = catalog;
         _domain = domain;
@@ -373,13 +370,6 @@ public sealed partial class MinimalApiGenerator {
             Types: dtoTypes,
             TopLevelStatements: topLevelStatements
         );
-
-        // Allow storage emitter to decorate the tree (no-op when null)
-        if (_emitter != null) {
-            // Build a flat lookup of all storage entities for the emitter
-            var storageEntities = _storageLookup.Values.ToList();
-            return _emitter.EmitApi(unit, storageEntities, null);
-        }
 
         return unit;
     }

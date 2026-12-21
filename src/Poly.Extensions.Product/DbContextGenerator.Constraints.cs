@@ -42,7 +42,9 @@ public sealed partial class DbContextGenerator {
             && (string.Equals(columnType, col.ClrTypeName, StringComparison.Ordinal)
                 || string.Equals(columnType, col.DomainType, StringComparison.Ordinal)))
             columnType = "INTEGER";
-        var derivesTypeFromLength = col.MaxLength is not null && col.DomainType is "Text" or "String";
+        var derivesTypeFromLength = !col.IsColumnTypeDeclared
+            && col.MaxLength is not null
+            && col.DomainType is "Text" or "String";
         if (!derivesTypeFromLength) {
             chain = new Invoke(
                 new Member(chain, "HasColumnType"),
@@ -57,6 +59,11 @@ public sealed partial class DbContextGenerator {
         else if (string.Equals(col.ClrTypeName, "DateTime", StringComparison.Ordinal)) {
             chain = new Invoke(new Member(chain, "HasConversion"),
                 UtcToStore(col.IsRequired), UtcFromStore(col.IsRequired));
+        }
+        else if (string.Equals(col.ClrTypeName, "TimeSpan", StringComparison.Ordinal)
+            && string.Equals(col.ColumnType, "bigint", StringComparison.OrdinalIgnoreCase)) {
+            chain = new Invoke(new Member(chain, "HasConversion"),
+                TicksToStore(col.IsRequired), TicksFromStore(col.IsRequired));
         }
 
         // .IsRequired()
@@ -115,6 +122,34 @@ public sealed partial class DbContextGenerator {
             whenPresent);
 
     private static Node Utc() => new Member(new TypeReference("DateTimeKind"), "Utc");
+
+    /// <summary>A <c>bigint</c> Duration column stores <see cref="TimeSpan"/> ticks: the full signed range,
+    /// including values outside a 24-hour SQL <c>time</c>.</summary>
+    private static Node TicksToStore(bool nonNullable) {
+        var v = new Parameter("v");
+        Node ticks = nonNullable
+            ? new Member(v, "Ticks")
+            : new Member(new Member(v, "Value"), "Ticks");
+        if (nonNullable)
+            return new Lambda([v], ticks);
+        return new Lambda([v], new Conditional(
+            new Equal(v, new Constant(null!)),
+            new TypeCast(new Constant(null!), new OptionalTypeReference(TypeReference.To(typeof(long)))),
+            ticks));
+    }
+
+    /// <summary>The other half of <see cref="TicksToStore"/>: a stored tick count reads back as <c>TimeSpan</c>.</summary>
+    private static Node TicksFromStore(bool nonNullable) {
+        var v = new Parameter("v");
+        Node value = nonNullable ? v : new Member(v, "Value");
+        Node span = new New(TypeReference.To(typeof(TimeSpan)), value);
+        if (nonNullable)
+            return new Lambda([v], span);
+        return new Lambda([v], new Conditional(
+            new Equal(v, new Constant(null!)),
+            new TypeCast(new Constant(null!), new OptionalTypeReference(TypeReference.To(typeof(TimeSpan)))),
+            span));
+    }
 
     /// <summary>
     /// The C# node a column's <see cref="DefaultValueConstraint"/> states, or null when the database cannot hold it.

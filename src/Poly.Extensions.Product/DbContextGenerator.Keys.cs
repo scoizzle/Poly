@@ -1,4 +1,5 @@
 using Poly.AbstractSyntax;
+using Poly.Extensions.Storage;
 using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
@@ -48,14 +49,13 @@ public sealed partial class DbContextGenerator {
             var body = new List<Node>();
             foreach (var column in unique) {
                 var row = new Parameter("e");
-                Node comparison = string.Equals(column.ClrTypeName, "string", StringComparison.Ordinal)
-                    ? new Equal(new Member(row, column.Name), valueParam)
-                    : new Equal(
-                        new Invoke(new Member(new Member(row, column.Name), "ToString")),
-                        valueParam);
+                var member = new Member(row, column.Name);
+                Node match = string.Equals(column.ClrTypeName, "string", StringComparison.Ordinal) && !column.IsEnum
+                    ? new Equal(member, valueParam)
+                    : new Equal(member, ParsedKey(column, valueParam));
                 var any = new Invoke(
                     new Member(new Member(new ThisReference(), Pluralize(store.Name)), "Any"),
-                    new Lambda([row], comparison));
+                    new Lambda([row], match));
                 body.Add(new IfStatement(
                     new Equal(propertyParam, new Constant(column.Name)),
                     new Block([new Return(any)])));
@@ -72,6 +72,46 @@ public sealed partial class DbContextGenerator {
             TypeReference.To(typeof(bool)),
             Parameters: [entityParam, propertyParam, valueParam],
             Body: new Block(nodes));
+    }
+
+    /// <summary>
+    /// Parses the port's canonical invariant text back to the column's CLR type for the typed EF comparison.
+    /// The module side encodes the same types with the matching invariant format (#1337).
+    /// </summary>
+    private static Node ParsedKey(StorageColumn column, Parameter valueParam) {
+        if (column.IsEnum) {
+            var enumType = new NamedTypeReference(column.ClrTypeName);
+            return new TypeCast(
+                new Invoke(new Member(new TypeReference("System.Enum"), "Parse"),
+                    new TypeOf(enumType), valueParam),
+                enumType);
+        }
+        var invariant = new Member(new TypeReference("System.Globalization.CultureInfo"), "InvariantCulture");
+        Node Convert(string method) => new Invoke(
+            new Member(new TypeReference("System.Convert"), method), valueParam, invariant);
+        return column.ClrTypeName switch {
+            "int" => Convert("ToInt32"),
+            "long" => Convert("ToInt64"),
+            "short" => Convert("ToInt16"),
+            "byte" => Convert("ToByte"),
+            "decimal" => Convert("ToDecimal"),
+            "double" => Convert("ToDouble"),
+            "float" => Convert("ToSingle"),
+            "bool" => Convert("ToBoolean"),
+            "Guid" => new Invoke(new Member(new TypeReference("System.Guid"), "Parse"), valueParam),
+            "DateTime" => new Invoke(new Member(new TypeReference("System.DateTime"), "Parse"),
+                valueParam, invariant,
+                new Member(new TypeReference("System.Globalization.DateTimeStyles"), "RoundtripKind")),
+            "DateOnly" => new Invoke(new Member(new TypeReference("System.DateOnly"), "Parse"),
+                valueParam, invariant),
+            "TimeOnly" => new Invoke(new Member(new TypeReference("System.TimeOnly"), "Parse"),
+                valueParam, invariant),
+            "TimeSpan" => new Invoke(new Member(new TypeReference("System.TimeSpan"), "Parse"),
+                valueParam, invariant),
+            "byte[]" => new Invoke(
+                new Member(new TypeReference("System.Convert"), "FromBase64String"), valueParam),
+            _ => new Invoke(new Member(valueParam, "ToString")),
+        };
     }
 
     private static MethodDefinitionNode TryReserveMethod() {

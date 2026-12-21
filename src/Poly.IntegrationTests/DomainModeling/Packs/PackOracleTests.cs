@@ -2177,4 +2177,71 @@ public class PackOracleTests {
             await (await finished).DisposeAsync();
     }
 
+    /// <summary>#1337: a unique collision on a non-Text key is the same 409 ProblemDetails whether the
+    /// row is found by the pre-check or the database index, for every canonical key type.</summary>
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task NonTextUniqueCollision_Returns409Not500_Issue1337(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.NonTextUnique1337);
+        static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
+        const string baseline = """{"Seq":1,"Day":"2026-12-21","At":"2026-12-21T10:00:00Z","Price":1.005,"Active":true}""";
+        using var created = await oracle.Client.PostAsync("/api/tickets", Json(baseline));
+        await Assert.That((int)created.StatusCode).IsEqualTo(201);
+
+        var collisions = new (string Property, string Body)[] {
+            ("Seq", """{"Seq":1,"Day":"2026-12-22","At":"2026-12-22T11:00:00Z","Price":2.005,"Active":false}"""),
+            ("Day", """{"Seq":2,"Day":"2026-12-21","At":"2026-12-22T11:00:00Z","Price":3.005,"Active":false}"""),
+            ("At", """{"Seq":3,"Day":"2026-12-23","At":"2026-12-21T10:00:00Z","Price":4.005,"Active":false}"""),
+            ("Price", """{"Seq":4,"Day":"2026-12-24","At":"2026-12-24T11:00:00Z","Price":1.005,"Active":false}"""),
+        };
+        foreach (var (property, body) in collisions) {
+            using var response = await oracle.Client.PostAsync("/api/tickets", Json(body));
+            await Assert.That((int)response.StatusCode).IsEqualTo(409).Because(property);
+            using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            await Assert.That(problem.RootElement.GetProperty("title").GetString()).IsEqualTo("Unique").Because(property);
+            await Assert.That(problem.RootElement.GetProperty("elementPath").GetString()).IsEqualTo($"Ticket.{property}").Because(property);
+        }
+
+        // Boolean has two values: a row with false and every other key distinct stores, then collides on false.
+        using var falseRow = await oracle.Client.PostAsync("/api/tickets",
+            Json("""{"Seq":5,"Day":"2026-12-25","At":"2026-12-25T11:00:00Z","Price":5.005,"Active":false}"""));
+        await Assert.That((int)falseRow.StatusCode).IsEqualTo(201);
+        using var boolCollision = await oracle.Client.PostAsync("/api/tickets",
+            Json("""{"Seq":6,"Day":"2026-12-26","At":"2026-12-26T11:00:00Z","Price":6.005,"Active":false}"""));
+        await Assert.That((int)boolCollision.StatusCode).IsEqualTo(409);
+        using var problem2 = JsonDocument.Parse(await boolCollision.Content.ReadAsStringAsync());
+        await Assert.That(problem2.RootElement.GetProperty("elementPath").GetString()).IsEqualTo("Ticket.Active");
+    }
+
+    /// <summary>#1335: the database holds the VM's edge values losslessly — maximum decimal scale and a
+    /// Duration beyond 24 hours (negative and positive) round-trip unchanged.</summary>
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task DecimalMaxScaleAndLongNegativeDuration_RoundTrip_Issue1335(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.EdgeValues1335);
+        static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
+        const string tiny = "0.0000000000000000000000000001";
+        const string huge = "79228162514264337593543950335";
+        var cases = new[] {
+            ("tiny", tiny, "1.06:00:00"),
+            ("huge", huge, "-1.06:00:00"),
+        };
+        foreach (var (label, price, span) in cases) {
+            using var created = await oracle.Client.PostAsync(
+                "/api/readings",
+                Json($$"""{"Label":"{{label}}","Price":{{price}},"Span":"{{span}}"}"""));
+            await Assert.That((int)created.StatusCode).IsEqualTo(201)
+                .Because($"{label}: {await created.Content.ReadAsStringAsync()}");
+
+            using var row = JsonDocument.Parse(await oracle.Client.GetStringAsync($"/api/readings/{label}"));
+            await Assert.That(row.RootElement.GetProperty("price").GetDecimal())
+                .IsEqualTo(decimal.Parse(price, System.Globalization.CultureInfo.InvariantCulture)).Because(label);
+            await Assert.That(row.RootElement.GetProperty("span").GetString()).IsEqualTo(span).Because(label);
+        }
+    }
+
 }

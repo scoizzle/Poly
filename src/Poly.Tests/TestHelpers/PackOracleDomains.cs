@@ -1160,6 +1160,45 @@ public static class PackOracleDomains {
         """,
         "/api/carriers");
 
+    /// <summary>#1337: unique keys of every canonical non-Text primitive. A duplicate must answer the
+    /// same 409 ProblemDetails the pre-check gives, never a 500 from an EF translation of ToString().
+    /// It stays out of <see cref="All"/>.</summary>
+    public static PackOracleDomain NonTextUnique1337 { get; } = new(
+        "NonTextUnique1337",
+        """
+        domain UniqueNonText
+        uses sqlite
+        uses http
+        uses temporal
+
+        Ticket: entity {
+          Seq: Number unique
+          Day: Date unique
+          At: DateTime unique
+          Price: Decimal unique
+          Active: Boolean unique
+        }
+        """,
+        "/api/tickets");
+
+    /// <summary>#1335: SQLite keeps a full-range .NET Decimal and TimeSpan losslessly — the maximum
+    /// fractional scale and a duration beyond 24 hours, negative and positive. It stays out of <see cref="All"/>.</summary>
+    public static PackOracleDomain EdgeValues1335 { get; } = new(
+        "EdgeValues1335",
+        """
+        domain Edges
+        uses sqlite
+        uses http
+        uses temporal
+
+        Reading: entity {
+          Label: Text unique length(1, 20)
+          Price: Decimal
+          Span: Duration
+        }
+        """,
+        "/api/readings");
+
     public static IReadOnlyList<PackOracleDomain> All { get; } =
         [Inventory588, Logistics559, Warehouse620, Inventory626, Desk658, Tally653, Fulfillment675];
 

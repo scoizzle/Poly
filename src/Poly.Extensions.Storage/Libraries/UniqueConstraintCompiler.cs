@@ -51,7 +51,10 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
         // parameter is `T?`; the presence guard below narrows it to `T`, so the argument is clean
         // and no nullable value is dereferenced (#634).
         var valueType = parameter.TypeReference is OptionalTypeReference optional ? optional.InnerType : parameter.TypeReference;
-        Node portValue = IsString(valueType) ? value : new Invoke(new Member(value, "ToString"));
+        var column = storage.Columns.FirstOrDefault(c => string.Equals(c.Name, propertyName, StringComparison.Ordinal));
+        Node portValue = column is null
+            ? (IsString(valueType) ? value : new Invoke(new Member(value, "ToString")))
+            : CanonicalKeyValue(value, KeyCastType(column, request), column.ClrTypeName);
 
         var methodName = "ExistsWith" + propertyName;
         var existsDb = new Parameter("db", portType);
@@ -153,9 +156,11 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
             var method = type.Methods[i];
             if (method.Body is null)
                 continue;
+            var propertyTypes = type.Properties?.ToDictionary(p => p.Name, p => p.MemberType, StringComparer.Ordinal)
+                ?? new Dictionary<string, Node>(StringComparer.Ordinal);
             var walk = new AssignWalk(
                 type.Name, method.Name, replaced,
-                StoragePortType, TypeReferenceTo(provider, typeof(object)));
+                StoragePortType, TypeReferenceTo(provider, typeof(object)), propertyTypes);
             var body = walk.Rewrite(method.Body);
             RejectRemaining(body, $"{type.Name}.{method.Name}");
             if (ReferenceEquals(body, method.Body))
@@ -231,14 +236,17 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
         private readonly string _methodName;
         private readonly Parameter _db;
         private readonly Node _objectType;
+        private readonly IReadOnlyDictionary<string, Node> _propertyTypes;
         private readonly List<(Node From, Node To)> _replaced;
 
-        public AssignWalk(string typeName, string methodName, List<(Node From, Node To)> replaced, Node portType, Node objectType) {
+        public AssignWalk(string typeName, string methodName, List<(Node From, Node To)> replaced, Node portType, Node objectType,
+            IReadOnlyDictionary<string, Node> propertyTypes) {
             _typeName = typeName;
             _methodName = methodName;
             _replaced = replaced;
             _db = new("db", portType);
             _objectType = objectType;
+            _propertyTypes = propertyTypes;
         }
 
         public Node Rewrite(Node node) => node switch {
@@ -356,7 +364,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
                     new Member(_db, name),
                     new Constant(_typeName),
                     new Constant(match.Property),
-                    new Invoke(new Member(argument, "ToString")));
+                    CanonicalKeyValue(argument, match.Property, _propertyTypes));
         }
 
         private Invoke ObjectEquals(Node left, Node right) =>
@@ -396,6 +404,81 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
 
     private readonly record struct AssignMatch(
         string Property, Node Value, Assignment Assignment, Invoke Failure);
+
+    private static Node CanonicalKeyValue(Node value, string propertyName, IReadOnlyDictionary<string, Node> propertyTypes) {
+        if (!propertyTypes.TryGetValue(propertyName, out var declared))
+            return new Invoke(new Member(value, "ToString"));
+        var inner = declared is OptionalTypeReference optional ? optional.InnerType : declared;
+        var typeName = TypeNameOf(inner);
+        if (typeName == "string")
+            return value;
+        return CanonicalKeyValue(value, inner, typeName);
+    }
+
+    private static Node CanonicalKeyValue(Node value, Node castType, string clrTypeName) {
+        if (string.Equals(clrTypeName, "string", StringComparison.Ordinal))
+            return value;
+        var cast = new TypeCast(value, castType);
+        var invariant = new Member(new TypeReference("System.Globalization.CultureInfo"), "InvariantCulture");
+        switch (clrTypeName) {
+            case "DateTime":
+            case "DateOnly":
+            case "TimeOnly":
+                return new Invoke(new Member(cast, "ToString"), new Constant("O"), invariant);
+            case "TimeSpan":
+                return new Invoke(new Member(cast, "ToString"), new Constant("c"), invariant);
+            case "byte[]":
+                return new Invoke(
+                    new Member(new TypeReference("System.Convert"), "ToBase64String"), cast);
+            default:
+                return new Invoke(
+                    new Member(new TypeReference("System.Convert"), "ToString"), cast, invariant);
+        }
+    }
+
+    private static Node KeyCastType(StorageColumn column, ConstraintCompileRequest request) {
+        if (column.IsEnum)
+            return new NamedTypeReference(column.ClrTypeName);
+        return column.ClrTypeName switch {
+            "int" => request.TypeReference(typeof(int)),
+            "long" => request.TypeReference(typeof(long)),
+            "short" => request.TypeReference(typeof(short)),
+            "byte" => request.TypeReference(typeof(byte)),
+            "decimal" => request.TypeReference(typeof(decimal)),
+            "double" => request.TypeReference(typeof(double)),
+            "float" => request.TypeReference(typeof(float)),
+            "bool" => request.TypeReference(typeof(bool)),
+            "Guid" => request.TypeReference(typeof(Guid)),
+            "DateTime" => request.TypeReference(typeof(DateTime)),
+            "DateOnly" => request.TypeReference(typeof(DateOnly)),
+            "TimeOnly" => request.TypeReference(typeof(TimeOnly)),
+            "TimeSpan" => request.TypeReference(typeof(TimeSpan)),
+            "byte[]" => request.TypeReference(typeof(byte[])),
+            _ => new NamedTypeReference(column.ClrTypeName),
+        };
+    }
+
+    private static string TypeNameOf(Node type) => type switch {
+        NamedTypeReference named => CanonicalClrTypeName(named.TypeName),
+        TypeReference reference => CanonicalClrTypeName(reference.TypeName),
+        _ => type.ToString() ?? "",
+    };
+
+    private static string CanonicalClrTypeName(string name) {
+        var dot = name.LastIndexOf('.');
+        var shortName = dot < 0 ? name : name[(dot + 1)..];
+        return shortName switch {
+            "String" => "string",
+            "Int32" => "int",
+            "Int64" => "long",
+            "Boolean" => "bool",
+            "Single" => "float",
+            "Double" => "double",
+            "Decimal" => "decimal",
+            "Byte[]" => "byte[]",
+            _ => shortName,
+        };
+    }
 
     private static bool IsString(Node? type) => type switch {
         TypeDefinitionReference stated => Poly.DomainModeling.Meaning.DomainTypeWords.WordOf(stated.TypeDefinition) is "Text",

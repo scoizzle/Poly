@@ -674,6 +674,13 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private void CheckVariableAssign(AnalysisContext context, Variable variable, Assignment assignment) {
+        if (assignment.Value is TypeCast typeCast
+            && IsStoredLambda(context, typeCast.Operand)
+            && TypedDelegateHasModeledParameter(context, typeCast)) {
+            Report(context, assignment,
+                $"cannot bind a stored lambda to typed delegate variable '{variable.Name}' whose parameter is a modeled class");
+            return;
+        }
         var binding = StoredLambdaBinding.BindingOf(context, variable);
         var isNullLiteral = assignment.Value is Constant { Value: null };
         var rhsType = isNullLiteral ? null : ClrTypeOf(context, assignment.Value);
@@ -750,6 +757,47 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
 
         Report(context, assignment,
             $"cannot assign '{rhsType.Name}' to variable '{variable.Name}' (incompatible with prior '{priorType.Name}')");
+    }
+
+    private static bool IsStoredLambda(AnalysisContext context, Node value) {
+        while (value is NullForgiving { Operand: { } operand })
+            value = operand;
+        return value is Lambda || (StoredLambdaBinding.TryGet(context, value, out var stored) && stored is not null);
+    }
+
+    /// <summary>True when the typed delegate cast's syntax type arguments place a modeled class in a delegate
+    /// parameter position; its CLR delegate is erased over object and the runtime cast fails closed.</summary>
+    private static bool TypedDelegateHasModeledParameter(AnalysisContext context, TypeCast typeCast) {
+        if (typeCast.TargetTypeReference is not NamedTypeReference { TypeArguments: { Count: > 0 } arguments })
+            return false;
+        var target = context.GetResolvedType(typeCast) ?? context.GetResolvedType(typeCast.TargetTypeReference);
+        var invoke = target?.Methods.FirstOrDefault(static method => string.Equals(method.Name, "Invoke", StringComparison.Ordinal));
+        if (invoke is null)
+            return false;
+        var inputCount = Math.Min(invoke.Parameters.Count(), arguments.Count);
+        for (var i = 0; i < inputCount; i++) {
+            if (ContainsModeledClass(context, arguments[i]))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool ContainsModeledClass(AnalysisContext context, Node typeNode) {
+        ITypeDefinition? resolved;
+        try {
+            resolved = context.GetResolvedType(typeNode)
+                ?? AstTypeReferenceResolver.TryResolve(typeNode, context.Layer, context.TypeSystem);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) {
+            resolved = null;
+        }
+        if (resolved is AstTypeDefinition)
+            return true;
+        foreach (var child in typeNode.Children) {
+            if (child is not null && ContainsModeledClass(context, child))
+                return true;
+        }
+        return false;
     }
 
     private static string TypeLabel(Type? type) => type?.Name ?? "unknown";
@@ -1223,6 +1271,9 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
                     break;
                 case ElisionMetadata elision:
                     context.SetMetadata(replacement, elision);
+                    break;
+                case StoredLambdaMetadata storedLambda:
+                    context.SetMetadata(replacement, storedLambda);
                     break;
             }
         }

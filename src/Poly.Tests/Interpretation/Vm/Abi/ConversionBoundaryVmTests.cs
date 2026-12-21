@@ -799,6 +799,7 @@ public class ConversionBoundaryVmTests {
 
     [Test]
     public async Task ReturnConversionReplacement_DoesNotCarryStaleSideEffectSummary() {
+        // Guards the public GetMetadata<SideEffectMetadata>(GetEffectiveNode(...)) answer, not internal-only state.
         var unit = CSharpScript.ReadUnit(ReturnConversionProbeTypes);
         var analysis = CSharpInterpreter.Analyze(unit);
         var method = unit.Types.Single(t => t.Name == "ReturnHost").Methods!.Single(m => m.Name == "R");
@@ -821,6 +822,17 @@ public class ConversionBoundaryVmTests {
             return null;
         }
     }
+
+    private const string TypedDelegateProbeTypes = """
+        public class Cell { public int V; public Cell() { this.V = 1; } }
+        public class Money { public int V; public Money() { this.V = 7; } }
+        """;
+
+    [Test]
+    [Arguments("System.Func<Cell, int> f = (Cell c) => c.V; return f(new Cell());")]
+    [Arguments("System.Func<Money, System.Func<int, int>> mk = (Money m) => (int x) => x + 1; var g = mk(new Money()); return g(5);")]
+    public async Task TypedDelegateModeledParameter_IsRefusedAtPosition(string body) =>
+        await AssertTypeRefusalAtPosition(TypedDelegateProbeTypes + "\n" + With(body));
 
     private const string ParamsConversionTypes = """
         public class Money { public int V; public Money() { } public static Money op_Implicit(int v) { var m = new Money(); m.V = v; return m; } }

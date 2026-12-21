@@ -182,7 +182,7 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             _ => null,
         };
 
-    /// <summary>A cast target through the existing named-type lookup, honoring usings and aliases without
+    /// <summary>A cast target through the existing named-type lookup, honoring usings without
     /// depending on the target reference having been resolved; falls back to analyzed resolution metadata.</summary>
     private static ITypeDefinition? CastTargetOf(INodeMetadataProvider provider, TypeCast cast) {
         if (TypeContextOf(provider) is var (system, lookup)

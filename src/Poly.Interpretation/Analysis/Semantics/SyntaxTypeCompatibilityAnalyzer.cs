@@ -5,6 +5,7 @@ using Poly.Introspection.CommonLanguageRuntime;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
+using Poly.Interpretation.Analysis.ConstantFolding;
 
 namespace Poly.Interpretation.Analysis.Semantics;
 
@@ -129,7 +130,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         changed |= !ReferenceEquals(fallback, swt.DefaultCase);
         if (!changed)
             return;
-        var rewritten = swt with { Cases = cases, DefaultCase = fallback };
+        var rewritten = swt with { Id = NodeId.NewId(), Cases = cases, DefaultCase = fallback };
         context.SetResolvedType(rewritten, target);
         Replace(context, swt, rewritten);
     }
@@ -207,6 +208,13 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var noOperator = $"{incompatible}: no {kind} operator for these types";
         var leftUnderlying = Underlying(context, leftDefinition);
         var rightUnderlying = Underlying(context, rightDefinition);
+        if (ConstantNumericPromotion.Applies(kind)
+            && ConstantNumericPromotion.TryUnsignedResult(
+                context.TypeSystem,
+                leftUnderlying, ConstantPromotionValue(context, leftNode),
+                rightUnderlying, ConstantPromotionValue(context, rightNode),
+                out _))
+            return;
 
         if (comparison) {
             if (EnumOperandRule(context.TypeSystem, leftUnderlying, rightUnderlying) is { } sameEnum) {
@@ -282,8 +290,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var cast = new TypeCast(count, targetNode);
         context.SetResolvedType(cast, targetDefinition);
         Node stated = shift switch {
-            ShiftLeft left => left with { RightHandValue = cast },
-            ShiftRight right => right with { RightHandValue = cast },
+            ShiftLeft left => left with { Id = NodeId.NewId(), RightHandValue = cast },
+            ShiftRight right => right with { Id = NodeId.NewId(), RightHandValue = cast },
             _ => throw new InvalidOperationException($"'{shift.GetType().Name}' is not a shift")
         };
         if (context.GetResolvedType(shift) is { } shiftType)
@@ -729,7 +737,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (classification.Kind is ConversionKind.NativeInteger) {
             var cast = new TypeCast(assignment.Value, new TypeDefinitionReference(destDef!));
             context.SetResolvedType(cast, destDef!);
-            var stated = assignment with { Value = cast };
+            var stated = assignment with { Id = NodeId.NewId(), Value = cast };
             context.SetResolvedType(stated, destDef!);
             Replace(context, assignment, stated);
             return;
@@ -806,6 +814,9 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         PrimitiveShape.Character or PrimitiveShape.SByte or PrimitiveShape.Byte
         or PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Int32 or PrimitiveShape.UInt32
         or PrimitiveShape.Int64 or PrimitiveShape.UInt64;
+
+    private static object? ConstantPromotionValue(AnalysisContext context, Node node) =>
+        ConversionRules.ConstantValueOf(context, node) ?? ConstantFoldingPass.EvaluateConstant(context, node);
 
     private static bool HasExistingError(AnalysisContext context, Node node) {
         foreach (var diagnostic in context.Diagnostics) {
@@ -922,7 +933,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         }
         if (!changed)
             return;
-        var rewritten = invoke with { Arguments = newArgs };
+        var rewritten = invoke with { Id = NodeId.NewId(), Arguments = newArgs };
         if (method is not null)
             context.SetResolvedMember(rewritten, method);
         else if (context.GetResolvedType(invoke) is { } resolvedType)
@@ -937,7 +948,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         ITypeDefinition srcDef) {
         if (TryConversionInvoke(context, assignment.Value, destDef, srcDef, implicitOnly: true) is not { } converted)
             return;
-        var rewritten = assignment with { Value = converted };
+        var rewritten = assignment with { Id = NodeId.NewId(), Value = converted };
         context.SetResolvedType(rewritten, destDef);
         Replace(context, assignment, rewritten);
     }
@@ -952,7 +963,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (classification.Method is null
             || TryConversionInvoke(context, ret.Value, slot.Type, source, implicitOnly: true) is not { } converted)
             return;
-        var rewritten = ret with { Value = converted };
+        var rewritten = ret with { Id = NodeId.NewId(), Value = converted };
         context.SetResolvedType(rewritten, slot.Type);
         Replace(context, ret, rewritten);
     }

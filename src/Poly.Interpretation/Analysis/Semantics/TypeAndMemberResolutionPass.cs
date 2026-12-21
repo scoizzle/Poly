@@ -508,10 +508,20 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         }
         else if (DateOffsetRule.Applies(context.TypeSystem, kind, leftType, rightType))
             result = leftUnderlying;
+        else if (ConstantNumericPromotion.Applies(kind)
+            && ConstantNumericPromotion.TryUnsignedResult(
+                context.TypeSystem,
+                leftUnderlying, ConstantPromotionValue(context, left),
+                rightUnderlying, ConstantPromotionValue(context, right),
+                out var unsignedType))
+            result = unsignedType;
         else
             result = context.TypeSystem.Operator(kind, leftUnderlying, rightUnderlying)?.ResultTypeDefinition ?? EnumBitwiseRule.Of(kind, leftUnderlying, rightUnderlying);
         return result is null ? null : Lift(context, result, lift);
     }
+
+    private static object? ConstantPromotionValue(AnalysisContext context, Node node) =>
+        ConversionRules.ConstantValueOf(context, node) ?? ConstantFoldingPass.EvaluateConstant(context, node);
 
     private static ITypeDefinition Lift(AnalysisContext context, ITypeDefinition result, bool lift) {
         if (!lift || result.GetRuntimeType() is not { IsValueType: true } runtime
@@ -1445,10 +1455,14 @@ internal static class MethodInvocationSemanticResolver {
                     applicable.Add(method);
             }
             var mostDerived = MostDerivedApplicableMethods(applicable, context.TypeSystem);
-            matches = mostDerived
-                .WithParameterTypes(context.TypeSystem, completeArgumentTypes)
-                .Where(method => OutShapeMatches(method, methodInv))
-                .ToList();
+            var comparable = new List<CallCandidate>();
+            foreach (var method in mostDerived) {
+                if (TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out var candidate)
+                    && LegacyParameterScore(context, candidate, methodInv.Arguments, argumentTypes) is not null)
+                    comparable.Add(candidate);
+            }
+            var narrowed = PreferNumericBetterConversionTargets(context, argumentTypes, comparable);
+            matches = SelectNormalMatches(context, methodInv.Arguments, argumentTypes, narrowed);
         }
         else {
             var candidatesByMethod = new List<(ITypeMethod Method, List<CallCandidate> Candidates)>();
@@ -1711,6 +1725,168 @@ internal static class MethodInvocationSemanticResolver {
         if (secondToFirst && !firstToSecond)
             return -1;
         return 0;
+    }
+
+    /// <summary>C#'s better conversion target (§12.6.4.7) for numeric targets only: an
+    /// implicit conversion T1 → T2 (through <see cref="ConversionRules"/>) makes T1 better,
+    /// and between a signed and an unsigned integral target the signed one wins when its
+    /// width does not exceed the unsigned one's (long over ulong, int over uint).</summary>
+    private static int CompareNumericBetterConversionTarget(
+        AnalysisContext context, ITypeDefinition first, ITypeDefinition second) {
+        var system = context.TypeSystem;
+        if (system.NullableOf(first) is not null || system.NullableOf(second) is not null)
+            return 0;
+        if (system.Rule<ITypeShapeRules>() is not { } shapes)
+            return 0;
+        var firstShape = shapes.ShapeOf(first);
+        var secondShape = shapes.ShapeOf(second);
+        if (!IsNumericTargetShape(firstShape) || !IsNumericTargetShape(secondShape))
+            return 0;
+        var firstToSecond = ConversionRules.Classify(system, first, second, explicitAllowed: false).Exists;
+        var secondToFirst = ConversionRules.Classify(system, second, first, explicitAllowed: false).Exists;
+        if (firstToSecond && !secondToFirst)
+            return 1;
+        if (secondToFirst && !firstToSecond)
+            return -1;
+        if (!firstToSecond && !secondToFirst) {
+            if (IsSignedIntegralShape(firstShape) && IsUnsignedIntegralShape(secondShape)
+                && IntegralWidth(firstShape) <= IntegralWidth(secondShape))
+                return 1;
+            if (IsUnsignedIntegralShape(firstShape) && IsSignedIntegralShape(secondShape)
+                && IntegralWidth(secondShape) <= IntegralWidth(firstShape))
+                return -1;
+        }
+        return 0;
+    }
+
+    private static bool IsNumericTargetShape(PrimitiveShape? shape) => shape is
+        PrimitiveShape.Character or PrimitiveShape.SByte or PrimitiveShape.Byte
+        or PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Int32 or PrimitiveShape.UInt32
+        or PrimitiveShape.Int64 or PrimitiveShape.UInt64 or PrimitiveShape.NativeInt or PrimitiveShape.NativeUInt
+        or PrimitiveShape.Float32 or PrimitiveShape.Float64 or PrimitiveShape.Decimal;
+
+    private static bool IsSignedIntegralShape(PrimitiveShape? shape) =>
+        shape is PrimitiveShape.SByte or PrimitiveShape.Int16 or PrimitiveShape.Int32 or PrimitiveShape.Int64;
+
+    private static bool IsUnsignedIntegralShape(PrimitiveShape? shape) =>
+        shape is PrimitiveShape.Byte or PrimitiveShape.UInt16 or PrimitiveShape.UInt32 or PrimitiveShape.UInt64;
+
+    private static int IntegralWidth(PrimitiveShape? shape) => shape switch {
+        PrimitiveShape.SByte or PrimitiveShape.Byte => 1,
+        PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Character => 2,
+        PrimitiveShape.Int32 or PrimitiveShape.UInt32 => 4,
+        PrimitiveShape.Int64 or PrimitiveShape.UInt64 => 8,
+        _ => 0,
+    };
+
+    /// <summary>Drops a candidate when another applicable candidate's numeric parameter
+    /// targets are better by §12.6.4.7 for every differing argument and equal for the rest.</summary>
+    private static List<CallCandidate> PreferNumericBetterConversionTargets(
+        AnalysisContext context, ITypeDefinition?[] argumentTypes, List<CallCandidate> candidates) {
+        if (candidates.Count <= 1)
+            return candidates;
+        var kept = new List<CallCandidate>(candidates.Count);
+        foreach (var candidate in candidates) {
+            var dominated = false;
+            foreach (var other in candidates) {
+                if (ReferenceEquals(other, candidate))
+                    continue;
+                if (NumericCandidateBetter(context, argumentTypes, other, candidate)) {
+                    dominated = true;
+                    break;
+                }
+            }
+            if (!dominated)
+                kept.Add(candidate);
+        }
+        return kept.Count == 0 ? candidates : kept;
+    }
+
+    private static bool NumericCandidateBetter(
+        AnalysisContext context, ITypeDefinition?[] argumentTypes,
+        CallCandidate first, CallCandidate second) {
+        var firstTypes = first.ArgumentParameterTypes;
+        var secondTypes = second.ArgumentParameterTypes;
+        if (firstTypes.Length != secondTypes.Length)
+            return false;
+        var better = false;
+        for (var i = 0; i < firstTypes.Length; i++) {
+            var firstType = firstTypes[i];
+            var secondType = secondTypes[i];
+            if (TypeDefinitionExtensions.IsSameType(firstType, secondType))
+                continue;
+            if (!IsNumericTargetType(context, firstType) || !IsNumericTargetType(context, secondType))
+                return false;
+            var comparison = 0;
+            if (argumentTypes[i] is { } argumentType) {
+                var firstExact = TypeDefinitionExtensions.IsSameType(firstType, argumentType);
+                var secondExact = TypeDefinitionExtensions.IsSameType(secondType, argumentType);
+                if (firstExact != secondExact)
+                    comparison = firstExact ? 1 : -1;
+            }
+            if (comparison == 0)
+                comparison = CompareNumericBetterConversionTarget(context, firstType, secondType);
+            if (comparison <= 0)
+                return false;
+            better = true;
+        }
+        return better;
+    }
+
+    private static bool IsNumericTargetType(AnalysisContext context, ITypeDefinition type) =>
+        context.TypeSystem.NullableOf(type) is null
+        && context.TypeSystem.Rule<ITypeShapeRules>()?.ShapeOf(type) is { } shape
+        && IsNumericTargetShape(shape);
+
+    /// <summary>The existing tier score (0 exact, 1 assignable or declared implicit, 2 a
+    /// conversion with no method or a constant conversion) over the surviving candidates.</summary>
+    private static List<ITypeMethod> SelectNormalMatches(
+        AnalysisContext context, IReadOnlyList<Node> arguments, ITypeDefinition?[] argumentTypes,
+        List<CallCandidate> candidates) {
+        if (candidates.Count == 0)
+            return [];
+        var bestScore = int.MaxValue;
+        var best = new List<ITypeMethod>();
+        foreach (var candidate in candidates) {
+            if (LegacyParameterScore(context, candidate, arguments, argumentTypes) is not { } score)
+                continue;
+            if (score < bestScore) {
+                bestScore = score;
+                best = [candidate.Method];
+            }
+            else if (score == bestScore) {
+                best.Add(candidate.Method);
+            }
+        }
+        return best;
+    }
+
+    private static int? LegacyParameterScore(
+        AnalysisContext context, CallCandidate candidate, IReadOnlyList<Node> arguments,
+        ITypeDefinition?[] argumentTypes) {
+        var system = context.TypeSystem;
+        var score = 0;
+        for (var i = 0; i < candidate.ArgumentParameterTypes.Length && i < arguments.Count; i++) {
+            var parameter = candidate.ArgumentParameterTypes[i];
+            var argumentType = argumentTypes[i];
+            if (argumentType is null)
+                return null;
+            if (TypeDefinitionExtensions.IsSameType(parameter, argumentType))
+                continue;
+            if (parameter.IsAssignableFrom(argumentType, system)) {
+                score++;
+                continue;
+            }
+            if (TypeDefinitionExtensions.ConversionInto(parameter, argumentType, system) is { Kind: ConversionOperatorKind.Implicit }) {
+                score += 2;
+                continue;
+            }
+            // The tier score keeps the old applicability: a constant-only conversion (int constant
+            // into uint/byte) does not score here, module methods included (#1290); the numeric
+            // better-target rule ranks the candidates that survive this score.
+            return null;
+        }
+        return score;
     }
 
     private static int CompareArgumentConversion(

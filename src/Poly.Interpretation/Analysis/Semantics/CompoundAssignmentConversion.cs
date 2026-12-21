@@ -23,8 +23,9 @@ internal enum CompoundConversionKind {
 internal static class CompoundAssignmentConversion {
     /// <summary>Classifies a compound member assignment. A qualifying shape is one of C#'s compound-assignable
     /// binary operators whose left operand is the same member access as the assignment destination; the result
-    /// converts implicitly first, otherwise the result must convert explicitly, and the right operand must convert
-    /// implicitly to the destination (constant-aware) or the operator must be a shift.</summary>
+    /// converts implicitly first (a plain write), otherwise the operator must be predefined, the result must
+    /// convert explicitly, and the right operand must convert implicitly to the destination (constant-aware) or
+    /// the operator must be a shift.</summary>
     public static CompoundConversionKind Classify(
         Assignment assignment, INodeMetadataProvider provider, ITypeSystem system) {
         ArgumentNullException.ThrowIfNull(assignment);
@@ -33,7 +34,7 @@ internal static class CompoundAssignmentConversion {
         if (!assignment.IsCompound || assignment.Destination is not Member destination)
             return CompoundConversionKind.None;
         if (assignment.Value is not BinaryOperation binary
-            || !IsCompoundAssignableOperator(binary)
+            || OperatorKindOf(binary) is not { } operatorKind
             || !SameMemberAccess(binary.LeftHandValue, destination))
             return CompoundConversionKind.None;
         if (provider.GetResolvedMember(destination)?.MemberTypeDefinition is not { } destinationType)
@@ -49,6 +50,8 @@ internal static class CompoundAssignmentConversion {
             return CompoundConversionKind.Unresolved;
         if (ConversionRules.Classify(system, resultType, destinationType, explicitAllowed: false).Exists)
             return CompoundConversionKind.Implicit;
+        if (!IsPredefinedOperator(system, operatorKind, destinationType, rightType))
+            return CompoundConversionKind.None;
         if (!ConversionRules.Classify(system, resultType, destinationType, explicitAllowed: true).Exists)
             return CompoundConversionKind.None;
         if (binary is ShiftLeft)
@@ -63,12 +66,33 @@ internal static class CompoundAssignmentConversion {
             : CompoundConversionKind.None;
     }
 
-    /// <summary>The binary operators the reader desugars with <c>IsCompound</c> and C# makes
-    /// compound-assignable (§12.21.4): arithmetic, bitwise and left shift. Comparison, coalesce and
-    /// logical operators are never compound-assignable.</summary>
-    private static bool IsCompoundAssignableOperator(BinaryOperation binary) =>
-        binary is Add or Subtract or Multiply or Divide or Modulo
-            or BitwiseAnd or BitwiseOr or BitwiseXor or ShiftLeft;
+    private static OperatorKind? OperatorKindOf(BinaryOperation binary) => binary switch {
+        Add => OperatorKind.Add,
+        Subtract => OperatorKind.Subtract,
+        Multiply => OperatorKind.Multiply,
+        Divide => OperatorKind.Divide,
+        Modulo => OperatorKind.Modulo,
+        BitwiseAnd => OperatorKind.BitwiseAnd,
+        BitwiseOr => OperatorKind.BitwiseOr,
+        BitwiseXor => OperatorKind.BitwiseXor,
+        ShiftLeft => OperatorKind.ShiftLeft,
+        _ => null,
+    };
+
+    /// <summary>C# §12.21.4 allows the explicit-result branch only for a predefined operator.
+    /// A built-in operator has no declared method; decimal's CLR <c>op_*</c> members are the
+    /// predefined decimal operators; enum bitwise operators are language-defined.</summary>
+    private static bool IsPredefinedOperator(
+        ITypeSystem system, OperatorKind kind, ITypeDefinition destinationType, ITypeDefinition rightType) {
+        var leftUnderlying = system.NullableOf(destinationType) ?? destinationType;
+        var rightUnderlying = system.NullableOf(rightType) ?? rightType;
+        var resolution = system.Operator(kind, leftUnderlying, rightUnderlying);
+        if (resolution is null)
+            return EnumBitwiseRule.Of(kind, leftUnderlying, rightUnderlying) is not null;
+        if (resolution.Method is null)
+            return true;
+        return system.Rule<ITypeShapeRules>()?.ShapeOf(resolution.DeclaringTypeDefinition) is PrimitiveShape.Decimal;
+    }
 
     private static bool SameMemberAccess(Node node, Member destination) =>
         node is Member candidate

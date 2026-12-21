@@ -8,7 +8,7 @@ namespace Poly.AbstractSyntax.Nodes;
 /// Type information is resolved by semantic analysis passes (INodeAnalyzer implementations).
 /// </remarks>
 public sealed record Assignment(Node Destination, Node Value) : Expression {
-    /// <summary>The reader desugared a compound assignment; the §12.21.4 conversion applies when the right operand converts implicitly or the operator is a shift.</summary>
+    /// <summary>C#'s §12.21.4 compound-assignment conversion: if the operator result converts implicitly to the destination it is a plain write; otherwise, for a predefined operator whose result converts explicitly to the destination and whose right operand converts implicitly (constant-aware) or is a shift count, the explicit result conversion applies; otherwise the compound write is refused. The operator set is Add, Subtract, Multiply, Divide, Modulo, bitwise And/Or/Xor and ShiftLeft.</summary>
     public bool IsCompound { get; init; }
 
     public override IEnumerable<Node> Children => [Value, Destination];

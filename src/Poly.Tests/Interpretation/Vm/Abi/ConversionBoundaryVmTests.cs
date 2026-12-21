@@ -400,6 +400,7 @@ public class ConversionBoundaryVmTests {
             public byte B; public short S; public int? NI; public byte? NB; public byte PB { get; set; }
             public string Str; public char Ch; public uint UI; public uint? NUI; public uint? PUI; public bool Flag;
             public int X; public int I; public long L; public short? NS; public short PS { get; set; } public double Dbl;
+            public decimal Dec;
             public Q() { }
             public uint RetUI() => 4000000000;
             public int TakeB(byte b) => b;
@@ -571,6 +572,7 @@ public class ConversionBoundaryVmTests {
     [Arguments("var q = new Q(); q.NB = 4; q.B = q.NB ?? 0; return q.B;", 4L)]
     [Arguments("var q = new Q(); q.NS = 4; q.S = q.NS ?? -1; return q.S;", 4L)]
     [Arguments("var q = new Q(); q.NUI = 4; q.UI = q.NUI ?? 0; return (int)q.UI;", 4L)]
+    [Arguments("var q = new Q(); q.Dec = 1m; q.Dec += 2; return (int)q.Dec;", 3L)]
     public async Task CompoundMemberWrite_MatchesCSharp(string body, long expected) {
         var source = ReviewTypes + "\n" + With(body);
         var assembly = ExportedCSharp.CompileAndLoad(source, "ReviewCompound" + Guid.NewGuid().ToString("N"));
@@ -743,6 +745,82 @@ public class ConversionBoundaryVmTests {
     }
 
     [Test]
+    [Arguments("var a = Math.Abs(3000000000); return a.GetType() == typeof(long) ? 1 : 0;", 1L)]
+    [Arguments("var m = Math.Max(3000000000, 5000000000); return m.GetType() == typeof(long) ? 1 : 0;", 1L)]
+    [Arguments("var a = Math.Abs(-5); return a.GetType() == typeof(int) ? 1 : 0;", 1L)]
+    [Arguments("var m = Math.Max(1, 2); return m.GetType() == typeof(int) ? 1 : 0;", 1L)]
+    [Arguments("var m = Math.Max(1L, 2); return m.GetType() == typeof(long) ? 1 : 0;", 1L)]
+    [Arguments("var m = Math.Max(1.5, 2); return m.GetType() == typeof(double) ? 1 : 0;", 1L)]
+    [Arguments("var a = Math.Abs(3000000000u); return a.GetType() == typeof(long) ? 1 : 0;", 1L)]
+    public async Task NumericOverloadTarget_MatchesCSharp(string body, long expected) =>
+        await AssertSourceAndVm(ReviewTypes + "\n" + With(body), expected);
+
+    [Test]
+    [Arguments("return Math.Max(3000000000, 1);", 3000000000L)]
+    [Arguments("return Math.Min(3000000000, 1);", 1L)]
+    public async Task NumericOverloadValue_MatchesCSharp(string body, long expected) =>
+        await AssertSourceAndVm(WideTyped(body), expected);
+
+    [Test]
+    [Arguments("var x = 3000000000; return x + 1;", 3000000001L)]
+    [Arguments("var x = 3000000000; return x - 1;", 2999999999L)]
+    [Arguments("var x = 3000000000; return x * 2;", 1705032704L)]
+    [Arguments("var x = 3000000000; var r = x + (-1); return r.GetType() == typeof(long) ? 1 : 0;", 1L)]
+    [Arguments("var x = 3000000000; int i = 1; var r = x + i; return r.GetType() == typeof(long) ? 1 : 0;", 1L)]
+    [Arguments("uint u = 4000000000; return (long)(u + 300000000);", 5032704L)]
+    [Arguments("ulong y = 10; return (long)(y + 1);", 11L)]
+    [Arguments("var x = 3000000000; return x == 1 ? 1 : 0;", 0L)]
+    [Arguments("var x = 3000000000; return x > 1 ? 1 : 0;", 1L)]
+    [Arguments("var x = 3000000000; var a = x & 1; return a.GetType() == typeof(uint) ? 1 : 0;", 1L)]
+    [Arguments("var x = 3000000000; return (long)(x << 1);", 1705032704L)]
+    [Arguments("var x = 3000000000; x = x + 1; return (int)(x - 3000000000);", 1L)]
+    [Arguments("var x = 3000000000; x += 1; return (int)(x - 3000000000);", 1L)]
+    public async Task UIntLiteralArithmetic_MatchesCSharp(string body, long expected) =>
+        await AssertSourceAndVm(WideTyped(body), expected);
+
+    private const string UserOperatorCompoundTypes = """
+        public class OpOther { public int V; public OpOther() { this.V = 9; } }
+        public class OpMu { public int V; public OpMu() { this.V = 5; }
+          public static OpOther op_BitwiseOr(OpMu a, OpMu b) { return new OpOther(); }
+          public static OpMu op_Explicit(OpOther o) { return new OpMu(); } }
+        public class OpHost { public OpMu M; public OpHost() { } }
+        """;
+
+    private const string UserOperatorShiftTypes = """
+        public class OpByteOther { public int V; public OpByteOther() { this.V = 9; } }
+        public class OpShiftMu { public int V; public OpShiftMu() { this.V = 5; }
+          public static byte op_LeftShift(OpShiftMu a, int b) { return 7; }
+          public static OpShiftMu op_Explicit(byte o) { return new OpShiftMu(); } }
+        public class OpShiftHost { public OpShiftMu M; public OpShiftHost() { } }
+        """;
+
+    private const string UserOperatorSameType = """
+        public class OpSame { public int V; public OpSame() { this.V = 5; }
+          public static OpSame op_BitwiseOr(OpSame a, OpSame b) { var r = new OpSame(); r.V = a.V | b.V; return r; } }
+        public class OpSameHost { public OpSame M; public OpSameHost() { } }
+        """;
+
+    [Test]
+    public async Task UserOperatorCompound_ExplicitOnlyResult_IsRefusedAtOwnPosition() =>
+        await AssertTypeRefusalAtPosition(UserOperatorCompoundTypes + "\n"
+            + With("var h = new OpHost(); h.M = new OpMu(); h.M |= h.M; return h.M.V;"));
+
+    [Test]
+    public async Task UserOperatorShiftCompound_ExplicitOnlyByteResult_IsRefusedAtOwnPosition() =>
+        await AssertTypeRefusalAtPosition(UserOperatorShiftTypes + "\n"
+            + With("var h = new OpShiftHost(); h.M = new OpShiftMu(); h.M <<= 1; return h.M.V;"));
+
+    [Test]
+    public async Task UserOperatorCompound_SameTypeResult_MatchesCSharp() {
+        var source = UserOperatorSameType + "\n"
+            + With("var h = new OpSameHost(); h.M = new OpSame(); h.M.V = 5; h.M |= h.M; return h.M.V;");
+        var roslynSource = source.Replace(
+            "public static OpSame op_BitwiseOr(OpSame a, OpSame b)",
+            "public static OpSame operator |(OpSame a, OpSame b)", StringComparison.Ordinal);
+        await AssertSourceAndVm(source, 5L, roslynSource);
+    }
+
+    [Test]
     public async Task HandBuiltIsCompound_UnresolvedOperatorResult_IsRefused() =>
         await AssertHandBuiltAssignmentRefused("var q = new Q(); q.B = 1; q.B += 1; return q.B;",
             assignment => assignment.IsCompound,
@@ -779,6 +857,16 @@ public class ConversionBoundaryVmTests {
         await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
         await Assert.That(rejected.At).IsNotNull();
         await Assert.That(rejected.At!.Location).IsNotNull();
+    }
+
+    private static async Task AssertSourceAndVm(string source, long expected, string? roslynSource = null) {
+        const string Usings = "using System;\n";
+        var vmSource = Usings + source;
+        var compileSource = Usings + (roslynSource ?? source);
+        var assembly = ExportedCSharp.CompileAndLoad(compileSource, "Round12" + Guid.NewGuid().ToString("N"));
+        var method = assembly.GetType("Ops")!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
+        await Assert.That(Convert.ToInt64(method.Invoke(null, null))).IsEqualTo(expected).Because("Roslyn");
+        await Assert.That(Convert.ToInt64(RunVm(vmSource))).IsEqualTo(expected).Because("VM");
     }
 
     private static async Task AssertTypeRefusalAtPosition(string source) {

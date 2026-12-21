@@ -1001,6 +1001,15 @@ public static partial class AbiEmitter {
             return factory(
                 RingCodec.AsRepresentation(leftVal, IntegerWidthOf(left, ctx)),
                 RingCodec.AsRepresentation(rightVal, typeof(int)));
+        if (ctx.Analysis is { } analysis
+            && ConstantNumericPromotion.TryUnsignedResult(
+                analysis.TypeSystem,
+                analysis.TypeSystem.ClrDefinitionOf(leftUnderlying), ConversionRules.ConstantValueOf(analysis, left),
+                analysis.TypeSystem.ClrDefinitionOf(rightUnderlying), ConversionRules.ConstantValueOf(analysis, right),
+                out var promoted) && promoted?.GetRuntimeType() is { } promotedClr)
+            return factory(
+                RingCodec.AsRepresentation(leftVal, promotedClr),
+                RingCodec.AsRepresentation(rightVal, promotedClr));
         // decimal wins over an integral operand. decimal with float or double has no
         // operator. Do not convert the decimal to double, and do not ask the integer
         // width: a decimal is not a 32-bit or 64-bit integer, so that width is long
@@ -1043,6 +1052,16 @@ public static partial class AbiEmitter {
             rightType = leftType;
         if (!shift && IsNativeUnsigned(right, ctx) && IsNonNegativeIntegralConstant(left))
             leftType = rightType;
+        // An int constant converts to uint/ulong in binary numeric promotion (C# 10.2.11; the one conversion table).
+        if (!shift && ctx.Analysis is { } analysis
+            && ConstantNumericPromotion.TryUnsignedResult(
+                analysis.TypeSystem,
+                analysis.TypeSystem.ClrDefinitionOf(leftType), ConversionRules.ConstantValueOf(analysis, left),
+                analysis.TypeSystem.ClrDefinitionOf(rightType), ConversionRules.ConstantValueOf(analysis, right),
+                out var promoted) && promoted?.GetRuntimeType() is { } promotedClr) {
+            leftType = promotedClr;
+            rightType = promotedClr;
+        }
         return BinaryNumericType(leftType, rightType, shift);
     }
 

@@ -66,7 +66,7 @@ public static class KnownInterimRules {
         new("T-29", "EnumBitwiseRule", "BitwiseAnd", "EnumEnum", "analysis=unchanged;compile=ok;type=AttributeTargets;csharp=agrees"),
         new("T-29", "EnumBitwiseRule", "BitwiseAnd", "EnumNumber", "analysis=rejected;compile=rejected-by-analysis;type=none;csharp=agrees"),
         new("T-29", "EnumBitwiseRule", "BitwiseAnd", "OptionalEnumEnum", "analysis=unchanged;compile=backstop;type=Nullable`1;csharp=differs"),
-        new("T-26", "ConstantOperandRule (the provider has no constant conversion)", "BitwiseAnd", "UInt32WithIntConstant", "analysis=unchanged;compile=ok;type=Int64;csharp=agrees"),
+        new("T-26", "ConstantOperandRule (the provider has no constant conversion)", "BitwiseAnd", "UInt32WithIntConstant", "analysis=unchanged;compile=ok;type=UInt32;csharp=agrees"),
         new("T-29", "EnumBitwiseRule", "BitwiseNot", "Enum", "analysis=unchanged;compile=ok;type=AttributeTargets;csharp=agrees"),
         new("T-29", "EnumBitwiseRule", "BitwiseOr", "EnumEnum", "analysis=unchanged;compile=ok;type=AttributeTargets;csharp=agrees"),
         new("T-29", "EnumBitwiseRule", "BitwiseXor", "EnumEnum", "analysis=unchanged;compile=ok;type=AttributeTargets;csharp=agrees"),

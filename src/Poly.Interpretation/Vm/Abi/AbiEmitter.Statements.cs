@@ -134,31 +134,6 @@ public static partial class AbiEmitter {
         ?? throw new VmCompileRejectedException(
             $"cannot resolve the type of the assigned value '{value}'.", at: value);
 
-    /// <summary>The raw-word interim rule (#1224): an unresolved untyped <c>default</c> keeps
-    /// master's zero word. A null-forgiving operator around it does not change that.</summary>
-    private static bool IsUntypedDefaultValue(Node value, Context ctx) {
-        while (value is NullForgiving { Operand: { } operand })
-            value = operand;
-        return value is Default && ctx.StaticClrTypeOf(value) is null;
-    }
-
-    /// <summary>An untyped <c>default</c> keeps master's raw-word member write path: the
-    /// compiler has no source type to convert, so the zero word is stored as it is.</summary>
-    private static Expression UntypedDefaultMemberWrite(
-        Value compiled, Type memberType, Context ctx) {
-        if (memberType.IsValueType && RingCodec.IsInline(memberType)) {
-            if (memberType == typeof(bool))
-                return Condition(Equal(compiled.Read, Constant(0L)),
-                    Constant(false, typeof(object)),
-                    Constant(true, typeof(object)));
-            if (LocalType.Of(memberType) is LocalType.TemporalLocal { IsWord: true })
-                return Convert(
-                    LocalType.Decode(compiled.Read, memberType, memberType, ctx.HeapLocal), typeof(object));
-            return Convert(Convert(compiled.Read, memberType), typeof(object));
-        }
-        return Call(ctx.HeapLocal, HeapUnsafeGet, Convert(compiled.Read, typeof(int)));
-    }
-
     /// <summary>The object a member write stores: the assigned value converted from its analysis type to
     /// the member's declared CLR type through the one conversion path, then boxed.</summary>
     private static Expression MemberWriteValue(
@@ -170,8 +145,6 @@ public static partial class AbiEmitter {
                     $"cannot assign null to a non-nullable value member of type '{memberType.Name}'.", at: value);
             return Constant(null, typeof(object));
         }
-        if (IsUntypedDefaultValue(value, ctx))
-            return UntypedDefaultMemberWrite(compiled, memberType, ctx);
         var sourceClr = MemberWriteSourceType(value, ctx);
         if (!sourceClr.IsValueType && !memberType.IsValueType)
             return Call(ctx.HeapLocal, HeapUnsafeGet, Convert(compiled.Read, typeof(int)));
@@ -1219,6 +1192,8 @@ public static partial class AbiEmitter {
                 $"cannot resolve the element type of the foreach collection '{fel.Collection}'.");
 
         var slot = ForEachCurrentWord(current, elementClr, ctx);
+        if (elementClr == declaredClr)
+            return slot;
         if (!IsScalarSlot(elementClr) || !IsScalarSlot(declaredClr))
             throw new VmCompileRejectedException(
                 $"cannot convert each '{elementClr.Name}' element to the foreach loop type '{declaredClr.Name}'.");
@@ -1451,10 +1426,7 @@ public static partial class AbiEmitter {
         var result = ring.AddValue(CompileNode(ret.Value, ctx));
         Expression value = result.Read;
         if (ctx.DeclaredReturnType is { } declaredReturn) {
-            if (IsUntypedDefaultValue(ret.Value, ctx)) {
-                value = result.Read;
-            }
-            else if (ret.Value is Constant { Value: null }) {
+            if (ret.Value is Constant { Value: null }) {
                 value = Nullable.GetUnderlyingType(declaredReturn) is not null
                     ? LocalType.Encode(Default(declaredReturn), declaredReturn, ctx.HeapLocal)
                     : Constant(0L);

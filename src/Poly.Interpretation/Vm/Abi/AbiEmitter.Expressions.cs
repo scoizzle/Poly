@@ -1350,13 +1350,39 @@ public static partial class AbiEmitter {
 
     /// <summary>Default of the resolved type (0 / false / ABI null / heap default struct).</summary>
     private static Expression EmitDefault(Default d, Context ctx) {
-        var target = ResolveClrType(d.TargetType, d, ctx);
+        var system = ctx.Analysis?.TypeSystem;
+        var ownerType = OwnerGenericParameterOf(d.TargetType, ctx.ClosedOwnerType, system);
+        var target = ownerType.IsErased
+            ? ownerType.ClosedClr
+            : ResolveClrType(d.TargetType, d, ctx);
+        if (target is null && ownerType.IsErased) {
+            if (d.TargetType is OptionalTypeReference optional
+                && OwnerGenericParameterOf(optional.InnerType, ctx.ClosedOwnerType, system).ClosedClr is { } inner)
+                target = inner;
+        }
+        if (target is null)
+            throw new VmCompileRejectedException(
+                "cannot resolve the target type of 'default'.", at: d);
+        if (ownerType.IsErased) {
+            // A generic owner's value travels as its erased shape: a closed value type is
+            // boxed, an absent nullable or reference is the null handle.
+            var erasedSlot = ctx.Reserve();
+            if (target.IsValueType && Nullable.GetUnderlyingType(target) is null) {
+                var boxedDefault = Activator.CreateInstance(target);
+                return Assign(erasedSlot.Read,
+                    Convert(Call(ctx.HeapLocal, HeapAllocate,
+                        Convert(Constant(boxedDefault, typeof(object)), typeof(object))), typeof(long)));
+            }
+            return Assign(erasedSlot.Read, Constant(0L));
+        }
+        if (Nullable.GetUnderlyingType(target) is not null) {
+            var nullableSlot = ctx.Reserve(target);
+            return Assign(nullableSlot.Read, Default(target));
+        }
         var slot = ctx.Reserve(target == typeof(double) || target == typeof(float) ? target : null);
         if (target == typeof(double) || target == typeof(float))
             return Assign(ctx.RingVar(slot.RingSlot, target), Default(target));
-        if (target is null || (target.IsValueType && RingCodec.IsInline(target))
-            || target == typeof(bool)
-            || !target.IsValueType)
+        if (!target.IsValueType || RingCodec.IsInline(target))
             return Assign(slot.Read, Constant(0L));
         var instance = Activator.CreateInstance(target);
         return Assign(slot.Read,

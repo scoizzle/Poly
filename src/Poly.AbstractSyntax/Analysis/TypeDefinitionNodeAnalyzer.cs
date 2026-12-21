@@ -1577,6 +1577,8 @@ public static class AstTypeReferenceResolver {
         ITypeSystem system,
         ITypeDefinition? enclosing) {
         var innerType = Resolve(opt.InnerType, resolver, system, enclosing);
+        if (IsUnconstrainedGenericParameter(opt.InnerType, enclosing))
+            return innerType;
         var innerClrType = innerType.GetRuntimeTypeOrThrow();
 
         if (!innerClrType.IsValueType || Nullable.GetUnderlyingType(innerClrType) != null)
@@ -1584,6 +1586,21 @@ public static class AstTypeReferenceResolver {
 
         var nullableType = typeof(Nullable<>).MakeGenericType(innerClrType);
         return ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(nullableType);
+    }
+
+    /// <summary>An unconstrained generic parameter's <c>T?</c> is the annotated type T, never
+    /// <c>Nullable&lt;T&gt;</c>; the reader records no constraints, so any owner parameter reference
+    /// stays unconstrained.</summary>
+    private static bool IsUnconstrainedGenericParameter(Node typeNode, ITypeDefinition? enclosing) {
+        if (enclosing is not AstTypeDefinition owner)
+            return false;
+        var name = typeNode switch {
+            TypeReference reference => reference.TypeName,
+            NamedTypeReference { Namespace: null, TypeArguments: null or { Count: 0 } } named => named.TypeName,
+            _ => null,
+        };
+        return name is not null
+            && owner.GenericParameters.Any(parameter => string.Equals(parameter.Name, name, StringComparison.Ordinal));
     }
 
     private static ITypeDefinition? ResolveByName(

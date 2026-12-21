@@ -166,6 +166,27 @@ public static partial class AbiEmitter {
 
         var lambdas = new List<Lambda>();
         CollectLambdas(root, lambdas);
+        // The root is the program block, not the compilation unit, so a stored typed-delegate
+        // lambda declared inside an AST method also needs its frame in the shared lambda table.
+        var seenLambdas = new HashSet<Lambda>(lambdas, ReferenceEqualityComparer.Instance);
+        foreach (var source in analysis.TypeSystem.Sources.OfType<ITypeDefinitionNodeProvider>()) {
+            foreach (var typeNode in source.GetTypeDefinitionNodes()) {
+                void CollectStoredTypeLambdas(Node node) {
+                    if (node is Lambda lambda) {
+                        if (!IsStoredTypedParameterlessLambda(typeNode, lambda)
+                            || !AdmissibleStoredLambdaTree(typeNode, lambda, analysis))
+                            return;
+                        if (seenLambdas.Add(lambda)) {
+                            lambda.LambdaIndex = lambdas.Count;
+                            lambdas.Add(lambda);
+                        }
+                    }
+                    foreach (var child in node.Children)
+                        CollectStoredTypeLambdas(child);
+                }
+                CollectStoredTypeLambdas(typeNode);
+            }
+        }
         var capturedBindings = new HashSet<object>(ReferenceEqualityComparer.Instance);
         var captureMeta = analysis.GetMetadata<VariableAnalysisMetadata>(root);
         if (captureMeta is not null) {
@@ -190,6 +211,7 @@ public static partial class AbiEmitter {
         ctx.QuoteOnlyLambdas = quoteOnly;
         var functionTable = new Action<VmState>[lambdas.Count];
         ctx.FunctionTableExpr = Constant(functionTable);
+        ctx.StaticState.FunctionTable = functionTable;
         for (int i = 0; i < lambdas.Count; i++) {
             var lam = lambdas[i];
             if (inlineInvoked.Contains(lam)) {
@@ -1295,8 +1317,8 @@ public static partial class AbiEmitter {
         var test = CompileConditionAsBool(c.Condition, ctx);
         var ifTrue = CompileConditionalBranch(c, c.IfTrue, ctx);
         var ifFalse = CompileConditionalBranch(c, c.IfFalse, ctx);
-        var trueIsNull = c.IfTrue is Constant { Value: null } or Default { TargetType: null };
-        var falseIsNull = c.IfFalse is Constant { Value: null } or Default { TargetType: null };
+        var trueIsNull = c.IfTrue is Constant { Value: null };
+        var falseIsNull = c.IfFalse is Constant { Value: null };
         Type? nullTarget = null;
         if (trueIsNull != falseIsNull) {
             var otherNode = trueIsNull ? c.IfFalse : c.IfTrue;

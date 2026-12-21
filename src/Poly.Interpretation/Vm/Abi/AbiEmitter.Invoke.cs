@@ -591,6 +591,78 @@ public static partial class AbiEmitter {
         }
     }
 
+    private static bool UsesReceiver(Node node) {
+        if (node is ThisReference or BaseConstructorInvocationNode)
+            return true;
+        foreach (var child in node.Children)
+            if (UsesReceiver(child))
+                return true;
+        return false;
+    }
+
+    /// <summary>A stored lambda tree is admitted only when every lambda in it has no
+    /// receiver or free-binding capture; an uncalled method never reaches the per-method
+    /// validation, so the table collector must apply the same filter before indexing.</summary>
+    private static bool AdmissibleStoredLambdaTree(Node body, Lambda lambda, AnalysisResult analysis) {
+        if (UsesReceiver(lambda.Body) || FindBodyCaptures(lambda, analysis).Count > 0)
+            return false;
+        foreach (var nested in DescendantLambdas(lambda.Body)) {
+            if (!IsStoredTypedParameterlessLambda(body, nested)
+                || !AdmissibleStoredLambdaTree(body, nested, analysis))
+                return false;
+        }
+        return true;
+    }
+
+    private static List<Lambda> CollectBodyLambdas(Node body) {
+        var result = new List<Lambda>();
+        void Visit(Node node) {
+            if (node is Lambda lambda) {
+                result.Add(lambda);
+                Visit(lambda.Body);
+                return;
+            }
+            foreach (var child in node.Children)
+                Visit(child);
+        }
+        Visit(body);
+        return result;
+    }
+
+    private static IEnumerable<Lambda> DescendantLambdas(Node node) {
+        foreach (var child in node.Children) {
+            if (child is Lambda lambda)
+                yield return lambda;
+            foreach (var nested in DescendantLambdas(child))
+                yield return nested;
+        }
+    }
+
+    /// <summary>A parameterless lambda stored through a typed delegate declaration inside an
+    /// AST method body has a self-contained frame entry in the program's lambda table.</summary>
+    internal static bool IsStoredTypedParameterlessLambda(Node body, Lambda lambda) {
+        if (lambda.Parameters.Count != 0)
+            return false;
+        var found = false;
+        void Visit(Node node) {
+            if (found)
+                return;
+            if (node is Assignment assignment) {
+                var value = assignment.Value;
+                while (value is NullForgiving { Operand: { } operand })
+                    value = operand;
+                if (value is TypeCast { Operand: Lambda candidate } && ReferenceEquals(candidate, lambda)) {
+                    found = true;
+                    return;
+                }
+            }
+            foreach (var child in node.Children)
+                Visit(child);
+        }
+        Visit(body);
+        return found;
+    }
+
     /// <summary>A lambda an <see cref="Invoke"/> names as its delegate is emitted in the
     /// caller's frame, never materialized as a closure, so it needs no function-table entry.
     /// </summary>
@@ -712,7 +784,7 @@ public static partial class AbiEmitter {
             fnCtx.IsIteratorBody = true;
             fnCtx.IteratorElement = iteratorElement;
         }
-        fnCtx.FunctionTableExpr = Constant(functionTable);
+        fnCtx.FunctionTableExpr = Constant(fnCtx.StaticState.FunctionTable ?? functionTable);
         fnCtx.Mode = mode;
         fnCtx.Analysis = analysis;
         fnCtx.AsyncReturn = asyncReturn;
@@ -1322,11 +1394,18 @@ public static partial class AbiEmitter {
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static AnalysisResult ValidateCallableBody(Node body, Node key, Context caller) {
-        var lambdas = new List<Lambda>();
-        CollectLambdas(body, lambdas);
-        if (lambdas.Count > 0)
-            throw new VmCompileRejectedException(
-                "a lambda inside an AST constructor or method is not yet compiled as its own frame.");
+        var lambdas = CollectBodyLambdas(body);
+        if (lambdas.Count > 0) {
+            if (!lambdas.All(lambda => IsStoredTypedParameterlessLambda(body, lambda)))
+                throw new VmCompileRejectedException(
+                    "a lambda inside an AST constructor or method is not yet compiled as its own frame.");
+            foreach (var lambda in lambdas) {
+                if (UsesReceiver(lambda.Body)
+                    || (caller.Analysis is { } captureAnalysis && FindBodyCaptures(lambda, captureAnalysis).Count > 0))
+                    throw new VmCompileRejectedException(
+                        "a stored lambda inside an AST method cannot capture state.");
+            }
+        }
         var unitAnalysis = caller.Analysis ?? throw new VmCompileRejectedException(
             "emit requires the analysis of the compilation unit.");
         var bodyAnalysis = AnalysisForAstBody(unitAnalysis, key);

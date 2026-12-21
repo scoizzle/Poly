@@ -122,4 +122,72 @@ public class RejectedBodyFailClosedTests {
 
         await Assert.That(result).IsEqualTo(2L);
     }
+
+    /// <summary>A stored typed lambda inside an AST method cannot capture the receiver.</summary>
+    [Test, Timeout(10_000)]
+    public async Task StoredLambdaCapturingReceiver_InAstMethod_IsCompileReject(CancellationToken ct) {
+        _ = ct;
+        var ex = CompileOrRun("""
+            class Lt {
+                int X = 7;
+                Lt() { }
+                int Run() {
+                    System.Func<int> f = () => this.X;
+                    return f();
+                }
+            }
+            new Lt().Run();
+            """);
+        await Assert.That(ex).IsTypeOf<VmCompileRejectedException>();
+        await Assert.That(((VmCompileRejectedException)ex).At).IsNotNull();
+    }
+
+    /// <summary>An uncalled method with a capturing stored lambda must not fail the program.</summary>
+    [Test, Timeout(10_000)]
+    public async Task UncalledMethod_WithCapturingNestedStoredLambda_StillRuns(CancellationToken ct) {
+        _ = ct;
+        var result = Run("""
+            class Ld {
+                Ld() { }
+                int M() {
+                    System.Func<int> f = () => { int k = 3; System.Func<int> g = () => k; return g(); };
+                    return f();
+                }
+                int K() { return 2; }
+            }
+            new Ld().K();
+            """);
+        await Assert.That(result).IsEqualTo(2L);
+    }
+
+    /// <summary>An uncalled method with a stored lambda reading <c>this</c> must not fail the program.</summary>
+    [Test, Timeout(10_000)]
+    public async Task UncalledMethod_WithReceiverCapturingNestedStoredLambda_StillRuns(CancellationToken ct) {
+        _ = ct;
+        var result = Run("""
+            class Ld {
+                int X = 6;
+                Ld() { }
+                int M() {
+                    System.Func<int> f = () => { System.Func<int> g = () => X; return g(); };
+                    return f();
+                }
+                int K() { return 2; }
+            }
+            new Ld().K();
+            """);
+        await Assert.That(result).IsEqualTo(2L);
+    }
+
+    /// <summary>Validating a called method must not renumber program-wide lambda slots.</summary>
+    [Test, Timeout(10_000)]
+    public async Task CalledMethod_WithStoredLambda_KeepsProgramLambdaIndex(CancellationToken ct) {
+        _ = ct;
+        var result = Run("""
+            class A { A() { } int M() { System.Func<int> f = () => 1; return f(); } }
+            class B { B() { } int M() { System.Func<int> f = () => 2; return f(); } }
+            new B().M();
+            """);
+        await Assert.That(result).IsEqualTo(2L);
+    }
 }

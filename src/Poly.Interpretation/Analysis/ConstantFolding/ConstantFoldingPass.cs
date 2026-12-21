@@ -553,11 +553,13 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         if (!condValue.HasValue || condValue.Value is not bool boolCond)
             return FoldResult.NotFoldable;
 
-        // If condition is constant, result is the appropriate branch
+        // If condition is constant, result is the appropriate branch. A null branch
+        // cannot fold away a conditional whose type came from target/null-arm typing: a
+        // bare null constant loses the target type that keeps the absence typed.
         var selectedBranch = boolCond ? cond.IfTrue : cond.IfFalse;
         var branchValue = GetConstantValue(context, selectedBranch, parameterValues);
-        if (branchValue.HasValue && branchValue.Value is null
-            && context.GetMetadata<TypeAndMemberResolver.ReturnSlotMetadata>(cond) is { Typed: true })
+        if (branchValue is { HasValue: true, Value: null }
+            && context.GetMetadata<TypeAndMemberResolver.TargetTypedConditionalMetadata>(cond) is not null)
             return FoldResult.NotFoldable;
         return branchValue.HasValue ? FoldResult.Success(branchValue.Value) : FoldResult.NotFoldable;
     }

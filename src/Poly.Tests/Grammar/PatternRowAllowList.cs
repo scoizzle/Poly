@@ -141,7 +141,7 @@ internal static class PatternRowAllowList {
         .. Rows(CSharp, PatternRowEntryKind.ReaderOnly, "postfix-tail", ["conditional-member", "conditional-index", "generic-invoke"],
             "No Render site names this row; the writer prints the form by hand.", ComposedByHand),
         .. Rows(CSharp, PatternRowEntryKind.ReaderOnly, "statement",
-            ["block", "local-function", "const-decl", "typed-decl", "typed-decl-bare", "empty"],
+            ["block", "local-function", "typed-decl", "typed-decl-bare", "empty"],
             "No Render site names this row; the writer prints the form by hand.", ComposedByHand),
         .. Rows(CSharp, PatternRowEntryKind.ReaderOnly, "for-init", ["typed-decl", "init"],
             "No Render site names this row; the writer prints the form by hand.", ComposedByHand),

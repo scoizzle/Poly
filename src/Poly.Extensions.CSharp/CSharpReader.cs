@@ -760,7 +760,9 @@ public static class CSharpReader {
         /// </summary>
         private (Variable Variable, Node Value) FoldDeclaration(
             MatchResult<CSharpToken, CSharpTokenKind> statement) {
-            var variable = new Variable(Capture(statement, "name"));
+            var variable = new Variable(Capture(statement, "name")) {
+                IsConst = statement.PatternName == "const-decl",
+            };
             // var-decl children = [expr]; typed-decl / const-decl children = [type, expr].
             var value = statement.PatternName is "typed-decl" or "const-decl"
                 ? (Node)new TypeCast(FoldExpr(statement.Children[^1]), FoldType(statement.Children[0]))

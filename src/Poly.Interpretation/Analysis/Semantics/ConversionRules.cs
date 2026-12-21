@@ -136,8 +136,8 @@ internal static class ConversionRules {
         return ConversionClassification.None;
     }
 
-    /// <summary>The compile-time constant value of a node: a literal, a folded replacement, or a
-    /// single-assignment local/const field value analysis recorded, or null when not constant.</summary>
+    /// <summary>The compile-time constant value of a node: a literal, a folded replacement, a const
+    /// local's or const field's declared value, or null when not constant.</summary>
     internal static object? ConstantValueOf(INodeMetadataProvider? provider, Poly.AbstractSyntax.Node? node) {
         if (provider is null || node is null)
             return null;
@@ -151,14 +151,11 @@ internal static class ConversionRules {
         if (node is Poly.AbstractSyntax.Nodes.Variable variable
             && provider.GetMetadata<VariableAnalysisMetadata>(variable) is { } meta
             && meta.VariableReferences.TryGetValue(variable, out var declaration)
-            && declaration is not null
+            && declaration is { IsConst: true }
             && provider.GetMetadata<ConstantValueMetadata>(declaration)?.Value is { } variableValue)
             return variableValue;
-        if (node is Poly.AbstractSyntax.Nodes.Variable self
-            && provider.GetMetadata<ConstantValueMetadata>(self)?.Value is { } selfValue)
-            return selfValue;
         if (node is Poly.AbstractSyntax.Nodes.Member member
-            && provider.GetResolvedMember(member) is AstFieldDefinition { Definition.DefaultValue: { } fieldValue })
+            && provider.GetResolvedMember(member) is AstFieldDefinition { Definition: { IsConst: true, DefaultValue: { } fieldValue } })
             return ConstantValueOf(provider, fieldValue);
         return null;
     }

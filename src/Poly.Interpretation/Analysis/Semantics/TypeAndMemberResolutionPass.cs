@@ -1395,8 +1395,6 @@ internal static class MethodInvocationSemanticResolver {
                 .WithParameterTypes(context.TypeSystem, completeArgumentTypes)
                 .Where(method => OutShapeMatches(method, methodInv))
                 .ToList();
-            if (matches.Count == 0)
-                matches = mostDerived.Where(method => OutShapeMatches(method, methodInv)).ToList();
         }
         else {
             var candidatesByMethod = new List<(ITypeMethod Method, List<CallCandidate> Candidates)>();

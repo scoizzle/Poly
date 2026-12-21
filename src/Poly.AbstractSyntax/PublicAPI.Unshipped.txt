@@ -1921,6 +1921,8 @@ Poly.AbstractSyntax.Nodes.TypeDefinitionNode.DeclarationOrder.get -> System.Coll
 Poly.AbstractSyntax.Nodes.TypeDefinitionNode.DeclarationOrder.init -> void
 Poly.AbstractSyntax.Nodes.TypeDefinitionNode.IsStatic.get -> bool
 Poly.AbstractSyntax.Nodes.TypeDefinitionNode.IsStatic.init -> void
+Poly.AbstractSyntax.Nodes.Variable.IsConst.get -> bool
+Poly.AbstractSyntax.Nodes.Variable.IsConst.init -> void
 Poly.AbstractSyntax.Nodes.Variable.IsOut.get -> bool
 Poly.AbstractSyntax.Nodes.Variable.IsOut.init -> void
 Poly.AbstractSyntax.Nodes.Variable.OutType.get -> Poly.AbstractSyntax.Node?

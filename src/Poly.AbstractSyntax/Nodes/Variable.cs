@@ -9,6 +9,9 @@ namespace Poly.AbstractSyntax.Nodes;
 /// </summary>
 /// <param name="Name">Binding name (shadowing is by nested scope, not by renaming this node).</param>
 public sealed record Variable(string Name) : Expression {
+    /// <summary>True for a <c>const</c> local declaration.</summary>
+    public bool IsConst { get; init; }
+
     /// <summary>True when this variable is an <c>out</c> argument position.</summary>
     public bool IsOut { get; init; }
 

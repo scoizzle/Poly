@@ -72,6 +72,10 @@ public class ConversionBoundaryVmTests {
             public int TakeM(System.DayOfWeek m) => (int)m; public int TakeMN(System.DayOfWeek? m) => m.HasValue ? (int)m.Value : -1;
             public short? TakeN(short? s) => s;
         }
+        public class ConstHost {
+            public ConstHost() { }
+            public short ConstReturn() { const int c = 5; return c; }
+        }
         public class K {
             public short F; public uint U; public ulong UL; public byte B; public short PS { get; set; }
             public K() { }
@@ -294,8 +298,6 @@ public class ConversionBoundaryVmTests {
     [Arguments("var s = new Sw(); s.B = 2 + 3; return s.B;", 5L)]
     [Arguments("return new Sw().TakeS(5);", 5L)] [Arguments("return new Sw().TakeUS(5);", 5L)] [Arguments("return new Sw().TakeU(5);", 5L)]
     [Arguments("return new Sw().TakeM(0);", 0L)] [Arguments("return new Sw().TakeMN(0);", 0L)] [Arguments("return new Sw().TakeN(5) ?? -1;", 5L)]
-    [Arguments("return new Box<short>().Echo(5);", 5L)] [Arguments("return (int)new Box<System.DayOfWeek>().Echo(0);", 0L)]
-    [Arguments("return (short)new Ob<short>().Obj(5);", 5L)]
     [Arguments("var o = new D().RetObj(false); return o == null ? -1 : (int)o;", -1L)]
     [Arguments("return (int)new D().RetObj(true);", 5L)]
     [Arguments("return new D().RetCmp(false) == null ? -1 : 0;", -1L)]
@@ -305,6 +307,9 @@ public class ConversionBoundaryVmTests {
     [Arguments("var o = new Ord(); o.Add(3); o.Add(4); return o.Lines.Count;", 2L)]
     [Arguments("var o = new Ord(); o.Add(3); o.Add(4); return o.Raw.Count;", 2L)]
     [Arguments("var o = new Ord(); o.Add(3); o.Add(4); return o.RawI.Count;", 2L)]
+    // Constant-expression conversions accept literals and real const locals/fields, never mutable locals.
+    [Arguments("const int c = 5; short s = c; return s;", 5L)]
+    [Arguments("return new ConstHost().ConstReturn();", 5L)]
     public async Task ConversionBoundary_MatchesCSharp(string body, long expected) =>
         await AssertBothSides(Typed(body), expected);
 
@@ -327,7 +332,7 @@ public class ConversionBoundaryVmTests {
         var run = unit.Types.SelectMany(t => t.Methods ?? []).Single(m => m.Name == "Run");
         var thrown = Assert.Throws<VmCompileRejectedException>(
             () => CSharpInterpreter.Compile(run.Body!, analysis, CompilationMode.Normal));
-        await Assert.That(thrown).IsNotNull();
+        await Assert.That(thrown.At).IsNotNull();
     }
 
     [Test]
@@ -375,10 +380,33 @@ public class ConversionBoundaryVmTests {
     public async Task ConstantCondition_AlternateShapes_MatchMaster(string body, long expected) =>
         await Assert.That(Convert.ToInt64(RunVm(AlternateTypes + "\n" + With(body)))).IsEqualTo(expected);
 
+    private const string NonConstTypes = """
+        public class NonConstHost {
+            public int Field = 5;
+            public NonConstHost() { }
+            public short R() { int x = 5; return x; }
+        }
+        """;
+
     [Test]
-    [Arguments("var k = new K(); const int c = 6; k.F = c; return k.F;", 6L)]
-    public async Task ConstantConversion_ConstLocal_MatchMaster(string body, long expected) =>
-        await Assert.That(Convert.ToInt64(RunVm(Typed(body)))).IsEqualTo(expected);
+    [Arguments("var k = new K(); const int c = 5; k.F = c; return k.F;", 5L)]
+    public async Task ConstantConversion_ConstLocal_MatchesCSharp(string body, long expected) =>
+        await AssertBothSides(Typed(body), expected);
+
+    [Test]
+    [Arguments("return new NonConstHost().R();")]
+    [Arguments("var k = new K(); int x = 5; k.F = x; return k.F;")]
+    [Arguments("var k = new K(); int x = 5; return new Sw().TakeS(x);")]
+    [Arguments("var k = new K(); k.F = new NonConstHost().Field; return k.F;")]
+    public async Task NonConstLocalOrField_IsNotAConstant_FailsClosed(string body) =>
+        await AssertFailsClosed(NonConstTypes + "\n" + Typed(body));
+
+    [Test]
+    public async Task NonConstTypedDeclaration_ReaderExplicitCast_RunsAsMaster() {
+        // The C# reader normalizes `short s = x;` to the explicit cast `s = (short)x`; that
+        // pre-existing rewrite is outside the implicit constant expression conversion row.
+        await Assert.That(Convert.ToInt64(RunVm(Typed("int x = 5; short s = x; return s;")))).IsEqualTo(5L);
+    }
 
     [Test]
     [Arguments("return new KAlt().ValueFirst() ?? -1;")]

@@ -5,6 +5,7 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.CSharp;
 using Poly.Interpretation;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Interpretation.Vm;
 
 namespace Poly.Tests.Interpretation.Vm.Abi;
@@ -296,8 +297,6 @@ public class ConversionBoundaryVmTests {
     [Arguments("var s = new Sw(); s.UN = 5; var v = s.UN; return v.HasValue ? (int)v.Value : -1;", 5L)] [Arguments("var s = new Sw(); s.ULN = 5; var v = s.ULN; return v.HasValue ? (int)v.Value : -1;", 5L)]
     [Arguments("var s = new Sw(); s.E = 0; return (int)s.E;", 0L)] [Arguments("var s = new Sw(); s.NE = 0; var v = s.NE; return v.HasValue ? (int)v.Value : -1;", 0L)]
     [Arguments("var s = new Sw(); s.B = 2 + 3; return s.B;", 5L)]
-    [Arguments("return new Sw().TakeS(5);", 5L)] [Arguments("return new Sw().TakeUS(5);", 5L)] [Arguments("return new Sw().TakeU(5);", 5L)]
-    [Arguments("return new Sw().TakeM(0);", 0L)] [Arguments("return new Sw().TakeMN(0);", 0L)] [Arguments("return new Sw().TakeN(5) ?? -1;", 5L)]
     [Arguments("var o = new D().RetObj(false); return o == null ? -1 : (int)o;", -1L)]
     [Arguments("return (int)new D().RetObj(true);", 5L)]
     [Arguments("return new D().RetCmp(false) == null ? -1 : 0;", -1L)]
@@ -389,13 +388,25 @@ public class ConversionBoundaryVmTests {
 
     private const string ChainedConstTypes = """
         public class ChainHost { public byte B; public ChainHost() { } }
-        public class ChainSw { public ChainSw() { } public int TakeS(short s) => s; }
         public class ConstFieldHost<T> { public const int C = 5; public ConstFieldHost() { } }
+        """;
+
+    private const string ReviewTypes = """
+        public class Q {
+            public byte B; public short S; public int? NI;
+            public Q() { }
+            public int TakeB(byte b) => b;
+            public int Pick(ushort x) => 1; public int Pick(short x) => 2;
+            public short FromConst() { const int a = 2; const int b = a * 3; return b; }
+            public byte Alias() { const int a = 5; const int j = a; return j; }
+            public byte CastInit() { const int k = (int)5L; return k; }
+        }
+        public class G<T> { public G() { } public T Echo(T v) => v; }
         """;
 
     [Test]
     [Arguments("const int a = 5; const int b = a; var h = new ChainHost(); h.B = b; return h.B;", 5L)]
-    [Arguments("const int a = 5; const int b = a + 1; return new ChainSw().TakeS(b);", 6L)]
+    [Arguments("const int a = 5; const int b = a + 1; short s = b; return s;", 6L)]
     [Arguments("const int c = ConstFieldHost<int>.C; var h = new ChainHost(); h.B = c; return h.B;", 5L)]
     public async Task ChainedConst_MatchesRoslyn(string body, long expected) {
         var source = ChainedConstTypes + "\n" + With(body);
@@ -481,5 +492,61 @@ public class ConversionBoundaryVmTests {
                 () => CSharpInterpreter.Compile(run.Body!, analysis, CompilationMode.Normal));
         }
         await Assert.That(thrown.At).IsNotNull();
+    }
+
+    [Test]
+    [Arguments("return new Q().TakeB(1);")]
+    [Arguments("int r = new Q().TakeB(7); return r;")]
+    [Arguments("return new Q().Pick(1);")]
+    [Arguments("return (int)new G<uint>().Echo(5);")]
+    public async Task ModuleMethod_IntConstantIntoNarrowParameter_IsRefused(string body) =>
+        await AssertNoMatchingMemberRefusal(ReviewTypes + "\n" + With(body));
+
+    [Test]
+    [Arguments("return new Sw().TakeS(5);")]
+    [Arguments("return new Sw().TakeUS(5);")]
+    [Arguments("return new Sw().TakeU(5);")]
+    [Arguments("return new Sw().TakeM(0);")]
+    [Arguments("return new Sw().TakeMN(0);")]
+    [Arguments("return new Sw().TakeN(5) ?? -1;")]
+    public async Task ModuleMethod_ModuleConstantIntoNarrowParameter_IsRefused(string body) =>
+        await AssertNoMatchingMemberRefusal(Typed(body));
+
+    [Test]
+    [Arguments("var q = new Q(); q.NI = 3; q.NI = false ? null : 5; return q.NI ?? -1;", 5L)]
+    public async Task NullArmConditional_MemberWrite_MatchesCSharp(string body, long expected) {
+        var source = ReviewTypes + "\n" + With(body);
+        var assembly = ExportedCSharp.CompileAndLoad(source, "ReviewCond" + Guid.NewGuid().ToString("N"));
+        var method = assembly.GetType("Ops")!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
+        await Assert.That(Convert.ToInt64(method.Invoke(null, null))).IsEqualTo(expected).Because("Roslyn");
+        await Assert.That(Convert.ToInt64(RunVm(source))).IsEqualTo(expected).Because("VM");
+    }
+
+    [Test]
+    [Arguments("return new Q().FromConst();", 6L)]
+    [Arguments("return new Q().Alias();", 5L)]
+    [Arguments("return new Q().CastInit();", 5L)]
+    [Arguments("const int a = 2; const int b = a + 1; var q = new Q(); q.B = b; return q.B;", 3L)]
+    public async Task ConstLocalInitializer_MatchesRoslyn(string body, long expected) {
+        var source = ReviewTypes + "\n" + With(body);
+        var assembly = ExportedCSharp.CompileAndLoad(source, "Review" + Guid.NewGuid().ToString("N"));
+        var method = assembly.GetType("Ops")!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
+        await Assert.That(Convert.ToInt64(method.Invoke(null, null))).IsEqualTo(expected).Because("Roslyn");
+        await Assert.That(Convert.ToInt64(RunVm(source))).IsEqualTo(expected).Because("VM");
+    }
+
+    [Test]
+    [Arguments("const int k = 3; k = 300; return new Q().TakeB(k);")]
+    public async Task AssignmentToConstLocal_IsRefused(string body) =>
+        await AssertFailsClosed(ReviewTypes + "\n" + With(body));
+
+    private static async Task AssertNoMatchingMemberRefusal(string source) {
+        var unit = CSharpScript.ReadUnit(source);
+        var analysis = CSharpInterpreter.Analyze(unit);
+        var errors = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        await Assert.That(errors.Any(d => d.Code == SyntaxTypeCompatibilityAnalyzer.DiagnosticCode)).IsTrue();
+        var run = unit.Types.SelectMany(t => t.Methods ?? []).Single(m => m.Name == "Run");
+        await Assert.That(() => CSharpInterpreter.Compile(run.Body!, analysis, CompilationMode.Normal))
+            .Throws<VmCompileRejectedException>();
     }
 }

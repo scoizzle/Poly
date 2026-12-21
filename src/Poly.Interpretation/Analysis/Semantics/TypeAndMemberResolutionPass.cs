@@ -85,6 +85,9 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             ApplyForLoopStoredLambdas(context, loop);
         if (node is Lambda declaring)
             MarkLambdaParameters(context, declaring);
+        if (node is Assignment { Destination: Member member } assignment
+            && MemberTypeForAssignmentTarget(context, member) is { } assignmentTarget)
+            MarkReturnSlots(context, assignment.Value, assignmentTarget, expressionRoot: true);
 
         var resolvedType = ResolveNodeType(context, node);
 
@@ -813,6 +816,26 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
         if (value is not Member { MemberName: "Value", Value: Variable result })
             return null;
         return context.GetMetadata<DomainResultValueMetadata>(result)?.Type;
+    }
+
+    /// <summary>The declared type a member assignment writes into, without reporting an error for a
+    /// missing member (the member's own traversal does that). Used to target-type the assigned
+    /// conditional expression.</summary>
+    private static ITypeDefinition? MemberTypeForAssignmentTarget(AnalysisContext context, Member member) {
+        var instanceType = context.GetResolvedType(member.Value) ?? ResolveNodeType(context, member.Value);
+        if (instanceType is null)
+            return null;
+        var resolved = instanceType.Members.WithName(member.MemberName)
+            .FirstOrDefault(static candidate => candidate is not ITypeConstructor);
+        if (resolved?.MemberTypeDefinition is not { } memberType)
+            return null;
+        var syntaxType = resolved switch {
+            AstFieldDefinition field => field.Definition.FieldType,
+            AstPropertyDefinition property => property.Definition.MemberType,
+            AstMethodDefinition method => method.DefinitionNode.ReturnType,
+            _ => null
+        };
+        return EraseSyntaxType(context, syntaxType, memberType);
     }
 
     private static ITypeDefinition? ResolveAssignmentType(

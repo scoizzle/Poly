@@ -745,15 +745,13 @@ public class ValueRepresentationEmitTests {
             .Throws<InvalidOperationException>().WithMessageContaining("no matching member 'Take'");
     }
 
-    /// <summary>C# converts the constant 0 to any enum; the conversion rule table models it as EnumNumeric.</summary>
+    /// <summary>C# converts the constant 0 to any enum; module-method constant arguments stay refused as on master (#1290).</summary>
     [Test]
-    public async Task ModuleArgument_ConstantZeroIntoAnEnum_ArrivesAsCSharpAcceptsTheConstant() {
+    public async Task ModuleArgument_ConstantZeroIntoAnEnum_IsRefused_WhereCSharpAcceptsTheConstant() {
         await Assert.That(CSharpCallOracle.BindsExpression("0", typeof(IntMark))).IsTrue();
         await Assert.That(CSharpCallOracle.BindsExpression("0", typeof(IntMark?))).IsTrue();
-        var row = R(typeof(int), typeof(IntMark?), 0, IntMark.None, Shape.ZeroLiteral);
-        var seen = ModuleCall(row);
-        await Assert.That(seen).IsEqualTo(IntMark.None);
-        await Assert.That(seen!.GetType()).IsEqualTo(typeof(IntMark));
+        var (context, root) = ModuleCallTree(R(typeof(int), typeof(IntMark?), 0, null, Shape.ZeroLiteral));
+        await Assert.That(() => CSharpInterpreter.Compile(root, context.Declarations())).Throws<InvalidOperationException>();
     }
 }
 

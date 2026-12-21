@@ -500,7 +500,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
                 continue;
             var ok = true;
             for (var i = 0; i < invoke.Arguments.Length; i++) {
-                if (ArgumentMatches(context, parameters[i], argTypes[i], invoke.Arguments[i]))
+                if (ArgumentMatchesCore(context, parameters[i], argTypes[i], invoke.Arguments[i],
+                        allowConstantConversion: candidate is not AstMethodDefinition))
                     continue;
                 ok = false;
                 break;
@@ -522,7 +523,12 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private static bool ArgumentMatches(
-        AnalysisContext context, IParameter parameter, ITypeDefinition argType, Node arg) {
+        AnalysisContext context, IParameter parameter, ITypeDefinition argType, Node arg) =>
+        ArgumentMatchesCore(context, parameter, argType, arg, allowConstantConversion: true);
+
+    private static bool ArgumentMatchesCore(
+        AnalysisContext context, IParameter parameter, ITypeDefinition argType, Node arg,
+        bool allowConstantConversion) {
         var paramType = parameter.ParameterTypeDefinition;
         if (ReferenceEquals(paramType, argType) || paramType.IsAssignableFrom(argType, context.TypeSystem))
             return true;
@@ -533,7 +539,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (shape is not null && MethodInvocationSemanticResolver.AcceptsLambdaArgument(context, shape, paramType))
             return true;
         if (ConversionRules.Classify(context.TypeSystem, argType, paramType, explicitAllowed: false,
-                ConversionRules.ConstantValueOf(context, arg)).Exists)
+                allowConstantConversion ? ConversionRules.ConstantValueOf(context, arg) : null).Exists)
             return true;
         if (IsEnumType(context.TypeSystem, paramType) && argType.TryGetRuntimeType(out var enumArg) && enumArg == typeof(string))
             return true; // projected enums are string-valued consts (BuildEnumTypeDef)

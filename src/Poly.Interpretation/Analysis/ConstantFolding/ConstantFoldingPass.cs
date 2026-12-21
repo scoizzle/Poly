@@ -49,8 +49,7 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             && context.GetMetadata<VariableAnalysisMetadata>(variable) is { } variableMeta
             && variableMeta.VariableDeclarationScope.ContainsKey(variable)
             && variableMeta.AssignmentCount.TryGetValue(variable, out var writes) && writes == 1) {
-            var valueNode = assignment.Value is TypeCast cast ? cast.Operand : assignment.Value;
-            if (GetConstantValue(context, valueNode) is { HasValue: true, Value: { } constantValue })
+            if (ConstantDeclarationValue(context, assignment.Value) is { } constantValue)
                 context.SetMetadata(variable, new ConstantValueMetadata(constantValue));
         }
 
@@ -88,6 +87,40 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             _ => null
         };
     }
+
+    /// <summary>The typed constant a `const` declaration initializes with. The reader wraps typed
+    /// initializers in a cast to the declared type; nested casts (an explicit cast inside a typed
+    /// declaration) and the declared type conversion both apply before the value is the constant.</summary>
+    private object? ConstantDeclarationValue(AnalysisContext context, Node value) {
+        if (value is TypeCast cast) {
+            if (ConstantDeclarationValue(context, cast.Operand) is not { } operandValue)
+                return null;
+            return CastConstantValue(context, cast, operandValue);
+        }
+        var folded = GetConstantValue(context, value);
+        return folded.HasValue ? folded.Value : null;
+    }
+
+    private static object? CastConstantValue(AnalysisContext context, TypeCast cast, object value) {
+        var target = context.GetResolvedType(cast) ?? context.GetResolvedType(cast.TargetTypeReference);
+        if (target is null)
+            return null;
+        try {
+            if (TryConvert(value, target, out var converted)) {
+                if (converted.GetType() == value.GetType())
+                    return converted;
+                if (IsIntegralConstant(value))
+                    return converted;
+            }
+        }
+        catch (Exception ex) when (ex is InvalidCastException or OverflowException or FormatException) {
+            return null;
+        }
+        return null;
+    }
+
+    private static bool IsIntegralConstant(object value) =>
+        value is sbyte or byte or short or ushort or int or uint or long or ulong or char;
 
     private static string LastNameSegment(string name) {
         var dot = name.LastIndexOf('.');

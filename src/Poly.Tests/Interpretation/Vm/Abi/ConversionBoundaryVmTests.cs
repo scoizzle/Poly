@@ -393,7 +393,7 @@ public class ConversionBoundaryVmTests {
 
     private const string ReviewTypes = """
         public class Q {
-            public byte B; public short S; public int? NI;
+            public byte B; public short S; public int? NI; public byte? NB; public byte PB { get; set; }
             public Q() { }
             public int TakeB(byte b) => b;
             public int Pick(ushort x) => 1; public int Pick(short x) => 2;
@@ -538,6 +538,27 @@ public class ConversionBoundaryVmTests {
     [Test]
     [Arguments("const int k = 3; k = 300; return new Q().TakeB(k);")]
     public async Task AssignmentToConstLocal_IsRefused(string body) =>
+        await AssertFailsClosed(ReviewTypes + "\n" + With(body));
+
+    [Test]
+    [Arguments("var q = new Q(); q.B = 250; q.B += 10; return q.B;", 4L)]
+    [Arguments("var q = new Q(); q.S = 1; q.S -= 3; return q.S;", -2L)]
+    [Arguments("var q = new Q(); q.B = 1; q.B |= 4; return q.B;", 5L)]
+    [Arguments("var q = new Q(); q.NB = 250; q.NB += 10; return q.NB ?? -1;", 4L)]
+    [Arguments("var q = new Q(); q.NB = null; q.NB += 1; return q.NB ?? -1;", -1L)]
+    [Arguments("var q = new Q(); q.PB = 250; q.PB += 10; return q.PB;", 4L)]
+    public async Task CompoundMemberWrite_MatchesCSharp(string body, long expected) {
+        var source = ReviewTypes + "\n" + With(body);
+        var assembly = ExportedCSharp.CompileAndLoad(source, "ReviewCompound" + Guid.NewGuid().ToString("N"));
+        var method = assembly.GetType("Ops")!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
+        await Assert.That(Convert.ToInt64(method.Invoke(null, null))).IsEqualTo(expected).Because("Roslyn");
+        await Assert.That(Convert.ToInt64(RunVm(source))).IsEqualTo(expected).Because("VM");
+    }
+
+    [Test]
+    [Arguments("var q = new Q(); q.B = 250; q.B = q.B + 10; return q.B;")]
+    [Arguments("var q = new Q(); q.PB = 250; q.PB = q.PB + 10; return q.PB;")]
+    public async Task PlainMemberWrite_WithOperatorResult_IsRefused(string body) =>
         await AssertFailsClosed(ReviewTypes + "\n" + With(body));
 
     private static async Task AssertNoMatchingMemberRefusal(string source) {

@@ -61,10 +61,10 @@ public static partial class AbiEmitter {
             var clrMemberType = memberTypeDef.GetRuntimeType();
             var writeValue = clrMemberType is not null
                 && Nullable.GetUnderlyingType(clrMemberType) is { } memberUnderlying
-                ? NullableMemberWrite(a.Value, valueSlot.RingSlot, clrMemberType, memberUnderlying, ctx)
+                ? NullableMemberWrite(a.Value, valueSlot.RingSlot, clrMemberType, memberUnderlying, a.IsCompound, ctx)
                 : clrMemberType is null
                     ? Call(ctx.HeapLocal, HeapUnsafeGet, Convert(valueSlot.Read, typeof(int)))
-                    : MemberWriteValue(a.Value, valueSlot, clrMemberType, ctx);
+                    : MemberWriteValue(a.Value, valueSlot, clrMemberType, a.IsCompound, ctx);
 
             var writeExpr = EmitMemberWrite(resolved, instanceObj, writeValue);
             var outSlot = ctx.Reserve();
@@ -160,7 +160,7 @@ public static partial class AbiEmitter {
     /// <summary>The object a member write stores: the assigned value converted from its analysis type to
     /// the member's declared CLR type through the one conversion path, then boxed.</summary>
     private static Expression MemberWriteValue(
-        Node value, Value compiled, Type memberType, Context ctx) {
+        Node value, Value compiled, Type memberType, bool isCompound, Context ctx) {
         var effective = ctx.Analysis?.GetNodeReplacement(value) ?? value;
         if (effective is Constant { Value: null }) {
             if (memberType.IsValueType && Nullable.GetUnderlyingType(memberType) is null)
@@ -174,7 +174,7 @@ public static partial class AbiEmitter {
         if (!sourceClr.IsValueType && !memberType.IsValueType)
             return Call(ctx.HeapLocal, HeapUnsafeGet, Convert(compiled.Read, typeof(int)));
         var clrValue = ConvertBoundary(
-            compiled, sourceClr, memberType, value, ctx, explicitAllowed: false, frameWord: false);
+            compiled, sourceClr, memberType, value, ctx, explicitAllowed: isCompound, frameWord: false);
         return Convert(clrValue, typeof(object));
     }
 

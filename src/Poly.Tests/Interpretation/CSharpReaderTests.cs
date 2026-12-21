@@ -208,6 +208,7 @@ public class CSharpReaderTests {
         var body = (Block)unit.Types[0].Methods![0].Body!;
         var assignment = (Assignment)body.Nodes[0];
         await Assert.That(assignment.Destination).IsTypeOf<Variable>();
+        await Assert.That(assignment.IsCompound).IsTrue();
         var add = (Add)assignment.Value;
         await Assert.That(add.LeftHandValue).IsTypeOf<Variable>();
         await Assert.That(add.RightHandValue).IsTypeOf<Constant>();
@@ -218,6 +219,7 @@ public class CSharpReaderTests {
         var left = CSharpLanguage.Read("class C { void M() { x <<= 1; } }");
         var leftAssignment = (Assignment)((Block)left.Types[0].Methods![0].Body!).Nodes[0];
         await Assert.That(leftAssignment.Value).IsTypeOf<ShiftLeft>();
+        await Assert.That(leftAssignment.IsCompound).IsTrue();
 
         // `>>=` is deferred: the tokenizer must not merge `>` (a nested type argument closes
         // on a single `>`), so `x >>= 1` is not read yet and fails closed.
@@ -245,6 +247,7 @@ public class CSharpReaderTests {
         var body = (Block)unit.Types[0].Methods![0].Body!;
         var assignment = (Assignment)body.Nodes[0];
         await Assert.That(assignment.Value).IsTypeOf<BitwiseAnd>();
+        await Assert.That(assignment.IsCompound).IsTrue();
     }
 
     [Test]
@@ -253,6 +256,7 @@ public class CSharpReaderTests {
         var body = (Block)unit.Types[0].Methods![0].Body!;
         var assignment = (Assignment)body.Nodes[0];
         await Assert.That(assignment.Destination).IsTypeOf<Variable>();
+        await Assert.That(assignment.IsCompound).IsFalse();
         var coalesce = (Coalesce)assignment.Value;
         await Assert.That(coalesce.LeftHandValue).IsTypeOf<Variable>();
         await Assert.That(coalesce.RightHandValue).IsTypeOf<Constant>();
@@ -279,6 +283,7 @@ public class CSharpReaderTests {
         var assignment = (Assignment)body.Nodes[0];
         await Assert.That(assignment.Destination).IsTypeOf<Member>();
         await Assert.That(assignment.Value).IsTypeOf<Add>();
+        await Assert.That(assignment.IsCompound).IsTrue();
 
         var again = CSharpLanguage.Write(unit);
         await Assert.That(again).Contains("o.P = o.P + 1;");

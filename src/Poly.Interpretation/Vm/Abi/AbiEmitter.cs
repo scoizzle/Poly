@@ -1192,7 +1192,7 @@ public static partial class AbiEmitter {
     /// source's word is a handle (0 is null). A scalar word is the number, so 0
     /// stays present. A boxed decimal or enum is already the object.</summary>
     private static Expression NullableMemberWrite(
-        Node value, int valueSlot, Type nullableType, Type underlying, Context ctx) {
+        Node value, int valueSlot, Type nullableType, Type underlying, bool isCompound, Context ctx) {
         if (value is Constant { Value: null })
             return Constant(null, typeof(object));
         var word = ctx.RingVar(valueSlot);
@@ -1202,7 +1202,7 @@ public static partial class AbiEmitter {
         if (valueClr is not null && Nullable.GetUnderlyingType(valueClr) is not null)
             return Convert(
                 ConvertRingWord(ctx.RingVar(valueSlot), valueClr, nullableType, value, ctx,
-                    explicitAllowed: false, frameWord: false),
+                    explicitAllowed: isCompound, frameWord: false),
                 typeof(object));
         if (valueClr is not null && NeedsHeapUnbox(valueClr))
             return Call(ctx.HeapLocal, HeapUnsafeGet, Convert(word, typeof(int)));

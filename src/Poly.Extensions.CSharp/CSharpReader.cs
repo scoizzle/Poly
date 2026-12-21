@@ -849,6 +849,13 @@ public static class CSharpReader {
             }
         }
 
+        /// <summary>True for the compound assignments that apply C#'s explicit assignment conversion
+        /// (§12.21.4); null-coalescing assignment keeps the plain assignment conversion.</summary>
+        private static bool IsCompoundOperator(string pattern) =>
+            pattern is "compound-add" or "compound-sub" or "compound-mul" or "compound-div"
+                or "compound-mod" or "compound-and" or "compound-or" or "compound-xor"
+                or "compound-shift-left" or "compound-shift-right";
+
         /// <summary>The binary node a compound assignment desugars into.</summary>
         private static Node CompoundOperator(string pattern, Node target, Node value) => pattern switch {
             "compound-add" => new Add(target, value),
@@ -922,7 +929,9 @@ public static class CSharpReader {
                                 "Compound assignment on a target that cannot be re-evaluated safely is not part of the exported subset.");
                         return new Assignment(
                             destination,
-                            CompoundOperator(tail.PatternName, destination, FoldExpr(tail.Children[0])));
+                            CompoundOperator(tail.PatternName, destination, FoldExpr(tail.Children[0]))) {
+                            IsCompound = IsCompoundOperator(tail.PatternName),
+                        };
                     }
                 case "expr-conditional": {
                         // A `throw` in expression position; the operand is a full

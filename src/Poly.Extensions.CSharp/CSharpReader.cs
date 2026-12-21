@@ -797,7 +797,7 @@ public static class CSharpReader {
             var value = match.PatternName == "typed-decl"
                 ? (Node)new TypeCast(FoldExpr(match.Children[^1]), FoldType(match.Children[0]))
                 : FoldExpr(match.Children[^1]);
-            return (new Assignment(variable, value), [variable]);
+            return (Located(new Assignment(variable, value), match), [variable]);
         }
 
         private Block FoldBlock(MatchResult<CSharpToken, CSharpTokenKind> match) {

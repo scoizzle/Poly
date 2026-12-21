@@ -674,11 +674,15 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private void CheckVariableAssign(AnalysisContext context, Variable variable, Assignment assignment) {
-        if (assignment.Value is TypeCast typeCast
+        CheckStoredDelegateInvoke(context, assignment.Value, assignment);
+        var assignedValue = assignment.Value;
+        while (assignedValue is NullForgiving { Operand: { } operand })
+            assignedValue = operand;
+        if (assignedValue is TypeCast typeCast
             && IsStoredLambda(context, typeCast.Operand)
-            && TypedDelegateHasModeledParameter(context, typeCast)) {
+            && TypedDelegateHasUnsupportedShape(context, typeCast)) {
             Report(context, assignment,
-                $"cannot bind a stored lambda to typed delegate variable '{variable.Name}' whose parameter is a modeled class");
+                $"cannot bind a stored lambda to typed delegate variable '{variable.Name}' whose parameter shape the VM cannot execute");
             return;
         }
         var binding = StoredLambdaBinding.BindingOf(context, variable);
@@ -760,14 +764,23 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private static bool IsStoredLambda(AnalysisContext context, Node value) {
-        while (value is NullForgiving { Operand: { } operand })
-            value = operand;
+        while (true) {
+            if (value is NullForgiving { Operand: { } operand }) {
+                value = operand;
+                continue;
+            }
+            if (value is TypeCast { Operand: { } castOperand }) {
+                value = castOperand;
+                continue;
+            }
+            break;
+        }
         return value is Lambda || (StoredLambdaBinding.TryGet(context, value, out var stored) && stored is not null);
     }
 
-    /// <summary>True when the typed delegate cast's syntax type arguments place a modeled class in a delegate
-    /// parameter position; its CLR delegate is erased over object and the runtime cast fails closed.</summary>
-    private static bool TypedDelegateHasModeledParameter(AnalysisContext context, TypeCast typeCast) {
+    /// <summary>True when the typed delegate cast places a modeled class in a delegate parameter position, or a
+    /// returned delegate's parameter position: the CLR delegate erases over object and the runtime cast fails closed.</summary>
+    private static bool TypedDelegateHasUnsupportedShape(AnalysisContext context, TypeCast typeCast) {
         if (typeCast.TargetTypeReference is not NamedTypeReference { TypeArguments: { Count: > 0 } arguments })
             return false;
         var target = context.GetResolvedType(typeCast) ?? context.GetResolvedType(typeCast.TargetTypeReference);
@@ -776,33 +789,115 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             return false;
         var inputCount = Math.Min(invoke.Parameters.Count(), arguments.Count);
         for (var i = 0; i < inputCount; i++) {
-            if (ContainsModeledClass(context, arguments[i]))
+            if (ContainsModeledParameterShape(context, arguments[i]))
+                return true;
+        }
+        for (var i = inputCount; i < arguments.Count; i++) {
+            if (ReturnedDelegateHasModeledParameter(context, arguments[i]))
                 return true;
         }
         return false;
     }
 
-    private static bool ContainsModeledClass(AnalysisContext context, Node typeNode) {
-        ITypeDefinition? resolved;
-        try {
-            resolved = context.GetResolvedType(typeNode)
-                ?? AstTypeReferenceResolver.TryResolve(typeNode, context.Layer, context.TypeSystem);
+    private static bool ReturnedDelegateHasModeledParameter(AnalysisContext context, Node typeNode) {
+        var resolved = ResolveTypeNode(context, typeNode);
+        if (!IsDelegateDefinition(resolved) || typeNode is not NamedTypeReference { TypeArguments: { Count: > 0 } arguments })
+            return false;
+        var invoke = resolved!.Methods.FirstOrDefault(static method => string.Equals(method.Name, "Invoke", StringComparison.Ordinal));
+        if (invoke is null)
+            return false;
+        var inputCount = Math.Min(invoke.Parameters.Count(), arguments.Count);
+        for (var i = 0; i < inputCount; i++) {
+            if (ContainsModeledParameterShape(context, arguments[i]))
+                return true;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) {
-            resolved = null;
-        }
-        if (resolved is AstTypeDefinition)
-            return true;
-        foreach (var child in typeNode.Children) {
-            if (child is not null && ContainsModeledClass(context, child))
+        for (var i = inputCount; i < arguments.Count; i++) {
+            if (ReturnedDelegateHasModeledParameter(context, arguments[i]))
                 return true;
         }
         return false;
     }
+
+    private static bool ContainsModeledParameterShape(AnalysisContext context, Node typeNode) =>
+        IsModeledParameterType(ResolveTypeNode(context, typeNode));
+
+    private static bool IsModeledParameterType(ITypeDefinition? definition) =>
+        definition is AstTypeDefinition
+        || (definition is AstCollectionTypeDefinition collection && IsModeledParameterType(collection.ElementType));
+
+    private static ITypeDefinition? ResolveTypeNode(AnalysisContext context, Node typeNode) {
+        try {
+            return context.GetResolvedType(typeNode)
+                ?? AstTypeReferenceResolver.TryResolve(typeNode, context.Layer, context.TypeSystem);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) {
+            return null;
+        }
+    }
+
+    private void CheckStoredDelegateInvoke(AnalysisContext context, Node value, Node located) {
+        while (value is NullForgiving { Operand: { } operand })
+            value = operand;
+        if (value is not Invoke invoke || invoke.Delegate is not (Variable or Parameter))
+            return;
+        if (!StoredLambdaBinding.TryGet(context, invoke.Delegate, out _))
+            return;
+        var delegateType = context.GetResolvedType(invoke.Delegate)
+            ?? context.GetResolvedType(StoredLambdaBinding.BindingOf(context, invoke.Delegate));
+        var parameters = delegateType?.Methods
+            .FirstOrDefault(static method => string.Equals(method.Name, "Invoke", StringComparison.Ordinal))
+            ?.Parameters.ToArray();
+        if (parameters is null)
+            return;
+        for (var i = 0; i < invoke.Arguments.Length && i < parameters.Length; i++) {
+            if (invoke.Arguments[i] is Lambda lambda
+                && IsDelegateDefinition(parameters[i].ParameterTypeDefinition)
+                && UntypedLambdaBodyReadsParameterMember(context, lambda)) {
+                Report(context, located,
+                    "cannot invoke a typed stored delegate with an untyped lambda for its delegate parameter");
+                return;
+            }
+        }
+    }
+
+    private static bool UntypedLambdaBodyReadsParameterMember(AnalysisContext context, Lambda lambda) {
+        var untyped = lambda.Parameters.Where(static parameter => parameter.TypeReference is null).ToArray();
+        return untyped.Length > 0 && ContainsMemberOfParameter(context, lambda.Body, untyped);
+    }
+
+    private static bool ContainsMemberOfParameter(AnalysisContext context, Node node, Parameter[] parameters) {
+        if (node is Member member && ParameterOfUse(context, member.Value) is { } parameter
+            && parameters.Any(candidate => ReferenceEquals(candidate, parameter)))
+            return true;
+        foreach (var child in node.Children) {
+            if (child is not null && ContainsMemberOfParameter(context, child, parameters))
+                return true;
+        }
+        return false;
+    }
+
+    private static Parameter? ParameterOfUse(AnalysisContext context, Node value) {
+        while (value is NullForgiving { Operand: { } operand })
+            value = operand;
+        Node? bound = value switch {
+            Variable => StoredLambdaBinding.BindingOf(context, value),
+            Parameter parameter => parameter,
+            _ => null
+        };
+        if (bound is not Parameter declared)
+            return null;
+        return context.GetMetadata<ParameterBindingMetadata>(declared)?.Declaration ?? declared;
+    }
+
+    private static bool IsDelegateDefinition(ITypeDefinition? definition) =>
+        definition is not null
+        && definition.Methods.Any(static method => string.Equals(method.Name, "Invoke", StringComparison.Ordinal))
+        && definition.BaseType?.BaseType?.Name == "Delegate";
 
     private static string TypeLabel(Type? type) => type?.Name ?? "unknown";
 
     private void CheckAssign(AnalysisContext context, Assignment assignment, Member destination) {
+        CheckStoredDelegateInvoke(context, assignment.Value, assignment);
         var target = ClrTypeOf(context, destination);
         var rhs = ClrTypeOf(context, assignment.Value);
         var destDef = context.GetResolvedMember(destination)?.MemberTypeDefinition
@@ -1002,6 +1097,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     }
 
     private void CheckReturn(AnalysisContext context, Return ret) {
+        if (ret.Value is not null)
+            CheckStoredDelegateInvoke(context, ret.Value, ret);
         if (ret.Value is null or Constant { Value: null }
             || context.GetMetadata<TypeAndMemberResolver.ReturnSlotMetadata>(ret) is not { } slot
             || context.GetResolvedType(ret.Value) is not { } source)

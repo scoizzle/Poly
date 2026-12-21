@@ -826,13 +826,32 @@ public class ConversionBoundaryVmTests {
     private const string TypedDelegateProbeTypes = """
         public class Cell { public int V; public Cell() { this.V = 1; } }
         public class Money { public int V; public Money() { this.V = 7; } }
+        public interface IThing { }
+        public class Thing : IThing { public Thing() { } }
         """;
 
     [Test]
     [Arguments("System.Func<Cell, int> f = (Cell c) => c.V; return f(new Cell());")]
     [Arguments("System.Func<Money, System.Func<int, int>> mk = (Money m) => (int x) => x + 1; var g = mk(new Money()); return g(5);")]
+    [Arguments("System.Func<System.Func<string, int>, int> f = g => g(\"abc\"); return f(s => s.Length);")]
+    [Arguments("System.Func<int, System.Func<Cell, int>> mk = (int x) => (Cell c) => c.V + x; var g = mk(4); return g(new Cell());")]
+    [Arguments("System.Func<System.Func<Cell, int>> mk = () => (Cell c) => c.V + 1; var g = mk(); return g(new Cell());")]
+    [Arguments("var f = ((System.Func<Cell, int>)((Cell c) => c.V))!; return f(new Cell());")]
+    [Arguments("var f = ((System.Func<Cell, int>)((Cell c) => c.V))!; return 1;")]
+    [Arguments("var f = ((System.Func<List<Cell>, int>)((List<Cell> x) => x.Count))!; return f(new List<Cell>());")]
+    [Arguments("var f = ((System.Func<Cell?, int>)((Cell? c) => c == null ? 0 : c.V))!; return f(new Cell());")]
+    [Arguments("var f = ((System.Func<IThing, int>)((IThing t) => 1))!; return f(new Thing());")]
+    [Arguments("for (System.Func<Cell, int> f = (Cell c) => c.V; false; ) { } return 0;")]
     public async Task TypedDelegateModeledParameter_IsRefusedAtPosition(string body) =>
         await AssertTypeRefusalAtPosition(TypedDelegateProbeTypes + "\n" + With(body));
+
+    [Test]
+    [Arguments("System.Func<int, Cell> f = (int x) => new Cell(); return f(1).V;", 1L)]
+    [Arguments("System.Func<Cell> f = () => new Cell(); return f().V;", 1L)]
+    [Arguments("System.Func<object, Cell> f = (object o) => new Cell(); return f(\"x\").V;", 1L)]
+    [Arguments("System.Func<int, System.Func<System.Collections.Generic.List<Cell>, int>> mk = (int x) => (System.Collections.Generic.List<Cell> l) => l.Count + x; var g = mk(4); return g(new System.Collections.Generic.List<Cell>());", 4L)]
+    public async Task TypedDelegateModeledReturn_RunsOnBothSides(string body, long expected) =>
+        await AssertSourceAndVm(TypedDelegateProbeTypes + "\n" + With(body), expected);
 
     private const string ParamsConversionTypes = """
         public class Money { public int V; public Money() { } public static Money op_Implicit(int v) { var m = new Money(); m.V = v; return m; } }

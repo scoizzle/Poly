@@ -178,4 +178,16 @@ public class RejectedBodyFailClosedTests {
             """);
         await Assert.That(result).IsEqualTo(2L);
     }
+
+    /// <summary>Validating a called method must not renumber program-wide lambda slots.</summary>
+    [Test, Timeout(10_000)]
+    public async Task CalledMethod_WithStoredLambda_KeepsProgramLambdaIndex(CancellationToken ct) {
+        _ = ct;
+        var result = Run("""
+            class A { A() { } int M() { System.Func<int> f = () => 1; return f(); } }
+            class B { B() { } int M() { System.Func<int> f = () => 2; return f(); } }
+            new B().M();
+            """);
+        await Assert.That(result).IsEqualTo(2L);
+    }
 }

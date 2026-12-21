@@ -614,6 +614,21 @@ public static partial class AbiEmitter {
         return true;
     }
 
+    private static List<Lambda> CollectBodyLambdas(Node body) {
+        var result = new List<Lambda>();
+        void Visit(Node node) {
+            if (node is Lambda lambda) {
+                result.Add(lambda);
+                Visit(lambda.Body);
+                return;
+            }
+            foreach (var child in node.Children)
+                Visit(child);
+        }
+        Visit(body);
+        return result;
+    }
+
     private static IEnumerable<Lambda> DescendantLambdas(Node node) {
         foreach (var child in node.Children) {
             if (child is Lambda lambda)
@@ -1379,8 +1394,7 @@ public static partial class AbiEmitter {
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static AnalysisResult ValidateCallableBody(Node body, Node key, Context caller) {
-        var lambdas = new List<Lambda>();
-        CollectLambdas(body, lambdas);
+        var lambdas = CollectBodyLambdas(body);
         if (lambdas.Count > 0) {
             if (!lambdas.All(lambda => IsStoredTypedParameterlessLambda(body, lambda)))
                 throw new VmCompileRejectedException(

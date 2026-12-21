@@ -685,6 +685,14 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
                 $"cannot bind a stored lambda to typed delegate variable '{variable.Name}' whose parameter shape the VM cannot execute");
             return;
         }
+        if (assignedValue is TypeCast untypedCast
+            && IsTypedDelegateCast(context, untypedCast)
+            && StoredLambdaOf(context, untypedCast.Operand) is { } untypedLambda
+            && UntypedLambdaBodyReadsParameterMember(context, untypedLambda)) {
+            Report(context, assignment,
+                $"cannot bind an untyped-parameter stored lambda to typed delegate variable '{variable.Name}' whose body reads a parameter member");
+            return;
+        }
         var binding = StoredLambdaBinding.BindingOf(context, variable);
         var isNullLiteral = assignment.Value is Constant { Value: null };
         var rhsType = isNullLiteral ? null : ClrTypeOf(context, assignment.Value);
@@ -763,7 +771,10 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             $"cannot assign '{rhsType.Name}' to variable '{variable.Name}' (incompatible with prior '{priorType.Name}')");
     }
 
-    private static bool IsStoredLambda(AnalysisContext context, Node value) {
+    private static bool IsStoredLambda(AnalysisContext context, Node value) =>
+        StoredLambdaOf(context, value) is not null;
+
+    private static Lambda? StoredLambdaOf(AnalysisContext context, Node value) {
         while (true) {
             if (value is NullForgiving { Operand: { } operand }) {
                 value = operand;
@@ -775,7 +786,15 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             }
             break;
         }
-        return value is Lambda || (StoredLambdaBinding.TryGet(context, value, out var stored) && stored is not null);
+        if (value is Lambda lambda)
+            return lambda;
+        return StoredLambdaBinding.TryGet(context, value, out var stored) ? stored?.Lambda : null;
+    }
+
+    private static bool IsTypedDelegateCast(AnalysisContext context, TypeCast typeCast) {
+        var target = context.GetResolvedType(typeCast) ?? context.GetResolvedType(typeCast.TargetTypeReference);
+        return target is not null
+            && target.Methods.Any(static method => string.Equals(method.Name, "Invoke", StringComparison.Ordinal));
     }
 
     /// <summary>True when the typed delegate cast places a modeled class in a delegate parameter position, or a

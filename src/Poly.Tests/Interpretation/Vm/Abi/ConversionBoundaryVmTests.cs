@@ -842,6 +842,7 @@ public class ConversionBoundaryVmTests {
     [Arguments("var f = ((System.Func<Cell?, int>)((Cell? c) => c == null ? 0 : c.V))!; return f(new Cell());")]
     [Arguments("var f = ((System.Func<IThing, int>)((IThing t) => 1))!; return f(new Thing());")]
     [Arguments("for (System.Func<Cell, int> f = (Cell c) => c.V; false; ) { } return 0;")]
+    [Arguments("System.Func<string, int> f = s => s.Length; return f(\"abc\");")]
     public async Task TypedDelegateModeledParameter_IsRefusedAtPosition(string body) =>
         await AssertTypeRefusalAtPosition(TypedDelegateProbeTypes + "\n" + With(body));
 

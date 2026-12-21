@@ -1,5 +1,6 @@
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.Interpretation.Analysis.ConstantFolding;
 
 namespace Poly.Interpretation.Analysis.Semantics;
 
@@ -1045,7 +1046,9 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
                 || ConvertsImplicitlyTo(context, PeelNullable(context, right), underlying)
                 ? left
                 : right;
-        if (ConvertsImplicitlyTo(context, right, underlying))
+        var constant = ConversionRules.ConstantValueOf(context, coal.RightHandValue)
+            ?? ConstantFoldingPass.EvaluateConstant(context, coal.RightHandValue);
+        if (ConvertsImplicitlyTo(context, right, underlying, constant))
             return underlying;
         if (ConvertsImplicitlyTo(context, underlying, right))
             return right;

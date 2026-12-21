@@ -60,7 +60,7 @@ public static partial class AbiEmitter {
             var memberTypeDef = resolved.MemberTypeDefinition;
             var clrMemberType = memberTypeDef.GetRuntimeType();
             var compoundExplicit = ctx.Analysis is { } analysis
-                && CompoundAssignmentConversion.AllowsExplicitResult(a, analysis, analysis.TypeSystem);
+                && CompoundAssignmentConversion.Classify(a, analysis, analysis.TypeSystem) is CompoundConversionKind.Explicit;
             var writeValue = clrMemberType is not null
                 && Nullable.GetUnderlyingType(clrMemberType) is { } memberUnderlying
                 ? NullableMemberWrite(a.Value, valueSlot.RingSlot, clrMemberType, memberUnderlying, compoundExplicit, ctx)

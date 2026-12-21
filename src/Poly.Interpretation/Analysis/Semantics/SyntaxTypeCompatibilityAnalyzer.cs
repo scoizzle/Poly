@@ -753,14 +753,16 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             ?? (target is null ? null : context.TypeSystem.ClrDefinitionOf(target));
         var srcDef = context.GetResolvedType(context.GetEffectiveNode(assignment.Value))
             ?? (rhs is null ? null : context.TypeSystem.ClrDefinitionOf(rhs));
+        if (assignment.IsCompound) {
+            if (destDef is not null
+                && CompoundAssignmentConversion.Classify(assignment, context, context.TypeSystem) is CompoundConversionKind.None)
+                Report(context, assignment,
+                    $"compound assignment cannot convert the operator result to '{destination.MemberName}'");
+            return;
+        }
         if (destDef is null || srcDef is null) return;
         if (assignment.Value is Constant { Value: null } && AcceptsNull(destDef))
             return;
-        if (assignment.IsCompound && !CompoundAssignmentConversion.AllowsExplicitResult(assignment, context, context.TypeSystem)) {
-            Report(context, assignment,
-                $"compound assignment cannot convert the operator result to '{destination.MemberName}' (type '{destDef.Name}')");
-            return;
-        }
         if (destDef.IsAssignableFrom(srcDef, context.TypeSystem)) {
             RewriteAssignmentConversion(context, assignment, destDef, srcDef);
             return;
@@ -776,7 +778,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
                 $"cannot assign '{rhs?.Name ?? srcDef.Name}' to '{destination.MemberName}' (type '{target?.Name ?? destDef.Name}')");
             return;
         }
-        if (!assignment.IsCompound && IsIntegralShape(ShapeOf(context.TypeSystem, srcDef))
+        if (IsIntegralShape(ShapeOf(context.TypeSystem, srcDef))
             && IsIntegralShape(ShapeOf(context.TypeSystem, destDef))) {
             Report(context, assignment,
                 $"cannot assign '{rhs?.Name ?? srcDef.Name}' to '{destination.MemberName}' (type '{target?.Name ?? destDef.Name}')");

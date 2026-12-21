@@ -266,6 +266,7 @@ public static partial class AbiEmitter {
         internal AstTypeDefinition? ClosedOwnerType { get; set; }
         /// <summary>The resolved return type of the AST caller being compiled; a nullable
         /// return normalizes its word to the boxed-handle shape in <c>EmitReturn</c>.</summary>
+        internal Dictionary<Lambda, int> LambdaIndexMap { get; set; } = new(ReferenceEqualityComparer.Instance);
         internal Type? DeclaredReturnType { get; set; }
         /// <summary>The callable's declared return type syntax, when it is a member body.</summary>
         internal Node? DeclaredReturnSyntax { get; set; }

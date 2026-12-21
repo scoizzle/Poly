@@ -82,6 +82,42 @@ public class PolySurfaceV2Tests {
         });
     }
 
+    /// <summary>
+    /// #1235: the host constructs a fresh tool instance per call, so exported files are tracked by
+    /// the session store; closing the workspace over the real stdio host deletes them.
+    /// </summary>
+    [Test]
+    public async Task StdioSurface_ClosingWorkspaceDeletesExportedTempFiles() {
+        await WithStdioServerAsync(async call => {
+            var created = await call("poly_workspace", new Dictionary<string, object?> { ["name"] = "Leak" });
+            var handle = created["result"]!["structuredContent"]!["state"]!["workspace"]!.GetValue<string>();
+            var big = "domain Leak\n" + string.Concat(Enumerable.Range(0, 60).Select(i =>
+                $"Entity{i}: entity {{\n  Name{i}: Text\n  Total{i}: Number range(0, 100)\n}}\n"));
+            var defined = await call("poly_define", new Dictionary<string, object?> { ["workspace"] = handle, ["poly"] = big });
+            await Assert.That(defined["result"]!["structuredContent"]!["ok"]!.GetValue<bool>()).IsTrue();
+
+            var file = await call("poly_export", new Dictionary<string, object?> {
+                ["workspace"] = handle,
+                ["format"] = "csharp",
+                ["inline"] = false,
+            });
+            var path = file["result"]!["structuredContent"]!["data"]!["path"]!.GetValue<string>();
+            try {
+                await Assert.That(File.Exists(path)).IsTrue();
+
+                var closed = await call("poly_workspace", new Dictionary<string, object?> {
+                    ["op"] = "close",
+                    ["workspace"] = handle,
+                });
+                await Assert.That(closed["result"]!["structuredContent"]!["ok"]!.GetValue<bool>()).IsTrue();
+                await Assert.That(File.Exists(path)).IsFalse();
+            }
+            finally {
+                File.Delete(path);
+            }
+        });
+    }
+
     private static string TextOf(JsonNode response) =>
         response["result"]!["content"]![0]!["text"]!.GetValue<string>();
 

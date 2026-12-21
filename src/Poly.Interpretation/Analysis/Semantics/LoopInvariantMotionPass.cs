@@ -1,5 +1,5 @@
-using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Analysis.Semantics;
@@ -61,11 +61,11 @@ public sealed class LoopInvariantMotionPass : INodeAnalyzer {
         foreach (var group in groups.Values) {
             if (declared + added + temps.Count + 1 > LocalLimit)
                 break;
-            var temp = new Variable("li" + state.Next++);
+            var (temp, store) = NodeExtensions.NewTempAssignment("li" + state.Next++, group[0]);
             temps.Add(temp);
             if (context.GetResolvedType(group[0]) is { } type)
                 context.SetResolvedType(temp, type);
-            stores.Add(new Assignment(temp, group[0]));
+            stores.Add(store);
             foreach (var occurrence in group)
                 subst[occurrence] = temp;
         }

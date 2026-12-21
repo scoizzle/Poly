@@ -1,7 +1,7 @@
-using Poly.Introspection.CommonLanguageRuntime;
-using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
+using Poly.Introspection.CommonLanguageRuntime;
 
 namespace Poly.Interpretation.Analysis.Semantics;
 
@@ -77,13 +77,13 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
 
         var temps = new List<Variable>();
         var subst = new Dictionary<Node, Node>(ReferenceEqualityComparer.Instance);
-        var stores = new List<(Variable Temp, Node First)>();
+        var stores = new List<(Variable Temp, Node First, Assignment Store)>();
         foreach (var group in groups) {
-            var temp = new Variable("te" + temps.Count);
+            var (temp, store) = NodeExtensions.NewTempAssignment("te" + temps.Count, group[0]);
             temps.Add(temp);
             if (context.GetResolvedType(group[0]) is { } type)
                 context.SetResolvedType(temp, type);
-            stores.Add((temp, group[0]));
+            stores.Add((temp, group[0], store));
             foreach (var occurrence in group)
                 subst[occurrence] = temp;
         }
@@ -154,16 +154,16 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
     }
 
     private static Node PlaceStores(
-        AnalysisContext context, Node node, Dictionary<Node, Node> subst, List<(Variable Temp, Node First)> stores) {
+        AnalysisContext context, Node node, Dictionary<Node, Node> subst, List<(Variable Temp, Node First, Assignment Store)> stores) {
         if (node is And and) {
             var rightStores = stores.Where(store => Contains(and.RightHandValue, store.First)).ToList();
             var leftStores = stores.Where(store => Contains(and.LeftHandValue, store.First)).ToList();
             var right = PlaceStores(context, and.RightHandValue, subst, rightStores);
             if (rightStores.Count > 0)
-                right = new Block([.. rightStores.Select(store => new Assignment(store.Temp, store.First)), right]);
+                right = new Block([.. rightStores.Select(store => store.Store with { Id = NodeId.NewId() }), right]);
             var left = PlaceStores(context, and.LeftHandValue, subst, leftStores);
             if (leftStores.Count > 0)
-                left = new Block([.. leftStores.Select(store => new Assignment(store.Temp, store.First)), left]);
+                left = new Block([.. leftStores.Select(store => store.Store with { Id = NodeId.NewId() }), left]);
             return Stamp(context, node, new And(left, right));
         }
         return Rebuild(context, node, subst);
@@ -233,12 +233,12 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
         var subst = new Dictionary<Node, Node>(ReferenceEqualityComparer.Instance);
         var stores = new List<Node>();
         foreach (var group in groups) {
-            var temp = new Variable("av" + temps.Count);
+            var (temp, store) = NodeExtensions.NewTempAssignment("av" + temps.Count, group[0]);
             temps.Add(temp);
             if (context.GetResolvedType(group[0]) is { } type)
                 context.SetResolvedType(temp, type);
             // The original node keeps its analyzed type. A clone would not.
-            stores.Add(new Assignment(temp, group[0]));
+            stores.Add(store);
             foreach (var occurrence in group)
                 subst[occurrence] = temp;
         }

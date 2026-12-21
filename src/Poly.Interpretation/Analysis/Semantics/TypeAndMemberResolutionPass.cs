@@ -1,13 +1,13 @@
-using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.Interpretation.Analysis.ConstantFolding;
 
 namespace Poly.Interpretation.Analysis.Semantics;
 
 using Poly.AbstractSyntax.Nodes;
+using Poly.Interpretation.Vm.Abi;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
-using Poly.Interpretation.Vm.Abi;
 
 /// <summary>Resolves both types and member references for all AST nodes.
 /// Merged from the former separate TypeResolver + MemberResolver passes
@@ -108,11 +108,6 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
 
         this.AnalyzeChildren(context, node);
 
-        // A const local's use in a coalesce needs its constant before the folding pass
-        // stamps it; evaluate the declared initializer through the one folding evaluator.
-        if (node is Assignment { Destination: Variable { IsConst: true } variable } constantAssignment)
-            StampConstLocal(context, variable, constantAssignment.Value);
-
         // A block's or lambda's yield can only be typed once its children are: the
         // declaration a tail reads may be assigned inside a nested loop/block. The
         // pre-order pass above resolves structure; this settles the yield.
@@ -122,12 +117,11 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             context.SetResolvedType(lambda, lambdaType);
     }
 
-    /// <summary>Early constant metadata for a single-write <c>const</c> local. Resolution
-    /// asks for the constant of a coalesce right operand before the folding pass runs;
-    /// the declared initializer is evaluated through the same folding evaluator, so the
-    /// one constant row still decides every conversion.</summary>
+    /// <summary>The one owner of a single-write <c>const</c> local's constant metadata,
+    /// stamped during resolution with the declared type. The folding pass and every
+    /// conversion lookup read this fact.</summary>
     private static void StampConstLocal(
-        AnalysisContext context, Variable variable, Node initializer, ITypeDefinition? resolvedType = null) {
+        AnalysisContext context, Variable variable, Node initializer) {
         if (!variable.IsConst
             || context.GetMetadata<ConstantValueMetadata>(variable) is not null
             || context.GetMetadata<VariableAnalysisMetadata>(variable) is not { } variableMeta
@@ -135,8 +129,6 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             || !variableMeta.AssignmentCount.TryGetValue(variable, out var writes)
             || writes != 1)
             return;
-        if (resolvedType is not null)
-            context.SetResolvedType(initializer, resolvedType);
         if (ConstantFoldingPass.EvaluateConstant(context, initializer) is { } constantValue)
             context.SetMetadata(variable, new ConstantValueMetadata(constantValue));
     }
@@ -930,7 +922,7 @@ internal sealed class TypeAndMemberResolver : INodeAnalyzer {
             if (resolved != null)
                 context.SetResolvedType(v, resolved);
             if (initializer is not null)
-                StampConstLocal(context, v, initializer, resolved);
+                StampConstLocal(context, v, initializer);
             // A stored lambda's shape and its quotability both live on the
             // declaration; each use projects through the binding.
             ApplyStoredLambdaBinding(context, block, v);

@@ -1,0 +1,2 @@
+M:Poly.AbstractSyntax.Nodes.Assignment.#ctor(Poly.AbstractSyntax.Node,Poly.AbstractSyntax.Node);AST rewriters rebuild an existing Assignment with `with` (a fresh Assignment drops IsCompound); analysis temp stores use NodeExtensions.NewTempAssignment
+M:Poly.AbstractSyntax.NodeExtensions.Assign(Poly.AbstractSyntax.Node,Poly.AbstractSyntax.Node);a generic assignment helper cannot preserve IsCompound when rebuilding an existing Assignment; use `with`, or NodeExtensions.NewTempAssignment for a fresh temp store

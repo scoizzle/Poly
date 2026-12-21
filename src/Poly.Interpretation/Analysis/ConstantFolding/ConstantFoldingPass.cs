@@ -2,12 +2,12 @@ using System.Globalization;
 using System.Numerics;
 using System.Reflection;
 
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
-using Poly.AbstractSyntax.Analysis;
-using Poly.AbstractSyntax;
-using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Analysis.ConstantFolding;
 
@@ -43,16 +43,9 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             return;
         }
 
-        // Post-order traversal: analyze children first, then fold parent
+        // Post-order traversal: analyze children first, then fold parent. A const local's
+        // constant is already stamped by resolution with its declared type; this pass reads it.
         this.AnalyzeChildren(context, node);
-
-        if (node is Assignment { Destination: Variable { IsConst: true } variable } assignment
-            && context.GetMetadata<VariableAnalysisMetadata>(variable) is { } variableMeta
-            && variableMeta.VariableDeclarationScope.ContainsKey(variable)
-            && variableMeta.AssignmentCount.TryGetValue(variable, out var writes) && writes == 1) {
-            if (ConstantDeclarationValue(context, assignment.Value) is { } constantValue)
-                context.SetMetadata(variable, new ConstantValueMetadata(constantValue));
-        }
 
         // Try to fold this node if all operands are constants
         var foldedValue = TryFold(context, node);
@@ -87,19 +80,6 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             TypeReference t => LastNameSegment(t.TypeName),
             _ => null
         };
-    }
-
-    /// <summary>The typed constant a `const` declaration initializes with. The reader wraps typed
-    /// initializers in a cast to the declared type; nested casts (an explicit cast inside a typed
-    /// declaration) and the declared type conversion both apply before the value is the constant.</summary>
-    private object? ConstantDeclarationValue(AnalysisContext context, Node value) {
-        if (value is TypeCast cast) {
-            if (ConstantDeclarationValue(context, cast.Operand) is not { } operandValue)
-                return null;
-            return CastConstantValue(context, cast, operandValue);
-        }
-        var folded = GetConstantValue(context, value);
-        return folded.HasValue ? folded.Value : null;
     }
 
     private static object? CastConstantValue(AnalysisContext context, TypeCast cast, object value) =>
@@ -161,13 +141,9 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         if (ConversionRules.ConstantValueOf(provider, node) is { } constant)
             return constant;
         if (node is TypeCast cast) {
-            if (CastTargetOf(provider, cast) is not null) {
-                if (EvaluateConstant(provider, cast.Operand) is { } operandValue)
-                    return CastConstantValue(provider, cast, operandValue);
-                return null;
-            }
-            if (provider is AnalysisContext context)
-                return new ConstantFoldingPass().ConstantDeclarationValue(context, node);
+            if (CastTargetOf(provider, cast) is not null
+                && EvaluateConstant(provider, cast.Operand) is { } operandValue)
+                return CastConstantValue(provider, cast, operandValue);
             return null;
         }
         if (provider is AnalysisContext analysis)

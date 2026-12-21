@@ -278,6 +278,18 @@ public static class NodeExtensions {
     /// <returns>An <see cref="Assignment"/> operator.</returns>
     public static Assignment Assign(this Node destination, Node value) => new Assignment(destination, value);
 
+    /// <summary>
+    /// Creates a fresh temporary local and its store assignment. This is the only assignment
+    /// construction analysis passes may use: rebuild an existing assignment with <c>with</c>
+    /// so init-only flags such as <see cref="Assignment.IsCompound"/> survive.
+    /// </summary>
+    public static (Variable Temp, Assignment Store) NewTempAssignment(string name, Node value) {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
+        var temp = new Variable(name);
+        return (temp, new Assignment(temp, value));
+    }
+
     #endregion
 
     #region Lambda and Invocation

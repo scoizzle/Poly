@@ -297,13 +297,9 @@ public sealed partial class MinimalApiGenerator {
         var conflictBody = new List<Node>();
         foreach (var column in uniqueColumns) {
             var current = new Member(created, column.Name);
-            // The port's own key encoding (DbContextGenerator.Keys): a string compares directly, any other
-            // column through its ToString, so a numeric or temporal key is named as the guard names it.
-            Node comparison = string.Equals(column.ClrTypeName, "string", StringComparison.Ordinal)
-                ? new Equal(new Member(row, column.Name), current)
-                : new Equal(
-                    new Invoke(new Member(new Member(row, column.Name), "ToString")),
-                    new Invoke(new Member(current, "ToString")));
+            // Both sides are the entity's CLR property, so EF translates the equality through the
+            // provider's type mapping and value converters (the port's canonical text is only its key).
+            Node comparison = new Equal(new Member(row, column.Name), current);
             conflictBody.Add(new IfStatement(
                 new Await(new Invoke(
                     new Member(new Member(new TypeReference("db"), Pluralize(entity.Name)), "AnyAsync"),

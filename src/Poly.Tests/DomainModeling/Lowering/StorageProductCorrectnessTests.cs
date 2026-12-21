@@ -273,6 +273,32 @@ public class StorageProductCorrectnessTests {
         await Assert.That(diagnostics.All(d => d.Placed)).IsTrue();
     }
 
+    [Test]
+    public async Task BinaryUnique_AssignEncodesTheSameCanonicalKeyAsCreate() {
+        var (_, _, exec) = EvolvedDomain.Executable("""
+            domain Lab
+            uses persistence
+            Blob: entity {
+              Name: Text
+              Data: Binary unique
+              Put: action (d: Binary) { assign Data to d }
+            }
+            """);
+        var a = exec.Create("Blob", new Dictionary<string, object?> { ["Name"] = "a", ["Data"] = new byte[] { 1, 2, 3 } });
+        var b = exec.Create("Blob", new Dictionary<string, object?> { ["Name"] = "b", ["Data"] = new byte[] { 4, 5, 6 } });
+        await Assert.That(a.Succeeded).IsTrue().Because(a.Error ?? "");
+        await Assert.That(b.Succeeded).IsTrue().Because(b.Error ?? "");
+
+        var duplicate = exec.Invoke(b.Instance!, "Put", new Dictionary<string, object?> { ["d"] = new byte[] { 1, 2, 3 } });
+        await Assert.That(duplicate.Succeeded).IsFalse();
+        await Assert.That(duplicate.Error).Contains("Unique constraint violated");
+
+        var c = exec.Create("Blob", new Dictionary<string, object?> { ["Name"] = "c", ["Data"] = new byte[] { 7, 8, 9 } });
+        await Assert.That(c.Succeeded).IsTrue().Because(c.Error ?? "");
+        var fresh = exec.Invoke(c.Instance!, "Put", new Dictionary<string, object?> { ["d"] = new byte[] { 10, 11 } });
+        await Assert.That(fresh.Succeeded).IsTrue().Because(fresh.Error ?? "");
+    }
+
     private sealed class IncompleteMapLibrary : IDomainLibrary {
         public string Id => "incomplete";
 

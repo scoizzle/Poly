@@ -459,14 +459,25 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
     }
 
     private static string TypeNameOf(Node type) => type switch {
-        NamedTypeReference named => named.TypeName,
-        TypeReference reference => ShortName(reference.TypeName),
+        NamedTypeReference named => CanonicalClrTypeName(named.TypeName),
+        TypeReference reference => CanonicalClrTypeName(reference.TypeName),
         _ => type.ToString() ?? "",
     };
 
-    private static string ShortName(string name) {
+    private static string CanonicalClrTypeName(string name) {
         var dot = name.LastIndexOf('.');
-        return dot < 0 ? name : name[(dot + 1)..];
+        var shortName = dot < 0 ? name : name[(dot + 1)..];
+        return shortName switch {
+            "String" => "string",
+            "Int32" => "int",
+            "Int64" => "long",
+            "Boolean" => "bool",
+            "Single" => "float",
+            "Double" => "double",
+            "Decimal" => "decimal",
+            "Byte[]" => "byte[]",
+            _ => shortName,
+        };
     }
 
     private static bool IsString(Node? type) => type switch {

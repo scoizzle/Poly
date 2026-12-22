@@ -20,9 +20,14 @@ internal readonly record struct PlSqlReason(CoverageEntryKind Kind, string Code,
     public static PlSqlReason MissingBody { get; } = new(CoverageEntryKind.MemberNotUnderstood, "PLSQL0110", "subprogram without a body");
     public static PlSqlReason DynamicSql { get; } = new(CoverageEntryKind.ConstructNotWalked, "PLSQL0201", "dynamic SQL");
 
+    public static PlSqlReason AnalyticFunction { get; } = new(CoverageEntryKind.ConstructNotWalked, "PLSQL0203", "analytic function");
+
     /// <summary>A name that nothing read here declares, or a declared type Poly does not model.</summary>
     public static PlSqlReason Unresolved(string construct) => new(CoverageEntryKind.ReferenceUnresolved, "PLSQL0301", construct);
     public static PlSqlReason OverloadUndecided { get; } = new(CoverageEntryKind.ConstructNotWalked, "PLSQL0302", "call without one matching signature");
+    /// <summary>A row whose values are not one for each target.</summary>
+    public static PlSqlReason ValueCount { get; } = new(CoverageEntryKind.ConstructNotWalked, "PLSQL0302", "values that do not match their targets");
+    public static PlSqlReason MayBeColumn { get; } = new(CoverageEntryKind.ReferenceUnresolved, "PLSQL0303", "name that may be a column");
     public static PlSqlReason NoConversion(string construct) => new(CoverageEntryKind.ConstructNotWalked, "PLSQL0304", construct);
     /// <summary>Oracle's documentation contradicts itself (<see cref="OracleContested"/>).</summary>
     public static PlSqlReason ContestedConversion(string construct) => new(CoverageEntryKind.ConstructNotWalked, "PLSQL0305", construct);
@@ -30,9 +35,10 @@ internal readonly record struct PlSqlReason(CoverageEntryKind Kind, string Code,
     public static PlSqlReason Untyped { get; } = new(CoverageEntryKind.ConstructNotWalked, "PLSQL0901", "expression without a type");
 
     /// <summary>
-    /// Every SQL form is an entry, because the reader finds its extent and does not parse it. INTERIM RULE: P13b parses
-    /// single-table and joined statements and P13c the cursor forms, FORALL and subqueries, each from the form's own
-    /// tokens; the last of them removes this method. MERGE stays outside v1.
+    /// SQL that is an entry as a whole: a cursor's query, OPEN, FETCH, CLOSE, FORALL, and a statement with a form that this
+    /// reader has no rows for. INTERIM RULE: P13c reads the cursor forms, FORALL, and the parts of <see cref="Subquery"/>,
+    /// <see cref="BulkCollect"/> and <see cref="Returning"/>. For good stay WITH, set operators, inline views, hierarchical queries,
+    /// PIVOT, MODEL and MERGE.
     /// </summary>
     public static PlSqlReason UnparsedSql(PlSqlSqlKeyword keyword) => keyword switch {
         PlSqlSqlKeyword.Merge => new(CoverageEntryKind.ConstructNotWalked, "PLSQL0202", "MERGE"),
@@ -47,6 +53,12 @@ internal readonly record struct PlSqlReason(CoverageEntryKind Kind, string Code,
         PlSqlSqlKeyword.ForAll => Sql("FORALL"),
         PlSqlSqlKeyword.CursorName => Sql("cursor FOR loop"),
     };
+
+    // Parts of a statement that is read around them.
+    public static PlSqlReason Subquery { get; } = Sql("subquery");
+    public static PlSqlReason BulkCollect { get; } = Sql("BULK COLLECT");
+    public static PlSqlReason Returning { get; } = Sql("RETURNING");
+    public static PlSqlReason RemoteObject { get; } = Sql("remote object");
 
     private static PlSqlReason Sql(string construct) => new(CoverageEntryKind.ConstructNotWalked, "PLSQL0204", construct);
 

@@ -223,4 +223,34 @@ internal static class PlSqlFixtures {
         END sql_forms;
         /
         """;
+
+    /// <summary>Every form of SELECT INTO, INSERT, UPDATE and DELETE, over the tables of the schema fixture and one that none has.</summary>
+    public const string Statements = """
+        CREATE PACKAGE BODY statements IS
+          n NUMBER; s VARCHAR2(10); d DATE; code NUMBER; r customers%ROWTYPE; TYPE lst IS TABLE OF NUMBER; l lst;
+          PROCEDURE reads IS
+          BEGIN
+            SELECT DISTINCT c.cust_id AS id, code nm, 'x' INTO s, n, s FROM hr.customers c WHERE c.code = 1 AND created_on < s
+              GROUP BY c.cust_id, code HAVING COUNT(*) > '1' AND COUNT(DISTINCT nick) = 2 ORDER BY id DESC NULLS LAST, nm + 1;
+            SELECT * INTO r FROM customers FOR UPDATE OF customers.code, nick WAIT 5;
+            SELECT c.*, ROWNUM INTO n, n, s, s, s, l(1) FROM customers c, dual WHERE c.code(+) = dummy FOR UPDATE SKIP LOCKED;
+            SELECT a.code INTO n FROM customers a INNER JOIN customers b ON a.code = b.cust_id LEFT OUTER JOIN customers USING (code, nick) CROSS JOIN dual;
+            SELECT a.x INTO n FROM nowhere PARTITION (p1) SAMPLE BLOCK (10) a FULL JOIN elsewhere@far b ON a.x = b.y RIGHT JOIN dual ON code = '1';
+            SELECT code BULK COLLECT INTO l FROM customers WHERE code IN (SELECT 1 FROM dual) AND (code, nick) = (SELECT 1, 2 FROM dual);
+            SELECT SUM(code) OVER (ORDER BY code), EXTRACT(YEAR FROM created_on), sq.NEXTVAL, f@far(code + 1) INTO n, n, s, s FROM customers;
+          END reads;
+          PROCEDURE writes IS
+          BEGIN
+            INSERT INTO customers (cust_id, code) VALUES ('7', DEFAULT) RETURNING code INTO n;
+            INSERT INTO customers VALUES r;
+            INSERT INTO customers (code) SELECT cust_id FROM customers WHERE NOT EXISTS (SELECT 1 FROM dual);
+            UPDATE customers SET code = 7, (balance, nick) = (SELECT 1, 2 FROM dual), created_on = s WHERE cust_id = '100';
+            UPDATE customers c SET ROW = r WHERE CURRENT OF cur;
+            DELETE FROM customers WHERE code LIKE 1 OR code NOT BETWEEN 1 AND n;
+            DELETE nowhere WHERE code = 1;
+            s := d;
+          END writes;
+        END statements;
+        /
+        """;
 }

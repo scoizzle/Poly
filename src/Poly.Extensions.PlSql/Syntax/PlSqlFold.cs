@@ -7,7 +7,7 @@ using Match = Poly.Grammar.MatchResult<Poly.Extensions.PlSql.Syntax.PlSqlToken, 
 namespace Poly.Extensions.PlSql.Syntax;
 
 /// <summary>Builds the syntax forms from matches of <see cref="PlSqlGrammar"/>. A row it does not know is a defect, so it throws.</summary>
-internal static class PlSqlFold {
+internal static partial class PlSqlFold {
     public static TokenRange RangeOf(Match match) => new(match.Tokens[0].Index, match.Tokens[^1].Index + 1);
 
     private static UnreachableException Unknown(Match match) => new($"No fold for the row '{match.RuleName}/{match.PatternName}'.");
@@ -99,6 +99,10 @@ internal static class PlSqlFold {
     }
 
     private static PlSqlExpression Comparison(Match match) {
+        if (match.PatternName is "in-query" or "row-in-query" or "row-query") {
+            return new PlSqlQueryComparison(RangeOf(match), match.PatternName == "in-query" ? [Expression(match.Children[0])] : ExpressionList(match.Children[0]),
+                Unread(Child(match, "unread-query")));
+        }
         var operand = Expression(match.Children[0]);
         if (match.PatternName == "value")
             return operand;
@@ -137,6 +141,8 @@ internal static class PlSqlFold {
                 Optional(match, "case-else", ExpressionIn)),
             "cast" => new PlSqlCast(range, ExpressionIn(match), Type(Child(match, "type"))),
             "designator" => Designator(match.Children[0]),
+            "outer-join" => new PlSqlOuterJoinOperand(range, Designator(match.Children[0])),
+            "unread" or "unread-query" => Unread(match.Children[0]),
             _ => throw Unknown(match),
         };
     }
@@ -147,16 +153,16 @@ internal static class PlSqlFold {
     private static PlSqlExpression Designator(Match match) {
         var head = match.Tokens[0];
         var start = head.Index;
-        PlSqlExpression target = head.Kind == PlSqlTokenKind.Bind
+        PlSqlExpression target = match.PatternName == "remote" ? Unread(match.Children[0]) : head.Kind == PlSqlTokenKind.Bind
             ? new PlSqlBindExpression(new(start, start + 1), head.Folded())
             : new PlSqlNameExpression(new(start, start + 1), Name(head));
-        foreach (var suffix in match.Children) {
+        foreach (var suffix in match.Children.Where(static child => child.RuleName == "suffix")) {
             var range = new TokenRange(start, RangeOf(suffix).End);
             target = suffix.PatternName switch {
                 "member" => new PlSqlMemberAccess(range, target, Name(suffix)),
                 "attribute" => new PlSqlAttributeAccess(range, target, Name(suffix)),
-                "no-arguments" => new PlSqlCallOrIndex(range, target, []),
-                "arguments" => new PlSqlCallOrIndex(range, target, List(suffix, "argument", "next-argument", Argument)),
+                "no-arguments" or "all-rows" => new PlSqlCallOrIndex(range, target, []),
+                "arguments" or "quantified" => new PlSqlCallOrIndex(range, target, List(suffix, "argument", "next-argument", Argument)),
                 _ => throw Unknown(suffix),
             };
         }

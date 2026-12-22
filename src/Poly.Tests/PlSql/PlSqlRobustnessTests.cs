@@ -9,6 +9,7 @@ using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 using Poly.Tests.PlSql.Syntax;
 
+using static Poly.Tests.PlSql.PlSqlSchemaFixture;
 using static Poly.Tests.PlSql.PlSqlSourcePackage;
 
 namespace Poly.Tests.PlSql;
@@ -42,7 +43,7 @@ public class PlSqlRobustnessTests {
         /
         """;
 
-    private static string[] Fixtures { get; } = [PlSqlFixtures.Demo, PlSqlFixtures.Everything, PlSqlFixtures.Context, PlSqlFixtures.Sql, Names];
+    private static string[] Fixtures { get; } = [PlSqlFixtures.Demo, PlSqlFixtures.Everything, PlSqlFixtures.Context, PlSqlFixtures.Sql, PlSqlFixtures.Statements, Names];
 
     private static async Task HasNoGap(IngestResult result, string because) =>
         await Assert.That(result.Coverage.Entries.Where(static entry => entry.Code == "PLSQL0901").Select(Line)).IsEmpty().Because(because);
@@ -50,9 +51,10 @@ public class PlSqlRobustnessTests {
     [Test]
     public async Task Ingest_EveryFixture_StatesOnlyConversionsOfTheTypeSystem() {
         foreach (var fixture in Fixtures) {
-            var result = Read(fixture);
-            await HasNoGap(result, fixture);
-            foreach (var fact in result.Conversions) {
+            var results = new[] { Read(fixture), ReadWith(fixture, [("s.sql", PlSqlSchemaFixture.Ddl)]) };
+            foreach (var result in results)
+                await HasNoGap(result, fixture);
+            foreach (var fact in results.SelectMany(static result => result.Conversions)) {
                 // The rule throws for a pair that Oracle does not convert.
                 var (category, traits) = OracleTypeSystem.Shared.Rule<IConversionCategoryRule>()!.Categorize(
                     new ConversionMetadata(new Constant(0), OracleTypes.T(fact.SourceType), OracleTypes.T(fact.TargetType), fact.Kind, fact.IsImplicit), OracleTypeSystem.Shared);
@@ -68,9 +70,11 @@ public class PlSqlRobustnessTests {
             var tokens = PlSqlSourceSet.Read([("a.sql", fixture)]).Documents[0].Tokens;
             using var package = new PlSqlSourcePackage(("a.sql", fixture));
             var path = Path.Combine(package.Root, "a.sql");
+            var schema = PlSqlSchemaFixture.Write(package, ("s.sql", PlSqlSchemaFixture.Ddl));
             foreach (var token in tokens) {
                 await File.WriteAllTextAsync(path, fixture.Remove(token.Start, token.Length));
                 await HasNoGap(package.Ingest(), $"without '{token.Text}' at {token.Start}");
+                await HasNoGap(package.Ingest(references: schema), $"with a schema and without '{token.Text}' at {token.Start}");
             }
         }
     }

@@ -31,6 +31,25 @@ internal enum PlSqlTokenKind {
     Unterminated,
     Unknown,
 
+    // Only the matcher sees these, and only in a SQL statement: PlSqlReader gives them to tokens that it found by their
+    // surroundings, because the table cannot look behind or balance what it does not know.
+    /// <summary>The first token of a subquery, with the EXISTS or ANY before it.</summary>
+    UnreadQuery,
+    /// <summary>The first token of an expression the table has no row for, such as an analytic function.</summary>
+    UnreadExpression,
+    /// <summary>The first token of a RETURNING or BULK COLLECT clause.</summary>
+    UnreadClause,
+    /// <summary>Every other token of the three before.</summary>
+    UnreadRest,
+    /// <summary>The <c>@</c> of a remote object.</summary>
+    RemoteMark,
+    /// <summary>The <c>(</c> of <c>(+)</c>.</summary>
+    OuterJoinMark,
+    /// <summary>The <c>*</c> of <c>COUNT(*)</c>.</summary>
+    AllRowsMark,
+    /// <summary>The DISTINCT, UNIQUE or ALL that starts an aggregate's argument.</summary>
+    QuantifierMark,
+
     Assign, Arrow, DotDot, Power, Concat, LabelOpen, LabelClose,
     Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual,
     Percent, At, Plus, Minus, Star, Slash, LeftParen, RightParen, Comma, Semicolon, Dot,

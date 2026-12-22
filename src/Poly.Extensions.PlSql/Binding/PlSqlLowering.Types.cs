@@ -43,7 +43,7 @@ internal sealed partial class PlSqlLowering {
     };
 
     /// <summary>A cursor's %ROWTYPE, and the one place that decides it. INTERIM RULE: without a RETURN only its query says it, and
-    /// until P13b and P13c read queries it is unresolved, which the query's own entry (PLSQL0204) explains.</summary>
+    /// until P13c reads the query it is unresolved, which the query's own entry (PLSQL0204) explains.</summary>
     private ITypeDefinition RowTypeOf(PlSqlCursorSymbol cursor) => cursor.RowType.Resolve(() =>
         cursor.Cursor.ReturnType is not { } type ? PlSqlUnresolved.Type : AsRow(Resolve(type, cursor.Scope), cursor.Name))
         ?? Refuse(cursor.Scope, cursor.Cursor.Range, "type that depends on itself");

@@ -43,6 +43,8 @@ public class PlSqlReaderContextTests {
     [Arguments("CASE loop WHEN loop THEN LOOP EXIT loop WHEN loop; END LOOP; ELSE loop := 1; END CASE;", "CaseStatement")]
     [Arguments("<<loop>> LOOP EXIT loop; END LOOP loop;", "Label Loop")]
     [Arguments("loop; loop(1); loop := loop; GOTO loop; RAISE loop;", "Call Call Assignment Goto Raise")]
+    [Arguments("SELECT a loop, b elsif INTO x, y FROM t loop WHERE loop.a = 1;", "SelectInto")]
+    [Arguments("SELECT a INTO x FROM t loop JOIN u ON loop.a = u.a;", "SelectInto")]
     public async Task Read_ContextWordAsAName_IsRead(string text, string statements) {
         var document = Read(InProcedure(text));
         await Assert.That(Entries(document)).IsEmpty();
@@ -56,8 +58,6 @@ public class PlSqlReaderContextTests {
     [Arguments("f(loop loop);")]
     [Arguments("WHILE a > LOOP x := 1; END LOOP;")]
     [Arguments("WHILE (a LOOP x := 1; END LOOP;")]
-    [Arguments("SELECT a loop, b elsif INTO x, y FROM t loop WHERE loop.a = 1;")]
-    [Arguments("SELECT a INTO x FROM t loop JOIN u ON loop.a = u.a;")]
     [Arguments("EXECUTE IMMEDIATE loop USING loop;")]
     [Arguments("x := 1 2 CASE WHEN a THEN loop END;")]
     public async Task Read_ContextWordInAnUnreadStatement_HasOneEntryAndTheNextIsRead(string text) {

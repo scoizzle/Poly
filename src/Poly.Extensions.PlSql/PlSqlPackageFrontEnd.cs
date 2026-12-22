@@ -13,12 +13,13 @@ using Poly.Introspection;
 namespace Poly.Extensions.PlSql;
 
 /// <summary>
-/// Reads Oracle PL/SQL packages, subprograms and blocks and states every implicit conversion their code outside SQL applies.
+/// Reads Oracle PL/SQL packages, subprograms and blocks and states every implicit conversion their code and its SELECT INTO, INSERT, UPDATE and DELETE
+/// statements apply.
 /// Source it does not understand, a name it does not find and a pair of types Oracle documents no conversion for are ledger
-/// entries. A request's references are schema files, which say the types of the tables that <c>%TYPE</c> and <c>%ROWTYPE</c>
-/// name and are no documents of the package: DDL (<c>.sql</c>), read in the order given as one script, or an export of
+/// entries. A request's references are schema files, which say the types of the tables that SQL, <c>%TYPE</c>
+/// and <c>%ROWTYPE</c> name and are no documents of the package: DDL (<c>.sql</c>), read in the order given as one script, or an export of
 /// ALL_TAB_COLUMNS (<c>.csv</c>, <c>.json</c>). A malformed one is an <see cref="ArgumentException"/>, because a partial schema
-/// would give wrong types; a type anchored to a table that no file defines in full is an entry.
+/// would give wrong types; a table that no file defines in full is an entry where it is used.
 /// </summary>
 public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
     /// <summary>What a character length without a unit counts: <c>BYTE</c> (the default, as Oracle's) or <c>CHAR</c>.</summary>

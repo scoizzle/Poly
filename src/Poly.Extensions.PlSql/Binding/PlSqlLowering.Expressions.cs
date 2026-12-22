@@ -36,6 +36,10 @@ internal sealed partial class PlSqlLowering {
             PlSqlInList list => LowerInList(list, scope),
             PlSqlCaseExpression choice => LowerCase(choice, scope),
             PlSqlCast cast => LowerCast(cast, scope),
+            PlSqlQueryComparison comparison => LowerQueryComparison(comparison, scope),
+            PlSqlOuterJoinOperand outer => Lower(outer.Operand, scope),
+            // The column's own default is of the column's type.
+            PlSqlDefaultValue => Add(new(new Constant(null), null, scope, expression.Range) { IsNull = true }),
             PlSqlUnreadExpression => Unresolved(scope, expression.Range, new Constant(null)),
         };
     }
@@ -48,7 +52,7 @@ internal sealed partial class PlSqlLowering {
         };
         var value = binary is null ? PlSqlLiterals.NumberOf(text) : null;
         value = isNegative ? -value : value;
-        return Add(new(new Constant(value?.ToDecimal() ?? (object)(isNegative ? "-" + text : text)), binary ?? PlSqlLiterals.TypeOf(value), scope, range) {
+        return Add(new(new Constant(value?.ToDecimal() ?? (object)(isNegative ? "-" + text : text)), binary ?? (_sql is null ? PlSqlLiterals.TypeOf(value) : Number), scope, range) {
             Literal = value, IsNeverNull = true,
         });
     }
@@ -92,7 +96,7 @@ internal sealed partial class PlSqlLowering {
         IReadOnlyList<OracleParameter> parameters = [.. found.Parameters.Cast<OracleParameter>()];
         if (!isMinus)
             _members.Add((node, new OracleRoutine("+", OracleDefinition.Standard, parameters, found.ResultTypeDefinition)));
-        Convert(operand, parameters[0].ParameterTypeDefinition, ConversionSites.Operand, operand.Node);
+        Convert(operand, parameters[0].ParameterTypeDefinition, OperandSite(operand), operand.Node);
         return Add(new(node, found.ResultTypeDefinition, scope, unary.Range) { IsNeverNull = operand.IsNeverNull, Depth = DepthOver(operand) });
     }
 
@@ -184,8 +188,8 @@ internal sealed partial class PlSqlLowering {
             ? "operator" : "comparison") is not { } found)
             return null;
         OracleParameter[] parameters = [.. found.Parameters.Cast<OracleParameter>()];
-        Convert(left, parameters[0].ParameterTypeDefinition, ConversionSites.Operand, left.Node);
-        Convert(right, parameters[1].ParameterTypeDefinition, ConversionSites.Operand, right.Node);
+        Convert(left, parameters[0].ParameterTypeDefinition, OperandSite(left), left.Node);
+        Convert(right, parameters[1].ParameterTypeDefinition, OperandSite(right), right.Node);
         return found;
 
         // NULL is of the other operand's type, but added to a date it is a number.
@@ -194,8 +198,8 @@ internal sealed partial class PlSqlLowering {
             || (OracleNumerics.RankOf(type) is OracleNumerics.Integer && kind is not OperatorKind.Divide) ? type?.OrNull : Number;
     }
 
-    /// <summary>A whole number is a PLS_INTEGER beside one, and a NUMBER anywhere else. Division has no integers.</summary>
-    private static void SettleLiterals(OperatorKind kind, PlSqlOperand left, PlSqlOperand right) {
+    /// <summary>A whole number is a PLS_INTEGER beside one, and a NUMBER anywhere else. Division has no integers, and neither has SQL.</summary>
+    private void SettleLiterals(OperatorKind kind, PlSqlOperand left, PlSqlOperand right) {
         var isWhole = kind is not OperatorKind.Divide && IsWhole(left) && IsWhole(right);
         foreach (var operand in new[] { left, right }) {
             if (operand is { Literal: PlSqlNumber, IsShared: false })
@@ -203,7 +207,7 @@ internal sealed partial class PlSqlLowering {
         }
     }
 
-    private static bool IsWhole(PlSqlOperand operand) => operand.Literal is PlSqlNumber value ? value.IsInteger
+    private bool IsWhole(PlSqlOperand operand) => operand.Literal is PlSqlNumber value ? _sql is null && value.IsInteger
         : operand.Type is OracleType type && OracleNumerics.RankOf(type) is OracleNumerics.Integer;
 
     /// <summary>An operand's scalar type; null when it has none, with an entry when it is not a scalar.</summary>
@@ -255,7 +259,7 @@ internal sealed partial class PlSqlLowering {
     }
 
     /// <summary>One node that several values are compared with. Its type is decided here, not by each of them.</summary>
-    private static void Share(PlSqlOperand operand, IReadOnlyList<PlSqlOperand> others) {
+    private void Share(PlSqlOperand operand, IReadOnlyList<PlSqlOperand> others) {
         if (operand.Literal is PlSqlNumber)
             operand.Type = IsWhole(operand) && others.All(IsWhole) ? Integer : Number;
         operand.IsShared = true;

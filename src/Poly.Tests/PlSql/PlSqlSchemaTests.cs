@@ -1,5 +1,6 @@
 using Poly.Extensions.PlSql;
 using Poly.Extensions.PlSql.Syntax;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Tests.PlSql.Syntax;
 
 using static Poly.Tests.PlSql.PlSqlSchemaFixture;
@@ -14,24 +15,35 @@ public class PlSqlSchemaTests {
     [Test]
     public async Task Ingest_DemoPackageWithItsSchema_IsTheSameFromEveryFormat() {
         var expected = """
+            4:51-4:55 VARCHAR2(10) -> NUMBER sql-predicate-column plsql.char-to-number MayFail, EnvironmentDependent DEMO_PKG.FIND_BY_CODE
+            10:12-10:20 NUMBER -> PLS_INTEGER sql-into plsql.numeric.lossy Lossy, MayFail DEMO_PKG.SINCE
+            10:65-10:70 VARCHAR2 -> DATE sql-predicate-value plsql.char-to-date MayFail, EnvironmentDependent DEMO_PKG.SINCE
             11:15-11:22 DATE -> VARCHAR2(40) assignment plsql.date-to-char Lossy, MayFail, EnvironmentDependent DEMO_PKG.SINCE
             12:23-12:26 PLS_INTEGER -> VARCHAR2 operand plsql.number-to-char None DEMO_PKG.SINCE
             19:23-19:27 CHAR(2) -> NUMBER initializer plsql.char-to-number MayFail, EnvironmentDependent DEMO_PKG.NARROW
             23:16-23:22 NUMBER(10,2) -> NUMBER(5) assignment plsql.numeric.lossy Lossy, MayFail DEMO_PKG.NARROW
             24:14-24:19 NUMBER -> POSITIVE assignment plsql.numeric.lossy Lossy, MayFail DEMO_PKG.NARROW
             25:14-25:20 VARCHAR2(10) -> VARCHAR2(5) assignment plsql.char.narrowing MayFail DEMO_PKG.NARROW
-            4:5-4:61 PLSQL0204 DEMO_PKG.FIND_BY_CODE
-            10:5-10:71 PLSQL0204 DEMO_PKG.SINCE
+            31:33-31:34 NUMBER -> VARCHAR2(10) sql-set plsql.number-to-char MayFail, EnvironmentDependent DEMO_PKG.DYN
+            31:51-31:56 CHAR(3) -> NUMBER sql-predicate-value plsql.char-to-number MayFail, EnvironmentDependent DEMO_PKG.DYN
             30:5-30:47 PLSQL0201 DEMO_PKG.DYN
-            31:5-31:57 PLSQL0204 DEMO_PKG.DYN
             """.ReplaceLineEndings("\n");
         (string, string)[] formats = [("s.sql", Ddl), ("s.csv", Csv), ("s.json", Json), ("t.json", JsonExport), ("S.SQL", Ddl.Replace("customers", "hr.customers", StringComparison.Ordinal))];
         foreach (var file in formats) {
             var result = ReadWith(PlSqlFixtures.Demo, [file]);
             await Assert.That(Describe(result)).IsEqualTo(expected).Because(file.Item1);
+            await Assert.That(string.Join(" ", result.Conversions.Where(static fact => fact.Kind is ConversionKind.Numeric).Select(static fact => $"{fact.Span.Line}:{fact.Span.Column}"))).IsEqualTo("10:12 23:16 24:14");
+            await Assert.That(result.Conversions.All(static fact => fact.IsImplicit && fact.Kind is ConversionKind.Numeric or ConversionKind.BuiltIn)).IsTrue();
             await Assert.That(result.Package.Documents.Select(static document => document.Path)).IsEquivalentTo(["a.pkb"]);
         }
         await Assert.That(Describe(ReadWith(PlSqlFixtures.Demo, formats))).IsEqualTo(expected).Because("one table with and without its owner");
+    }
+
+    [Test]
+    public async Task Ingest_DemoPackageWithoutItsDynamicSql_IsComplete() {
+        var start = PlSqlFixtures.Demo.IndexOf("  PROCEDURE dyn", StringComparison.Ordinal);
+        var result = ReadWith(PlSqlFixtures.Demo.Remove(start, PlSqlFixtures.Demo.IndexOf("END demo_pkg", StringComparison.Ordinal) - start), Script(Ddl));
+        await Assert.That((result.Conversions.Count, result.Coverage.Entries.Count(), result.Coverage.IsComplete)).IsEqualTo((9, 0, true));
     }
 
     [Test]

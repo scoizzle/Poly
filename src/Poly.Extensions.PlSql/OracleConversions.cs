@@ -41,11 +41,9 @@ internal static class OracleConversions {
         }, conversion.Traits | MayFail);
     }
 
-    private static OracleType WithNull(OracleType type) => type with { NotNull = false };
-
     /// <summary>The conversion of every value but NULL.</summary>
     private static OracleConversion? FindValue(OracleType from, OracleType to) {
-        if (from is not OracleAnchorType && WithNull(from).Equals(WithNull(to)))
+        if (from is not OracleAnchorType && from.OrNull.Equals(to.OrNull))
             return new(OracleNumerics.Is(to) ? NumericWidening : Identity, None, IsSubtype: true);
         return from switch {
             OracleCharacterType text => FromText(text, to),

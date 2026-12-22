@@ -272,6 +272,19 @@ public class OracleRoutineRulesTests {
     public async Task CaseResult_Results_AreOneFamilyOrTheHighestNumber(string results, string expected) =>
         await Assert.That(Spell(OracleRoutineRules.CaseResult(Arguments(results)), static type => type.Name)).IsEqualTo(expected);
 
+    // An aggregate over no rows is NULL, whatever the type of the rows; SIMPLE_INTEGER cannot say so and becomes PLS_INTEGER.
+    [Test]
+    public async Task Find_AggregateOfEveryType_AdmitsNull() {
+        await Assert.That(Spell(OracleRoutineRules.Find("MIN", Arguments("SIMPLE_INTEGER"))))
+            .IsEqualTo("SIMPLE_INTEGER -> PLS_INTEGER");
+        foreach (var type in OracleTypeSystem.Shared.Sources.Single().TypesIn(null).Cast<OracleType>()) {
+            foreach (var name in new[] { "MIN", "MAX", "SUM", "AVG" }) {
+                if (OracleRoutineRules.Find(name, [OracleArgument.Of(type)]) is OracleStated<ITypeMethod> { Value.MemberTypeDefinition: OracleType { NotNull: true } result })
+                    Assert.Fail($"{name}({type}) -> {result}");
+            }
+        }
+    }
+
     // The recorder classifies each argument against its parameter: a parameter it does not convert to would lose it.
     [Test]
     public async Task Find_EveryRoutineAndType_StatesOnlyConversionsThatExist() {

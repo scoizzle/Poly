@@ -308,7 +308,7 @@ internal static class OracleRoutineRules {
         })
             return call.Refuse(Refusal.Unstated);
         call.Accept(0, static _ => true, value);
-        return value with { NotNull = false };
+        return value.OrNull;
     }
 
     private enum Refusal {
@@ -381,7 +381,7 @@ internal static class OracleRoutineRules {
             Text(index, largeObjects);
             if (arguments[index] is { Type: null, IsNull: false })
                 return Refuse(Refusal.Undecided);
-            return _parameters[index] with { NotNull = false };
+            return _parameters[index].OrNull;
         }
 
         /// <summary>The type of an argument that decides the call; without one the call is refused.</summary>
@@ -465,7 +465,7 @@ internal static class OracleRoutineRules {
             OracleRawType => new OracleRawType(),
             OracleNumberType or OracleIntegerRangeType => OracleNumerics.OfRank(OracleNumerics.RankOf(type)!.Value),
             OracleSimpleType or OracleTimestampType or OracleYearToMonthType or OracleDayToSecondType or OracleAnchorType =>
-                type with { NotNull = false },
+                type.OrNull,
         };
 
         /// <summary>Types that differ only in a constraint, or in padding, so neither is converted to the other.</summary>

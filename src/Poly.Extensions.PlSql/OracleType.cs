@@ -20,6 +20,10 @@ public closed record OracleType : ITypeDefinition {
     /// says NOT NULL. It is part of the type's identity, because assigning NULL to it fails.</summary>
     public virtual bool NotNull { get; init; }
 
+    /// <summary>The same values and NULL. SIMPLE_INTEGER cannot give up its NOT NULL, so it is PLS_INTEGER.</summary>
+    internal OracleType OrNull => this is OracleSimpleType { Kind: OracleSimpleKind.SimpleInteger }
+        ? new OracleSimpleType(OracleSimpleKind.PlsInteger) : this with { NotNull = false };
+
     private protected abstract string Spelling { get; }
 
     private protected virtual string NotNullSpelling => $"{Spelling} NOT NULL";

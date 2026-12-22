@@ -63,10 +63,10 @@ internal static class OracleOperators {
                 new OracleCharacterType(text.Kind is OracleCharacterKind.Char && national.Kind is OracleCharacterKind.NChar
                     ? OracleCharacterKind.NChar : OracleCharacterKind.NVarchar2),
             (OracleCharacterType, OracleCharacterType) => operand,
-            (OracleCharacterType, _) when IsConvertedTo(other) => other with { NotNull = false },
+            (OracleCharacterType, _) when IsConvertedTo(other) => other.OrNull,
             (_, OracleCharacterType) when IsConvertedTo(operand) => operand,
             // The side with less information becomes the other.
-            (OracleSimpleType { Kind: OracleSimpleKind.Date }, OracleTimestampType) => other with { NotNull = false },
+            (OracleSimpleType { Kind: OracleSimpleKind.Date }, OracleTimestampType) => other.OrNull,
             (OracleTimestampType, OracleSimpleType { Kind: OracleSimpleKind.Date }) => operand,
             (OracleTimestampType { TimeZone: OracleTimeZone.None } from, OracleTimestampType { TimeZone: not OracleTimeZone.None } to) =>
                 new OracleTimestampType(to.TimeZone, Math.Max(from.FractionalSeconds, to.FractionalSeconds)),

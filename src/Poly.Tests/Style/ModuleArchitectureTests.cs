@@ -45,7 +45,6 @@ public class ModuleArchitectureTests {
         string[] extensions = [
             "CSharp", "Dsl", "Storage", "Storage.Sqlite", "Storage.SqlServer", "Storage.MySql",
             "TestGeneration", "Product", "Http", "Posix", "Ingestion",
-            "CSharp.Roslyn",
         ];
         static HashSet<string> Edges(params string[] targets) => new(targets, StringComparer.Ordinal);
         HashSet<string> AllBelow(params string[] extra) => Edges([.. core, .. extensions, .. extra]);
@@ -77,10 +76,10 @@ public class ModuleArchitectureTests {
             ["CSharp.Roslyn"] = Edges("Introspection", "AbstractSyntax", "Interpretation", "CSharp", "Ingestion", "CSharp.Roslyn"),
             ["Compile"] = AllBelow("Verification", "Compile"),
             ["Mcp"] = AllBelow("Verification", "Compile", "Mcp"),
-            ["Root"] = AllBelow("Verification", "Compile", "Mcp", "Root"),
+            ["Root"] = AllBelow("CSharp.Roslyn", "Verification", "Compile", "Mcp", "Root"),
             ["Benchmarks"] = AllBelow("Verification", "Compile", "Mcp", "Root", "Benchmarks"),
             ["Demo"] = AllBelow("Verification", "Compile", "Mcp", "Root", "Demo"),
-            ["Tests"] = AllBelow("Verification", "Compile", "Mcp", "Root", "Benchmarks", "Demo", "Tests"),
+            ["Tests"] = AllBelow("CSharp.Roslyn", "Verification", "Compile", "Mcp", "Root", "Benchmarks", "Demo", "Tests"),
         };
     }
 
@@ -698,6 +697,44 @@ public class ModuleArchitectureTests {
             && (!name.StartsWith("System.", StringComparison.Ordinal) || name.Contains("sqlite", StringComparison.OrdinalIgnoreCase)));
         await Assert.That(seen.Contains("Poly.Interpretation")).IsTrue().Because("the walk must see the real closure");
         await Assert.That(string.Join(", ", offenders)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Guard_OnlyTheRoslynFrontEndUsesTheCSharpCompiler() {
+        foreach (var owner in AllowedEdges.Keys.Where(static module => module is not ("CSharp.Roslyn" or "Root" or "Tests")))
+            await Assert.That(IsForbidden(owner, "CSharp.Roslyn")).IsTrue().Because($"{owner} -> CSharp.Roslyn is forbidden");
+        await Assert.That(IsForbidden("Root", "CSharp.Roslyn")).IsFalse();
+
+        var projects = SolutionProjects();
+        foreach (var name in new[] { "Poly.AbstractSyntax", "Poly.Interpretation", "Poly.Compilation", "Poly.Extensions.Ingestion", "Poly.Extensions.CSharp" }) {
+            var probe = $"{name}/RoslynProbe.cs";
+            var violations = ScanProject(projects.Single(project => project.Name == name), new Dictionary<string, string>(StringComparer.Ordinal) {
+                [probe] = $"using Poly.Extensions.CSharp.Roslyn;\nnamespace {name};\ninternal sealed class RoslynProbe {{ private RoslynCSharpFrontEnd? _frontEnd; }}\n",
+            });
+            await Assert.That(violations.ContainsKey(probe)).IsTrue().Because($"{name} never references the Roslyn front end");
+        }
+
+        // The package, except the build-time analyzers, which nothing compiles against.
+        var owners = projects.Where(static project => project.Module != "Tests")
+            .Where(static project => XDocument.Load(project.FullPath).Descendants("PackageReference").Any(static reference =>
+                ((string?)reference.Attribute("Include"))?.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal) == true
+                && !(((string)reference.Attribute("Include")!).EndsWith("Analyzers", StringComparison.Ordinal)
+                    && (string?)reference.Attribute("PrivateAssets") == "all")))
+            .Select(static project => project.Name);
+        await Assert.That(string.Join(", ", owners)).IsEqualTo("Poly.Extensions.CSharp.Roslyn");
+
+        // The compiled assemblies: a package can also arrive through another project's.
+        var users = Directory.EnumerateFiles(AppContext.BaseDirectory, "Poly*.dll")
+            .Where(static path => Path.GetFileNameWithoutExtension(path) is not ("Poly.Tests" or "Poly.IntegrationTests"))
+            .Where(ReferencesTheCompiler).Select(Path.GetFileNameWithoutExtension);
+        await Assert.That(string.Join(", ", users)).IsEqualTo("Poly.Extensions.CSharp.Roslyn");
+
+        static bool ReferencesTheCompiler(string path) {
+            using var image = new System.Reflection.PortableExecutable.PEReader(File.OpenRead(path));
+            var metadata = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(image);
+            return metadata.AssemblyReferences.Any(handle => metadata.GetString(metadata.GetAssemblyReference(handle).Name)
+                .StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal));
+        }
     }
 
     [Test]

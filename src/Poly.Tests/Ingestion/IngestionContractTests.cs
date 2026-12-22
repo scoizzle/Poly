@@ -134,6 +134,24 @@ public class IngestionContractTests {
             CoverageEntryKind.ConstructNotWalked, "goto", "x", "a.cs", new SourceSpan("b.cs", 1, 1, 1, 1))).Throws<ArgumentException>();
     }
 
+    [Test]
+    public async Task CoverageTotals_AreCountedFromTheDocumentsAndTheLedger() {
+        var ledger = new CoverageLedger([
+            new(CoverageEntryKind.DocumentNotRead, "document", "not-found", "src/C.cs"),
+            new(CoverageEntryKind.DocumentHasErrors, "compilation", "CS0029", "src/A.cs"),
+            new(CoverageEntryKind.DocumentHasErrors, "compilation", "CS0103", "src/A.cs"),
+            new(CoverageEntryKind.ConstructNotWalked, "x", "one", "src/A.cs", Member: "M"),
+            new(CoverageEntryKind.ConstructNotWalked, "x", "two", "src/A.cs", Member: "M"),
+            new(CoverageEntryKind.ConstructNotWalked, "x", "one", "src/B.cs", Member: "M"),
+        ]);
+        var package = Package(documents: ["src/A.cs", "src/B.cs"]);
+        var totals = new IngestResult(package, "test@1", [], ledger, members: 5).Totals;
+        await Assert.That((totals.Documents, totals.DocumentsRead, totals.DocumentsWithErrors)).IsEqualTo((3, 2, 1));
+        await Assert.That((totals.Members, totals.MembersCovered)).IsEqualTo((5, 3)).Because("a member is one per document, however many entries name it");
+        await Assert.That(new IngestResult(package, "test@1", [], ledger).Totals.MembersCovered).IsNull();
+        await Assert.That(() => new IngestResult(package, "test@1", [], ledger, members: 1)).Throws<ArgumentException>();
+    }
+
     private const string Source = """
         public class P {
             public P() { }

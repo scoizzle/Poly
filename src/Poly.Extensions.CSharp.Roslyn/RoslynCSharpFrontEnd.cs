@@ -1,16 +1,162 @@
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
+
 using Poly.Extensions.Ingestion;
 
 namespace Poly.Extensions.CSharp.Roslyn;
 
-/// <summary>Reads a C# package with the C# compiler's own binder.</summary>
+/// <summary>
+/// Reads a C# package with the C# compiler's own binder and states every conversion the compiler applies. The request's
+/// references are paths of assembly files. Source that does not compile still gives facts, marked as uncertain, and the
+/// ledger names whatever could not be read, bound or searched.
+/// </summary>
 public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
-    public string Language => "csharp";
+    /// <summary>The language version, as the compiler's <c>-langversion</c> spells it. Default: <c>preview</c>.</summary>
+    public const string LangVersionOption = "LangVersion";
+    /// <summary>Preprocessor symbols, separated by <c>;</c> or <c>,</c>.</summary>
+    public const string DefineConstantsOption = "DefineConstants";
+    /// <summary><c>enable</c> (the default), <c>disable</c>, <c>warnings</c> or <c>annotations</c>.</summary>
+    public const string NullableOption = "Nullable";
+    /// <summary>Global usings the project adds, separated by <c>;</c>: <c>System.Linq</c>, <c>static System.Math</c>,
+    /// <c>X=System.Int32</c>.</summary>
+    public const string GlobalUsingsOption = "GlobalUsings";
+    /// <summary><c>true</c> to report the conversions the source writes too. Default: <c>false</c>.</summary>
+    public const string IncludeExplicitOption = "IncludeExplicit";
+    /// <summary><c>exe</c> or <c>library</c>. Default: <c>exe</c> when a document has top-level statements.</summary>
+    public const string OutputKindOption = "OutputKind";
+
+    internal const string LanguageName = "csharp";
+
+    private static readonly string Producer = "csharp-roslyn@" + typeof(CSharpCompilation).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+
+    public string Language => LanguageName;
 
     public IngestResult Ingest(SourcePackageRequest request, CancellationToken cancellationToken = default) {
         ArgumentNullException.ThrowIfNull(request);
-        return new(
-            new SourcePackage(request.Id, Language, request.Root, request.Revision, []), "csharp-roslyn@0", [],
-            new CoverageLedger(request.Documents.Select(static path =>
-                new CoverageLedgerEntry(CoverageEntryKind.DocumentNotRead, "document", "unsupported", path))));
+        var settings = CompilationSettings.Read(request);
+        var ledger = new List<CoverageLedgerEntry>();
+        var documents = new List<SourceDocument>();
+        var trees = new List<SyntaxTree>();
+        foreach (var path in request.Documents) {
+            cancellationToken.ThrowIfCancellationRequested();
+            byte[] bytes;
+            try {
+                bytes = File.ReadAllBytes(Path.Combine(request.Root, path));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+                ledger.Add(new(CoverageEntryKind.DocumentNotRead, "document", CodeOf(exception), path));
+                continue;
+            }
+            documents.Add(new(path, Convert.ToHexStringLower(SHA256.HashData(bytes))));
+            trees.Add(CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length), settings.Parse, path, cancellationToken));
+        }
+
+        var references = new List<AssemblyMetadata>();
+        try {
+            foreach (var path in request.References) {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (Load(path, out var code) is { } metadata)
+                    references.Add(metadata);
+                else
+                    ledger.Add(new(CoverageEntryKind.ReferenceUnresolved, Path.GetFileName(path) is { Length: > 0 } name ? name : "reference", code));
+            }
+            var compilation = Compile(request.Id, trees, references, settings, cancellationToken);
+            var membersWithErrors = AddErrors(compilation, trees, ledger, cancellationToken);
+            var facts = new List<ConversionFact>();
+            var members = 0;
+            foreach (var tree in trees) {
+                var walker = new ConversionWalker(
+                    tree.FilePath, compilation.GetSemanticModel(tree), compilation, membersWithErrors[tree], settings.IncludeExplicit);
+                walker.Walk(cancellationToken);
+                facts.AddRange(walker.Facts);
+                ledger.AddRange(walker.Ledger);
+                members += walker.Members.Count;
+            }
+            return new(new SourcePackage(request.Id, Language, request.Root, request.Revision, documents), Producer, facts,
+                new CoverageLedger(ledger), members);
+        }
+        finally {
+            foreach (var metadata in references)
+                metadata.Dispose();
+        }
     }
+
+    private static CSharpCompilation Compile(
+        string id, List<SyntaxTree> trees, List<AssemblyMetadata> references, CompilationSettings settings,
+        CancellationToken cancellationToken) {
+        var output = settings.OutputKind ?? (trees.Any(tree =>
+                ((CompilationUnitSyntax)tree.GetRoot(cancellationToken)).Members.Any(static member => member is GlobalStatementSyntax))
+            ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary);
+        IEnumerable<SyntaxTree> sources = settings.GlobalUsings.Length == 0
+            ? trees : [.. trees, CSharpSyntaxTree.ParseText(settings.GlobalUsings, settings.Parse, cancellationToken: cancellationToken)];
+        // The id is the assembly's name, so a reference's InternalsVisibleTo applies; a name cannot hold a path character.
+        return CSharpCompilation.Create(
+            id.Replace('/', '_').Replace('\\', '_').Replace(':', '_').Trim(), sources, references.Select(static metadata => metadata.GetReference()),
+            new CSharpCompilationOptions(output, allowUnsafe: true, nullableContextOptions: settings.Nullable));
+    }
+
+    /// <summary>Ledgers each distinct error once per document and returns, for each tree, the members that hold one.</summary>
+    private static Dictionary<SyntaxTree, HashSet<string>> AddErrors(
+        CSharpCompilation compilation, List<SyntaxTree> trees, List<CoverageLedgerEntry> ledger, CancellationToken cancellationToken) {
+        var members = trees.ToDictionary(static tree => tree, static _ => new HashSet<string>(StringComparer.Ordinal));
+        var seen = new HashSet<(SyntaxTree?, string)>();
+        foreach (var error in compilation.GetDiagnostics(cancellationToken)
+            .Where(static diagnostic => diagnostic is { Severity: DiagnosticSeverity.Error, IsSuppressed: false })
+            .OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start).ThenBy(static diagnostic => diagnostic.Id, StringComparer.Ordinal)) {
+            // An error in the synthetic global usings belongs to no document either.
+            var tree = error.Location.SourceTree is { } located && members.ContainsKey(located) ? located : null;
+            if (seen.Add((tree, error.Id)))
+                ledger.Add(tree is null
+                    ? new(CoverageEntryKind.ConstructNotWalked, "compilation", error.Id)
+                    : new(CoverageEntryKind.DocumentHasErrors, "compilation", error.Id,
+                        Span: ConversionWalker.SpanOf(tree.FilePath, error.Location)));
+            if (tree is null)
+                continue;
+            var root = tree.GetRoot(cancellationToken);
+            var model = compilation.GetSemanticModel(tree);
+            var span = error.Location.SourceSpan;
+            Mark(root.FindNode(span));
+            // A missing token is reported where the next one starts, which can be past the member that lacks it.
+            if (span.Start > 0)
+                Mark(root.FindToken(span.Start - 1).Parent);
+
+            void Mark(SyntaxNode? node) {
+                if (node is not null && CSharpSpelling.MemberOf(node, model) is { } member)
+                    members[tree].Add(member);
+            }
+        }
+        return members;
+    }
+
+    private static AssemblyMetadata? Load(string path, out string code) {
+        code = "not-an-assembly";
+        try {
+            // Into memory, so a build can replace the file while it is read.
+            var image = ImmutableCollectionsMarshal.AsImmutableArray(File.ReadAllBytes(path));
+            using (var reader = new PEReader(image)) {
+                if (!reader.HasMetadata || !reader.GetMetadataReader().IsAssembly)
+                    return null;
+            }
+            return AssemblyMetadata.CreateFromImage(image);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+            code = CodeOf(exception);
+            return null;
+        }
+        catch (Exception exception) when (exception is BadImageFormatException or ArgumentException) {
+            return null;
+        }
+    }
+
+    private static string CodeOf(Exception exception) =>
+        exception is FileNotFoundException or DirectoryNotFoundException ? "not-found" : "unreadable";
 }

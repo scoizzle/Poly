@@ -3,3 +3,9 @@ Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd
 Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.Ingest(Poly.Extensions.Ingestion.SourcePackageRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> Poly.Extensions.Ingestion.IngestResult!
 Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.Language.get -> string!
 Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.RoslynCSharpFrontEnd() -> void
+const Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.LangVersionOption = "LangVersion" -> string!
+const Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.DefineConstantsOption = "DefineConstants" -> string!
+const Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.NullableOption = "Nullable" -> string!
+const Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.GlobalUsingsOption = "GlobalUsings" -> string!
+const Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.IncludeExplicitOption = "IncludeExplicit" -> string!
+const Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.OutputKindOption = "OutputKind" -> string!

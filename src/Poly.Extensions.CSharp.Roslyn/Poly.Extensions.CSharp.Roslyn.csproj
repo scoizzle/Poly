@@ -11,6 +11,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Poly.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../Poly.Introspection/Poly.Introspection.csproj" />
     <ProjectReference Include="../Poly.AbstractSyntax/Poly.AbstractSyntax.csproj" />
     <ProjectReference Include="../Poly.Interpretation/Poly.Interpretation.csproj" />

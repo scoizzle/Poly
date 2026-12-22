@@ -17,9 +17,12 @@ internal enum PlSqlTokenUse {
 
 /// <summary>
 /// A subprogram the reader found. <paramref name="Name"/> is folded and starts inside the package (null outside any): a
-/// nested one is <c>OUTER.INNER</c>.
+/// nested one is <c>OUTER.INNER</c>, which is for display: only code inside <paramref name="LocalTo"/> can see it.
 /// </summary>
-internal sealed record PlSqlSubprogramSite(PlSqlPackage? Package, string Name, bool IsNested, PlSqlSubprogram Subprogram);
+/// <param name="LocalTo">The body of the subprogram or block that declares it; null for a package's member and a standalone one.</param>
+internal sealed record PlSqlSubprogramSite(PlSqlPackage? Package, string Name, PlSqlBody? LocalTo, PlSqlSubprogram Subprogram) {
+    public bool IsNested => LocalTo is not null;
+}
 
 /// <summary>One document: its tokens, what the reader understood and what it did not.</summary>
 internal sealed class PlSqlDocument {

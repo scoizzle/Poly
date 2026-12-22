@@ -270,9 +270,7 @@ internal static class PlSqlFold {
         };
     }
 
-    public static (bool IsReverse, PlSqlExpression Low, PlSqlExpression High) Bounds(Match match) =>
-        // REVERSE stands before the low bound's own tokens; a bound may itself be a variable of that name.
-        (match.Children[0].Tokens[0].Index != match.Tokens[0].Index, Expression(match.Children[0]), Expression(match.Children[1]));
+    public static (PlSqlExpression Low, PlSqlExpression High) Bounds(Match match) => (Expression(match.Children[0]), Expression(match.Children[1]));
 
     public static ImmutableArray<PlSqlQualifiedName> ExceptionNames(Match match) => List(match, "qualified-name", "or-exception-name", QualifiedName);
 

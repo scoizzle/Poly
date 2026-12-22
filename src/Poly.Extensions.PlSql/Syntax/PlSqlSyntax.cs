@@ -32,7 +32,8 @@ internal sealed record PlSqlPackage(TokenRange Range, PlSqlQualifiedName? Name, 
 
 internal sealed record PlSqlStandaloneSubprogram(TokenRange Range, PlSqlSubprogram Subprogram) : PlSqlUnit(Range);
 
-internal sealed record PlSqlAnonymousBlock(TokenRange Range, PlSqlBlock Block) : PlSqlUnit(Range);
+/// <summary>A block outside any unit, with the labels before it.</summary>
+internal sealed record PlSqlAnonymousBlock(TokenRange Range, PlSqlBlock Block, ImmutableArray<PlSqlLabel> Labels) : PlSqlUnit(Range);
 
 internal sealed record PlSqlUnreadUnit(TokenRange Range) : PlSqlUnit(Range);
 
@@ -175,7 +176,8 @@ internal sealed record PlSqlWhile(TokenRange Range, PlSqlExpression Condition, I
 
 /// <summary>
 /// An integer FOR loop. When its head was not read, <paramref name="High"/> is null and <paramref name="Low"/> is the unread
-/// range; <paramref name="Index"/> is null when even the index name was not.
+/// range; <paramref name="Index"/> is null when even the index name was not. <c>REVERSE -1..n</c> and <c>REVERSE (a)..n</c>
+/// are read as reversed unless this unit declares a REVERSE around the loop; one declared in another unit is not seen.
 /// </summary>
 internal sealed record PlSqlNumericFor(
     TokenRange Range, PlSqlName? Index, bool IsReverse, PlSqlExpression Low, PlSqlExpression? High, ImmutableArray<PlSqlStatement> Statements)

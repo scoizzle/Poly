@@ -21,6 +21,8 @@ internal sealed partial class PlSqlReader {
         public ConstructKind Kind { get; } = kind;
         public string? Name { get; } = name;
         public Continuation Accepts { get; set; } = accepts;
+        /// <summary>Whether something named REVERSE is declared here.</summary>
+        public bool DeclaresReverse { get; set; }
         public bool IsMember => Kind is ConstructKind.Package or ConstructKind.Subprogram;
         public bool EndsWithoutWord => IsMember || Kind == ConstructKind.Block;
     }
@@ -60,6 +62,7 @@ internal sealed partial class PlSqlReader {
         var next = _tokens.Length - 1;
         for (var i = _tokens.Length - 1; i >= 0; i--)
             _nextSemicolon[i] = next = _tokens[i].Kind == Semicolon ? i : next;
+        FindContextKeywords();
     }
 
     private int FirstTooDeep(int start) {
@@ -116,11 +119,9 @@ internal sealed partial class PlSqlReader {
 
     private static bool EndsUnit(PlSqlTokenKind kind) => kind is EndOfInput or UnitEnd or Create or SqlPlusLine or ForeignText;
 
-    private static bool StartsLoop(PlSqlToken token) => token.IsWord("LOOP");
-
     /// <summary>True at <c>END name;</c> where the name is an open member's, which closes it whatever is still open inside.</summary>
-    private bool EndsOpenMember(int index) {
-        if (At(index).Kind != End || !At(index + 1).IsName || At(index + 2).Kind != Semicolon)
+    private bool EndsOpenMember(int index, int skippedLoops = 0) {
+        if (At(index).Kind != End || !At(index + 1).IsName || At(index + 2).Kind != Semicolon || EndsLoop(index, skippedLoops))
             return false;
         var name = At(index + 1).Folded();
         return _open.Exists(construct => construct.IsMember && construct.Name == name);
@@ -132,10 +133,11 @@ internal sealed partial class PlSqlReader {
     /// </summary>
     private int EndOfItem(bool isDeclaration = false) {
         var depth = 0;
+        var loops = 0;
         var hasDeclare = false;
         for (var i = _pos; ; i++) {
             var token = At(i);
-            if (EndsUnit(token.Kind) || EndsOpenMember(i))
+            if (EndsUnit(token.Kind) || EndsOpenMember(i, loops))
                 return Math.Max(i, _pos + 1);
             var isFirst = i == _pos;
             switch (token.Kind) {
@@ -148,7 +150,9 @@ internal sealed partial class PlSqlReader {
                 case End when depth == 0: return Math.Max(i, _pos + 1);
                 case End:
                     depth--;
-                    if (At(i + 1).Kind is If or Case || StartsLoop(At(i + 1)))
+                    if (At(i + 1).IsWord("LOOP"))
+                        loops = Math.Max(0, loops - 1);
+                    else if (At(i + 1).Kind is If or Case)
                         i++;
                     break;
                 // Both words are reserved, so outside a declare section they start the next member.
@@ -158,20 +162,20 @@ internal sealed partial class PlSqlReader {
                 case Identifier when !isFirst && depth == 0 && !isDeclaration && StartsElsif(i): return i;
                 case Declare: hasDeclare = true; break;
                 case Begin or If or Case: depth++; break;
-                case Identifier when StartsLoop(token) && At(i - 1).Kind != Dot: depth++; break;
+                case Identifier when !isDeclaration && StartsLoop(i):
+                    depth++;
+                    loops++;
+                    break;
             }
         }
     }
 
-    private bool StartsElsif(int index) =>
-        At(index).IsWord("ELSIF") && At(index + 1).Kind is not (Assign or Dot or Percent or Semicolon);
-
     /// <summary>The index of the THEN, LOOP or WHEN that ends a head, or -1 when the statement ends first.</summary>
-    private int EndOfHead(int start, Func<PlSqlToken, bool> isEnd) {
+    private int EndOfHead(int start, Func<int, bool> isEnd) {
         var cases = 0;
         for (var i = start; ; i++) {
             var token = At(i);
-            if (cases == 0 && isEnd(token))
+            if (cases == 0 && isEnd(i))
                 return i;
             switch (token.Kind) {
                 case Semicolon or Begin or Declare or Procedure or Function: return -1;
@@ -189,7 +193,7 @@ internal sealed partial class PlSqlReader {
         }
     }
 
-    private int EndOfHead(int start, PlSqlTokenKind end) => EndOfHead(start, token => token.Kind == end);
+    private int EndOfHead(int start, PlSqlTokenKind end) => EndOfHead(start, index => At(index).Kind == end);
 
     // Open constructs.
 
@@ -218,7 +222,7 @@ internal sealed partial class PlSqlReader {
         ConstructKind? word = At(at).Kind switch {
             If => ConstructKind.If,
             Case => ConstructKind.Case,
-            _ => StartsLoop(At(at)) ? ConstructKind.Loop : (ConstructKind?)null,
+            _ => EndsLoop(_pos) ? ConstructKind.Loop : (ConstructKind?)null,
         };
         if (word is not null)
             at++;

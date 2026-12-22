@@ -207,7 +207,7 @@ internal static class PlSqlGrammar {
         table.Define("to-savepoint")
             .Pattern("name").Kind(To).Name().Commit()
             .Pattern("savepoint").Kind(To).Word("SAVEPOINT").Name().Commit();
-        table.Define("bounds").Pattern("bounds").OptionalWord("REVERSE").Ref("sum").Kind(DotDot).Ref("sum").Commit();
+        table.Define("bounds").Pattern("bounds").Ref("sum").Kind(DotDot).Ref("sum").Commit();
         table.Define("exception-names").Pattern("names").Ref("qualified-name").Repeat("or-exception-name").Commit();
         table.Define("or-exception-name").Pattern("or").Kind(Or).Ref("qualified-name").Commit();
     }

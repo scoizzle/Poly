@@ -25,7 +25,6 @@ internal sealed partial class PlSqlReader {
     private readonly PlSqlTokenWindow _window;
     private readonly Matcher<PlSqlToken, PlSqlTokenKind> _matcher;
     private readonly ImmutableArray<CoverageLedgerEntry>.Builder _entries = ImmutableArray.CreateBuilder<CoverageLedgerEntry>();
-    private readonly List<(string Name, bool IsNested, PlSqlSubprogram Subprogram)> _unitSubprograms = [];
     // The package and the subprograms around the position.
     private readonly List<string> _memberNames = [];
     private int _missingAt = -1;
@@ -79,16 +78,37 @@ internal sealed partial class PlSqlReader {
             }
             var unit = ReadUnit();
             units.Add(unit);
-            foreach (var (name, isNested, subprogram) in _unitSubprograms.OrderBy(static found => found.Subprogram.Range.Start))
-                subprograms.Add(new(unit as PlSqlPackage, name, isNested, subprogram));
-            _unitSubprograms.Clear();
+            AddSubprograms(unit, subprograms);
         }
         if (units.Count == 0)
             _entries.Add(new CoverageLedgerEntry(PlSqlReason.NothingToRead.Kind, PlSqlReason.NothingToRead.Construct, PlSqlReason.NothingToRead.Code, _path));
-        var unused = Array.IndexOf(_uses, default);
-        if (unused >= 0 || _open.Count > 0 || _memberNames.Count > 0)
-            throw new UnreachableException($"The reader finished with token {unused} unused or a construct open.");
-        return new PlSqlDocument(_path, _source, _tokens, units.ToImmutable(), subprograms.ToImmutable(), _entries.ToImmutable(), [.. _uses]);
+        if (_open.Count > 0 || _memberNames.Count > 0)
+            throw new UnreachableException("The reader finished with a construct open.");
+        var document = new PlSqlDocument(_path, _source, _tokens, units.ToImmutable(), subprograms.ToImmutable(), _entries.ToImmutable(), [.. _uses]);
+        if (PlSqlTokenAccount.ErrorsOf(document).FirstOrDefault() is { } error)
+            throw new UnreachableException($"The reader lost track of a token: {error}.");
+        return document;
+    }
+
+    /// <summary>The unit's subprograms at any depth, each with the body that declares it when that is not the package's.</summary>
+    private static void AddSubprograms(PlSqlUnit unit, ImmutableArray<PlSqlSubprogramSite>.Builder sites) {
+        var package = unit as PlSqlPackage;
+        var pending = new Stack<(PlSqlSyntax Form, string? Outer, PlSqlBody? Scope)>([(unit, null, null)]);
+        while (pending.TryPop(out var next)) {
+            var (form, outer, scope) = next;
+            if (form is PlSqlSubprogram { Header.Name: { } name } subprogram) {
+                outer = outer is null ? name.Folded : $"{outer}.{name.Folded}";
+                sites.Add(new(package, outer, scope, subprogram));
+            }
+            else if (form is PlSqlBody body && !ReferenceEquals(body, package?.Body))
+                scope = body;
+            // Nothing else can hold a subprogram.
+            if (form is PlSqlExpression or PlSqlSubprogramHeader || (form is PlSqlDeclaration and not PlSqlSubprogram))
+                continue;
+            var children = PlSqlTokenAccount.ChildrenOf(form);
+            for (var i = children.Count - 1; i >= 0; i--)
+                pending.Push((children[i], outer, scope));
+        }
     }
 
     // Units.
@@ -99,22 +119,21 @@ internal sealed partial class PlSqlReader {
             case SqlPlusLine: return new PlSqlUnreadUnit(Skip(_pos + 1, PlSqlReason.SqlPlusCommand));
             case Create: return ReadCreate();
             case Begin or Declare or LabelOpen:
-                string? label = null;
-                while (TryMatch("statement", ItemLimit) is { PatternName: "label" } match) {
-                    Form(match);
-                    label = match.Tokens[1].Folded();
+                var afterLabels = _pos;
+                while (At(afterLabels).Kind == LabelOpen && At(afterLabels + 1).IsName && At(afterLabels + 2).Kind == LabelClose)
+                    afterLabels += 3;
+                if (At(afterLabels).Kind is not (Begin or Declare))
+                    break;
+                var labels = ImmutableArray.CreateBuilder<PlSqlLabel>();
+                while (_pos < afterLabels) {
+                    labels.Add(new(new(_pos, _pos + 3), PlSqlFold.Name(At(_pos + 1))));
+                    Use(_pos + 3, PlSqlTokenUse.Form);
                 }
-                if (Current.Kind is Begin or Declare) {
-                    var block = ReadBlock(label);
-                    return new PlSqlAnonymousBlock(new(start, _pos), block);
-                }
-                if (_pos > start) {
-                    Missing("label without a block");
-                    return new PlSqlUnreadUnit(new(start, _pos));
-                }
-                break;
+                var block = ReadBlock(labels.Count == 0 ? null : labels[^1].Name.Folded);
+                return new PlSqlAnonymousBlock(new(start, _pos), block, labels.ToImmutable());
         }
-        var construct = Current.IsReserved || Current.Kind == Identifier ? Current.Folded() : "text outside a unit";
+        var construct = Current.IsReserved || Current.Kind == Identifier ? Current.Folded()
+            : Current.Kind == LabelOpen ? "label without a block" : "text outside a unit";
         var end = EndOfSql();
         return new PlSqlUnreadUnit(Skip(end, IsSqlStatement(Current) ? PlSqlReason.UnitOutsideScope(construct) : ReasonFor(_pos, end, construct)));
     }
@@ -168,7 +187,9 @@ internal sealed partial class PlSqlReader {
     private bool IsWrapped() {
         for (var i = _pos + 2; i < _pos + 14 && At(i).Kind is not (Is or As or LeftParen or Semicolon or EndOfInput); i++) {
             if (At(i).IsWord("WRAPPED") && At(i + 1).Kind is not (Is or As or LeftParen or Dot or Semicolon)
-                && At(i - 1) is var name && name.IsName && !name.IsWord("PACKAGE") && !name.IsWord("BODY"))
+                && At(i - 1) is var name && name.IsName && !name.IsWord("PACKAGE") && !name.IsWord("BODY")
+                // FUNCTION f RETURN wrapped: a type of that name.
+                && (!name.IsWord("RETURN") || At(i - 2).Kind is Function or Dot))
                 return true;
         }
         return false;
@@ -237,6 +258,8 @@ internal sealed partial class PlSqlReader {
 
     private void ReadDeclarations(ImmutableArray<PlSqlDeclaration>.Builder declarations) {
         while (true) {
+            if (At(Current.IsName ? _pos : _pos + 1) is { IsName: true } declared && declared.Folded() == "REVERSE")
+                _open[^1].DeclaresReverse = true;
             switch (Current.Kind) {
                 case Begin: return;
                 case End:
@@ -319,18 +342,12 @@ internal sealed partial class PlSqlReader {
         }
         if (hasBody) {
             var construct = Open(ConstructKind.Subprogram, name?.Parts[^1].Folded);
+            construct.DeclaresReverse = construct.Name == "REVERSE" || header.Parameters.Any(static parameter => parameter.Name.Folded == "REVERSE");
             body = ReadBody(construct, isFunction ? "function" : "procedure");
         }
         Leave(folded);
-        var subprogram = new PlSqlSubprogram(new(start, _pos), header, body);
-        if (folded is not null)
-            _unitSubprograms.Add((_memberNames.Count == 0 ? folded : string.Join('.', [.. _memberNames.Skip(PackageDepth), folded]),
-                _memberNames.Count > PackageDepth, subprogram));
-        return subprogram;
+        return new PlSqlSubprogram(new(start, _pos), header, body);
     }
-
-    /// <summary>How many member names belong to the package: one, or none when there is no package or its name is unknown.</summary>
-    private int PackageDepth => _open.Count > 0 && _open[0] is { Kind: ConstructKind.Package, Name: not null } ? 1 : 0;
 
     /// <summary>
     /// Whether <c>END name;</c> comes before the next member. A header that lost its IS or gained a semicolon looks like a
@@ -339,8 +356,13 @@ internal sealed partial class PlSqlReader {
     private bool HasOwnEnd(string? name) {
         if (name is null)
             return false;
+        var loops = 0;
         for (var i = _pos; At(i).Kind is not (Procedure or Function) && !EndsUnit(At(i).Kind); i++) {
-            if (At(i).Kind == End && At(i + 1).IsName && At(i + 2).Kind == Semicolon && At(i + 1).Folded() == name)
+            if (StartsLoop(i))
+                loops++;
+            else if (At(i).Kind == End && At(i + 1).IsWord("LOOP") && loops > 0)
+                loops--;
+            else if (At(i).Kind == End && At(i + 1).IsName && At(i + 2).Kind == Semicolon && At(i + 1).Folded() == name)
                 return true;
         }
         return false;
@@ -348,6 +370,9 @@ internal sealed partial class PlSqlReader {
 
     private bool StartsCallSpecification(int index) {
         var next = At(index + 1);
+        // language java; and external library := …; declare variables of those names.
+        if (next.IsName && At(index + 2).Kind is Semicolon or Assign or Dot or Percent or LeftParen or Not or Default)
+            return false;
         return (At(index).IsWord("LANGUAGE") && (next.IsWord("JAVA") || next.IsWord("C") || next.IsWord("JAVASCRIPT")))
             || (At(index).IsWord("EXTERNAL") && (next.Kind == Semicolon || next.IsWord("LIBRARY") || next.IsWord("LANGUAGE")
                 || next.IsWord("NAME") || next.IsWord("PARAMETERS")));
@@ -451,7 +476,7 @@ internal sealed partial class PlSqlReader {
         var next = At(_pos + 1);
         var isStatementWord = next.Kind is not (Assign or Dot or Percent or Semicolon);
         var opens = token.Kind is If or Case or For or Begin or Declare
-            || (isStatementWord && (token.IsWord("WHILE") || (token.IsWord("LOOP") && next.Kind != LeftParen)));
+            || (isStatementWord && (token.IsWord("WHILE") || StartsLoop(_pos)));
         if (opens && _open.Count >= NestingLimit)
             return new PlSqlUnreadStatement(Skip(EndOfItem(), PlSqlReason.NestingLimit));
         switch (token.Kind) {
@@ -546,9 +571,11 @@ internal sealed partial class PlSqlReader {
         return new PlSqlCaseStatement(new(start, _pos), selector, branches.ToImmutable(), otherwise);
     }
 
-    private ImmutableArray<PlSqlStatement> ReadLoopBody() {
+    private ImmutableArray<PlSqlStatement> ReadLoopBody(PlSqlName? index = null) {
         Structure();
-        var statements = ReadStatements(Open(ConstructKind.Loop), Continuation.None);
+        var construct = Open(ConstructKind.Loop);
+        construct.DeclaresReverse = index?.Folded == "REVERSE";
+        var statements = ReadStatements(construct, Continuation.None);
         Close("LOOP");
         return statements;
     }
@@ -593,12 +620,15 @@ internal sealed partial class PlSqlReader {
         if (HasTopLevelRange(_pos, loop)) {
             PlSqlExpression low;
             PlSqlExpression? high = null;
-            var isReverse = Current.IsWord("REVERSE");
-            if (TryMatch("bounds", loop) is { } match && match.Consumed == loop - _pos)
-                (isReverse, low, high) = PlSqlFold.Bounds(Form(match));
+            var isReverse = StartsReverse();
+            var first = isReverse ? _pos + 1 : _pos;
+            if (TryMatch("bounds", first, loop) is { } match && match.Consumed == loop - first) {
+                Structure(first - _pos);
+                (low, high) = PlSqlFold.Bounds(Form(match));
+            }
             else
                 low = new PlSqlUnreadExpression(Skip(loop, "FOR bounds"));
-            var body = ReadLoopBody();
+            var body = ReadLoopBody(name);
             return new PlSqlNumericFor(new(start, _pos), name, isReverse, low, high, body);
         }
         PlSqlSqlForm source;
@@ -609,7 +639,7 @@ internal sealed partial class PlSqlReader {
         }
         else
             source = SkipSql(loop, PlSqlSqlKeyword.CursorName);
-        var statements = ReadLoopBody();
+        var statements = ReadLoopBody(name);
         return new PlSqlCursorFor(new(start, _pos), name, source, statements);
     }
 

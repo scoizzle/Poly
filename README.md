@@ -113,6 +113,7 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
 - **`poly lsp`** serves diagnostics, hover, go-to-definition and document symbols over stdio;
   its diagnostics are the `check --format json` records. A malformed notification is reported and
   the server keeps serving; a broken frame exits 2. **`poly mcp`** serves the seven tools below.
+- **`poly conversions <path>`** lists the type conversions in C# source; see below.
 - **Install:** from the repo root, pack the local tool and install only that package; a
   temporary `nuget.config` with `<clear/>` keeps nuget.org's older `Poly` package out of
   resolution. This is a throwaway smoke install in a temp directory; for a lasting install,
@@ -137,6 +138,19 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
 
   Or `dotnet publish src/Poly/Poly.csproj -c Release -p:PublishSingleFile=true` for a single file.
   Framework-dependent is enough; there is no native AOT build.
+
+### List the type conversions in C# source
+
+```bash
+dotnet run --project src/Poly/Poly.csproj -- conversions ./src --implicit-only --lossy
+```
+
+`<path>` is a `.cs` file, a directory (recursive, without `bin`, `obj`, `node_modules` and dot
+directories) or a `.csproj`. A project is evaluated with MSBuild, which runs that project's build
+logic; restore it and build its references first. Filter with `--implicit-only`, `--lossy`,
+`--category <name>` and `--trait <name>`; `--json` prints one JSON document. The output always ends
+with what was not covered, whatever the filters. Exit codes: `0` complete, `1` usage, bad path or
+failed evaluation, `2` unexpected failure, `3` partial coverage.
 
 ### Build and run
 

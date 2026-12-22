@@ -3,7 +3,9 @@ using System.CommandLine.Help;
 
 using Poly.Compilation;
 using Poly.DomainModeling.Compile;
+using Poly.Extensions.CSharp.Roslyn;
 using Poly.Extensions.Product;
+using Poly.Hosting.Conversions;
 using Poly.Hosting.Lsp;
 
 namespace Poly.Hosting;
@@ -17,12 +19,13 @@ internal static class PolyCommand {
     internal static IReadOnlyList<Command> HostCommands(PolyIo io) => [
         BuildCheck("build", build: true, io),
         BuildCheck("check", build: false, io),
+        ConversionsCommand.Create(new RoslynCSharpFrontEnd()),
         Lsp(),
         Mcp(),
     ];
 
     internal static Command CreateRoot(PolyIo io) {
-        var root = new Command("poly", "The Poly compiler: check and build .poly domains, and serve them over LSP and MCP.");
+        var root = new Command("poly", "The Poly compiler: check and build .poly domains, serve them over LSP and MCP, and list the type conversions in C# source.");
         root.Options.Add(new HelpOption());
         foreach (var command in HostCommands(io))
             root.Subcommands.Add(command);
@@ -63,15 +66,7 @@ internal static class PolyCommand {
                     result.AddError("--target needs a value.");
             }
         });
-        var formatOption = ValueOption("--format", "Diagnostic output format: text or json (default text).");
-        formatOption.Validators.Add(result => {
-            if (result.Tokens.Count == 0)
-                return;
-            foreach (var value in result.GetValueOrDefault<string[]>() ?? []) {
-                if (value is not ("text" or "json"))
-                    result.AddError($"Unknown format '{value}'. Use text or json.");
-            }
-        });
+        var formatOption = FormatOption("Diagnostic output format: text or json (default text).");
         var warnOption = new Option<bool>("--warn-as-error") {
             Description = "Treat warnings as errors.",
         };
@@ -168,7 +163,20 @@ internal static class PolyCommand {
         return command;
     }
 
-    private static Option<string[]> ValueOption(string name, string description) {
+    internal static Option<string[]> FormatOption(string description) {
+        var option = ValueOption("--format", description);
+        option.Validators.Add(result => {
+            if (result.Tokens.Count == 0)
+                return;
+            foreach (var value in result.GetValueOrDefault<string[]>() ?? []) {
+                if (value is not ("text" or "json"))
+                    result.AddError($"Unknown format '{value}'. Use text or json.");
+            }
+        });
+        return option;
+    }
+
+    internal static Option<string[]> ValueOption(string name, string description) {
         var option = new Option<string[]>(name) {
             Description = description,
             Arity = ArgumentArity.ZeroOrMore,
@@ -183,7 +191,7 @@ internal static class PolyCommand {
         return option;
     }
 
-    private static string? LastValue(ParseResult parseResult, Option<string[]> option) {
+    internal static string? LastValue(ParseResult parseResult, Option<string[]> option) {
         var values = parseResult.GetValue(option);
         return values is { Length: > 0 } ? values[^1] : null;
     }

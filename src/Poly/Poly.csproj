@@ -9,6 +9,7 @@
     <AssemblyName>Poly</AssemblyName>
     <RootNamespace>Poly.Hosting</RootNamespace>
     <PackAsTool>true</PackAsTool>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <ToolCommandName>poly</ToolCommandName>
     <PackageId>Poly</PackageId>
     <Description>The Poly compiler: check and build .poly domains, and serve them over LSP and MCP.</Description>

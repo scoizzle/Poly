@@ -1,0 +1,206 @@
+#nullable enable
+Poly.Extensions.PlSql.OracleAnchorKind
+Poly.Extensions.PlSql.OracleAnchorKind.RowType = 1 -> Poly.Extensions.PlSql.OracleAnchorKind
+Poly.Extensions.PlSql.OracleAnchorKind.Type = 0 -> Poly.Extensions.PlSql.OracleAnchorKind
+Poly.Extensions.PlSql.OracleAnchorType
+Poly.Extensions.PlSql.OracleAnchorType.Deconstruct(out Poly.Extensions.PlSql.OracleAnchorKind Kind, out string! Reference) -> void
+Poly.Extensions.PlSql.OracleAnchorType.Equals(Poly.Extensions.PlSql.OracleAnchorType? other) -> bool
+Poly.Extensions.PlSql.OracleAnchorType.Kind.get -> Poly.Extensions.PlSql.OracleAnchorKind
+Poly.Extensions.PlSql.OracleAnchorType.OracleAnchorType(Poly.Extensions.PlSql.OracleAnchorKind Kind, string! Reference) -> void
+Poly.Extensions.PlSql.OracleAnchorType.Reference.get -> string!
+Poly.Extensions.PlSql.OracleCharacterKind
+Poly.Extensions.PlSql.OracleCharacterKind.Char = 1 -> Poly.Extensions.PlSql.OracleCharacterKind
+Poly.Extensions.PlSql.OracleCharacterKind.NChar = 3 -> Poly.Extensions.PlSql.OracleCharacterKind
+Poly.Extensions.PlSql.OracleCharacterKind.NVarchar2 = 2 -> Poly.Extensions.PlSql.OracleCharacterKind
+Poly.Extensions.PlSql.OracleCharacterKind.Varchar2 = 0 -> Poly.Extensions.PlSql.OracleCharacterKind
+Poly.Extensions.PlSql.OracleCharacterType
+Poly.Extensions.PlSql.OracleCharacterType.Deconstruct(out Poly.Extensions.PlSql.OracleCharacterKind Kind, out int? Length, out Poly.Extensions.PlSql.OracleLengthSemantics Semantics) -> void
+Poly.Extensions.PlSql.OracleCharacterType.Equals(Poly.Extensions.PlSql.OracleCharacterType? other) -> bool
+Poly.Extensions.PlSql.OracleCharacterType.Kind.get -> Poly.Extensions.PlSql.OracleCharacterKind
+Poly.Extensions.PlSql.OracleCharacterType.Length.get -> int?
+Poly.Extensions.PlSql.OracleCharacterType.OracleCharacterType(Poly.Extensions.PlSql.OracleCharacterKind Kind, int? Length = null, Poly.Extensions.PlSql.OracleLengthSemantics Semantics = Poly.Extensions.PlSql.OracleLengthSemantics.Session) -> void
+Poly.Extensions.PlSql.OracleCharacterType.Semantics.get -> Poly.Extensions.PlSql.OracleLengthSemantics
+Poly.Extensions.PlSql.OracleConversionCategories
+Poly.Extensions.PlSql.OracleConversionCategoryRule
+Poly.Extensions.PlSql.OracleConversionCategoryRule.Categorize(Poly.Interpretation.Analysis.Semantics.ConversionMetadata! conversion, Poly.Introspection.ITypeSystem! system) -> (string! Category, Poly.Interpretation.Analysis.Semantics.ConversionTraits Traits)
+Poly.Extensions.PlSql.OracleConversionCategoryRule.OracleConversionCategoryRule() -> void
+Poly.Extensions.PlSql.OracleDayToSecondType
+Poly.Extensions.PlSql.OracleDayToSecondType.DayPrecision.get -> int
+Poly.Extensions.PlSql.OracleDayToSecondType.Deconstruct(out int DayPrecision, out int FractionalSeconds) -> void
+Poly.Extensions.PlSql.OracleDayToSecondType.Equals(Poly.Extensions.PlSql.OracleDayToSecondType? other) -> bool
+Poly.Extensions.PlSql.OracleDayToSecondType.FractionalSeconds.get -> int
+Poly.Extensions.PlSql.OracleDayToSecondType.OracleDayToSecondType(int DayPrecision = 2, int FractionalSeconds = 6) -> void
+Poly.Extensions.PlSql.OracleLengthSemantics
+Poly.Extensions.PlSql.OracleLengthSemantics.Byte = 1 -> Poly.Extensions.PlSql.OracleLengthSemantics
+Poly.Extensions.PlSql.OracleLengthSemantics.Char = 2 -> Poly.Extensions.PlSql.OracleLengthSemantics
+Poly.Extensions.PlSql.OracleLengthSemantics.Session = 0 -> Poly.Extensions.PlSql.OracleLengthSemantics
+Poly.Extensions.PlSql.OracleNumberType
+Poly.Extensions.PlSql.OracleNumberType.Deconstruct(out int? Precision, out int? Scale) -> void
+Poly.Extensions.PlSql.OracleNumberType.Equals(Poly.Extensions.PlSql.OracleNumberType? other) -> bool
+Poly.Extensions.PlSql.OracleNumberType.OracleNumberType(int? Precision = null, int? Scale = null) -> void
+Poly.Extensions.PlSql.OracleNumberType.Precision.get -> int?
+Poly.Extensions.PlSql.OracleNumberType.Scale.get -> int?
+Poly.Extensions.PlSql.OracleRawType
+Poly.Extensions.PlSql.OracleRawType.Deconstruct(out int? Length) -> void
+Poly.Extensions.PlSql.OracleRawType.Equals(Poly.Extensions.PlSql.OracleRawType? other) -> bool
+Poly.Extensions.PlSql.OracleRawType.Length.get -> int?
+Poly.Extensions.PlSql.OracleRawType.OracleRawType(int? Length = null) -> void
+Poly.Extensions.PlSql.OracleSimpleKind
+Poly.Extensions.PlSql.OracleSimpleKind.BinaryDouble = 6 -> Poly.Extensions.PlSql.OracleSimpleKind
+Poly.Extensions.PlSql.OracleSimpleKind.BinaryFloat = 5 -> Poly.Extensions.PlSql.OracleSimpleKind
+Poly.Extensions.PlSql.OracleSimpleKind.Blob = 8 -> Poly.Extensions.PlSql.OracleSimpleKind
+Poly.Extensions.PlSql.OracleSimpleKind.Boolean = 11 -> Poly.Extensions.PlSql.OracleSimpleKind
+Poly.Extensions.PlSql.OracleSimpleKind.Clob = 0 -> Poly.Extensions.PlSql.OracleSimpleKind
+Poly.Extensions.PlSql.OracleSimpleKind.Date = 7 -> Poly.Extensions.PlSql.OracleSimpleKind
+Poly.Extensions.PlSql.OracleSimpleKind.Long = 2 -> Poly.Extensions.PlSql.OracleSimpleKind
+Poly.Extensions.PlSql.OracleSimpleKind.NClob = 1 -> Poly.Extensions.PlSql.OracleSimpleKind
+Poly.Extensions.PlSql.OracleSimpleKind.PlsInteger = 3 -> Poly.Extensions.PlSql.OracleSimpleKind
+Poly.Extensions.PlSql.OracleSimpleKind.RowId = 9 -> Poly.Extensions.PlSql.OracleSimpleKind
+Poly.Extensions.PlSql.OracleSimpleKind.SimpleInteger = 4 -> Poly.Extensions.PlSql.OracleSimpleKind
+Poly.Extensions.PlSql.OracleSimpleKind.URowId = 10 -> Poly.Extensions.PlSql.OracleSimpleKind
+Poly.Extensions.PlSql.OracleSimpleType
+Poly.Extensions.PlSql.OracleSimpleType.Deconstruct(out Poly.Extensions.PlSql.OracleSimpleKind Kind) -> void
+Poly.Extensions.PlSql.OracleSimpleType.Equals(Poly.Extensions.PlSql.OracleSimpleType? other) -> bool
+Poly.Extensions.PlSql.OracleSimpleType.Kind.get -> Poly.Extensions.PlSql.OracleSimpleKind
+Poly.Extensions.PlSql.OracleSimpleType.OracleSimpleType(Poly.Extensions.PlSql.OracleSimpleKind Kind) -> void
+Poly.Extensions.PlSql.OracleTimeZone
+Poly.Extensions.PlSql.OracleTimeZone.None = 0 -> Poly.Extensions.PlSql.OracleTimeZone
+Poly.Extensions.PlSql.OracleTimeZone.WithLocalTimeZone = 2 -> Poly.Extensions.PlSql.OracleTimeZone
+Poly.Extensions.PlSql.OracleTimeZone.WithTimeZone = 1 -> Poly.Extensions.PlSql.OracleTimeZone
+Poly.Extensions.PlSql.OracleTimestampType
+Poly.Extensions.PlSql.OracleTimestampType.Deconstruct(out Poly.Extensions.PlSql.OracleTimeZone TimeZone, out int FractionalSeconds) -> void
+Poly.Extensions.PlSql.OracleTimestampType.Equals(Poly.Extensions.PlSql.OracleTimestampType? other) -> bool
+Poly.Extensions.PlSql.OracleTimestampType.FractionalSeconds.get -> int
+Poly.Extensions.PlSql.OracleTimestampType.OracleTimestampType(Poly.Extensions.PlSql.OracleTimeZone TimeZone = Poly.Extensions.PlSql.OracleTimeZone.None, int FractionalSeconds = 6) -> void
+Poly.Extensions.PlSql.OracleTimestampType.TimeZone.get -> Poly.Extensions.PlSql.OracleTimeZone
+Poly.Extensions.PlSql.OracleType
+Poly.Extensions.PlSql.OracleType.OracleType() -> void
+Poly.Extensions.PlSql.OracleType.OracleType(Poly.Extensions.PlSql.OracleType! original) -> void
+Poly.Extensions.PlSql.OracleTypeSystem
+Poly.Extensions.PlSql.OracleTypeSystem.Bind(string! word) -> Poly.Introspection.ITypeDefinition?
+Poly.Extensions.PlSql.OracleTypeSystem.Conversion(Poly.Introspection.ITypeDefinition! source, Poly.Introspection.ITypeDefinition! destination) -> Poly.Introspection.ITypeConversion?
+Poly.Extensions.PlSql.OracleTypeSystem.ElementType(Poly.Introspection.ITypeDefinition! definition) -> Poly.Introspection.ITypeDefinition?
+Poly.Extensions.PlSql.OracleTypeSystem.HasValueSemantics(Poly.Introspection.ITypeDefinition! definition) -> bool
+Poly.Extensions.PlSql.OracleTypeSystem.IsAssignableWithoutConversion(Poly.Introspection.ITypeDefinition! destination, Poly.Introspection.ITypeDefinition! source) -> bool
+Poly.Extensions.PlSql.OracleTypeSystem.IsEnumType(Poly.Introspection.ITypeDefinition! definition) -> bool
+Poly.Extensions.PlSql.OracleTypeSystem.IsSame(Poly.Introspection.ITypeDefinition! a, Poly.Introspection.ITypeDefinition! b) -> bool
+Poly.Extensions.PlSql.OracleTypeSystem.KeywordOf(Poly.Introspection.ITypeDefinition! definition) -> string?
+Poly.Extensions.PlSql.OracleTypeSystem.NullableOf(Poly.Introspection.ITypeDefinition! definition) -> Poly.Introspection.ITypeDefinition?
+Poly.Extensions.PlSql.OracleTypeSystem.Operator(Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition! left, Poly.Introspection.ITypeDefinition? right) -> Poly.Introspection.ITypeOperator?
+Poly.Extensions.PlSql.OracleTypeSystem.Resolve(string! qualifiedName) -> Poly.Introspection.ITypeDefinition?
+Poly.Extensions.PlSql.OracleTypeSystem.Rule<TRule>() -> TRule?
+Poly.Extensions.PlSql.OracleTypeSystem.ShapeOf(Poly.Introspection.ITypeDefinition! definition) -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape?
+Poly.Extensions.PlSql.OracleTypeSystem.Sources.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeSource!>!
+Poly.Extensions.PlSql.OracleTypeSystem.Spell(Poly.Introspection.ITypeDefinition! definition) -> string?
+Poly.Extensions.PlSql.OracleTypeSystem.Target.get -> Poly.Introspection.ITypeSystem?
+Poly.Extensions.PlSql.OracleYearToMonthType
+Poly.Extensions.PlSql.OracleYearToMonthType.Deconstruct(out int YearPrecision) -> void
+Poly.Extensions.PlSql.OracleYearToMonthType.Equals(Poly.Extensions.PlSql.OracleYearToMonthType? other) -> bool
+Poly.Extensions.PlSql.OracleYearToMonthType.OracleYearToMonthType(int YearPrecision = 2) -> void
+Poly.Extensions.PlSql.OracleYearToMonthType.YearPrecision.get -> int
+abstract Poly.Extensions.PlSql.OracleType.<Clone>$() -> Poly.Extensions.PlSql.OracleType!
+abstract Poly.Extensions.PlSql.OracleType.Name.get -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.BlobToRaw = "plsql.blob-to-raw" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.CharCharset = "plsql.char.charset" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.CharNarrowing = "plsql.char.narrowing" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.CharToClob = "plsql.char-to-clob" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.CharToDate = "plsql.char-to-date" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.CharToInterval = "plsql.char-to-interval" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.CharToLong = "plsql.char-to-long" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.CharToNumber = "plsql.char-to-number" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.CharToRaw = "plsql.char-to-raw" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.CharToRowid = "plsql.char-to-rowid" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.CharToTimestamp = "plsql.char-to-timestamp" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.CharWidening = "plsql.char.widening" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.ClobCharset = "plsql.clob.charset" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.ClobToChar = "plsql.clob-to-char" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.ClobToLong = "plsql.clob-to-long" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.DateToChar = "plsql.date-to-char" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.DateToTimestamp = "plsql.date-to-timestamp" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.Identity = "plsql.identity" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.IntervalNarrowing = "plsql.interval.narrowing" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.IntervalToChar = "plsql.interval-to-char" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.IntervalWidening = "plsql.interval.widening" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.LongToChar = "plsql.long-to-char" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.LongToClob = "plsql.long-to-clob" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.NumberToChar = "plsql.number-to-char" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.NumericLossy = "plsql.numeric.lossy" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.NumericNarrowing = "plsql.numeric.narrowing" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.NumericWidening = "plsql.numeric.widening" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.RawNarrowing = "plsql.raw.narrowing" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.RawToBlob = "plsql.raw-to-blob" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.RawToChar = "plsql.raw-to-char" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.RawWidening = "plsql.raw.widening" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.RowidNarrowing = "plsql.rowid.narrowing" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.RowidToChar = "plsql.rowid-to-char" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.RowidWidening = "plsql.rowid.widening" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.TimestampNarrowing = "plsql.timestamp.narrowing" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.TimestampToChar = "plsql.timestamp-to-char" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.TimestampToDate = "plsql.timestamp-to-date" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.TimestampWidening = "plsql.timestamp.widening" -> string!
+const Poly.Extensions.PlSql.OracleConversionCategories.TimestampZone = "plsql.timestamp.zone" -> string!
+override Poly.Extensions.PlSql.OracleAnchorType.<Clone>$() -> Poly.Extensions.PlSql.OracleAnchorType!
+override Poly.Extensions.PlSql.OracleAnchorType.Equals(object? obj) -> bool
+override Poly.Extensions.PlSql.OracleAnchorType.GetHashCode() -> int
+override Poly.Extensions.PlSql.OracleAnchorType.Name.get -> string!
+override Poly.Extensions.PlSql.OracleCharacterType.<Clone>$() -> Poly.Extensions.PlSql.OracleCharacterType!
+override Poly.Extensions.PlSql.OracleCharacterType.Equals(object? obj) -> bool
+override Poly.Extensions.PlSql.OracleCharacterType.GetHashCode() -> int
+override Poly.Extensions.PlSql.OracleCharacterType.Name.get -> string!
+override Poly.Extensions.PlSql.OracleDayToSecondType.<Clone>$() -> Poly.Extensions.PlSql.OracleDayToSecondType!
+override Poly.Extensions.PlSql.OracleDayToSecondType.Equals(object? obj) -> bool
+override Poly.Extensions.PlSql.OracleDayToSecondType.GetHashCode() -> int
+override Poly.Extensions.PlSql.OracleDayToSecondType.Name.get -> string!
+override Poly.Extensions.PlSql.OracleNumberType.<Clone>$() -> Poly.Extensions.PlSql.OracleNumberType!
+override Poly.Extensions.PlSql.OracleNumberType.Equals(object? obj) -> bool
+override Poly.Extensions.PlSql.OracleNumberType.GetHashCode() -> int
+override Poly.Extensions.PlSql.OracleNumberType.Name.get -> string!
+override Poly.Extensions.PlSql.OracleRawType.<Clone>$() -> Poly.Extensions.PlSql.OracleRawType!
+override Poly.Extensions.PlSql.OracleRawType.Equals(object? obj) -> bool
+override Poly.Extensions.PlSql.OracleRawType.GetHashCode() -> int
+override Poly.Extensions.PlSql.OracleRawType.Name.get -> string!
+override Poly.Extensions.PlSql.OracleSimpleType.<Clone>$() -> Poly.Extensions.PlSql.OracleSimpleType!
+override Poly.Extensions.PlSql.OracleSimpleType.Equals(object? obj) -> bool
+override Poly.Extensions.PlSql.OracleSimpleType.GetHashCode() -> int
+override Poly.Extensions.PlSql.OracleSimpleType.Name.get -> string!
+override Poly.Extensions.PlSql.OracleTimestampType.<Clone>$() -> Poly.Extensions.PlSql.OracleTimestampType!
+override Poly.Extensions.PlSql.OracleTimestampType.Equals(object? obj) -> bool
+override Poly.Extensions.PlSql.OracleTimestampType.GetHashCode() -> int
+override Poly.Extensions.PlSql.OracleTimestampType.Name.get -> string!
+override Poly.Extensions.PlSql.OracleType.Equals(object? obj) -> bool
+override Poly.Extensions.PlSql.OracleType.GetHashCode() -> int
+override Poly.Extensions.PlSql.OracleYearToMonthType.<Clone>$() -> Poly.Extensions.PlSql.OracleYearToMonthType!
+override Poly.Extensions.PlSql.OracleYearToMonthType.Equals(object? obj) -> bool
+override Poly.Extensions.PlSql.OracleYearToMonthType.GetHashCode() -> int
+override Poly.Extensions.PlSql.OracleYearToMonthType.Name.get -> string!
+override sealed Poly.Extensions.PlSql.OracleAnchorType.Equals(Poly.Extensions.PlSql.OracleType? other) -> bool
+override sealed Poly.Extensions.PlSql.OracleCharacterType.Equals(Poly.Extensions.PlSql.OracleType? other) -> bool
+override sealed Poly.Extensions.PlSql.OracleDayToSecondType.Equals(Poly.Extensions.PlSql.OracleType? other) -> bool
+override sealed Poly.Extensions.PlSql.OracleNumberType.Equals(Poly.Extensions.PlSql.OracleType? other) -> bool
+override sealed Poly.Extensions.PlSql.OracleRawType.Equals(Poly.Extensions.PlSql.OracleType? other) -> bool
+override sealed Poly.Extensions.PlSql.OracleSimpleType.Equals(Poly.Extensions.PlSql.OracleType? other) -> bool
+override sealed Poly.Extensions.PlSql.OracleTimestampType.Equals(Poly.Extensions.PlSql.OracleType? other) -> bool
+override sealed Poly.Extensions.PlSql.OracleType.ToString() -> string!
+override sealed Poly.Extensions.PlSql.OracleYearToMonthType.Equals(Poly.Extensions.PlSql.OracleType? other) -> bool
+static Poly.Extensions.PlSql.OracleAnchorType.operator !=(Poly.Extensions.PlSql.OracleAnchorType? left, Poly.Extensions.PlSql.OracleAnchorType? right) -> bool
+static Poly.Extensions.PlSql.OracleAnchorType.operator ==(Poly.Extensions.PlSql.OracleAnchorType? left, Poly.Extensions.PlSql.OracleAnchorType? right) -> bool
+static Poly.Extensions.PlSql.OracleCharacterType.operator !=(Poly.Extensions.PlSql.OracleCharacterType? left, Poly.Extensions.PlSql.OracleCharacterType? right) -> bool
+static Poly.Extensions.PlSql.OracleCharacterType.operator ==(Poly.Extensions.PlSql.OracleCharacterType? left, Poly.Extensions.PlSql.OracleCharacterType? right) -> bool
+static Poly.Extensions.PlSql.OracleDayToSecondType.operator !=(Poly.Extensions.PlSql.OracleDayToSecondType? left, Poly.Extensions.PlSql.OracleDayToSecondType? right) -> bool
+static Poly.Extensions.PlSql.OracleDayToSecondType.operator ==(Poly.Extensions.PlSql.OracleDayToSecondType? left, Poly.Extensions.PlSql.OracleDayToSecondType? right) -> bool
+static Poly.Extensions.PlSql.OracleNumberType.operator !=(Poly.Extensions.PlSql.OracleNumberType? left, Poly.Extensions.PlSql.OracleNumberType? right) -> bool
+static Poly.Extensions.PlSql.OracleNumberType.operator ==(Poly.Extensions.PlSql.OracleNumberType? left, Poly.Extensions.PlSql.OracleNumberType? right) -> bool
+static Poly.Extensions.PlSql.OracleRawType.operator !=(Poly.Extensions.PlSql.OracleRawType? left, Poly.Extensions.PlSql.OracleRawType? right) -> bool
+static Poly.Extensions.PlSql.OracleRawType.operator ==(Poly.Extensions.PlSql.OracleRawType? left, Poly.Extensions.PlSql.OracleRawType? right) -> bool
+static Poly.Extensions.PlSql.OracleSimpleType.operator !=(Poly.Extensions.PlSql.OracleSimpleType? left, Poly.Extensions.PlSql.OracleSimpleType? right) -> bool
+static Poly.Extensions.PlSql.OracleSimpleType.operator ==(Poly.Extensions.PlSql.OracleSimpleType? left, Poly.Extensions.PlSql.OracleSimpleType? right) -> bool
+static Poly.Extensions.PlSql.OracleTimestampType.operator !=(Poly.Extensions.PlSql.OracleTimestampType? left, Poly.Extensions.PlSql.OracleTimestampType? right) -> bool
+static Poly.Extensions.PlSql.OracleTimestampType.operator ==(Poly.Extensions.PlSql.OracleTimestampType? left, Poly.Extensions.PlSql.OracleTimestampType? right) -> bool
+static Poly.Extensions.PlSql.OracleType.operator !=(Poly.Extensions.PlSql.OracleType? left, Poly.Extensions.PlSql.OracleType? right) -> bool
+static Poly.Extensions.PlSql.OracleType.operator ==(Poly.Extensions.PlSql.OracleType? left, Poly.Extensions.PlSql.OracleType? right) -> bool
+static Poly.Extensions.PlSql.OracleTypeSystem.Shared.get -> Poly.Extensions.PlSql.OracleTypeSystem!
+static Poly.Extensions.PlSql.OracleYearToMonthType.operator !=(Poly.Extensions.PlSql.OracleYearToMonthType? left, Poly.Extensions.PlSql.OracleYearToMonthType? right) -> bool
+static Poly.Extensions.PlSql.OracleYearToMonthType.operator ==(Poly.Extensions.PlSql.OracleYearToMonthType? left, Poly.Extensions.PlSql.OracleYearToMonthType? right) -> bool
+virtual Poly.Extensions.PlSql.OracleType.EqualityContract.get -> System.Type!
+virtual Poly.Extensions.PlSql.OracleType.Equals(Poly.Extensions.PlSql.OracleType? other) -> bool
+virtual Poly.Extensions.PlSql.OracleType.PrintMembers(System.Text.StringBuilder! builder) -> bool

@@ -70,6 +70,42 @@ public partial class MinimalApiGeneratorTests {
     }
 
     [Test]
+    public async Task ActionLoadPlan_SelfLinkThroughLinkTarget_LoadsTheSelfLink() {
+        var compile = CompileForHost("""
+            domain Shop
+            uses http
+            uses sqlite
+            Customer: entity { Code: Text unique  Name: Text  referrer: Customer optional }
+            Order: entity {
+              Code: Text unique
+              customer: Customer
+              Referred: policy { customer referrer Name is "north" }
+              Go: action require Referred { }
+            }
+            """);
+        await Assert.That(HostGenerator(compile).ReadsOf("Order", "Go").Render())
+            .Contains("Customer{Referrer");
+    }
+
+    [Test]
+    public async Task ActionLoadPlan_SameTypeReentryThroughAnotherLinkTarget_LoadsTheLeaf() {
+        var compile = CompileForHost("""
+            domain Shop
+            uses http
+            uses sqlite
+            Customer: entity { Code: Text unique  Name: Text  lastOrder: Order optional }
+            Order: entity {
+              Code: Text unique
+              customer: Customer
+              Check: policy { customer lastOrder Code is "o2" }
+              Go: action require Check { }
+            }
+            """);
+        await Assert.That(HostGenerator(compile).ReadsOf("Order", "Go").Render())
+            .Contains("Customer{LastOrder");
+    }
+
+    [Test]
     public async Task ActionLoadPlan_LoadsReachableNavigationPathsForCreateTarget() {
         var compile = CompileForHost("""
             domain Chain

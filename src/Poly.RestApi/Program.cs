@@ -234,6 +234,11 @@ app.MapPost("/api/patrons/{email}/checkout", async (string email, CheckOutDto dt
     foreach (var entityLoansItem in entity.Loans.ToList())
     {
         await db.Entry(entityLoansItem).Reference(e => e.Book).LoadAsync();
+        await db.Entry(entityLoansItem).Reference(e => e.Borrower).LoadAsync();
+    }
+    foreach (var entityFinesItem in entity.Fines.ToList())
+    {
+        await db.Entry(entityFinesItem).Reference(e => e.Patron).LoadAsync();
     }
     entity.InitializeSubscriptions();
     try
@@ -277,6 +282,11 @@ app.MapPost("/api/patrons/{email}/suspend", async (string email, LibraryDbContex
     foreach (var entityLoansItem in entity.Loans.ToList())
     {
         await db.Entry(entityLoansItem).Reference(e => e.Book).LoadAsync();
+        await db.Entry(entityLoansItem).Reference(e => e.Borrower).LoadAsync();
+    }
+    foreach (var entityFinesItem in entity.Fines.ToList())
+    {
+        await db.Entry(entityFinesItem).Reference(e => e.Patron).LoadAsync();
     }
     entity.InitializeSubscriptions();
     try
@@ -315,6 +325,11 @@ app.MapPost("/api/patrons/{email}/closeaccount", async (string email, LibraryDbC
     foreach (var entityLoansItem in entity.Loans.ToList())
     {
         await db.Entry(entityLoansItem).Reference(e => e.Book).LoadAsync();
+        await db.Entry(entityLoansItem).Reference(e => e.Borrower).LoadAsync();
+    }
+    foreach (var entityFinesItem in entity.Fines.ToList())
+    {
+        await db.Entry(entityFinesItem).Reference(e => e.Patron).LoadAsync();
     }
     entity.InitializeSubscriptions();
     try
@@ -353,6 +368,11 @@ app.MapPost("/api/patrons/{email}/reinstate", async (string email, LibraryDbCont
     foreach (var entityLoansItem in entity.Loans.ToList())
     {
         await db.Entry(entityLoansItem).Reference(e => e.Book).LoadAsync();
+        await db.Entry(entityLoansItem).Reference(e => e.Borrower).LoadAsync();
+    }
+    foreach (var entityFinesItem in entity.Fines.ToList())
+    {
+        await db.Entry(entityFinesItem).Reference(e => e.Patron).LoadAsync();
     }
     entity.InitializeSubscriptions();
     try
@@ -399,6 +419,10 @@ app.MapPost("/api/patrons/{email}/loans/{id}/renew", async (string email, int id
     await db.Entry(entity).Reference(e => e.Book).LoadAsync();
     await db.Entry(entity).Reference(e => e.Borrower).LoadAsync();
     await db.Entry(parentEntity).Collection(e => e.Fines).LoadAsync();
+    foreach (var parentEntityFinesItem in parentEntity.Fines.ToList())
+    {
+        await db.Entry(parentEntityFinesItem).Reference(e => e.Patron).LoadAsync();
+    }
     parentEntity.InitializeSubscriptions();
     try
     {
@@ -444,6 +468,10 @@ app.MapPost("/api/patrons/{email}/loans/{id}/return", async (string email, int i
     await db.Entry(entity).Reference(e => e.Book).LoadAsync();
     await db.Entry(entity).Reference(e => e.Borrower).LoadAsync();
     await db.Entry(parentEntity).Collection(e => e.Fines).LoadAsync();
+    foreach (var parentEntityFinesItem in parentEntity.Fines.ToList())
+    {
+        await db.Entry(parentEntityFinesItem).Reference(e => e.Patron).LoadAsync();
+    }
     parentEntity.InitializeSubscriptions();
     try
     {
@@ -491,6 +519,7 @@ app.MapPost("/api/patrons/{email}/fines/{id}/pay", async (string email, int id, 
     foreach (var parentEntityLoansItem in parentEntity.Loans.ToList())
     {
         await db.Entry(parentEntityLoansItem).Reference(e => e.Book).LoadAsync();
+        await db.Entry(parentEntityLoansItem).Reference(e => e.Borrower).LoadAsync();
     }
     parentEntity.InitializeSubscriptions();
     try
@@ -539,6 +568,7 @@ app.MapPost("/api/patrons/{email}/fines/{id}/waive", async (string email, int id
     foreach (var parentEntityLoansItem in parentEntity.Loans.ToList())
     {
         await db.Entry(parentEntityLoansItem).Reference(e => e.Book).LoadAsync();
+        await db.Entry(parentEntityLoansItem).Reference(e => e.Borrower).LoadAsync();
     }
     parentEntity.InitializeSubscriptions();
     try

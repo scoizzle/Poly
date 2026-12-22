@@ -475,14 +475,23 @@ app.MapPost("/api/leads/{email}/convert", async (string email, CrmDbContext db) 
     if (entityAccount != null)
     {
         await db.Entry(entityAccount).Collection(e => e.Contacts).LoadAsync();
+        foreach (var entityAccountContactsItem in entityAccount.Contacts.ToList())
+        {
+            await db.Entry(entityAccountContactsItem).Reference(e => e.Account).LoadAsync();
+        }
         await db.Entry(entityAccount).Collection(e => e.Opportunities).LoadAsync();
         foreach (var entityAccountOpportunitiesItem in entityAccount.Opportunities.ToList())
         {
             await db.Entry(entityAccountOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+            foreach (var entityAccountOpportunitiesItemActivitiesItem in entityAccountOpportunitiesItem.Activities.ToList())
+            {
+                await db.Entry(entityAccountOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+            }
             await db.Entry(entityAccountOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
             foreach (var entityAccountOpportunitiesItemLinesItem in entityAccountOpportunitiesItem.Lines.ToList())
             {
                 await db.Entry(entityAccountOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                await db.Entry(entityAccountOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
             }
             await db.Entry(entityAccountOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
             foreach (var entityAccountOpportunitiesItemQuotesItem in entityAccountOpportunitiesItem.Quotes.ToList())
@@ -491,11 +500,23 @@ app.MapPost("/api/leads/{email}/convert", async (string email, CrmDbContext db) 
                 foreach (var entityAccountOpportunitiesItemQuotesItemLinesItem in entityAccountOpportunitiesItemQuotesItem.Lines.ToList())
                 {
                     await db.Entry(entityAccountOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                    await db.Entry(entityAccountOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
                 }
+                await db.Entry(entityAccountOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
             }
+            await db.Entry(entityAccountOpportunitiesItem).Reference(e => e.Account).LoadAsync();
             await db.Entry(entityAccountOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
+            var entityAccountOpportunitiesItemContact = entityAccountOpportunitiesItem.Contact;
+            if (entityAccountOpportunitiesItemContact != null)
+            {
+                await db.Entry(entityAccountOpportunitiesItemContact).Reference(e => e.Account).LoadAsync();
+            }
         }
         await db.Entry(entityAccount).Collection(e => e.Tickets).LoadAsync();
+        foreach (var entityAccountTicketsItem in entityAccount.Tickets.ToList())
+        {
+            await db.Entry(entityAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+        }
         await db.Entry(entityAccount).Reference(e => e.Hq).LoadAsync();
     }
     try
@@ -534,14 +555,23 @@ app.MapPost("/api/leads/{email}/disqualify", async (string email, CrmDbContext d
     if (entityAccount != null)
     {
         await db.Entry(entityAccount).Collection(e => e.Contacts).LoadAsync();
+        foreach (var entityAccountContactsItem in entityAccount.Contacts.ToList())
+        {
+            await db.Entry(entityAccountContactsItem).Reference(e => e.Account).LoadAsync();
+        }
         await db.Entry(entityAccount).Collection(e => e.Opportunities).LoadAsync();
         foreach (var entityAccountOpportunitiesItem in entityAccount.Opportunities.ToList())
         {
             await db.Entry(entityAccountOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+            foreach (var entityAccountOpportunitiesItemActivitiesItem in entityAccountOpportunitiesItem.Activities.ToList())
+            {
+                await db.Entry(entityAccountOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+            }
             await db.Entry(entityAccountOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
             foreach (var entityAccountOpportunitiesItemLinesItem in entityAccountOpportunitiesItem.Lines.ToList())
             {
                 await db.Entry(entityAccountOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                await db.Entry(entityAccountOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
             }
             await db.Entry(entityAccountOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
             foreach (var entityAccountOpportunitiesItemQuotesItem in entityAccountOpportunitiesItem.Quotes.ToList())
@@ -550,11 +580,23 @@ app.MapPost("/api/leads/{email}/disqualify", async (string email, CrmDbContext d
                 foreach (var entityAccountOpportunitiesItemQuotesItemLinesItem in entityAccountOpportunitiesItemQuotesItem.Lines.ToList())
                 {
                     await db.Entry(entityAccountOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                    await db.Entry(entityAccountOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
                 }
+                await db.Entry(entityAccountOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
             }
+            await db.Entry(entityAccountOpportunitiesItem).Reference(e => e.Account).LoadAsync();
             await db.Entry(entityAccountOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
+            var entityAccountOpportunitiesItemContact = entityAccountOpportunitiesItem.Contact;
+            if (entityAccountOpportunitiesItemContact != null)
+            {
+                await db.Entry(entityAccountOpportunitiesItemContact).Reference(e => e.Account).LoadAsync();
+            }
         }
         await db.Entry(entityAccount).Collection(e => e.Tickets).LoadAsync();
+        foreach (var entityAccountTicketsItem in entityAccount.Tickets.ToList())
+        {
+            await db.Entry(entityAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+        }
         await db.Entry(entityAccount).Reference(e => e.Hq).LoadAsync();
     }
     try
@@ -593,13 +635,22 @@ app.MapPost("/api/accounts/{id}/placehq", async (int id, PlaceHqDto dto, CrmDbCo
     await db.Entry(entity).Collection(e => e.Tickets).LoadAsync();
     await db.Entry(entity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(entity).Reference(e => e.Hq).LoadAsync();
+    foreach (var entityContactsItem in entity.Contacts.ToList())
+    {
+        await db.Entry(entityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     foreach (var entityOpportunitiesItem in entity.Opportunities.ToList())
     {
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+        foreach (var entityOpportunitiesItemActivitiesItem in entityOpportunitiesItem.Activities.ToList())
+        {
+            await db.Entry(entityOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+        }
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         foreach (var entityOpportunitiesItemLinesItem in entityOpportunitiesItem.Lines.ToList())
         {
             await db.Entry(entityOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
         }
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
         foreach (var entityOpportunitiesItemQuotesItem in entityOpportunitiesItem.Quotes.ToList())
@@ -608,9 +659,21 @@ app.MapPost("/api/accounts/{id}/placehq", async (int id, PlaceHqDto dto, CrmDbCo
             foreach (var entityOpportunitiesItemQuotesItemLinesItem in entityOpportunitiesItemQuotesItem.Lines.ToList())
             {
                 await db.Entry(entityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                await db.Entry(entityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
             }
+            await db.Entry(entityOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
         }
+        await db.Entry(entityOpportunitiesItem).Reference(e => e.Account).LoadAsync();
         await db.Entry(entityOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
+        var entityOpportunitiesItemContact = entityOpportunitiesItem.Contact;
+        if (entityOpportunitiesItemContact != null)
+        {
+            await db.Entry(entityOpportunitiesItemContact).Reference(e => e.Account).LoadAsync();
+        }
+    }
+    foreach (var entityTicketsItem in entity.Tickets.ToList())
+    {
+        await db.Entry(entityTicketsItem).Reference(e => e.Account).LoadAsync();
     }
     entity.InitializeSubscriptions();
     try
@@ -649,13 +712,22 @@ app.MapPost("/api/accounts/{id}/addcontact", async (int id, AddContactDto dto, C
     await db.Entry(entity).Collection(e => e.Tickets).LoadAsync();
     await db.Entry(entity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(entity).Reference(e => e.Hq).LoadAsync();
+    foreach (var entityContactsItem in entity.Contacts.ToList())
+    {
+        await db.Entry(entityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     foreach (var entityOpportunitiesItem in entity.Opportunities.ToList())
     {
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+        foreach (var entityOpportunitiesItemActivitiesItem in entityOpportunitiesItem.Activities.ToList())
+        {
+            await db.Entry(entityOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+        }
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         foreach (var entityOpportunitiesItemLinesItem in entityOpportunitiesItem.Lines.ToList())
         {
             await db.Entry(entityOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
         }
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
         foreach (var entityOpportunitiesItemQuotesItem in entityOpportunitiesItem.Quotes.ToList())
@@ -664,9 +736,21 @@ app.MapPost("/api/accounts/{id}/addcontact", async (int id, AddContactDto dto, C
             foreach (var entityOpportunitiesItemQuotesItemLinesItem in entityOpportunitiesItemQuotesItem.Lines.ToList())
             {
                 await db.Entry(entityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                await db.Entry(entityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
             }
+            await db.Entry(entityOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
         }
+        await db.Entry(entityOpportunitiesItem).Reference(e => e.Account).LoadAsync();
         await db.Entry(entityOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
+        var entityOpportunitiesItemContact = entityOpportunitiesItem.Contact;
+        if (entityOpportunitiesItemContact != null)
+        {
+            await db.Entry(entityOpportunitiesItemContact).Reference(e => e.Account).LoadAsync();
+        }
+    }
+    foreach (var entityTicketsItem in entity.Tickets.ToList())
+    {
+        await db.Entry(entityTicketsItem).Reference(e => e.Account).LoadAsync();
     }
     entity.InitializeSubscriptions();
     try
@@ -705,13 +789,22 @@ app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto,
     await db.Entry(entity).Collection(e => e.Tickets).LoadAsync();
     await db.Entry(entity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(entity).Reference(e => e.Hq).LoadAsync();
+    foreach (var entityContactsItem in entity.Contacts.ToList())
+    {
+        await db.Entry(entityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     foreach (var entityOpportunitiesItem in entity.Opportunities.ToList())
     {
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+        foreach (var entityOpportunitiesItemActivitiesItem in entityOpportunitiesItem.Activities.ToList())
+        {
+            await db.Entry(entityOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+        }
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         foreach (var entityOpportunitiesItemLinesItem in entityOpportunitiesItem.Lines.ToList())
         {
             await db.Entry(entityOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
         }
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
         foreach (var entityOpportunitiesItemQuotesItem in entityOpportunitiesItem.Quotes.ToList())
@@ -720,9 +813,21 @@ app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto,
             foreach (var entityOpportunitiesItemQuotesItemLinesItem in entityOpportunitiesItemQuotesItem.Lines.ToList())
             {
                 await db.Entry(entityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                await db.Entry(entityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
             }
+            await db.Entry(entityOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
         }
+        await db.Entry(entityOpportunitiesItem).Reference(e => e.Account).LoadAsync();
         await db.Entry(entityOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
+        var entityOpportunitiesItemContact = entityOpportunitiesItem.Contact;
+        if (entityOpportunitiesItemContact != null)
+        {
+            await db.Entry(entityOpportunitiesItemContact).Reference(e => e.Account).LoadAsync();
+        }
+    }
+    foreach (var entityTicketsItem in entity.Tickets.ToList())
+    {
+        await db.Entry(entityTicketsItem).Reference(e => e.Account).LoadAsync();
     }
     entity.InitializeSubscriptions();
     try
@@ -737,14 +842,23 @@ app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto,
         if (leadAccount != null)
         {
             await db.Entry(leadAccount).Collection(e => e.Contacts).LoadAsync();
+            foreach (var leadAccountContactsItem in leadAccount.Contacts.ToList())
+            {
+                await db.Entry(leadAccountContactsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(leadAccount).Collection(e => e.Opportunities).LoadAsync();
             foreach (var leadAccountOpportunitiesItem in leadAccount.Opportunities.ToList())
             {
                 await db.Entry(leadAccountOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+                foreach (var leadAccountOpportunitiesItemActivitiesItem in leadAccountOpportunitiesItem.Activities.ToList())
+                {
+                    await db.Entry(leadAccountOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+                }
                 await db.Entry(leadAccountOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
                 foreach (var leadAccountOpportunitiesItemLinesItem in leadAccountOpportunitiesItem.Lines.ToList())
                 {
                     await db.Entry(leadAccountOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                    await db.Entry(leadAccountOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
                 }
                 await db.Entry(leadAccountOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
                 foreach (var leadAccountOpportunitiesItemQuotesItem in leadAccountOpportunitiesItem.Quotes.ToList())
@@ -753,11 +867,23 @@ app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto,
                     foreach (var leadAccountOpportunitiesItemQuotesItemLinesItem in leadAccountOpportunitiesItemQuotesItem.Lines.ToList())
                     {
                         await db.Entry(leadAccountOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                        await db.Entry(leadAccountOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
                     }
+                    await db.Entry(leadAccountOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
                 }
+                await db.Entry(leadAccountOpportunitiesItem).Reference(e => e.Account).LoadAsync();
                 await db.Entry(leadAccountOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
+                var leadAccountOpportunitiesItemContact = leadAccountOpportunitiesItem.Contact;
+                if (leadAccountOpportunitiesItemContact != null)
+                {
+                    await db.Entry(leadAccountOpportunitiesItemContact).Reference(e => e.Account).LoadAsync();
+                }
             }
             await db.Entry(leadAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var leadAccountTicketsItem in leadAccount.Tickets.ToList())
+            {
+                await db.Entry(leadAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(leadAccount).Reference(e => e.Hq).LoadAsync();
         }
         var result = entity.ConvertLead(lead, db);
@@ -794,13 +920,22 @@ app.MapPost("/api/accounts/{id}/opendeal", async (int id, OpenDealDto dto, CrmDb
     await db.Entry(entity).Collection(e => e.Tickets).LoadAsync();
     await db.Entry(entity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(entity).Reference(e => e.Hq).LoadAsync();
+    foreach (var entityContactsItem in entity.Contacts.ToList())
+    {
+        await db.Entry(entityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     foreach (var entityOpportunitiesItem in entity.Opportunities.ToList())
     {
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+        foreach (var entityOpportunitiesItemActivitiesItem in entityOpportunitiesItem.Activities.ToList())
+        {
+            await db.Entry(entityOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+        }
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         foreach (var entityOpportunitiesItemLinesItem in entityOpportunitiesItem.Lines.ToList())
         {
             await db.Entry(entityOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
         }
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
         foreach (var entityOpportunitiesItemQuotesItem in entityOpportunitiesItem.Quotes.ToList())
@@ -809,9 +944,21 @@ app.MapPost("/api/accounts/{id}/opendeal", async (int id, OpenDealDto dto, CrmDb
             foreach (var entityOpportunitiesItemQuotesItemLinesItem in entityOpportunitiesItemQuotesItem.Lines.ToList())
             {
                 await db.Entry(entityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                await db.Entry(entityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
             }
+            await db.Entry(entityOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
         }
+        await db.Entry(entityOpportunitiesItem).Reference(e => e.Account).LoadAsync();
         await db.Entry(entityOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
+        var entityOpportunitiesItemContact = entityOpportunitiesItem.Contact;
+        if (entityOpportunitiesItemContact != null)
+        {
+            await db.Entry(entityOpportunitiesItemContact).Reference(e => e.Account).LoadAsync();
+        }
+    }
+    foreach (var entityTicketsItem in entity.Tickets.ToList())
+    {
+        await db.Entry(entityTicketsItem).Reference(e => e.Account).LoadAsync();
     }
     entity.InitializeSubscriptions();
     try
@@ -850,13 +997,22 @@ app.MapPost("/api/accounts/{id}/archive", async (int id, CrmDbContext db) => {
     await db.Entry(entity).Collection(e => e.Tickets).LoadAsync();
     await db.Entry(entity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(entity).Reference(e => e.Hq).LoadAsync();
+    foreach (var entityContactsItem in entity.Contacts.ToList())
+    {
+        await db.Entry(entityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     foreach (var entityOpportunitiesItem in entity.Opportunities.ToList())
     {
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+        foreach (var entityOpportunitiesItemActivitiesItem in entityOpportunitiesItem.Activities.ToList())
+        {
+            await db.Entry(entityOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+        }
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         foreach (var entityOpportunitiesItemLinesItem in entityOpportunitiesItem.Lines.ToList())
         {
             await db.Entry(entityOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
         }
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
         foreach (var entityOpportunitiesItemQuotesItem in entityOpportunitiesItem.Quotes.ToList())
@@ -865,9 +1021,21 @@ app.MapPost("/api/accounts/{id}/archive", async (int id, CrmDbContext db) => {
             foreach (var entityOpportunitiesItemQuotesItemLinesItem in entityOpportunitiesItemQuotesItem.Lines.ToList())
             {
                 await db.Entry(entityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                await db.Entry(entityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
             }
+            await db.Entry(entityOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
         }
+        await db.Entry(entityOpportunitiesItem).Reference(e => e.Account).LoadAsync();
         await db.Entry(entityOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
+        var entityOpportunitiesItemContact = entityOpportunitiesItem.Contact;
+        if (entityOpportunitiesItemContact != null)
+        {
+            await db.Entry(entityOpportunitiesItemContact).Reference(e => e.Account).LoadAsync();
+        }
+    }
+    foreach (var entityTicketsItem in entity.Tickets.ToList())
+    {
+        await db.Entry(entityTicketsItem).Reference(e => e.Account).LoadAsync();
     }
     entity.InitializeSubscriptions();
     try
@@ -906,13 +1074,22 @@ app.MapPost("/api/accounts/{id}/openticket", async (int id, OpenTicketDto dto, C
     await db.Entry(entity).Collection(e => e.Tickets).LoadAsync();
     await db.Entry(entity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(entity).Reference(e => e.Hq).LoadAsync();
+    foreach (var entityContactsItem in entity.Contacts.ToList())
+    {
+        await db.Entry(entityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     foreach (var entityOpportunitiesItem in entity.Opportunities.ToList())
     {
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+        foreach (var entityOpportunitiesItemActivitiesItem in entityOpportunitiesItem.Activities.ToList())
+        {
+            await db.Entry(entityOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+        }
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         foreach (var entityOpportunitiesItemLinesItem in entityOpportunitiesItem.Lines.ToList())
         {
             await db.Entry(entityOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
         }
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
         foreach (var entityOpportunitiesItemQuotesItem in entityOpportunitiesItem.Quotes.ToList())
@@ -921,9 +1098,21 @@ app.MapPost("/api/accounts/{id}/openticket", async (int id, OpenTicketDto dto, C
             foreach (var entityOpportunitiesItemQuotesItemLinesItem in entityOpportunitiesItemQuotesItem.Lines.ToList())
             {
                 await db.Entry(entityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                await db.Entry(entityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
             }
+            await db.Entry(entityOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
         }
+        await db.Entry(entityOpportunitiesItem).Reference(e => e.Account).LoadAsync();
         await db.Entry(entityOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
+        var entityOpportunitiesItemContact = entityOpportunitiesItem.Contact;
+        if (entityOpportunitiesItemContact != null)
+        {
+            await db.Entry(entityOpportunitiesItemContact).Reference(e => e.Account).LoadAsync();
+        }
+    }
+    foreach (var entityTicketsItem in entity.Tickets.ToList())
+    {
+        await db.Entry(entityTicketsItem).Reference(e => e.Account).LoadAsync();
     }
     entity.InitializeSubscriptions();
     try
@@ -962,13 +1151,22 @@ app.MapPost("/api/accounts/{id}/restore", async (int id, CrmDbContext db) => {
     await db.Entry(entity).Collection(e => e.Tickets).LoadAsync();
     await db.Entry(entity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(entity).Reference(e => e.Hq).LoadAsync();
+    foreach (var entityContactsItem in entity.Contacts.ToList())
+    {
+        await db.Entry(entityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     foreach (var entityOpportunitiesItem in entity.Opportunities.ToList())
     {
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+        foreach (var entityOpportunitiesItemActivitiesItem in entityOpportunitiesItem.Activities.ToList())
+        {
+            await db.Entry(entityOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+        }
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         foreach (var entityOpportunitiesItemLinesItem in entityOpportunitiesItem.Lines.ToList())
         {
             await db.Entry(entityOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
         }
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
         foreach (var entityOpportunitiesItemQuotesItem in entityOpportunitiesItem.Quotes.ToList())
@@ -977,9 +1175,21 @@ app.MapPost("/api/accounts/{id}/restore", async (int id, CrmDbContext db) => {
             foreach (var entityOpportunitiesItemQuotesItemLinesItem in entityOpportunitiesItemQuotesItem.Lines.ToList())
             {
                 await db.Entry(entityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                await db.Entry(entityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
             }
+            await db.Entry(entityOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
         }
+        await db.Entry(entityOpportunitiesItem).Reference(e => e.Account).LoadAsync();
         await db.Entry(entityOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
+        var entityOpportunitiesItemContact = entityOpportunitiesItem.Contact;
+        if (entityOpportunitiesItemContact != null)
+        {
+            await db.Entry(entityOpportunitiesItemContact).Reference(e => e.Account).LoadAsync();
+        }
+    }
+    foreach (var entityTicketsItem in entity.Tickets.ToList())
+    {
+        await db.Entry(entityTicketsItem).Reference(e => e.Account).LoadAsync();
     }
     entity.InitializeSubscriptions();
     try
@@ -1030,10 +1240,15 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/retire", async (int id, string 
     foreach (var parentEntityOpportunitiesItem in parentEntity.Opportunities.ToList())
     {
         await db.Entry(parentEntityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+        foreach (var parentEntityOpportunitiesItemActivitiesItem in parentEntityOpportunitiesItem.Activities.ToList())
+        {
+            await db.Entry(parentEntityOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+        }
         await db.Entry(parentEntityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         foreach (var parentEntityOpportunitiesItemLinesItem in parentEntityOpportunitiesItem.Lines.ToList())
         {
             await db.Entry(parentEntityOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(parentEntityOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
         }
         await db.Entry(parentEntityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
         foreach (var parentEntityOpportunitiesItemQuotesItem in parentEntityOpportunitiesItem.Quotes.ToList())
@@ -1042,10 +1257,18 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/retire", async (int id, string 
             foreach (var parentEntityOpportunitiesItemQuotesItemLinesItem in parentEntityOpportunitiesItemQuotesItem.Lines.ToList())
             {
                 await db.Entry(parentEntityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                await db.Entry(parentEntityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
             }
+            await db.Entry(parentEntityOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
         }
+        await db.Entry(parentEntityOpportunitiesItem).Reference(e => e.Account).LoadAsync();
+        await db.Entry(parentEntityOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
     }
     await db.Entry(parentEntity).Collection(e => e.Tickets).LoadAsync();
+    foreach (var parentEntityTicketsItem in parentEntity.Tickets.ToList())
+    {
+        await db.Entry(parentEntityTicketsItem).Reference(e => e.Account).LoadAsync();
+    }
     parentEntity.InitializeSubscriptions();
     try
     {
@@ -1095,10 +1318,15 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/reactivate", async (int id, str
     foreach (var parentEntityOpportunitiesItem in parentEntity.Opportunities.ToList())
     {
         await db.Entry(parentEntityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+        foreach (var parentEntityOpportunitiesItemActivitiesItem in parentEntityOpportunitiesItem.Activities.ToList())
+        {
+            await db.Entry(parentEntityOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+        }
         await db.Entry(parentEntityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         foreach (var parentEntityOpportunitiesItemLinesItem in parentEntityOpportunitiesItem.Lines.ToList())
         {
             await db.Entry(parentEntityOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(parentEntityOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
         }
         await db.Entry(parentEntityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
         foreach (var parentEntityOpportunitiesItemQuotesItem in parentEntityOpportunitiesItem.Quotes.ToList())
@@ -1107,10 +1335,18 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/reactivate", async (int id, str
             foreach (var parentEntityOpportunitiesItemQuotesItemLinesItem in parentEntityOpportunitiesItemQuotesItem.Lines.ToList())
             {
                 await db.Entry(parentEntityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                await db.Entry(parentEntityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
             }
+            await db.Entry(parentEntityOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
         }
+        await db.Entry(parentEntityOpportunitiesItem).Reference(e => e.Account).LoadAsync();
+        await db.Entry(parentEntityOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
     }
     await db.Entry(parentEntity).Collection(e => e.Tickets).LoadAsync();
+    foreach (var parentEntityTicketsItem in parentEntity.Tickets.ToList())
+    {
+        await db.Entry(parentEntityTicketsItem).Reference(e => e.Account).LoadAsync();
+    }
     parentEntity.InitializeSubscriptions();
     try
     {
@@ -1160,9 +1396,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/completeopenwork",
     await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
     await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
+    foreach (var entityActivitiesItem in entity.Activities.ToList())
+    {
+        await db.Entry(entityActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+    }
     foreach (var entityLinesItem in entity.Lines.ToList())
     {
         await db.Entry(entityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(entityLinesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     foreach (var entityQuotesItem in entity.Quotes.ToList())
     {
@@ -1170,7 +1411,9 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/completeopenwork",
         foreach (var entityQuotesItemLinesItem in entityQuotesItem.Lines.ToList())
         {
             await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
         }
+        await db.Entry(entityQuotesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     var entityContact = entity.Contact;
     if (entityContact != null)
@@ -1179,12 +1422,26 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/completeopenwork",
         var entityContactAccount = entityContact.Account;
         if (entityContactAccount != null)
         {
+            await db.Entry(entityContactAccount).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(entityContactAccount).Collection(e => e.Opportunities).LoadAsync();
             await db.Entry(entityContactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var entityContactAccountTicketsItem in entityContactAccount.Tickets.ToList())
+            {
+                await db.Entry(entityContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(entityContactAccount).Reference(e => e.Hq).LoadAsync();
         }
     }
     await db.Entry(parentEntity).Collection(e => e.Contacts).LoadAsync();
+    foreach (var parentEntityContactsItem in parentEntity.Contacts.ToList())
+    {
+        await db.Entry(parentEntityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     await db.Entry(parentEntity).Collection(e => e.Tickets).LoadAsync();
+    foreach (var parentEntityTicketsItem in parentEntity.Tickets.ToList())
+    {
+        await db.Entry(parentEntityTicketsItem).Reference(e => e.Account).LoadAsync();
+    }
     parentEntity.InitializeSubscriptions();
     try
     {
@@ -1234,9 +1491,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/propose", async (i
     await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
     await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
+    foreach (var entityActivitiesItem in entity.Activities.ToList())
+    {
+        await db.Entry(entityActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+    }
     foreach (var entityLinesItem in entity.Lines.ToList())
     {
         await db.Entry(entityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(entityLinesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     foreach (var entityQuotesItem in entity.Quotes.ToList())
     {
@@ -1244,7 +1506,9 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/propose", async (i
         foreach (var entityQuotesItemLinesItem in entityQuotesItem.Lines.ToList())
         {
             await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
         }
+        await db.Entry(entityQuotesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     var entityContact = entity.Contact;
     if (entityContact != null)
@@ -1253,12 +1517,26 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/propose", async (i
         var entityContactAccount = entityContact.Account;
         if (entityContactAccount != null)
         {
+            await db.Entry(entityContactAccount).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(entityContactAccount).Collection(e => e.Opportunities).LoadAsync();
             await db.Entry(entityContactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var entityContactAccountTicketsItem in entityContactAccount.Tickets.ToList())
+            {
+                await db.Entry(entityContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(entityContactAccount).Reference(e => e.Hq).LoadAsync();
         }
     }
     await db.Entry(parentEntity).Collection(e => e.Contacts).LoadAsync();
+    foreach (var parentEntityContactsItem in parentEntity.Contacts.ToList())
+    {
+        await db.Entry(parentEntityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     await db.Entry(parentEntity).Collection(e => e.Tickets).LoadAsync();
+    foreach (var parentEntityTicketsItem in parentEntity.Tickets.ToList())
+    {
+        await db.Entry(parentEntityTicketsItem).Reference(e => e.Account).LoadAsync();
+    }
     parentEntity.InitializeSubscriptions();
     try
     {
@@ -1308,9 +1586,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/lose", async (int 
     await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
     await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
+    foreach (var entityActivitiesItem in entity.Activities.ToList())
+    {
+        await db.Entry(entityActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+    }
     foreach (var entityLinesItem in entity.Lines.ToList())
     {
         await db.Entry(entityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(entityLinesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     foreach (var entityQuotesItem in entity.Quotes.ToList())
     {
@@ -1318,7 +1601,9 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/lose", async (int 
         foreach (var entityQuotesItemLinesItem in entityQuotesItem.Lines.ToList())
         {
             await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
         }
+        await db.Entry(entityQuotesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     var entityContact = entity.Contact;
     if (entityContact != null)
@@ -1327,12 +1612,26 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/lose", async (int 
         var entityContactAccount = entityContact.Account;
         if (entityContactAccount != null)
         {
+            await db.Entry(entityContactAccount).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(entityContactAccount).Collection(e => e.Opportunities).LoadAsync();
             await db.Entry(entityContactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var entityContactAccountTicketsItem in entityContactAccount.Tickets.ToList())
+            {
+                await db.Entry(entityContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(entityContactAccount).Reference(e => e.Hq).LoadAsync();
         }
     }
     await db.Entry(parentEntity).Collection(e => e.Contacts).LoadAsync();
+    foreach (var parentEntityContactsItem in parentEntity.Contacts.ToList())
+    {
+        await db.Entry(parentEntityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     await db.Entry(parentEntity).Collection(e => e.Tickets).LoadAsync();
+    foreach (var parentEntityTicketsItem in parentEntity.Tickets.ToList())
+    {
+        await db.Entry(parentEntityTicketsItem).Reference(e => e.Account).LoadAsync();
+    }
     parentEntity.InitializeSubscriptions();
     try
     {
@@ -1382,9 +1681,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/log", async (int i
     await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
     await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
+    foreach (var entityActivitiesItem in entity.Activities.ToList())
+    {
+        await db.Entry(entityActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+    }
     foreach (var entityLinesItem in entity.Lines.ToList())
     {
         await db.Entry(entityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(entityLinesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     foreach (var entityQuotesItem in entity.Quotes.ToList())
     {
@@ -1392,7 +1696,9 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/log", async (int i
         foreach (var entityQuotesItemLinesItem in entityQuotesItem.Lines.ToList())
         {
             await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
         }
+        await db.Entry(entityQuotesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     var entityContact = entity.Contact;
     if (entityContact != null)
@@ -1401,12 +1707,26 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/log", async (int i
         var entityContactAccount = entityContact.Account;
         if (entityContactAccount != null)
         {
+            await db.Entry(entityContactAccount).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(entityContactAccount).Collection(e => e.Opportunities).LoadAsync();
             await db.Entry(entityContactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var entityContactAccountTicketsItem in entityContactAccount.Tickets.ToList())
+            {
+                await db.Entry(entityContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(entityContactAccount).Reference(e => e.Hq).LoadAsync();
         }
     }
     await db.Entry(parentEntity).Collection(e => e.Contacts).LoadAsync();
+    foreach (var parentEntityContactsItem in parentEntity.Contacts.ToList())
+    {
+        await db.Entry(parentEntityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     await db.Entry(parentEntity).Collection(e => e.Tickets).LoadAsync();
+    foreach (var parentEntityTicketsItem in parentEntity.Tickets.ToList())
+    {
+        await db.Entry(parentEntityTicketsItem).Reference(e => e.Account).LoadAsync();
+    }
     parentEntity.InitializeSubscriptions();
     try
     {
@@ -1456,9 +1776,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/addline", async (i
     await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
     await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
+    foreach (var entityActivitiesItem in entity.Activities.ToList())
+    {
+        await db.Entry(entityActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+    }
     foreach (var entityLinesItem in entity.Lines.ToList())
     {
         await db.Entry(entityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(entityLinesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     foreach (var entityQuotesItem in entity.Quotes.ToList())
     {
@@ -1466,7 +1791,9 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/addline", async (i
         foreach (var entityQuotesItemLinesItem in entityQuotesItem.Lines.ToList())
         {
             await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
         }
+        await db.Entry(entityQuotesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     var entityContact = entity.Contact;
     if (entityContact != null)
@@ -1475,12 +1802,26 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/addline", async (i
         var entityContactAccount = entityContact.Account;
         if (entityContactAccount != null)
         {
+            await db.Entry(entityContactAccount).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(entityContactAccount).Collection(e => e.Opportunities).LoadAsync();
             await db.Entry(entityContactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var entityContactAccountTicketsItem in entityContactAccount.Tickets.ToList())
+            {
+                await db.Entry(entityContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(entityContactAccount).Reference(e => e.Hq).LoadAsync();
         }
     }
     await db.Entry(parentEntity).Collection(e => e.Contacts).LoadAsync();
+    foreach (var parentEntityContactsItem in parentEntity.Contacts.ToList())
+    {
+        await db.Entry(parentEntityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     await db.Entry(parentEntity).Collection(e => e.Tickets).LoadAsync();
+    foreach (var parentEntityTicketsItem in parentEntity.Tickets.ToList())
+    {
+        await db.Entry(parentEntityTicketsItem).Reference(e => e.Account).LoadAsync();
+    }
     parentEntity.InitializeSubscriptions();
     try
     {
@@ -1535,9 +1876,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/quotedeal", async 
     await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
     await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
+    foreach (var entityActivitiesItem in entity.Activities.ToList())
+    {
+        await db.Entry(entityActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+    }
     foreach (var entityLinesItem in entity.Lines.ToList())
     {
         await db.Entry(entityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(entityLinesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     foreach (var entityQuotesItem in entity.Quotes.ToList())
     {
@@ -1545,7 +1891,9 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/quotedeal", async 
         foreach (var entityQuotesItemLinesItem in entityQuotesItem.Lines.ToList())
         {
             await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
         }
+        await db.Entry(entityQuotesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     var entityContact = entity.Contact;
     if (entityContact != null)
@@ -1554,12 +1902,26 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/quotedeal", async 
         var entityContactAccount = entityContact.Account;
         if (entityContactAccount != null)
         {
+            await db.Entry(entityContactAccount).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(entityContactAccount).Collection(e => e.Opportunities).LoadAsync();
             await db.Entry(entityContactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var entityContactAccountTicketsItem in entityContactAccount.Tickets.ToList())
+            {
+                await db.Entry(entityContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(entityContactAccount).Reference(e => e.Hq).LoadAsync();
         }
     }
     await db.Entry(parentEntity).Collection(e => e.Contacts).LoadAsync();
+    foreach (var parentEntityContactsItem in parentEntity.Contacts.ToList())
+    {
+        await db.Entry(parentEntityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     await db.Entry(parentEntity).Collection(e => e.Tickets).LoadAsync();
+    foreach (var parentEntityTicketsItem in parentEntity.Tickets.ToList())
+    {
+        await db.Entry(parentEntityTicketsItem).Reference(e => e.Account).LoadAsync();
+    }
     parentEntity.InitializeSubscriptions();
     try
     {
@@ -1609,9 +1971,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/commit", async (in
     await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
     await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
+    foreach (var entityActivitiesItem in entity.Activities.ToList())
+    {
+        await db.Entry(entityActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+    }
     foreach (var entityLinesItem in entity.Lines.ToList())
     {
         await db.Entry(entityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(entityLinesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     foreach (var entityQuotesItem in entity.Quotes.ToList())
     {
@@ -1619,7 +1986,9 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/commit", async (in
         foreach (var entityQuotesItemLinesItem in entityQuotesItem.Lines.ToList())
         {
             await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
         }
+        await db.Entry(entityQuotesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     var entityContact = entity.Contact;
     if (entityContact != null)
@@ -1628,12 +1997,26 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/commit", async (in
         var entityContactAccount = entityContact.Account;
         if (entityContactAccount != null)
         {
+            await db.Entry(entityContactAccount).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(entityContactAccount).Collection(e => e.Opportunities).LoadAsync();
             await db.Entry(entityContactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var entityContactAccountTicketsItem in entityContactAccount.Tickets.ToList())
+            {
+                await db.Entry(entityContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(entityContactAccount).Reference(e => e.Hq).LoadAsync();
         }
     }
     await db.Entry(parentEntity).Collection(e => e.Contacts).LoadAsync();
+    foreach (var parentEntityContactsItem in parentEntity.Contacts.ToList())
+    {
+        await db.Entry(parentEntityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     await db.Entry(parentEntity).Collection(e => e.Tickets).LoadAsync();
+    foreach (var parentEntityTicketsItem in parentEntity.Tickets.ToList())
+    {
+        await db.Entry(parentEntityTicketsItem).Reference(e => e.Account).LoadAsync();
+    }
     parentEntity.InitializeSubscriptions();
     try
     {
@@ -1683,9 +2066,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/win", async (int i
     await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
     await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
+    foreach (var entityActivitiesItem in entity.Activities.ToList())
+    {
+        await db.Entry(entityActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+    }
     foreach (var entityLinesItem in entity.Lines.ToList())
     {
         await db.Entry(entityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(entityLinesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     foreach (var entityQuotesItem in entity.Quotes.ToList())
     {
@@ -1693,7 +2081,9 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/win", async (int i
         foreach (var entityQuotesItemLinesItem in entityQuotesItem.Lines.ToList())
         {
             await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
         }
+        await db.Entry(entityQuotesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     var entityContact = entity.Contact;
     if (entityContact != null)
@@ -1702,12 +2092,26 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/win", async (int i
         var entityContactAccount = entityContact.Account;
         if (entityContactAccount != null)
         {
+            await db.Entry(entityContactAccount).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(entityContactAccount).Collection(e => e.Opportunities).LoadAsync();
             await db.Entry(entityContactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var entityContactAccountTicketsItem in entityContactAccount.Tickets.ToList())
+            {
+                await db.Entry(entityContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(entityContactAccount).Reference(e => e.Hq).LoadAsync();
         }
     }
     await db.Entry(parentEntity).Collection(e => e.Contacts).LoadAsync();
+    foreach (var parentEntityContactsItem in parentEntity.Contacts.ToList())
+    {
+        await db.Entry(parentEntityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     await db.Entry(parentEntity).Collection(e => e.Tickets).LoadAsync();
+    foreach (var parentEntityTicketsItem in parentEntity.Tickets.ToList())
+    {
+        await db.Entry(parentEntityTicketsItem).Reference(e => e.Account).LoadAsync();
+    }
     parentEntity.InitializeSubscriptions();
     try
     {
@@ -1757,9 +2161,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/capture", async (i
     await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
     await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
+    foreach (var entityActivitiesItem in entity.Activities.ToList())
+    {
+        await db.Entry(entityActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+    }
     foreach (var entityLinesItem in entity.Lines.ToList())
     {
         await db.Entry(entityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(entityLinesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     foreach (var entityQuotesItem in entity.Quotes.ToList())
     {
@@ -1767,7 +2176,9 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/capture", async (i
         foreach (var entityQuotesItemLinesItem in entityQuotesItem.Lines.ToList())
         {
             await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(entityQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
         }
+        await db.Entry(entityQuotesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     var entityContact = entity.Contact;
     if (entityContact != null)
@@ -1776,12 +2187,26 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/capture", async (i
         var entityContactAccount = entityContact.Account;
         if (entityContactAccount != null)
         {
+            await db.Entry(entityContactAccount).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(entityContactAccount).Collection(e => e.Opportunities).LoadAsync();
             await db.Entry(entityContactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var entityContactAccountTicketsItem in entityContactAccount.Tickets.ToList())
+            {
+                await db.Entry(entityContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(entityContactAccount).Reference(e => e.Hq).LoadAsync();
         }
     }
     await db.Entry(parentEntity).Collection(e => e.Contacts).LoadAsync();
+    foreach (var parentEntityContactsItem in parentEntity.Contacts.ToList())
+    {
+        await db.Entry(parentEntityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     await db.Entry(parentEntity).Collection(e => e.Tickets).LoadAsync();
+    foreach (var parentEntityTicketsItem in parentEntity.Tickets.ToList())
+    {
+        await db.Entry(parentEntityTicketsItem).Reference(e => e.Account).LoadAsync();
+    }
     parentEntity.InitializeSubscriptions();
     try
     {
@@ -1831,6 +2256,7 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/snooze", async (int
     foreach (var parentEntityLinesItem in parentEntity.Lines.ToList())
     {
         await db.Entry(parentEntityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(parentEntityLinesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     await db.Entry(parentEntity).Collection(e => e.Quotes).LoadAsync();
     foreach (var parentEntityQuotesItem in parentEntity.Quotes.ToList())
@@ -1839,13 +2265,24 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/snooze", async (int
         foreach (var parentEntityQuotesItemLinesItem in parentEntityQuotesItem.Lines.ToList())
         {
             await db.Entry(parentEntityQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(parentEntityQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
         }
+        await db.Entry(parentEntityQuotesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     var parentEntityAccount = parentEntity.Account;
     if (parentEntityAccount != null)
     {
         await db.Entry(parentEntityAccount).Collection(e => e.Contacts).LoadAsync();
+        foreach (var parentEntityAccountContactsItem in parentEntityAccount.Contacts.ToList())
+        {
+            await db.Entry(parentEntityAccountContactsItem).Reference(e => e.Account).LoadAsync();
+        }
+        await db.Entry(parentEntityAccount).Collection(e => e.Opportunities).LoadAsync();
         await db.Entry(parentEntityAccount).Collection(e => e.Tickets).LoadAsync();
+        foreach (var parentEntityAccountTicketsItem in parentEntityAccount.Tickets.ToList())
+        {
+            await db.Entry(parentEntityAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+        }
         await db.Entry(parentEntityAccount).Reference(e => e.Hq).LoadAsync();
     }
     var parentEntityContact = parentEntity.Contact;
@@ -1855,7 +2292,13 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/snooze", async (int
         var parentEntityContactAccount = parentEntityContact.Account;
         if (parentEntityContactAccount != null)
         {
+            await db.Entry(parentEntityContactAccount).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(parentEntityContactAccount).Collection(e => e.Opportunities).LoadAsync();
             await db.Entry(parentEntityContactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var parentEntityContactAccountTicketsItem in parentEntityContactAccount.Tickets.ToList())
+            {
+                await db.Entry(parentEntityContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(parentEntityContactAccount).Reference(e => e.Hq).LoadAsync();
         }
     }
@@ -1907,6 +2350,7 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/complete", async (i
     foreach (var parentEntityLinesItem in parentEntity.Lines.ToList())
     {
         await db.Entry(parentEntityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(parentEntityLinesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     await db.Entry(parentEntity).Collection(e => e.Quotes).LoadAsync();
     foreach (var parentEntityQuotesItem in parentEntity.Quotes.ToList())
@@ -1915,13 +2359,24 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/complete", async (i
         foreach (var parentEntityQuotesItemLinesItem in parentEntityQuotesItem.Lines.ToList())
         {
             await db.Entry(parentEntityQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(parentEntityQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
         }
+        await db.Entry(parentEntityQuotesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     var parentEntityAccount = parentEntity.Account;
     if (parentEntityAccount != null)
     {
         await db.Entry(parentEntityAccount).Collection(e => e.Contacts).LoadAsync();
+        foreach (var parentEntityAccountContactsItem in parentEntityAccount.Contacts.ToList())
+        {
+            await db.Entry(parentEntityAccountContactsItem).Reference(e => e.Account).LoadAsync();
+        }
+        await db.Entry(parentEntityAccount).Collection(e => e.Opportunities).LoadAsync();
         await db.Entry(parentEntityAccount).Collection(e => e.Tickets).LoadAsync();
+        foreach (var parentEntityAccountTicketsItem in parentEntityAccount.Tickets.ToList())
+        {
+            await db.Entry(parentEntityAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+        }
         await db.Entry(parentEntityAccount).Reference(e => e.Hq).LoadAsync();
     }
     var parentEntityContact = parentEntity.Contact;
@@ -1931,7 +2386,13 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/complete", async (i
         var parentEntityContactAccount = parentEntityContact.Account;
         if (parentEntityContactAccount != null)
         {
+            await db.Entry(parentEntityContactAccount).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(parentEntityContactAccount).Collection(e => e.Opportunities).LoadAsync();
             await db.Entry(parentEntityContactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var parentEntityContactAccountTicketsItem in parentEntityContactAccount.Tickets.ToList())
+            {
+                await db.Entry(parentEntityContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(parentEntityContactAccount).Reference(e => e.Hq).LoadAsync();
         }
     }
@@ -1983,18 +2444,33 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/addline", async (int id, i
     foreach (var entityLinesItem in entity.Lines.ToList())
     {
         await db.Entry(entityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(entityLinesItem).Reference(e => e.Quote).LoadAsync();
     }
     await db.Entry(parentEntity).Collection(e => e.Activities).LoadAsync();
+    foreach (var parentEntityActivitiesItem in parentEntity.Activities.ToList())
+    {
+        await db.Entry(parentEntityActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+    }
     await db.Entry(parentEntity).Collection(e => e.Lines).LoadAsync();
     foreach (var parentEntityLinesItem in parentEntity.Lines.ToList())
     {
         await db.Entry(parentEntityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(parentEntityLinesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     var parentEntityAccount = parentEntity.Account;
     if (parentEntityAccount != null)
     {
         await db.Entry(parentEntityAccount).Collection(e => e.Contacts).LoadAsync();
+        foreach (var parentEntityAccountContactsItem in parentEntityAccount.Contacts.ToList())
+        {
+            await db.Entry(parentEntityAccountContactsItem).Reference(e => e.Account).LoadAsync();
+        }
+        await db.Entry(parentEntityAccount).Collection(e => e.Opportunities).LoadAsync();
         await db.Entry(parentEntityAccount).Collection(e => e.Tickets).LoadAsync();
+        foreach (var parentEntityAccountTicketsItem in parentEntityAccount.Tickets.ToList())
+        {
+            await db.Entry(parentEntityAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+        }
         await db.Entry(parentEntityAccount).Reference(e => e.Hq).LoadAsync();
     }
     var parentEntityContact = parentEntity.Contact;
@@ -2004,7 +2480,13 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/addline", async (int id, i
         var parentEntityContactAccount = parentEntityContact.Account;
         if (parentEntityContactAccount != null)
         {
+            await db.Entry(parentEntityContactAccount).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(parentEntityContactAccount).Collection(e => e.Opportunities).LoadAsync();
             await db.Entry(parentEntityContactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var parentEntityContactAccountTicketsItem in parentEntityContactAccount.Tickets.ToList())
+            {
+                await db.Entry(parentEntityContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(parentEntityContactAccount).Reference(e => e.Hq).LoadAsync();
         }
     }
@@ -2061,18 +2543,33 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/present", async (int id, i
     foreach (var entityLinesItem in entity.Lines.ToList())
     {
         await db.Entry(entityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(entityLinesItem).Reference(e => e.Quote).LoadAsync();
     }
     await db.Entry(parentEntity).Collection(e => e.Activities).LoadAsync();
+    foreach (var parentEntityActivitiesItem in parentEntity.Activities.ToList())
+    {
+        await db.Entry(parentEntityActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+    }
     await db.Entry(parentEntity).Collection(e => e.Lines).LoadAsync();
     foreach (var parentEntityLinesItem in parentEntity.Lines.ToList())
     {
         await db.Entry(parentEntityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(parentEntityLinesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     var parentEntityAccount = parentEntity.Account;
     if (parentEntityAccount != null)
     {
         await db.Entry(parentEntityAccount).Collection(e => e.Contacts).LoadAsync();
+        foreach (var parentEntityAccountContactsItem in parentEntityAccount.Contacts.ToList())
+        {
+            await db.Entry(parentEntityAccountContactsItem).Reference(e => e.Account).LoadAsync();
+        }
+        await db.Entry(parentEntityAccount).Collection(e => e.Opportunities).LoadAsync();
         await db.Entry(parentEntityAccount).Collection(e => e.Tickets).LoadAsync();
+        foreach (var parentEntityAccountTicketsItem in parentEntityAccount.Tickets.ToList())
+        {
+            await db.Entry(parentEntityAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+        }
         await db.Entry(parentEntityAccount).Reference(e => e.Hq).LoadAsync();
     }
     var parentEntityContact = parentEntity.Contact;
@@ -2082,7 +2579,13 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/present", async (int id, i
         var parentEntityContactAccount = parentEntityContact.Account;
         if (parentEntityContactAccount != null)
         {
+            await db.Entry(parentEntityContactAccount).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(parentEntityContactAccount).Collection(e => e.Opportunities).LoadAsync();
             await db.Entry(parentEntityContactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var parentEntityContactAccountTicketsItem in parentEntityContactAccount.Tickets.ToList())
+            {
+                await db.Entry(parentEntityContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(parentEntityContactAccount).Reference(e => e.Hq).LoadAsync();
         }
     }
@@ -2134,18 +2637,33 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/accept", async (int id, in
     foreach (var entityLinesItem in entity.Lines.ToList())
     {
         await db.Entry(entityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(entityLinesItem).Reference(e => e.Quote).LoadAsync();
     }
     await db.Entry(parentEntity).Collection(e => e.Activities).LoadAsync();
+    foreach (var parentEntityActivitiesItem in parentEntity.Activities.ToList())
+    {
+        await db.Entry(parentEntityActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+    }
     await db.Entry(parentEntity).Collection(e => e.Lines).LoadAsync();
     foreach (var parentEntityLinesItem in parentEntity.Lines.ToList())
     {
         await db.Entry(parentEntityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(parentEntityLinesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     var parentEntityAccount = parentEntity.Account;
     if (parentEntityAccount != null)
     {
         await db.Entry(parentEntityAccount).Collection(e => e.Contacts).LoadAsync();
+        foreach (var parentEntityAccountContactsItem in parentEntityAccount.Contacts.ToList())
+        {
+            await db.Entry(parentEntityAccountContactsItem).Reference(e => e.Account).LoadAsync();
+        }
+        await db.Entry(parentEntityAccount).Collection(e => e.Opportunities).LoadAsync();
         await db.Entry(parentEntityAccount).Collection(e => e.Tickets).LoadAsync();
+        foreach (var parentEntityAccountTicketsItem in parentEntityAccount.Tickets.ToList())
+        {
+            await db.Entry(parentEntityAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+        }
         await db.Entry(parentEntityAccount).Reference(e => e.Hq).LoadAsync();
     }
     var parentEntityContact = parentEntity.Contact;
@@ -2155,7 +2673,13 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/accept", async (int id, in
         var parentEntityContactAccount = parentEntityContact.Account;
         if (parentEntityContactAccount != null)
         {
+            await db.Entry(parentEntityContactAccount).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(parentEntityContactAccount).Collection(e => e.Opportunities).LoadAsync();
             await db.Entry(parentEntityContactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var parentEntityContactAccountTicketsItem in parentEntityContactAccount.Tickets.ToList())
+            {
+                await db.Entry(parentEntityContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(parentEntityContactAccount).Reference(e => e.Hq).LoadAsync();
         }
     }
@@ -2207,18 +2731,33 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/reject", async (int id, in
     foreach (var entityLinesItem in entity.Lines.ToList())
     {
         await db.Entry(entityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(entityLinesItem).Reference(e => e.Quote).LoadAsync();
     }
     await db.Entry(parentEntity).Collection(e => e.Activities).LoadAsync();
+    foreach (var parentEntityActivitiesItem in parentEntity.Activities.ToList())
+    {
+        await db.Entry(parentEntityActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+    }
     await db.Entry(parentEntity).Collection(e => e.Lines).LoadAsync();
     foreach (var parentEntityLinesItem in parentEntity.Lines.ToList())
     {
         await db.Entry(parentEntityLinesItem).Reference(e => e.Product).LoadAsync();
+        await db.Entry(parentEntityLinesItem).Reference(e => e.Opportunity).LoadAsync();
     }
     var parentEntityAccount = parentEntity.Account;
     if (parentEntityAccount != null)
     {
         await db.Entry(parentEntityAccount).Collection(e => e.Contacts).LoadAsync();
+        foreach (var parentEntityAccountContactsItem in parentEntityAccount.Contacts.ToList())
+        {
+            await db.Entry(parentEntityAccountContactsItem).Reference(e => e.Account).LoadAsync();
+        }
+        await db.Entry(parentEntityAccount).Collection(e => e.Opportunities).LoadAsync();
         await db.Entry(parentEntityAccount).Collection(e => e.Tickets).LoadAsync();
+        foreach (var parentEntityAccountTicketsItem in parentEntityAccount.Tickets.ToList())
+        {
+            await db.Entry(parentEntityAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+        }
         await db.Entry(parentEntityAccount).Reference(e => e.Hq).LoadAsync();
     }
     var parentEntityContact = parentEntity.Contact;
@@ -2228,7 +2767,13 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/reject", async (int id, in
         var parentEntityContactAccount = parentEntityContact.Account;
         if (parentEntityContactAccount != null)
         {
+            await db.Entry(parentEntityContactAccount).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(parentEntityContactAccount).Collection(e => e.Opportunities).LoadAsync();
             await db.Entry(parentEntityContactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var parentEntityContactAccountTicketsItem in parentEntityContactAccount.Tickets.ToList())
+            {
+                await db.Entry(parentEntityContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(parentEntityContactAccount).Reference(e => e.Hq).LoadAsync();
         }
     }
@@ -2274,14 +2819,20 @@ app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbCon
             var entityMembersItemContactAccount = entityMembersItemContact.Account;
             if (entityMembersItemContactAccount != null)
             {
+                await db.Entry(entityMembersItemContactAccount).Collection(e => e.Contacts).LoadAsync();
                 await db.Entry(entityMembersItemContactAccount).Collection(e => e.Opportunities).LoadAsync();
                 foreach (var entityMembersItemContactAccountOpportunitiesItem in entityMembersItemContactAccount.Opportunities.ToList())
                 {
                     await db.Entry(entityMembersItemContactAccountOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+                    foreach (var entityMembersItemContactAccountOpportunitiesItemActivitiesItem in entityMembersItemContactAccountOpportunitiesItem.Activities.ToList())
+                    {
+                        await db.Entry(entityMembersItemContactAccountOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+                    }
                     await db.Entry(entityMembersItemContactAccountOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
                     foreach (var entityMembersItemContactAccountOpportunitiesItemLinesItem in entityMembersItemContactAccountOpportunitiesItem.Lines.ToList())
                     {
                         await db.Entry(entityMembersItemContactAccountOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                        await db.Entry(entityMembersItemContactAccountOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
                     }
                     await db.Entry(entityMembersItemContactAccountOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
                     foreach (var entityMembersItemContactAccountOpportunitiesItemQuotesItem in entityMembersItemContactAccountOpportunitiesItem.Quotes.ToList())
@@ -2290,13 +2841,22 @@ app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbCon
                         foreach (var entityMembersItemContactAccountOpportunitiesItemQuotesItemLinesItem in entityMembersItemContactAccountOpportunitiesItemQuotesItem.Lines.ToList())
                         {
                             await db.Entry(entityMembersItemContactAccountOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                            await db.Entry(entityMembersItemContactAccountOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
                         }
+                        await db.Entry(entityMembersItemContactAccountOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
                     }
+                    await db.Entry(entityMembersItemContactAccountOpportunitiesItem).Reference(e => e.Account).LoadAsync();
+                    await db.Entry(entityMembersItemContactAccountOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
                 }
                 await db.Entry(entityMembersItemContactAccount).Collection(e => e.Tickets).LoadAsync();
+                foreach (var entityMembersItemContactAccountTicketsItem in entityMembersItemContactAccount.Tickets.ToList())
+                {
+                    await db.Entry(entityMembersItemContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+                }
                 await db.Entry(entityMembersItemContactAccount).Reference(e => e.Hq).LoadAsync();
             }
         }
+        await db.Entry(entityMembersItem).Reference(e => e.Campaign).LoadAsync();
     }
     try
     {
@@ -2309,14 +2869,20 @@ app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbCon
         var contactAccount = contact.Account;
         if (contactAccount != null)
         {
+            await db.Entry(contactAccount).Collection(e => e.Contacts).LoadAsync();
             await db.Entry(contactAccount).Collection(e => e.Opportunities).LoadAsync();
             foreach (var contactAccountOpportunitiesItem in contactAccount.Opportunities.ToList())
             {
                 await db.Entry(contactAccountOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+                foreach (var contactAccountOpportunitiesItemActivitiesItem in contactAccountOpportunitiesItem.Activities.ToList())
+                {
+                    await db.Entry(contactAccountOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+                }
                 await db.Entry(contactAccountOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
                 foreach (var contactAccountOpportunitiesItemLinesItem in contactAccountOpportunitiesItem.Lines.ToList())
                 {
                     await db.Entry(contactAccountOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                    await db.Entry(contactAccountOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
                 }
                 await db.Entry(contactAccountOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
                 foreach (var contactAccountOpportunitiesItemQuotesItem in contactAccountOpportunitiesItem.Quotes.ToList())
@@ -2325,10 +2891,18 @@ app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbCon
                     foreach (var contactAccountOpportunitiesItemQuotesItemLinesItem in contactAccountOpportunitiesItemQuotesItem.Lines.ToList())
                     {
                         await db.Entry(contactAccountOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                        await db.Entry(contactAccountOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
                     }
+                    await db.Entry(contactAccountOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
                 }
+                await db.Entry(contactAccountOpportunitiesItem).Reference(e => e.Account).LoadAsync();
+                await db.Entry(contactAccountOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
             }
             await db.Entry(contactAccount).Collection(e => e.Tickets).LoadAsync();
+            foreach (var contactAccountTicketsItem in contactAccount.Tickets.ToList())
+            {
+                await db.Entry(contactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+            }
             await db.Entry(contactAccount).Reference(e => e.Hq).LoadAsync();
         }
         var result = entity.Enroll(contact);
@@ -2371,14 +2945,20 @@ app.MapPost("/api/campaigns/{id}/end", async (int id, CrmDbContext db) => {
             var entityMembersItemContactAccount = entityMembersItemContact.Account;
             if (entityMembersItemContactAccount != null)
             {
+                await db.Entry(entityMembersItemContactAccount).Collection(e => e.Contacts).LoadAsync();
                 await db.Entry(entityMembersItemContactAccount).Collection(e => e.Opportunities).LoadAsync();
                 foreach (var entityMembersItemContactAccountOpportunitiesItem in entityMembersItemContactAccount.Opportunities.ToList())
                 {
                     await db.Entry(entityMembersItemContactAccountOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+                    foreach (var entityMembersItemContactAccountOpportunitiesItemActivitiesItem in entityMembersItemContactAccountOpportunitiesItem.Activities.ToList())
+                    {
+                        await db.Entry(entityMembersItemContactAccountOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+                    }
                     await db.Entry(entityMembersItemContactAccountOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
                     foreach (var entityMembersItemContactAccountOpportunitiesItemLinesItem in entityMembersItemContactAccountOpportunitiesItem.Lines.ToList())
                     {
                         await db.Entry(entityMembersItemContactAccountOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                        await db.Entry(entityMembersItemContactAccountOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
                     }
                     await db.Entry(entityMembersItemContactAccountOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
                     foreach (var entityMembersItemContactAccountOpportunitiesItemQuotesItem in entityMembersItemContactAccountOpportunitiesItem.Quotes.ToList())
@@ -2387,13 +2967,22 @@ app.MapPost("/api/campaigns/{id}/end", async (int id, CrmDbContext db) => {
                         foreach (var entityMembersItemContactAccountOpportunitiesItemQuotesItemLinesItem in entityMembersItemContactAccountOpportunitiesItemQuotesItem.Lines.ToList())
                         {
                             await db.Entry(entityMembersItemContactAccountOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                            await db.Entry(entityMembersItemContactAccountOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
                         }
+                        await db.Entry(entityMembersItemContactAccountOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
                     }
+                    await db.Entry(entityMembersItemContactAccountOpportunitiesItem).Reference(e => e.Account).LoadAsync();
+                    await db.Entry(entityMembersItemContactAccountOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
                 }
                 await db.Entry(entityMembersItemContactAccount).Collection(e => e.Tickets).LoadAsync();
+                foreach (var entityMembersItemContactAccountTicketsItem in entityMembersItemContactAccount.Tickets.ToList())
+                {
+                    await db.Entry(entityMembersItemContactAccountTicketsItem).Reference(e => e.Account).LoadAsync();
+                }
                 await db.Entry(entityMembersItemContactAccount).Reference(e => e.Hq).LoadAsync();
             }
         }
+        await db.Entry(entityMembersItem).Reference(e => e.Campaign).LoadAsync();
     }
     try
     {
@@ -2440,14 +3029,23 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/work", async (int id, int tic
     }
     await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     await db.Entry(parentEntity).Collection(e => e.Contacts).LoadAsync();
+    foreach (var parentEntityContactsItem in parentEntity.Contacts.ToList())
+    {
+        await db.Entry(parentEntityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     await db.Entry(parentEntity).Collection(e => e.Opportunities).LoadAsync();
     foreach (var parentEntityOpportunitiesItem in parentEntity.Opportunities.ToList())
     {
         await db.Entry(parentEntityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+        foreach (var parentEntityOpportunitiesItemActivitiesItem in parentEntityOpportunitiesItem.Activities.ToList())
+        {
+            await db.Entry(parentEntityOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+        }
         await db.Entry(parentEntityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         foreach (var parentEntityOpportunitiesItemLinesItem in parentEntityOpportunitiesItem.Lines.ToList())
         {
             await db.Entry(parentEntityOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(parentEntityOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
         }
         await db.Entry(parentEntityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
         foreach (var parentEntityOpportunitiesItemQuotesItem in parentEntityOpportunitiesItem.Quotes.ToList())
@@ -2456,9 +3054,17 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/work", async (int id, int tic
             foreach (var parentEntityOpportunitiesItemQuotesItemLinesItem in parentEntityOpportunitiesItemQuotesItem.Lines.ToList())
             {
                 await db.Entry(parentEntityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                await db.Entry(parentEntityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
             }
+            await db.Entry(parentEntityOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
         }
+        await db.Entry(parentEntityOpportunitiesItem).Reference(e => e.Account).LoadAsync();
         await db.Entry(parentEntityOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
+        var parentEntityOpportunitiesItemContact = parentEntityOpportunitiesItem.Contact;
+        if (parentEntityOpportunitiesItemContact != null)
+        {
+            await db.Entry(parentEntityOpportunitiesItemContact).Reference(e => e.Account).LoadAsync();
+        }
     }
     parentEntity.InitializeSubscriptions();
     try
@@ -2506,14 +3112,23 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/close", async (int id, int ti
     }
     await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     await db.Entry(parentEntity).Collection(e => e.Contacts).LoadAsync();
+    foreach (var parentEntityContactsItem in parentEntity.Contacts.ToList())
+    {
+        await db.Entry(parentEntityContactsItem).Reference(e => e.Account).LoadAsync();
+    }
     await db.Entry(parentEntity).Collection(e => e.Opportunities).LoadAsync();
     foreach (var parentEntityOpportunitiesItem in parentEntity.Opportunities.ToList())
     {
         await db.Entry(parentEntityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+        foreach (var parentEntityOpportunitiesItemActivitiesItem in parentEntityOpportunitiesItem.Activities.ToList())
+        {
+            await db.Entry(parentEntityOpportunitiesItemActivitiesItem).Reference(e => e.Opportunity).LoadAsync();
+        }
         await db.Entry(parentEntityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         foreach (var parentEntityOpportunitiesItemLinesItem in parentEntityOpportunitiesItem.Lines.ToList())
         {
             await db.Entry(parentEntityOpportunitiesItemLinesItem).Reference(e => e.Product).LoadAsync();
+            await db.Entry(parentEntityOpportunitiesItemLinesItem).Reference(e => e.Opportunity).LoadAsync();
         }
         await db.Entry(parentEntityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
         foreach (var parentEntityOpportunitiesItemQuotesItem in parentEntityOpportunitiesItem.Quotes.ToList())
@@ -2522,9 +3137,17 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/close", async (int id, int ti
             foreach (var parentEntityOpportunitiesItemQuotesItemLinesItem in parentEntityOpportunitiesItemQuotesItem.Lines.ToList())
             {
                 await db.Entry(parentEntityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Product).LoadAsync();
+                await db.Entry(parentEntityOpportunitiesItemQuotesItemLinesItem).Reference(e => e.Quote).LoadAsync();
             }
+            await db.Entry(parentEntityOpportunitiesItemQuotesItem).Reference(e => e.Opportunity).LoadAsync();
         }
+        await db.Entry(parentEntityOpportunitiesItem).Reference(e => e.Account).LoadAsync();
         await db.Entry(parentEntityOpportunitiesItem).Reference(e => e.Contact).LoadAsync();
+        var parentEntityOpportunitiesItemContact = parentEntityOpportunitiesItem.Contact;
+        if (parentEntityOpportunitiesItemContact != null)
+        {
+            await db.Entry(parentEntityOpportunitiesItemContact).Reference(e => e.Account).LoadAsync();
+        }
     }
     parentEntity.InitializeSubscriptions();
     try

@@ -1,5 +1,7 @@
 using Poly.Extensions.Storage;
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Ontology;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -60,26 +62,65 @@ public sealed partial class MinimalApiGenerator {
         return new ActionReads(entity.Name, "Create", roots);
     }
 
+    private int? _maxNavigationChainDepth;
+    private IReadOnlySet<string>? _referencedNames;
+
+    private IReadOnlySet<string> ReferencedNavigationNames() {
+        if (_referencedNames is not null)
+            return _referencedNames;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        void Walk(Node node) {
+            if (node is RelationshipNavigation navigation)
+                names.Add(DomainTypeMapping.ToPascalCase(navigation.RelationshipName));
+            foreach (var child in node.Children)
+                Walk(child);
+        }
+        Walk(_domain);
+        _referencedNames = names;
+        return names;
+    }
+
     private IReadOnlyList<ReadNode> StructuralChildren(string entityName) {
         if (!_storageLookup.ContainsKey(entityName))
             return [];
         var path = new HashSet<string>(StringComparer.Ordinal) { entityName };
-        return StructuralChildren(entityName, path);
+        return StructuralChildren(entityName, path, MaxNavigationChainDepth(), selfLinks: 0);
     }
 
-    /// <summary>Every navigation path is expanded transitively; an entity type already on this path
-    /// is the cycle edge EF fixup already loaded, so that edge is omitted.</summary>
-    private List<ReadNode> StructuralChildren(string entityName, HashSet<string> path) {
+    /// <summary>
+    /// Every navigation path is expanded transitively with an entity-type cycle guard. A self-link
+    /// chain expands to the deepest navigation chain the domain's policies/actions can express
+    /// (a structural read cannot ask the module for an unbounded path); a non-self link whose target
+    /// is already on the path is loaded as a leaf row, so A → B → A to another row is fetched.
+    /// </summary>
+    private List<ReadNode> StructuralChildren(
+        string entityName,
+        HashSet<string> path,
+        int maxSelfLinks,
+        int selfLinks) {
         if (!_storageLookup.TryGetValue(entityName, out var store))
             return [];
         var nodes = new List<ReadNode>();
         foreach (var navigation in store.CollectionNavigations.Concat(store.ReferenceNavigations)) {
             var target = navigation.TargetEntityName;
-            if (!_storageLookup.ContainsKey(target) || path.Contains(target))
+            if (!_storageLookup.ContainsKey(target))
                 continue;
-            path.Add(target);
-            var children = StructuralChildren(target, path);
-            path.Remove(target);
+            List<ReadNode> children;
+            if (string.Equals(target, entityName, StringComparison.Ordinal)) {
+                if (!ReferencedNavigationNames().Contains(navigation.PropertyName))
+                    continue;
+                children = selfLinks >= maxSelfLinks
+                    ? []
+                    : StructuralChildren(target, path, maxSelfLinks, selfLinks + 1);
+            }
+            else if (path.Contains(target)) {
+                children = [];
+            }
+            else {
+                path.Add(target);
+                children = StructuralChildren(target, path, maxSelfLinks, 0);
+                path.Remove(target);
+            }
             nodes.Add(new ReadNode(
                 navigation.PropertyName,
                 navigation.IsCollection,
@@ -88,6 +129,50 @@ public sealed partial class MinimalApiGenerator {
                 navigation.IsCollection && children.Count > 0));
         }
         return nodes;
+    }
+
+    /// <summary>The deepest navigation chain (relationship/owned/quantifier count) any expression in
+    /// the domain spells; a self-link repeat beyond it cannot be named by the model's own policies
+    /// or action bodies.</summary>
+    private int MaxNavigationChainDepth() {
+        _maxNavigationChainDepth ??= ComputeMaxNavigationChainDepth(_domain);
+        return _maxNavigationChainDepth.Value;
+    }
+
+    private static int ComputeMaxNavigationChainDepth(Domain domain) {
+        var max = 1;
+        void Walk(Node node) {
+            if (node is DomainExpression expression)
+                max = Math.Max(max, NavigationChainDepth(expression));
+            foreach (var child in node.Children)
+                Walk(child);
+        }
+        Walk(domain);
+        return max;
+    }
+
+    private static int NavigationChainDepth(DomainExpression expression) {
+        static int ChildrenDepth(Node node) {
+            var depth = 0;
+            foreach (var child in node.Children) {
+                if (child is DomainExpression nested)
+                    depth = Math.Max(depth, NavigationChainDepth(nested));
+                else
+                    depth = Math.Max(depth, ChildrenDepth(child));
+            }
+            return depth;
+        }
+
+        return expression switch {
+            RelationshipNavigation navigation => 1 + ChildrenDepth(navigation.TargetProperty),
+            OwnedAccess owned => 1 + ChildrenDepth(owned.Inner),
+            AnyExpr any => 1 + ChildrenDepth(any.Body),
+            AllExpr all => 1 + ChildrenDepth(all.Body),
+            NoneExpr none => 1 + ChildrenDepth(none.Body),
+            CountExpr count => 1 + (count.Body is null ? 0 : ChildrenDepth(count.Body)),
+            SumExpr => 1,
+            _ => ChildrenDepth(expression),
+        };
     }
 }
 

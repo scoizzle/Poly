@@ -175,9 +175,9 @@ public sealed partial class ModuleInstanceExecutor {
                 long or int => raw,
                 decimal m when m == decimal.Truncate(m) && m >= long.MinValue && m <= long.MaxValue => (long)m,
                 double d when d == Math.Truncate(d) && !double.IsNaN(d) && !double.IsInfinity(d)
-                    && d >= long.MinValue && d <= long.MaxValue => (long)d,
+                    && d >= long.MinValue && d < 9223372036854775808d => (long)d,
                 float f when f == Math.Truncate(f) && !float.IsNaN(f) && !float.IsInfinity(f)
-                    && f >= long.MinValue && f <= long.MaxValue => (long)f,
+                    && f >= long.MinValue && f < 9223372036854775808d => (long)f,
                 // Wrong-typed values fail loud in GuardCompatible, the same message a bag read throws.
                 _ => raw
             },

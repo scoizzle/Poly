@@ -89,8 +89,10 @@ internal static class ConversionRules {
             return new(ConversionKind.NullableLifted, inner.Method, inner.Kind);
         }
 
-        // Explicit reference conversions: downcasts and unboxing into a non-nullable value type.
-        if (system.IsAssignableWithoutConversion(source, target))
+        // Explicit reference conversions: downcasts and unboxing into a non-nullable value type. A platform that states its
+        // own implicit conversion for the pair (a value narrowed into a constrained subtype) answers below instead.
+        if (system.IsAssignableWithoutConversion(source, target)
+            && system.Conversion(source, target) is not { Kind: ConversionOperatorKind.Implicit, Method: null })
             return explicitAllowed ? new(ConversionKind.ExplicitReference) : ConversionClassification.None;
 
         // Native integer built-in conversions (C# 11): the target's numeric rule answers.

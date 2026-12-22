@@ -14,7 +14,15 @@ public closed record OracleType : ITypeDefinition {
     internal const int MaxLength = 32767;
 
     /// <summary>The type as Oracle spells it, without the parts that are Oracle's defaults.</summary>
-    public abstract string Name { get; }
+    public string Name => NotNull ? NotNullSpelling : Spelling;
+
+    /// <summary>Whether the type refuses NULL: a predefined subtype such as NATURALN, or a declaration or user subtype that
+    /// says NOT NULL. It is part of the type's identity, because assigning NULL to it fails.</summary>
+    public virtual bool NotNull { get; init; }
+
+    private protected abstract string Spelling { get; }
+
+    private protected virtual string NotNullSpelling => $"{Spelling} NOT NULL";
 
     ITypeSystem ITypeDefinition.System => OracleTypeSystem.Shared;
     string? ITypeDefinition.Namespace => null;
@@ -77,7 +85,7 @@ public sealed record OracleCharacterType(
 
     internal bool IsNational => IsNationalKind(Kind);
 
-    public override string Name {
+    private protected override string Spelling {
         get {
             var word = Kind switch {
                 OracleCharacterKind.Varchar2 => "VARCHAR2",
@@ -99,7 +107,8 @@ public sealed record OracleCharacterType(
         kind is OracleCharacterKind.NVarchar2 or OracleCharacterKind.NChar;
 }
 
-/// <summary>NUMBER. A null precision is unconstrained; a precision without a scale has scale 0.</summary>
+/// <summary>NUMBER. A null precision is unconstrained; a precision without a scale has scale 0. FLOAT, REAL, DOUBLE PRECISION
+/// and FLOAT(n) are the unconstrained NUMBER: their binary precision has no decimal precision and scale.</summary>
 public sealed record OracleNumberType(int? Precision = null, int? Scale = null) : OracleType {
     internal const int MaxPrecision = 38;
 
@@ -111,7 +120,7 @@ public sealed record OracleNumberType(int? Precision = null, int? Scale = null) 
         (_, var scale) => InRange(scale ?? 0, -84, 127, nameof(Scale)),
     };
 
-    public override string Name => Scale is null or 0 ? Sized("NUMBER", Precision) : $"NUMBER({Precision},{Scale})";
+    private protected override string Spelling => Scale is null or 0 ? Sized("NUMBER", Precision) : $"NUMBER({Precision},{Scale})";
 }
 
 public enum OracleTimeZone {
@@ -124,7 +133,7 @@ public sealed record OracleTimestampType(OracleTimeZone TimeZone = OracleTimeZon
     public OracleTimeZone TimeZone { get; } = Defined(TimeZone);
     public int FractionalSeconds { get; } = InRange(FractionalSeconds, 0, 9);
 
-    public override string Name {
+    private protected override string Spelling {
         get {
             var word = Sized("TIMESTAMP", FractionalSeconds is 6 ? null : FractionalSeconds);
             return TimeZone switch {
@@ -140,7 +149,7 @@ public sealed record OracleTimestampType(OracleTimeZone TimeZone = OracleTimeZon
 public sealed record OracleYearToMonthType(int YearPrecision = 2) : OracleType {
     public int YearPrecision { get; } = InRange(YearPrecision, 0, 9);
 
-    public override string Name => $"INTERVAL {Sized("YEAR", YearPrecision is 2 ? null : YearPrecision)} TO MONTH";
+    private protected override string Spelling => $"INTERVAL {Sized("YEAR", YearPrecision is 2 ? null : YearPrecision)} TO MONTH";
 }
 
 /// <summary>INTERVAL DAY TO SECOND.</summary>
@@ -148,7 +157,7 @@ public sealed record OracleDayToSecondType(int DayPrecision = 2, int FractionalS
     public int DayPrecision { get; } = InRange(DayPrecision, 0, 9);
     public int FractionalSeconds { get; } = InRange(FractionalSeconds, 0, 9);
 
-    public override string Name =>
+    private protected override string Spelling =>
         $"INTERVAL {Sized("DAY", DayPrecision is 2 ? null : DayPrecision)} TO {Sized("SECOND", FractionalSeconds is 6 ? null : FractionalSeconds)}";
 }
 
@@ -156,7 +165,7 @@ public sealed record OracleDayToSecondType(int DayPrecision = 2, int FractionalS
 public sealed record OracleRawType(int? Length = null) : OracleType {
     public int? Length { get; } = LengthOf(Length);
 
-    public override string Name => Sized("RAW", Length);
+    private protected override string Spelling => Sized("RAW", Length);
 }
 
 public enum OracleSimpleKind {
@@ -174,11 +183,27 @@ public enum OracleSimpleKind {
     Boolean,
 }
 
-/// <summary>A type that takes no parameters.</summary>
+/// <summary>A type that takes no parameters. BINARY_FLOAT and BINARY_DOUBLE with NOT NULL are SIMPLE_FLOAT and
+/// SIMPLE_DOUBLE.</summary>
 public sealed record OracleSimpleType(OracleSimpleKind Kind) : OracleType {
     public OracleSimpleKind Kind { get; } = Defined(Kind);
 
-    public override string Name => Kind switch {
+    /// <summary>Always true for SIMPLE_INTEGER, whose own NOT NULL cannot be taken away.</summary>
+    public override bool NotNull {
+        get => Kind is OracleSimpleKind.SimpleInteger || base.NotNull;
+        init => base.NotNull = value && Kind is not OracleSimpleKind.SimpleInteger;
+    }
+
+    private protected override string NotNullSpelling => Kind switch {
+        OracleSimpleKind.SimpleInteger => Spelling,
+        OracleSimpleKind.BinaryFloat => "SIMPLE_FLOAT",
+        OracleSimpleKind.BinaryDouble => "SIMPLE_DOUBLE",
+        OracleSimpleKind.Clob or OracleSimpleKind.NClob or OracleSimpleKind.Long or OracleSimpleKind.PlsInteger
+            or OracleSimpleKind.Date or OracleSimpleKind.Blob or OracleSimpleKind.RowId or OracleSimpleKind.URowId
+            or OracleSimpleKind.Boolean => base.NotNullSpelling,
+    };
+
+    private protected override string Spelling => Kind switch {
         OracleSimpleKind.Clob => "CLOB",
         OracleSimpleKind.NClob => "NCLOB",
         OracleSimpleKind.Long => "LONG",
@@ -194,6 +219,23 @@ public sealed record OracleSimpleType(OracleSimpleKind Kind) : OracleType {
     };
 }
 
+/// <summary>PLS_INTEGER RANGE low..high, its bounds included: NATURAL, POSITIVE, SIGNTYPE and a user's own range subtype.
+/// Two declarations of one range are the same type.</summary>
+public sealed record OracleIntegerRangeType(int Low, int High) : OracleType {
+    public int Low { get; } = InRange(Low, int.MinValue, High);
+    public int High { get; } = High;
+
+    private protected override string Spelling => (Low, High) switch {
+        (0, int.MaxValue) => "NATURAL",
+        (1, int.MaxValue) => "POSITIVE",
+        (-1, 1) => "SIGNTYPE",
+        _ => $"PLS_INTEGER RANGE {Low}..{High}",
+    };
+
+    private protected override string NotNullSpelling =>
+        (Low, High) is (0 or 1, int.MaxValue) ? $"{Spelling}N" : base.NotNullSpelling;
+}
+
 public enum OracleAnchorKind {
     Type,
     RowType,
@@ -205,7 +247,7 @@ public sealed record OracleAnchorType(OracleAnchorKind Kind, string Reference) :
     public OracleAnchorKind Kind { get; } = Defined(Kind);
     public string Reference { get; } = NotBlank(Reference);
 
-    public override string Name => Kind switch {
+    private protected override string Spelling => Kind switch {
         OracleAnchorKind.Type => $"{Reference}%TYPE",
         OracleAnchorKind.RowType => $"{Reference}%ROWTYPE",
     };

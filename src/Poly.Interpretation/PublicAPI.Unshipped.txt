@@ -1044,3 +1044,6 @@ Poly.Interpretation.Analysis.Semantics.ConversionTraits.EnvironmentDependent = 4
 Poly.Interpretation.Analysis.Semantics.ConversionTraits.UnsoundRegion = 8 -> Poly.Interpretation.Analysis.Semantics.ConversionTraits
 Poly.Interpretation.Analysis.Semantics.IConversionCategoryRule
 Poly.Interpretation.Analysis.Semantics.IConversionCategoryRule.Categorize(Poly.Interpretation.Analysis.Semantics.ConversionMetadata! conversion, Poly.Introspection.ITypeSystem! system) -> (string! Category, Poly.Interpretation.Analysis.Semantics.ConversionTraits Traits)
+Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseConversionMetadata() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.UseConversionMetadata(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!

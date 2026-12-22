@@ -8,8 +8,8 @@ using Poly.Introspection;
 namespace Poly.Interpretation.Analysis.Semantics;
 
 /// <summary>Records structured metadata for every implicit and explicit conversion an analysis
-/// accepts, using the one conversion rule table for the verdict. Runs after compatibility
-/// checking so the recorded sites include rewrites and target-typed expressions.</summary>
+/// accepts, using the one conversion rule table for the verdict. The standard pipeline runs it after
+/// compatibility checking so the recorded sites include rewrites and target-typed expressions.</summary>
 internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
     public const string Id = "ConversionMetadata";
     public string PassName => Id;

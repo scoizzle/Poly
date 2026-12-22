@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax.Analysis;
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql;
 using Poly.Interpretation;
@@ -11,6 +12,8 @@ using static Poly.Tests.PlSql.OracleTypes;
 
 namespace Poly.Tests.PlSql;
 
+/// <summary>The table of conversions, through the type system. Only which pairs are contested is asked of an internal
+/// type: no public surface tells such a pair from one Oracle does not convert, until a front end reports it.</summary>
 public class OracleConversionTests {
     internal const ConversionTraits Session = MayFail | EnvironmentDependent;
 
@@ -20,8 +23,6 @@ public class OracleConversionTests {
         Oracle.Rule<IConversionCategoryRule>()!.Categorize(
             new ConversionMetadata(new Constant(0), source, target, ConversionKind.BuiltIn, IsImplicit: true), Oracle);
 
-    // Asks the system and the rule, not ConversionRules.Classify: owner decision O1 is pending on how Classify answers a
-    // narrowing whose reverse is assignable.
     private static async Task AssertPair(string source, string target, string category, ConversionTraits traits, bool subtype = false) {
         var (from, to) = (T(source), T(target));
         await Assert.That(Categorize(from, to)).IsEqualTo((category, traits)).Because($"{source} -> {target}");
@@ -45,12 +46,27 @@ public class OracleConversionTests {
     [Arguments("VARCHAR2(10 CHAR)", "VARCHAR2(39)", "plsql.char.narrowing", MayFail, false)]
     [Arguments("VARCHAR2(10)", "VARCHAR2(39 BYTE)", "plsql.char.narrowing", MayFail, false)]
     [Arguments("VARCHAR2(100)", "VARCHAR2(10)", "plsql.char.narrowing", MayFail, false)]
-    [Arguments("VARCHAR2", "VARCHAR2(32767)", "plsql.char.narrowing", MayFail, false)]
+    [Arguments("VARCHAR2", "VARCHAR2(32767)", "plsql.char.narrowing-unproven", MayFail, false)]
+    [Arguments("CHAR", "VARCHAR2(10)", "plsql.char.narrowing-unproven", MayFail, false)]
+    [Arguments("NVARCHAR2", "NCHAR(10)", "plsql.char.narrowing-unproven", MayFail, false)]
+    [Arguments("VARCHAR2", "NVARCHAR2(10)", "plsql.char.charset", MayFail, false)]
+    [Arguments("VARCHAR2(20)", "VARCHAR2(10)", "plsql.char.narrowing", MayFail, false)]
+    [Arguments("VARCHAR2(10)", "CHAR(20)", "plsql.char.widening", None, false)]
+    [Arguments("CHAR(10)", "VARCHAR2", "plsql.char.widening", None, true)]
+    [Arguments("CHAR(10)", "VARCHAR2(9)", "plsql.char.narrowing", MayFail, false)]
+    [Arguments("VARCHAR2(10) NOT NULL", "VARCHAR2(10)", "plsql.identity", None, true)]
+    [Arguments("VARCHAR2(10)", "VARCHAR2(10) NOT NULL", "plsql.not-null", MayFail, false)]
+    [Arguments("VARCHAR2(10)", "VARCHAR2(20) NOT NULL", "plsql.not-null", MayFail, false)]
+    [Arguments("VARCHAR2(20)", "VARCHAR2(10) NOT NULL", "plsql.char.narrowing", MayFail, false)]
+    [Arguments("VARCHAR2(10) NOT NULL", "VARCHAR2(20) NOT NULL", "plsql.char.widening", None, true)]
+    [Arguments("CLOB", "CLOB NOT NULL", "plsql.not-null", MayFail, false)]
+    [Arguments("BOOLEAN", "BOOLEAN NOT NULL", "plsql.not-null", MayFail, false)]
+    [Arguments("BOOLEAN NOT NULL", "BOOLEAN", "plsql.identity", None, true)]
     [Arguments("NVARCHAR2(10)", "NVARCHAR2(11)", "plsql.char.widening", None, true)]
-    [Arguments("CHAR(10)", "VARCHAR2(10)", "plsql.char.widening", None, false)]
+    [Arguments("CHAR(10)", "VARCHAR2(10)", "plsql.char.widening", None, true)]
     [Arguments("VARCHAR2(10)", "CHAR(10)", "plsql.char.widening", None, false)]
     [Arguments("VARCHAR2(10)", "CHAR(9)", "plsql.char.narrowing", MayFail, false)]
-    [Arguments("NCHAR(10)", "NVARCHAR2(10)", "plsql.char.widening", None, false)]
+    [Arguments("NCHAR(10)", "NVARCHAR2(10)", "plsql.char.widening", None, true)]
     [Arguments("VARCHAR2(10 CHAR)", "NVARCHAR2(20)", "plsql.char.charset", None, false)]
     [Arguments("VARCHAR2(10 CHAR)", "NVARCHAR2(19)", "plsql.char.charset", MayFail, false)]
     [Arguments("VARCHAR2(10)", "NCHAR(19)", "plsql.char.charset", MayFail, false)]
@@ -91,7 +107,7 @@ public class OracleConversionTests {
     [Arguments("RAW(5)", "RAW(6)", "plsql.raw.widening", None, true)]
     [Arguments("RAW(5)", "RAW", "plsql.raw.widening", None, true)]
     [Arguments("RAW(6)", "RAW(5)", "plsql.raw.narrowing", MayFail, false)]
-    [Arguments("RAW", "RAW(5)", "plsql.raw.narrowing", MayFail, false)]
+    [Arguments("RAW", "RAW(5)", "plsql.raw.narrowing-unproven", MayFail, false)]
     [Arguments("RAW(5)", "BLOB", "plsql.raw-to-blob", None, false)]
     [Arguments("BLOB", "RAW", "plsql.blob-to-raw", MayFail, false)]
     [Arguments("CHAR(18)", "ROWID", "plsql.char-to-rowid", MayFail, false)]
@@ -110,13 +126,13 @@ public class OracleConversionTests {
     [Arguments("DATE", "VARCHAR2(9)", "plsql.date-to-char", Session | Lossy, false)]
     [Arguments("DATE", "LONG", "plsql.date-to-char", Session | Lossy, false)]
     [Arguments("TIMESTAMP", "VARCHAR2", "plsql.timestamp-to-char", Session | Lossy, false)]
-    [Arguments("TIMESTAMP WITH TIME ZONE", "LONG", "plsql.timestamp-to-char", Session | Lossy, false)]
     [Arguments("VARCHAR2", "TIMESTAMP", "plsql.char-to-timestamp", Session, false)]
-    [Arguments("LONG", "TIMESTAMP WITH LOCAL TIME ZONE", "plsql.char-to-timestamp", Session, false)]
+    [Arguments("DATE", "DATE NOT NULL", "plsql.not-null", MayFail, false)]
+    [Arguments("DATE NOT NULL", "DATE", "plsql.identity", None, true)]
+    [Arguments("DATE", "TIMESTAMP NOT NULL", "plsql.date-to-timestamp", MayFail, false)]
     [Arguments("VARCHAR2", "INTERVAL YEAR TO MONTH", "plsql.char-to-interval", MayFail, false)]
     [Arguments("CHAR(5)", "INTERVAL DAY TO SECOND", "plsql.char-to-interval", MayFail, false)]
     [Arguments("INTERVAL YEAR TO MONTH", "VARCHAR2", "plsql.interval-to-char", MayFail, false)]
-    [Arguments("INTERVAL DAY TO SECOND", "LONG", "plsql.interval-to-char", MayFail, false)]
     [Arguments("DATE", "TIMESTAMP(0)", "plsql.date-to-timestamp", None, false)]
     [Arguments("DATE", "TIMESTAMP WITH TIME ZONE", "plsql.date-to-timestamp", Session, false)]
     [Arguments("DATE", "TIMESTAMP WITH LOCAL TIME ZONE", "plsql.date-to-timestamp", Session, false)]
@@ -156,7 +172,37 @@ public class OracleConversionTests {
     [Arguments("NUMBER(2,1)", "NUMBER(1)", "plsql.numeric.lossy", Lossy | MayFail, false)]
     [Arguments("NUMBER(2,1)", "NUMBER(2)", "plsql.numeric.lossy", Lossy, false)]
     [Arguments("NUMBER(10,2)", "NUMBER(5)", "plsql.numeric.lossy", Lossy | MayFail, false)]
-    [Arguments("NUMBER", "NUMBER(38)", "plsql.numeric.lossy", Lossy | MayFail, false)]
+    [Arguments("NUMBER", "NUMBER(38)", "plsql.numeric.narrowing-unproven", Lossy | MayFail, false)]
+    [Arguments("NUMBER", "NUMBER(5,2)", "plsql.numeric.narrowing-unproven", Lossy | MayFail, false)]
+    [Arguments("NUMBER", "NUMBER NOT NULL", "plsql.numeric.narrowing", MayFail, false)]
+    [Arguments("NUMBER NOT NULL", "NUMBER", "plsql.numeric.widening", None, true)]
+    [Arguments("PLS_INTEGER", "POSITIVE", "plsql.numeric.narrowing", MayFail, false)]
+    [Arguments("NUMBER", "POSITIVE", "plsql.numeric.lossy", Lossy | MayFail, false)]
+    [Arguments("NUMBER(9)", "NATURAL", "plsql.numeric.narrowing", MayFail, false)]
+    [Arguments("NUMBER(1)", "PLS_INTEGER RANGE -9..9", "plsql.numeric.widening", None, false)]
+    [Arguments("NUMBER(2,1)", "PLS_INTEGER RANGE -9..9", "plsql.numeric.lossy", Lossy | MayFail, false)]
+    [Arguments("NUMBER(2,1)", "PLS_INTEGER RANGE -10..10", "plsql.numeric.lossy", Lossy, false)]
+    [Arguments("NUMBER(2,4)", "SIGNTYPE", "plsql.numeric.lossy", Lossy, false)]
+    [Arguments("NUMBER(38)", "NATURAL", "plsql.numeric.narrowing", MayFail, false)]
+    [Arguments("POSITIVE", "NATURAL", "plsql.numeric.widening", None, true)]
+    [Arguments("NATURAL", "POSITIVE", "plsql.numeric.narrowing", MayFail, false)]
+    [Arguments("NATURAL", "PLS_INTEGER", "plsql.numeric.widening", None, true)]
+    [Arguments("NATURAL", "NATURALN", "plsql.numeric.narrowing", MayFail, false)]
+    [Arguments("NATURALN", "NATURAL", "plsql.numeric.widening", None, true)]
+    [Arguments("NATURALN", "SIMPLE_INTEGER", "plsql.numeric.widening", None, true)]
+    [Arguments("NATURAL", "SIMPLE_INTEGER", "plsql.numeric.narrowing", MayFail, false)]
+    [Arguments("SIMPLE_INTEGER", "POSITIVEN", "plsql.numeric.narrowing", MayFail, false)]
+    [Arguments("PLS_INTEGER NOT NULL", "SIMPLE_INTEGER", "plsql.numeric.widening", None, true)]
+    [Arguments("PLS_INTEGER RANGE 0..9", "PLS_INTEGER RANGE 0..99", "plsql.numeric.widening", None, true)]
+    [Arguments("PLS_INTEGER RANGE 0..9", "PLS_INTEGER RANGE 10..99", "plsql.numeric.narrowing", MayFail, false)]
+    [Arguments("SIGNTYPE", "NUMBER(1)", "plsql.numeric.widening", None, false)]
+    [Arguments("PLS_INTEGER RANGE -99..9", "NUMBER(1)", "plsql.numeric.narrowing", MayFail, false)]
+    [Arguments("SIGNTYPE", "BINARY_FLOAT", "plsql.numeric.widening", None, false)]
+    [Arguments("BINARY_FLOAT", "SIMPLE_FLOAT", "plsql.numeric.narrowing", MayFail, false)]
+    [Arguments("SIMPLE_FLOAT", "BINARY_FLOAT", "plsql.numeric.widening", None, true)]
+    [Arguments("SIMPLE_FLOAT", "SIMPLE_DOUBLE", "plsql.numeric.widening", None, false)]
+    [Arguments("SIMPLE_DOUBLE", "BINARY_DOUBLE", "plsql.numeric.widening", None, true)]
+    [Arguments("NUMBER(7)", "SIMPLE_FLOAT", "plsql.numeric.narrowing", MayFail, false)]
     [Arguments("NUMBER(9)", "PLS_INTEGER", "plsql.numeric.widening", None, false)]
     [Arguments("NUMBER(10)", "PLS_INTEGER", "plsql.numeric.narrowing", MayFail, false)]
     [Arguments("NUMBER(9,1)", "PLS_INTEGER", "plsql.numeric.lossy", Lossy, false)]
@@ -184,10 +230,16 @@ public class OracleConversionTests {
     [Arguments("BINARY_DOUBLE", "PLS_INTEGER", "plsql.numeric.lossy", Lossy | MayFail, false)]
     [Arguments("BINARY_FLOAT", "SIMPLE_INTEGER", "plsql.numeric.lossy", Lossy | MayFail, false)]
     [Arguments("NUMBER(5)", "VARCHAR2(40)", "plsql.number-to-char", Session, false)]
-    [Arguments("PLS_INTEGER", "NCHAR(11)", "plsql.number-to-char", Session, false)]
+    [Arguments("PLS_INTEGER", "NCHAR(11)", "plsql.number-to-char", None, false)]
+    [Arguments("PLS_INTEGER", "VARCHAR2(10)", "plsql.number-to-char", MayFail, false)]
+    [Arguments("SIMPLE_INTEGER", "VARCHAR2", "plsql.number-to-char", None, false)]
+    [Arguments("PLS_INTEGER", "LONG", "plsql.number-to-char", None, false)]
+    [Arguments("NATURAL", "VARCHAR2(10)", "plsql.number-to-char", None, false)]
+    [Arguments("SIGNTYPE", "CHAR(2)", "plsql.number-to-char", None, false)]
+    [Arguments("SIGNTYPE", "CHAR(1)", "plsql.number-to-char", MayFail, false)]
+    [Arguments("PLS_INTEGER", "VARCHAR2(11) NOT NULL", "plsql.number-to-char", MayFail, false)]
     [Arguments("NUMBER", "LONG", "plsql.number-to-char", Session, false)]
     [Arguments("BINARY_DOUBLE", "VARCHAR2", "plsql.number-to-char", Session | Lossy, false)]
-    [Arguments("BINARY_FLOAT", "LONG", "plsql.number-to-char", Session | Lossy, false)]
     public async Task Conversion_Numeric_HasCategoryAndTraits(
         string source, string target, string category, ConversionTraits traits, bool subtype) =>
         await AssertPair(source, target, category, traits, subtype);
@@ -215,7 +267,9 @@ public class OracleConversionTests {
         await AssertPair(source, "DATE", "plsql.char-to-date", Session);
 
     private const string Text = "VARCHAR2 CHAR NVARCHAR2 NCHAR";
-    private const string Numbers = "NUMBER PLS_INTEGER SIMPLE_INTEGER BINARY_FLOAT BINARY_DOUBLE";
+    private const string Integers = "PLS_INTEGER SIMPLE_INTEGER NATURAL NATURALN POSITIVE POSITIVEN SIGNTYPE";
+    private const string Binary = "BINARY_FLOAT BINARY_DOUBLE SIMPLE_FLOAT SIMPLE_DOUBLE";
+    private const string Numbers = $"NUMBER {Integers} {Binary}";
 
     // Oracle's two published matrices, with the differences OracleConversions states; multi-word types are abbreviated.
     private static readonly Dictionary<string, string> Convertible = new() {
@@ -225,18 +279,25 @@ public class OracleConversionTests {
         ["NCHAR"] = $"{Text} {Numbers} CLOB NCLOB LONG DATE TS TSTZ TSLTZ YM DS RAW ROWID UROWID",
         ["CLOB"] = $"{Text} NCLOB LONG",
         ["NCLOB"] = $"{Text} CLOB LONG",
-        ["LONG"] = $"{Text} CLOB NCLOB RAW TS TSTZ TSLTZ",
+        ["LONG"] = $"{Text} CLOB NCLOB RAW",
         ["NUMBER"] = $"{Text} {Numbers} LONG",
         ["PLS_INTEGER"] = $"{Text} {Numbers} LONG",
         ["SIMPLE_INTEGER"] = $"{Text} {Numbers} LONG",
-        ["BINARY_FLOAT"] = $"{Text} {Numbers} LONG",
-        ["BINARY_DOUBLE"] = $"{Text} {Numbers} LONG",
+        ["NATURAL"] = $"{Text} {Numbers} LONG",
+        ["NATURALN"] = $"{Text} {Numbers} LONG",
+        ["POSITIVE"] = $"{Text} {Numbers} LONG",
+        ["POSITIVEN"] = $"{Text} {Numbers} LONG",
+        ["SIGNTYPE"] = $"{Text} {Numbers} LONG",
+        ["BINARY_FLOAT"] = $"{Text} {Numbers}",
+        ["BINARY_DOUBLE"] = $"{Text} {Numbers}",
+        ["SIMPLE_FLOAT"] = $"{Text} {Numbers}",
+        ["SIMPLE_DOUBLE"] = $"{Text} {Numbers}",
         ["DATE"] = $"{Text} LONG TS TSTZ TSLTZ",
-        ["TS"] = $"{Text} LONG DATE TSTZ TSLTZ",
-        ["TSTZ"] = $"{Text} LONG DATE TS TSLTZ",
-        ["TSLTZ"] = $"{Text} LONG DATE TS TSTZ",
-        ["YM"] = $"{Text} LONG",
-        ["DS"] = $"{Text} LONG",
+        ["TS"] = $"{Text} DATE TSTZ TSLTZ",
+        ["TSTZ"] = $"{Text} DATE TS TSLTZ",
+        ["TSLTZ"] = $"{Text} DATE TS TSTZ",
+        ["YM"] = $"{Text}",
+        ["DS"] = $"{Text}",
         ["RAW"] = $"{Text} LONG BLOB",
         ["BLOB"] = "RAW",
         ["ROWID"] = $"{Text} UROWID",
@@ -247,6 +308,26 @@ public class OracleConversionTests {
         ["System.String"] = "",
         ["System.Int32"] = "",
     };
+
+    // The cells Oracle's pages contradict, which must not be answered as "no conversion exists".
+    private static readonly Dictionary<string, string> Contested = new() {
+        ["LONG"] = $"TS TSTZ TSLTZ YM DS {Binary}",
+        ["TS"] = "LONG",
+        ["TSTZ"] = "LONG",
+        ["TSLTZ"] = "LONG",
+        ["YM"] = "LONG",
+        ["DS"] = "LONG",
+        ["BINARY_FLOAT"] = "LONG",
+        ["BINARY_DOUBLE"] = "LONG",
+        ["SIMPLE_FLOAT"] = "LONG",
+        ["SIMPLE_DOUBLE"] = "LONG",
+        ["CHAR"] = "BLOB",
+        ["VARCHAR2"] = "BLOB",
+    };
+
+    private static HashSet<string> Pairs(Dictionary<string, string> table) => table
+        .SelectMany(static row => row.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(target => (row.Key, target)))
+        .Where(static pair => pair.Key != pair.target).Select(static pair => $"{pair.Key} -> {pair.target}").ToHashSet();
 
     private static ITypeDefinition Representative(string name) => name switch {
         "TS" => T("TIMESTAMP"),
@@ -263,14 +344,15 @@ public class OracleConversionTests {
     public async Task Conversion_EveryPairOfTypes_ExistsExactlyWhereOracleStatesIt() {
         var types = Convertible.Keys.ToDictionary(static name => name, Representative);
         await Assert.That(Oracle.Sources.Single().TypesIn(null).Except(types.Values)).IsEmpty().Because("every type has a row");
-        var expected = Convertible
-            .SelectMany(static row => row.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(target => (row.Key, target)))
-            .Where(static pair => pair.Key != pair.target).Select(static pair => $"{pair.Key} -> {pair.target}").ToHashSet();
+        var expected = Pairs(Convertible);
         var actual = new HashSet<string>();
+        var contested = new HashSet<string>();
         foreach (var (source, from) in types) {
             foreach (var (target, to) in types) {
                 if (source == target)
                     continue;
+                if (from is OracleType first && to is OracleType second && OracleContested.Conversion(first, second))
+                    contested.Add($"{source} -> {target}");
                 if (Oracle.Conversion(from, to) is not null || Oracle.IsAssignableWithoutConversion(to, from))
                     actual.Add($"{source} -> {target}");
                 else
@@ -279,6 +361,7 @@ public class OracleConversionTests {
         }
         await Assert.That(string.Join("; ", actual.Except(expected))).IsEmpty().Because("Oracle states no such conversion");
         await Assert.That(string.Join("; ", expected.Except(actual))).IsEmpty().Because("Oracle states this conversion");
+        await Assert.That(contested.Order()).IsEquivalentTo(Pairs(Contested).Order());
     }
 
     [Test]
@@ -307,6 +390,10 @@ public class OracleConversionTests {
     [Arguments("VARCHAR2(10)", "DATE", ConversionKind.BuiltIn)]
     [Arguments("CHAR(10)", "VARCHAR2(5)", ConversionKind.BuiltIn)]
     [Arguments("TIMESTAMP", "DATE", ConversionKind.BuiltIn)]
+    [Arguments("VARCHAR2(100)", "VARCHAR2(10)", ConversionKind.BuiltIn)]
+    [Arguments("VARCHAR2(10)", "VARCHAR2(10) NOT NULL", ConversionKind.BuiltIn)]
+    [Arguments("NUMBER(10,2)", "NUMBER(5)", ConversionKind.Numeric)]
+    [Arguments("PLS_INTEGER", "POSITIVE", ConversionKind.Numeric)]
     [Arguments("VARCHAR2(10)", "VARCHAR2(20)", ConversionKind.ReferenceOrBoxing)]
     [Arguments("NUMBER(5,2)", "NUMBER(5,2)", ConversionKind.Identity)]
     public async Task Classify_ImplicitPair_IsNumericOnlyBetweenNumericTypes(string source, string target, ConversionKind kind) =>
@@ -334,6 +421,34 @@ public class OracleConversionTests {
         await Assert.That(conversion.Kind).IsEqualTo(kind);
         await Assert.That(conversion.Category).IsEqualTo(category);
         await Assert.That(conversion.Traits).IsEqualTo(traits);
+    }
+
+    // The front end stamps its own types, so no pass but the recorder runs.
+    [Test]
+    public async Task UseConversionMetadata_StampedTree_RecordsOperandAndAssignmentWithoutAnotherPass() {
+        var (code, wide, narrow, forty2) = (new Variable("code"), new Variable("wide"), new Variable("narrow"), new Constant(42m));
+        var comparison = new Equal(code, forty2);
+        var assignment = new Assignment(narrow, wide);
+        var analyzer = new AnalyzerBuilder()
+            .AddAnalyzer(new Binder(new() {
+                [code] = "VARCHAR2(10)", [forty2] = "NUMBER", [comparison] = "BOOLEAN", [wide] = "VARCHAR2(100)", [narrow] = "VARCHAR2(10)",
+            }))
+            .UseConversionMetadata().Build();
+        var conversions = analyzer.Analyze(new Block([comparison, assignment], [code, wide, narrow]),
+            settings: AnalysisSettings.Default.With<ITypeSystem>(Oracle)).GetConversions();
+        await Assert.That(conversions.Select(static c => (c.Node, c.SourceType.Name, c.TargetType.Name, c.Kind, c.Category, c.IsImplicit)))
+            .IsEquivalentTo(new (Node, string, string, ConversionKind, string?, bool)[] {
+                (code, "VARCHAR2(10)", "NUMBER", ConversionKind.BuiltIn, "plsql.char-to-number", true),
+                (assignment, "VARCHAR2(100)", "VARCHAR2(10)", ConversionKind.BuiltIn, "plsql.char.narrowing", true),
+            });
+    }
+
+    private sealed class Binder(Dictionary<Node, string> types) : INodeAnalyzer {
+        public string PassName => "TestBinder";
+        public void Analyze(AnalysisContext context, Node node) {
+            foreach (var (typed, spelling) in types)
+                context.SetResolvedType(typed, T(spelling));
+        }
     }
 
     [Test]

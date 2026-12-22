@@ -5,6 +5,8 @@ public static class OracleConversionCategories {
     public const string Identity = "plsql.identity";
     public const string CharWidening = "plsql.char.widening";
     public const string CharNarrowing = "plsql.char.narrowing";
+    /// <summary>A text whose length is not known, into a sized type.</summary>
+    public const string CharNarrowingUnproven = "plsql.char.narrowing-unproven";
     public const string CharCharset = "plsql.char.charset";
     public const string CharToClob = "plsql.char-to-clob";
     public const string ClobToChar = "plsql.clob-to-char";
@@ -25,6 +27,8 @@ public static class OracleConversionCategories {
     public const string RawToChar = "plsql.raw-to-char";
     public const string RawWidening = "plsql.raw.widening";
     public const string RawNarrowing = "plsql.raw.narrowing";
+    /// <summary>A RAW whose length is not known, into a sized one.</summary>
+    public const string RawNarrowingUnproven = "plsql.raw.narrowing-unproven";
     public const string RawToBlob = "plsql.raw-to-blob";
     public const string BlobToRaw = "plsql.blob-to-raw";
     public const string CharToRowid = "plsql.char-to-rowid";
@@ -40,5 +44,10 @@ public static class OracleConversionCategories {
     public const string IntervalNarrowing = "plsql.interval.narrowing";
     public const string NumericWidening = "plsql.numeric.widening";
     public const string NumericNarrowing = "plsql.numeric.narrowing";
+    /// <summary>An unconstrained NUMBER into NUMBER(p,s).</summary>
+    public const string NumericNarrowingUnproven = "plsql.numeric.narrowing-unproven";
     public const string NumericLossy = "plsql.numeric.lossy";
+    /// <summary>A value that may be NULL into a NOT NULL type that holds every other source value. Between numeric types
+    /// this is <see cref="NumericNarrowing"/>.</summary>
+    public const string NotNull = "plsql.not-null";
 }

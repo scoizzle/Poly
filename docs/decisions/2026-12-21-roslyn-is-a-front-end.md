@@ -26,6 +26,9 @@ references `Microsoft.CodeAnalysis`, and only `poly` and the tests reference it.
 
 ## Consequences
 
+- `poly` ships Roslyn's assemblies, for `poly conversions` alone. The owner accepted this as temporary: the command sees only
+  `ISourcePackageFrontEnd`, so replacing the front end removes them. `AuthoringLoopTests` checks that a live `poly mcp` loads
+  none of them.
 - A source generator's output is not seen unless the host passes it as a document; the missing half of a partial member is
   an error in the ledger.
 - Where Roslyn has no public operation for a construct (pointer indirection, `fixed`), the

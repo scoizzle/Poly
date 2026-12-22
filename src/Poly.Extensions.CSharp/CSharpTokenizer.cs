@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax;
 using Poly.Grammar;
 
 namespace Poly.Extensions.CSharp;
@@ -186,8 +187,11 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
         var startCol = _col;
         AdvanceChar(); // opening quote
         var raw = ScanStringBody();
-        if (_pos < _text.Length) AdvanceChar(); // closing quote
-        return new CSharpToken(CSharpTokenKind.StringLiteral, DecodeStringBody(raw), startLine, startCol);
+        if (_pos >= _text.Length)
+            throw GrammarError.Error("Unterminated string literal.", startLine, startCol);
+        AdvanceChar(); // closing quote
+        return new CSharpToken(CSharpTokenKind.StringLiteral,
+            DecodeStringBody(raw, startLine, startCol + 1), startLine, startCol);
     }
 
     /// <summary>
@@ -395,43 +399,116 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
 
     /// <summary>
     /// Decodes the C# escapes the exported subset accepts inside a string body.
-    /// Shared by ordinary and interpolated literals so their semantics do not drift.
+    /// Shared by ordinary strings, interpolated literals and char literals so
+    /// their semantics do not drift. <paramref name="line"/> and <paramref name="col"/>
+    /// locate <c>raw[0]</c> in the source.
     /// </summary>
-    internal static string DecodeStringBody(string raw) {
+    internal static string DecodeStringBody(string raw, int line, int col) {
         var sb = new StringBuilder();
-        for (var i = 0; i < raw.Length; i++) {
+        var curLine = line;
+        var curCol = col;
+        for (var i = 0; i < raw.Length;) {
             var ch = raw[i];
-            if (ch != '\\' || i + 1 >= raw.Length) {
+            if (ch != '\\') {
                 sb.Append(ch);
+                AdvancePosition(ch, ref curLine, ref curCol);
+                i++;
                 continue;
             }
-            i++;
-            sb.Append(raw[i] switch {
-                'n' => "\n",
-                'r' => "\r",
-                't' => "\t",
-                '0' => "\0",
-                'a' => "\a",
-                'b' => "\b",
-                'f' => "\f",
-                'v' => "\v",
-                '\\' => "\\",
-                '\'' => "'",
-                '"' => "\"",
-                'u' => DecodeHex(raw, ref i),
-                'x' => DecodeHex(raw, ref i),
-                var esc => esc.ToString(),
-            });
+            var escaped = DecodeEscapeAt(raw, i, curLine, curCol);
+            sb.Append(escaped.Value);
+            for (var k = i; k < escaped.Next; k++)
+                AdvancePosition(raw[k], ref curLine, ref curCol);
+            i = escaped.Next;
         }
         return sb.ToString();
     }
 
-    private static string DecodeHex(string raw, ref int i) {
-        var sb = new StringBuilder();
-        for (var k = 0; k < 4 && i + 1 < raw.Length && Uri.IsHexDigit(raw[i + 1]); k++)
-            sb.Append(raw[++i]);
-        return sb.Length == 0 ? "" : ((char)Convert.ToInt32(sb.ToString(), 16)).ToString();
+    /// <summary>Source position of <c>text[offset]</c> when <c>text[0]</c> starts at line/col.</summary>
+    internal static SourceLocation PositionAt(string text, int offset, int line, int col) {
+        var curLine = line;
+        var curCol = col;
+        for (var i = 0; i < offset && i < text.Length; i++)
+            AdvancePosition(text[i], ref curLine, ref curCol);
+        return new SourceLocation(curLine, curCol);
     }
+
+    private static void AdvancePosition(char ch, ref int line, ref int col) {
+        if (ch == '\n') { line++; col = 1; }
+        else { col++; }
+    }
+
+    /// <summary>
+    /// The one escape decoder for string, interpolated and char literals. Parses the
+    /// escape beginning at <paramref name="index"/> (the backslash) and returns its
+    /// decoded value and the index after it; a malformed or unknown escape fails
+    /// closed with a positioned error rather than folding to a wrong character.
+    /// </summary>
+    internal static (string Value, int Next) DecodeEscapeAt(string text, int index, int line, int col) {
+        if (index >= text.Length || text[index] != '\\')
+            throw new InvalidOperationException("Escape decoding must start at a backslash.");
+        var i = index + 1;
+        if (i >= text.Length)
+            throw GrammarError.Error("Unterminated escape sequence.", line, col);
+        var esc = text[i++];
+        switch (esc) {
+            case 'n': return ("\n", i);
+            case 'r': return ("\r", i);
+            case 't': return ("\t", i);
+            case '0': return ("\0", i);
+            case 'a': return ("\a", i);
+            case 'b': return ("\b", i);
+            case 'f': return ("\f", i);
+            case 'v': return ("\v", i);
+            case '\\': return ("\\", i);
+            case '\'': return ("'", i);
+            case '"': return ("\"", i);
+            case 'u': {
+                    var value = ReadHexExactly(text, ref i, 4, line, col, "\\u");
+                    return (((char)value).ToString(), i);
+                }
+            case 'U': {
+                    var value = ReadHexExactly(text, ref i, 8, line, col, "\\U");
+                    if (value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF))
+                        throw GrammarError.Error($"Escape '\\U{value:X8}' is not a valid Unicode scalar value.", line, col);
+                    return (char.ConvertFromUtf32(value), i);
+                }
+            case 'x': {
+                    var digits = 0;
+                    var value = 0;
+                    while (digits < 4 && i < text.Length && Uri.IsHexDigit(text[i])) {
+                        value = value * 16 + HexValue(text[i]);
+                        i++;
+                        digits++;
+                    }
+                    if (digits == 0)
+                        throw GrammarError.Error("Escape '\\x' requires one to four hexadecimal digits.", line, col);
+                    return (((char)value).ToString(), i);
+                }
+            default:
+                throw GrammarError.Error($"Unknown escape sequence '\\{esc}'.", line, col);
+        }
+    }
+
+    private static int ReadHexExactly(string text, ref int index, int digits, int line, int col, string form) {
+        if (index + digits > text.Length)
+            throw GrammarError.Error($"Escape '{form}' requires exactly {digits} hexadecimal digits.", line, col);
+        var value = 0;
+        for (var k = 0; k < digits; k++) {
+            var ch = text[index + k];
+            if (!Uri.IsHexDigit(ch))
+                throw GrammarError.Error($"Escape '{form}' requires exactly {digits} hexadecimal digits.", line, col);
+            value = value * 16 + HexValue(ch);
+        }
+        index += digits;
+        return value;
+    }
+
+    private static int HexValue(char ch) => ch switch {
+        >= '0' and <= '9' => ch - '0',
+        >= 'a' and <= 'f' => ch - 'a' + 10,
+        _ => ch - 'A' + 10,
+    };
 
     /// <summary>
     /// Scans a plain interpolated string <c>$"…"</c>. Only the bare form is
@@ -457,48 +534,37 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
         var startLine = _line;
         var startCol = _col;
         AdvanceChar(); // opening quote
-        var value = "";
-        if (_pos < _text.Length) {
-            if (PeekChar() == '\\' && _pos + 1 < _text.Length)
-                value = ReadEscape();
-            else {
-                value = PeekChar().ToString();
+        if (_pos >= _text.Length)
+            throw GrammarError.Error("Unterminated char literal.", startLine, startCol);
+        if (PeekChar() == '\'')
+            throw GrammarError.Error("Empty char literal.", startLine, startCol);
+        if (PeekChar() is '\r' or '\n')
+            throw GrammarError.Error("Unterminated char literal.", startLine, startCol);
+
+        string value;
+        if (PeekChar() == '\\') {
+            var escaped = DecodeEscapeAt(_text, _pos, _line, _col);
+            value = escaped.Value;
+            while (_pos < escaped.Next) AdvanceChar();
+        }
+        else {
+            value = PeekChar().ToString();
+            AdvanceChar();
+            if (char.IsHighSurrogate(value[0]) && _pos < _text.Length && char.IsLowSurrogate(PeekChar())) {
+                // A surrogate pair is two UTF-16 code units; a char holds exactly one.
+                value += PeekChar();
                 AdvanceChar();
             }
         }
-        if (_pos < _text.Length && PeekChar() == '\'') AdvanceChar();
+
+        if (_pos >= _text.Length || PeekChar() != '\'')
+            throw GrammarError.Error(
+                _pos >= _text.Length ? "Unterminated char literal." : "Char literal must contain exactly one character.",
+                _line, _col);
+        AdvanceChar(); // closing quote
+        if (value.Length != 1)
+            throw GrammarError.Error("Char literal must contain exactly one UTF-16 code unit.", startLine, startCol);
         return new CSharpToken(CSharpTokenKind.CharLiteral, value, startLine, startCol);
-    }
-
-    private string ReadEscape() {
-        AdvanceChar(); // backslash
-        var esc = PeekChar();
-        AdvanceChar();
-        return esc switch {
-            'n' => "\n",
-            'r' => "\r",
-            't' => "\t",
-            '0' => "\0",
-            'a' => "\a",
-            'b' => "\b",
-            'f' => "\f",
-            'v' => "\v",
-            '\\' => "\\",
-            '\'' => "'",
-            '"' => "\"",
-            'u' => ReadHex(4),
-            'x' => ReadHex(4),
-            _ => esc.ToString(),
-        };
-    }
-
-    private string ReadHex(int digits) {
-        var sb = new StringBuilder();
-        for (var i = 0; i < digits && _pos < _text.Length && Uri.IsHexDigit(PeekChar()); i++) {
-            sb.Append(PeekChar());
-            AdvanceChar();
-        }
-        return sb.Length == 0 ? "" : ((char)Convert.ToInt32(sb.ToString(), 16)).ToString();
     }
 
     private CSharpToken ScanNumber() {
@@ -527,10 +593,14 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
                         : "Binary literal '0b' has no digits.",
                     startLine, startCol);
             // f/F/d/D and m/M are hex digits, so only the integer suffixes apply here.
-            while (_pos < _text.Length && PeekChar() is 'u' or 'U' or 'l' or 'L') {
+            var radixSuffixLine = _line;
+            var radixSuffixCol = _col;
+            var radixSuffixStart = sb.Length;
+            while (_pos < _text.Length && PeekChar() is 'u' or 'U' or 'l' or 'L' or 'f' or 'F' or 'd' or 'D' or 'm' or 'M') {
                 sb.Append(PeekChar());
                 AdvanceChar();
             }
+            ValidateIntegerSuffix(sb.ToString(radixSuffixStart, sb.Length - radixSuffixStart), radixSuffixLine, radixSuffixCol);
             return new CSharpToken(CSharpTokenKind.NumberLiteral, sb.ToString(), startLine, startCol);
         }
 
@@ -538,7 +608,9 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
             sb.Append(PeekChar());
             AdvanceChar();
         }
+        var isReal = false;
         if (_pos + 1 < _text.Length && PeekChar() == '.' && char.IsDigit(PeekChar(1))) {
+            isReal = true;
             sb.Append('.');
             AdvanceChar();
             while (_pos < _text.Length && (char.IsDigit(PeekChar()) || PeekChar() == '_')) {
@@ -548,6 +620,7 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
         }
         if (_pos < _text.Length && (PeekChar() is 'e' or 'E')
             && (char.IsDigit(PeekChar(1)) || ((PeekChar(1) is '+' or '-') && char.IsDigit(PeekChar(2))))) {
+            isReal = true;
             sb.Append(PeekChar());
             AdvanceChar();
             if (PeekChar() is '+' or '-') { sb.Append(PeekChar()); AdvanceChar(); }
@@ -556,12 +629,53 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
                 AdvanceChar();
             }
         }
-        // Numeric suffixes (L, U, UL, f, d, m).
+        // Numeric suffixes (L, U, UL, f, d, m): validate the whole run so an invalid
+        // combination fails closed here with a position rather than in the folder.
+        var suffixLine = _line;
+        var suffixCol = _col;
+        var suffixStart = sb.Length;
         while (_pos < _text.Length && PeekChar() is 'f' or 'F' or 'd' or 'D' or 'm' or 'M' or 'u' or 'U' or 'l' or 'L') {
             sb.Append(PeekChar());
             AdvanceChar();
         }
+        var suffix = sb.ToString(suffixStart, sb.Length - suffixStart);
+        if (isReal)
+            ValidateRealSuffix(suffix, suffixLine, suffixCol);
+        else
+            ValidateNumericSuffix(suffix, suffixLine, suffixCol);
         return new CSharpToken(CSharpTokenKind.NumberLiteral, sb.ToString(), startLine, startCol);
+    }
+
+    private static void ValidateIntegerSuffix(string suffix, int line, int col) {
+        if (IsIntegerSuffix(suffix))
+            return;
+        throw GrammarError.Error($"Invalid integer literal suffix '{suffix}'.", line, col);
+    }
+
+    private static void ValidateRealSuffix(string suffix, int line, int col) {
+        if (suffix.Length == 0 || (suffix.Length == 1 && suffix[0] is 'f' or 'F' or 'd' or 'D' or 'm' or 'M'))
+            return;
+        throw GrammarError.Error($"Invalid real literal suffix '{suffix}'.", line, col);
+    }
+
+    private static void ValidateNumericSuffix(string suffix, int line, int col) {
+        if (IsIntegerSuffix(suffix)
+            || (suffix.Length == 1 && suffix[0] is 'f' or 'F' or 'd' or 'D' or 'm' or 'M'))
+            return;
+        throw GrammarError.Error($"Invalid numeric literal suffix '{suffix}'.", line, col);
+    }
+
+    private static bool IsIntegerSuffix(string suffix) {
+        if (suffix.Length == 0)
+            return true;
+        if (suffix.Length == 1)
+            return suffix[0] is 'u' or 'U' or 'l' or 'L';
+        if (suffix.Length == 2) {
+            var first = char.ToLowerInvariant(suffix[0]);
+            var second = char.ToLowerInvariant(suffix[1]);
+            return (first == 'u' && second == 'l') || (first == 'l' && second == 'u');
+        }
+        return false;
     }
 
     private CSharpToken ScanWord(bool atPrefixed) {

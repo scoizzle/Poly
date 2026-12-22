@@ -1,5 +1,6 @@
 using System.Globalization;
 
+using Poly.Grammar;
 using Poly.Interpretation.Vm;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
@@ -90,24 +91,77 @@ public static class CSharpScript {
 
         // Type declarations belong at unit scope. Parse the snippet as a unit
         // when it has one; statement-only snippets keep the block wrapper that
-        // records their `var` locals.
-        switch (CSharpLanguage.TryRead(body)) {
-            case CompilationUnitNode unit when unit.Types.Count > 0:
-                // Wrap the top-level statements before analysis, not after:
-                // the emitted root must be the node the analysis stamped.
-                var statements = unit.TopLevelStatements;
-                if (statements is { Count: > 0 }
-                    && (statements.Count != 1 || statements[0] is not Block))
-                    unit = unit with {
-                        TopLevelStatements = [new Block(statements, Array.Empty<Node>())]
-                    };
-                return unit;
-            case CompilationUnitNode:
-            case InvalidCSharp:
-                break;
+        // records their `var` locals. Keep both errors so a syntax failure is
+        // reported at its real source position rather than at the synthetic `{`.
+        CompilationUnitNode? unit = null;
+        FormatException? unitError = null;
+        try {
+            unit = CSharpLanguage.Read(body);
+        }
+        catch (FormatException ex) {
+            unitError = ex;
+        }
+        if (unit is { Types.Count: > 0 }) {
+            // Wrap the top-level statements before analysis, not after:
+            // the emitted root must be the node the analysis stamped.
+            var statements = unit.TopLevelStatements;
+            if (statements is { Count: > 0 }
+                && (statements.Count != 1 || statements[0] is not Block))
+                unit = unit with {
+                    TopLevelStatements = [new Block(statements, Array.Empty<Node>())]
+                };
+            return unit;
         }
 
-        return CSharpLanguage.Read("{ " + body + " }");
+        const int WrapperPrefix = 2;
+        CompilationUnitNode? blockUnit = null;
+        FormatException? blockError = null;
+        try {
+            blockUnit = CSharpLanguage.Read("{ " + body + " }");
+        }
+        catch (FormatException ex) {
+            blockError = ex;
+        }
+        if (blockUnit is not null)
+            return blockUnit;
+
+        if (unitError is not null
+            && (StartsAtTypeDeclaration(body) || IsFurtherIntoText(unitError, blockError!, WrapperPrefix)))
+            throw unitError;
+
+        throw ShiftBlockError(blockError!, WrapperPrefix);
+    }
+
+    private static bool StartsAtTypeDeclaration(string body) {
+        if (body.Length > 0 && body[0] == '[')
+            return true;
+        var word = body.TakeWhile(char.IsLetter).ToArray();
+        var first = new string(word);
+        return first is "class" or "record" or "interface" or "enum"
+            or "public" or "private" or "internal" or "protected" or "sealed";
+    }
+
+    private static bool IsFurtherIntoText(FormatException unitError, FormatException blockError, int wrapperPrefix) {
+        if (unitError is not GrammarException unitGrammar || blockError is not GrammarException blockGrammar)
+            return false;
+        var (blockLine, blockCol) = (blockGrammar.Line, blockGrammar.Column);
+        if (blockLine == 1 && blockCol > wrapperPrefix)
+            blockCol -= wrapperPrefix;
+        return unitGrammar.Line > blockLine
+            || (unitGrammar.Line == blockLine && unitGrammar.Column > blockCol);
+    }
+
+    private static FormatException ShiftBlockError(FormatException error, int wrapperPrefix) {
+        if (error is not GrammarException grammar)
+            return error;
+        var line = grammar.Line;
+        var column = grammar.Column;
+        var offset = grammar.Offset;
+        if (line == 1 && column > wrapperPrefix)
+            column -= wrapperPrefix;
+        if (offset >= wrapperPrefix)
+            offset -= wrapperPrefix;
+        return new GrammarException(grammar.Detail, line, column, offset, grammar.Length);
     }
 
     internal static Node ProgramBlock(CompilationUnitNode unit) {

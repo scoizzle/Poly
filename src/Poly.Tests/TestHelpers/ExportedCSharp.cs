@@ -69,6 +69,7 @@ public static class ExportedCSharp {
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var pe = new MemoryStream();
+        TestTimingCounters.RecordRoslynEmit();
         var emit = compilation.Emit(pe);
         if (!emit.Success)
             throw new InvalidOperationException(string.Join("\n", emit.Diagnostics
@@ -98,6 +99,7 @@ public static class ExportedCSharp {
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var pe = new MemoryStream();
+        TestTimingCounters.RecordRoslynEmit();
         var emit = compilation.Emit(pe);
         if (!emit.Success)
             throw new InvalidOperationException(string.Join("\n", emit.Diagnostics

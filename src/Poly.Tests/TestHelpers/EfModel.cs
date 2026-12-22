@@ -126,6 +126,7 @@ public sealed class EfModel : IDisposable {
             RoslynReferences.Host,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var stream = new MemoryStream();
+        TestTimingCounters.RecordRoslynEmit();
         var emitted = compilation.Emit(stream);
         if (!emitted.Success) {
             throw new InvalidOperationException("The generated host did not compile:\n" + string.Join(

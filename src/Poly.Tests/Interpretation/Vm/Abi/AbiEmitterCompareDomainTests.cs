@@ -583,6 +583,7 @@ internal static class EnumComparisonOracle {
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
         var compilation = CSharpCompilation.Create("EnumComparisonOracle", [tree], references, options);
         using var pe = new MemoryStream();
+        TestTimingCounters.RecordRoslynEmit();
         var emit = compilation.Emit(pe);
         if (!emit.Success)
             throw new InvalidOperationException("enum oracle: " + string.Join("\n",

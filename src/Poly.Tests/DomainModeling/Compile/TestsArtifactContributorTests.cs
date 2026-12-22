@@ -257,6 +257,7 @@ public sealed class TestsArtifactContributorTests {
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var pe = new MemoryStream();
+        TestTimingCounters.RecordRoslynEmit();
         var emit = compilation.Emit(pe);
         if (!emit.Success)
             throw new InvalidOperationException(

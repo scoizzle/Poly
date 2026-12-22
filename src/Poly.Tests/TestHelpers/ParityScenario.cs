@@ -146,6 +146,7 @@ public sealed partial class ParityScenario {
     static ParityScenario Build(
         string simulateDsl, string printedDsl, string assemblyName,
         string[]? recordedExceptions, bool recordPostThrowState, bool recordGraph) {
+        TestTimingCounters.RecordParityScenarioBuilt();
         var simulate = EvolvedDomain.Executable(simulateDsl).Domain;
         var ids = simulate.Extensions.Count > 0 ? simulate.Extensions : ProductCatalog.AuthoringSeed;
 
@@ -161,6 +162,7 @@ public sealed partial class ParityScenario {
 
     /// <summary>For domains built or edited through the API, which the DSL cannot always express. No storage library: such a domain holds no unique key.</summary>
     public static ParityScenario FromDomain(Domain domain, string assemblyName) {
+        TestTimingCounters.RecordParityScenarioBuilt();
         var analysis = TestCatalogs.Analyze(domain);
         var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
         return new(domain, domain, PrintedModule.CompileForTest(cs), new HashSet<string>(StringComparer.Ordinal), false);
@@ -410,6 +412,7 @@ static class PrintedModule {
                 throw new InvalidOperationException(
                     string.Join("\n", diagnostics) + "\n" + _cs);
             using var pe = new MemoryStream();
+            TestTimingCounters.RecordRoslynEmit();
             var emit = _compilation.Value.Emit(pe);
             if (!emit.Success)
                 throw new InvalidOperationException(string.Join("\n", emit.Diagnostics

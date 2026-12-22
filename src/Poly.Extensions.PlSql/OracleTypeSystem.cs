@@ -7,8 +7,8 @@ namespace Poly.Extensions.PlSql;
 
 /// <summary>
 /// Oracle PL/SQL's scalar types, the words that name them, and which converts to which implicitly. It is a base system:
-/// a definition of another system is never one of its types and converts to none of them. It has no nullable forms,
-/// because every PL/SQL scalar but SIMPLE_INTEGER holds NULL.
+/// a definition of another system is never one of its types and converts to none of them. It has no nullable forms: a
+/// PL/SQL type holds NULL unless it says NOT NULL (<see cref="OracleType.NotNull"/>).
 /// </summary>
 public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules {
     public static OracleTypeSystem Shared { get; } = new();
@@ -18,7 +18,9 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules {
     private readonly FrozenDictionary<string, OracleType> _words;
 
     private OracleTypeSystem() {
-        OracleType[] unconstrained = [
+        var natural = new OracleIntegerRangeType(0, int.MaxValue);
+        var positive = new OracleIntegerRangeType(1, int.MaxValue);
+        OracleType[] predefined = [
             .. Enum.GetValues<OracleCharacterKind>().Select(static kind => new OracleCharacterType(kind)),
             new OracleNumberType(),
             .. Enum.GetValues<OracleTimeZone>().Select(static zone => new OracleTimestampType(zone)),
@@ -26,10 +28,18 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules {
             new OracleDayToSecondType(),
             new OracleRawType(),
             .. Enum.GetValues<OracleSimpleKind>().Select(static kind => new OracleSimpleType(kind)),
+            new OracleSimpleType(OracleSimpleKind.BinaryFloat) { NotNull = true },
+            new OracleSimpleType(OracleSimpleKind.BinaryDouble) { NotNull = true },
+            natural,
+            natural with { NotNull = true },
+            positive,
+            positive with { NotNull = true },
+            new OracleIntegerRangeType(-1, 1),
         ];
-        _definitions = unconstrained.ToFrozenDictionary(static type => type.Name, StringComparer.OrdinalIgnoreCase);
+        _definitions = predefined.ToFrozenDictionary(static type => type.Name, StringComparer.OrdinalIgnoreCase);
 
         var varchar2 = _definitions["VARCHAR2"];
+        var number = _definitions["NUMBER"];
         var integer = new OracleNumberType(38, 0);
         _words = new Dictionary<string, OracleType>(_definitions, StringComparer.OrdinalIgnoreCase) {
             ["VARCHAR"] = varchar2,
@@ -42,15 +52,18 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules {
             ["DECIMAL"] = integer,
             ["DEC"] = integer,
             ["NUMERIC"] = integer,
+            ["FLOAT"] = number,
+            ["REAL"] = number,
+            ["DOUBLE PRECISION"] = number,
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
-        Sources = [new Definitions(unconstrained)];
+        Sources = [new Definitions(predefined)];
         _rules.Add<IConversionCategoryRule>(new OracleConversionCategoryRule());
     }
 
     public ITypeSystem? Target => null;
 
-    /// <summary>One source: every type without its parameters.</summary>
+    /// <summary>One source: every predefined type, without parameters where it takes them.</summary>
     public IReadOnlyList<ITypeSource> Sources { get; }
 
     public ITypeDefinition? Resolve(string qualifiedName) {
@@ -59,7 +72,7 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules {
     }
 
     /// <summary>The type a word names without parameters, in any case and spacing. A word Oracle defines and this system
-    /// does not model (FLOAT, NATURAL) is null, never an approximation.</summary>
+    /// does not model (BFILE, LONG RAW, XMLTYPE) is null, never an approximation.</summary>
     public ITypeDefinition? Bind(string word) {
         ArgumentNullException.ThrowIfNull(word);
         return _words.GetValueOrDefault(string.Join(' ', word.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
@@ -79,13 +92,16 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules {
     public bool IsAssignableWithoutConversion(ITypeDefinition destination, ITypeDefinition source) =>
         IsSame(source, destination) || OracleConversions.Find(source, destination) is { IsSubtype: true };
 
-    /// <summary>The implicit conversion PL/SQL applies, or null: also null for a pair that is assignable without one.</summary>
+    /// <summary>The implicit conversion PL/SQL applies, or null: also null for a pair that is assignable without one, and for
+    /// a pair Oracle's documentation contradicts itself on.</summary>
     public ITypeConversion? Conversion(ITypeDefinition source, ITypeDefinition destination) =>
         OracleConversions.Find(source, destination) is { IsSubtype: false } ? new ImplicitConversion(source, destination) : null;
 
-    /// <summary>Null: this system states no operators yet, so an analysis of one fails closed. DATE + NUMBER is
-    /// arithmetic, not a conversion of either operand.</summary>
-    public ITypeOperator? Operator(OperatorKind kind, ITypeDefinition left, ITypeDefinition? right) => null;
+    /// <summary>The operator Oracle documents for the operands, or null: also null where its documentation contradicts itself.
+    /// A parameter is what the operand becomes, so an operand that is not converted has its own type there.</summary>
+    public ITypeOperator? Operator(OperatorKind kind, ITypeDefinition left, ITypeDefinition? right) =>
+        left is OracleType first && right is null or OracleType
+            && OracleOperators.Find(kind, first, (OracleType?)right) is OracleStated<ITypeOperator> stated ? stated.Value : null;
 
     public TRule? Rule<TRule>() where TRule : class, ITypeSystemRule => _rules.Find<TRule>() ?? this as TRule;
 
@@ -94,6 +110,7 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules {
     /// fold a constant by truncation.</summary>
     public PrimitiveShape? ShapeOf(ITypeDefinition definition) => definition switch {
         OracleNumberType
+            or OracleIntegerRangeType
             or OracleSimpleType { Kind: OracleSimpleKind.PlsInteger or OracleSimpleKind.SimpleInteger } => PrimitiveShape.Decimal,
         OracleSimpleType { Kind: OracleSimpleKind.BinaryFloat } => PrimitiveShape.Float32,
         OracleSimpleType { Kind: OracleSimpleKind.BinaryDouble } => PrimitiveShape.Float64,

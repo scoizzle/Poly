@@ -10,6 +10,11 @@ internal static partial class OracleTypes {
     public static OracleType T(string spelling) {
         if (OracleTypeSystem.Shared.Bind(spelling) is OracleType bound)
             return bound;
+        if (spelling.EndsWith(" NOT NULL", StringComparison.Ordinal))
+            return T(spelling[..^" NOT NULL".Length]) with { NotNull = true };
+        if (spelling.StartsWith("PLS_INTEGER RANGE ", StringComparison.Ordinal)
+            && spelling["PLS_INTEGER RANGE ".Length..].Split("..") is [var low, var high])
+            return new OracleIntegerRangeType(int.Parse(low, CultureInfo.InvariantCulture), int.Parse(high, CultureInfo.InvariantCulture));
         var match = Spelling.Match(spelling);
         if (!match.Success)
             throw new ArgumentException($"'{spelling}' is not a type this parser reads.", nameof(spelling));

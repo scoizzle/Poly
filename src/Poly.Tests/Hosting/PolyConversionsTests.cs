@@ -102,6 +102,19 @@ public class PolyConversionsTests {
     }
 
     [Test]
+    public async Task RoslynFrontEnd_ThroughTheCommand_PrintsTheFactAndRefusesABadOption() {
+        var directory = Package(("a.cs", "class C { float F(long x) => x; }"));
+
+        var (exit, output, _) = Run(new Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd(), directory, "--lossy");
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(output).StartsWith("a.cs:1:30-1:31  long -> float  csharp.numeric.lossy  [implicit] return  [Lossy]\n");
+        await Assert.That(output).Contains("Coverage: complete\n  documents: 1/1 read, 0 with errors\n  members: 1/1 covered\n");
+
+        var refused = Run(new Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd(), directory, "--lang-version", "nonsense");
+        await Assert.That((refused.Exit, refused.Out)).IsEqualTo((1, ""));
+    }
+
+    [Test]
     public async Task Input_NotAPackage_ExitsOneWithoutReading() {
         var directory = Package(("bin/a.cs", ""), ("notes.txt", ""), ("sub/a.cs", ""));
         string[][] invocations = [

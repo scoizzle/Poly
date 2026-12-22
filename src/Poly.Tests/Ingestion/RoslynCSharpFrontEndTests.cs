@@ -358,6 +358,14 @@ public class RoslynCSharpFrontEndTests {
     }
 
     [Test]
+    public async Task Ledger_TypeNamedInNameOf_IsCovered() {
+        var result = RoslynPackage.Read(
+            "using System; class C { string M() => nameof(C) + nameof(String.Length) + nameof(System.Collections.Generic.List<int>.Count); }");
+        await Assert.That(result.Coverage.Entries).IsEmpty();
+        await Assert.That(result.Conversions).IsEmpty();
+    }
+
+    [Test]
     public async Task Ingest_SourceThatIsNotAProgram_NeverThrows() {
         const string junk = "class { long = ; ??? if ( ] [Attr(1] void F( { return 5 + ; x => } [assembly: Foo(1)] int = (long";
         var result = RoslynPackage.Read(junk + '\0' + new string('(', 3000));

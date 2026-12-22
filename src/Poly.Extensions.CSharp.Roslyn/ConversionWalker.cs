@@ -62,12 +62,22 @@ internal sealed class ConversionWalker(
             cancellationToken.ThrowIfCancellationRequested();
             if (!_visited.Add(operation))
                 continue;
-            if (OperationCoverage.ExclusionOf(operation.Kind) is { } exclusion)
+            // nameof evaluates nothing, so its operand converts nothing; a type there has no operation of its own.
+            if (OperationCoverage.ExclusionOf(operation.Kind) is { } exclusion
+                && !(operation.Kind is OperationKind.None && IsInNameOf(operation)))
                 NotWalked(operation.Syntax, exclusion);
             Collect(operation);
             foreach (var child in operation.ChildOperations)
                 pending.Push(child);
         }
+    }
+
+    private static bool IsInNameOf(IOperation operation) {
+        for (var parent = operation.Parent; parent is not null; parent = parent.Parent) {
+            if (parent is INameOfOperation)
+                return true;
+        }
+        return false;
     }
 
     private void Collect(IOperation operation) {

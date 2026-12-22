@@ -71,6 +71,6 @@ public sealed class ExpressionFoldTable {
             throw new InvalidOperationException($"Fold '{match.PatternName}' matched no tokens.");
         // The 'number' rows match a Number token.
         var token = match.Tokens[0];
-        return DomainExpression.Literal(DslNumberText.ParseLiteral(token)) with { Location = DslExpressionParser.LocationOf(token) };
+        return new Literal(DslNumberText.ParseLiteral(token)) { Location = DslExpressionParser.LocationOf(token) };
     }
 }

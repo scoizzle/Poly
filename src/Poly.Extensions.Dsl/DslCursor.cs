@@ -32,7 +32,13 @@ public class DslCursor : IDslParseCursor {
 
     public DslToken Current => _reader.Peek(0);
 
-    public void Advance() => _reader.Consume(1);
+    /// <summary>The last token consumed: where the construct just parsed ends. Default before the first one.</summary>
+    private protected DslToken LastConsumed { get; private set; }
+
+    public void Advance() {
+        LastConsumed = Current;
+        _reader.Consume(1);
+    }
 
     public DslToken Expect(DslTokenKind kind) {
         var t = Current;
@@ -59,7 +65,11 @@ public class DslCursor : IDslParseCursor {
 
     public MatchResult<DslToken, DslTokenKind>? MatchRule(string ruleName) => _matcher.TryMatch(ruleName);
 
-    public void Consume(MatchResult<DslToken, DslTokenKind> match) => _reader.Consume(match.Consumed);
+    public void Consume(MatchResult<DslToken, DslTokenKind> match) {
+        if (match.Tokens.Count > 0)
+            LastConsumed = match.Tokens[^1];
+        _reader.Consume(match.Consumed);
+    }
 
     /// <summary>
     /// Matches <paramref name="ruleName"/> with the table's failure report and returns the match (the caller

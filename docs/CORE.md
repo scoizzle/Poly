@@ -76,7 +76,7 @@ TFM: `net11.0`, nullable on, zero external deps in the core module projects (`sr
 
 | Concern | Owns | Must not |
 |---------|------|----------|
-| **Ast** | `Node`, `NodeId`, `Node.Location` (a `SourceLocation` a front end sets: data that travels with `with` copies, never meaning, never printed; the custom structural comparers ignore it). A `with` copy is a new node with a fresh `NodeId`; a rewrite that means the same node says `with { Id = original.Id }` (domain evolution, `DomainExpressionRewriteBase`, source placement), fluent API | Execution, domain shapes, analysis; a front end encoding positions in `NodeId` |
+| **Ast** | `Node`, `NodeId`, `Node.Location` (a `SourceLocation` a front end sets: start line and column, the end just past the text and the document index when known, 0 when not; data that travels with `with` copies, never meaning, never printed; the custom structural comparers ignore it). A `with` copy is a new node with a fresh `NodeId`; a rewrite that means the same node says `with { Id = original.Id }` (domain evolution, `DomainExpressionRewriteBase`, source placement), fluent API | Execution, domain shapes, analysis; a front end encoding positions in `NodeId` |
 | **Analysis** | Framework, metadata, **node replacement** | Execution, domain concepts, MCP |
 | **Interpretation** | Semantic passes, `Interpreter`, `AbiEmitter`, VM | Domain concepts; ABI forks for one consumer |
 | **Introspection** | Host-neutral type/member model (CLR = first provider) in its own BCL-only module project (`src/Poly.Introspection/`) | Depending on Interpretation or any Poly project |

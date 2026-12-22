@@ -131,7 +131,8 @@ internal sealed partial class PlSqlReader {
     /// One past the last token of the statement or declaration at the position: after its semicolon outside any block, or
     /// before a token that cannot be inside it. At least one token.
     /// </summary>
-    private int EndOfItem(bool isDeclaration = false) {
+    /// <param name="isSql">It holds no PL/SQL, so the first semicolon ends it even when a CASE in it has no END.</param>
+    private int EndOfItem(bool isDeclaration = false, bool isSql = false) {
         var depth = 0;
         var loops = 0;
         var hasDeclare = false;
@@ -146,7 +147,7 @@ internal sealed partial class PlSqlReader {
                     if (isFirst)
                         return i + 1;
                     break;
-                case Semicolon when depth == 0: return i + 1;
+                case Semicolon when depth == 0 || isSql: return i + 1;
                 case End when depth == 0: return Math.Max(i, _pos + 1);
                 case End:
                     depth--;

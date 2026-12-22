@@ -23,7 +23,10 @@ internal sealed class PlSqlStatementTable(PlSqlQualifiedName written, PlSqlName?
 }
 
 /// <summary>The one column that JOIN … USING makes of a column of each table.</summary>
-internal sealed record PlSqlMergedColumn(string Name, ITypeDefinition Type, bool IsNeverNull, IReadOnlyList<PlSqlStatementTable> Tables);
+internal sealed record PlSqlMergedColumn(string Name, ITypeDefinition Type, bool IsNeverNull, IReadOnlyList<PlSqlStatementTable> Tables) {
+    /// <summary>The USING has the entry that says why it has no type.</summary>
+    public bool IsReported { get; init; }
+}
 
 /// <summary>What the names in a SQL statement can mean before PL/SQL's declarations. Without tables, as in VALUES, it only says that
 /// the expression is SQL.</summary>

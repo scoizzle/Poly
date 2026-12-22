@@ -74,7 +74,7 @@ public class PlSqlPackageFrontEndTests {
     }
 
     [Test]
-    public async Task Ingest_References_AreRefused() {
+    public async Task Ingest_ReferenceThatIsNotThere_IsRefused() {
         using var package = new PlSqlSourcePackage(("a.sql", "BEGIN NULL; END;"));
         await Assert.That(() => package.Ingest(references: ["schema.sql"])).Throws<ArgumentException>().WithParameterName("request");
     }

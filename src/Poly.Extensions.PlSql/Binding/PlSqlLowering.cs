@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.Ingestion;
+using Poly.Extensions.PlSql.Schema;
 using Poly.Extensions.PlSql.Syntax;
 using Poly.Introspection;
 
@@ -31,7 +32,10 @@ internal sealed partial class PlSqlLowering {
     private static OracleType Number => OracleNumerics.Number;
 
     private readonly PlSqlSourceSet _set;
+    private readonly SchemaCatalog _schema;
     private readonly OracleLengthSemantics _session;
+    /// <summary>One record type for each table, so that all records of a table have the same type.</summary>
+    private readonly Dictionary<SchemaTable, PlSqlRecord> _rowTypes = new(ReferenceEqualityComparer.Instance);
     private readonly List<PlSqlPackageScopes> _packages = [];
     private readonly List<PlSqlRoutineSymbol> _standalone = [];
     private readonly Dictionary<PlSqlSyntax, PlSqlSymbol> _declared = new(ReferenceEqualityComparer.Instance);
@@ -51,11 +55,11 @@ internal sealed partial class PlSqlLowering {
     /// <summary>What RETURN converts to; null where no value can be returned.</summary>
     private ITypeDefinition? _returned;
 
-    private PlSqlLowering(PlSqlSourceSet set, OracleLengthSemantics session) => (_set, _session) = (set, session);
+    private PlSqlLowering(PlSqlSourceSet set, SchemaCatalog schema, OracleLengthSemantics session) => (_set, _schema, _session) = (set, schema, session);
 
     /// <summary>Call it on the parse stack: expressions and blocks recurse up to the reader's nesting limit.</summary>
-    public static PlSqlLowered Lower(PlSqlSourceSet set, OracleLengthSemantics session, CancellationToken cancellationToken) =>
-        new PlSqlLowering(set, session).Lower(cancellationToken);
+    public static PlSqlLowered Lower(PlSqlSourceSet set, SchemaCatalog schema, OracleLengthSemantics session, CancellationToken cancellationToken) =>
+        new PlSqlLowering(set, schema, session).Lower(cancellationToken);
 
     private PlSqlLowered Lower(CancellationToken cancellationToken) {
         // Every package's declarations come first, so neither the order of the documents nor that of the packages matters.

@@ -15,7 +15,7 @@ public sealed class OutlineParityTests {
     /// <summary>The classes of known difference. Every class names the row that removes it.</summary>
     internal static readonly (string Class, string Owner, string Why)[] DifferenceClasses = [
         ("bare-navigation", "G-30", "the outline reads tokens with no session, so `P: Entity` is a property; the resolver knows the entity and says navigation"),
-        ("top-level-function", "G-29", "the outline has no head for `function Name(...)`: it reads the parameter `a: Number` as an unknown top-level declaration and every declaration after it is missing"),
+        ("top-level-function", "G-29", "a `function` is in `DslOutline.Declarations`, not in the edit-addressable roots this test compares, so only its own head is missing"),
     ];
 
     // ── the two sides ────────────────────────────────────────────────────────────────
@@ -69,12 +69,7 @@ public sealed class OutlineParityTests {
                 counts["bare-navigation"]++;
             }
         }
-        if (differences.Any(d => d.StartsWith("resolver-only\tfunction|", StringComparison.Ordinal))) {
-            // `function Twice(a: Number, ...)`: the outline reads `a:` as a top-level `name:` head of kind unknown and the
-            // balanced scan that follows swallows the rest of the document, so every later declaration is missing too.
-            counts["top-level-function"] += left.Count;
-            left.Clear();
-        }
+        counts["top-level-function"] += left.RemoveAll(d => d.StartsWith("resolver-only\tfunction|", StringComparison.Ordinal));
 
         return (counts, left);
     }

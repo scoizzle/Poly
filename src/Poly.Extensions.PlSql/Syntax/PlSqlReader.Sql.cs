@@ -24,6 +24,9 @@ internal sealed partial class PlSqlReader {
     /// <summary>Takes the SQL up to <paramref name="end"/>, each unread part of it as an entry. Null, and nothing taken, when the rule
     /// does not match all of it.</summary>
     private Match? TakeSql(string rule, int end, PlSqlSqlKeyword? keyword) {
+        // Each query is found by a call for it, and the table would not read this many.
+        if (FirstTooDeep(_pos) < end)
+            return null;
         var kinds = new Dictionary<int, PlSqlTokenKind>();
         if (FindUnreadParts(keyword, _pos, end, kinds) is not { } parts || MatchMarked(rule, _pos, end, kinds) is not { } match)
             return null;

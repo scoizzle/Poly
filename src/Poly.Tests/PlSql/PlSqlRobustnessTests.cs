@@ -43,7 +43,7 @@ public class PlSqlRobustnessTests {
         /
         """;
 
-    private static string[] Fixtures { get; } = [PlSqlFixtures.Demo, PlSqlFixtures.Everything, PlSqlFixtures.Context, PlSqlFixtures.Sql, PlSqlFixtures.Statements, Names];
+    private static string[] Fixtures { get; } = [PlSqlFixtures.Demo, PlSqlFixtures.Everything, PlSqlFixtures.Context, PlSqlFixtures.Sql, PlSqlFixtures.Statements, PlSqlFixtures.Queries, Names];
 
     private static async Task HasNoGap(IngestResult result, string because) =>
         await Assert.That(result.Coverage.Entries.Where(static entry => entry.Code == "PLSQL0901").Select(Line)).IsEmpty().Because(because);
@@ -101,6 +101,15 @@ public class PlSqlRobustnessTests {
             foreach (var depth in new[] { 60, 70, 200, 5_000 }) {
                 var nested = string.Concat(Enumerable.Repeat(open, depth)) + "n" + string.Concat(Enumerable.Repeat(close, depth));
                 await HasNoGap(Block(Declarations, $"n := {nested};"), $"{open} x {depth}");
+            }
+        }
+        foreach (var (open, close) in new[] { ("(SELECT ", " FROM dual)"), ("(SELECT 1 FROM dual WHERE n = ", ")"), ("CASE WHEN EXISTS (SELECT 1 FROM dual WHERE n = ", ") THEN 1 END"), ("CASE WHEN n IN (SELECT 1 FROM dual WHERE n = ", ") THEN 1 END") }) {
+            foreach (var depth in new[] { 30, 60, 70, 120, 200, 5_000 }) {
+                var nested = string.Concat(Enumerable.Repeat(open, depth)) + "'1' + 1" + string.Concat(Enumerable.Repeat(close, depth));
+                var result = Block(Declarations, $"DELETE FROM dual WHERE n = {nested};\nn := '2';");
+                await HasNoGap(result, $"{open} x {depth}");
+                await Assert.That(result.Conversions.Count).IsEqualTo(result.Coverage.IsComplete ? 2 : 1).Because($"{open} x {depth}");
+                await Assert.That(result.Coverage.Entries.Select(static entry => entry.Code)).IsEquivalentTo(result.Coverage.IsComplete ? Array.Empty<string>() : ["PLSQL0105"]).Because($"{open} x {depth}");
             }
         }
         await HasNoGap(Block(Declarations, string.Concat(Enumerable.Repeat("BEGIN IF b THEN ", 1_000)) + "NULL;" + string.Concat(Enumerable.Repeat(" END IF; END;", 1_000))), "blocks");

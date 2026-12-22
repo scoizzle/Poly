@@ -13,8 +13,8 @@ using Poly.Introspection;
 namespace Poly.Extensions.PlSql;
 
 /// <summary>
-/// Reads Oracle PL/SQL packages, subprograms and blocks and states every implicit conversion their code and its SELECT INTO, INSERT, UPDATE and DELETE
-/// statements apply.
+/// Reads Oracle PL/SQL packages, subprograms and blocks and states every implicit conversion their code and its SQL apply:
+/// queries and subqueries, INSERT, UPDATE, DELETE, cursors and FORALL. Other SQL is a ledger entry.
 /// Source it does not understand, a name it does not find and a pair of types Oracle documents no conversion for are ledger
 /// entries. A request's references are schema files, which say the types of the tables that SQL, <c>%TYPE</c>
 /// and <c>%ROWTYPE</c> name and are no documents of the package: DDL (<c>.sql</c>), read in the order given as one script, or an export of

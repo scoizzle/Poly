@@ -79,7 +79,7 @@ public class PlSqlReaderTests {
 
     [Test]
     public async Task Read_EveryAcceptedForm_HasNoEntry() {
-        foreach (var fixture in new[] { PlSqlFixtures.Everything, PlSqlFixtures.Context }) {
+        foreach (var fixture in new[] { PlSqlFixtures.Everything, PlSqlFixtures.Context, PlSqlFixtures.Queries }) {
             var document = Read(fixture);
             await Assert.That(string.Join("\n", document.Entries)).IsEmpty();
             await Assert.That(AccountErrors(document)).IsEmpty();
@@ -88,7 +88,7 @@ public class PlSqlReaderTests {
 
     [Test]
     public async Task Read_EveryFormType_OccursInTheFixtures() {
-        var seen = new[] { PlSqlFixtures.Everything, PlSqlFixtures.Sql, PlSqlFixtures.Statements }.SelectMany(static text => Forms(Read(text))).Select(static form => form.GetType()).ToHashSet();
+        var seen = new[] { PlSqlFixtures.Everything, PlSqlFixtures.Sql, PlSqlFixtures.Statements, PlSqlFixtures.Queries }.SelectMany(static text => Forms(Read(text))).Select(static form => form.GetType()).ToHashSet();
         var missing = typeof(PlSqlSyntax).Assembly.GetTypes().Where(type => type.IsAssignableTo(typeof(PlSqlSyntax)) && !type.IsAbstract
             && !seen.Contains(type) && !type.Name.StartsWith("PlSqlUnread", StringComparison.Ordinal));
         await Assert.That(string.Join(", ", missing.Select(static type => type.Name))).IsEmpty();
@@ -115,27 +115,17 @@ public class PlSqlReaderTests {
     }
 
     [Test]
-    public async Task Read_SqlForms_AreOpaqueAndSeparatelyFound() {
+    public async Task Read_SqlFormsThatAreNotRead_AreOneEntryEach() {
         var document = Read(PlSqlFixtures.Sql);
         await Assert.That(AccountErrors(document)).IsEmpty();
         var forms = Forms(document).OfType<PlSqlSqlForm>().Select(form => (form.Keyword, TextOf(document, form.Range))).ToList();
         await Assert.That(forms).IsEquivalentTo([
-            (PlSqlSqlKeyword.Select, "SELECT id, CASE WHEN a = 1 THEN 2 END FROM t WHERE id = p FOR UPDATE"),
             (PlSqlSqlKeyword.With, "WITH q AS (SELECT 1 FROM dual) SELECT * FROM q"),
             (PlSqlSqlKeyword.With, "WITH q AS (SELECT 1 a FROM dual) SELECT a INTO v FROM q"),
             (PlSqlSqlKeyword.Merge, "MERGE INTO t USING s ON (t.a = s.a) WHEN MATCHED THEN UPDATE SET t.b = s.b"),
-            (PlSqlSqlKeyword.Open, "OPEN c_one(1)"),
-            (PlSqlSqlKeyword.Open, "OPEN rc FOR SELECT a FROM t"),
-            (PlSqlSqlKeyword.Open, "OPEN rc FOR (SELECT a FROM t)"),
-            (PlSqlSqlKeyword.Fetch, "FETCH c_one INTO v"),
-            (PlSqlSqlKeyword.Close, "CLOSE c_one"),
-            (PlSqlSqlKeyword.ForAll, "FORALL i IN 1..l.COUNT INSERT INTO t VALUES l(i)"),
-            (PlSqlSqlKeyword.Select, "SELECT a FROM t"),
-            (PlSqlSqlKeyword.CursorName, "c_one(1)"),
-            (PlSqlSqlKeyword.ForAll, "FORALL i IN INDICES OF l SAVE EXCEPTIONS"),
         ]);
         await Assert.That(document.Entries.CountBy(static entry => entry.Code).Select(static pair => (pair.Key, pair.Value)))
-            .IsEquivalentTo([("PLSQL0204", 14), ("PLSQL0202", 1), ("PLSQL0201", 4)]);
+            .IsEquivalentTo([("PLSQL0204", 3), ("PLSQL0202", 1), ("PLSQL0201", 4)]);
         var statements = Member(document, "P").Body!.Statements;
         await Assert.That(statements.OfType<PlSqlCursorFor>().All(static loop => loop.Statements.Single() is PlSqlAssignment)).IsTrue();
         await Assert.That(statements.OfType<PlSqlUnreadStatement>()).IsEmpty();
@@ -256,6 +246,7 @@ public class PlSqlReaderTests {
     [Arguments("ifs")]
     [Arguments("cases")]
     [Arguments("subprograms")]
+    [Arguments("subqueries")]
     public async Task Read_NestingPastTheLimit_IsLedgeredAndTheNextMemberIsRead(string shape) {
         const int Depth = 20_000;
         static string Times(string text) => string.Concat(Enumerable.Repeat(text, Depth));
@@ -265,6 +256,7 @@ public class PlSqlReaderTests {
             "blocks" => $"{Times("BEGIN ")}NULL;{Times(" END;")}",
             "ifs" => $"{Times("IF a THEN ")}NULL;{Times(" END IF;")}",
             "cases" => $"x := {Times("CASE WHEN a THEN ")}1{Times(" END")};",
+            "subqueries" => $"DELETE FROM t WHERE a = {Times("(SELECT b FROM t WHERE a = ")}1{Times(")")};",
             _ => "NULL;",
         };
         var declarations = shape == "subprograms" ? $"{Times("PROCEDURE n IS ")}{Times("BEGIN NULL; END;")}" : "";
@@ -381,7 +373,7 @@ public class PlSqlReaderTests {
         await Assert.That(PlSqlSourceSet.Read([("a.pkb", Body)]).Coverage.IsComplete).IsTrue().Because("every member of a lone body is read");
     }
 
-    private static readonly string[] Fixtures = [PlSqlFixtures.Demo, PlSqlFixtures.Everything, PlSqlFixtures.Sql, PlSqlFixtures.Context, PlSqlFixtures.Statements];
+    private static readonly string[] Fixtures = [PlSqlFixtures.Demo, PlSqlFixtures.Everything, PlSqlFixtures.Sql, PlSqlFixtures.Context, PlSqlFixtures.Statements, PlSqlFixtures.Queries];
 
     private static string Without(string text, PlSqlToken token) =>
         text.Remove(token.Start, token.Length).Insert(token.Start, new string(' ', token.Length));
@@ -400,6 +392,7 @@ public class PlSqlReaderTests {
     [Test]
     [Arguments(PlSqlFixtures.Demo)]
     [Arguments(PlSqlFixtures.Context)]
+    [Arguments(PlSqlFixtures.Queries)]
     public async Task Read_AnySingleTokenDeleted_LosesNoOtherMember(string fixture) {
         var original = Read(fixture);
         var lost = new List<string>();

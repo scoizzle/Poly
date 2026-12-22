@@ -376,9 +376,9 @@ public class PlSqlBinderTests {
     }
 
     [Test]
-    public async Task Ingest_CursorLoopOverAQuery_AddsNoEntryForItsRecord() {
+    public async Task Ingest_CursorLoopOverAQuery_HasTheRowOfIt() {
         var result = Block("v NUMBER; CURSOR c IS SELECT 1 a FROM dual; w c%ROWTYPE;", "FOR r IN (SELECT a FROM t) LOOP v := r.a; v := r.b + '1'; v := '2'; END LOOP; v := w.a;");
-        await Assert.That(result.Coverage.Entries.Select(static entry => entry.Code)).IsEquivalentTo(["PLSQL0204", "PLSQL0204"]);
+        await Assert.That(result.Coverage.Entries.Select(static entry => entry.Code)).IsEquivalentTo(["PLSQL0301", "PLSQL0301"]);
         await Assert.That(result.Conversions.Select(Brief)).IsEquivalentTo(["CHAR(1) -> NUMBER assignment"]);
     }
 
@@ -401,7 +401,7 @@ public class PlSqlBinderTests {
     // Types, cursors and exceptions follow the same rule.
     [Arguments("SUBTYPE t IS NUMBER;", "v t := '1'; SUBTYPE t IS DATE;", "CHAR(1) -> NUMBER initializer", "")]
     [Arguments("", "v t := '1'; SUBTYPE t IS DATE;", "", "PLSQL0301")]
-    [Arguments("", "v BOOLEAN := c%FOUND; CURSOR c RETURN DATE;", "", "PLSQL0301")]
+    [Arguments("", "v BOOLEAN := c%FOUND; TYPE r IS RECORD (a NUMBER); CURSOR c RETURN r;", "", "PLSQL0301")]
     [Arguments("", "v NUMBER := e; e EXCEPTION;", "", "PLSQL0301")]
     public async Task Ingest_NameBeforeItsDeclaration_MeansTheOuterOne(string outer, string declarations, string conversions, string codes) {
         var result = Read($"CREATE PACKAGE k IS END;\n/\nCREATE PACKAGE BODY k IS {outer} PROCEDURE p IS {declarations} BEGIN NULL; END; END;\n/\n");
@@ -510,7 +510,7 @@ public class PlSqlBinderTests {
     [Arguments("TYPE rec IS RECORD (n NUMBER); CURSOR c(p NUMBER := '1') RETURN rec;", "CURSOR c(p NUMBER := '1') RETURN rec IS SELECT 1 FROM dual;")]
     public async Task Ingest_CursorDeclaredAndThenDefined_IsOne(string specification, string body) {
         var result = Read($"CREATE PACKAGE k IS {specification} END;\n/\nCREATE PACKAGE BODY k IS {body} PROCEDURE p IS w c%ROWTYPE; BEGIN w.n := '2'; IF c%FOUND THEN NULL; END IF; END; END;\n/\n");
-        await Assert.That(result.Coverage.Entries.Select(static entry => entry.Code)).IsEquivalentTo(["PLSQL0204"]);
+        await Assert.That(result.Coverage.Entries.Select(Line)).IsEmpty();
         // The default is stated in both, and is one conversion.
         await Assert.That(result.Conversions.Select(Brief)).IsEquivalentTo(["CHAR(1) -> NUMBER initializer", "CHAR(1) -> NUMBER assignment"]);
     }
@@ -518,7 +518,7 @@ public class PlSqlBinderTests {
     [Test]
     public async Task Ingest_CursorDefinedTwice_IsNotChosen() =>
         await Assert.That(Block("CURSOR c IS SELECT 1 FROM dual; CURSOR c IS SELECT 1 FROM dual;", "IF c%FOUND THEN NULL; END IF;").Coverage.Entries.Select(static entry => entry.Code))
-            .IsEquivalentTo(["PLSQL0204", "PLSQL0204", "PLSQL0301"]);
+            .IsEquivalentTo(["PLSQL0301"]);
 
     [Test]
     [Arguments("10", "")]

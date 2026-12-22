@@ -6,13 +6,14 @@ using Poly.Introspection.CommonLanguageRuntime;
 namespace Poly.Extensions.Product;
 
 // MinimalApiGenerator (ActionReads) — structural eager-load plan from StorageModel/AggregateModel.
-// The host never walks the lowered module to guess what an action reads: a route loads the
-// owned aggregate subtree plus one hop of links.
+// The host never walks the lowered module to guess what an action reads: a route loads every
+// reachable navigation path, guarded against entity-type cycles.
 public sealed partial class MinimalApiGenerator {
     /// <summary>
-    /// The structural navigation tree an action route loads: <c>this</c> (the route entity), its
-    /// owned aggregate subtree plus one hop of links, and the same tree for every entity-typed
-    /// parameter. What an action reads is meaning owned by the module, not a second Product walk.
+    /// The structural navigation tree an action route loads: <c>this</c> (the route entity), every
+    /// reachable navigation path guarded against an entity-type cycle, and the same tree for every
+    /// entity-typed parameter. What an action reads is meaning owned by the module, not a second
+    /// Product walk.
     /// </summary>
     internal ActionReads ReadsOf(Entity entity, BehaviorAction action) {
         ArgumentNullException.ThrowIfNull(entity);
@@ -63,12 +64,12 @@ public sealed partial class MinimalApiGenerator {
         if (!_storageLookup.ContainsKey(entityName))
             return [];
         var path = new HashSet<string>(StringComparer.Ordinal) { entityName };
-        return StructuralChildren(entityName, path, allowLinks: true);
+        return StructuralChildren(entityName, path);
     }
 
-    /// <summary>The owned aggregate subtree is expanded at any depth; a non-owned link loads its target
-    /// and that target's owned subtree, but does not walk a second link.</summary>
-    private List<ReadNode> StructuralChildren(string entityName, HashSet<string> path, bool allowLinks) {
+    /// <summary>Every navigation path is expanded transitively; an entity type already on this path
+    /// is the cycle edge EF fixup already loaded, so that edge is omitted.</summary>
+    private List<ReadNode> StructuralChildren(string entityName, HashSet<string> path) {
         if (!_storageLookup.TryGetValue(entityName, out var store))
             return [];
         var nodes = new List<ReadNode>();
@@ -76,11 +77,8 @@ public sealed partial class MinimalApiGenerator {
             var target = navigation.TargetEntityName;
             if (!_storageLookup.ContainsKey(target) || path.Contains(target))
                 continue;
-            var owned = IsOwnedNavigation(entityName, navigation);
-            if (!owned && !allowLinks)
-                continue;
             path.Add(target);
-            var children = StructuralChildren(target, path, owned && allowLinks);
+            var children = StructuralChildren(target, path);
             path.Remove(target);
             nodes.Add(new ReadNode(
                 navigation.PropertyName,
@@ -91,11 +89,6 @@ public sealed partial class MinimalApiGenerator {
         }
         return nodes;
     }
-
-    private bool IsOwnedNavigation(string ownerEntity, StorageNavigation navigation) =>
-        navigation.SourceOwnsTarget
-        || (_aggregateLookup.TryGetValue(navigation.TargetEntityName, out var target)
-            && string.Equals(target.AggregateParentName, ownerEntity, StringComparison.Ordinal));
 }
 
 /// <summary>One action's structural load tree. A root is <c>this</c> or an entity-typed parameter.</summary>

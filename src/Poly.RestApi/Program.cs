@@ -488,6 +488,10 @@ app.MapPost("/api/patrons/{email}/fines/{id}/pay", async (string email, int id, 
     }
     await db.Entry(entity).Reference(e => e.Patron).LoadAsync();
     await db.Entry(parentEntity).Collection(e => e.Loans).LoadAsync();
+    foreach (var parentEntityLoansItem in parentEntity.Loans.ToList())
+    {
+        await db.Entry(parentEntityLoansItem).Reference(e => e.Book).LoadAsync();
+    }
     parentEntity.InitializeSubscriptions();
     try
     {
@@ -532,6 +536,10 @@ app.MapPost("/api/patrons/{email}/fines/{id}/waive", async (string email, int id
     }
     await db.Entry(entity).Reference(e => e.Patron).LoadAsync();
     await db.Entry(parentEntity).Collection(e => e.Loans).LoadAsync();
+    foreach (var parentEntityLoansItem in parentEntity.Loans.ToList())
+    {
+        await db.Entry(parentEntityLoansItem).Reference(e => e.Book).LoadAsync();
+    }
     parentEntity.InitializeSubscriptions();
     try
     {

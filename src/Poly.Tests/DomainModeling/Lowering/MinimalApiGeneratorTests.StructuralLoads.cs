@@ -49,7 +49,28 @@ public partial class MinimalApiGeneratorTests {
     }
 
     [Test]
-    public async Task ActionLoadPlan_LoadsOwnedSubtreeAndOneHopLinksForCreateTarget() {
+    public async Task ActionLoadPlan_TwoNonOwnedLinkHops_LoadsTheSecondHop() {
+        var compile = CompileForHost("""
+            domain Shop
+            uses http
+            uses sqlite
+            Region: entity { Code: Text unique  Name: Text }
+            Warehouse: entity { Code: Text unique  region: Region }
+            Customer: entity { Code: Text unique  region: Region }
+            Invoice: entity { Code: Text unique  customer: Customer }
+            Order: entity {
+              Code: Text unique
+              customer: Customer
+              InRegion: policy { customer region Name is "north" }
+              Go: action require InRegion { }
+            }
+            """);
+        await Assert.That(HostGenerator(compile).ReadsOf("Order", "Go").Render())
+            .IsEqualTo("this{Customer{Region}}");
+    }
+
+    [Test]
+    public async Task ActionLoadPlan_LoadsReachableNavigationPathsForCreateTarget() {
         var compile = CompileForHost("""
             domain Chain
             Region: entity { Code: Text unique  Name: Text }

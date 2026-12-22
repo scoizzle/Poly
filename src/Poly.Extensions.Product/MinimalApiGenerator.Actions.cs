@@ -20,9 +20,9 @@ public sealed partial class MinimalApiGenerator {
             var keyType = key.ClrType;
             var pluralName = Pluralize(entity.Name);
             var parentCtx = GetStorageEntity(entity).IsRoot ? null : GetAggregateParent(entity);
-            // What the action can read, at any depth, from the lowered module. A refused action fails generation here, naming
-            // the action and the reason (ActionReadsRefusedException): the host never serves an action with less than it reads.
-            // With no lowered module (shape-only generation) there is nothing to read, so only the floor below loads.
+            // The structural navigation plan from StorageModel/AggregateModel: every reachable path, guarded
+            // against cycles, is loaded before the action. Shape-only generation has no catalog metadata, so
+            // only the one-hop floor below loads.
             var reads = _catalog is null ? null : ReadsOf(entity, ia);
             var thisReads = reads?.Roots.FirstOrDefault(r => r.Name == "this")?.Children ?? [];
             string? backReference = null;
@@ -112,8 +112,8 @@ public sealed partial class MinimalApiGenerator {
             foreach (var nav in store.ReferenceNavigations)
                 preActionNodes.Add(LoadReference("entity", nav.PropertyName));
 
-            // Everything the action reads beyond the floor, at any depth. The route parent is the entity's back-reference
-            // node, so what is read through it loads on the parent variable.
+            // Everything beyond the floor: the structural plan expands links transitively. The route parent is the
+            // entity's back-reference node, so what is read through it loads on the parent variable.
             var entityLoaded = store.CollectionNavigations.Concat(store.ReferenceNavigations)
                 .Select(n => n.PropertyName).ToHashSet(StringComparer.Ordinal);
             AppendReadLoads(preActionNodes, "entity", thisReads.Where(n => n.Navigation != backReference).ToList(), entityLoaded, locals);

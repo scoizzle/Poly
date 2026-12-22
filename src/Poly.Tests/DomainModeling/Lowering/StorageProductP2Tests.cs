@@ -120,8 +120,7 @@ public class StorageProductP2Tests {
             """);
 
         await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(string.Join(" ", result.Diagnostics.Select(d => d.Message)))
-            .Contains("cannot express");
+        await Assert.That(result.Diagnostics.Any(d => d.IsError && d.Code == DiagnosticCodes.Refused)).IsTrue();
     }
 
     [Test]

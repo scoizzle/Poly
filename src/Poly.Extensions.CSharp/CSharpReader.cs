@@ -774,11 +774,6 @@ public static class CSharpReader {
         private static SourceLocation SpanOf(CSharpToken first, CSharpToken last) =>
             new(first.Line, first.Col, last.EndLine, last.EndCol);
 
-        /// <summary>The span from the start of <paramref name="receiver"/> to the end of the
-        /// <paramref name="tail"/> applied to it.</summary>
-        private static SourceLocation? SpanThrough(Node receiver, MatchResult<CSharpToken, CSharpTokenKind> tail) =>
-            receiver.Location is { } start && LocationOf(tail) is { } end ? start.SpanTo(end) : LocationOf(tail);
-
         private static Node LocatedNode(Node node, SourceLocation? location) =>
             location is not { } at || node.Location is not null || node is Variable or Parameter
                 ? node
@@ -1205,16 +1200,18 @@ public static class CSharpReader {
         private Node FoldPostfix(MatchResult<CSharpToken, CSharpTokenKind> match) {
             var acc = FoldExpr(match.Children[0]);
             var tails = match.Children.Skip(1).ToArray();
-            return FoldPostfixTails(acc, tails, 0);
+            return FoldPostfixTails(acc, match.Tokens[0], tails, 0);
         }
 
         /// <summary>Folds the postfix tails from <paramref name="index"/> onto
         /// <paramref name="acc"/>. A <c>?.</c> tail short-circuits the rest of the
         /// chain, so the remaining tails fold inside the non-null branch of a
         /// <see cref="Conditional"/> rather than being applied to the (possibly
-        /// null) receiver.</summary>
+        /// null) receiver. Each step spans from <paramref name="head"/>, the chain's first token, to the
+        /// end of its own tail; a parenthesized receiver's own location leaves its parentheses out.</summary>
         private Node FoldPostfixTails(
             Node acc,
+            CSharpToken head,
             IReadOnlyList<MatchResult<CSharpToken, CSharpTokenKind>> tails,
             int index) {
             if (index >= tails.Count)
@@ -1224,30 +1221,30 @@ public static class CSharpReader {
                 throw GrammarError.Error(
                     "An out argument must be a local variable or parameter; fields and array elements are not supported.",
                     tail.Tokens[0].Line, tail.Tokens[0].Col);
-            var anchor = SpanThrough(acc, tail);
+            var anchor = SpanOf(head, tail.Tokens[^1]);
             switch (tail.PatternName) {
                 case "member":
                     return FoldPostfixTails(
-                        LocatedNode(QualifiedConstant(acc, Capture(tail, "name")), anchor), tails, index + 1);
+                        LocatedNode(QualifiedConstant(acc, Capture(tail, "name")), anchor), head, tails, index + 1);
                 case "invoke":
                     return FoldPostfixTails(
                         LocatedNode(new Invoke(ChainNameof(acc), [.. FoldArgList(tail.Children[0])]), anchor),
-                        tails, index + 1);
+                        head, tails, index + 1);
                 case "generic-invoke":
                     return FoldPostfixTails(
                         LocatedNode(new Invoke(ChainNameof(acc), [.. FoldArgList(tail.Children[1])]) {
                             TypeArguments = FoldTypeArgs(tail.Children[0]),
-                        }, anchor), tails, index + 1);
+                        }, anchor), head, tails, index + 1);
                 case "index":
                     return FoldPostfixTails(
                         LocatedNode(new IndexAccess(acc, tail.Children.Count > 0 ? [.. FoldArgList(tail.Children[0])] : []), anchor),
-                        tails, index + 1);
+                        head, tails, index + 1);
                 case "forgiving":
-                    return FoldPostfixTails(LocatedNode(new NullForgiving(acc), anchor), tails, index + 1);
+                    return FoldPostfixTails(LocatedNode(new NullForgiving(acc), anchor), head, tails, index + 1);
                 case "conditional-member":
-                    return FoldConditionalMember(acc, tails, index, tail);
+                    return FoldConditionalMember(acc, head, tails, index, tail);
                 case "conditional-index":
-                    return FoldConditionalIndex(acc, tails, index, tail);
+                    return FoldConditionalIndex(acc, head, tails, index, tail);
                 case "with": {
                         if (index + 1 < tails.Count) {
                             var next = tails[index + 1];
@@ -1258,7 +1255,7 @@ public static class CSharpReader {
                         }
                         return FoldPostfixTails(
                             LocatedNode(new WithExpression(acc, FoldWithAssignments(MaybeChild(tail, "with-list"))), anchor),
-                            tails, index + 1);
+                            head, tails, index + 1);
                     }
                 default:
                     throw new InvalidOperationException($"Cannot fold postfix '{tail.PatternName}'.");
@@ -1312,20 +1309,22 @@ public static class CSharpReader {
         /// <see cref="FoldConditionalChain"/>.</summary>
         private Node FoldConditionalMember(
             Node acc,
+            CSharpToken head,
             IReadOnlyList<MatchResult<CSharpToken, CSharpTokenKind>> tails,
             int index,
             MatchResult<CSharpToken, CSharpTokenKind> tail) =>
-            FoldConditionalChain(acc, tails, index, tail, new Member(acc, Capture(tail, "name")), "?.");
+            FoldConditionalChain(acc, head, tails, index, tail, new Member(acc, Capture(tail, "name")), "?.");
 
         /// <summary>Folds <c>recv?[index]</c> onto the single conditional-chain fold in
         /// <see cref="FoldConditionalChain"/>.</summary>
         private Node FoldConditionalIndex(
             Node acc,
+            CSharpToken head,
             IReadOnlyList<MatchResult<CSharpToken, CSharpTokenKind>> tails,
             int index,
             MatchResult<CSharpToken, CSharpTokenKind> tail) =>
             FoldConditionalChain(
-                acc, tails, index, tail,
+                acc, head, tails, index, tail,
                 new IndexAccess(acc, tail.Children.Count > 0 ? [.. FoldArgList(tail.Children[0])] : []),
                 "?[");
 
@@ -1339,6 +1338,7 @@ public static class CSharpReader {
         /// shape.</summary>
         private Node FoldConditionalChain(
             Node acc,
+            CSharpToken head,
             IReadOnlyList<MatchResult<CSharpToken, CSharpTokenKind>> tails,
             int index,
             MatchResult<CSharpToken, CSharpTokenKind> tail,
@@ -1348,10 +1348,10 @@ public static class CSharpReader {
                 throw GrammarError.Error(
                     $"Conditional access ('{form}') requires a side-effect-free receiver in the exported subset.",
                     tail.Tokens[0].Line, tail.Tokens[0].Col);
-            var locatedAccess = LocatedNode(access, SpanThrough(acc, tail));
+            var locatedAccess = LocatedNode(access, SpanOf(head, tail.Tokens[^1]));
             // The nodes the desugaring adds stand for the whole chain.
-            var anchor = SpanThrough(acc, tails[^1]);
-            var inner = FoldPostfixTails(locatedAccess, tails, index + 1);
+            var anchor = SpanOf(head, tails[^1].Tokens[^1]);
+            var inner = FoldPostfixTails(locatedAccess, head, tails, index + 1);
             var comparedNull = LocatedNode(new Constant(null), anchor);
             var resultNull = LocatedNode(new Constant(null), anchor);
             // `recv != null ? member : null` rather than `recv == null ? null : member`:

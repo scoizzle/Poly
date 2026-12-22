@@ -134,6 +134,19 @@ public class SourceLocationTests {
     }
 
     [Test]
+    [Arguments("(a).B", "(a).B")]
+    [Arguments("(a + b).B", "(a + b).B")]
+    [Arguments("((a)).B.C", "((a)).B.C", "((a)).B")]
+    [Arguments("(a)?.B.C", "(a)?.B.C", "(a)?.B")]
+    public async Task CSharpPostfixOnParentheses_IncludesTheOpeningParenthesis(string expression, params string[] members) {
+        var text = $"class C {{ object M() {{ return {expression}; }} }}";
+        var nodes = Walk(CSharpLanguage.Read(text)).ToList();
+
+        await Assert.That(nodes.OfType<Member>().Select(m => Slice(text, m))).IsEquivalentTo(members);
+        await Assert.That(nodes.OfType<Conditional>().Select(c => Slice(text, c)).All(slice => slice == expression)).IsTrue();
+    }
+
+    [Test]
     public async Task CSharpInterpolationHole_IsPlacedInTheFile() {
         const string text = "class C {\n  string M() { return $\"n: {a + b}\"; }\n}";
         var nodes = Walk(CSharpLanguage.Read(text)).ToList();

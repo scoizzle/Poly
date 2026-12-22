@@ -883,6 +883,7 @@ public sealed class PackOracle : IAsyncDisposable {
             RoslynReferences.Host,
             new CSharpCompilationOptions(OutputKind.ConsoleApplication, optimizationLevel: OptimizationLevel.Release));
         using var stream = File.Create(outputPath);
+        TestTimingCounters.RecordRoslynEmit();
         var emitted = compilation.Emit(stream, cancellationToken: cancel);
         if (!emitted.Success) {
             var errors = emitted.Diagnostics
@@ -1123,6 +1124,7 @@ public sealed class PackOracle : IAsyncDisposable {
                 references,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
             using (var stream = File.Create(Path.Combine(temp, HookFileName))) {
+                TestTimingCounters.RecordRoslynEmit();
                 var emitted = compilation.Emit(stream);
                 if (!emitted.Success)
                     throw new InvalidOperationException("The oracle startup hook did not compile:\n" + string.Join("\n", emitted.Diagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)));

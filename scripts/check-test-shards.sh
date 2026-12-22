@@ -6,6 +6,8 @@
 # Microsoft.Testing.Platform's --list-tests prints the discovery list before TUnit applies
 # --treenode-filter, so this script takes the unfiltered JSON list once and applies the same
 # segment glob semantics (including top-level `(a)|(b)` namespace groups) to each test.
+# The matcher below mirrors Microsoft.Testing.Platform's tree-node filter grammar; keep it in
+# step if that grammar changes (the per-shard run counts are its independent oracle).
 #
 # Usage: scripts/check-test-shards.sh [Poly.Tests.dll]
 set -euo pipefail
@@ -24,7 +26,7 @@ done
 
 list=$(mktemp)
 trap 'rm -f "$list"' EXIT
-dotnet "$dll" --list-tests json > "$list" 2>/dev/null
+dotnet "$dll" --list-tests json > "$list"
 python3 - "$list" "${filters[@]}" <<'PY'
 import json
 import re

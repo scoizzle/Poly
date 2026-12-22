@@ -118,7 +118,6 @@ public sealed class EfModel : IDisposable {
             .Where(f => f.FileName.EndsWith(".cs", StringComparison.Ordinal) && f.FileName != "Program.cs")
             .Select(f => CSharpSyntaxTree.ParseText(f.Source, path: f.FileName))
             .ToList();
-        trees.Add(CSharpSyntaxTree.ParseText(ImplicitUsings, path: "ImplicitUsings.cs"));
         var assemblyName = "EfModel" + Interlocked.Increment(ref _sequence);
         var compilation = CSharpCompilation.Create(
             assemblyName,
@@ -155,21 +154,4 @@ public sealed class EfModel : IDisposable {
         Connection.Dispose();
         _context?.Unload();
     }
-
-    private const string ImplicitUsings = """
-        global using System;
-        global using System.Linq;
-        global using System.Threading.Tasks;
-        global using System.Collections.Generic;
-        global using System.IO;
-        global using System.Net.Http;
-        global using Microsoft.AspNetCore.Builder;
-        global using Microsoft.AspNetCore.Hosting;
-        global using Microsoft.AspNetCore.Http;
-        global using Microsoft.AspNetCore.Routing;
-        global using Microsoft.Extensions.Configuration;
-        global using Microsoft.Extensions.DependencyInjection;
-        global using Microsoft.Extensions.Hosting;
-        global using Microsoft.Extensions.Logging;
-        """;
 }

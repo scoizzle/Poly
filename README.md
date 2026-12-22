@@ -105,6 +105,22 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   An unknown id is `DSL0002` on its header token.
 - **`poly build` output:** a domain that lists no `uses` writes `<Domain>DbContext.cs`
   (persistence is implicit), and a `unique` entity's `Create` gains a `db` parameter.
+- **`<Domain>.csproj`** is written on every build that writes C#, and it builds as written: a web
+  project when the domain has a host (`uses http`), else a class library, with the packages the
+  loaded libraries need. For example:
+
+  ```bash
+  dotnet run --project src/Poly/Poly.csproj -- build demo/invoicing/invoicing.poly --out ./poly-out
+  dotnet run --project ./poly-out/Invoicing
+  ```
+
+  `poly build` owns that file and replaces it every time, so put your own code in a separate
+  project that references it.
+- **`poly-build.manifest`** lists the files `poly build` wrote, by artifact type. The next build
+  removes a listed file it no longer writes (a renamed entity's old file), and never one that is not
+  listed. A build that picks artifacts with `--artifact` replaces only the files of those types. A
+  manifest `poly build` could not have written is `DSL0004` and nothing changes. A renamed domain
+  gets a new directory; the old one is left as it was.
 - **`--target <id>`** is the host target forwarded to the compile. Known targets: `posix`. Any
   other id, including a wrong-case spelling, is `DSL0005` and the message lists the known
   targets. It is a host fact, never read from a `uses` line. A package that declares targets

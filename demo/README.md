@@ -21,9 +21,10 @@ refused payment. It takes no arguments.
 scripts/serve-poly.sh path/to/domain.poly [--port 5201] [--out DIR]
 ```
 
-Compiles a domain and runs its host in the foreground until Ctrl-C. The host is written to
-`DIR/<DomainName>/`, and `demo.http` there has sample requests. A host is written only when the
-document declares `uses http` and `uses sqlite`; otherwise the script exits 1 with a message saying so.
+Compiles a domain and runs its host in the foreground until Ctrl-C. The host and its project are
+written to `DIR/<DomainName>/`, and `demo.http` there has sample requests. A host is written only when
+the document declares `uses http` and a storage library (`uses sqlite`, `uses sqlserver` or
+`uses persistence`); otherwise the script exits 1 with a message saying so.
 Sample bodies can violate constraints, so use values the domain accepts.
 
 ## Other files

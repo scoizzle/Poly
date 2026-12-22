@@ -14,9 +14,9 @@ namespace Poly.IntegrationTests.DomainModeling.Samples;
 /// </summary>
 public class FulfillmentCliTests {
     private const string Cli = "Poly.Samples.Fulfillment.Cli";
-    private const string Library = "Poly.Samples.Fulfillment";
+    private const string Library = "Fulfillment";
 
-    private static readonly string _sample = Path.Combine(HostingTestSupport.RepoRoot(), "src", Library);
+    private static readonly string _sample = Path.Combine(HostingTestSupport.RepoRoot(), "src", "Poly.Samples.Fulfillment");
 
     [Test]
     public async Task SubmitAndShip_FromFile_PricesChargesAndWithdrawsStock() {
@@ -299,8 +299,8 @@ public class FulfillmentCliTests {
         var build = await PolyProcess.BuildAsync(Path.Combine(_sample, "fulfillment.poly"), temp.Path);
 
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stderr);
-        var expected = ReadTree(Path.Combine(_sample, "Fulfillment"));
-        var actual = ReadTree(Path.Combine(temp.Path, "Fulfillment"));
+        var expected = ReadTree(Path.Combine(_sample, Library));
+        var actual = ReadTree(Path.Combine(temp.Path, Library));
         await Assert.That(expected).IsNotEmpty();
         await Assert.That(string.Join('\n', actual.Keys)).IsEqualTo(string.Join('\n', expected.Keys));
         foreach (var (name, content) in expected)
@@ -323,7 +323,7 @@ public class FulfillmentCliTests {
         var (dll, runtimeConfig) = PolyProcess.HostFiles(Cli);
         foreach (var file in new[] { dll, runtimeConfig, Path.ChangeExtension(dll, ".deps.json") })
             File.Copy(file, Path.Combine(app, Path.GetFileName(file)));
-        await CompileLibrary(Path.Combine(temp.Path, "Fulfillment"), Path.Combine(app, Library + ".dll"));
+        await CompileLibrary(Path.Combine(temp.Path, Library), Path.Combine(app, Library + ".dll"));
 
         var before = await RunAsync(request);
         var after = await PolyProcess.RunAsync(new ChildSpec(Path.Combine(app, Cli + ".dll"), ["-"]) { StdinText = request });
@@ -400,8 +400,9 @@ public class FulfillmentCliTests {
 
     private static decimal Owed(JsonNode result) => Number(result["customers"]![0]!["owed"]);
 
+    // Top level only: poly build writes no subdirectory, and the SDK's bin and obj sit beside the checked-in files.
     private static SortedDictionary<string, string> ReadTree(string directory) => new(
-        Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(
+        Directory.EnumerateFiles(directory).ToDictionary(
             file => Path.GetRelativePath(directory, file).Replace('\\', '/'),
             file => File.ReadAllText(file).ReplaceLineEndings("\n")), StringComparer.Ordinal);
 

@@ -13,8 +13,15 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Poly.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Poly.Grammar/Poly.Grammar.csproj" />
     <ProjectReference Include="../Poly.Introspection/Poly.Introspection.csproj" />
+    <ProjectReference Include="../Poly.AbstractSyntax/Poly.AbstractSyntax.csproj" />
     <ProjectReference Include="../Poly.Interpretation/Poly.Interpretation.csproj" />
+    <ProjectReference Include="../Poly.Extensions.Ingestion/Poly.Extensions.Ingestion.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -17,11 +17,30 @@ public enum ConversionKind {
     NativeInteger,
     EnumNumeric,
     Declared,
+    /// <summary>A conversion the platform applies itself, naming no method, where at least one side is not numeric.</summary>
+    BuiltIn,
+}
+
+/// <summary>What a conversion between two types can do to a value. A trait is a fact about the conversion the language
+/// defines, not about one value: a lossy pair stays lossy when the converted constant happens to be exact.</summary>
+[Flags]
+public enum ConversionTraits {
+    None = 0,
+    /// <summary>Some source values lose information (precision, range or a fraction).</summary>
+    Lossy = 1 << 0,
+    /// <summary>Some source values make the conversion fail at run time.</summary>
+    MayFail = 1 << 1,
+    /// <summary>The result depends on the environment it runs in (a session's date format or decimal separator).</summary>
+    EnvironmentDependent = 1 << 2,
+    /// <summary>The site is inside source the front end read with errors, so the classification is not certain.</summary>
+    UnsoundRegion = 1 << 3,
 }
 
 /// <summary>One implicit or explicit conversion at an analysis site: source and target type,
 /// the one rule table's classification, whether the site was implicit or explicit, and the
-/// node/span that states it.</summary>
+/// node/span that states it. <paramref name="Category"/> and <paramref name="Traits"/> are the answer of the
+/// type system's <see cref="IConversionCategoryRule"/>; a system without that rule leaves no category, which means
+/// uncategorized, not safe.</summary>
 public sealed record ConversionMetadata(
     Node Node,
     ITypeDefinition SourceType,
@@ -31,7 +50,9 @@ public sealed record ConversionMetadata(
     SourceLocation? Span = null,
     ITypeMethod? Method = null,
     ConversionKind InnerKind = ConversionKind.None,
-    object? Constant = null) : IAnalysisMetadata {
+    object? Constant = null,
+    string? Category = null,
+    ConversionTraits Traits = ConversionTraits.None) : IAnalysisMetadata {
     /// <summary>True for an explicit cast site, false for an implicit conversion site.</summary>
     public bool IsExplicit => !IsImplicit;
 }
@@ -101,6 +122,10 @@ internal static class ConversionRecorder {
         var metadata = new ConversionMetadata(
             node, sourceType, targetType, classification.Kind, isImplicit,
             span ?? node.Location, classification.Method, classification.Inner, constant);
+        if (context.TypeSystem.Rule<IConversionCategoryRule>() is { } categories) {
+            var (category, traits) = categories.Categorize(metadata, context.TypeSystem);
+            metadata = metadata with { Category = category, Traits = traits };
+        }
         state.Conversions.Add(metadata);
         if (context.GetMetadata<ConversionMetadata>(node) is null)
             context.SetMetadata(node, metadata);

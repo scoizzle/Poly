@@ -49,6 +49,7 @@ public class PlSqlStatementTests {
     [Arguments("SELECT code INTO n FROM customers JOIN tags USING (code);", "8-12 VARCHAR2(10) -> NUMBER sql-into")]
     [Arguments("SELECT code INTO n FROM customers JOIN tags USING (code) JOIN tags u USING (code);", "8-12 VARCHAR2(10) -> NUMBER sql-into")]
     [Arguments("SELECT * INTO n FROM customers JOIN tags USING (code);", "8-9 PLSQL0101")]
+    [Arguments("SELECT nick INTO n FROM customers JOIN tags USING (nick);", "52-56 PLSQL0301")]
     [Arguments("SELECT code INTO vn FROM customers;", "")]
     [Arguments("SELECT c.code INTO vn FROM orders o LEFT OUTER JOIN customers c ON 1 = 1;", "8-14 VARCHAR2(10) -> VARCHAR2(10) NOT NULL sql-into")]
     [Arguments("SELECT c.code INTO vn FROM customers c LEFT JOIN orders o ON 1 = 1;", "")]
@@ -270,6 +271,22 @@ public class PlSqlStatementTests {
     public async Task Ingest_CombinedForms_LeaveNothingOut(string statement, string expected) =>
         await Assert.That(Show(statement)).IsEqualTo(expected);
 
+    // No semicolon stands inside a SQL statement, so one ends it whatever is still open.
+    [Test]
+    [Arguments("SELECT CASE WHEN code = 1 THEN 2 INTO n FROM customers;")]
+    [Arguments("UPDATE customers SET code = CASE code WHEN '1' THEN CASE WHEN 1 = 1 THEN 2 END;")]
+    [Arguments("DELETE FROM customers WHERE code = (CASE WHEN 1 = 1 THEN 2;")]
+    [Arguments("OPEN cur FOR SELECT CASE WHEN 1 = 1 THEN 2 FROM dual;")]
+    public async Task Ingest_StatementWithACaseWithoutItsEnd_IsOneEntryUpToItsSemicolon(string statement) =>
+        await Assert.That(Show(statement)).IsEqualTo($"1-{statement.Length + 1} PLSQL0204");
+
+    [Test]
+    public async Task Ingest_CursorWithACaseWithoutItsEnd_LosesNoOtherDeclaration() {
+        var result = ReadWith("CREATE PROCEDURE p IS\nCURSOR c IS SELECT CASE WHEN 1 = 1 THEN 2 FROM dual;\ns VARCHAR2(9) := SYSDATE;\nBEGIN NULL; END;\n/\n", [("s.sql", Tables)]);
+        await Assert.That(string.Join("; ", result.Conversions.Select(Brief))).IsEqualTo("DATE -> VARCHAR2(9) initializer");
+        await Assert.That(result.Coverage.Entries.Select(static entry => $"{entry.Code} {entry.Span!.Line}")).IsEquivalentTo(["PLSQL0204 2"]);
+    }
+
     // Without the table a name of PL/SQL may be a column of it, so what it converts is not stated.
     [Test]
     [Arguments("DELETE FROM tags WHERE code = 1;", "24-28 VARCHAR2(10) -> NUMBER sql-predicate-column", "13-17 PLSQL0301; 24-28 PLSQL0303")]
@@ -286,6 +303,9 @@ public class PlSqlStatementTests {
         const string Statement = "SELECT dummy INTO d FROM dual;";
         await Assert.That(Show(Statement)).IsEqualTo("8-13 VARCHAR2(1 BYTE) -> DATE sql-into");
         await Assert.That(Show(Statement, "CREATE TABLE dual (dummy NUMBER);")).IsEqualTo("8-13 PLSQL0304");
+        // Another owner's table is not SYS's.
+        await Assert.That(Show("SELECT dummy INTO d FROM sys.dual;", "CREATE TABLE hr.dual (dummy NUMBER);")).IsEqualTo("8-13 VARCHAR2(1 BYTE) -> DATE sql-into");
+        await Assert.That(Show("SELECT dummy INTO d FROM sys.dual;", "CREATE TABLE sys.dual (dummy NUMBER);")).IsEqualTo("8-13 PLSQL0304");
     }
 
     // A table of the statement wins over the package of that name; without one the name is the package's.

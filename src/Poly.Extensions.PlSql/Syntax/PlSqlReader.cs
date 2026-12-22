@@ -294,7 +294,7 @@ internal sealed partial class PlSqlReader {
             Structure();
             return PlSqlFold.Cursor(new(start, _pos), match, query: null);
         }
-        var end = EndOfItem(isDeclaration: true) - 1;
+        var end = EndOfItem(isDeclaration: true, isSql: true) - 1;
         if (At(next).Kind != Is || At(next + 1).Kind is not (Select or With or LeftParen) || At(end).Kind != Semicolon)
             return SkipDeclaration();
         Form(match);
@@ -688,7 +688,7 @@ internal sealed partial class PlSqlReader {
             : SkipSql(end, QueryKeywordAt(_pos) ?? PlSqlSqlKeyword.Select);
 
     private PlSqlStatement ReadSql(PlSqlSqlKeyword keyword) {
-        var end = EndOfItem();
+        var end = EndOfItem(isSql: true);
         // Without its semicolon the statement's extent is a guess.
         if (At(end - 1).Kind != Semicolon)
             return SkipStatement();

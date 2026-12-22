@@ -301,7 +301,8 @@ internal sealed partial class PlSqlLowering {
     }
 
     private SchemaTable? DefinitionOf(PlSqlQualifiedName name) => name.Parts switch {
-        [{ Folded: "DUAL" }] or [{ Folded: "SYS" }, { Folded: "DUAL" }] when !_schema.Names("DUAL") => Dual,
+        [{ Folded: "DUAL" }] when !_schema.Names("DUAL") => Dual,
+        [{ Folded: "SYS" }, { Folded: "DUAL" }] => _schema.Find("SYS", "DUAL") ?? Dual,
         [var table] => _schema.Find(null, table.Folded),
         [var owner, var table] => _schema.Find(owner.Folded, table.Folded),
         _ => null,
@@ -359,7 +360,7 @@ internal sealed partial class PlSqlLowering {
         if (!isKnown || left is not [var one] || one.Definition?.Find(name.Folded) is not { } first || added.Definition!.Find(name.Folded) is not { } second) {
             if (isKnown)
                 Report(scope, name.Range, PlSqlReason.Unresolved("column"));
-            sql.Merged.Add(new(name.Folded, PlSqlUnresolved.Type, IsNeverNull: false, sources));
+            sql.Merged.Add(new(name.Folded, PlSqlUnresolved.Type, IsNeverNull: false, sources) { IsReported = isKnown });
             return Unresolved(isKnown).Node;
         }
         var (from, to) = (ColumnOf(first, one, scope, name.Range, name.Range), ColumnOf(second, added, scope, name.Range, name.Range));
@@ -485,7 +486,7 @@ internal sealed partial class PlSqlLowering {
             return LowerUnknown(new(), scope, name.Range);
         }
         if (merged is not null && named.TrueForAll(merged.Tables.Contains)) {
-            var isKnown = merged.Type is not PlSqlUnresolved || merged.Tables.All(static table => table.Definition is not null);
+            var isKnown = merged.Type is not PlSqlUnresolved || (!merged.IsReported && merged.Tables.All(static table => table.Definition is not null));
             if (merged.Type is PlSqlUnresolved && isKnown)
                 Report(scope, name.Range, PlSqlReason.Unresolved("column of two types"));
             return Add(new(MemberOf(merged.Tables[0], name.Folded), merged.Type, scope, name.Range) { IsColumn = true, ColumnName = name.Folded, IsNeverNull = merged.IsNeverNull, IsExplainedElsewhere = !isKnown });

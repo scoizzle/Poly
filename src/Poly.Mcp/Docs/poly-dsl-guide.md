@@ -26,7 +26,10 @@
 > `poly_inspect` gives, so a typo cannot read as an undecided proof.
 > `poly_export` inlines an artifact up to 4 KB; a larger one is written to the OS temp directory as
 > `poly-<workspace>-<format>-<sha16>.<ext>` and returned as `{path, bytes, sha256}`. Identical content
-> reuses the same file, and `poly_workspace(op:"close")` removes the files the workspace wrote.
+> reuses the same file, and `poly_workspace(op:"close")` removes those temp files. `format:"project"`
+> is the exception: it writes a directory you name and that stays (section 11).
+> `poly_check` on a model that declares nothing answers `unknown` with `data.reason` `emptyModel`:
+> there is nothing to prove.
 > Each result's text block is a prose summary (outcome, `workspace:` handle, findings, `next:`
 > calls, flattened data); the full envelope is in `structuredContent`.
 > `poly_check` findings carry the source `line`/`column` that `poly_define` reports for the same
@@ -1961,18 +1964,38 @@ Board: entity {
 ### Export outputs and their dependencies
 
 `poly_export` returns one artifact: `dsl`, `json-schema`, `csharp`, `markdown`, `html`,
-`json-ld`, or `shacl`. `csharp` prints the compiled module as one or more source files. The
-emitted support source is part of the output, so it needs no `Poly.Runtime` package or project
-reference. The success summary names what the project that compiles them needs: the project
-targets `net11.0`, is a web project when the domain has an HTTP host (`Program.cs`), and
-references the packages the loaded libraries declare — `Microsoft.EntityFrameworkCore.Sqlite` and
+`json-ld`, or `shacl`; or it writes the runnable software: `project`.
+
+`csharp` prints the compiled module, the model only, as one source file. The emitted support source
+is part of the output, so it needs no `Poly.Runtime` package or project reference: any `net11.0`
+project compiles it. It never carries the HTTP host or the DbContext. When the document has them,
+the summary says so, `data.omitted` lists `httpHost` and/or `dbContext`, and `data.omittedFiles`
+names the files a project export writes for them. (A document with no `uses` line has a DbContext,
+because persistence is implicit.)
+
+`project` takes `out`, an absolute directory, and writes `<out>/<Domain>/`: the C#, the DbContext,
+the HTTP host when the document lists `uses http`, and the project file. The files are byte for byte
+what `poly build` writes for the same text. Only this format writes a host; checking, simulating and
+every other export use the model alone. It answers `directory`, `files`, `removed`, `hasHost` and
+`command` (`dotnet run …`, or `dotnet build …` for a document with no host, which is a library
+project). It leaves the model, its revision and its live instances as they were, and
+`poly_workspace(op:"close")` does not remove the directory. A refusal is `ok:false` with an
+`errorCode`: `INVALID_ARGUMENT` (`out` is missing or relative, `out` with another format, or
+`inline` with `project`), `PROJECT_NO_DOCUMENT` (nothing applied yet), `PROJECT_DOCUMENT_REFUSED`
+(the document does not build as a project; `findings` say why), `PROJECT_OUTPUT_REFUSED` (the
+directory's `poly-build.manifest` is not one a build wrote) and `PROJECT_UNAVAILABLE` (the host
+process supplies no product catalog), all of which write nothing, and `PROJECT_WRITE_FAILED` (the
+file system refused; the directory may be incomplete).
+
+The written project targets `net11.0`, is a web project when the domain has an HTTP host
+(`Program.cs`), and references the packages the loaded libraries declare — `Microsoft.EntityFrameworkCore.Sqlite` and
 `SQLitePCLRaw.lib.e_sqlite3` for `sqlite`, `Microsoft.EntityFrameworkCore.SqlServer` for
 `sqlserver`, and `Microsoft.EntityFrameworkCore.Relational` when the domain names no vendor, plus
-`Microsoft.EntityFrameworkCore.InMemory` when that domain has an HTTP host. `poly build` writes
-that project as `<Domain>.csproj` beside the C#, replaces it on every build, and records its files
-in `poly-build.manifest` so a later build can remove the ones it no longer writes; your own code
-belongs in a separate project that references it. An export over 4 KB is written to a
-temp file and returned as `{path, bytes, sha256}`; `inline: true` returns the text.
+`Microsoft.EntityFrameworkCore.InMemory` when that domain has an HTTP host. `poly build` and a
+project export write that project as `<Domain>.csproj` beside the C#, replace it every time, and
+record its files in `poly-build.manifest` so a later one can remove the ones it no longer writes;
+your own code belongs in a separate project that references it. Any other export over 4 KB is
+written to a temp file and returned as `{path, bytes, sha256}`; `inline: true` returns the text.
 
 ### `uses` Contract Contributions
 
@@ -2259,6 +2282,14 @@ Author a closed set as an **enum**, not a property constraint.
 - **Known gap:** a parameter passed through `invoke Rel.Action(param: expr)` does **not**
   yet inherit the callee's transitive envelopes (the callee's own DTO does).
 
+### HTTP host: from a document to a running app (`uses http`)
+
+List `uses http` and a storage library (`uses sqlite`) under the `domain` line. A `uses` list replaces
+the implicit libraries, so `uses http` alone is refused: the host needs a store. Then
+`poly_export(format:"project", out:"/absolute/dir")`, or `poly build`, writes the app, and the
+returned `dotnet run` command serves it. `poly_guide(topic:"http")` returns this contract: the four
+sections that follow.
+
 ### HTTP failures (`uses http`)
 
 The generated host reads a failure's **kind** to pick the status; it never reads the message text. Every error
@@ -2441,7 +2472,7 @@ comment but can orphan a comment on the line above it, and `replace` can leave a
 comment describing the old member.
 
 **Golden workflow:** `poly_guide` → write `.poly` → `poly_define(apply:false)` →
-`poly_define` → `poly_check` → `poly_export(format:"dsl")` → `poly_simulate`.
+`poly_define` → `poly_check` → `poly_export(format:"dsl")` → `poly_simulate` → `poly_export(format:"project", out:"/absolute/dir")`.
 
 ## 13. Example (Round-Trip Safe)
 
@@ -2609,13 +2640,13 @@ key and runs a different scenario.
 | `create` | `entity` | `properties` (JSON object of property values), `as` (alias for later steps) |
 | `link` | `sourceInstanceId`, `relationship`, `targetInstanceId` | — |
 | `unlink` | `sourceInstanceId`, `relationship`, `targetInstanceId` | — |
-| `invoke` | `instanceId`, `action` | `args` (JSON object of action parameter values) |
+| `invoke` | `instanceId`, `action` | `args` (JSON object of action parameter values), `as` (alias for the returned instance) |
 | `evaluate` | `entity`, `policy`, `instanceId` | — |
 | `get` | `instanceId` | — |
 | `list` | — | `entity` (filter to one entity) |
 
 An `instanceId`, `sourceInstanceId` or `targetInstanceId` takes a 32-hex instance id from an earlier
-step, or the `as` alias an earlier `create` gave that instance:
+step, or the `as` alias an earlier `create` or `invoke` gave that instance:
 
 ```json
 [{"op":"create","entity":"Account","properties":{"Name":"Acme"},"as":"acme"},
@@ -2623,6 +2654,12 @@ step, or the `as` alias an earlier `create` gave that instance:
  {"op":"invoke","instanceId":"o","action":"Submit"},
  {"op":"get","instanceId":"acme"}]
 ```
+
+`as` on an `invoke` names the instance the action returned, so a later step uses it without a round
+trip. Only an action declared `-> Entity` returns one, and it returns exactly one: the instance its
+last statement creates. Any other action, even one that creates a single entity, is a failed step
+with an `Argument` failure and runs nothing; declare the return, or find the instance with `list`. A
+failed step names nothing, so an alias it asked for keeps whatever an earlier step gave it.
 
 A create's `properties` may name a singular navigation whose value is an instance id or an alias
 (`{"account":"acme"}`). Wrong-typed

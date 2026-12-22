@@ -8,7 +8,8 @@ namespace Poly.Mcp.Sessions;
 /// library the composition root wants every executable workspace to load when the document lists
 /// no storage compiler; null keeps the catalog exactly as supplied. <see cref="GateCatalog"/> is
 /// the optional host-wired catalog whose produce gate validates documents before this workspace
-/// accepts them (null validates with <see cref="Catalog"/> itself).
+/// accepts them (null validates with <see cref="Catalog"/> itself), and the only one a project export
+/// compiles with (null refuses that export).
 /// </summary>
 internal sealed record McpSessionCatalog(
     LibraryCatalog Catalog,

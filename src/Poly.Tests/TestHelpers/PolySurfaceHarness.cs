@@ -256,6 +256,10 @@ internal sealed class PolySurfaceHarness {
     public HarnessResult Export(string workspace, string format, bool inline = true) =>
         Decode(_surface.Export(workspace, format, inline));
 
+    /// <summary>The project export, or <paramref name="format"/> given an <c>out</c> it must refuse.</summary>
+    public HarnessResult ExportTo(string workspace, string? directory, string format = "project", bool inline = false) =>
+        Decode(_surface.Export(workspace, format, inline, directory));
+
     /// <remarks>Assert a step through <c>Step(i).Ok</c>; <c>Success</c> only means the scenario ran, not that every step did.</remarks>
     public HarnessResult Simulate(string workspace, string steps, bool reset = false, bool stopOnError = true) =>
         Decode(_surface.Simulate(workspace, JsonSerializer.SerializeToElement(steps), reset, stopOnError));

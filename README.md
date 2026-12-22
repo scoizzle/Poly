@@ -216,7 +216,7 @@ The MCP server (`poly mcp`, stdio) provides **seven outcome tools** for agents t
 - **Describe:** `poly_guide`, `poly_workspace`, `poly_define`.
 - **Prove:** `poly_check` (`proven` / `violated` / `unknown`): `proven` only when every write is verified against its range, length, pattern and equals constraints, `unknown` while any is not.
 - **Read:** `poly_inspect`.
-- **Produce:** `poly_export` (dsl, JSON Schema, C#, Markdown, HTML, JSON-LD, SHACL) and `poly_simulate` (ordered scenario with a trace).
+- **Produce:** `poly_export` (dsl, JSON Schema, C#, Markdown, HTML, JSON-LD, SHACL, or `project`: the runnable project `poly build` writes) and `poly_simulate` (ordered scenario with a trace).
 
 See [`src/Poly.Mcp/README.md`](src/Poly.Mcp/README.md) for the full tool surface and usage details.
 

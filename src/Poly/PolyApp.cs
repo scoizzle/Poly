@@ -152,9 +152,8 @@ internal static class PolyApp {
         stdout.WriteLine($"poly: wrote {output.WrittenFiles.Count()} file(s) to {output.Directory}{removed}.");
         if (output.ProjectFile is not { } project)
             return;
-        var quoted = project.Contains(' ') ? $"\"{project}\"" : project;
         stdout.WriteLine($"poly: {Path.GetFileName(project)} is {CSharpHostDependencies.Requirement(output.Session)}. "
-            + (CSharpHostDependencies.HasHost(output.Session) ? $"Run it: dotnet run --project {quoted}" : $"Build it: dotnet build {quoted}"));
+            + $"{(output.HasHost ? "Run" : "Build")} it: {output.Command}");
     }
 
     /// <summary>Plans every write before any happens. The first refusal is recorded and ends planning.</summary>

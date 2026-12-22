@@ -61,7 +61,7 @@ public class EmittedProjectTests {
     }
 
     /// <summary>Builds the directory as a user would, naming no project file, and expects no warning.</summary>
-    private static async Task SdkBuild(string directory) {
+    internal static async Task SdkBuild(string directory) {
         var result = await PolyProcess.RunAsync(new ChildSpec("build",
             [directory, "-warnaserror", "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
             Env = PolyProcess.Children.Env(null),

@@ -19,6 +19,8 @@ public static class PolyMcpInstructions {
         4. poly_check — proven, violated, or unknown.
         5. poly_export (dsl, json-schema, csharp, markdown, html, json-ld, shacl) or
            poly_simulate. poly_inspect reads the model back.
+        6. poly_export format:project writes software you can run: with uses http and
+           uses sqlite in the document, an HTTP app over SQLite.
 
         Rules: poly_define replaces, or edits, the model and clears instances; a rejected
         define changes nothing. Stateful calls need the handle; WORKSPACE_REQUIRED means

@@ -72,6 +72,7 @@ Remaining store and clocks (`Create` / create-in / time/id) are `CallExternal` (
 - Agents edit Domain and extensions. They do not choose an execution path.
 - New DomainExpression / Effect kinds require a real lowered node in the same change.
 - New product doors are libraries, not core compiler special cases.
+- 2026-12-22 (owner ruling AD2): `poly mcp` may write the HTTP host and the DbContext, only on an explicit project export (`poly_export(format:"project", out:…)`), and a host only when the document lists `uses http`. That export runs `poly build`'s compile and writer. Simulating, checking and every other export stay on the model-only catalog, so §4 still holds: MCP serves no customer API, it writes the one the document asks for.
 - MCP tools stay honest: descriptions match simulate-on-lowered-AST (or the tool is not claimed).
 - Mechanisms: [`docs/CORE.md`](../CORE.md). Do not restate this ADR as a plan.
 

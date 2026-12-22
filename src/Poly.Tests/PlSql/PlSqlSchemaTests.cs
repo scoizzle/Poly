@@ -1,5 +1,6 @@
 using Poly.Extensions.PlSql;
 using Poly.Extensions.PlSql.Syntax;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Tests.PlSql.Syntax;
 
 using static Poly.Tests.PlSql.PlSqlSchemaFixture;
@@ -31,6 +32,8 @@ public class PlSqlSchemaTests {
         foreach (var file in formats) {
             var result = ReadWith(PlSqlFixtures.Demo, [file]);
             await Assert.That(Describe(result)).IsEqualTo(expected).Because(file.Item1);
+            await Assert.That(string.Join(" ", result.Conversions.Where(static fact => fact.Kind is ConversionKind.Numeric).Select(static fact => $"{fact.Span.Line}:{fact.Span.Column}"))).IsEqualTo("10:12 23:16 24:14");
+            await Assert.That(result.Conversions.All(static fact => fact.IsImplicit && fact.Kind is ConversionKind.Numeric or ConversionKind.BuiltIn)).IsTrue();
             await Assert.That(result.Package.Documents.Select(static document => document.Path)).IsEquivalentTo(["a.pkb"]);
         }
         await Assert.That(Describe(ReadWith(PlSqlFixtures.Demo, formats))).IsEqualTo(expected).Because("one table with and without its owner");

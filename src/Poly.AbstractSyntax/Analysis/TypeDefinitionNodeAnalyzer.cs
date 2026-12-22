@@ -1,8 +1,8 @@
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
-using Poly.AbstractSyntax.Analysis;
-using Poly.AbstractSyntax;
-using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.AbstractSyntax.Analysis;
 
@@ -21,12 +21,11 @@ public sealed class TypeDefinitionNodeAnalyzer : INodeAnalyzer {
         RecordDeclarationValidator.ValidateInterfaceImplementation(context, node, definition);
 
     public void Analyze(AnalysisContext context, Node node) {
-        var registry = context.GetMetadata<AstTypeRegistry>(default);
-        if (registry is null) {
-            registry = new AstTypeRegistry();
-            context.SetMetadata(default, registry);
-            context.AddSource(registry);
-        }
+        var registry = context.GetOrAddState(() => {
+            var created = new AstTypeRegistry();
+            context.AddSource(created);
+            return created;
+        });
 
         if (node is TypeDefinitionNode typeDef) {
             RecordFlowAnalysis.For(context);
@@ -63,7 +62,7 @@ public sealed class TypeDefinitionNodeAnalyzer : INodeAnalyzer {
 /// shared <see cref="Interpreter.Analyzer"/> instance cannot leak or clear
 /// types across concurrent analyses.
 /// </summary>
-public sealed class AstTypeRegistry : IQualifiedNameSource, ITypeDefinitionNodeProvider, ITypeNameLookup, IAnalysisMetadata {
+public sealed class AstTypeRegistry : IQualifiedNameSource, ITypeDefinitionNodeProvider, ITypeNameLookup {
     private readonly Dictionary<string, AstTypeDefinition> _types = new(StringComparer.Ordinal);
 
     internal AstTypeRegistry() { }

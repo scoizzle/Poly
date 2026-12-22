@@ -1,5 +1,5 @@
-using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Analysis.Semantics;
@@ -10,7 +10,7 @@ namespace Poly.Interpretation.Analysis.Semantics;
 /// are an ambiguity, never a first-match. It sits beneath every other provider, as a C# namespace import sits beneath
 /// a declaration.
 /// </summary>
-internal sealed class UnitTypeScope(IReadOnlyList<ITypeSource> sources) : IQualifiedNameSource, IAnalysisMetadata {
+internal sealed class UnitTypeScope(IReadOnlyList<ITypeSource> sources) : IQualifiedNameSource {
     private readonly List<string> _namespaces = [];
     private readonly Dictionary<string, IReadOnlyList<ITypeDefinition>> _candidates = new(StringComparer.Ordinal);
 
@@ -58,7 +58,7 @@ public sealed class UnitTypeScopeAnalyzer : INodeAnalyzer {
 
     public void Analyze(AnalysisContext context, Node node) {
         // The first node this pass visits is the root: a tree built with no unit still has its language's implicit usings.
-        if (context.GetMetadata<UnitTypeScope>(default) is null
+        if (context.GetState<UnitTypeScope>() is null
             && context.TypeSystem.Rule<IImplicitUsings>() is { Namespaces.Count: > 0 } implicitUsings) {
             var opened = Open(context);
             foreach (var @namespace in implicitUsings.Namespaces)
@@ -66,12 +66,12 @@ public sealed class UnitTypeScopeAnalyzer : INodeAnalyzer {
         }
 
         if (node is CompilationUnitNode { Usings.Count: > 0 } unit) {
-            var scope = context.GetMetadata<UnitTypeScope>(default) ?? Open(context);
+            var scope = Open(context);
             foreach (var @namespace in unit.Usings)
                 scope.Import(@namespace);
         }
         else if (BareTypeName(node) is { } name
-            && context.GetMetadata<UnitTypeScope>(default) is { } open
+            && context.GetState<UnitTypeScope>() is { } open
             && open.Candidates(name) is { Count: > 1 } candidates
             && context.TypeSystem.Resolve(name) is null) {
             context.ReportDiagnostic(node, DiagnosticSeverity.Error, AmbiguityMessage(name, candidates));
@@ -84,17 +84,17 @@ public sealed class UnitTypeScopeAnalyzer : INodeAnalyzer {
     internal static string AmbiguityMessage(string name, IReadOnlyList<ITypeDefinition> candidates) =>
         $"'{name}' is ambiguous between {string.Join(" and ", candidates.Select(static type => $"'{type.FullName}'"))}";
 
-    private static UnitTypeScope Open(AnalysisContext context) {
+    /// <summary>The analysis' scope, opened on first use.</summary>
+    private static UnitTypeScope Open(AnalysisContext context) => context.GetOrAddState(() => {
         // A scope's sources are the unit's declarations, then the analysis' target chain (#998 T12a): the CLR is the C#
         // target's source, never one every analysis appends.
-        ITypeSource[] sources = context.GetMetadata<AstTypeRegistry>(default) is { } declarations
+        ITypeSource[] sources = context.GetState<AstTypeRegistry>() is { } declarations
             ? [declarations, .. (context.TypeSystem.Target ?? context.TypeSystem).Sources]
             : [.. (context.TypeSystem.Target ?? context.TypeSystem).Sources];
         var scope = new UnitTypeScope(sources);
-        context.SetMetadata(default, scope);
         context.AddScopeSource(scope);
         return scope;
-    }
+    });
 
     private static string? BareTypeName(Node node) => node switch {
         NamedTypeReference { Namespace: null } named => named.TypeName,

@@ -50,7 +50,7 @@ The analysis framework is a pass pipeline. `AnalyzerBuilder` collects `INodeAnal
 **Why keep:** Type safety gate. Without it, `where TMetadata : class` allows any reference type as metadata. Seven lines for compile-time safety on every `GetMetadata<T>` call. Part of the metadata system's abstraction.
 
 ### `INodeMetadataProvider` (4 lines)
-**What it does:** Interface with one method (`GetMetadata<T>`), implemented by both `AnalysisContext` and `AnalysisResult`.
+**What it does:** Interface with two methods (`GetMetadata<T>(node)`, `GetModuleMetadata<T>()`), implemented by both `AnalysisContext` and `AnalysisResult`.
 
 **Why keep:** Enables `NodeReplacementMetadataExtensions.GetNodeReplacement()` to accept either context without caring which. Part of the metadata query abstraction.
 

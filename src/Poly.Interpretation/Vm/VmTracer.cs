@@ -120,8 +120,6 @@ public static class VmTracer {
         };
         if (node.Location is { Line: > 0 } location)
             tags.Add("source.position", FormatPosition(location.Line, location.Column));
-        else if (node.Id.TryGetPosition(out var line, out var column))
-            tags.Add("source.position", FormatPosition(line, column));
         if (state.TraceElementPath is { Length: > 0 } elementPath)
             tags.Add("element.path", elementPath);
         if (state.TraceOptions.IncludeValues && FrameLayout(state) is { } layout) {

@@ -1,20 +1,20 @@
 using System.Diagnostics;
 
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Runtime.Support;
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Interpretation.Vm;
 using Poly.Introspection;
-using Poly.DomainModeling.Runtime.Support;
 
 using Action = Poly.DomainModeling.Ontology.Action;
-using Poly.AbstractSyntax.Analysis;
-using Poly.AbstractSyntax;
-using Poly.AbstractSyntax.Nodes;
-using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Runtime;
 
@@ -577,7 +577,7 @@ public sealed partial class ModuleInstanceExecutor {
             return new ThisReference();
         return node switch {
             Block b => new Block(b.Nodes.Select(RewriteEntityParameter), b.Variables.Select(RewriteEntityParameter)),
-            Assignment a => a with { Id = Poly.AbstractSyntax.NodeId.NewId(), Destination = RewriteEntityParameter(a.Destination), Value = RewriteEntityParameter(a.Value) },
+            Assignment a => a with { Destination = RewriteEntityParameter(a.Destination), Value = RewriteEntityParameter(a.Value) },
             Member m => new Member(RewriteEntityParameter(m.Value), m.MemberName),
             _ => node
         };

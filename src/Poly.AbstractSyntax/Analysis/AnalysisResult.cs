@@ -27,5 +27,10 @@ public sealed record AnalysisResult(
     /// <typeparam name="TMetadata">The type of metadata to retrieve.</typeparam>
     /// <param name="node">The node for which to retrieve metadata.</param>
     /// <returns>The metadata of the specified type, or null if not found.</returns>
-    public TMetadata? GetMetadata<TMetadata>(Node? node) where TMetadata : class, IAnalysisMetadata => Metadata.GetMetadata<TMetadata>(node);
+    public TMetadata? GetMetadata<TMetadata>(Node node) where TMetadata : class, IAnalysisMetadata => Metadata.GetMetadata<TMetadata>(node);
+
+    /// <summary>
+    /// Gets metadata of the specified type published for the analyzed tree as a whole, or null.
+    /// </summary>
+    public TMetadata? GetModuleMetadata<TMetadata>() where TMetadata : class, IAnalysisMetadata => Metadata.GetModuleMetadata<TMetadata>();
 }

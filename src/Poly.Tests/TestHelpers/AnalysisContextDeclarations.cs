@@ -6,6 +6,6 @@ namespace Poly.Tests.TestHelpers;
 /// analysis, so every member body the root reaches is analyzed in the same result.</summary>
 internal static class AnalysisContextDeclarations {
     public static AstTypeRegistry Declarations(this AnalysisContext context) =>
-        context.GetMetadata<AstTypeRegistry>(default)
+        context.GetState<AstTypeRegistry>()
             ?? throw new InvalidOperationException("this analysis registered no declarations");
 }

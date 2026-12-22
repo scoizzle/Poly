@@ -17,26 +17,22 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
     public const string Id = "TypeAndMember";
     public string PassName => Id;
 
-    private sealed class EnclosingTypeStack : IAnalysisMetadata {
+    private sealed class EnclosingTypeStack {
         public Stack<AstTypeDefinition> Types { get; } = new();
     }
 
     private static AstTypeDefinition? CurrentEnclosing(AnalysisContext context) =>
-        context.GetMetadata<EnclosingTypeStack>(default) is { Types.Count: > 0 } stack
+        context.GetState<EnclosingTypeStack>() is { Types.Count: > 0 } stack
             ? stack.Types.Peek()
             : null;
 
-    private sealed class WalkState : IAnalysisMetadata {
+    private sealed class WalkState {
         public int Depth;
         public bool ExpectedTypesApplied;
     }
 
     public void Analyze(AnalysisContext context, Node node) {
-        var state = context.GetMetadata<WalkState>(default);
-        if (state is null) {
-            state = new WalkState();
-            context.SetMetadata(default, state);
-        }
+        var state = context.GetOrAddState(static () => new WalkState());
         state.Depth++;
         try {
             AnalyzeEntry(context, node);
@@ -53,11 +49,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
     private void AnalyzeEntry(AnalysisContext context, Node node) {
         if (node is TypeDefinitionNode typeDefinition
             && context.GetMetadata<TypeDefinitionMetadata>(typeDefinition)?.TypeDefinition is AstTypeDefinition definition) {
-            var stack = context.GetMetadata<EnclosingTypeStack>(default);
-            if (stack is null) {
-                stack = new EnclosingTypeStack();
-                context.SetMetadata(default, stack);
-            }
+            var stack = context.GetOrAddState(static () => new EnclosingTypeStack());
             stack.Types.Push(definition);
             try {
                 TypeDefinitionNodeAnalyzer.ValidateInterfaceImplementation(context, typeDefinition, definition);
@@ -1381,9 +1373,7 @@ internal sealed record DomainResultValueMetadata(ITypeDefinition Type) : IAnalys
 internal sealed record WithExpressionMembersMetadata(IReadOnlyDictionary<string, ITypeMember> Members) : IAnalysisMetadata;
 
 public static class TypeResolutionMetadataExtensions {
-    private sealed record TypeResolutionMetadata : IAnalysisMetadata {
-        public ITypeDefinition? ResolvedTypeDefinition { get; set; }
-    };
+    private sealed record TypeResolutionMetadata(ITypeDefinition ResolvedTypeDefinition) : IAnalysisMetadata;
 
     extension(AnalyzerBuilder builder) {
         public AnalyzerBuilder UseTypeAndMemberResolver() {
@@ -1393,10 +1383,8 @@ public static class TypeResolutionMetadataExtensions {
     }
 
     extension(AnalysisContext context) {
-        public void SetResolvedType(Node node, ITypeDefinition type) {
-            var metadata = context.GetOrAddMetadata(node, static () => new TypeResolutionMetadata());
-            metadata.ResolvedTypeDefinition = type;
-        }
+        public void SetResolvedType(Node node, ITypeDefinition type) =>
+            context.SetMetadata(node, new TypeResolutionMetadata(type));
     }
 
     extension(INodeMetadataProvider typedMetadataProvider) {
@@ -2534,17 +2522,13 @@ internal static class ConstructorInvocationSemanticResolver {
 // ── Member resolution metadata (populated by TypeAndMemberResolver) ──
 
 public static class MemberResolutionMetadataExtensions {
-    private sealed class MemberResolutionMetadata : IAnalysisMetadata {
-        public ITypeMember? ResolvedMember { get; set; }
-    };
+    private sealed record MemberResolutionMetadata(ITypeMember ResolvedMember) : IAnalysisMetadata;
 
     extension(AnalysisContext context) {
         public void SetResolvedMember(Node node, ITypeMember member) {
             ArgumentNullException.ThrowIfNull(member);
 
-            var metadata = context.GetOrAddMetadata(node, static () => new MemberResolutionMetadata());
-            metadata.ResolvedMember = member;
-
+            context.SetMetadata(node, new MemberResolutionMetadata(member));
             context.SetResolvedType(node, member.MemberTypeDefinition);
         }
     }

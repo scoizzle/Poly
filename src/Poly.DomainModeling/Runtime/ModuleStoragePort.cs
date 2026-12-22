@@ -57,7 +57,7 @@ internal sealed class ModuleStoragePort : IPort {
         var analyzer = new TypeDefinitionNodeAnalyzer();
         foreach (var type in RuntimeSupport.Types)
             analyzer.Analyze(ctx, type);
-        return ctx.GetMetadata<AstTypeRegistry>(default)
+        return ctx.GetState<AstTypeRegistry>()
             ?? throw new InvalidOperationException("The support declarations were not registered.");
     }
 

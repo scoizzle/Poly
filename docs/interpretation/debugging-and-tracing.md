@@ -225,7 +225,7 @@ Activity is started per traced Normal-mode VM run. The shape is:
 |------------------|-------|
 | `vm.run` | `element.path` inherited from the enclosing simulation operation, when present |
 | `vm.call` child | `method` (name or `<lambda>`), `arg.<parameter>` frame words, inherited `element.path` |
-| `statement` event | `node.kind` (type name), `node.id`, `source.position` (`line:column` from a positional `NodeId`), operation `element.path` when inside a simulation, `local.<name>` for decoded root-frame locals |
+| `statement` event | `node.kind` (type name), `node.id`, `source.position` (`line:column` from the node's `Location`), operation `element.path` when inside a simulation, `local.<name>` for decoded root-frame locals |
 
 Nodes do not carry per-node ElementPath. In a domain simulation the
 `element.path` tag is the operation-level `Entity.Method` path inherited from

@@ -7,16 +7,30 @@ namespace Poly.AbstractSyntax;
 /// Each node has a stable identifier for metadata storage.
 /// </summary>
 public closed record Node {
+    /// <summary>A node with a fresh identity.</summary>
+    protected Node() { }
+
     /// <summary>
-    /// Stable identifier for this node.
-    /// Preserved across parser runs for the same source location/structure.
+    /// The copy a <c>with</c> expression starts from: a new node with a new identity at the same
+    /// <see cref="Location"/>. A rewrite that means "the same node, changed" says so with
+    /// <c>with { Id = original.Id }</c>.
+    /// </summary>
+    protected Node(Node original) {
+        ArgumentNullException.ThrowIfNull(original);
+        // A record's copy constructor does not run property initializers.
+        Id = NodeId.NewId();
+        Location = original.Location;
+    }
+
+    /// <summary>
+    /// Stable identifier for this node, unique per construction and per <c>with</c> copy.
     /// Used as key for metadata storage and caching.
     /// </summary>
     public NodeId Id { get; init; } = NodeId.NewId();
 
     /// <summary>
     /// Where a front end read this node, or null for a node built by hand or by a pass.
-    /// Travels with <c>with</c> copies; printers ignore it.
+    /// Travels with <c>with</c> copies, unlike <see cref="Id"/>; printers ignore it.
     /// </summary>
     public SourceLocation? Location { get; init; }
 

@@ -79,6 +79,8 @@ internal sealed class WidgetAnalyzer : INodeAnalyzer {
 | `TryBeginAnalyzerVisit<T>(node)` | Guard against re-visiting nodes. Returns false if already visited by this pass type. |
 | `SetMetadata(node, metadata)` | Attach metadata to a node |
 | `GetMetadata<T>(node)` | Retrieve metadata of type `T` from a node |
+| `SetModuleMetadata(metadata)` / `GetModuleMetadata<T>()` | Publish / retrieve metadata for the whole tree |
+| `GetOrAddState<T>(factory)` | Mutable state for this pass; not published |
 | `GetResolvedType(node)` | Get the resolved `ITypeDefinition` for a node |
 | `SetResolvedType(node, type)` | Set the resolved type for a node |
 | `ReportDiagnostic(node, severity, message, code)` | Emit a diagnostic |
@@ -153,10 +155,12 @@ public async Task WidgetCount_SimpleExpression_ReturnsCorrectCount() {
 | Scope | Key | How |
 |-------|-----|-----|
 | Per-node | Specific AST node | `context.SetMetadata(node, meta)` |
-| Module-wide | `null` key | `context.SetMetadata(null, meta)` on the root node |
+| Module-wide | The analyzed tree | `context.SetModuleMetadata(meta)`, read with `GetModuleMetadata<T>()` |
+| Pass state | The running analysis | `context.GetOrAddState(() => new MyState())`; never in the result |
 
 Passes should prefer per-node metadata for node-specific information and
-module-wide (null-key) metadata for aggregate data like global tables.
+module-wide metadata for aggregate data like global tables. The two are separate:
+a node query never returns module-wide metadata.
 
 ## Best Practices
 
@@ -164,8 +168,8 @@ module-wide (null-key) metadata for aggregate data like global tables.
    the same node is reachable through multiple parents
 2. **Post-order traversal** — analyze children before the parent; use
    `this.AnalyzeChildren(context, node)` for recursion
-3. **Immutable metadata** — records are strongly preferred; avoid mutable
-   metadata objects that could be shared across threads
+3. **Immutable metadata** — the result shares metadata values with the context, so a
+   published value never changes; accumulate in pass state and publish a snapshot
 4. **Declare all dependencies** — be honest about what your pass needs;
    missing dependencies cause subtle ordering bugs
 5. **Test diagnostics** — verify both presence and absence of diagnostics
@@ -175,7 +179,7 @@ module-wide (null-key) metadata for aggregate data like global tables.
 ## Common Patterns
 
 ### Collecting Aggregate Information
-Use module-wide (null-key) metadata for tables:
+Accumulate in pass state and publish the table as module-wide metadata:
 
 ```csharp
 public void Analyze(AnalysisContext context, Node node) {
@@ -183,10 +187,9 @@ public void Analyze(AnalysisContext context, Node node) {
     this.AnalyzeChildren(context, node);
 
     if (node is InterestingThing thing) {
-        var table = context.GetMetadata<MyTable>(null)
-            ?? new MyTable(new List<Thing>());
-        table.Items.Add(thing);
-        context.SetMetadata(null, table);
+        var things = context.GetOrAddState(static () => new MyTableState()).Things;
+        things.Add(thing);
+        context.SetModuleMetadata(new MyTable([.. things]));
     }
 }
 ```

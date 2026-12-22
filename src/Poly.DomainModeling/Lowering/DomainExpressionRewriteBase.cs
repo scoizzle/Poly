@@ -39,48 +39,49 @@ public abstract class DomainExpressionRewriteBase : DomainExpressionDispatch<Dom
     protected override DomainExpression Literal(Literal e) => e;
 
     // ── Composite nodes — recurse into children ──────────────────
+    // A rewritten expression is the same expression: it keeps its identity.
 
     protected override DomainExpression And(And e) =>
-        e with { Left = Route(e.Left), Right = Route(e.Right) };
+        e with { Id = e.Id, Left = Route(e.Left), Right = Route(e.Right) };
     protected override DomainExpression Or(Or e) =>
-        e with { Left = Route(e.Left), Right = Route(e.Right) };
+        e with { Id = e.Id, Left = Route(e.Left), Right = Route(e.Right) };
     protected override DomainExpression Not(Not e) =>
-        e with { Operand = Route(e.Operand) };
+        e with { Id = e.Id, Operand = Route(e.Operand) };
     protected override DomainExpression Comparison(Comparison e) =>
-        e with { Left = Route(e.Left), Right = Route(e.Right) };
+        e with { Id = e.Id, Left = Route(e.Left), Right = Route(e.Right) };
     protected override DomainExpression Add(Add e) =>
-        e with { Left = Route(e.Left), Right = Route(e.Right) };
+        e with { Id = e.Id, Left = Route(e.Left), Right = Route(e.Right) };
     protected override DomainExpression Subtract(Subtract e) =>
-        e with { Left = Route(e.Left), Right = Route(e.Right) };
+        e with { Id = e.Id, Left = Route(e.Left), Right = Route(e.Right) };
     protected override DomainExpression Multiply(Multiply e) =>
-        e with { Left = Route(e.Left), Right = Route(e.Right) };
+        e with { Id = e.Id, Left = Route(e.Left), Right = Route(e.Right) };
     protected override DomainExpression Divide(Divide e) =>
-        e with { Left = Route(e.Left), Right = Route(e.Right) };
+        e with { Id = e.Id, Left = Route(e.Left), Right = Route(e.Right) };
     protected override DomainExpression Negate(Negate e) =>
-        e with { Operand = Route(e.Operand) };
+        e with { Id = e.Id, Operand = Route(e.Operand) };
     protected override DomainExpression Modulo(Modulo e) =>
-        e with { Left = Route(e.Left), Right = Route(e.Right) };
+        e with { Id = e.Id, Left = Route(e.Left), Right = Route(e.Right) };
     protected override DomainExpression OwnedAccess(OwnedAccess e) =>
-        e with { Inner = Route(e.Inner) };
+        e with { Id = e.Id, Inner = Route(e.Inner) };
     protected override DomainExpression Exists(Exists e) =>
-        e with { Target = Route(e.Target) };
+        e with { Id = e.Id, Target = Route(e.Target) };
     protected override DomainExpression NotExists(NotExists e) =>
-        e with { Target = Route(e.Target) };
+        e with { Id = e.Id, Target = Route(e.Target) };
     protected override DomainExpression AnyExpr(AnyExpr e) =>
-        e with { Body = Route(e.Body) };
+        e with { Id = e.Id, Body = Route(e.Body) };
     protected override DomainExpression AllExpr(AllExpr e) =>
-        e with { Body = Route(e.Body) };
+        e with { Id = e.Id, Body = Route(e.Body) };
     protected override DomainExpression NoneExpr(NoneExpr e) =>
-        e with { Body = Route(e.Body) };
+        e with { Id = e.Id, Body = Route(e.Body) };
     protected override DomainExpression CountExpr(CountExpr e) =>
-        e with { Body = e.Body is null ? null : Route(e.Body) };
+        e with { Id = e.Id, Body = e.Body is null ? null : Route(e.Body) };
     protected override DomainExpression SumExpr(SumExpr e) => e;
     protected override DomainExpression MatchExpr(MatchExpr e) =>
-        e with { Arms = e.Arms.Select(a => new MatchArm(Route(a.Condition), Route(a.Value))).ToList(), Else = Route(e.Else) };
+        e with { Id = e.Id, Arms = e.Arms.Select(a => new MatchArm(Route(a.Condition), Route(a.Value))).ToList(), Else = Route(e.Else) };
     protected override DomainExpression FunctionCall(FunctionCall e) =>
-        e with { Arguments = e.Arguments.Select(Route).ToList() };
+        e with { Id = e.Id, Arguments = e.Arguments.Select(Route).ToList() };
     protected override DomainExpression RelationshipNavigation(RelationshipNavigation e) =>
-        e with { TargetProperty = Route(e.TargetProperty) };
+        e with { Id = e.Id, TargetProperty = Route(e.TargetProperty) };
 
     protected override DomainExpression Library(DomainExpression expr) =>
         expr.MapChildren(Route);

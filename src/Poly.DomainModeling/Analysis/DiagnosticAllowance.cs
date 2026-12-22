@@ -1,7 +1,9 @@
-using Poly.DomainModeling.Ontology;
-using Poly.AbstractSyntax.Analysis;
+using System.Collections.Immutable;
+
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Ontology;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -24,9 +26,15 @@ public sealed record DiagnosticAllowance(
     IReadOnlyList<string> ProvenanceIds);
 
 /// <summary>Allowances a flow diagnostic matched during this analysis; read by the unused check.</summary>
-internal sealed class AllowanceLedger : IAnalysisMetadata {
-    public HashSet<DiagnosticAllowance> Consumed { get; } = new(ReferenceEqualityComparer.Instance);
-    public HashSet<string> NullabilityPaths { get; } = new(StringComparer.Ordinal);
+internal sealed record AllowanceLedger(
+    ImmutableHashSet<DiagnosticAllowance> Consumed,
+    ImmutableHashSet<string> NullabilityPaths) : IAnalysisMetadata {
+    private static readonly AllowanceLedger Empty = new(
+        ImmutableHashSet.Create<DiagnosticAllowance>(ReferenceEqualityComparer.Instance),
+        ImmutableHashSet.Create<string>(StringComparer.Ordinal));
+
+    public static void Update(AnalysisContext context, Domain domain, Func<AllowanceLedger, AllowanceLedger> change) =>
+        context.SetMetadata(domain, change(context.GetMetadata<AllowanceLedger>(domain) ?? Empty));
 }
 
 /// <summary>
@@ -66,7 +74,7 @@ internal static class ObservedFlowChecks {
     public static void NoteNullabilityFinding(AnalysisContext context, Domain domain, Node finding) {
         var path = DomainElementPath.Resolve(domain, finding);
         if (path is not null)
-            context.GetOrAddMetadata(domain, () => new AllowanceLedger()).NullabilityPaths.Add(path);
+            AllowanceLedger.Update(context, domain, ledger => ledger with { NullabilityPaths = ledger.NullabilityPaths.Add(path) });
     }
 
     /// <summary>
@@ -123,7 +131,7 @@ internal static class DiagnosticAllowanceMatch {
                 || !string.Equals(allowance.ElementPath, path, StringComparison.Ordinal)
                 || !ObservedFlowChecks.IsAcknowledged(allowance))
                 continue;
-            context.GetOrAddMetadata(domain, () => new AllowanceLedger()).Consumed.Add(allowance);
+            AllowanceLedger.Update(context, domain, ledger => ledger with { Consumed = ledger.Consumed.Add(allowance) });
             return true;
         }
         return false;

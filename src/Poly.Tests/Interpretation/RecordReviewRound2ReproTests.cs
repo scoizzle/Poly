@@ -82,7 +82,7 @@ public class RecordReviewRound2ReproTests {
                      new FieldDefinitionNode("Green", TypeReference.To(typeof(int)), new Constant(2), IsStatic: true, IsConst: true)]);
         var ctx = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         new TypeDefinitionNodeAnalyzer().Analyze(ctx, color);
-        var source = ctx.GetMetadata<AstTypeRegistry>(default)!;
+        var source = ctx.GetState<AstTypeRegistry>()!;
         var program = new Invoke(new Member(new Member(new NamedTypeReference("Color", "Sample"), "Green"), "ToString"));
         await Assert.That(() => {
             using var r = CSharpInterpreter.Execute(CSharpInterpreter.Compile(program, source));

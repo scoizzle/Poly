@@ -1,5 +1,5 @@
-using Poly.DomainModeling.Ontology;
 using Poly.AbstractSyntax;
+using Poly.DomainModeling.Ontology;
 
 namespace Poly.DomainModeling.Libraries.Temporal;
 
@@ -29,5 +29,5 @@ public sealed record DateOperation(
     public sealed override IEnumerable<Node> Children => [Date, Offset];
 
     public override DomainExpression MapChildren(Func<DomainExpression, DomainExpression> map) =>
-        this with { Date = map(Date), Offset = map(Offset) };
+        this with { Id = Id, Date = map(Date), Offset = map(Offset) };
 }

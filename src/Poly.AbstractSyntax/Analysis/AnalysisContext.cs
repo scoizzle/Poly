@@ -10,6 +10,7 @@ using Poly.Introspection;
 /// </summary>
 public sealed class AnalysisContext : INodeMetadataProvider {
     private readonly List<Diagnostic> _diagnostics = [];
+    private readonly List<object> _state = [];
 
     /// <summary>An analysis context over an explicit target type system.</summary>
     public static AnalysisContext CreateDefault(ITypeSystem typeSystem) => new(typeSystem);
@@ -102,11 +103,41 @@ public sealed class AnalysisContext : INodeMetadataProvider {
     }
 
     /// <summary>
-    /// Gets metadata of the specified type.
+    /// Gets metadata of the specified type stored on exactly <paramref name="node"/>.
     /// </summary>
     /// <typeparam name="TMetadata">The type of metadata to retrieve.</typeparam>
     /// <returns>The metadata of the specified type, or null if not found.</returns>
-    public TMetadata? GetMetadata<TMetadata>(Node? node) where TMetadata : class, IAnalysisMetadata => Metadata.Get<TMetadata>(node);
+    public TMetadata? GetMetadata<TMetadata>(Node node) where TMetadata : class, IAnalysisMetadata => Metadata.GetForNode<TMetadata>(node);
+
+    /// <summary>Gets metadata published for the analyzed tree as a whole, or null.</summary>
+    public TMetadata? GetModuleMetadata<TMetadata>() where TMetadata : class, IAnalysisMetadata => Metadata.GetModule<TMetadata>();
+
+    /// <summary>Publishes metadata for the analyzed tree as a whole.</summary>
+    public void SetModuleMetadata<TMetadata>(TMetadata metadata) where TMetadata : class, IAnalysisMetadata => Metadata.SetModule(metadata);
+
+    /// <summary>What a pass accumulates during this analysis, or null when none was added.</summary>
+    public TState? GetState<TState>() where TState : class {
+        // One entry per accumulating pass, so a scan beats a dictionary.
+        foreach (var state in _state) {
+            if (state is TState match)
+                return match;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The mutable state a pass threads through its walk, created on first use. It lives as long as this
+    /// context and is never part of the <see cref="AnalysisResult"/>; a pass publishes an immutable snapshot
+    /// through <see cref="SetModuleMetadata{TMetadata}"/> or <see cref="SetMetadata{TMetadata}"/>.
+    /// </summary>
+    public TState GetOrAddState<TState>(Func<TState> factory) where TState : class {
+        ArgumentNullException.ThrowIfNull(factory);
+        if (GetState<TState>() is { } existing)
+            return existing;
+        var created = factory();
+        _state.Add(created);
+        return created;
+    }
 
     /// <summary>
     /// Gets or adds metadata of the specified type.
@@ -114,14 +145,14 @@ public sealed class AnalysisContext : INodeMetadataProvider {
     /// <typeparam name="TMetadata">The type of metadata to get or add.</typeparam>
     /// <param name="factory">A factory function to create the metadata if it does not exist.</param>
     /// <returns>The existing or newly added metadata of the specified type.</returns>
-    public TMetadata GetOrAddMetadata<TMetadata>(Node node, Func<TMetadata> factory) where TMetadata : class, IAnalysisMetadata => Metadata.GetOrAdd(node, factory);
+    public TMetadata GetOrAddMetadata<TMetadata>(Node node, Func<TMetadata> factory) where TMetadata : class, IAnalysisMetadata => Metadata.GetOrAddForNode(node, factory);
 
     /// <summary>
     /// Sets metadata of the specified type.
     /// </summary>
     /// <typeparam name="TMetadata">The type of metadata to set.</typeparam>
     /// <param name="metadata">The metadata instance to set.</param>
-    public void SetMetadata<TMetadata>(Node? node, TMetadata metadata) where TMetadata : class, IAnalysisMetadata => Metadata.Set(node, metadata);
+    public void SetMetadata<TMetadata>(Node node, TMetadata metadata) where TMetadata : class, IAnalysisMetadata => Metadata.SetForNode(node, metadata);
 
     /// <summary>
     /// Removes metadata of the specified type.

@@ -61,7 +61,7 @@ public class RuntimeContractMetadataTests {
         var domain = BuildDomain();
 
         var analysis = TestCatalogs.Analyze(domain);
-        var metadata = analysis.GetMetadata<RelationshipContractMetadata>(default);
+        var metadata = analysis.GetModuleMetadata<RelationshipContractMetadata>();
 
         await Assert.That(metadata).IsNotNull();
         await Assert.That(metadata!.Contracts.Count).IsEqualTo(1);

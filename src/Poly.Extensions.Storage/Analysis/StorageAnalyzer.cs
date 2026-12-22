@@ -1,8 +1,8 @@
-using Poly.DomainModeling.Analysis;
-using Poly.DomainModeling.Ontology;
-using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Meaning;
+using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.Extensions.Storage;
@@ -483,8 +483,8 @@ public sealed class StorageAnalyzer {
     /// <summary>The published requiredness of the navigation (<see cref="RelationshipContract.IsRequired"/>); the same
     /// fact computed from the relationship when no contracts were published (standalone use).</summary>
     private bool IsRequiredLink(Relationship rel) {
-        var contracts = (_context?.GetMetadata<RelationshipContractMetadata>(default)
-            ?? _analysis?.GetMetadata<RelationshipContractMetadata>(default))?.Contracts;
+        var contracts = (_context?.GetModuleMetadata<RelationshipContractMetadata>()
+            ?? _analysis?.GetModuleMetadata<RelationshipContractMetadata>())?.Contracts;
         return contracts is null
             ? rel.IsRequiredToOne()
             : contracts.Any(c => c.IsRequired

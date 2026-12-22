@@ -1,8 +1,8 @@
-using Poly.Extensions.Storage;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
+using Poly.Extensions.Storage;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
@@ -75,9 +75,13 @@ public class LoweringContextBoundaryTests {
     /// stopped before publishing it would. Every other bag still answers.
     /// </summary>
     sealed class BagOmittedProvider(INodeMetadataProvider inner, Type omitted) : INodeMetadataProvider {
-        public TMetadata? GetMetadata<TMetadata>(Node? node)
+        public TMetadata? GetMetadata<TMetadata>(Node node)
             where TMetadata : class, IAnalysisMetadata =>
             typeof(TMetadata) == omitted ? null : inner.GetMetadata<TMetadata>(node);
+
+        public TMetadata? GetModuleMetadata<TMetadata>()
+            where TMetadata : class, IAnalysisMetadata =>
+            typeof(TMetadata) == omitted ? null : inner.GetModuleMetadata<TMetadata>();
     }
 
     static Entity RequiredNameWidget() => new(

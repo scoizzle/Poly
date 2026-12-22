@@ -160,10 +160,10 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
             var leftStores = stores.Where(store => Contains(and.LeftHandValue, store.First)).ToList();
             var right = PlaceStores(context, and.RightHandValue, subst, rightStores);
             if (rightStores.Count > 0)
-                right = new Block([.. rightStores.Select(store => store.Store with { Id = NodeId.NewId() }), right]);
+                right = new Block([.. rightStores.Select(store => store.Store with { }), right]);
             var left = PlaceStores(context, and.LeftHandValue, subst, leftStores);
             if (leftStores.Count > 0)
-                left = new Block([.. leftStores.Select(store => store.Store with { Id = NodeId.NewId() }), left]);
+                left = new Block([.. leftStores.Select(store => store.Store with { }), left]);
             return Stamp(context, node, new And(left, right));
         }
         return Rebuild(context, node, subst);
@@ -327,7 +327,7 @@ public sealed class AvailableExpressionPass : INodeAnalyzer {
             LessThan l => new LessThan(Rebuild(context, l.LeftHandValue, subst), Rebuild(context, l.RightHandValue, subst)),
             LessThanOrEqual l => new LessThanOrEqual(Rebuild(context, l.LeftHandValue, subst), Rebuild(context, l.RightHandValue, subst)),
             ShiftRight s => new ShiftRight(Rebuild(context, s.LeftHandValue, subst), Rebuild(context, s.RightHandValue, subst)),
-            Assignment a => a with { Id = NodeId.NewId(), Destination = Rebuild(context, a.Destination, subst), Value = Rebuild(context, a.Value, subst) },
+            Assignment a => a with { Destination = Rebuild(context, a.Destination, subst), Value = Rebuild(context, a.Value, subst) },
             Block b => new Block(b.Nodes.Select(child => Rebuild(context, child, subst)).ToArray(), b.Variables),
             _ => node,
         };

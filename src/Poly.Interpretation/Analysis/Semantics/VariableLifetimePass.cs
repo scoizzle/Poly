@@ -1,21 +1,48 @@
-using Poly.Interpretation.Analysis.Semantics;
-using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
+using Poly.Interpretation.Analysis.Semantics;
 
 namespace Poly.Interpretation.Analysis;
 
-internal record VariableAnalysisMetadata(
-    Dictionary<Block, HashSet<Variable>> BlockScopes,
-    Dictionary<Variable, Variable?> VariableReferences,
-    Dictionary<Variable, Parameter> ParameterReferences,
-    Dictionary<Block, ScopeVertex> ScopeVertices,
-    Dictionary<Variable, Node> VariableDeclarationScope,
-    Dictionary<Variable, int> AssignmentCount,
-    HashSet<Variable> EscapedVariables,
-    HashSet<Variable> CapturedVariables,
-    HashSet<Parameter> CapturedParameters
+/// <summary>What the scope pass found in one tree. Published once, after the walk.</summary>
+internal sealed record VariableAnalysisMetadata(
+    IReadOnlyDictionary<Block, IReadOnlySet<Variable>> BlockScopes,
+    IReadOnlyDictionary<Variable, Variable?> VariableReferences,
+    IReadOnlyDictionary<Variable, Parameter> ParameterReferences,
+    IReadOnlyDictionary<Block, ScopeVertex> ScopeVertices,
+    IReadOnlyDictionary<Variable, Node> VariableDeclarationScope,
+    IReadOnlyDictionary<Variable, int> AssignmentCount,
+    IReadOnlySet<Variable> EscapedVariables,
+    IReadOnlySet<Variable> CapturedVariables,
+    IReadOnlySet<Parameter> CapturedParameters
 ) : IAnalysisMetadata;
+
+/// <summary>What the scope pass accumulates while it walks. Local to one <see cref="ScopeValidator"/> run:
+/// the published <see cref="VariableAnalysisMetadata"/> is the only way out.</summary>
+internal sealed class VariableAnalysisBuilder {
+    // Every Node carries a stable NodeId that participates in record
+    // equality, so these maps already distinguish a shadowed declaration
+    // from its outer namesake. Key by the node's identity (Id), not by
+    // name, and not by instance reference.
+    public Dictionary<Block, HashSet<Variable>> BlockScopes { get; } = [];
+    public Dictionary<Variable, Variable?> VariableReferences { get; } = [];
+    public Dictionary<Variable, Parameter> ParameterReferences { get; } = [];
+    public Dictionary<Block, ScopeVertex> ScopeVertices { get; } = [];
+    public Dictionary<Variable, Node> VariableDeclarationScope { get; } = [];
+    public Dictionary<Variable, int> AssignmentCount { get; } = [];
+    public HashSet<Variable> EscapedVariables { get; } = [];
+    public HashSet<Variable> CapturedVariables { get; } = new(ReferenceEqualityComparer.Instance);
+    public HashSet<Parameter> CapturedParameters { get; } = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The nodes that carry the published metadata: the roots and every bound variable.</summary>
+    public List<Node> Carriers { get; } = [];
+
+    public VariableAnalysisMetadata Build() => new(
+        BlockScopes.ToDictionary(static scope => scope.Key, static scope => (IReadOnlySet<Variable>)scope.Value),
+        VariableReferences, ParameterReferences, ScopeVertices, VariableDeclarationScope, AssignmentCount,
+        EscapedVariables, CapturedVariables, CapturedParameters);
+}
 
 /// <summary>Links a catch clause body to the synthetic declaration the bind pass
 /// created for its variable, so the type pass can stamp the exception type.</summary>
@@ -38,11 +65,11 @@ internal sealed record LambdaCaptureMetadata(
     IReadOnlyList<LambdaCaptureBinding> Bindings
 ) : IAnalysisMetadata;
 
-internal record ScopeVertex(Block Block, ScopeVertex? Parent, HashSet<Variable> Declared);
+internal sealed record ScopeVertex(Block Block, ScopeVertex? Parent, IReadOnlySet<Variable> Declared);
 
 /// <summary>Per-analysis mutable state threaded through recursive calls.</summary>
 internal sealed record ScopeState(
-    VariableAnalysisMetadata Meta,
+    VariableAnalysisBuilder Meta,
     List<Block> ScopeStack,
     // Names in scope, innermost last. Values are Variable declarations or
     // Parameter declarations — a parameter name registered for a lambda or method
@@ -58,37 +85,26 @@ internal sealed class ScopeValidator : INodeAnalyzer {
     public string PassName => Id;
     public void Analyze(AnalysisContext context, Node node) {
         var state = new ScopeState(
-            Meta: new(
-                BlockScopes: [],
-                // Every Node carries a stable NodeId that participates in record
-                // equality, so these maps already distinguish a shadowed declaration
-                // from its outer namesake. Key by the node's identity (Id), not by
-                // name, and not by instance reference.
-                VariableReferences: [],
-                ParameterReferences: [],
-                ScopeVertices: [],
-                VariableDeclarationScope: [],
-                AssignmentCount: [],
-                EscapedVariables: [],
-                CapturedVariables: new(ReferenceEqualityComparer.Instance),
-                CapturedParameters: new(ReferenceEqualityComparer.Instance)
-            ),
+            Meta: new(),
             ScopeStack: [],
             VariablesByName: [],
             EnclosingTypes: []
         );
-        // Stash the metadata on the root node so any consumer (e.g. lowering)
+        // The root node carries the metadata so any consumer (e.g. lowering)
         // can find it via analysis.GetMetadata<>(rootNode) or FindAnyVariable.
-        context.SetMetadata(node, state.Meta);
+        state.Meta.Carriers.Add(node);
         // A compilation unit's top-level statements are also compiled as their own
         // root (a block), so it must carry the same metadata as the unit.
         if (node is CompilationUnitNode { TopLevelStatements: { } topLevel })
             foreach (var statement in topLevel)
                 if (statement is Block topLevelBlock)
-                    context.SetMetadata(topLevelBlock, state.Meta);
+                    state.Meta.Carriers.Add(topLevelBlock);
 
         AnalyzeNode(context, state, node);
         LambdaCaptureCollector.Attach(context, node, state.Meta);
+        var published = state.Meta.Build();
+        foreach (var carrier in state.Meta.Carriers)
+            context.SetMetadata(carrier, published);
     }
 
     /// <summary>Analyze child nodes using the current state, NOT creating fresh
@@ -360,10 +376,10 @@ internal sealed class ScopeValidator : INodeAnalyzer {
     private void RegisterVariable(AnalysisContext context, ScopeState state, Variable variable, Block scope) {
         RegisterScopedVariable(context, state, variable);
 
-        var meta = GetOrCreateMetadata(context, state.Meta, variable);
-        if (!meta.BlockScopes.TryGetValue(scope, out var scopeVars)) {
+        state.Meta.Carriers.Add(variable);
+        if (!state.Meta.BlockScopes.TryGetValue(scope, out var scopeVars)) {
             scopeVars = [];
-            meta.BlockScopes[scope] = scopeVars;
+            state.Meta.BlockScopes[scope] = scopeVars;
         }
 
         scopeVars.Add(variable);
@@ -427,7 +443,7 @@ internal sealed class ScopeValidator : INodeAnalyzer {
             return;
         var definition = context.TypeSystem.Resolve(receiver.Name);
         if (definition is null
-            && context.GetMetadata<UnitTypeScope>(default)?.Candidates(receiver.Name) is { Count: > 1 } candidates) {
+            && context.GetState<UnitTypeScope>()?.Candidates(receiver.Name) is { Count: > 1 } candidates) {
             context.ReportError(receiver, UnitTypeScopeAnalyzer.AmbiguityMessage(receiver.Name, candidates));
             context.SetNodeReplacement(receiver, new NamedTypeReference(receiver.Name));
             return;
@@ -499,20 +515,17 @@ internal sealed class ScopeValidator : INodeAnalyzer {
 
         if (state.VariablesByName.TryGetValue(variable.Name, out var stack) && stack.Count > 0) {
             // The declaration edge is the only type source for a use; the type pass
-            // projects through it. Attach the shared bag to the use either way.
-            var metadata = GetOrCreateMetadata(context, state.Meta, variable);
+            // projects through it. The use carries the metadata either way.
+            state.Meta.Carriers.Add(variable);
             if (stack.Peek() is Variable declaration)
-                metadata.VariableReferences[variable] = declaration;
+                state.Meta.VariableReferences[variable] = declaration;
             else if (stack.Peek() is Parameter parameter)
-                metadata.ParameterReferences[variable] = parameter;
+                state.Meta.ParameterReferences[variable] = parameter;
         }
         else {
             context.ReportError(variable, $"Variable '{variable.Name}' is not declared in this scope");
         }
     }
-
-    private static VariableAnalysisMetadata GetOrCreateMetadata(AnalysisContext context, VariableAnalysisMetadata meta, Node node) =>
-        context.Metadata.GetOrAdd(node, () => meta);
 
     private static void MarkSubtreeEscaped(ScopeState state, Node? node) {
         if (node is Variable v) {

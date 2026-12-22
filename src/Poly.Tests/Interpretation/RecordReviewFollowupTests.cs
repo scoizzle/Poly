@@ -210,7 +210,7 @@ public class RecordReviewFollowupTests {
             ]);
         var ctx = Poly.AbstractSyntax.Analysis.AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         new Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzer().Analyze(ctx, color);
-        var source = ctx.GetMetadata<Poly.AbstractSyntax.Analysis.AstTypeRegistry>(default)!;
+        var source = ctx.GetState<Poly.AbstractSyntax.Analysis.AstTypeRegistry>()!;
         var program = new Poly.AbstractSyntax.Nodes.Add(
             new Poly.AbstractSyntax.Nodes.Member(new Poly.AbstractSyntax.Nodes.NamedTypeReference("Color", "Sample"), "Green"),
             new Poly.AbstractSyntax.Nodes.Constant(1L));
@@ -259,7 +259,7 @@ public class RecordReviewFollowupTests {
             ]);
         var ctx = Poly.AbstractSyntax.Analysis.AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         new Poly.AbstractSyntax.Analysis.TypeDefinitionNodeAnalyzer().Analyze(ctx, color);
-        var source = ctx.GetMetadata<Poly.AbstractSyntax.Analysis.AstTypeRegistry>(default)!;
+        var source = ctx.GetState<Poly.AbstractSyntax.Analysis.AstTypeRegistry>()!;
         var program = new Poly.AbstractSyntax.Nodes.Invoke(
             new Poly.AbstractSyntax.Nodes.Member(
                 new Poly.AbstractSyntax.Nodes.Member(new Poly.AbstractSyntax.Nodes.NamedTypeReference("Color", "Sample"), "Green"),

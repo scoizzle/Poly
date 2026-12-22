@@ -1,9 +1,9 @@
-using Poly.Extensions.Storage;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Queries;
+using Poly.Extensions.Storage;
 
 namespace Poly.Tests.DomainModeling.Analysis;
 
@@ -395,7 +395,7 @@ public class PipelineMergeMetadataTests {
         await Assert.That(structuralError).IsFalse();
 
         // DomainCatalogPass — DomainTypeLookupMetadata alias + resolved type refs
-        await Assert.That(analysis.GetMetadata<DomainTypeLookupMetadata>(default)).IsNotNull();
+        await Assert.That(analysis.GetModuleMetadata<DomainTypeLookupMetadata>()).IsNotNull();
 
         // RequiredPropertiesPass — RequiredPropertiesMetadata (per entity with policies)
         var customerEntity = domain.Types.OfType<Entity>().First(e => e.Name == "Customer");

@@ -22,6 +22,7 @@ public class PackagingContractTests {
         ["src/Poly.Demo/Poly.Demo.Web/Poly.Demo.Web.csproj"] = "Blazor demo host (Microsoft.NET.Sdk.Web)",
         ["src/Poly.IntegrationTests/Poly.IntegrationTests.csproj"] = "end-to-end test harness executable",
         ["src/Poly.RestApi/Poly.RestApi.csproj"] = "REST API demo host (Microsoft.NET.Sdk.Web)",
+        ["src/Poly.Samples.Fulfillment.Cli/Poly.Samples.Fulfillment.Cli.csproj"] = "sample CLI over the generated Fulfillment library",
         ["src/Poly.Tests/Poly.Tests.csproj"] = "TUnit test runner executable",
     };
 

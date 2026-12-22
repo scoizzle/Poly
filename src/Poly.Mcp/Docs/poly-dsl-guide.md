@@ -29,8 +29,8 @@
 > reuses the same file, and `poly_workspace(op:"close")` removes the files the workspace wrote.
 > Each result's text block is a prose summary (outcome, `workspace:` handle, findings, `next:`
 > calls, flattened data); the full envelope is in `structuredContent`.
-> `poly_check` findings carry the source `line`/`column` when the stored document's outline reaches
-> the element, the same position `poly_define` reports; `data.hints` lists the hints the summary
+> `poly_check` findings carry the source `line`/`column` that `poly_define` reports for the same
+> finding in the applied document; `data.hints` lists the hints the summary
 > counts (`data.hintCount` is the total, up to 20 are listed).
 
 ---

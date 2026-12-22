@@ -29,6 +29,7 @@
 		<ProjectReference Include="..\Poly.Extensions.CSharp.Roslyn\Poly.Extensions.CSharp.Roslyn.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.Dsl\Poly.Extensions.Dsl.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.Ingestion\Poly.Extensions.Ingestion.csproj" />
+		<ProjectReference Include="..\Poly.Extensions.PlSql\Poly.Extensions.PlSql.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.TestGeneration\Poly.Extensions.TestGeneration.csproj" />
 		<ProjectReference Include="..\Poly.Benchmarks\Poly.Benchmarks.csproj" />
 		<ProjectReference Include="..\Poly.Mcp\Poly.Mcp.csproj" />

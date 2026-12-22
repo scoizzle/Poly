@@ -36,6 +36,8 @@ src/Poly.Extensions.Storage/   Generic storage facet/analyzer/model/libraries an
 src/Poly.Tests/                Test suite (TUnit)
 src/Poly.Mcp/                  MCP tool surface (class library; the host is `poly mcp`)
 src/Poly.Benchmarks/           BenchmarkDotNet benchmarks
+src/Poly.Samples.Fulfillment/      Sample domain (fulfillment.poly) and the C# library `poly build` generates from it
+src/Poly.Samples.Fulfillment.Cli/  Sample command line over that library, with no domain rule of its own
 
 src/                       Extension packs
   Poly.Extensions.Product/  Product door set (packs + HTTP), the MCP catalog
@@ -151,6 +153,21 @@ logic; restore it and build its references first. Filter with `--implicit-only`,
 `--category <name>` and `--trait <name>`; `--json` prints one JSON document. The output always ends
 with what was not covered, whatever the filters. Exit codes: `0` complete, `1` usage, bad path or
 failed evaluation, `2` unexpected failure, `3` partial coverage.
+
+### Run the sample
+
+`src/Poly.Samples.Fulfillment.Cli` prices, submits, ships and cancels orders through the library generated
+from `fulfillment.poly`. It reads a JSON request from a file or `-` (stdin):
+
+```bash
+echo '{"customers":[{"code":"ACME","creditLimit":5000}],
+ "stock":[{"sku":"BOLT-10","unitPrice":2.5,"available":500}],
+ "orders":[{"reference":"SO-1","customer":"ACME","level":"Express","tracking":"1Z999",
+  "lines":[{"sku":"BOLT-10","quantity":10}],"steps":["submit","ship"]}]}' |
+  dotnet run --project src/Poly.Samples.Fulfillment.Cli -- - --format text
+```
+
+It exits `0` when every order is accepted, `1` when a domain rule rejects something, and `2` on bad input.
 
 ### Build and run
 

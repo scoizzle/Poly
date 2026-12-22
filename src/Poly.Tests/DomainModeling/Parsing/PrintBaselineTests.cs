@@ -50,7 +50,7 @@ public sealed class PrintBaselineTests {
     private const string HeaderPrefix = "##### ";
 
     /// <summary>The number of shipped <c>*.poly</c> files (git ls-files, 2026-11-13). Pinned: a new document is a visible edit.</summary>
-    internal const int ShippedPolyFiles = 42;
+    internal const int ShippedPolyFiles = 43;
 
     /// <summary>
     /// The documents that do not print today, by key, with the exact recorded status (the failure under each catalog tried).
@@ -385,7 +385,7 @@ public sealed class PrintBaselineTests {
         var withComments = ShippedDocuments()
             .Where(path => File.ReadAllLines(Path.Combine(root, path)).Any(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal)))
             .ToList();
-        await Assert.That(withComments.Count).IsEqualTo(12); // L-15a removed the demo library's stale comment (#677 ruling B)
+        await Assert.That(withComments.Count).IsEqualTo(13); // L-15a removed the demo library's stale comment (#677 ruling B)
 
         var frozen = Frozen().ToDictionary(e => e.Key, StringComparer.Ordinal);
         foreach (var path in withComments.Where(p => frozen["poly/" + p].Status == "printed"))

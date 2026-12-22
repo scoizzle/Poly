@@ -1,28 +1,4 @@
 # G-26b: PolyEdit results for the first node of each kind per valid document. P doc|kind|path|op<TAB>result. See EditSpliceBaselineTests.
-P	src/Poly.RestApi/library.poly|uses|uses:temporal|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
-P	src/Poly.RestApi/library.poly|uses|uses:temporal|remove	ok identical=- delta=-14 sha=1F57A0C49B63
-P	src/Poly.RestApi/library.poly|uses|uses:temporal|add	err EDIT_NAME_COLLISION
-P	src/Poly.RestApi/library.poly|enum|Genre|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
-P	src/Poly.RestApi/library.poly|enum|Genre|remove	ok identical=- delta=-47 sha=8BD2594619E0
-P	src/Poly.RestApi/library.poly|enum|Genre|add	err EDIT_NAME_COLLISION
-P	src/Poly.RestApi/library.poly|entity|Book|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
-P	src/Poly.RestApi/library.poly|entity|Book|remove	ok identical=- delta=-129 sha=BEB675088BD1
-P	src/Poly.RestApi/library.poly|entity|Book|add	err EDIT_NAME_COLLISION
-P	src/Poly.RestApi/library.poly|property|Book.Title|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
-P	src/Poly.RestApi/library.poly|property|Book.Title|remove	ok identical=- delta=-14 sha=E8DBDD47F914
-P	src/Poly.RestApi/library.poly|property|Book.Title|add	err EDIT_NAME_COLLISION
-P	src/Poly.RestApi/library.poly|navigation|Patron.loans|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
-P	src/Poly.RestApi/library.poly|navigation|Patron.loans|remove	ok identical=- delta=-32 sha=8994FA2ABF20
-P	src/Poly.RestApi/library.poly|navigation|Patron.loans|add	err EDIT_NAME_COLLISION
-P	src/Poly.RestApi/library.poly|policy|Patron.GoodStanding|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
-P	src/Poly.RestApi/library.poly|policy|Patron.GoodStanding|remove	ok identical=- delta=-46 sha=3B82394983BF
-P	src/Poly.RestApi/library.poly|policy|Patron.GoodStanding|add	err EDIT_NAME_COLLISION
-P	src/Poly.RestApi/library.poly|stage|Patron.Active|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
-P	src/Poly.RestApi/library.poly|stage|Patron.Active|remove	ok identical=- delta=-431 sha=69AD46375D51
-P	src/Poly.RestApi/library.poly|stage|Patron.Active|add	err EDIT_NAME_COLLISION
-P	src/Poly.RestApi/library.poly|action|Patron.Active.CheckOut|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
-P	src/Poly.RestApi/library.poly|action|Patron.Active.CheckOut|remove	ok identical=- delta=-229 sha=47D4239CE27D
-P	src/Poly.RestApi/library.poly|action|Patron.Active.CheckOut|add	err EDIT_NAME_COLLISION
 P	demo/live/checkout.poly|entity|Order|replace	ok identical=Y delta=0 sha=8E92DFA3FABA
 P	demo/live/checkout.poly|entity|Order|remove	ok identical=- delta=-106 sha=65E430F8E6AC
 P	demo/live/checkout.poly|entity|Order|add	err EDIT_NAME_COLLISION
@@ -827,6 +803,54 @@ P	docs/probes/smoke/smoke.poly|entity|Placeholder|add	err EDIT_NAME_COLLISION
 P	docs/probes/smoke/smoke.poly|property|Placeholder.Name|replace	ok identical=Y delta=0 sha=B2146230351C
 P	docs/probes/smoke/smoke.poly|property|Placeholder.Name|remove	ok identical=- delta=-13 sha=E0220FA0FB55
 P	docs/probes/smoke/smoke.poly|property|Placeholder.Name|add	err EDIT_NAME_COLLISION
+P	src/Poly.RestApi/library.poly|uses|uses:temporal|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
+P	src/Poly.RestApi/library.poly|uses|uses:temporal|remove	ok identical=- delta=-14 sha=1F57A0C49B63
+P	src/Poly.RestApi/library.poly|uses|uses:temporal|add	err EDIT_NAME_COLLISION
+P	src/Poly.RestApi/library.poly|enum|Genre|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
+P	src/Poly.RestApi/library.poly|enum|Genre|remove	ok identical=- delta=-47 sha=8BD2594619E0
+P	src/Poly.RestApi/library.poly|enum|Genre|add	err EDIT_NAME_COLLISION
+P	src/Poly.RestApi/library.poly|entity|Book|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
+P	src/Poly.RestApi/library.poly|entity|Book|remove	ok identical=- delta=-129 sha=BEB675088BD1
+P	src/Poly.RestApi/library.poly|entity|Book|add	err EDIT_NAME_COLLISION
+P	src/Poly.RestApi/library.poly|property|Book.Title|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
+P	src/Poly.RestApi/library.poly|property|Book.Title|remove	ok identical=- delta=-14 sha=E8DBDD47F914
+P	src/Poly.RestApi/library.poly|property|Book.Title|add	err EDIT_NAME_COLLISION
+P	src/Poly.RestApi/library.poly|navigation|Patron.loans|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
+P	src/Poly.RestApi/library.poly|navigation|Patron.loans|remove	ok identical=- delta=-32 sha=8994FA2ABF20
+P	src/Poly.RestApi/library.poly|navigation|Patron.loans|add	err EDIT_NAME_COLLISION
+P	src/Poly.RestApi/library.poly|policy|Patron.GoodStanding|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
+P	src/Poly.RestApi/library.poly|policy|Patron.GoodStanding|remove	ok identical=- delta=-46 sha=3B82394983BF
+P	src/Poly.RestApi/library.poly|policy|Patron.GoodStanding|add	err EDIT_NAME_COLLISION
+P	src/Poly.RestApi/library.poly|stage|Patron.Active|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
+P	src/Poly.RestApi/library.poly|stage|Patron.Active|remove	ok identical=- delta=-431 sha=69AD46375D51
+P	src/Poly.RestApi/library.poly|stage|Patron.Active|add	err EDIT_NAME_COLLISION
+P	src/Poly.RestApi/library.poly|action|Patron.Active.CheckOut|replace	ok identical=Y delta=0 sha=F43EF92DA1C2
+P	src/Poly.RestApi/library.poly|action|Patron.Active.CheckOut|remove	ok identical=- delta=-229 sha=47D4239CE27D
+P	src/Poly.RestApi/library.poly|action|Patron.Active.CheckOut|add	err EDIT_NAME_COLLISION
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|uses|uses:temporal|replace	ok identical=Y delta=0 sha=88EDDFA0C180
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|uses|uses:temporal|remove	err EDIT_NOT_ADDRESSABLE
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|uses|uses:temporal|add	err EDIT_NAME_COLLISION
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|enum|ServiceLevel|replace	ok identical=Y delta=0 sha=88EDDFA0C180
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|enum|ServiceLevel|remove	ok identical=- delta=-53 sha=74AB8DAC554C
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|enum|ServiceLevel|add	err EDIT_NAME_COLLISION
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|entity|Customer|replace	ok identical=Y delta=0 sha=88EDDFA0C180
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|entity|Customer|remove	ok identical=- delta=-288 sha=107360384667
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|entity|Customer|add	err EDIT_NAME_COLLISION
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|property|Customer.Code|replace	ok identical=Y delta=0 sha=88EDDFA0C180
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|property|Customer.Code|remove	ok identical=- delta=-27 sha=3E59797F3519
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|property|Customer.Code|add	err EDIT_NAME_COLLISION
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|action|Customer.Charge|replace	ok identical=Y delta=0 sha=88EDDFA0C180
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|action|Customer.Charge|remove	ok identical=- delta=-68 sha=92D85C6C74FC
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|action|Customer.Charge|add	err EDIT_NAME_COLLISION
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|policy|StockItem.NeedsReorder|replace	ok identical=Y delta=0 sha=88EDDFA0C180
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|policy|StockItem.NeedsReorder|remove	ok identical=- delta=-54 sha=49DA1901ADA4
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|policy|StockItem.NeedsReorder|add	err EDIT_NAME_COLLISION
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|navigation|Order.lines|replace	ok identical=Y delta=0 sha=88EDDFA0C180
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|navigation|Order.lines|remove	ok identical=- delta=-30 sha=BBF67BB076F7
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|navigation|Order.lines|add	err EDIT_NAME_COLLISION
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|stage|Order.Draft|replace	ok identical=Y delta=0 sha=88EDDFA0C180
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|stage|Order.Draft|remove	ok identical=- delta=-1038 sha=37038CE04415
+P	src/Poly.Samples.Fulfillment/fulfillment.poly|stage|Order.Draft|add	err EDIT_NAME_COLLISION
 P	sweep:entities|uses|uses:temporal|replace	ok identical=Y delta=0 sha=6FDD2E72C5B5
 P	sweep:entities|uses|uses:temporal|remove	err EDIT_NOT_ADDRESSABLE
 P	sweep:entities|uses|uses:temporal|add	err EDIT_NAME_COLLISION
@@ -875,9 +899,21 @@ P	sweep:effects|action|X.Go|add	err EDIT_NAME_COLLISION
 P	sweep:effects|policy|Y.Ok|replace	ok identical=Y delta=0 sha=2F29736B996B
 P	sweep:effects|policy|Y.Ok|remove	ok identical=- delta=-23 sha=2D20B515B128
 P	sweep:effects|policy|Y.Ok|add	err EDIT_NAME_COLLISION
-P	sweep:toplevel|unknown|a|replace	err EDIT_NOT_ADDRESSABLE
-P	sweep:toplevel|unknown|a|remove	err EDIT_NOT_ADDRESSABLE
-P	sweep:toplevel|unknown|a|add	err EDIT_BAD_SNIPPET
+P	sweep:toplevel|value|V|replace	ok identical=Y delta=0 sha=33D03CB0EFAE
+P	sweep:toplevel|value|V|remove	ok identical=- delta=-31 sha=513E12530745
+P	sweep:toplevel|value|V|add	err EDIT_NAME_COLLISION
+P	sweep:toplevel|contract|C|replace	ok identical=Y delta=0 sha=33D03CB0EFAE
+P	sweep:toplevel|contract|C|remove	ok identical=- delta=-107 sha=9F282021FC4A
+P	sweep:toplevel|contract|C|add	err EDIT_NAME_COLLISION
+P	sweep:toplevel|entity|X|replace	ok identical=Y delta=0 sha=33D03CB0EFAE
+P	sweep:toplevel|entity|X|remove	ok identical=- delta=-68 sha=538C1BA494A1
+P	sweep:toplevel|entity|X|add	err EDIT_NAME_COLLISION
+P	sweep:toplevel|action|X.Go|replace	ok identical=Y delta=0 sha=33D03CB0EFAE
+P	sweep:toplevel|action|X.Go|remove	ok identical=- delta=-24 sha=9AA6097C419A
+P	sweep:toplevel|action|X.Go|add	err EDIT_NAME_COLLISION
+P	sweep:toplevel|bind|B|replace	ok identical=Y delta=0 sha=33D03CB0EFAE
+P	sweep:toplevel|bind|B|remove	ok identical=- delta=-20 sha=3912D3756DAE
+P	sweep:toplevel|bind|B|add	err EDIT_NAME_COLLISION
 P	sweep:expressions|uses|uses:temporal|replace	ok identical=Y delta=0 sha=9C7B8B6E5806
 P	sweep:expressions|uses|uses:temporal|remove	err EDIT_NOT_ADDRESSABLE
 P	sweep:expressions|uses|uses:temporal|add	err EDIT_NAME_COLLISION

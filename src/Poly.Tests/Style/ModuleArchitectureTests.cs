@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 using Poly.Tests.TestHelpers;
+
 using static Poly.Tests.TestHelpers.ProjectExecutables;
 
 namespace Poly.Tests.Style;
@@ -44,7 +45,7 @@ public class ModuleArchitectureTests {
         string[] core = ["Grammar", "Introspection", "AbstractSyntax", "Interpretation", "DomainModeling"];
         string[] extensions = [
             "CSharp", "Dsl", "Storage", "Storage.Sqlite", "Storage.SqlServer", "Storage.MySql",
-            "TestGeneration", "Product", "Http", "Posix", "Ingestion",
+            "TestGeneration", "Product", "Http", "Posix", "Ingestion", "PlSql",
         ];
         static HashSet<string> Edges(params string[] targets) => new(targets, StringComparer.Ordinal);
         HashSet<string> AllBelow(params string[] extra) => Edges([.. core, .. extensions, .. extra]);
@@ -74,6 +75,8 @@ public class ModuleArchitectureTests {
             ["Ingestion"] = Edges("Introspection", "AbstractSyntax", "Interpretation", "Ingestion"),
             // The one module that may use the C# compiler; only a composition root or a test reaches it.
             ["CSharp.Roslyn"] = Edges("Introspection", "AbstractSyntax", "Interpretation", "CSharp", "Ingestion", "CSharp.Roslyn"),
+            // Oracle's types and conversions: a leaf over the core, which the PL/SQL front end is built on.
+            ["PlSql"] = Edges("Introspection", "AbstractSyntax", "Interpretation", "PlSql"),
             ["Compile"] = AllBelow("Verification", "Compile"),
             ["Mcp"] = AllBelow("Verification", "Compile", "Mcp"),
             ["Root"] = AllBelow("CSharp.Roslyn", "Verification", "Compile", "Mcp", "Root"),
@@ -660,24 +663,46 @@ public class ModuleArchitectureTests {
     }
 
     [Test]
-    public async Task Guard_IngestionReferencesOnlyCoreModules_NoRoslynNoSqlite() {
-        var ingestion = SolutionProjects().Single(project => project.Name == "Poly.Extensions.Ingestion");
+    public async Task Guard_IngestionReferencesOnlyCoreModules_NoRoslynNoSqlite() =>
+        await AssertReferencesOnlyCoreModules(typeof(Poly.Extensions.Ingestion.IngestResult).Assembly);
+
+    [Test]
+    public async Task Guard_PlSqlReferencesOnlyCoreModules_NoRoslynNoSqlite() =>
+        await AssertReferencesOnlyCoreModules(typeof(Poly.Extensions.PlSql.OracleTypeSystem).Assembly);
+
+    [Test]
+    public async Task Guard_PlSqlIsALeaf_NoCoreModuleOrExtensionReferencesIt() {
+        string[] above = ["PlSql", "Compile", "Mcp", "Root", "Benchmarks", "Demo", "Tests"];
+        await Assert.That(AllowedEdges.Where(static edge => edge.Value.Contains("PlSql")).Select(static edge => edge.Key))
+            .IsEquivalentTo(above);
+        foreach (var name in new[] { "Poly.Introspection", "Poly.Interpretation", "Poly.DomainModeling", "Poly.Extensions.Ingestion", "Poly.Extensions.CSharp" }) {
+            var probe = $"{name}/PlSqlProbe.cs";
+            var violations = ScanProject(SolutionProjects().Single(project => project.Name == name), new Dictionary<string, string>(StringComparer.Ordinal) {
+                [probe] = $"using Poly.Extensions.PlSql;\nnamespace {name};\ninternal sealed class PlSqlProbe {{ private OracleTypeSystem? _types; }}\n",
+            });
+            await Assert.That(violations.ContainsKey(probe)).IsTrue().Because($"{probe}: only a host may reference PlSql");
+        }
+    }
+
+    private static async Task AssertReferencesOnlyCoreModules(Assembly assembly) {
+        var name = assembly.GetName().Name!;
+        var leaf = SolutionProjects().Single(project => project.Name == name);
         var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
-            ["Poly.Extensions.Ingestion/CSharpProbe.cs"] =
-                "using Poly.Extensions.CSharp;\nnamespace Poly.Extensions.Ingestion;\ninternal sealed class CSharpProbe { private CSharpTypeSystem? _types; }\n",
-            ["Poly.Extensions.Ingestion/SqliteProbe.cs"] =
-                "using Poly.Extensions.Storage.Sqlite;\nnamespace Poly.Extensions.Ingestion;\ninternal sealed class SqliteProbe { private SqliteLibrary? _library; }\n",
-            ["Poly.Extensions.Ingestion/DomainProbe.cs"] =
-                "using Poly.DomainModeling.Ontology;\nnamespace Poly.Extensions.Ingestion;\ninternal sealed class DomainProbe { private Domain? _domain; }\n",
-            ["Poly.Extensions.Ingestion/HostProbe.cs"] =
-                "namespace Poly.Extensions.Ingestion;\ninternal sealed class HostProbe { private Poly.Compilation.HostCompilation? _host; }\n",
+            [$"{name}/CSharpProbe.cs"] =
+                $"using Poly.Extensions.CSharp;\nnamespace {name};\ninternal sealed class CSharpProbe {{ private CSharpTypeSystem? _types; }}\n",
+            [$"{name}/SqliteProbe.cs"] =
+                $"using Poly.Extensions.Storage.Sqlite;\nnamespace {name};\ninternal sealed class SqliteProbe {{ private SqliteLibrary? _library; }}\n",
+            [$"{name}/DomainProbe.cs"] =
+                $"using Poly.DomainModeling.Ontology;\nnamespace {name};\ninternal sealed class DomainProbe {{ private Domain? _domain; }}\n",
+            [$"{name}/HostProbe.cs"] =
+                $"namespace {name};\ninternal sealed class HostProbe {{ private Poly.Compilation.HostCompilation? _host; }}\n",
         };
-        var violations = ScanProject(ingestion, probes);
+        var violations = ScanProject(leaf, probes);
         foreach (var probe in probes.Keys)
-            await Assert.That(violations.ContainsKey(probe)).IsTrue().Because($"{probe}: Ingestion references only core modules");
+            await Assert.That(violations.ContainsKey(probe)).IsTrue().Because($"{probe}: {name} references only core modules");
 
         // The project's own packages: build-time analyzers only, so nothing flows to a consumer.
-        var packages = XDocument.Load(ingestion.FullPath).Descendants("PackageReference")
+        var packages = XDocument.Load(leaf.FullPath).Descendants("PackageReference")
             .Where(reference => (string?)reference.Attribute("PrivateAssets") != "all"
                 || ((string?)reference.Attribute("Include"))?.EndsWith("Analyzers", StringComparison.Ordinal) != true)
             .Select(reference => (string?)reference.Attribute("Include"));
@@ -685,9 +710,9 @@ public class ModuleArchitectureTests {
 
         // The compiled closure: Poly core assemblies and the BCL, never a compiler or a database driver.
         var seen = new SortedSet<string>(StringComparer.Ordinal);
-        var pending = new Queue<System.Reflection.Assembly>([typeof(Poly.Extensions.Ingestion.IngestResult).Assembly]);
-        while (pending.TryDequeue(out var assembly)) {
-            foreach (var reference in assembly.GetReferencedAssemblies()) {
+        var pending = new Queue<System.Reflection.Assembly>([assembly]);
+        while (pending.TryDequeue(out var next)) {
+            foreach (var reference in next.GetReferencedAssemblies()) {
                 if (seen.Add(reference.Name!) && reference.Name!.StartsWith("Poly.", StringComparison.Ordinal))
                     pending.Enqueue(System.Reflection.Assembly.Load(reference));
             }
@@ -871,8 +896,12 @@ public class ModuleArchitectureTests {
                 .Because($"canonical word '{word}' resolves to itself");
         }
         var aliases = new Dictionary<string, string>(StringComparer.Ordinal) {
-            ["String"] = "Text", ["Int"] = "Number", ["Int64"] = "Number", ["Bool"] = "Boolean",
-            ["Double"] = "Float", ["Guid"] = "Uuid",
+            ["String"] = "Text",
+            ["Int"] = "Number",
+            ["Int64"] = "Number",
+            ["Bool"] = "Boolean",
+            ["Double"] = "Float",
+            ["Guid"] = "Uuid",
         };
         foreach (var (alias, word) in aliases)
             await Assert.That(map.Resolve(alias)).IsEqualTo(word).Because($"alias '{alias}' resolves to '{word}'");
@@ -1204,7 +1233,8 @@ public class ModuleArchitectureTests {
             if (member.FullPath == project.FullPath) {
                 foreach (var (logicalPath, text) in ownSources)
                     files.Add((logicalPath, text));
-            } else {
+            }
+            else {
                 foreach (var file in SourceFiles(member.Directory))
                     files.Add((LogicalPath(file), File.ReadAllText(file)));
             }
@@ -1230,7 +1260,8 @@ public class ModuleArchitectureTests {
                         prefix = prefix.Length == 0 ? segment : prefix + "." + segment;
                         namespaces.Add(prefix);
                     }
-                } else if (currentNamespace.Length > 0) {
+                }
+                else if (currentNamespace.Length > 0) {
                     if (!types.TryGetValue(currentNamespace, out var names))
                         types[currentNamespace] = names = new HashSet<string>(StringComparer.Ordinal);
                     names.Add(name);
@@ -1393,13 +1424,15 @@ public class ModuleArchitectureTests {
         "Poly.Extensions.Http" => "Http",
         "Poly.Extensions.Posix" => "Posix",
         "Poly.Extensions.Ingestion" => "Ingestion",
+        "Poly.Extensions.PlSql" => "PlSql",
         "Poly.Verification" => "Verification",
         "Poly.Mcp" => "Mcp",
         "Poly.Compilation" => "Compile",
         "Poly" => "Root",
         "Poly.Tests" or "Poly.IntegrationTests" => "Tests",
         "Poly.Benchmarks" => "Benchmarks",
-        "Poly.Demo" or "Poly.Demo.Shared" or "Poly.Demo.Web" or "Poly.RestApi" => "Demo",
+        "Poly.Demo" or "Poly.Demo.Shared" or "Poly.Demo.Web" or "Poly.RestApi"
+            or "Poly.Samples.Fulfillment" or "Poly.Samples.Fulfillment.Cli" => "Demo",
         _ => null,
     };
 
@@ -1435,6 +1468,7 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly.Extensions.Http/", StringComparison.Ordinal)) return "Http";
         if (logicalPath.StartsWith("Poly.Extensions.Posix/", StringComparison.Ordinal)) return "Posix";
         if (logicalPath.StartsWith("Poly.Extensions.Ingestion/", StringComparison.Ordinal)) return "Ingestion";
+        if (logicalPath.StartsWith("Poly.Extensions.PlSql/", StringComparison.Ordinal)) return "PlSql";
         if (logicalPath.StartsWith("Poly.Verification/", StringComparison.Ordinal)) return "Verification";
         if (logicalPath.StartsWith("Poly.Interpretation/", StringComparison.Ordinal)) return "Interpretation";
         if (logicalPath.StartsWith("Poly.DomainModeling/", StringComparison.Ordinal)) return "DomainModeling";
@@ -1446,7 +1480,9 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly/", StringComparison.Ordinal)) return "Root";
         if (logicalPath.StartsWith("Poly.Benchmarks/", StringComparison.Ordinal)) return "Benchmarks";
         if (logicalPath.StartsWith("Poly.Demo/", StringComparison.Ordinal)
-            || logicalPath.StartsWith("Poly.RestApi/", StringComparison.Ordinal)) return "Demo";
+            || logicalPath.StartsWith("Poly.RestApi/", StringComparison.Ordinal)
+            || logicalPath.StartsWith("Poly.Samples.Fulfillment/", StringComparison.Ordinal)
+            || logicalPath.StartsWith("Poly.Samples.Fulfillment.Cli/", StringComparison.Ordinal)) return "Demo";
         if (logicalPath.StartsWith("Poly.Tests/", StringComparison.Ordinal)
             || logicalPath.StartsWith("Poly.IntegrationTests/", StringComparison.Ordinal)) return "Tests";
         return null;
@@ -1465,6 +1501,7 @@ public class ModuleArchitectureTests {
         if (NamespaceIs(namespaceName, "Poly.Extensions.Http")) return "Http";
         if (NamespaceIs(namespaceName, "Poly.Extensions.Posix")) return "Posix";
         if (NamespaceIs(namespaceName, "Poly.Extensions.Ingestion")) return "Ingestion";
+        if (NamespaceIs(namespaceName, "Poly.Extensions.PlSql")) return "PlSql";
         if (NamespaceIs(namespaceName, "Poly.Verification")) return "Verification";
         if (NamespaceIs(namespaceName, "Poly.Grammar")) return "Grammar";
         if (NamespaceIs(namespaceName, "Poly.Introspection")) return "Introspection";

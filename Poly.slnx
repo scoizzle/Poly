@@ -15,6 +15,7 @@
     <Project Path="src/Poly.Extensions.CSharp.Roslyn/Poly.Extensions.CSharp.Roslyn.csproj" />
     <Project Path="src/Poly.Extensions.Dsl/Poly.Extensions.Dsl.csproj" />
     <Project Path="src/Poly.Extensions.Ingestion/Poly.Extensions.Ingestion.csproj" />
+    <Project Path="src/Poly.Extensions.PlSql/Poly.Extensions.PlSql.csproj" />
     <Project Path="src/Poly.Extensions.Storage/Poly.Extensions.Storage.csproj" />
     <Project Path="src/Poly.Extensions.Storage.MySql/Poly.Extensions.Storage.MySql.csproj" />
     <Project Path="src/Poly.Extensions.Storage.SqlServer/Poly.Extensions.Storage.SqlServer.csproj" />
@@ -29,6 +30,8 @@
     <Project Path="src/Poly.Extensions.Posix/Poly.Extensions.Posix.csproj" />
     <Project Path="src/Poly.Extensions.Product/Poly.Extensions.Product.csproj" />
     <Project Path="src/Poly.RestApi/Poly.RestApi.csproj" />
+    <Project Path="src/Poly.Samples.Fulfillment/Poly.Samples.Fulfillment.csproj" />
+    <Project Path="src/Poly.Samples.Fulfillment.Cli/Poly.Samples.Fulfillment.Cli.csproj" />
     <Project Path="src/Poly.Tests/Poly.Tests.csproj" />
     <Project Path="src/Poly/Poly.csproj" />
   </Folder>

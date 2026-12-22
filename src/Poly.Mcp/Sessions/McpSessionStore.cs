@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 using Poly.AbstractSyntax.Analysis;
+using Poly.Compilation;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
@@ -30,7 +31,8 @@ internal sealed record McpSessionState(
     long Revision,
     DomainSession Modeling,
     McpSessionCatalog Catalog,
-    string? SourceText = null
+    string? SourceText = null,
+    IReadOnlyList<CompileDiagnostic>? SourceDiagnostics = null
 ) {
     private readonly Lock _executorGate = new();
     private ModuleInstanceExecutor? _executor;
@@ -307,10 +309,12 @@ internal sealed class McpSessionStore(
     /// Used by <c>apply_dsl</c> to replace the session with a freshly-parsed domain.
     /// <paramref name="modeling"/> is the ForSource session; required so a <c>uses</c>
     /// change does not re-open against Core.
+    /// <paramref name="diagnostics"/> are the compile's findings placed in <paramref name="sourceText"/>.
     /// </summary>
     public bool Replace(
         string sessionId, Domain domain, AnalysisResult? analysis, DomainSession modeling,
-        string? sourceText = null, long? expectedRevision = null) {
+        string? sourceText = null, long? expectedRevision = null,
+        IReadOnlyList<CompileDiagnostic>? diagnostics = null) {
         if (string.IsNullOrWhiteSpace(sessionId))
             throw new ArgumentException("Session ID is required.", nameof(sessionId));
         ArgumentNullException.ThrowIfNull(modeling);
@@ -329,7 +333,8 @@ internal sealed class McpSessionStore(
                 current.Revision + 1,
                 modeling.WithDomain(domain),
                 current.Catalog,
-                sourceText);
+                sourceText,
+                diagnostics);
             return true;
         }
     }

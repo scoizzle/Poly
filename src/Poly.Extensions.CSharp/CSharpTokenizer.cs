@@ -22,6 +22,9 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
 
     public CSharpTokenizer(string text) => _text = text ?? throw new ArgumentNullException(nameof(text));
 
+    /// <summary>Scans text cut from a larger source, whose first character is at line/col there.</summary>
+    internal CSharpTokenizer(string text, int line, int col) : this(text) => (_line, _col) = (line, col);
+
     /// <summary>Comments seen so far, in source order. Complete after <see cref="Prime"/>.</summary>
     public IReadOnlyList<CSharpComment> Comments => _comments;
 
@@ -36,6 +39,12 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
     public override bool EndOfStream(CSharpTokenKind kind) => kind == CSharpTokenKind.EndOfFile;
 
     protected override CSharpToken ScanNextToken() {
+        // The token text is the decoded value, so only the scan position gives the source end.
+        var token = ScanToken();
+        return token with { EndLine = _line, EndCol = _col };
+    }
+
+    private CSharpToken ScanToken() {
         SkipTrivia();
 
         if (_pos >= _text.Length)

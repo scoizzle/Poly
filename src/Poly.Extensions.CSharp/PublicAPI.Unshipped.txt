@@ -89,3 +89,7 @@ Poly.Extensions.CSharp.EmitRefusal.Catalog.get -> Poly.DomainModeling.Compile.Ar
 Poly.Extensions.CSharp.EmitRefusal.Catalog.init -> void
 static Poly.Extensions.CSharp.DomainSessionEmitExtensions.EmitToCatalog(this Poly.DomainModeling.Compile.DomainSession! session, Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> Poly.Extensions.CSharp.EmitResult!
 static Poly.Extensions.CSharp.DomainSessionEmitExtensions.PrintSingleUnit(this Poly.DomainModeling.Compile.DomainSession! session, Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis, Poly.DomainModeling.Compile.ArtifactCatalog! catalog) -> Poly.Extensions.CSharp.SingleUnitResult
+Poly.Extensions.CSharp.CSharpToken.EndCol.get -> int
+Poly.Extensions.CSharp.CSharpToken.EndCol.init -> void
+Poly.Extensions.CSharp.CSharpToken.EndLine.get -> int
+Poly.Extensions.CSharp.CSharpToken.EndLine.init -> void

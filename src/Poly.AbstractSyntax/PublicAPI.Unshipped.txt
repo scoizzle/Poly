@@ -1936,16 +1936,27 @@ Poly.AbstractSyntax.SourceLocation
 Poly.AbstractSyntax.SourceLocation.Column.get -> int
 Poly.AbstractSyntax.SourceLocation.Column.init -> void
 Poly.AbstractSyntax.SourceLocation.Deconstruct(out int Line, out int Column) -> void
+Poly.AbstractSyntax.SourceLocation.Deconstruct(out int Line, out int Column, out int EndLine, out int EndColumn, out int Document) -> void
+Poly.AbstractSyntax.SourceLocation.Document.get -> int
+Poly.AbstractSyntax.SourceLocation.Document.init -> void
+Poly.AbstractSyntax.SourceLocation.EndColumn.get -> int
+Poly.AbstractSyntax.SourceLocation.EndColumn.init -> void
+Poly.AbstractSyntax.SourceLocation.EndLine.get -> int
+Poly.AbstractSyntax.SourceLocation.EndLine.init -> void
 Poly.AbstractSyntax.SourceLocation.Equals(Poly.AbstractSyntax.SourceLocation other) -> bool
+Poly.AbstractSyntax.SourceLocation.HasDocument.get -> bool
+Poly.AbstractSyntax.SourceLocation.HasEndPosition.get -> bool
 Poly.AbstractSyntax.SourceLocation.Line.get -> int
 Poly.AbstractSyntax.SourceLocation.Line.init -> void
 Poly.AbstractSyntax.SourceLocation.SourceLocation() -> void
-Poly.AbstractSyntax.SourceLocation.SourceLocation(int Line, int Column) -> void
+Poly.AbstractSyntax.SourceLocation.SourceLocation(int Line, int Column, int EndLine = 0, int EndColumn = 0, int Document = 0) -> void
+Poly.AbstractSyntax.SourceLocation.SpanTo(Poly.AbstractSyntax.SourceLocation end) -> Poly.AbstractSyntax.SourceLocation
+Poly.AbstractSyntax.SourceLocation.WithDocument(int document) -> Poly.AbstractSyntax.SourceLocation
 override Poly.AbstractSyntax.SourceLocation.GetHashCode() -> int
 static Poly.AbstractSyntax.SourceLocation.operator !=(Poly.AbstractSyntax.SourceLocation left, Poly.AbstractSyntax.SourceLocation right) -> bool
 static Poly.AbstractSyntax.SourceLocation.operator ==(Poly.AbstractSyntax.SourceLocation left, Poly.AbstractSyntax.SourceLocation right) -> bool
 ~override Poly.AbstractSyntax.SourceLocation.Equals(object obj) -> bool
-~override Poly.AbstractSyntax.SourceLocation.ToString() -> string
+override Poly.AbstractSyntax.SourceLocation.ToString() -> string!
 Poly.AbstractSyntax.Analysis.AnalysisContext.GetMetadata<TMetadata>(Poly.AbstractSyntax.Node! node) -> TMetadata?
 Poly.AbstractSyntax.Analysis.AnalysisContext.GetModuleMetadata<TMetadata>() -> TMetadata?
 Poly.AbstractSyntax.Analysis.AnalysisContext.GetOrAddState<TState>(System.Func<TState!>! factory) -> TState!

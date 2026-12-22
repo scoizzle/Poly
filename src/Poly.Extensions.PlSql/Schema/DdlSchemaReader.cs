@@ -112,7 +112,7 @@ internal sealed class DdlSchemaReader(OracleLengthSemantics session) {
                 case PlSqlTokenKind.LeftParen: depth++; break;
                 case PlSqlTokenKind.RightParen: depth--; break;
                 case PlSqlTokenKind.Create or PlSqlTokenKind.Alter or PlSqlTokenKind.Drop when isDdl && !isProgram
-                    && (At(i + 1).Kind == PlSqlTokenKind.Table || (depth <= 0 && At(i).Kind != PlSqlTokenKind.Drop)):
+                    && (At(i + 1).Kind is PlSqlTokenKind.Table or PlSqlTokenKind.View || (IsWord(i + 1, "MATERIALIZED") && At(i + 2).Kind == PlSqlTokenKind.View) || (depth <= 0 && At(i).Kind != PlSqlTokenKind.Drop)):
                     return i;
                 case PlSqlTokenKind.Identifier when isDdl && !isProgram && depth <= 0 && IsRenameOrFlashback(i):
                     return i;
@@ -233,11 +233,9 @@ internal sealed class DdlSchemaReader(OracleLengthSemantics session) {
         }
         if (At(at).Kind != PlSqlTokenKind.Table || TableAt(SkipIfExists(at + 1), out var next) is not { } name)
             return;
-        if (name.HidesOwner) {
-            _objects[name.Key] = null;
-            return;
-        }
-        var table = ReadColumns(next) is { } columns ? new SchemaTable(name.Owner, name.Name, [.. columns]) : null;
+        var table = !name.HidesOwner && ReadColumns(next) is { } columns ? new SchemaTable(name.Owner, name.Name, [.. columns]) : null;
+        if (table is null)
+            _changed.Add(name.Key);
         if (!_objects.TryGetValue(name.Key, out var current)) {
             _objects.Add(name.Key, table);
             if (table is not null)

@@ -2313,10 +2313,16 @@ such an action answers as the simulator does. A link that is empty in the databa
 skips it. The host always also loads the entity's own collections and single links, whether or not the action reads them,
 and the loads may include more than the action reads (an over-load never changes an answer).
 
-Limits. A handler that watches a **stored** entity's later transition does not fire over HTTP (#560), though it does in the
-simulator: the host never wires an entity's subscribers after loading it, so an action's `when` effects on another entity
-run in a generated app only for subscribers registered in the same request. An action the generator cannot follow is
-**refused when the app is generated** (`poly` exits non-zero, naming the action), never served with less than it reads: an action the generator cannot follow, for example a `when` handler chain that keeps registering subscribers (a handler that creates a child which registers the same owner again). Create routes (the POST of a root) read no stored link.
+A `when` handler fires over HTTP on every route whose effects can move an entity into a stage the handler watches: a root
+or nested action route, an action that transitions other entities (through a link, a `for`, an `invoke` or an entity-typed
+parameter), and a create whose initial stage has an entry effect. Before the module runs, the host looks up the stored
+entities that watch what the action can transition, with everything their handlers read, and follows the handlers those
+handlers fire. The watched entity needs no navigation back to its watcher.
+
+Limits. An action the generator cannot follow is **refused when the app is generated** (`poly` exits non-zero, naming the
+action), never served with less than it reads: for example a `when` handler chain that keeps registering subscribers (a
+handler that creates a child which registers the same owner again). A create route (the POST of a root) loads stored
+links only for the `when` handlers its entry effects can fire.
 
 ### HTTP reads: what a `GET` returns (`uses http`)
 
@@ -2543,12 +2549,6 @@ What the id does not cover, and what that costs:
 - **`==` on a value type** (simulator): it compares the JSON text of an argument payload, so equal values with their
   fields in another order, or `2` against `2.0` in a `Decimal` field, are unequal there; the generated C# is right.
   Removed by X-06.
-- **`when` handlers over HTTP** (generated app): a handler fires only when its subscriber was registered in the same
-  request. A handler that watches a stored entity's later transition does not fire, though it does in the simulator. It
-  is the first item of the next release (#560). The shipped actions it affects are crm `Opportunity.Win` and
-  `Ticket.Close` (to `Account`), hotel `ReleaseSection` and `ReleaseHall` (to `Guest`), university `Enrollment.Drop`,
-  `Enrollment.Complete` and `Enrollment.Confirm`, grep `Line` Marked and `Source` Scanned, and the library loans
-  Returned.
 - **The library demo's `Overdue` stage** has no transition into it (DMSS007), so `when loans Overdue` cannot fire on any
   host. This is a defect of the demo document, not of a host; the document's author removes it.
 - **No `id` in a `GET` for an entity without a natural key** (generated app): such an entity has no `id` in its JSON
@@ -2585,7 +2585,7 @@ What the id does not cover, and what that costs:
 - **Only SQLite** is checked at startup, and only SQLite was probed for delete behaviour (`OnDelete(Restrict)` on a
   required link, cascade on owned parts).
 - **An action the generator cannot follow**, such as a `when` handler chain that keeps registering subscribers, is
-  refused when the app is generated, not served (#560).
+  refused when the app is generated, not served.
 - **Enum members and stage names** are stored as integers by declaration order: inserting, reordering or removing one
   re-labels stored rows with no error (see *Databases*). No check exists in this release, and no row removes it: there
   are no migrations.

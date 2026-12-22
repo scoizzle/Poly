@@ -723,6 +723,37 @@ public partial class MinimalApiGeneratorTests {
     }
 
     [Test]
+    public async Task Generate_WatcherRestore_CompilesWithEntitiesNamedLikeItsTypes() {
+        const string poly = """
+            domain Clash
+            EF: entity {
+              Code: Text unique
+              Open: stage { Fire: action { transition to Done } }
+              Done: stage { }
+            }
+            Queue: entity {
+              Code: Text unique
+              Seen: Number default(0)
+              efs: many EF
+              sets: many HashSet
+              when efs Done { assign Seen to Seen + 1 }
+              when sets Done { assign Seen to Seen + 1 }
+            }
+            HashSet: entity {
+              Code: Text unique
+              Open: stage { Fire: action { transition to Done } }
+              Done: stage { }
+            }
+            """;
+
+        var http = CompilerWithHttpHost().Compile(poly, CompileMode.All, DbmsPack.Sqlite);
+
+        await Assert.That(http.Success).IsTrue();
+        await Assert.That(http.Files!.Single(f => f.FileName == "Program.cs").Source).Contains("RestoreSubscribersAsync(db, ");
+        await Assert.That(CompileHost(http.Files!)).IsEmpty();
+    }
+
+    [Test]
     public async Task EnumNamedLikeAnImportedBclType_HostQualifiesEveryReferenceAndCompiles() {
         // typeof(DayOfWeek) in [EnumDataType] and the seed DayOfWeek.Mon must be qualified like the property type.
         const string poly = """

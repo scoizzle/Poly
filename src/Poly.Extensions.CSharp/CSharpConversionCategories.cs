@@ -18,24 +18,24 @@ internal sealed class CSharpConversionCategories : IConversionCategoryRule {
         ArgumentNullException.ThrowIfNull(system);
         var (source, target) = (conversion.SourceType, conversion.TargetType);
         return conversion.Kind switch {
-            ConversionKind.Identity => ("csharp.identity", ConversionTraits.None),
-            ConversionKind.ReferenceOrBoxing => (IsValue(source) ? "csharp.boxing" : "csharp.reference", ConversionTraits.None),
+            ConversionKind.Identity => (CSharpConversionNames.Identity, ConversionTraits.None),
+            ConversionKind.ReferenceOrBoxing => (IsValue(source) ? CSharpConversionNames.Boxing : CSharpConversionNames.Reference, ConversionTraits.None),
             ConversionKind.ExplicitReference =>
-                (IsValue(target) ? "csharp.unboxing" : "csharp.reference.explicit", ConversionTraits.MayFail),
-            ConversionKind.NullableLift => ("csharp.nullable.lift", ConversionTraits.None),
+                (IsValue(target) ? CSharpConversionNames.Unboxing : CSharpConversionNames.ExplicitReference, ConversionTraits.MayFail),
+            ConversionKind.NullableLift => (CSharpConversionNames.NullableLift, ConversionTraits.None),
             ConversionKind.NullableUnwrap =>
-                ("csharp.nullable.unwrap", ConversionTraits.MayFail | UnderlyingTraits(conversion, system)),
-            ConversionKind.NullableLifted => ("csharp.nullable.lifted", UnderlyingTraits(conversion, system)),
+                (CSharpConversionNames.NullableUnwrap, ConversionTraits.MayFail | UnderlyingTraits(conversion, system)),
+            ConversionKind.NullableLifted => (CSharpConversionNames.NullableLifted, UnderlyingTraits(conversion, system)),
             ConversionKind.Numeric or ConversionKind.NativeInteger => Numeric(source, target, conversion.IsImplicit, system),
-            ConversionKind.EnumNumeric => ("csharp.enum", EnumTraits(source, target, conversion.IsImplicit)),
+            ConversionKind.EnumNumeric => (CSharpConversionNames.Enumeration, EnumTraits(source, target, conversion.IsImplicit)),
             // Nullable<T>'s own op_Explicit is how the platform states T? to T; C# defines it as the unwrap.
             ConversionKind.Declared when system.NullableOf(source) is { } underlying && system.IsSame(underlying, target) =>
-                ("csharp.nullable.unwrap", ConversionTraits.MayFail),
+                (CSharpConversionNames.NullableUnwrap, ConversionTraits.MayFail),
             // decimal's numeric conversions are the CLR's op_* members, and still C#'s numeric conversions.
             ConversionKind.Declared => IsNumeric(source) && IsNumeric(target)
                 ? Numeric(source, target, conversion.IsImplicit, system)
-                : ("csharp.user-defined", ConversionTraits.None),
-            ConversionKind.BuiltIn => ("csharp.built-in", ConversionTraits.None),
+                : (CSharpConversionNames.UserDefined, ConversionTraits.None),
+            ConversionKind.BuiltIn => (CSharpConversionNames.BuiltIn, ConversionTraits.None),
             _ => throw new UnreachableException($"no conversion of kind '{conversion.Kind}' is recorded."),
         };
     }
@@ -53,64 +53,13 @@ internal sealed class CSharpConversionCategories : IConversionCategoryRule {
     }
 
     private static (string Category, ConversionTraits Traits) Numeric(
-        ITypeDefinition source, ITypeDefinition target, bool isImplicit, ITypeSystem system) {
-        var traits = NumericTraits(ShapeOf(source), ShapeOf(target));
-        if (system.Conversion(source, target) is { Kind: ConversionOperatorKind.Implicit })
-            return (traits.HasFlag(ConversionTraits.Lossy) ? "csharp.numeric.lossy" : "csharp.numeric.widening", traits);
-        // An implicit site the pair does not convert implicitly at is §10.2.11's constant expression, which the compiler
-        // accepts only when the target holds the value.
-        return isImplicit
-            ? ("csharp.numeric.constant", ConversionTraits.None)
-            : ("csharp.numeric.explicit", traits);
-    }
+        ITypeDefinition source, ITypeDefinition target, bool isImplicit, ITypeSystem system) =>
+        CSharpConversionNames.Numeric(
+            ShapeOf(source), ShapeOf(target),
+            pairIsImplicit: system.Conversion(source, target) is { Kind: ConversionOperatorKind.Implicit }, isImplicit);
 
-    /// <summary>§10.2.4 converts only the constant zero implicitly; every other enum conversion converts the underlying
-    /// integers.</summary>
     private static ConversionTraits EnumTraits(ITypeDefinition source, ITypeDefinition target, bool isImplicit) =>
-        isImplicit ? ConversionTraits.None : NumericTraits(IntegerShapeOf(source), IntegerShapeOf(target));
-
-    /// <summary>What a numeric conversion can do, from the values each side holds. An unknown side is reported lossy.</summary>
-    private static ConversionTraits NumericTraits(PrimitiveShape? source, PrimitiveShape? target) {
-        if (source is not { } from || target is not { } to)
-            return ConversionTraits.Lossy;
-        if (from == to)
-            return ConversionTraits.None;
-        // decimal throws outside its target's range (and so do float and double outside decimal's), checked or not.
-        if (from is PrimitiveShape.Decimal)
-            return to is PrimitiveShape.Float32 or PrimitiveShape.Float64
-                ? ConversionTraits.Lossy : ConversionTraits.Lossy | ConversionTraits.MayFail;
-        if (from is PrimitiveShape.Float32 or PrimitiveShape.Float64)
-            return to switch {
-                PrimitiveShape.Float64 => ConversionTraits.None,
-                PrimitiveShape.Decimal => ConversionTraits.Lossy | ConversionTraits.MayFail,
-                _ => ConversionTraits.Lossy,
-            };
-        var (signed, bits) = IntegerRange(from, asSource: true);
-        var exact = to switch {
-            PrimitiveShape.Decimal => true,
-            PrimitiveShape.Float32 => bits <= 24,
-            PrimitiveShape.Float64 => bits <= 53,
-            _ => IntegerRange(to, asSource: false) is var (targetSigned, targetBits)
-                && bits <= targetBits && (targetSigned || !signed),
-        };
-        return exact ? ConversionTraits.None : ConversionTraits.Lossy;
-    }
-
-    /// <summary>Whether the integer is signed, and its value bits. A native integer is as wide as the process, so it counts
-    /// as 64-bit when it is read and 32-bit when it is written.</summary>
-    private static (bool Signed, int Bits) IntegerRange(PrimitiveShape shape, bool asSource) => shape switch {
-        PrimitiveShape.SByte => (true, 7),
-        PrimitiveShape.Byte => (false, 8),
-        PrimitiveShape.Int16 => (true, 15),
-        PrimitiveShape.UInt16 or PrimitiveShape.Character => (false, 16),
-        PrimitiveShape.Int32 => (true, 31),
-        PrimitiveShape.UInt32 => (false, 32),
-        PrimitiveShape.Int64 => (true, 63),
-        PrimitiveShape.UInt64 => (false, 64),
-        PrimitiveShape.NativeInt => (true, asSource ? 63 : 31),
-        PrimitiveShape.NativeUInt => (false, asSource ? 64 : 32),
-        _ => throw new UnreachableException($"'{shape}' is not an integer shape."),
-    };
+        CSharpConversionNames.EnumTraits(IntegerShapeOf(source), IntegerShapeOf(target), isImplicit);
 
     private static PrimitiveShape? ShapeOf(ITypeDefinition definition) => CSharpTypeSystem.Shared.ShapeOf(definition);
 

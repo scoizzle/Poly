@@ -164,6 +164,21 @@ internal static class PolyProcess {
         }
     }
 
+    /// <summary>The simple names of the assembly files a live process has mapped. On Linux the runtime maps an IL-only
+    /// assembly without execute permission, which <see cref="Process.Modules"/> leaves out, so the map is read directly.</summary>
+    internal static IReadOnlySet<string> LoadedAssemblies(int pid) {
+        IEnumerable<string> files;
+        if (OperatingSystem.IsLinux()) {
+            files = File.ReadLines($"/proc/{pid}/maps").Where(static line => line.Contains('/')).Select(static line => line[line.IndexOf('/')..]);
+        }
+        else {
+            using var process = Process.GetProcessById(pid);
+            files = [.. process.Modules.Cast<ProcessModule>().Select(static module => module.FileName)];
+        }
+        return files.Where(static file => file.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            .Select(static file => Path.GetFileNameWithoutExtension(file)).ToHashSet(StringComparer.Ordinal);
+    }
+
     private static async Task WriteStdinAsync(Process process, string text, CancellationToken ct) {
         try {
             await process.StandardInput.WriteAsync(text.AsMemory(), ct);
@@ -430,6 +445,7 @@ internal sealed class McpClient : IDisposable {
     public string? Instructions { get; private set; }
     public TimeSpan Lifetime { get; }
     public string StderrTail => _stderr.Text;
+    public IReadOnlySet<string> LoadedAssemblies() => PolyProcess.LoadedAssemblies(_child.Pid);
 
     public async Task<JsonNode> InitializeAsync(string protocolVersion = "2025-06-18") {
         var response = await CallAsync("initialize", new JsonObject {

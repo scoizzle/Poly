@@ -9,6 +9,7 @@
     <AssemblyName>Poly</AssemblyName>
     <RootNamespace>Poly.Hosting</RootNamespace>
     <PackAsTool>true</PackAsTool>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <ToolCommandName>poly</ToolCommandName>
     <PackageId>Poly</PackageId>
     <Description>The Poly compiler: check and build .poly domains, and serve them over LSP and MCP.</Description>
@@ -24,6 +25,8 @@
     <ProjectReference Include="../Poly.Compilation/Poly.Compilation.csproj" />
     <ProjectReference Include="../Poly.Extensions.Product/Poly.Extensions.Product.csproj" />
     <ProjectReference Include="../Poly.Mcp/Poly.Mcp.csproj" />
+    <ProjectReference Include="../Poly.Extensions.Ingestion/Poly.Extensions.Ingestion.csproj" />
+    <ProjectReference Include="../Poly.Extensions.CSharp.Roslyn/Poly.Extensions.CSharp.Roslyn.csproj" />
   </ItemGroup>
 
   <ItemGroup>

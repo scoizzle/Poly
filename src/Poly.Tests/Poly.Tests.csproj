@@ -26,6 +26,7 @@
 		<ProjectReference Include="..\Poly.Introspection\Poly.Introspection.csproj" />
 		<ProjectReference Include="..\Poly.Grammar\Poly.Grammar.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.CSharp\Poly.Extensions.CSharp.csproj" />
+		<ProjectReference Include="..\Poly.Extensions.CSharp.Roslyn\Poly.Extensions.CSharp.Roslyn.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.Dsl\Poly.Extensions.Dsl.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.Ingestion\Poly.Extensions.Ingestion.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.PlSql\Poly.Extensions.PlSql.csproj" />

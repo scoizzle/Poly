@@ -93,3 +93,40 @@ Poly.Extensions.CSharp.CSharpToken.EndCol.get -> int
 Poly.Extensions.CSharp.CSharpToken.EndCol.init -> void
 Poly.Extensions.CSharp.CSharpToken.EndLine.get -> int
 Poly.Extensions.CSharp.CSharpToken.EndLine.init -> void
+Poly.Extensions.CSharp.CSharpConversionNames
+const Poly.Extensions.CSharp.CSharpConversionNames.Identity = "csharp.identity" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.Reference = "csharp.reference" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.ExplicitReference = "csharp.reference.explicit" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.Boxing = "csharp.boxing" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.Unboxing = "csharp.unboxing" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.NullableLift = "csharp.nullable.lift" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.NullableUnwrap = "csharp.nullable.unwrap" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.NullableLifted = "csharp.nullable.lifted" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.NumericWidening = "csharp.numeric.widening" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.NumericLossy = "csharp.numeric.lossy" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.NumericConstant = "csharp.numeric.constant" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.NumericExplicit = "csharp.numeric.explicit" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.Enumeration = "csharp.enum" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.UserDefined = "csharp.user-defined" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.BuiltIn = "csharp.built-in" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.Null = "csharp.null" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.Default = "csharp.default" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.MethodGroup = "csharp.method-group" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.Lambda = "csharp.lambda" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.Tuple = "csharp.tuple" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.InterpolatedString = "csharp.interpolated-string" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.InterpolatedStringHandler = "csharp.interpolated-string-handler" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.CollectionExpression = "csharp.collection-expression" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.TargetTypedNew = "csharp.target-typed-new" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.Conditional = "csharp.conditional" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.Switch = "csharp.switch" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.Throw = "csharp.throw" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.StackAlloc = "csharp.stackalloc" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.Span = "csharp.span" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.InlineArray = "csharp.inline-array" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.Pointer = "csharp.pointer" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.Dynamic = "csharp.dynamic" -> string!
+const Poly.Extensions.CSharp.CSharpConversionNames.Union = "csharp.union" -> string!
+static Poly.Extensions.CSharp.CSharpConversionNames.Numeric(Poly.Interpretation.Analysis.Semantics.PrimitiveShape? source, Poly.Interpretation.Analysis.Semantics.PrimitiveShape? target, bool pairIsImplicit, bool appliedImplicitly) -> (string! Category, Poly.Interpretation.Analysis.Semantics.ConversionTraits Traits)
+static Poly.Extensions.CSharp.CSharpConversionNames.EnumTraits(Poly.Interpretation.Analysis.Semantics.PrimitiveShape? source, Poly.Interpretation.Analysis.Semantics.PrimitiveShape? target, bool appliedImplicitly) -> Poly.Interpretation.Analysis.Semantics.ConversionTraits
+static Poly.Extensions.CSharp.CSharpConversionNames.NumericTraits(Poly.Interpretation.Analysis.Semantics.PrimitiveShape? source, Poly.Interpretation.Analysis.Semantics.PrimitiveShape? target) -> Poly.Interpretation.Analysis.Semantics.ConversionTraits

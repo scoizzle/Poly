@@ -115,16 +115,33 @@ public class AuthoringLoopTests {
     }
 
     /// <summary>
-    /// The host these tests drive cannot compile C#: its dependency manifest names no Roslyn assembly, so a rule
-    /// that changed between two runs changed on the VM.
+    /// The loop compiles no C#: after it has authored, refused, edited and run a domain, the live host has loaded no
+    /// Roslyn assembly, so a rule that changed between two runs changed on the VM. The tool ships Roslyn for
+    /// <c>poly conversions</c>, so what is on disk says nothing about the loop.
     /// </summary>
     [Test]
-    public async Task Host_ShipsNoCSharpCompiler() {
-        var manifest = Path.ChangeExtension(PolyProcess.HostFiles("Poly").Dll, ".deps.json");
-        var libraries = JsonNode.Parse(await File.ReadAllTextAsync(manifest))!["libraries"]!.AsObject().Select(l => l.Key).ToList();
+    public async Task Loop_LoadsNoCSharpCompiler() {
+        using var host = await PolyProcess.McpAsync();
+        await host.InitializeAsync();
+        var workspace = await OpenAsync(host);
+        await AppliedAsync(host, Document(workspace, Lending), revision: 1);
+        await Assert.That(await RunLoanAsync(host, workspace, amount: 800)).IsEqualTo("Policy Loan.Approve Small");
+        var refused = await host.ToolAsync("poly_define", Edit(workspace, "Loan.Small", "Small: policy { Amount > 5000 }"));
+        await Assert.That(refused["ok"]!.GetValue<bool>()).IsFalse();
+        await AppliedAsync(host, Edit(workspace, "Loan.Small", "Small: policy { Amount <= 900 }"), revision: 2);
+        var check = await host.ToolAsync("poly_check", new JsonObject { ["workspace"] = workspace, ["select"] = "Loan.Approve" });
+        await Assert.That(check["data"]!["verdict"]!.GetValue<string>()).IsEqualTo("proven").Because(check.ToJsonString());
+        await Assert.That(await RunLoanAsync(host, workspace, amount: 800)).IsEqualTo("Active Charge=1600 Balance=800");
 
-        await Assert.That(libraries.Any(l => l.StartsWith("Poly.Interpretation/", StringComparison.Ordinal))).IsTrue();
-        await Assert.That(libraries.Where(l => l.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal))).IsEmpty();
+        var loaded = host.LoadedAssemblies();
+        await Assert.That(loaded).Contains("Poly.Interpretation");
+        await Assert.That(loaded.Where(IsRoslyn)).IsEmpty();
+
+        // The same probe sees Roslyn in a process that does use it: this one.
+        _ = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("class C;");
+        await Assert.That(PolyProcess.LoadedAssemblies(Environment.ProcessId).Where(IsRoslyn)).IsNotEmpty();
+
+        static bool IsRoslyn(string assembly) => assembly.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal);
     }
 
     /// <summary>

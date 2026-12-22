@@ -5,7 +5,7 @@ namespace Poly.Mcp;
 /// <summary>One <c>poly_conversions</c> call. The composition root answers it, because only it knows the source languages
 /// and which directory may be read; this library checks no path.</summary>
 public sealed record ConversionsRequest(
-    string Path, string? Language, IReadOnlyList<string> Schemas, bool ImplicitOnly, IReadOnlyList<string> Categories,
+    string Path, string? Language, IReadOnlyList<string> Schemas, string? LengthSemantics, bool ImplicitOnly, IReadOnlyList<string> Categories,
     IReadOnlyList<string> Traits, IReadOnlyList<string> Sites, string? From, string? To, int? Limit, string? Cursor);
 
 /// <summary>One page: the <c>structuredContent</c>, and the text block for a client that reads only text.</summary>

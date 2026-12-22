@@ -29,7 +29,7 @@ public class PolyConversionsToolTests {
     }
 
     private static ConversionsRequest Request(string path, params string[] schemas) =>
-        new(path, null, schemas, false, [], [], [], null, null, null, null);
+        new(path, null, schemas, null, false, [], [], [], null, null, null, null);
 
     private static async Task<JsonNode> Answer(string root, ConversionsRequest request) =>
         JsonNode.Parse((await new ConversionsTool(_queries, new CodeRoot(root)).AnswerAsync(request, default)).Json.GetRawText())!;
@@ -98,9 +98,22 @@ public class PolyConversionsToolTests {
             valid with { Limit = 0 }, valid with { Limit = 1001 }, valid with { Language = "cobol" }, valid with { Traits = ["sideways"] },
             valid with { Path = "" }, valid with { Path = "a\0b" }, valid with { Path = "none" }, valid with { Path = "s.sql" },
             valid with { Language = "csharp" }, valid with { Schemas = ["none.sql"] }, valid with { Schemas = ["db/demo_pkg.pkb"] },
+            valid with { LengthSemantics = "word" }, valid with { LengthSemantics = "" },
         ];
         foreach (var request in invalid)
             await Assert.That(await RefusalOf(root, request)).IsEqualTo("INVALID_ARGUMENT").Because(request.ToString());
+    }
+
+    [Test]
+    [Arguments(null, 0)]
+    [Arguments("byte", 0)]
+    [Arguments("char", 1)]
+    public async Task LengthSemantics_IsWhatALengthWithoutAUnitCounts(string? semantics, int expected) {
+        var root = Tree(("a.prc", "CREATE PROCEDURE p IS v VARCHAR2(9); w VARCHAR2(9 BYTE); BEGIN w := v; END;\n/\n"));
+
+        var answer = await Answer(root, Request("a.prc") with { LengthSemantics = semantics });
+
+        await Assert.That((int)answer["summary"]!["found"]!).IsEqualTo(expected);
     }
 
     [Test]
@@ -189,7 +202,7 @@ public class PolyConversionsToolTests {
             .IsEqualTo(("poly_conversions", true, false, true));
         await Assert.That(string.Join(' ', ArgumentSpecCatalog.Map(published.Name, published.InputSchema)
             .Select(static argument => $"{argument.Name}{(argument.Required ? "!" : "")}:{string.Join('|', argument.JsonTypes.Order(StringComparer.Ordinal))}")))
-            .IsEqualTo("path!:string language:null|string schema:array|null implicitOnly:boolean category:array|null trait:array|null site:array|null "
+            .IsEqualTo("path!:string language:null|string schema:array|null lengthSemantics:null|string implicitOnly:boolean category:array|null trait:array|null site:array|null "
                 + "from:null|string to:null|string limit:integer|null cursor:null|string");
         await Assert.That(PolySurfaceTools.McpTools().Select(static own => own.ProtocolTool.Name)).DoesNotContain(published.Name);
     }

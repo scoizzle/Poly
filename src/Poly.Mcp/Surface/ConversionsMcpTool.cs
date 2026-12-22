@@ -53,6 +53,7 @@ internal static class ConversionsMcpTool {
             CancellationToken cancellationToken,
             [Description("csharp or plsql. Needed for a .sql file and for a directory that holds .sql files or both languages.")] string? language = null,
             [Description("PL/SQL only: schema files that type the tables, DDL (.sql) or an ALL_TAB_COLUMNS export (.csv, .json), relative to the code root.")] string[]? schema = null,
+            [Description("PL/SQL only: what a character length without a unit counts, byte or char: the database's NLS_LENGTH_SEMANTICS (default byte).")] string? lengthSemantics = null,
             [Description("Only conversions the source does not write (default false).")] bool implicitOnly = false,
             [Description("Only these categories and the ones below them, e.g. csharp.numeric; any may match.")] string[]? category = null,
             [Description("Only conversions with all of these traits: Lossy, MayFail, EnvironmentDependent, UnsoundRegion.")] string[]? trait = null,
@@ -66,7 +67,7 @@ internal static class ConversionsMcpTool {
                     if (values?.Any(string.IsNullOrWhiteSpace) == true)
                         throw new ConversionsRefusedException("INVALID_ARGUMENT", "A list argument holds an empty value.");
                 }
-                var page = await answer(new(path, language, schema ?? [], implicitOnly, category ?? [], trait ?? [], site ?? [],
+                var page = await answer(new(path, language, schema ?? [], lengthSemantics, implicitOnly, category ?? [], trait ?? [], site ?? [],
                     from, to, limit, cursor), cancellationToken).ConfigureAwait(false);
                 return new CallToolResult { StructuredContent = page.Json, Content = [new TextContentBlock { Text = page.Text }] };
             }

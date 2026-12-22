@@ -23,6 +23,8 @@ internal sealed class ConversionsTool(ConversionQueries queries, CodeRoot root) 
                 throw new PackageInputException($"limit is {limit}; use 1 to {MaxLimit}.");
             if (request.Language is not (null or PackageInput.CSharp or PackageInput.PlSql))
                 throw new PackageInputException($"unknown language '{request.Language}'; use {PackageInput.CSharp} or {PackageInput.PlSql}.");
+            if (request.LengthSemantics is not (null or "byte" or "char"))
+                throw new PackageInputException($"unknown lengthSemantics '{request.LengthSemantics}'; use byte or char.");
             var filter = new ConversionFilter {
                 ImplicitOnly = request.ImplicitOnly,
                 Categories = request.Categories,
@@ -32,7 +34,7 @@ internal sealed class ConversionsTool(ConversionQueries queries, CodeRoot root) 
                 From = request.From,
                 To = request.To,
             };
-            var input = new PackageInput(request.Path) { Language = request.Language, Schemas = request.Schemas, Within = root };
+            var input = new PackageInput(request.Path) { Language = request.Language, Schemas = request.Schemas, LengthSemantics = request.LengthSemantics, Within = root };
             var answer = await queries.RunAsync(input, filter, cancellationToken);
 
             var (total, state) = (answer.Matched.Count, StateOf(answer));

@@ -82,9 +82,11 @@ public class PlSqlReaderTests {
 
     [Test]
     public async Task Read_EveryAcceptedForm_HasNoEntry() {
-        var document = Read(PlSqlFixtures.Everything);
-        await Assert.That(string.Join("\n", document.Entries)).IsEmpty();
-        await Assert.That(AccountErrors(document)).IsEmpty();
+        foreach (var fixture in new[] { PlSqlFixtures.Everything, PlSqlFixtures.Context }) {
+            var document = Read(fixture);
+            await Assert.That(string.Join("\n", document.Entries)).IsEmpty();
+            await Assert.That(AccountErrors(document)).IsEmpty();
+        }
     }
 
     [Test]
@@ -93,6 +95,26 @@ public class PlSqlReaderTests {
         var missing = typeof(PlSqlSyntax).Assembly.GetTypes().Where(type => type.IsAssignableTo(typeof(PlSqlSyntax)) && !type.IsAbstract
             && !seen.Contains(type) && !type.Name.StartsWith("PlSqlUnread", StringComparison.Ordinal));
         await Assert.That(string.Join(", ", missing.Select(static type => type.Name))).IsEmpty();
+    }
+
+    [Test]
+    public async Task ChildrenOf_EveryForm_LeavesNoPropertyOut() {
+        foreach (var form in Fixtures.SelectMany(static text => Forms(Read(text)))) {
+            var children = PlSqlTokenAccount.ChildrenOf(form);
+            var expected = ChildrenOf(form);
+            await Assert.That(children.Count == expected.Count && children.Zip(expected).All(static pair => ReferenceEquals(pair.First, pair.Second)))
+                .IsTrue().Because(form.GetType().Name);
+        }
+    }
+
+    [Test]
+    public async Task ErrorsOf_TokenWithoutAHolder_IsFound() {
+        var document = Read("<<a>> BEGIN NULL; END;");
+        var block = (PlSqlAnonymousBlock)document.Units.Single();
+        PlSqlDocument With(PlSqlUnit unit) => new(document.Path, document.Source, document.Tokens, [unit], [], document.Entries, document.Uses);
+        await Assert.That(AccountErrors(With(block))).IsEmpty();
+        await Assert.That(AccountErrors(With(block with { Labels = [] }))).IsNotEmpty();
+        await Assert.That(AccountErrors(With(new PlSqlUnreadUnit(block.Range)))).IsNotEmpty();
     }
 
     [Test]
@@ -277,7 +299,7 @@ public class PlSqlReaderTests {
 
     [Test]
     public async Task Read_AnyLetterCase_GivesTheSameTreeAndSpans() {
-        foreach (var fixture in new[] { PlSqlFixtures.Demo, PlSqlFixtures.Everything, PlSqlFixtures.Sql }) {
+        foreach (var fixture in Fixtures) {
             // A quoted name is the one place where the case has a meaning.
             var text = fixture.Replace("\"Mixed Case\"", "\"MIXED CASE\"", StringComparison.Ordinal);
             var expected = Read(text);
@@ -308,7 +330,6 @@ public class PlSqlReaderTests {
                 // RETURN (1), OPEN (1) and the like: only RETURN takes a parenthesized value.
                 .IsEquivalentTo([false, false, false, word != "return", false, false], TUnit.Assertions.Enums.CollectionOrdering.Matching).Because(word);
         }
-        // ELSIF (x) is always the branch; elsewhere the word is a name.
         await Assert.That(Read(InProcedure("elsif := 1; x := elsif(1);")).Entries).IsEmpty();
         // A reserved word is a name only after a dot.
         await Assert.That(Read(InProcedure("x := r.type;")).Entries).IsEmpty();
@@ -367,7 +388,7 @@ public class PlSqlReaderTests {
         await Assert.That(PlSqlSourceSet.Read([("a.pkb", Body)]).Coverage.IsComplete).IsTrue().Because("every member of a lone body is read");
     }
 
-    private static readonly string[] Fixtures = [PlSqlFixtures.Demo, PlSqlFixtures.Everything, PlSqlFixtures.Sql];
+    private static readonly string[] Fixtures = [PlSqlFixtures.Demo, PlSqlFixtures.Everything, PlSqlFixtures.Sql, PlSqlFixtures.Context];
 
     private static string Without(string text, PlSqlToken token) =>
         text.Remove(token.Start, token.Length).Insert(token.Start, new string(' ', token.Length));
@@ -384,13 +405,16 @@ public class PlSqlReaderTests {
     }
 
     [Test]
-    public async Task Read_AnySingleTokenDeleted_LosesNoOtherMember() {
-        var original = Read(PlSqlFixtures.Demo);
+    [Arguments(PlSqlFixtures.Demo)]
+    [Arguments(PlSqlFixtures.Context)]
+    public async Task Read_AnySingleTokenDeleted_LosesNoOtherMember(string fixture) {
+        var original = Read(fixture);
         var lost = new List<string>();
+        var members = original.Subprograms.Where(static site => site is { Package: not null, IsNested: false }).ToList();
         // Without its header there is no package to find members in.
         foreach (var token in original.Tokens.SkipLast(1).SkipWhile(static token => token.Kind != PlSqlTokenKind.Procedure)) {
-            var document = Read(Without(PlSqlFixtures.Demo, token));
-            foreach (var (_, name, _, member) in original.Subprograms) {
+            var document = Read(Without(fixture, token));
+            foreach (var (_, name, _, member) in members) {
                 if (token.Index >= member.Range.Start && token.Index < member.Range.End)
                     continue;
                 var found = document.Subprograms.Where(site => site.Name == name && site.Subprogram.Body is not null).ToList();

@@ -155,6 +155,40 @@ internal static class PlSqlFixtures {
         /
         """;
 
+    /// <summary>Words that only their context makes keywords, and subprograms local to a block. It has no ledger entry.</summary>
+    public const string Context = """
+        CREATE PACKAGE BODY k IS
+          x loop := 1;
+          PROCEDURE first_one IS BEGIN x := 1; END first_one;
+          PROCEDURE loop(elsif NUMBER, reverse NUMBER) IS
+            PROCEDURE hidden IS BEGIN NULL; END hidden;
+          BEGIN
+            FOR i IN 1..loop LOOP
+              WHILE loop > elsif LOOP
+                x := loop + 1;
+              END LOOP;
+            END LOOP;
+            FOR i IN REVERSE reverse..10 LOOP NULL; END LOOP;
+            FOR i IN reverse + 1..10 LOOP NULL; END LOOP;
+            IF elsif > 1 THEN x := elsif; ELSIF loop = 1 THEN LOOP EXIT; END LOOP; END IF;
+            DECLARE
+              PROCEDURE hidden IS BEGIN NULL; END;
+            BEGIN
+              hidden;
+            END;
+          END loop;
+          PROCEDURE last_one IS BEGIN x := 1; END last_one;
+        END k;
+        /
+        <<one>> <<two>>
+        DECLARE
+          PROCEDURE hidden IS BEGIN NULL; END;
+        BEGIN
+          hidden;
+        END two;
+        /
+        """;
+
     /// <summary>Every SQL and dynamic SQL form.</summary>
     public const string Sql = """
         CREATE PACKAGE BODY sql_forms IS

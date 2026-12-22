@@ -13,29 +13,32 @@ internal sealed partial class PlSqlLowering {
     private PlSqlOperand Unresolved(PlSqlScope scope, TokenRange range, Node node, params ReadOnlySpan<PlSqlOperand> parts) =>
         Add(new(node, PlSqlUnresolved.Type, scope, range) { IsExplainedElsewhere = IsExplainedBy(parts), Depth = DepthOver(parts) });
 
-    private PlSqlOperand Lower(PlSqlExpression expression, PlSqlScope scope) => expression switch {
-        PlSqlNameExpression or PlSqlBindExpression or PlSqlMemberAccess or PlSqlAttributeAccess or PlSqlCallOrIndex => LowerDesignator(expression, scope),
-        PlSqlNumberLiteral number => LowerNumber(number.Text, isNegative: false, scope, number.Range),
-        PlSqlStringLiteral text => text.Value.Length == 0
-            // An empty string is NULL.
-            ? Add(new(new Constant(null), null, scope, text.Range) { IsNull = true })
-            : Add(new(new Constant(text.Value), PlSqlLiterals.TypeOf(text.Value, text.IsNational, _session), scope, text.Range) { Literal = text.Value, IsNeverNull = true }),
-        PlSqlBooleanLiteral boolean => Add(new(new Constant(boolean.Value), Boolean, scope, boolean.Range) { IsNeverNull = true }),
-        PlSqlNullLiteral => Add(new(new Constant(null), null, scope, expression.Range) { IsNull = true }),
-        PlSqlDatetimeLiteral datetime => Add(new(new Constant(datetime.Value), PlSqlLiterals.TypeOf(datetime), scope, datetime.Range) { IsNeverNull = true }),
-        PlSqlIntervalLiteral interval => LowerInterval(interval, scope),
-        PlSqlUnary unary => LowerUnary(unary, scope),
-        PlSqlBinary binary => LowerBinary(binary, scope),
-        PlSqlIsNull isNull => LowerIsNull(isNull, scope),
-        PlSqlLike like => Negated(CallPredefined("LIKE", like.Escape is null
-            ? [Lower(like.Operand, scope), Lower(like.Pattern, scope)]
-            : [Lower(like.Operand, scope), Lower(like.Pattern, scope), Lower(like.Escape, scope)], scope, like.Range, ConversionSites.Operand), like.IsNegated),
-        PlSqlBetween between => LowerBetween(between, scope),
-        PlSqlInList list => LowerInList(list, scope),
-        PlSqlCaseExpression choice => LowerCase(choice, scope),
-        PlSqlCast cast => LowerCast(cast, scope),
-        PlSqlUnreadExpression => Unresolved(scope, expression.Range, new Constant(null)),
-    };
+    private PlSqlOperand Lower(PlSqlExpression expression, PlSqlScope scope) {
+        _visited.Add(expression);
+        return expression switch {
+            PlSqlNameExpression or PlSqlBindExpression or PlSqlMemberAccess or PlSqlAttributeAccess or PlSqlCallOrIndex => LowerDesignator(expression, scope),
+            PlSqlNumberLiteral number => LowerNumber(number.Text, isNegative: false, scope, number.Range),
+            PlSqlStringLiteral text => text.Value.Length == 0
+                // An empty string is NULL.
+                ? Add(new(new Constant(null), null, scope, text.Range) { IsNull = true })
+                : Add(new(new Constant(text.Value), PlSqlLiterals.TypeOf(text.Value, text.IsNational, _session), scope, text.Range) { Literal = text.Value, IsNeverNull = true }),
+            PlSqlBooleanLiteral boolean => Add(new(new Constant(boolean.Value), Boolean, scope, boolean.Range) { IsNeverNull = true }),
+            PlSqlNullLiteral => Add(new(new Constant(null), null, scope, expression.Range) { IsNull = true }),
+            PlSqlDatetimeLiteral datetime => Add(new(new Constant(datetime.Value), PlSqlLiterals.TypeOf(datetime), scope, datetime.Range) { IsNeverNull = true }),
+            PlSqlIntervalLiteral interval => LowerInterval(interval, scope),
+            PlSqlUnary unary => LowerUnary(unary, scope),
+            PlSqlBinary binary => LowerBinary(binary, scope),
+            PlSqlIsNull isNull => LowerIsNull(isNull, scope),
+            PlSqlLike like => Negated(CallPredefined("LIKE", like.Escape is null
+                ? [Lower(like.Operand, scope), Lower(like.Pattern, scope)]
+                : [Lower(like.Operand, scope), Lower(like.Pattern, scope), Lower(like.Escape, scope)], scope, like.Range, ConversionSites.Operand), like.IsNegated),
+            PlSqlBetween between => LowerBetween(between, scope),
+            PlSqlInList list => LowerInList(list, scope),
+            PlSqlCaseExpression choice => LowerCase(choice, scope),
+            PlSqlCast cast => LowerCast(cast, scope),
+            PlSqlUnreadExpression => Unresolved(scope, expression.Range, new Constant(null)),
+        };
+    }
 
     private PlSqlOperand LowerNumber(string text, bool isNegative, PlSqlScope scope, TokenRange range) {
         OracleType? binary = text[^1] switch {
@@ -45,12 +48,13 @@ internal sealed partial class PlSqlLowering {
         };
         var value = binary is null ? PlSqlLiterals.NumberOf(text) : null;
         value = isNegative ? -value : value;
-        return Add(new(new Constant(value ?? (object)(isNegative ? "-" + text : text)), binary ?? PlSqlLiterals.TypeOf(value), scope, range) {
+        return Add(new(new Constant(value?.ToDecimal() ?? (object)(isNegative ? "-" + text : text)), binary ?? PlSqlLiterals.TypeOf(value), scope, range) {
             Literal = value, IsNeverNull = true,
         });
     }
 
     private PlSqlOperand LowerInterval(PlSqlIntervalLiteral interval, PlSqlScope scope) {
+        MarkVisited(interval);
         var precisions = new List<int>();
         foreach (var field in interval.To is { } to ? new[] { interval.From, to } : [interval.From]) {
             foreach (var stated in field.Precisions) {
@@ -67,8 +71,10 @@ internal sealed partial class PlSqlLowering {
     }
 
     private PlSqlOperand LowerUnary(PlSqlUnary unary, PlSqlScope scope) {
-        if (unary is { Operator: PlSqlUnaryOperator.Minus, Operand: PlSqlNumberLiteral number })
+        if (unary is { Operator: PlSqlUnaryOperator.Minus, Operand: PlSqlNumberLiteral number }) {
+            _visited.Add(number);
             return LowerNumber(number.Text, isNegative: true, scope, unary.Range);
+        }
         var operand = Lower(unary.Operand, scope);
         if (unary.Operator is PlSqlUnaryOperator.Not) {
             CheckCondition(operand);
@@ -95,6 +101,7 @@ internal sealed partial class PlSqlLowering {
         var chain = new Stack<PlSqlBinary>();
         PlSqlExpression first = binary;
         while (first is PlSqlBinary next) {
+            _visited.Add(next);
             chain.Push(next);
             first = next.Left;
         }
@@ -191,12 +198,12 @@ internal sealed partial class PlSqlLowering {
     private static void SettleLiterals(OperatorKind kind, PlSqlOperand left, PlSqlOperand right) {
         var isWhole = kind is not OperatorKind.Divide && IsWhole(left) && IsWhole(right);
         foreach (var operand in new[] { left, right }) {
-            if (operand is { Literal: decimal, IsShared: false })
+            if (operand is { Literal: PlSqlNumber, IsShared: false })
                 operand.Type = isWhole ? Integer : Number;
         }
     }
 
-    private static bool IsWhole(PlSqlOperand operand) => operand.Literal is decimal value ? PlSqlLiterals.IsInteger(value)
+    private static bool IsWhole(PlSqlOperand operand) => operand.Literal is PlSqlNumber value ? value.IsInteger
         : operand.Type is OracleType type && OracleNumerics.RankOf(type) is OracleNumerics.Integer;
 
     /// <summary>An operand's scalar type; null when it has none, with an entry when it is not a scalar.</summary>
@@ -249,7 +256,7 @@ internal sealed partial class PlSqlLowering {
 
     /// <summary>One node that several values are compared with. Its type is decided here, not by each of them.</summary>
     private static void Share(PlSqlOperand operand, IReadOnlyList<PlSqlOperand> others) {
-        if (operand.Literal is decimal)
+        if (operand.Literal is PlSqlNumber)
             operand.Type = IsWhole(operand) && others.All(IsWhole) ? Integer : Number;
         operand.IsShared = true;
     }
@@ -321,14 +328,14 @@ internal sealed partial class PlSqlLowering {
 
     private static OracleArgument ArgumentOf(PlSqlOperand operand) => operand switch {
         { IsNull: true } => OracleArgument.Null,
-        { Type: OracleType type } => OracleArgument.Of(type, operand.Literal),
+        { Type: OracleType type } => OracleArgument.Of(type, operand.Literal is PlSqlNumber number ? number.ToDecimal() : operand.Literal),
         _ => OracleArgument.Unresolved,
     };
 
     private PlSqlOperand LowerCast(PlSqlCast cast, PlSqlScope scope) {
         var operand = Lower(cast.Operand, scope);
         var target = Resolve(cast.Type, scope);
-        if (operand.Literal is decimal)
+        if (operand.Literal is PlSqlNumber)
             operand.Type = IsWhole(operand) && target is OracleType integer && OracleNumerics.IntegerRange(integer) is not null ? Integer : Number;
         var node = new TypeCast(operand.Node, TypeNode(target));
         // The cast is written, so a literal is not judged by its value: it stays what it is until it converts.
@@ -336,8 +343,12 @@ internal sealed partial class PlSqlLowering {
         _sites[(node.Id, false)] = new(ConversionSites.Cast, scope.Document, operand.Range, scope.Member);
         return target is PlSqlUnresolved
             ? Unresolved(scope, cast.Range, node, operand)
-            : Add(new(node, target, scope, cast.Range) { IsNeverNull = operand.IsNeverNull, Depth = DepthOver(operand) });
+            : Add(new(node, target, scope, cast.Range) { IsNeverNull = HoldsText(operand), Depth = DepthOver(operand) });
     }
+
+    /// <summary>Never NULL, and not a LOB that can be empty, which is NULL when it becomes a text.</summary>
+    private static bool HoldsText(PlSqlOperand operand) =>
+        operand.IsNeverNull && operand.Type is not OracleSimpleType { Kind: OracleSimpleKind.Clob or OracleSimpleKind.NClob };
 
     // Where a value meets a type.
 
@@ -378,7 +389,7 @@ internal sealed partial class PlSqlLowering {
             return;
         if (!operand.Results.IsEmpty)
             AdaptResults(operand, to);
-        else if (operand.Literal is decimal value)
+        else if (operand.Literal is PlSqlNumber value)
             operand.Type = OracleNumerics.Is(to) ? PlSqlLiterals.TypeFor(value, to) : Number;
         else if (operand.Literal is string && !OracleTypeSystem.Shared.IsAssignableWithoutConversion(to, operand.Type!) && Fits(operand, to))
             operand.Type = to;
@@ -404,7 +415,7 @@ internal sealed partial class PlSqlLowering {
 
     /// <summary>Whether it is a literal whose value the type holds.</summary>
     private bool Fits(PlSqlOperand operand, OracleType type) => operand.Literal switch {
-        decimal value => OracleNumerics.Is(type) && PlSqlLiterals.Fits(value, type),
+        PlSqlNumber value => OracleNumerics.Is(type) && PlSqlLiterals.Fits(value, type),
         string value => type is OracleCharacterType text && operand.Type is OracleCharacterType own && text.IsNational == own.IsNational
             && PlSqlLiterals.Fits(value, text, _session),
         _ => false,

@@ -389,6 +389,180 @@ public class PlSqlBinderTests {
         await Assert.That(result.Conversions.Select(Brief)).IsEquivalentTo(["CHAR(1) -> NUMBER operand"]);
     }
 
+    [Test]
+    // A subprogram is visible from its declaration on, and before it a name means what it means outside.
+    [Arguments("FUNCTION f(x NUMBER) RETURN NUMBER; FUNCTION f(x NUMBER) RETURN NUMBER IS BEGIN RETURN 1; END;", "v NUMBER := f('1'); FUNCTION f(x DATE) RETURN DATE IS BEGIN RETURN NULL; END;", "CHAR(1) -> NUMBER argument", "")]
+    [Arguments("", "v NUMBER := f('1'); FUNCTION f(x DATE) RETURN DATE IS BEGIN RETURN NULL; END;", "", "PLSQL0301")]
+    [Arguments("", "FUNCTION f(x DATE) RETURN NUMBER; v NUMBER := f('1'); FUNCTION f(x DATE) RETURN NUMBER IS BEGIN RETURN NULL; END;", "CHAR(1) -> DATE argument", "")]
+    [Arguments("", "FUNCTION f(x DATE) RETURN NUMBER IS BEGIN RETURN f('1'); END;", "CHAR(1) -> DATE argument", "")]
+    [Arguments("", "v NUMBER := LENGTH(1); FUNCTION length(x DATE) RETURN NUMBER IS BEGIN RETURN NULL; END;", "NUMBER -> VARCHAR2 argument", "")]
+    // A later overload takes no part.
+    [Arguments("", "FUNCTION f(x DATE) RETURN NUMBER IS BEGIN RETURN NULL; END; v NUMBER := f('1'); FUNCTION f(x VARCHAR2) RETURN NUMBER IS BEGIN RETURN NULL; END;", "CHAR(1) -> DATE argument", "")]
+    // Types, cursors and exceptions follow the same rule.
+    [Arguments("SUBTYPE t IS NUMBER;", "v t := '1'; SUBTYPE t IS DATE;", "CHAR(1) -> NUMBER initializer", "")]
+    [Arguments("", "v t := '1'; SUBTYPE t IS DATE;", "", "PLSQL0301")]
+    [Arguments("", "v BOOLEAN := c%FOUND; CURSOR c RETURN DATE;", "", "PLSQL0301")]
+    [Arguments("", "v NUMBER := e; e EXCEPTION;", "", "PLSQL0301")]
+    public async Task Ingest_NameBeforeItsDeclaration_MeansTheOuterOne(string outer, string declarations, string conversions, string codes) {
+        var result = Read($"CREATE PACKAGE k IS END;\n/\nCREATE PACKAGE BODY k IS {outer} PROCEDURE p IS {declarations} BEGIN NULL; END; END;\n/\n");
+        await Assert.That(string.Join(";", result.Conversions.Select(Brief))).IsEqualTo(conversions);
+        await Assert.That(string.Join(";", result.Coverage.Entries.Select(static entry => entry.Code))).IsEqualTo(codes);
+    }
+
+    private const string Later = "PROCEDURE q IS BEGIN f('1'); END; PROCEDURE f(x NUMBER) IS BEGIN NULL; END;";
+
+    [Test]
+    [Arguments("CREATE PACKAGE k IS PROCEDURE f(x NUMBER); END;\n/\n", Later, "", "CHAR(1) -> NUMBER argument", "")]
+    [Arguments("CREATE PACKAGE k IS END;\n/\n", Later, "", "", "PLSQL0301")]
+    // The specification is not here. The body compiles, so it declares the routine, unless the name also means another.
+    [Arguments("", Later, "", "CHAR(1) -> NUMBER argument", "")]
+    [Arguments("", Later, "CREATE PROCEDURE f(x DATE) IS BEGIN NULL; END;\n/\n", "", "PLSQL0301")]
+    [Arguments("", "PROCEDURE f(x DATE) IS BEGIN NULL; END; PROCEDURE q IS BEGIN f('1'); END; PROCEDURE f(x VARCHAR2) IS BEGIN NULL; END;", "", "", "PLSQL0302")]
+    [Arguments("", "PROCEDURE f(x DATE) IS BEGIN NULL; END; PROCEDURE q IS BEGIN f(SYSDATE); f(TRUE); END; PROCEDURE f(x BOOLEAN) IS BEGIN NULL; END;", "", "", "")]
+    public async Task Ingest_RoutineBeforeItsBody_IsVisibleWhenTheSpecificationDeclaresIt(string specification, string body, string standalone, string conversions, string codes) {
+        var result = Read($"{specification}CREATE PACKAGE BODY k IS {body} END;\n/\n{standalone}");
+        await Assert.That(string.Join(";", result.Conversions.Select(Brief))).IsEqualTo(conversions);
+        await Assert.That(string.Join(";", result.Coverage.Entries.Select(static entry => entry.Code))).IsEqualTo(codes);
+    }
+
+    [Test]
+    [Arguments("CREATE PROCEDURE p IS BEGIN\n<<a>> <<b>> DECLARE v NUMBER; BEGIN {0} END;\nEND;\n/\n")]
+    [Arguments("<<a>> <<b>> DECLARE v NUMBER; BEGIN {0} END;\n/\n")]
+    [Arguments("BEGIN\n<<a>> <<b>> FOR v IN 1..2 LOOP DECLARE v DATE; n NUMBER; BEGIN n := LENGTH(a.v) + LENGTH(b.v); END; END LOOP;\nEND;\n/\n")]
+    public async Task Ingest_EveryStackedLabel_QualifiesTheNames(string source) {
+        var result = Read(source.Replace("{0}", "DECLARE v DATE; BEGIN a.v := '1'; b.v := '2'; END;", StringComparison.Ordinal));
+        await Assert.That(result.Coverage.Entries.Select(Line)).IsEmpty();
+        await Assert.That(result.Conversions.Count).IsEqualTo(2);
+        await Assert.That(result.Conversions.Any(static fact => fact.SourceType == "DATE" || fact.TargetType == "DATE")).IsFalse();
+    }
+
+    [Test]
+    [Arguments("bad NUMBER !! reverse;", 0)]
+    [Arguments("bad NUMBER !! &x;", 0)]
+    [Arguments("bad NUMBER !! other;", 1)]
+    public async Task Ingest_ReverseThatUnreadTextMayDeclare_IsNotGuessed(string declaration, int bounds) {
+        var result = Read($"CREATE PACKAGE k IS {declaration} END;\n/\nCREATE PACKAGE BODY k IS PROCEDURE p IS BEGIN\nFOR i IN REVERSE ('1')..5 LOOP NULL; END LOOP;\nEND; END;\n/\n");
+        await Assert.That(result.Conversions.Select(Brief)).IsEquivalentTo(Enumerable.Repeat("CHAR(1) -> PLS_INTEGER operand", bounds));
+        await Assert.That(result.Coverage.Entries.Where(static entry => entry.Member == "K.P").Select(static entry => $"{entry.Code} {entry.Span!.Line}:{entry.Span.Column}"))
+            .IsEquivalentTo(Enumerable.Repeat("PLSQL0101 4:10", 1 - bounds));
+    }
+
+    [Test]
+    // A result is NULL only when an operand is.
+    [Arguments("v CLOB NOT NULL := TO_CLOB('a');", false)]
+    [Arguments("v RAW(4) NOT NULL := HEXTORAW('AB');", false)]
+    [Arguments("v VARCHAR2(4) NOT NULL := RAWTOHEX(HEXTORAW('AB'));", false)]
+    [Arguments("v BOOLEAN NOT NULL := 'a' LIKE 'b';", false)]
+    [Arguments("v BOOLEAN NOT NULL := 'a' NOT LIKE 'b' ESCAPE 'c';", false)]
+    [Arguments("SUBTYPE line IS VARCHAR2(9) NOT NULL; FUNCTION f RETURN line IS BEGIN RETURN SQLERRM; END;", false)]
+    [Arguments("s VARCHAR2(9); v BOOLEAN NOT NULL := s LIKE 'b';", true)]
+    [Arguments("s VARCHAR2(9); v CLOB NOT NULL := TO_CLOB(s);", true)]
+    // The result can be the empty string, which is NULL.
+    [Arguments("v VARCHAR2(9) NOT NULL := SUBSTR('abc', 9, 1);", true)]
+    [Arguments("v VARCHAR2(9) NOT NULL := TRIM(' ');", true)]
+    [Arguments("SUBTYPE line IS VARCHAR2(9) NOT NULL; FUNCTION f RETURN line IS BEGIN RETURN REPLACE('a', 'a'); END;", true)]
+    [Arguments("SUBTYPE line IS VARCHAR2(9) NOT NULL; FUNCTION f RETURN line IS BEGIN RETURN LPAD('a', 0); END;", true)]
+    [Arguments("SUBTYPE line IS VARCHAR2(9) NOT NULL; FUNCTION f RETURN line IS BEGIN RETURN TO_CHAR(SYSDATE, 'FM'); END;", true)]
+    [Arguments("SUBTYPE line IS VARCHAR2(9) NOT NULL; FUNCTION f RETURN line IS BEGIN RETURN TO_CHAR(SYSDATE); END;", false)]
+    // A LOB can be empty without being NULL.
+    [Arguments("c CLOB NOT NULL := TO_CLOB('a'); SUBTYPE line IS VARCHAR2(9) NOT NULL; FUNCTION f RETURN line IS BEGIN RETURN TO_CHAR(c); END;", true)]
+    public async Task Ingest_BuiltInOfOperandsThatAreNotNull_IsNullOnlyWhenItsResultCanBe(string declarations, bool canBeNull) {
+        var result = Block(declarations, "NULL;");
+        await Assert.That(result.Coverage.Entries).IsEmpty();
+        await Assert.That(result.Conversions.Any(static fact => fact.TargetType.EndsWith("NOT NULL", StringComparison.Ordinal) && !fact.SourceType.EndsWith("NOT NULL", StringComparison.Ordinal))).IsEqualTo(canBeNull);
+    }
+
+    private const string Digits38 = "12345678901234567890123456789012345678";
+
+    [Test]
+    [Arguments("NUMBER(38)", "12345678901234567890123456789", "")]
+    [Arguments("NUMBER(38)", "-" + Digits38, "")]
+    [Arguments("NUMBER(38)", "000" + Digits38 + ".000", "")]
+    [Arguments("NUMBER(38,37)", "1.2345678901234567890123456789012345678", "")]
+    [Arguments("NUMBER(38)", "1e37", "")]
+    [Arguments("NUMBER(38)", "1000e-3", "")]
+    [Arguments("NUMBER(38)", "1.2E+1", "")]
+    [Arguments("NUMBER(1,-40)", "1e40", "")]
+    [Arguments("NUMBER", "1e125", "")]
+    [Arguments("NUMBER", "1e-130", "")]
+    [Arguments("NUMBER(28)", "12345678901234567890123456789", "NUMBER(29) plsql.numeric.narrowing")]
+    [Arguments("NUMBER(38)", "1e38", "NUMBER(1,-38) plsql.numeric.narrowing")]
+    [Arguments("NUMBER(38)", Digits38 + ".5", "NUMBER plsql.numeric.narrowing-unproven")]
+    [Arguments("PLS_INTEGER", "12345678901234567890123456789", "NUMBER(29) plsql.numeric.narrowing")]
+    // Oracle truncates a longer literal, and refuses an exponent that is out of range.
+    [Arguments("NUMBER(38)", Digits38 + "9", "NUMBER plsql.numeric.narrowing-unproven")]
+    [Arguments("NUMBER(38)", "1e999999999999999999999", "NUMBER plsql.numeric.narrowing-unproven")]
+    [Arguments("NUMBER(38)", "1e-999999999999999999999", "NUMBER plsql.numeric.narrowing-unproven")]
+    public async Task Ingest_NumberLiteralOfAnyLength_IsJudgedByItsValue(string type, string literal, string expected) {
+        var result = Block($"v {type} := {literal};", "NULL;");
+        await Assert.That(result.Coverage.Entries).IsEmpty();
+        await Assert.That(string.Join(";", result.Conversions.Select(static fact => $"{fact.SourceType} {fact.Category}"))).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("", "TYPE rec IS RECORD (n NUMBER); CURSOR c(p NUMBER := '1') RETURN rec; CURSOR c(p NUMBER := '1') RETURN rec IS SELECT 1 FROM dual;")]
+    [Arguments("TYPE rec IS RECORD (n NUMBER); CURSOR c(p NUMBER := '1') RETURN rec;", "CURSOR c(p NUMBER := '1') RETURN rec IS SELECT 1 FROM dual;")]
+    public async Task Ingest_CursorDeclaredAndThenDefined_IsOne(string specification, string body) {
+        var result = Read($"CREATE PACKAGE k IS {specification} END;\n/\nCREATE PACKAGE BODY k IS {body} PROCEDURE p IS w c%ROWTYPE; BEGIN w.n := '2'; IF c%FOUND THEN NULL; END IF; END; END;\n/\n");
+        await Assert.That(result.Coverage.Entries.Select(static entry => entry.Code)).IsEquivalentTo(["PLSQL0204"]);
+        // The default is stated in both, and is one conversion.
+        await Assert.That(result.Conversions.Select(Brief)).IsEquivalentTo(["CHAR(1) -> NUMBER initializer", "CHAR(1) -> NUMBER assignment"]);
+    }
+
+    [Test]
+    public async Task Ingest_CursorDefinedTwice_IsNotChosen() =>
+        await Assert.That(Block("CURSOR c IS SELECT 1 FROM dual; CURSOR c IS SELECT 1 FROM dual;", "IF c%FOUND THEN NULL; END IF;").Coverage.Entries.Select(static entry => entry.Code))
+            .IsEquivalentTo(["PLSQL0204", "PLSQL0204", "PLSQL0301"]);
+
+    [Test]
+    [Arguments("10", "")]
+    [Arguments("2147483647", "")]
+    [Arguments("0", "2:18-2:19 PLSQL0101 P")]
+    [Arguments("-1", "2:18-2:20 PLSQL0101 P")]
+    [Arguments("2147483648", "2:18-2:28 PLSQL0101 P")]
+    [Arguments("1.5", "2:18-2:21 PLSQL0101 P")]
+    [Arguments("n + nope('1' + 2)", "2:18-2:35 PLSQL0101 P")]
+    public async Task Ingest_VarrayLimit_IsAPositiveIntegerLiteral(string limit, string expected) =>
+        await Assert.That(Describe(Block($"TYPE t IS VARRAY({limit}) OF NUMBER; v t;", "NULL;"))).IsEqualTo(expected);
+
+    private const string Constructed = "TYPE rec IS RECORD (id NUMBER, nm VARCHAR2(5), d NUMBER := 1); TYPE lst IS TABLE OF NUMBER; TYPE map IS TABLE OF NUMBER INDEX BY PLS_INTEGER; r rec; l lst; m map;";
+
+    [Test]
+    [Arguments("r := rec('1', 'abcdef', 3);", "CHAR(1) -> NUMBER argument;CHAR(6) -> VARCHAR2(5) argument", "")]
+    [Arguments("r := rec(d => '1', id => 2, nm => 'a');", "CHAR(1) -> NUMBER argument", "")]
+    [Arguments("r := rec('1', d => 1, nm => 'a');", "CHAR(1) -> NUMBER argument", "")]
+    [Arguments("r := rec(id => '1', 'a', 3);", "", "4:6-4:9 PLSQL0302 P")]
+    [Arguments("r := rec('1', 'a', 3, id => 1);", "", "4:6-4:9 PLSQL0302 P")]
+    [Arguments("r := rec(id => '1', id => 1, nm => 'a');", "", "4:6-4:9 PLSQL0302 P")]
+    [Arguments("r := rec(id => '1', nope => 1, nm => 'a');", "", "4:6-4:9 PLSQL0302 P")]
+    [Arguments("r := rec('1', 'a', 3, 4);", "", "4:6-4:9 PLSQL0302 P")]
+    [Arguments("r := rec('1');", "", "4:6-4:9 PLSQL0302 P")]
+    // 19c does not say that a field left out has its default.
+    [Arguments("r := rec('1', 'a');", "", "4:6-4:9 PLSQL0302 P")]
+    [Arguments("r := rec('1' + 2);", "CHAR(1) -> NUMBER operand", "4:6-4:9 PLSQL0302 P")]
+    [Arguments("l := lst(); l := lst('1');", "CHAR(1) -> NUMBER argument", "")]
+    [Arguments("l := lst(x => '1');", "", "4:6-4:9 PLSQL0302 P")]
+    // An associative array has no constructor, and its elements need their indexes.
+    [Arguments("m := map();", "", "")]
+    [Arguments("m := map('1');", "", "4:6-4:9 PLSQL0302 P")]
+    public async Task Ingest_Constructor_TakesEachPartOnce(string statement, string conversions, string entries) {
+        var result = Block(Constructed, statement);
+        await Assert.That(string.Join(";", result.Conversions.Select(Brief))).IsEqualTo(conversions);
+        await Assert.That(string.Join("\n", result.Coverage.Entries.Select(Line))).IsEqualTo(entries);
+    }
+
+    [Test]
+    [Arguments("q(a => '1', 2);")]
+    [Arguments("q('1', a => 1);")]
+    [Arguments("q(a => '1', a => 1);")]
+    [Arguments("q('1', 2, 3);")]
+    [Arguments("q(b => '1');")]
+    public async Task Ingest_CallWhoseArgumentsDoNotFit_IsOneEntry(string statement) {
+        var result = Block("PROCEDURE q(a NUMBER, b NUMBER := 1) IS BEGIN NULL; END;", statement);
+        await Assert.That(result.Conversions).IsEmpty();
+        await Assert.That(result.Coverage.Entries.Select(Line)).IsEquivalentTo(["4:1-4:2 PLSQL0302 P"]);
+    }
+
     // Internal: it turns a defect of the binder into an entry, so no source can reach it.
     [Test]
     public async Task Check_ExpressionWithoutATypeOrAReason_IsAnEntry() {
@@ -405,5 +579,17 @@ public class PlSqlBinderTests {
         await Assert.That(PlSqlSafetyNet.Check(root, [Operand(3)], [At(1)]).Count).IsEqualTo(1);
         // The shared pass would never see it, whatever its type.
         await Assert.That(PlSqlSafetyNet.Check(new Constant(null), [Operand(3, isNull: true)], [At(12)]).Select(Line)).IsEquivalentTo(["1:12-1:13 PLSQL0901 P"]);
+    }
+
+    // Internal for the same reason: an expression that the lowering forgets.
+    [Test]
+    public async Task CheckVisited_ExpressionThatIsNotLowered_IsAnEntryUnlessOneCoversIt() {
+        var set = PlSqlSourceSet.Read([("a.sql", "DECLARE v NUMBER := y; BEGIN NULL; END;")]);
+        var forgotten = PlSqlSafetyNet.CheckVisited(set.Documents, new HashSet<PlSqlSyntax>(), []);
+        await Assert.That(forgotten.Select(static entry => $"{entry.Code} {entry.Span!.Column}-{entry.Span.EndColumn}")).IsEquivalentTo(["PLSQL0901 21-22"]);
+        CoverageLedgerEntry At(int start, int end) => new(CoverageEntryKind.ReferenceUnresolved, "name", "PLSQL0301", "a.sql", new("a.sql", 1, start, 1, end), "P");
+        await Assert.That(PlSqlSafetyNet.CheckVisited(set.Documents, new HashSet<PlSqlSyntax>(), [At(9, 23)])).IsEmpty();
+        // Beside it is not over it.
+        await Assert.That(PlSqlSafetyNet.CheckVisited(set.Documents, new HashSet<PlSqlSyntax>(), [At(9, 21)]).Count).IsEqualTo(1);
     }
 }

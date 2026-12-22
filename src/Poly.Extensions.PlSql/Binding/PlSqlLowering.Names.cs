@@ -13,14 +13,19 @@ internal sealed partial class PlSqlLowering {
         for (var at = scope; at is not null; at = at.Parent) {
             if (at.Find(parts[0].Folded, scope, position) is { Count: > 0 } found)
                 return new(found, 1);
-            if (parts.Count > 1 && at.Name == parts[0].Folded && at.Find(parts[1].Folded, scope, position) is { Count: > 0 } qualified)
+            if (parts.Count > 1 && at.IsNamed(parts[0].Folded) && at.Find(parts[1].Folded, scope, position) is { Count: > 0 } qualified)
                 return new(qualified, 2);
             if (at.MayDeclareUnread(parts[0].Folded, scope, position)
-                || parts.Count > 1 && at.Name == parts[0].Folded && at.MayDeclareUnread(parts[1].Folded, scope, position))
+                || parts.Count > 1 && at.IsNamed(parts[0].Folded) && at.MayDeclareUnread(parts[1].Folded, scope, position))
                 return new([], 1, IsHidden: true);
         }
         return new([], 0);
     }
+
+    /// <summary>Whether the name means something else if the specification that was not read does not declare it.</summary>
+    private bool IsAssumedAgainstAnother(PlSqlReference reference, IReadOnlyList<PlSqlName> parts, PlSqlScope scope) =>
+        reference is { Parts: 1, Symbols.Count: > 0 } && reference.Symbols.All(symbol => symbol.Scope.IsAssumed(symbol, scope, parts[0].Range.Start))
+        && (OracleRoutineRules.ContextOf(parts[0].Folded) is not (null or OracleRoutineContext.Sql) || FindOutside(parts, scope).Symbols.Count > 0);
 
     /// <summary>What other packages and standalone subprograms declare, with or without the schema.</summary>
     private PlSqlReference FindOutside(IReadOnlyList<PlSqlName> parts, PlSqlScope scope) {

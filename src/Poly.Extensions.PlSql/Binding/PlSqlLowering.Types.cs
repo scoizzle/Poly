@@ -28,7 +28,7 @@ internal sealed partial class PlSqlLowering {
             field.Name.Folded, Resolve(field.Type, symbol.Scope) is var type && field.IsNotNull ? NotNull(type) : type))]),
         PlSqlCollectionType collection => new PlSqlCollection(symbol.Name,
             Resolve(collection.Element, symbol.Scope) is var type && collection.IsNotNull ? NotNull(type) : type,
-            collection.IndexType is { } index ? IndexOf(index, symbol.Scope) : Integer),
+            collection.IndexType is { } index ? IndexOf(index, symbol.Scope) : Integer) { IsAssociative = collection.IndexType is not null },
         PlSqlRefCursorType cursor => new PlSqlCursorType(symbol.Name, cursor.ReturnType is { } row ? Resolve(row, symbol.Scope) : null),
         PlSqlVariable or PlSqlException or PlSqlCursor or PlSqlPragma or PlSqlSubprogram or PlSqlUnreadDeclaration =>
             throw new InvalidOperationException($"'{symbol.Name}' is not a type."),
@@ -59,16 +59,19 @@ internal sealed partial class PlSqlLowering {
         _ => type,
     };
 
-    private ITypeDefinition Resolve(PlSqlTypeReference reference, PlSqlScope scope) => reference switch {
-        PlSqlNamedType named => ResolveNamed(named, scope),
-        PlSqlTwoWordType { First.Folded: "DOUBLE" } => Number,
-        PlSqlTwoWordType => Refuse(scope, reference.Range, "type"),
-        PlSqlZonedTimestampType zoned => Precision(zoned.Precision, 6, scope) is { } fraction
-            ? new OracleTimestampType(zoned.IsLocal ? OracleTimeZone.WithLocalTimeZone : OracleTimeZone.WithTimeZone, fraction)
-            : Refuse(scope, reference.Range, "type constraint"),
-        PlSqlIntervalType interval => ResolveInterval(interval, scope),
-        PlSqlAnchoredType anchored => ResolveAnchor(anchored, scope),
-    };
+    private ITypeDefinition Resolve(PlSqlTypeReference reference, PlSqlScope scope) {
+        MarkVisited(reference);
+        return reference switch {
+            PlSqlNamedType named => ResolveNamed(named, scope),
+            PlSqlTwoWordType { First.Folded: "DOUBLE" } => Number,
+            PlSqlTwoWordType => Refuse(scope, reference.Range, "type"),
+            PlSqlZonedTimestampType zoned => Precision(zoned.Precision, 6, scope) is { } fraction
+                ? new OracleTimestampType(zoned.IsLocal ? OracleTimeZone.WithLocalTimeZone : OracleTimeZone.WithTimeZone, fraction)
+                : Refuse(scope, reference.Range, "type constraint"),
+            PlSqlIntervalType interval => ResolveInterval(interval, scope),
+            PlSqlAnchoredType anchored => ResolveAnchor(anchored, scope),
+        };
+    }
 
     private ITypeDefinition ResolveNamed(PlSqlNamedType named, PlSqlScope scope) {
         var parts = named.Name.Parts;
@@ -218,7 +221,7 @@ internal sealed partial class PlSqlLowering {
         for (var steps = 0; steps < 16; steps++) {
             switch (expression) {
                 case PlSqlNumberLiteral literal:
-                    return PlSqlLiterals.NumberOf(literal.Text) is { } value && PlSqlLiterals.IsInteger(value) ? sign * (long)value : null;
+                    return PlSqlLiterals.NumberOf(literal.Text) is { IsInteger: true } value ? sign * (long)value.Whole!.Value : null;
                 case PlSqlUnary { Operator: PlSqlUnaryOperator.Minus or PlSqlUnaryOperator.Plus } unary:
                     sign = unary.Operator is PlSqlUnaryOperator.Minus ? -sign : sign;
                     expression = unary.Operand;

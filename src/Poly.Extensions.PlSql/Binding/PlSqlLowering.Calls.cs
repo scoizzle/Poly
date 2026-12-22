@@ -28,6 +28,7 @@ internal sealed partial class PlSqlLowering {
         var suffixes = new Stack<PlSqlExpression>();
         var head = expression;
         while (head is PlSqlMemberAccess or PlSqlAttributeAccess or PlSqlCallOrIndex) {
+            _visited.Add(head);
             suffixes.Push(head);
             head = head switch {
                 PlSqlMemberAccess member => member.Target,
@@ -36,6 +37,7 @@ internal sealed partial class PlSqlLowering {
                 _ => throw new UnreachableException(),
             };
         }
+        _visited.Add(head);
         PlSqlOperand current;
         if (head is PlSqlNameExpression name) {
             var parts = new List<PlSqlName> { name.Name };
@@ -77,6 +79,8 @@ internal sealed partial class PlSqlLowering {
     /// <summary>What the leading dotted name means. It takes the parts it used, and a call's arguments, from <paramref name="suffixes"/>.</summary>
     private PlSqlOperand LowerName(List<PlSqlName> parts, Stack<PlSqlExpression> suffixes, PlSqlScope scope) {
         var reference = FindInScopes(parts, scope);
+        if (IsAssumedAgainstAnother(reference, parts, scope))
+            reference = new([], 1, IsHidden: true);
         if (reference is { Symbols: [], IsHidden: false }) {
             if (parts[0].Folded == "SQL" && suffixes.TryPeek(out var next) && next is PlSqlAttributeAccess attribute) {
                 suffixes.Pop();
@@ -186,7 +190,7 @@ internal sealed partial class PlSqlLowering {
     private PlSqlOperand CallPredefined(string name, PlSqlOperand[] arguments, PlSqlScope scope, TokenRange range, string site) {
         foreach (var argument in arguments) {
             // Only a number converts to a text beside ||, and Oracle's literals are NUMBERs there.
-            if (argument.Literal is decimal && name is OracleRoutineRules.Concatenation && !argument.IsShared)
+            if (argument.Literal is PlSqlNumber && name is OracleRoutineRules.Concatenation && !argument.IsShared)
                 argument.Type = Number;
             OperandType(argument);
         }
@@ -198,7 +202,7 @@ internal sealed partial class PlSqlLowering {
         for (var i = 0; i < arguments.Length; i++)
             Convert(arguments[i], routine.Signature[i].ParameterTypeDefinition, site, arguments[i].Node);
         return Add(new(node, SessionSpelling(routine.MemberTypeDefinition), scope, range) {
-            IsNeverNull = OracleRoutineRules.IsNeverNull(name, [.. arguments.Select(static argument => argument.IsNeverNull)]), Depth = DepthOver(arguments),
+            IsNeverNull = OracleRoutineRules.IsNeverNull(name, [.. arguments.Select(argument => name is "NVL" or "COALESCE" ? argument.IsNeverNull : HoldsText(argument))]), Depth = DepthOver(arguments),
         });
     }
 
@@ -306,23 +310,21 @@ internal sealed partial class PlSqlLowering {
         var node = new Invoke(new Variable(type.Name), NodesOf(actuals));
         var targets = new ITypeDefinition[values.Length];
         switch (type) {
-            case PlSqlCollection collection when actuals.All(static actual => actual.Name is null):
+            case PlSqlCollection collection when actuals.All(static actual => actual.Name is null) && (values.Length == 0 || !collection.IsAssociative):
                 Array.Fill(targets, collection.Element);
                 break;
-            case PlSqlRecord record:
-                for (var i = 0; i < targets.Length; i++) {
-                    var field = actuals[i].Name is { } named ? record.Find(named.Folded) : i < record.Fields.Count ? record.Fields[i] : null;
-                    if (field is null) {
-                        Report(scope, name, PlSqlReason.OverloadUndecided);
-                        return Unresolved(scope, range, node, values);
-                    }
-                    targets[i] = field.Type;
-                }
+            // 19c gives a field its default when the record is declared, and does not say that a constructor may leave it out.
+            case PlSqlRecord record when Fill([.. record.Fields.Select(static field => field.Name)], actuals) is { } filled && !filled.Contains(-1):
+                for (var i = 0; i < filled.Length; i++)
+                    targets[filled[i]] = record.Fields[i].Type;
                 break;
             case PlSqlUnresolved:
                 return Add(new(node, type, scope, range) { IsExplainedElsewhere = true, Depth = DepthOver(values) });
-            default:
+            case PlSqlCollection or PlSqlRecord:
                 // Also t(key => value), whose key is an expression that the reader took for a name.
+                Report(scope, name, PlSqlReason.OverloadUndecided);
+                return Unresolved(scope, range, node, values);
+            default:
                 Report(scope, name, PlSqlReason.NoConversion("constructor"));
                 return Unresolved(scope, range, node, values);
         }
@@ -352,11 +354,14 @@ internal sealed partial class PlSqlLowering {
         if (distinct.Exists(static routine => !routine.Subprogram.Header.IsRead))
             return Unknown(isExplainedElsewhere: true);
 
-        List<Candidate> fitting = [.. distinct.Select(routine => Fill(routine, actuals)).OfType<Candidate>()];
-        if (fitting.Count > 1 && Choose(fitting, values) is { } chosen)
-            fitting = [chosen];
-        if (fitting is [var only])
-            return LowerCall(only, values, scope, range);
+        var fitting = Fitting(distinct, actuals, values);
+        if (fitting is [var only]) {
+            // An overload that the missing specification may not declare here must not change what the others decide.
+            var visible = distinct.FindAll(routine => !routine.Scope.IsAssumed(routine, scope, name.Start));
+            if (visible.Count == distinct.Count || Fitting(visible, actuals, values) is not [var other] || ReferenceEquals(other.Routine, only.Routine)
+                || MatchOf(other, values) is Match.None)
+                return LowerCall(only, values, scope, range);
+        }
         // What an unresolved argument is could decide it, and that is in the ledger already.
         if (fitting.Count > 1 && Array.Exists(values, static value => value.IsUnresolved))
             return Unknown(isExplainedElsewhere: IsExplainedBy(values));
@@ -368,15 +373,27 @@ internal sealed partial class PlSqlLowering {
         });
     }
 
-    private static Candidate? Fill(PlSqlRoutineSymbol routine, ImmutableArray<PlSqlActual> actuals) {
-        var filled = new int[routine.Formals.Count];
+    /// <summary>The overloads the arguments fit: one when they decide it.</summary>
+    private List<Candidate> Fitting(List<PlSqlRoutineSymbol> overloads, ImmutableArray<PlSqlActual> actuals, PlSqlOperand[] values) {
+        List<Candidate> fitting = [.. overloads.Select(routine => Fill(routine, actuals)).OfType<Candidate>()];
+        return fitting.Count > 1 && Choose(fitting, values) is { } chosen ? [chosen] : fitting;
+    }
+
+    private static Candidate? Fill(PlSqlRoutineSymbol routine, ImmutableArray<PlSqlActual> actuals) =>
+        Fill([.. routine.Formals.Select(static formal => formal.Variable.Name)], actuals) is { } filled
+            && !filled.Index().Any(at => at.Item < 0 && routine.Formals[at.Index].Variable.Initializer is null) ? new(routine, filled) : null;
+
+    /// <summary>For each name the argument that is its value, or -1. Null when they do not fit: a positional one after a named
+    /// one, one too many, an unknown name, or two values for one name.</summary>
+    private static int[]? Fill(string[] names, ImmutableArray<PlSqlActual> actuals) {
+        var filled = new int[names.Length];
         Array.Fill(filled, -1);
         var isNamed = false;
         for (var i = 0; i < actuals.Length; i++) {
             var at = i;
             if (actuals[i].Name is { } name) {
                 isNamed = true;
-                at = Array.FindIndex([.. routine.Formals], formal => formal.Variable.Name == name.Folded);
+                at = Array.IndexOf(names, name.Folded);
             }
             else if (isNamed)
                 return null;
@@ -384,11 +401,7 @@ internal sealed partial class PlSqlLowering {
                 return null;
             filled[at] = i;
         }
-        for (var i = 0; i < filled.Length; i++) {
-            if (filled[i] < 0 && routine.Formals[i].Variable.Initializer is null)
-                return null;
-        }
-        return new(routine, filled);
+        return filled;
     }
 
     /// <summary>
@@ -396,8 +409,7 @@ internal sealed partial class PlSqlLowering {
     /// conversion between families, and among numeric ones the nearest. Null when that does not leave one.
     /// </summary>
     private Candidate? Choose(List<Candidate> candidates, PlSqlOperand[] values) {
-        var matches = candidates.ConvertAll(candidate => (Candidate: candidate, Match: candidate.Routine.Formals
-            .Select((formal, i) => candidate.Arguments[i] is var at and >= 0 ? MatchOf(values[at], formal) : Match.Family).DefaultIfEmpty(Match.Family).Min()));
+        var matches = candidates.ConvertAll(candidate => (Candidate: candidate, Match: MatchOf(candidate, values)));
         var best = matches.Max(static match => match.Match);
         if (best is Match.None)
             return null;
@@ -408,6 +420,10 @@ internal sealed partial class PlSqlLowering {
             return null;
         return nearest.Find(candidate => nearest.TrueForAll(other => ReferenceEquals(other, candidate) || IsNearer(candidate, other, values)));
     }
+
+    /// <summary>The furthest of its arguments.</summary>
+    private Match MatchOf(Candidate candidate, PlSqlOperand[] values) => candidate.Routine.Formals
+        .Select((formal, i) => candidate.Arguments[i] is var at and >= 0 ? MatchOf(values[at], formal) : Match.Family).DefaultIfEmpty(Match.Family).Min();
 
     private Match MatchOf(PlSqlOperand actual, PlSqlFormal formal) {
         if (actual.IsNull || actual.IsUnresolved || TypeOf(formal.Variable) is PlSqlUnresolved)

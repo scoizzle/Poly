@@ -11,19 +11,34 @@ internal sealed class PlSqlScope(PlSqlDocument document, TokenRange range, strin
     private readonly List<TokenRange> _unread = [];
 
     public PlSqlDocument Document { get; } = document;
-    /// <summary>What can qualify a name declared here: a package, subprogram or label.</summary>
-    public string? Name { get; } = name;
+    /// <summary>A block's or loop's labels. Each can qualify a name declared here, as a package's or subprogram's name can.</summary>
+    public IReadOnlyList<string> Labels { get; init; } = [];
     /// <summary>The member a fact or entry found here belongs to.</summary>
     public string? Member { get; } = member;
     public PlSqlScope? Parent { get; } = parent;
     /// <summary>A package body: its parent is the specification, and one name qualifies both.</summary>
     public bool ExtendsParent { get; init; }
+    /// <summary>A package body whose specification was not read, so that a routine of it may be declared before its body.</summary>
+    public bool LacksSpecification { get; init; }
 
+    public bool IsNamed(string qualifier) => qualifier == name || Labels.Contains(qualifier);
+
+    /// <summary>Adds a declaration. A cursor's definition is the cursor that this scope or its specification declared before.</summary>
     public void Add(PlSqlSymbol symbol) {
+        if (symbol is PlSqlCursorSymbol { IsDefined: true } definition && ForwardOf(definition) is { } forward) {
+            definition.Forward = forward;
+            forward.IsDefined = true;
+            return;
+        }
         if (!_symbols.TryGetValue(symbol.Name, out var symbols))
             _symbols.Add(symbol.Name, symbols = []);
         symbols.Add(symbol);
     }
+
+    private PlSqlCursorSymbol? ForwardOf(PlSqlCursorSymbol definition) =>
+        _symbols.TryGetValue(definition.Name, out var symbols)
+            ? symbols is [PlSqlCursorSymbol { IsDefined: false } forward] && forward.Formals.Count == definition.Formals.Count ? forward : null
+            : ExtendsParent ? Parent!.ForwardOf(definition) : null;
 
     /// <summary>Says that something declared here is in the ledger, so a name in its text may be what it declares.</summary>
     public void AddUnread(TokenRange text) => _unread.Add(text);
@@ -40,10 +55,14 @@ internal sealed class PlSqlScope(PlSqlDocument document, TokenRange range, strin
     public bool MayDeclareUnread(string name, PlSqlScope from, int position) =>
         _unread.Exists(text => !IsBefore(from, position, text.Start) && Document.Tokens.AsSpan(text.Start..text.End).ContainsNameOrOpaque(name));
 
+    /// <summary>Whether a use stands before the declaration of a routine that only the missing specification can make visible there.</summary>
+    public bool IsAssumed(PlSqlSymbol symbol, PlSqlScope from, int position) =>
+        LacksSpecification && symbol is PlSqlRoutineSymbol && IsBefore(from, position, symbol.VisibleFrom);
+
     /// <summary>What a name means in this scope: every overload of a routine, or the other symbols.</summary>
     public IReadOnlyList<PlSqlSymbol> Find(string name, PlSqlScope from, int position) {
         var found = _symbols.TryGetValue(name, out var symbols)
-            ? symbols.Where(symbol => !IsBefore(from, position, symbol.VisibleFrom)).ToList() : [];
+            ? symbols.Where(symbol => !IsBefore(from, position, symbol.VisibleFrom) || IsAssumed(symbol, from, position)).ToList() : [];
         // A body adds overloads to its specification's.
         if (found.Count > 0 && ExtendsParent && found.TrueForAll(static symbol => symbol is PlSqlRoutineSymbol)
             && Parent!.Find(name, from, position) is { Count: > 0 } inherited && inherited.All(static symbol => symbol is PlSqlRoutineSymbol))

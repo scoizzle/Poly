@@ -175,13 +175,15 @@ internal static class OracleRoutineRules {
         return call.Ruling(call.Unify(convertsText: false));
     }
 
-    /// <summary>Whether a call never returns NULL, given which arguments never are. False also when that is not known.</summary>
-    public static bool IsNeverNull(string name, IReadOnlyCollection<bool> arguments) => name switch {
+    /// <summary>Whether a call never returns NULL, given which arguments never are. False also when that is not known,
+    /// and for a result that can be the empty string, which is NULL: SUBSTR, REPLACE, the trimming and padding ones, TO_CHAR with a format.</summary>
+    public static bool IsNeverNull(string name, IReadOnlyList<bool> arguments) => name switch {
         "SYSDATE" or "SYSTIMESTAMP" or "CURRENT_DATE" or "CURRENT_TIMESTAMP" or "LOCALTIMESTAMP" or "SYS_GUID" or "USER" or "SQLCODE" => true,
+        "TO_CHAR" => arguments is [true],
         Concatenation or "CONCAT" or "NVL" or "COALESCE" => arguments.Contains(true),
         Exponentiation or "POWER" or "MOD" or "ABS" or "CEIL" or "FLOOR" or "SQRT" or "SIGN" or "ROUND" or "TRUNC" or "GREATEST" or "LEAST"
-            or "UPPER" or "LOWER" or "INITCAP" or "LENGTH" or "INSTR" or "ASCII" or "CHR" or "TO_NUMBER" or "TO_DATE" or "TO_CHAR"
-            or "TO_TIMESTAMP" or "TO_TIMESTAMP_TZ" or "ADD_MONTHS" or "LAST_DAY" or "NEXT_DAY" or "MONTHS_BETWEEN" => !arguments.Contains(false),
+            or "UPPER" or "LOWER" or "INITCAP" or "LENGTH" or "INSTR" or "ASCII" or "CHR" or "TO_NUMBER" or "TO_DATE"
+            or "TO_CLOB" or "HEXTORAW" or "RAWTOHEX" or "LIKE" or "SQLERRM" or "TO_TIMESTAMP" or "TO_TIMESTAMP_TZ" or "ADD_MONTHS" or "LAST_DAY" or "NEXT_DAY" or "MONTHS_BETWEEN" => !arguments.Contains(false),
         _ => false,
     };
 

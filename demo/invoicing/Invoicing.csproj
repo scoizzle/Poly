@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
+    <PolyCompilerProject>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../../src/Poly/Poly.csproj'))</PolyCompilerProject>
+    <PolyCompilerDirectory>$([System.IO.Path]::GetDirectoryName('$(PolyCompilerProject)'))/bin/$(Configuration)/$(TargetFramework)/</PolyCompilerDirectory>
     <PolyModel>$(MSBuildProjectDirectory)/invoicing.poly</PolyModel>
   </PropertyGroup>
 
@@ -17,7 +19,13 @@
 
   <ItemGroup>
     <!-- Build order only: the compiler runs from its own output and is not part of the app. -->
-    <ProjectReference Include="../../src/Poly/Poly.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="$(PolyCompilerProject)" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!-- Every assembly beside the compiler, so a change in any extension it loads also regenerates the host. The
+       list is evaluated before any target runs, which is why it lives here and not in PolyGenerate. -->
+  <ItemGroup>
+    <PolyCompilerInput Include="$(PolyCompilerDirectory)*.dll" />
   </ItemGroup>
 
   <!-- Resolves the compiler's own output path, so generation can depend on the compiler binary itself. The
@@ -32,10 +40,10 @@
     </MSBuild>
   </Target>
 
-  <!-- Regenerates the host from invoicing.poly whenever the model or the compiler changes. The stamp keeps an
-       unchanged model from re-running poly; the directory is cleared first so a removed entity leaves no file. -->
+  <!-- Regenerates the host from invoicing.poly whenever the model, this project or the compiler changes. The stamp
+       keeps an unchanged model from re-running poly; the directory is cleared first so a removed entity leaves no file. -->
   <Target Name="PolyGenerate" BeforeTargets="CoreCompile" DependsOnTargets="PolyResolveCompiler"
-          Inputs="$(PolyModel);$(PolyDll)" Outputs="$(PolyStamp)">
+          Inputs="$(PolyModel);$(MSBuildProjectFullPath);@(PolyCompilerInput)" Outputs="$(PolyStamp)">
     <RemoveDir Directories="$(PolyGeneratedDir)" />
     <Exec Command="dotnet &quot;$(PolyDll)&quot; build &quot;$(PolyModel)&quot; --out &quot;$(PolyGeneratedDir)&quot;"
           IgnoreStandardErrorWarningFormat="true" />

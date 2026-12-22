@@ -1,6 +1,6 @@
 # Poly Demo
 
-The demo is generated HTTP hosts, not hand-written consoles.
+The demos are generated HTTP hosts, not hand-written ones.
 
 ## Invoicing sample
 

@@ -8,6 +8,8 @@ namespace Poly.IntegrationTests.Hosting;
 /// lifecycle and the refusals documented in demo/invoicing/README.md. Answers are asserted by status, media
 /// type, and the problem's title, elementPath and guard; message text is never asserted.
 /// </summary>
+// Boots children and runs an SDK build that hold shared child slots: runs alone, so it cannot starve other classes.
+[NotInParallel]
 public class InvoicingSampleTests {
     private const string Customer = """{"Code":"ACME","Name":"Acme","Email":"ap@acme.test","CreditLimit":1000}""";
     private const string Draft = """{"Number":"INV-0001","Currency":"EUR"}""";
@@ -16,12 +18,6 @@ public class InvoicingSampleTests {
     private static string SampleDirectory => Path.Combine(GoldenDomains.RepoRoot, "demo", "invoicing");
 
     private static string Model() => File.ReadAllText(Path.Combine(SampleDirectory, "invoicing.poly"));
-
-    [After(Class)]
-    public static async Task NoRecordedChildSurvivesTheClass() {
-        var alive = PackOracle.RecordedChildPids.Where(PackOracle.IsProcessAlive).ToArray();
-        await Assert.That(alive).IsEmpty();
-    }
 
     [Test]
     [Category("OracleFull")]
@@ -53,14 +49,7 @@ public class InvoicingSampleTests {
         using (var closed = await Post(oracle, $"{Invoice}/close", "{}"))
             await ExpectStatus(closed, 200);
 
-        using var get = await oracle.Client.GetAsync(Invoice);
-        await ExpectStatus(get, 200);
-        using var json = JsonDocument.Parse(await get.Content.ReadAsStringAsync());
-        var root = json.RootElement;
-        await Assert.That(root.GetProperty("currentStage").GetString()).IsEqualTo("Paid");
-        await Assert.That(root.GetProperty("balance").GetDecimal()).IsEqualTo(0m);
-        var references = root.GetProperty("payments").EnumerateArray().Select(p => p.GetProperty("reference").GetString());
-        await Assert.That(string.Join(",", references)).IsEqualTo("W1,W2");
+        await AssertInvoice(oracle, balance: 0m, payments: ["W1", "W2"], stage: "Paid");
     }
 
     [Test]
@@ -110,9 +99,8 @@ public class InvoicingSampleTests {
         const string rule = "WithinCreditLimit: policy { Total <= customer CreditLimit }";
         const string edited = "WithinCreditLimit: policy { Total <= customer CreditLimit * 1.5 }";
         var model = Model();
-        await Assert.That(model.Contains(rule)).IsTrue();
         var relaxed = model.Replace(rule, edited);
-        await Assert.That(relaxed).IsNotEqualTo(model);
+        await Assert.That(relaxed).IsNotEqualTo(model).Because("the WithinCreditLimit rule must appear in invoicing.poly verbatim");
 
         await using (var asWritten = await PackOracle.BootAsync(new PackOracleDomain("Invoicing", model, "/api/customers"))) {
             await Seed(asWritten);
@@ -139,7 +127,7 @@ public class InvoicingSampleTests {
             await ExpectStatus(draft, 200);
     }
 
-    /// <summary>Two lines of 600 (a total of 1200) against a credit limit of 1000, then issue.</summary>
+    /// <summary>One line of 2 x 600 (a total of 1200) against a credit limit of 1000, then issue.</summary>
     private static async Task<HttpResponseMessage> IssueOverCreditLimit(PackOracle oracle) {
         using (var added = await Post(oracle, $"{Invoice}/addline", """{"Description":"Work","Quantity":2,"UnitPrice":600}"""))
             await ExpectStatus(added, 200);

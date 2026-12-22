@@ -89,6 +89,8 @@ public sealed class ProjectOutput {
         }
 
         var outputs = (files ?? [.. unit.Files.Select(file => new OutputFile(ContributedFile.Type, file.FileName, file.Source))]).ToList();
+        if (outputs.Find(output => !IsPlainFileName(output.Name)) is { } misplaced)
+            throw new ArgumentException($"'{misplaced.Name}' is not a plain file name.", nameof(files));
         string? projectFile = null;
         if (outputs.Any(output => output.Name.EndsWith(".cs", StringComparison.Ordinal))) {
             var project = new OutputFile(ContributedFile.Type, $"{name}.csproj", CSharpHostDependencies.ProjectFile(session));
@@ -112,6 +114,8 @@ public sealed class ProjectOutput {
             .ToList();
         var writes = outputs.Select(output => (Path.Combine(directory, output.Name), output.Text)).ToList();
         writes.Add((manifestPath, JsonSerializer.Serialize(new { version = ManifestVersion, files = owned }, _manifestJson) + "\n"));
+        if (writes.FirstOrDefault(write => new FileInfo(write.Item1).LinkTarget is not null).Item1 is { } link)
+            return new ProjectOutputRefusal($"'{link}' is a link, and writing through it would change a file outside the build. Remove it and build again.");
         return new ProjectOutput(directory, projectFile, session, writes, removed);
     }
 

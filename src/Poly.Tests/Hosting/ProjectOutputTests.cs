@@ -238,6 +238,33 @@ public class ProjectOutputTests {
     }
 
     [Test]
+    [Arguments("Item.cs")]
+    [Arguments("Shop.csproj")]
+    [Arguments(ProjectOutput.ManifestFileName)]
+    public async Task WrittenNameThatIsALink_IsRefusedAndItsTargetIsKept(string name) {
+        var dir = HostingTestSupport.TempDir();
+        await Assert.That(Build(dir, Shop).Exit).IsEqualTo(0);
+        var link = Path.Combine(Output(dir), name);
+        var target = Path.Combine(dir, "target.txt");
+        File.Move(link, target);
+        File.CreateSymbolicLink(link, target);
+        var before = File.ReadAllText(target);
+
+        var (exit, stdout, _) = Build(dir, Shop.Replace("Item:", "Product:", StringComparison.Ordinal) + "\nItem: entity { Name: Text }\n");
+
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(stdout).Contains("error DSL0004");
+        await Assert.That(File.ReadAllText(target)).IsEqualTo(before);
+        await Assert.That(File.Exists(Path.Combine(Output(dir), "Product.cs"))).IsFalse();
+    }
+
+    [Test]
+    public async Task Plan_FileNameOutsideTheDirectory_Throws() {
+        var unit = Poly.Compilation.HostCompilation.CreateCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds).Compile(Shop, "shop.poly");
+        await Assert.That(() => ProjectOutput.Plan(unit, "out", [new OutputFile("file", "../victim.cs", "")])).Throws<ArgumentException>();
+    }
+
+    [Test]
     [Arguments("")]
     [Arguments("not json")]
     [Arguments("[]")]

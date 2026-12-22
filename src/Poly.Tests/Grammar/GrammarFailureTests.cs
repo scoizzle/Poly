@@ -638,6 +638,18 @@ public sealed class GrammarFailureTests {
     }
 
     [Test]
+    public async Task Template_ReadingAnEnclosingCapture_InARuleTwoRowsReachThroughAnOptionalRepeat_IsRejectedAtBuild() {
+        var ex = Assert.Throws<InvalidOperationException>(() => NamedNumber(Table())
+            .Define("top")
+                .Pattern("first").Any().Value(TestKind.Identifier, "name").Ref("p").Commit()
+                .Pattern("second").Value(TestKind.Identifier, "name").Any().Optional(new Repeat<TestToken, TestKind>("p")).Commit()
+            .Build());
+
+        await Assert.That(ex.Message).Contains("'top/first'");
+        await Assert.That(ex.Message).Contains("'top/second'");
+    }
+
+    [Test]
     public async Task Template_ReadingAnEnclosingCapture_InARuleOneRowReaches_BuildsAndReportsThatRowsName() {
         var grammar = NamedNumber(Table())
             .Define("top").Pattern("first").Any().Value(TestKind.Identifier, "name").Ref("p").Commit()

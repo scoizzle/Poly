@@ -63,7 +63,7 @@ public sealed class DslEffectGrammarTests {
 
     [Test]
     public async Task EffectGrammar_InvokeWithTwoBindings_ParsesBoth() {
-        var changes = ParseEffects("invoke Approve(a: 1 b: 2)");
+        var changes = ParseEffects("invoke Approve(a: 1, b: 2)");
         var invoke = (InvokeActionEffect)changes.OfType<AddEffectToActionChange>().Single().Effect;
 
         await Assert.That(invoke.ParameterBindings.Count).IsEqualTo(2);

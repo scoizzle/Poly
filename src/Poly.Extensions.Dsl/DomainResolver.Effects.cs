@@ -229,22 +229,20 @@ public sealed partial class DomainResolver {
             actionName = firstId;
         }
 
-        // Optional parameter bindings: (name: expr, ...)
+        return new InvokeActionEffect(actionName, ParseInvokeBindings(), targetRelationship);
+    }
+
+    /// <summary>The optional parameter bindings of an <c>invoke</c>: <c>(name: expr, …)</c>.</summary>
+    private List<PropertyBinding> ParseInvokeBindings() {
         var bindings = new List<PropertyBinding>();
         if (Current.Kind == TokenKind.LParen) {
-            Advance(); // consume '('
-            while (Current.Kind != TokenKind.RParen) {
+            ParseCommaList("invoke argument list", () => {
                 var paramName = ExpectIdentifier(TokenKind.Identifier, "parameter name");
                 Expect(TokenKind.Colon);
-                var paramExpr = ParseExpression();
-                bindings.Add(new PropertyBinding(paramName, paramExpr));
-                if (Current.Kind == TokenKind.Comma)
-                    Advance(); // consume ','
-            }
-            Expect(TokenKind.RParen);
+                bindings.Add(new PropertyBinding(paramName, ParseExpression()));
+            });
         }
-
-        return new InvokeActionEffect(actionName, bindings, targetRelationship);
+        return bindings;
     }
 
     private int _forBodyDepth;
@@ -343,21 +341,7 @@ public sealed partial class DomainResolver {
         Expect(TokenKind.Dot);
         var actionName = ExpectIdentifier(TokenKind.Identifier, "action name");
 
-        var bindings = new List<PropertyBinding>();
-        if (Current.Kind == TokenKind.LParen) {
-            Advance(); // consume '('
-            while (Current.Kind != TokenKind.RParen) {
-                var paramName = ExpectIdentifier(TokenKind.Identifier, "parameter name");
-                Expect(TokenKind.Colon);
-                var paramExpr = ParseExpression();
-                bindings.Add(new PropertyBinding(paramName, paramExpr));
-                if (Current.Kind == TokenKind.Comma)
-                    Advance(); // consume ','
-            }
-            Expect(TokenKind.RParen);
-        }
-
-        return new ForEachInvokeEffect(relName, binderName, predicate, actionName, bindings);
+        return new ForEachInvokeEffect(relName, binderName, predicate, actionName, ParseInvokeBindings());
     }
 
     private List<PropertyBinding> ParsePropertyInitializers() {

@@ -4992,3 +4992,15 @@ Poly.DomainModeling.Queries.DocumentExportArtifactContributor.Contribute(Poly.Do
 Poly.DomainModeling.Queries.DocumentExportArtifact
 Poly.DomainModeling.Queries.DocumentExportArtifactContributor
 Poly.DomainModeling.Compile.LibraryCatalog.WithArtifactContributor(Poly.DomainModeling.Compile.IArtifactContributor! contributor) -> Poly.DomainModeling.Compile.LibraryCatalog!
+Poly.DomainModeling.Dispatch.ExpressionGrouping
+Poly.DomainModeling.Dispatch.OperandPosition
+Poly.DomainModeling.Dispatch.OperandPosition.AdditiveLeft = 4 -> Poly.DomainModeling.Dispatch.OperandPosition
+Poly.DomainModeling.Dispatch.OperandPosition.AndLeft = 0 -> Poly.DomainModeling.Dispatch.OperandPosition
+Poly.DomainModeling.Dispatch.OperandPosition.ArithmeticOperand = 5 -> Poly.DomainModeling.Dispatch.OperandPosition
+Poly.DomainModeling.Dispatch.OperandPosition.ComparisonLeft = 1 -> Poly.DomainModeling.Dispatch.OperandPosition
+Poly.DomainModeling.Dispatch.OperandPosition.ComparisonRight = 2 -> Poly.DomainModeling.Dispatch.OperandPosition
+Poly.DomainModeling.Dispatch.OperandPosition.NegateOperand = 7 -> Poly.DomainModeling.Dispatch.OperandPosition
+Poly.DomainModeling.Dispatch.OperandPosition.NotOperand = 6 -> Poly.DomainModeling.Dispatch.OperandPosition
+Poly.DomainModeling.Dispatch.OperandPosition.PathComparisonRight = 3 -> Poly.DomainModeling.Dispatch.OperandPosition
+Poly.DomainModeling.Dispatch.OperandPosition.WhereBody = 8 -> Poly.DomainModeling.Dispatch.OperandPosition
+static Poly.DomainModeling.Dispatch.ExpressionGrouping.NeedsGroup(Poly.DomainModeling.Ontology.DomainExpression! operand, Poly.DomainModeling.Dispatch.OperandPosition position) -> bool

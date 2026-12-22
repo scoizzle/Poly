@@ -288,9 +288,10 @@ public static class CSharpGrammar {
             .Pattern("block").Ref("block").Commit()
             .Pattern("arrow").Kind(CSharpTokenKind.Arrow).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("semi").Kind(CSharpTokenKind.Semicolon).Commit();
+        // `{}` matches both rows at one length; the earlier row wins, so `empty` is declared first.
         b.Define("ctor-body")
-            .Pattern("block").Ref("block").Commit()
-            .Pattern("empty").Value(CSharpTokenKind.LBrace, "open").Value(CSharpTokenKind.RBrace, "close").Commit();
+            .Pattern("empty").Value(CSharpTokenKind.LBrace, "open").Value(CSharpTokenKind.RBrace, "close").Commit()
+            .Pattern("block").Ref("block").Commit();
         b.Define("ctor-base")
             .Pattern("base").Kind(CSharpTokenKind.Colon).Kind(CSharpTokenKind.KwBase).Ref("args").Commit();
 

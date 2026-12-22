@@ -100,7 +100,6 @@ public sealed partial class DomainResolver {
 
     /// <summary>
     /// Parses a top-level enum type declaration: <c>Name: enum { Member1, Member2 }</c>.
-    /// Enum types must be declared before entities that reference them.
     /// </summary>
     private void ParseEnumType(List<DomainChange> changes) {
         var name = ExpectIdentifier(TokenKind.Identifier, "enum type name");
@@ -166,7 +165,6 @@ public sealed partial class DomainResolver {
 
         Expect(TokenKind.RBrace);
 
-        _enumTypeNames.Add(name);
         changes.Add(new AddEnumTypeChange(
             name,
             members,
@@ -175,8 +173,7 @@ public sealed partial class DomainResolver {
     }
 
     /// <summary>
-    /// <c>Name: value { Prop: Type … }</c>. Value types must be declared before
-    /// entities that reference them.
+    /// <c>Name: value { Prop: Type … }</c>.
     /// </summary>
     private void ParseValueType(List<DomainChange> changes) {
         var name = ExpectIdentifier(TokenKind.Identifier, "value type name");
@@ -207,23 +204,13 @@ public sealed partial class DomainResolver {
         var name = Current.Name();
         Advance();
 
-        Expect(TokenKind.LParen);
         var parameters = new List<Property>();
-        while (Current.Kind != TokenKind.RParen) {
+        ParseCommaList($"function '{name}' parameter list", () => {
             var parameterName = ExpectIdentifier(TokenKind.Identifier, "parameter name");
             Expect(TokenKind.Colon);
             var parameterType = ParseTypeName();
             parameters.Add(new Property(parameterName, new DomainTypeReference(parameterType), []));
-            if (Current.Kind == TokenKind.Comma) {
-                Advance();
-                if (Current.Kind == TokenKind.RParen)
-                    throw Error($"Trailing comma in function '{name}' parameter list");
-            }
-            else if (Current.Kind != TokenKind.RParen) {
-                throw Error($"Expected ',' or ')' in function '{name}' parameter list, got '{Shown(Current)}'");
-            }
-        }
-        Expect(TokenKind.RParen);
+        });
         Expect(TokenKind.Colon);
         var returnType = new DomainTypeReference(ParseTypeName());
         if (Current.Kind != TokenKind.SingleEq)
@@ -243,7 +230,6 @@ public sealed partial class DomainResolver {
 
     private void FinishValueType(List<DomainChange> changes, string name, Visibility visibility) {
         var properties = ParseValueTypeProperties();
-        _valueTypeNames.Add(name);
         changes.Add(new AddValueTypeChange(name, properties, visibility));
     }
 
@@ -339,7 +325,6 @@ public sealed partial class DomainResolver {
                 Expect(TokenKind.Colon);
                 ExpectWord("value");
                 var properties = ParseValueTypeProperties();
-                _valueTypeNames.Add(vtName);
                 changes.Add(new AddContractValueTypeChange(name, new ValueType(vtName, properties, [])));
                 continue;
             }

@@ -44,11 +44,10 @@ public sealed class Grammar<TToken, TTokenKind>
 
     /// <summary>
     /// Returns all patterns registered under <paramref name="ruleName"/>, sorted by
-    /// first-token kind then element count descending (tie-break enumeration only —
+    /// first-token kind then element count descending then declaration order (tie-break enumeration only —
     /// the matcher still longest-matches, including Repeat items). Lenient for
-    /// unknown rules (empty list) — the matcher validates rule names before matching
-    /// (N3) so <see cref="Repeat{TToken,TTokenKind}"/> keeps zero-many-on-unknown
-    /// semantics while typo'd rule references fail at the source.
+    /// unknown rules (empty list): <see cref="GrammarBuilder{TToken,TTokenKind}.Build"/> refuses a row that
+    /// references an undefined rule, and the matcher refuses an unknown start rule.
     /// </summary>
     public IReadOnlyList<Pattern<TToken, TTokenKind>> GetPatterns(string ruleName) =>
         _rules.TryGetValue(ruleName, out var list) ? list : [];
@@ -84,7 +83,8 @@ public sealed class Grammar<TToken, TTokenKind>
 
     private static readonly IReadOnlySet<string> NoRules = new HashSet<string>();
 
-    private static string? References(IPatternElement<TToken, TTokenKind> element) => element switch {
+    /// <summary>The rule <paramref name="element"/> references, unwrapping any Optional, or null. The one reading of the reference relation.</summary>
+    internal static string? References(IPatternElement<TToken, TTokenKind> element) => element switch {
         Ref<TToken, TTokenKind> r => r.RuleName,
         Repeat<TToken, TTokenKind> r => r.RuleName,
         LeftAssoc<TToken, TTokenKind> l => l.OperandRule,

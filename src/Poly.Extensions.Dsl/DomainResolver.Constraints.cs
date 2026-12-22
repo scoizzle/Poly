@@ -41,48 +41,21 @@ public sealed partial class DomainResolver {
                 throw Error("Inline enum(...) constraints are no longer supported. " +
                     "Use a top-level enum type declaration: Name: enum { Member1, Member2 }");
 
-            case TokenKind.Range:
-                Advance();
-                Expect(TokenKind.LParen);
-                object? min = null, max = null;
-                // Signed/fractional bounds: range(-500, ) / range(0.01, 1.0) — the
-                // natural overdraft/pricing surface was previously unparseable.
-                if (Current.Kind == TokenKind.Number || Current.Kind == TokenKind.Minus) {
-                    min = ParseNumberBound(typeName);
+            case TokenKind.Range: {
+                    // Signed/fractional bounds: range(-500, ) / range(0.01, 1.0). `range(0)` is an open upper bound.
+                    var (min, max, _) = ParseBounds("range", signed: true, () => ParseNumberBound(typeName));
+                    return new RangeConstraint(min, max);
                 }
-                if (Current.Kind == TokenKind.Comma) {
-                    Advance();
-                }
-                if (Current.Kind == TokenKind.Number || Current.Kind == TokenKind.Minus) {
-                    max = ParseNumberBound(typeName);
-                }
-                Expect(TokenKind.RParen);
-                return new RangeConstraint(min, max);
 
-            case TokenKind.Length:
-                Advance();
-                Expect(TokenKind.LParen);
-                // Open bounds mirror range: `length(3, )` is open upper (int.MaxValue),
-                // `length(, 5)` is open lower (0), `length(3)` is exact. A `length(3, )`
-                // that collapsed to `length(3, 3)` silently rejected 4-char values.
-                int lenMin = 0;
-                int lenMax = int.MaxValue;
-                if (Current.Kind == TokenKind.Number) {
-                    lenMin = DslNumberText.ParseLengthBound(Current);
-                    Advance();
-                }
-                if (Current.Kind == TokenKind.Comma) {
-                    Advance();
-                    if (Current.Kind == TokenKind.Number) {
-                        lenMax = DslNumberText.ParseLengthBound(Current);
+            case TokenKind.Length: {
+                    var (min, max, single) = ParseBounds("length", signed: false, () => {
+                        var bound = DslNumberText.ParseLengthBound(Current);
                         Advance();
-                    }
+                        return bound;
+                    });
+                    // `length(3)` is exact; `length(3, )` is open above and `length(, 5)` below.
+                    return new LengthConstraint((int?)min ?? 0, (int?)(single ? min : max) ?? int.MaxValue);
                 }
-                else {
-                    lenMax = lenMin; // single-arg form "length(3)" — exact length
-                }
-                Expect(TokenKind.RParen);
-                return new LengthConstraint(lenMin, lenMax);
 
             case TokenKind.Pattern:
                 Advance();
@@ -94,6 +67,32 @@ public sealed partial class DomainResolver {
             default:
                 return null;
         }
+    }
+
+    /// <summary>
+    /// Parses <c>(min, max)</c> after the constraint keyword. One bound may be left out (<c>(min, )</c>, <c>(, max)</c>)
+    /// and <c>(min)</c> stands alone (<c>Single</c>); no bound at all, or two with no comma between them, fails closed.
+    /// </summary>
+    private (object? Min, object? Max, bool Single) ParseBounds(string keyword, bool signed, Func<object> parseBound) {
+        bool AtBound() => Current.Kind == TokenKind.Number || (signed && Current.Kind == TokenKind.Minus);
+
+        Advance(); // the keyword
+        Expect(TokenKind.LParen);
+        var min = AtBound() ? parseBound() : null;
+        object? max = null;
+        var single = Current.Kind != TokenKind.Comma;
+        if (!single) {
+            Advance();
+            if (AtBound())
+                max = parseBound();
+        }
+        else if (min is not null && AtBound()) {
+            throw Error($"Expected ',' between the bounds of '{keyword}(...)', got '{Shown(Current)}'");
+        }
+        if (min is null && max is null)
+            throw Error($"'{keyword}(...)' needs a lower or an upper bound, got '{Shown(Current)}'");
+        Expect(TokenKind.RParen);
+        return (min, max, single);
     }
 
     /// <summary>Parses a signed numeric bound for `range(min, max)` — e.g. `-500` or `0.01`.</summary>

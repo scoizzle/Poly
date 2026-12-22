@@ -38,20 +38,14 @@ public sealed partial class DomainResolver : DslCursor {
     // Pending navigation properties (N1 form) resolved after all entities are known
     private readonly List<PendingNav> _pendingNavs = new();
 
-    // Entity names collected during parsing, for nav target resolution
+    // The document's declared type names, known before any body is parsed (IndexDeclaredTypeNames), so
+    // whether `Name: Type` is a property or a navigation never depends on declaration order.
     private readonly HashSet<string> _entityNames = new(StringComparer.Ordinal);
-
-    // Enum type names, for distinguishing typed properties from nav lines
     private readonly HashSet<string> _enumTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _valueTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _primitiveTypeNames = new(StringComparer.Ordinal);
 
-    // Property names per entity, for collision detection with navs
-    private readonly Dictionary<string, HashSet<string>> _entityPropertyNames = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>> _entityStageNames = new(StringComparer.Ordinal);
-
-    // Relationship names from N1 nav lines, for duplicate detection
-    private readonly Dictionary<string, HashSet<string>> _relationshipNamesByEntity = new(StringComparer.Ordinal);
 
     // Q1′′′.5 / Q1'''''.2: Prevents recursive `Rel where ...` parsing inside a where body.
     // (Flag lives on DslParseCursorBase as _inWhereBody.)
@@ -162,9 +156,9 @@ public sealed partial class DomainResolver : DslCursor {
         // the loaded libraries seed — an entity-free document included (#478).
         EnsurePrimitivesOnce(changes);
 
+        IndexDeclaredTypeNames(changes);
+
         // ── Enum type definitions + entity definitions ─────────
-        // Parse entities and enum types in order; enum types must precede entities
-        // that reference them for property type resolution.
         // Dispatch is matcher-driven over the "top" rule; unmodeled shapes get
         // the same targeted diagnostics ParseEntity would produce.
         while (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.Public) {
@@ -229,6 +223,44 @@ public sealed partial class DomainResolver : DslCursor {
         IndexPrimitiveNames(changes);
     }
 
+    /// <summary>
+    /// Collects every type name the document declares, from the declaration heads alone: <c>Name: entity</c>,
+    /// <c>Name: enum</c>, <c>Name: value {</c> (top level or inside a contract block) and <c>public entity|value Name</c>,
+    /// plus the value types a <c>uses</c> library's contract contributed. No other line has these shapes.
+    /// </summary>
+    private void IndexDeclaredTypeNames(List<DomainChange> changes) {
+        foreach (var contributed in changes.OfType<AddContractValueTypeChange>())
+            _valueTypeNames.Add(contributed.ValueType.Name);
+
+        var tokens = _tree.Tokens;
+        for (var i = _tree.HeaderEnd; i + 2 < tokens.Count; i++) {
+            var (head, second, third) = (tokens[i], tokens[i + 1], tokens[i + 2]);
+            if (head.Kind == TokenKind.Public && third.Kind == TokenKind.Identifier) {
+                if (second.Kind == TokenKind.Entity)
+                    _entityNames.Add(third.Name());
+                else if (second.Kind == TokenKind.Identifier && second.TextEquals("value"))
+                    _valueTypeNames.Add(third.Name());
+            }
+            else if (head.Kind == TokenKind.Identifier && second.Kind == TokenKind.Colon) {
+                if (third.Kind == TokenKind.Entity)
+                    _entityNames.Add(head.Name());
+                else if (third.Kind == TokenKind.Enum)
+                    _enumTypeNames.Add(head.Name());
+                else if (third.Kind == TokenKind.Identifier && third.TextEquals("value")
+                    && i + 3 < tokens.Count && tokens[i + 3].Kind == TokenKind.LBrace)
+                    _valueTypeNames.Add(head.Name());
+            }
+        }
+    }
+
+    /// <summary>
+    /// True when a member typed <paramref name="name"/> is a property: a primitive, an enum or a value type. An entity
+    /// of the same name wins (a contract's value types are its own names), so the member is a navigation.
+    /// </summary>
+    private bool IsPropertyTypeName(string name) =>
+        IsKnownPrimitiveName(name)
+        || (!_entityNames.Contains(name) && (_enumTypeNames.Contains(name) || _valueTypeNames.Contains(name)));
+
     private void IndexPrimitiveNames(List<DomainChange> changes) {
         foreach (var def in CanonicalBuiltInTypeCatalog.Definitions)
             _primitiveTypeNames.Add(def.Name);
@@ -278,6 +310,26 @@ public sealed partial class DomainResolver : DslCursor {
     }
 
     // ── Helpers ───────────────────────────────────────────────
+
+    /// <summary>
+    /// Parses <c>( item, item, … )</c>, possibly empty. <paramref name="parseItem"/> reads one item; a missing, doubled,
+    /// leading or trailing comma is a positioned error naming <paramref name="what"/>.
+    /// </summary>
+    private void ParseCommaList(string what, System.Action parseItem) {
+        Expect(TokenKind.LParen);
+        while (Current.Kind != TokenKind.RParen) {
+            parseItem();
+            if (Current.Kind == TokenKind.Comma) {
+                Advance();
+                if (Current.Kind == TokenKind.RParen)
+                    throw Error($"Trailing comma in {what}");
+            }
+            else if (Current.Kind != TokenKind.RParen) {
+                throw Error($"Expected ',' or ')' in {what}, got '{Shown(Current)}'");
+            }
+        }
+        Expect(TokenKind.RParen);
+    }
 
     private List<string> ParseIdentifierList() {
         var list = new List<string>();

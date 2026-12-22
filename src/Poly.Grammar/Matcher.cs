@@ -6,9 +6,9 @@ namespace Poly.Grammar;
 /// handler's job.
 ///
 /// Fail-closed by design (learned from v1):
-/// - unknown rule name in TryMatch / Ref / LeftAssoc operand → throws (a typo must
-///   fail at the source, not silently never-match); Repeat keeps zero-many on
-///   unknown rules (documented Repeat semantics)
+/// - unknown rule name in TryMatch / Match → throws (a typo must fail at the source, not
+///   silently never-match); a row that references an undefined rule never gets here:
+///   GrammarBuilder.Build refuses the table
 /// - trailing operator in LeftAssoc → the whole chain fails
 /// - zero-width sub-match in Ref / Repeat / LeftAssoc operand → failure (recursion guard)
 /// - Repeat below Min → failure; bounded by Max, never a hard magic cap
@@ -41,16 +41,19 @@ public sealed class Matcher<TToken, TTokenKind>
             return cached;
 
         MatchResult<TToken, TTokenKind>? best = null;
-        var bestPriority = int.MinValue;
+        Pattern<TToken, TTokenKind>? bestPattern = null;
         Commit? committed = null;
         foreach (var pattern in _grammar.GetPatterns(ruleName)) {
             if (!TryMatchPattern(ruleName, pattern, offset, out var match, ref committed))
                 continue;
-            if (best is null
+            // Longest, then highest priority, then earliest declared; never the enumeration order.
+            if (best is null || bestPattern is null
                 || match.Consumed > best.Consumed
-                || (match.Consumed == best.Consumed && pattern.Priority > bestPriority)) {
+                || (match.Consumed == best.Consumed
+                    && (pattern.Priority > bestPattern.Priority
+                        || (pattern.Priority == bestPattern.Priority && pattern.Order < bestPattern.Order)))) {
                 best = match;
-                bestPriority = pattern.Priority;
+                bestPattern = pattern;
             }
         }
         // A committed row is rescued only by a sibling that matched more tokens than it had; otherwise
@@ -72,7 +75,8 @@ public sealed class Matcher<TToken, TTokenKind>
     /// True longest-match: every pattern in the rule is tried and the one consuming
     /// the most tokens wins (not merely the first in sorted order). Equal length
     /// prefers higher <see cref="Pattern{TToken,TTokenKind}.Priority"/>; equal
-    /// priority keeps the first winner. Nested <see cref="Ref{TToken,TTokenKind}"/>,
+    /// priority keeps the earliest declared row (<c>Pattern.Order</c>), whatever the table's size or
+    /// extensions. Nested <see cref="Ref{TToken,TTokenKind}"/>,
     /// LeftAssoc operands, and <see cref="Repeat{TToken,TTokenKind}"/> items use
     /// the same rule.
     ///
@@ -404,16 +408,14 @@ public sealed class Matcher<TToken, TTokenKind>
         var children = new List<MatchResult<TToken, TTokenKind>>();
         var pos = offset;
         var count = 0;
-        if (_grammar.HasRule(r.RuleName)) {
-            while (count < r.Max) {
-                var item = TryMatchRuleAt(r.RuleName, pos);
-                if (item is null || item.Consumed == 0)
-                    break;
-                tokens.AddRange(item.Tokens);
-                children.Add(item);
-                pos += item.Consumed;
-                count++;
-            }
+        while (count < r.Max) {
+            var item = TryMatchRuleAt(r.RuleName, pos);
+            if (item is null || item.Consumed == 0)
+                break;
+            tokens.AddRange(item.Tokens);
+            children.Add(item);
+            pos += item.Consumed;
+            count++;
         }
         if (count < r.Min) {
             piece = default;

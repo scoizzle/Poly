@@ -137,23 +137,17 @@ public sealed partial class DomainResolver {
         && Peek(1).Kind != TokenKind.LParen;
 
     /// <summary>
-    /// Resolves all pending navigation properties against known entity names.
+    /// Resolves all pending navigation properties against the declared type names.
     /// Called after all entities have been parsed. Errors if a target type is
-    /// unknown or is a primitive type.
+    /// unknown or is a primitive type. A value-type target, a repeated name and a name a
+    /// property already has are analysis findings, not parse errors.
     /// </summary>
     private void ResolvePendingNavs(List<DomainChange> changes) {
         foreach (var nav in _pendingNavs) {
             if (IsKnownPrimitiveName(nav.TargetTypeName)) {
                 throw GrammarError.Error($"Navigation property '{nav.PropertyName}': '{nav.TargetTypeName}' is a primitive type, not an entity. Use a primitive property declaration instead.", nav.At.Line, nav.At.Col);
             }
-            if (_valueTypeNames.Contains(nav.TargetTypeName)) {
-                throw GrammarError.Error(
-                    $"Property '{nav.PropertyName}' is declared with type '{nav.TargetTypeName}', a value type. "
-                    + "A value type is a contract payload or action parameter and has no storage representation. "
-                    + $"Declare a nested entity for stored state, or pass '{nav.TargetTypeName}' as an action parameter.",
-                    nav.At.Line, nav.At.Col);
-            }
-            if (!_entityNames.Contains(nav.TargetTypeName)) {
+            if (!_entityNames.Contains(nav.TargetTypeName) && !_valueTypeNames.Contains(nav.TargetTypeName)) {
                 CheckUnsupportedKeyword(nav.PropertyName, nav.At);
                 // A bare type name here is a nav target, but the author may have meant a
                 // value type or a value keyword (`Ref: Guid`). Name both possibilities.
@@ -163,22 +157,6 @@ public sealed partial class DomainResolver {
                     + $"neither an entity in this domain nor a value type ({known}). "
                     + $"A value keyword such as 'Guid' or 'Now' is only valid inside an expression "
                     + $"(e.g. `default(Guid)`). To reference another domain, declare that entity.", nav.At.Line, nav.At.Col);
-            }
-
-            // Check property name collision
-            if (_entityPropertyNames.TryGetValue(nav.SourceEntityName, out var props) && props.Contains(nav.PropertyName)) {
-                throw GrammarError.Error($"Navigation property '{nav.PropertyName}' on '{nav.SourceEntityName}' conflicts with an existing property of the same name.", nav.At.Line, nav.At.Col);
-            }
-
-            // Check duplicate relationship name within the same source entity.
-            // Relationship identity is (source entity, name) — the same nav name may
-            // be declared on different source entities (e.g. back-references both
-            // named 'order').
-            if (!_relationshipNamesByEntity.TryGetValue(nav.SourceEntityName, out var names)) {
-                _relationshipNamesByEntity[nav.SourceEntityName] = names = new HashSet<string>(StringComparer.Ordinal);
-            }
-            if (!names.Add(nav.PropertyName)) {
-                throw GrammarError.Error($"Relationship '{nav.PropertyName}' is defined more than once on entity '{nav.SourceEntityName}'. Relationship names must be unique within their source entity.", nav.At.Line, nav.At.Col);
             }
 
             _inverseByNav.TryGetValue(nav, out var inverse);

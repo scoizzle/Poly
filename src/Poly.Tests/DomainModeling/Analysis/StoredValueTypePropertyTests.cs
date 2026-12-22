@@ -1,7 +1,8 @@
+using Poly.Compilation;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
-using Poly.Grammar;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Analysis;
 
@@ -62,24 +63,64 @@ public sealed class StoredValueTypePropertyTests {
             && d.Code == DomainModelDiagnosticCodes.StoredValueTypeProperty)).IsTrue();
     }
 
-    [Test]
-    public async Task ValueTypeProperty_DeclaredAfterEntity_IsPositionedErrorNamingTheStorageDecision() {
-        // The entity is declared before the value type, so the resolver queues `Bill: Money`
-        // as a navigation and only learns 'Money' is a value type at deferred resolution.
-        var ex = Assert.Throws<GrammarException>(() => new PolyDslParser("""
-            domain Shop
-            Order: entity {
-              Total: Number default(0)
-              Bill: Money
-            }
-            Money: value {
-              Amount: Number
-            }
-            """).Parse());
+    private static List<CompileDiagnostic> CompileErrors(string text) =>
+        [.. new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds))
+            .Compile(text, "shop.poly").Diagnostics.Where(d => d.IsError)];
 
-        await Assert.That(ex!.Line).IsEqualTo(4);
-        await Assert.That(ex.Detail).Contains("has no storage representation");
-        await Assert.That(ex.Detail).Contains("Money").And.Contains("Bill");
+    private const string OrderTypedAsMoney = "Order: entity {\n  Total: Number default(0)\n  Bill: Money\n}\n";
+    private const string Money = "Money: value { Amount: Number }\n";
+    private const string Gateway = "Gateway: contract external acme v1 {\n  Money: value { Amount: Number }\n}\n";
+
+    [Test]
+    [Arguments(Money + OrderTypedAsMoney, DomainModelDiagnosticCodes.StoredValueTypeProperty)]
+    [Arguments(OrderTypedAsMoney + Money, DomainModelDiagnosticCodes.StoredValueTypeProperty)]
+    [Arguments("public value Money { Amount: Number }\n" + OrderTypedAsMoney, DomainModelDiagnosticCodes.StoredValueTypeProperty)]
+    [Arguments(OrderTypedAsMoney + "public value Money { Amount: Number }\n", DomainModelDiagnosticCodes.StoredValueTypeProperty)]
+    [Arguments(Gateway + OrderTypedAsMoney, DomainModelDiagnosticCodes.ContractIntegration)]
+    [Arguments(OrderTypedAsMoney + Gateway, DomainModelDiagnosticCodes.ContractIntegration)]
+    public async Task ValueTypeProperty_DeclaredAnywhere_IsTheSameDiagnosticAtTheSamePlace(string declarations, string code) {
+        var text = "domain Shop\n" + declarations;
+
+        var error = CompileErrors(text).Single();
+
+        await Assert.That((error.Code, error.Path)).IsEqualTo((code, "Shop/Order/Bill"));
+        await Assert.That(error.Line).IsEqualTo(Array.IndexOf(text.Split('\n'), "  Bill: Money") + 1);
+    }
+
+    [Test]
+    [Arguments(Money + "Order: entity { Bills: many Money }\n")]
+    [Arguments("Order: entity { Bills: many Money }\n" + Money)]
+    [Arguments("Order: entity { Bills: many Money }\n" + Gateway)]
+    public async Task ValueTypeNavigation_DeclaredAnywhere_IsTheSameDiagnosticAtTheSamePath(string declarations) {
+        var error = CompileErrors("domain Shop\n" + declarations).Single();
+
+        await Assert.That((error.Code, error.Path)).IsEqualTo((DomainModelDiagnosticCodes.SemanticTypeCompatibility, "Shop/Order/Bills"));
+    }
+
+    [Test]
+    public async Task EnumProperty_DeclaredAfterTheEntity_IsTheSameDomainAsDeclaredBefore() {
+        const string Status = "Status: enum { Open, Closed }\n";
+        const string Order = "Order: entity { State: Status default(Open) }\n";
+
+        foreach (var text in new[] { Status + Order, Order + Status }) {
+            var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
+                .ApplyAndAnalyze(new PolyDslParser("domain Shop\n" + text).Parse());
+            await Assert.That(result.Succeeded).IsTrue();
+            var order = result.Root!.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Single();
+            await Assert.That(order.Properties.Select(p => p.Type.TypeName)).IsEquivalentTo(["Status"]);
+            await Assert.That(order.Navigations).IsEmpty();
+        }
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task NavigationToAnEntity_WhoseNameAContractValueTypeAlsoHas_StaysANavigation(bool contractFirst) {
+        const string Entities = "Money: entity { Code: Text }\nOrder: entity { Bill: Money }\n";
+        var changes = new PolyDslParser("domain Shop\n" + (contractFirst ? Gateway + Entities : Entities + Gateway)).Parse();
+
+        await Assert.That(changes.OfType<AddRelationshipChange>().Select(c => c.Name)).IsEquivalentTo(["Bill"]);
+        await Assert.That(changes.OfType<AddPropertyToEntityChange>().Any(c => c.Property.Name == "Bill")).IsFalse();
     }
 
     [Test]

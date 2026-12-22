@@ -222,6 +222,15 @@ public class PlSqlSchemaFilesTests {
     [Arguments("ALTER TABLE hr.t MODIFY a DEFAULT 1;", "NUMBER; DATE")]
     [Arguments("CREATE OR REPLACE VIEW t AS SELECT 1 a FROM dual;", "PLSQL0301; DATE")]
     [Arguments("DROP VIEW t;", "PLSQL0301; DATE")]
+    [Arguments("CREATE TABLE t AS SELECT 1 a FROM dual;", "PLSQL0301; DATE")]
+    [Arguments("CREATE TABLE t (a NUMBER, b);", "PLSQL0301; DATE")]
+    [Arguments("CREATE TABLE t (a NUMBER); CREATE TABLE t (a NUMBER, b);", "PLSQL0301; DATE")]
+    [Arguments("CREATE TABLE &owner..t (a NUMBER);", "PLSQL0301; DATE")]
+    [Arguments("CREATE TABLE sales.t AS SELECT 1 a FROM dual;", "NUMBER; DATE")]
+    // The export can be there because the script does not say whose table it creates.
+    [Arguments("CREATE TABLE t (a NUMBER);", "NUMBER; DATE")]
+    [Arguments("CREATE INDEX i ON other (a)\nDROP VIEW t;", "PLSQL0301; DATE")]
+    [Arguments("CREATE INDEX i ON other (a)\nDROP MATERIALIZED VIEW t;", "PLSQL0301; DATE")]
     [Arguments("RENAME t TO u;", "PLSQL0301; DATE")]
     [Arguments("RENAME u TO t;", "PLSQL0301; DATE")]
     [Arguments("FLASHBACK TABLE u, hr.t TO BEFORE DROP;", "PLSQL0301; DATE")]
@@ -385,8 +394,11 @@ public class PlSqlSchemaFilesTests {
     // The front end observes the token before it reads the files, so only the catalog's own door shows its loops.
     [Test]
     [Arguments("s.sql", Ddl)]
+    [Arguments("s.sql", "")]
     [Arguments("s.csv", Csv)]
+    [Arguments("s.csv", "")]
     [Arguments("s.json", "[{\"OWNER\":\"HR\"}]")]
+    [Arguments("s.json", "[]")]
     public async Task Read_CanceledToken_Stops(string name, string text) =>
         await Assert.That(() => SchemaCatalog.Read([(name, text)], OracleLengthSemantics.Byte, new CancellationToken(canceled: true))).Throws<OperationCanceledException>();
 

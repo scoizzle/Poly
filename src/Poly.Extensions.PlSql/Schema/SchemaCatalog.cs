@@ -76,6 +76,7 @@ internal sealed class SchemaCatalog {
         var script = new DdlSchemaReader(session);
         var exported = new Dictionary<(string? Owner, string Name), (SchemaTable Table, string Path, int Line)>();
         foreach (var (path, text) in files) {
+            cancellationToken.ThrowIfCancellationRequested();
             if (FormatOf(path) == ".SQL") {
                 script.Read(path, text, cancellationToken);
                 continue;

@@ -216,3 +216,9 @@ virtual Poly.Extensions.PlSql.OracleType.Equals(Poly.Extensions.PlSql.OracleType
 virtual Poly.Extensions.PlSql.OracleType.NotNull.get -> bool
 virtual Poly.Extensions.PlSql.OracleType.NotNull.init -> void
 virtual Poly.Extensions.PlSql.OracleType.PrintMembers(System.Text.StringBuilder! builder) -> bool
+Poly.Extensions.PlSql.PlSqlPackageFrontEnd
+Poly.Extensions.PlSql.PlSqlPackageFrontEnd.Ingest(Poly.Extensions.Ingestion.SourcePackageRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> Poly.Extensions.Ingestion.IngestResult!
+Poly.Extensions.PlSql.PlSqlPackageFrontEnd.Language.get -> string!
+Poly.Extensions.PlSql.PlSqlPackageFrontEnd.PlSqlPackageFrontEnd() -> void
+const Poly.Extensions.PlSql.PlSqlPackageFrontEnd.IncludeExplicitOption = "IncludeExplicit" -> string!
+const Poly.Extensions.PlSql.PlSqlPackageFrontEnd.LengthSemanticsOption = "NLS_LENGTH_SEMANTICS" -> string!

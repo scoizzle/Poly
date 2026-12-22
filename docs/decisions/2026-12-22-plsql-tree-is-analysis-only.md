@@ -25,8 +25,8 @@ with holes must not become a program.
 
 ## Consequences
 
-- There is no PL/SQL front end to call yet. One that reports no conversions would claim a coverage it lacks, so
-  `ISourcePackageFrontEnd` is implemented together with the binder.
+- `PlSqlPackageFrontEnd` is the way in. `Binding/` lowers the tree to existing AST nodes only so that the shared
+  conversion pass can read their types; the nodes are never compiled or run, and hold no meaning of their own.
 - **Interim:** SQL inside PL/SQL is found by its extent and ledgered (`PLSQL0204`), not parsed. The rule is
   `PlSqlReason.UnparsedSql`. The slices that parse single-table and joined statements (P13b) and cursors, `FORALL` and
   subqueries (P13c) remove it.

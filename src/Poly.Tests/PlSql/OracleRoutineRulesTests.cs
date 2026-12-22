@@ -197,6 +197,36 @@ public class OracleRoutineRulesTests {
     [Arguments("ADD_MONTHS", "NUMBER; NUMBER", "unstated")]
     [Arguments("LAST_DAY", "TIMESTAMP WITH TIME ZONE", "DATE -> DATE")]
     [Arguments("MONTHS_BETWEEN", "DATE; TIMESTAMP", "DATE; DATE -> NUMBER")]
+    [Arguments("NEXT_DAY", "TIMESTAMP; NUMBER", "DATE; VARCHAR2 -> DATE")]
+    [Arguments("TO_TIMESTAMP", "DATE; CHAR(4)", "VARCHAR2; CHAR(4) -> TIMESTAMP(9)")]
+    [Arguments("TO_TIMESTAMP_TZ", "CHAR(9)", "CHAR(9) -> TIMESTAMP(9) WITH TIME ZONE")]
+    [Arguments("CURRENT_TIMESTAMP", "NUMBER=3", "NUMBER -> TIMESTAMP(3) WITH TIME ZONE")]
+    [Arguments("LOCALTIMESTAMP", "NUMBER", "NUMBER -> TIMESTAMP(9)")]
+    // Arithmetic
+    [Arguments("**", "PLS_INTEGER; NUMBER(5)", "NUMBER; NUMBER(5) -> NUMBER")]
+    [Arguments("POWER", "NUMBER; BINARY_FLOAT", "BINARY_DOUBLE; BINARY_DOUBLE -> BINARY_DOUBLE")]
+    [Arguments("**", "CHAR(1); NUMBER", "NUMBER; NUMBER -> NUMBER")]
+    [Arguments("**", "DATE; NUMBER", "unstated")]
+    [Arguments("**", "?; NUMBER", "undecided")]
+    [Arguments("MOD", "PLS_INTEGER; NUMBER", "NUMBER; NUMBER -> NUMBER")]
+    [Arguments("MOD", "PLS_INTEGER; PLS_INTEGER", "PLS_INTEGER; PLS_INTEGER -> PLS_INTEGER")]
+    [Arguments("ABS", "NUMBER(5,2)", "NUMBER(5,2) -> NUMBER")]
+    [Arguments("CEIL", "CHAR(3)", "NUMBER -> NUMBER")]
+    [Arguments("FLOOR", "BINARY_FLOAT", "BINARY_FLOAT -> BINARY_FLOAT")]
+    [Arguments("SQRT", "PLS_INTEGER", "NUMBER -> NUMBER")]
+    [Arguments("SQRT", "BINARY_DOUBLE", "BINARY_DOUBLE -> BINARY_DOUBLE")]
+    [Arguments("SIGN", "VARCHAR2(9)", "NUMBER -> NUMBER")]
+    [Arguments("SIGN", "DATE", "unstated")]
+    [Arguments("NULLIF", "NUMBER(5); PLS_INTEGER", "NUMBER(5); NUMBER -> NUMBER")]
+    [Arguments("NULLIF", "NUMBER; CHAR(1)", "unstated")]
+    [Arguments("NULLIF", "DATE; DATE", "DATE; DATE -> DATE")]
+    // Conversions of texts and bytes
+    [Arguments("CHR", "CHAR(2)", "NUMBER -> VARCHAR2(1 CHAR)")]
+    [Arguments("ASCII", "NUMBER", "VARCHAR2 -> NUMBER")]
+    [Arguments("TO_CLOB", "NUMBER", "VARCHAR2 -> CLOB")]
+    [Arguments("HEXTORAW", "CHAR(3)", "CHAR(3) -> RAW(2)")]
+    [Arguments("RAWTOHEX", "RAW(2)", "RAW(2) -> VARCHAR2(4 BYTE)")]
+    [Arguments("RAWTOHEX", "VARCHAR2(4)", "unstated")]
     // Aggregates
     [Arguments("COUNT", "", " -> NUMBER")]
     [Arguments("COUNT", "DATE", "DATE -> NUMBER")]
@@ -228,6 +258,10 @@ public class OracleRoutineRulesTests {
     [Arguments("SYSDATE", "DATE", nameof(OracleRoutineContext.Anywhere))]
     [Arguments("SYSTIMESTAMP", "TIMESTAMP WITH TIME ZONE", nameof(OracleRoutineContext.Anywhere))]
     [Arguments("USER", "VARCHAR2", nameof(OracleRoutineContext.Anywhere))]
+    [Arguments("CURRENT_DATE", "DATE", nameof(OracleRoutineContext.Anywhere))]
+    [Arguments("CURRENT_TIMESTAMP", "TIMESTAMP WITH TIME ZONE", nameof(OracleRoutineContext.Anywhere))]
+    [Arguments("LOCALTIMESTAMP", "TIMESTAMP", nameof(OracleRoutineContext.Anywhere))]
+    [Arguments("SYS_GUID", "RAW(16)", nameof(OracleRoutineContext.Anywhere))]
     [Arguments("ROWNUM", "NUMBER", nameof(OracleRoutineContext.Sql))]
     [Arguments("SQLCODE", "PLS_INTEGER", nameof(OracleRoutineContext.PlSql))]
     [Arguments("SQLERRM", "VARCHAR2", nameof(OracleRoutineContext.PlSql))]
@@ -290,6 +324,7 @@ public class OracleRoutineRulesTests {
     public async Task Find_EveryRoutineAndType_StatesOnlyConversionsThatExist() {
         string[] names = ["||", "LIKE", "NVL", "NVL2", "COALESCE", "DECODE", "GREATEST", "TO_NUMBER", "TO_DATE", "TO_CHAR", "SUBSTR", "INSTR",
             "LENGTH", "UPPER", "INITCAP", "TRIM", "LPAD", "REPLACE", "TRUNC", "ADD_MONTHS", "MONTHS_BETWEEN", "SUM", "MIN",
+            "**", "MOD", "ABS", "SQRT", "SIGN", "NULLIF", "TO_TIMESTAMP", "TO_CLOB", "CHR", "ASCII", "HEXTORAW", "RAWTOHEX", "NEXT_DAY",
             "DBMS_OUTPUT.PUT_LINE", "RAISE_APPLICATION_ERROR"];
         OracleType[] types = [.. OracleTypeSystem.Shared.Sources.Single().TypesIn(null).Cast<OracleType>()];
         var calls = types.Select(static type => new[] { type })

@@ -14,10 +14,20 @@ internal readonly record struct PlSqlReason(CoverageEntryKind Kind, string Code,
     public static PlSqlReason ConditionalCompilation { get; } = new(CoverageEntryKind.ConstructNotWalked, "PLSQL0103", "conditional compilation");
     public static PlSqlReason WrappedSource { get; } = new(CoverageEntryKind.DocumentNotRead, "PLSQL0104", "wrapped source");
     public static PlSqlReason NothingToRead { get; } = new(CoverageEntryKind.DocumentNotRead, "PLSQL0104", "document without a unit");
+    public static PlSqlReason InvalidEncoding { get; } = new(CoverageEntryKind.DocumentNotRead, "PLSQL0104", "document that is not UTF-8");
     public static PlSqlReason NestingLimit { get; } = new(CoverageEntryKind.ConstructNotWalked, "PLSQL0105", "nesting limit");
     public static PlSqlReason UnitOutsideScope(string construct) => new(CoverageEntryKind.Excluded, "PLSQL0106", construct);
     public static PlSqlReason MissingBody { get; } = new(CoverageEntryKind.MemberNotUnderstood, "PLSQL0110", "subprogram without a body");
     public static PlSqlReason DynamicSql { get; } = new(CoverageEntryKind.ConstructNotWalked, "PLSQL0201", "dynamic SQL");
+
+    /// <summary>A name that nothing read here declares, or a declared type Poly does not model.</summary>
+    public static PlSqlReason Unresolved(string construct) => new(CoverageEntryKind.ReferenceUnresolved, "PLSQL0301", construct);
+    public static PlSqlReason OverloadUndecided { get; } = new(CoverageEntryKind.ConstructNotWalked, "PLSQL0302", "call without one matching signature");
+    public static PlSqlReason NoConversion(string construct) => new(CoverageEntryKind.ConstructNotWalked, "PLSQL0304", construct);
+    /// <summary>Oracle's documentation contradicts itself (<see cref="OracleContested"/>).</summary>
+    public static PlSqlReason ContestedConversion(string construct) => new(CoverageEntryKind.ConstructNotWalked, "PLSQL0305", construct);
+    /// <summary>The binder gave an expression no type and no entry says why: a defect here, never a silent gap.</summary>
+    public static PlSqlReason Untyped { get; } = new(CoverageEntryKind.ConstructNotWalked, "PLSQL0901", "expression without a type");
 
     /// <summary>
     /// Every SQL form is an entry, because the reader finds its extent and does not parse it. INTERIM RULE: P13b parses

@@ -175,7 +175,9 @@ internal static class PlSqlGrammar {
             .Pattern("table").Kind(PlSqlTokenKind.Type).Name().Kind(Is).Kind(Table).Kind(Of).Ref("type").OptionalRef("not-null").OptionalRef("index-by").Kind(Semicolon).Commit()
             .Pattern("varray").Kind(PlSqlTokenKind.Type).Name().Kind(Is).Ref("varray").Kind(LeftParen).Ref("expression").Kind(RightParen).Kind(Of).Ref("type").OptionalRef("not-null").Kind(Semicolon).Commit()
             .Pattern("ref-cursor").Kind(PlSqlTokenKind.Type).Name().Kind(Is).Word("REF").Kind(Cursor).OptionalRef("return-type").Kind(Semicolon).Commit()
-            .Pattern("pragma").Ref("pragma").Kind(Semicolon).Commit();
+            .Pattern("pragma").Ref("pragma").Kind(Semicolon).Commit()
+            // It also reads as a variable, PRAGMA, of that type; PRAGMA is not reserved, so a variable can have the name.
+            .Pattern("known-pragma", priority: 1).Ref("known-pragma").Kind(Semicolon).Commit();
         table.Define("field").Pattern("field").Name().Ref("type").OptionalRef("not-null").OptionalRef("initializer").Commit();
         table.Define("next-field").Pattern("next").Kind(Comma).Ref("field").Commit();
         table.Define("index-by").Pattern("index").Kind(PlSqlTokenKind.Index).Kind(By).Ref("type").Commit();
@@ -183,6 +185,10 @@ internal static class PlSqlGrammar {
             .Pattern("varray").Word("VARRAY").Commit()
             .Pattern("varying-array").Word("VARYING").Word("ARRAY").Commit();
         table.Define("pragma").Pattern("pragma").Word("PRAGMA").Name().Optional(new Balanced<PlSqlToken, PlSqlTokenKind>(LeftParen, RightParen)).Commit();
+        table.Define("known-pragma").Pattern("pragma").Word("PRAGMA").Ref("pragma-name").Optional(new Balanced<PlSqlToken, PlSqlTokenKind>(LeftParen, RightParen)).Commit();
+        table.Define("pragma-name").Pattern("name")
+            .Predicate(static token => token.IsWord("AUTONOMOUS_TRANSACTION") || token.IsWord("EXCEPTION_INIT") || token.IsWord("SERIALLY_REUSABLE")
+                || token.IsWord("RESTRICT_REFERENCES") || token.IsWord("INLINE") || token.IsWord("UDF") || token.IsWord("DEPRECATE") || token.IsWord("COVERAGE"), "name").Commit();
         // The query is SQL, found by its extent.
         table.Define("cursor-head").Pattern("cursor").Kind(Cursor).Name().OptionalRef("parameters").OptionalRef("return-type").Commit();
     }

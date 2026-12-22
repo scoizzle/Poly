@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Globalization;
 
 using Poly.Introspection;
 
@@ -15,6 +16,9 @@ internal static class OracleRoutineRules {
     /// <summary>The name <c>a || b</c> has as a routine.</summary>
     public const string Concatenation = "||";
 
+    /// <summary>The name <c>a ** b</c> has as a routine.</summary>
+    public const string Exponentiation = "**";
+
     private static readonly OracleType Varchar2 = new OracleCharacterType(OracleCharacterKind.Varchar2);
     private static readonly OracleType NVarchar2 = new OracleCharacterType(OracleCharacterKind.NVarchar2);
     private static readonly OracleType Date = new OracleSimpleType(OracleSimpleKind.Date);
@@ -23,6 +27,7 @@ internal static class OracleRoutineRules {
     private static readonly OracleType Clob = new OracleSimpleType(OracleSimpleKind.Clob);
     private static readonly OracleType NClob = new OracleSimpleType(OracleSimpleKind.NClob);
     private static OracleType Number => OracleNumerics.Number;
+    private const int MaxFraction = 9;
 
     /// <param name="Apply">States the parameters on the call and returns the result, or refuses and returns null.</param>
     private sealed record Rule(int MinArguments, int MaxArguments, Func<Call, ITypeDefinition?> Apply) {
@@ -70,6 +75,40 @@ internal static class OracleRoutineRules {
         ["REPLACE"] = new(2, 3, static call => { call.Texts(1); return Varying(call.TextLike(0), keepsLength: false); }),
         ["TRUNC"] = new(1, 2, Rounded),
         ["ROUND"] = new(1, 2, Rounded),
+        [Exponentiation] = new(2, 2, Power),
+        ["POWER"] = new(2, 2, Power),
+        ["MOD"] = new(2, 2, static call => call.HighestNumber([0, 1])),
+        ["ABS"] = new(1, 1, SameNumber),
+        ["CEIL"] = new(1, 1, SameNumber),
+        ["FLOOR"] = new(1, 1, SameNumber),
+        // "If you pass a PLS_INTEGER parameter, the first matching overload is the one with a NUMBER parameter"
+        // ("Overloaded Subprograms", PL/SQL Language Reference 19c).
+        ["SQRT"] = new(1, 1, static call => {
+            var result = Totalled(call);
+            call.NoIntegers(0);
+            return result;
+        }),
+        ["SIGN"] = new(1, 1, static call => { call.NoIntegers(0); return Number; }),
+        ["NULLIF"] = new(2, 2, NullIf),
+        // The page's example shows nine fractional digits, the most a timestamp has.
+        ["TO_TIMESTAMP"] = new(1, 3, static call => { call.Texts(0, largeObjects: false); return new OracleTimestampType(OracleTimeZone.None, MaxFraction); }),
+        ["TO_TIMESTAMP_TZ"] = new(1, 3, static call => {
+            call.Texts(0, largeObjects: false);
+            return new OracleTimestampType(OracleTimeZone.WithTimeZone, MaxFraction);
+        }),
+        ["TO_CLOB"] = new(1, 1, static call => { call.Accept(0, static type => IsText(type) || type is OracleRawType, Varchar2); return Clob; }),
+        ["CHR"] = new(1, 1, static call => {
+            call.WholeNumbers(0);
+            return new OracleCharacterType(OracleCharacterKind.Varchar2, 1, OracleLengthSemantics.Char);
+        }),
+        ["ASCII"] = new(1, 1, static call => { call.Text(0, largeObjects: false); return Number; }),
+        ["HEXTORAW"] = new(1, 1, static call => {
+            call.Text(0, largeObjects: false);
+            // Two digits are one byte.
+            return new OracleRawType(call[0].Type is OracleCharacterType { Length: { } digits } ? (digits + 1) / 2 : null);
+        }),
+        ["RAWTOHEX"] = new(1, 1, RawToHex),
+        ["NEXT_DAY"] = new(2, 2, static call => { call.Dates(0, 1); call.Text(1, largeObjects: false); return Date; }),
         ["ADD_MONTHS"] = new(2, 2, static call => { call.Dates(0, 1); call.WholeNumbers(1); return Date; }),
         ["LAST_DAY"] = new(1, 1, static call => { call.Dates(0, 1); return Date; }),
         ["MONTHS_BETWEEN"] = new(2, 2, static call => { call.Dates(0, 2); return Number; }),
@@ -81,6 +120,11 @@ internal static class OracleRoutineRules {
         ["MAX"] = new(1, 1, Extremum) { Context = OracleRoutineContext.Sql },
         ["SYSDATE"] = new(0, 0, static _ => Date) { IsNiladic = true },
         ["SYSTIMESTAMP"] = new(0, 0, static _ => new OracleTimestampType(OracleTimeZone.WithTimeZone)) { IsNiladic = true },
+        ["CURRENT_DATE"] = new(0, 0, static _ => Date) { IsNiladic = true },
+        // The precision defaults to 6; one that is not a constant can be any.
+        ["CURRENT_TIMESTAMP"] = new(0, 1, static call => CurrentTimestamp(call, OracleTimeZone.WithTimeZone)) { IsNiladic = true },
+        ["LOCALTIMESTAMP"] = new(0, 1, static call => CurrentTimestamp(call, OracleTimeZone.None)) { IsNiladic = true },
+        ["SYS_GUID"] = new(0, 0, static _ => new OracleRawType(16)) { IsNiladic = true },
         ["USER"] = new(0, 0, static _ => Varchar2) { IsNiladic = true },
         ["ROWNUM"] = new(0, 0, static _ => Number) { IsNiladic = true, Context = OracleRoutineContext.Sql },
         ["SQLCODE"] = new(0, 0, static _ => Integer) { IsNiladic = true, Context = OracleRoutineContext.PlSql },
@@ -131,6 +175,25 @@ internal static class OracleRoutineRules {
         return call.Ruling(call.Unify(convertsText: false));
     }
 
+    /// <summary>Whether a call never returns NULL, given which arguments never are. False also when that is not known,
+    /// and for a result that can be the empty string, which is NULL: SUBSTR, REPLACE, the trimming and padding ones, TO_CHAR with a format.</summary>
+    public static bool IsNeverNull(string name, IReadOnlyList<bool> arguments) => name switch {
+        "SYSDATE" or "SYSTIMESTAMP" or "CURRENT_DATE" or "CURRENT_TIMESTAMP" or "LOCALTIMESTAMP" or "SYS_GUID" or "USER" or "SQLCODE" => true,
+        "TO_CHAR" => arguments is [true],
+        Concatenation or "CONCAT" or "NVL" or "COALESCE" => arguments.Contains(true),
+        Exponentiation or "POWER" or "MOD" or "ABS" or "CEIL" or "FLOOR" or "SQRT" or "SIGN" or "ROUND" or "TRUNC" or "GREATEST" or "LEAST"
+            or "UPPER" or "LOWER" or "INITCAP" or "LENGTH" or "INSTR" or "ASCII" or "CHR" or "TO_NUMBER" or "TO_DATE"
+            or "TO_CLOB" or "HEXTORAW" or "RAWTOHEX" or "LIKE" or "SQLERRM" or "TO_TIMESTAMP" or "TO_TIMESTAMP_TZ" or "ADD_MONTHS" or "LAST_DAY" or "NEXT_DAY" or "MONTHS_BETWEEN" => !arguments.Contains(false),
+        _ => false,
+    };
+
+    /// <summary>Whether a LOB argument that is empty, and so not NULL, does not make the result NULL. False also when that is not known.</summary>
+    public static bool KeepsEmptyLob(string name, int argument) => name switch {
+        "NVL" or "COALESCE" => true,
+        "TO_CLOB" or "UPPER" or "LOWER" or "LENGTH" or "INSTR" => argument == 0,
+        _ => false,
+    };
+
     private static bool IsText(OracleType type) =>
         type is OracleCharacterType or OracleSimpleType { Kind: OracleSimpleKind.Clob or OracleSimpleKind.NClob };
 
@@ -152,6 +215,59 @@ internal static class OracleRoutineRules {
         call.WholeNumbers(1, 1);
         call.Texts(2);
         return Varying(call.TextLike(0), keepsLength: false);
+    }
+
+    private static OracleType CurrentTimestamp(Call call, OracleTimeZone zone) {
+        call.WholeNumbers(0);
+        return new OracleTimestampType(zone, call.Count is 0 ? 6 : call.WholeConstant(0) is { } digits and >= 0 and <= MaxFraction ? digits : MaxFraction);
+    }
+
+    /// <summary>"If any argument is BINARY_FLOAT or BINARY_DOUBLE, then the function returns BINARY_DOUBLE. Otherwise, the
+    /// function returns NUMBER."</summary>
+    private static OracleType? Power(Call call) {
+        if (!call.EveryTypeIsKnown())
+            return null;
+        var isBinary = Enumerable.Range(0, call.Count).Any(i => call[i].Type is { } type && OracleNumerics.RankOf(type) > OracleNumerics.Decimal);
+        if (!isBinary) {
+            call.NoIntegers(0);
+            call.NoIntegers(1);
+            return Number;
+        }
+        var binary = new OracleSimpleType(OracleSimpleKind.BinaryDouble);
+        for (var i = 0; i < call.Count; i++)
+            call.Accept(i, static type => type is OracleSimpleType { Kind: OracleSimpleKind.BinaryDouble }, binary);
+        return binary;
+    }
+
+    /// <summary>"The function returns the same data type as the numeric data type of the argument."</summary>
+    private static OracleType? SameNumber(Call call) {
+        if (call.Deciding(0) is not { } value)
+            return null;
+        call.Accept(0, OracleNumerics.Is, Number);
+        return OracleNumerics.OfRank(OracleNumerics.RankOf(value) ?? OracleNumerics.Decimal);
+    }
+
+    /// <summary>"If both arguments are numeric data types", they take the higher precedence; otherwise "they must be of the
+    /// same data type".</summary>
+    private static OracleType? NullIf(Call call) {
+        if (call.Deciding(0) is not { } first || !call.EveryTypeIsKnown())
+            return null;
+        if (OracleNumerics.Is(first))
+            return call[1].Type is null or { } and not OracleCharacterType ? call.HighestNumber([0, 1]) : call.Refuse(Refusal.Unstated);
+        if (!call.IsOneFamily(0, 1))
+            return call.Refuse(Refusal.Unstated);
+        call.Accept(0, static _ => true, first);
+        call.Accept(1, static _ => true, first);
+        return first.OrNull;
+    }
+
+    /// <summary>"RAWTOHEX functions differently when used as a PL/SQL built-in function", so only a RAW argument is stated.</summary>
+    private static OracleType? RawToHex(Call call) {
+        if (call.Deciding(0) is not OracleRawType raw)
+            return call.Refuse(Refusal.Unstated);
+        call.Accept(0, static _ => true, raw);
+        return raw.Length is { } bytes and <= OracleType.MaxLength / 2
+            ? new OracleCharacterType(OracleCharacterKind.Varchar2, 2 * bytes, OracleLengthSemantics.Byte) : Varchar2;
     }
 
     private static OracleType? Substr(Call call) {
@@ -219,6 +335,8 @@ internal static class OracleRoutineRules {
     /// one-byte characters, whose length is the same in every unit.</summary>
     private static (int Length, OracleLengthSemantics? Unit)? TextBound(OracleArgument argument, bool national) => argument.Type switch {
         null => (0, national ? OracleLengthSemantics.Char : null),
+        { } type when argument.Constant is decimal value && OracleNumerics.Is(type) =>
+            (value.ToString("0.############################", CultureInfo.InvariantCulture).Length, national ? OracleLengthSemantics.Char : null),
         // A character is at most two of a national type's units.
         OracleCharacterType { Length: { } length } text => (
             national && !text.IsNational && text.Semantics is not OracleLengthSemantics.Byte ? 2 * length : length,
@@ -371,6 +489,9 @@ internal static class OracleRoutineRules {
                 Accept(i, static type => OracleNumerics.RankOf(type) <= OracleNumerics.Decimal, Number);
         }
 
+        /// <summary>A number of any type but PL/SQL's integers, which become NUMBER.</summary>
+        public void NoIntegers(int index) => Accept(index, static type => OracleNumerics.RankOf(type) >= OracleNumerics.Decimal, Number);
+
         public void Dates(int first, int count) {
             for (var i = first; i < first + count; i++)
                 Accept(i, static type => type is OracleSimpleType { Kind: OracleSimpleKind.Date }, Date);
@@ -390,6 +511,10 @@ internal static class OracleRoutineRules {
             { IsNull: true } => Refuse(Refusal.Unstated),
             _ => Refuse(Refusal.Undecided),
         };
+
+        /// <summary>Whether two arguments need no conversion to each other; a NULL needs none.</summary>
+        public bool IsOneFamily(int left, int right) =>
+            arguments[left].Type is not { } first || arguments[right].Type is not { } second || IsOneFamily(first, second);
 
         public bool EveryTypeIsKnown() {
             if (arguments.All(static argument => argument.Type is not null || argument.IsNull))

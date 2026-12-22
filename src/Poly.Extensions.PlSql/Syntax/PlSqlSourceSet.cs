@@ -21,19 +21,25 @@ internal sealed record PlSqlMember(
     public PlSqlSubprogramHeader Header => (Specification ?? Body ?? throw new UnreachableException("A member without a declaration.")).Subprogram.Header;
 }
 
+/// <summary>A package's specification, its body, or both, each with the document that holds it.</summary>
+internal sealed record PlSqlPackageUnits(PlSqlDocument? SpecificationDocument, PlSqlPackage? Specification, PlSqlDocument? BodyDocument, PlSqlPackage? Body);
+
 /// <summary>
 /// Documents read together. Specifications and bodies are joined by name and parameters after every document is read, so
 /// neither the order of the documents nor how the source is split between them matters.
 /// </summary>
 internal sealed class PlSqlSourceSet {
-    private PlSqlSourceSet(ImmutableArray<PlSqlDocument> documents, ImmutableArray<PlSqlMember> members, CoverageLedger coverage) {
+    private PlSqlSourceSet(
+        ImmutableArray<PlSqlDocument> documents, ImmutableArray<PlSqlPackageUnits> packages, ImmutableArray<PlSqlMember> members, CoverageLedger coverage) {
         Documents = documents;
+        Packages = packages;
         Members = members;
         Coverage = coverage;
     }
 
     /// <summary>In path order.</summary>
     public ImmutableArray<PlSqlDocument> Documents { get; }
+    public ImmutableArray<PlSqlPackageUnits> Packages { get; }
     public ImmutableArray<PlSqlMember> Members { get; }
     public CoverageLedger Coverage { get; }
 
@@ -65,6 +71,7 @@ internal sealed class PlSqlSourceSet {
             AddDefined(null, [.. loose.Where(static site => site.Found.IsNested)]);
         }
 
+        var joined = ImmutableArray.CreateBuilder<PlSqlPackageUnits>();
         var bodies = packages.Where(static found => found.Package.IsBody).ToList();
         foreach (var (document, specification) in packages.Where(static found => !found.Package.IsBody)) {
             // A body without a specification is no entry: every member in it is still read, so nothing is left out.
@@ -75,9 +82,10 @@ internal sealed class PlSqlSourceSet {
         }
         foreach (var (document, body) in bodies)
             JoinPackage(null, null, document, body);
-        return new(documents, members.ToImmutable(), new CoverageLedger(entries));
+        return new(documents, joined.ToImmutable(), members.ToImmutable(), new CoverageLedger(entries));
 
         void JoinPackage(PlSqlDocument? specificationDocument, PlSqlPackage? specification, PlSqlDocument? bodyDocument, PlSqlPackage? body) {
+            joined.Add(new(specificationDocument, specification, bodyDocument, body));
             var package = specification?.Name is { } stated && (body?.Name is not { } other || stated.Parts.Length >= other.Parts.Length)
                 ? stated.Folded : body?.Name?.Folded;
             var declared = specification is null ? [] : SitesOf(specificationDocument!, specification);
@@ -155,7 +163,7 @@ internal sealed class PlSqlSourceSet {
                 && HasSameTokens(left.Document, pair.First.Type.Range, right.Document, pair.Second.Type.Range));
     }
 
-    private static bool HasSameTokens(PlSqlDocument left, TokenRange a, PlSqlDocument right, TokenRange b) {
+    internal static bool HasSameTokens(PlSqlDocument left, TokenRange a, PlSqlDocument right, TokenRange b) {
         if (a.Length != b.Length)
             return false;
         for (var i = 0; i < a.Length; i++) {

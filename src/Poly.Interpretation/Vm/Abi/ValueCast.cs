@@ -71,6 +71,8 @@ internal static class ValueCast {
                     ? value.Type == tClr ? value : Convert(value, tClr)
                     : EncodeTarget(value, target, ctx);
             }
+            // The VM has no execution for a conversion only another platform defines.
+            case ConversionKind.BuiltIn:
             case ConversionKind.None:
                 throw Unsupported(sClr.Name, tClr.Name, at);
         }
@@ -199,6 +201,7 @@ internal static class ValueCast {
             case ConversionKind.NullableLift:
             case ConversionKind.NullableUnwrap:
             case ConversionKind.NullableLifted:
+            case ConversionKind.BuiltIn:
             case ConversionKind.None:
                 throw Unsupported(sourceType.Name, targetType.Name, at);
         }

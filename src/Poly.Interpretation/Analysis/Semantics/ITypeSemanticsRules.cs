@@ -61,3 +61,16 @@ public interface INumericConversionRules : ITypeSystemRule {
     /// <paramref name="destination"/>, or null when it adds none.</summary>
     ConversionOperatorKind? ImplicitConversion(ITypeDefinition destination, ITypeDefinition source, ITypeSystem system);
 }
+
+/// <summary>
+/// The language's own name for a conversion the shared rule table already classified, and what that conversion can do to
+/// a value. The category set is open: each language prefixes its own (<c>csharp.numeric.lossy</c>,
+/// <c>plsql.char-to-number</c>). The rule describes; it never decides whether a conversion exists or its kind.
+/// </summary>
+public interface IConversionCategoryRule : ITypeSystemRule {
+    /// <summary>The category and traits of <paramref name="conversion"/>, whose <see cref="ConversionMetadata.Category"/>
+    /// is not stated yet.</summary>
+    /// <param name="conversion">The classified conversion: its types, kinds, method, constant and whether it is implicit.</param>
+    /// <param name="system">The type system the analysis decided by.</param>
+    (string Category, ConversionTraits Traits) Categorize(ConversionMetadata conversion, ITypeSystem system);
+}

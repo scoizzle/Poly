@@ -880,6 +880,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             case ConversionKind.Numeric:
             case ConversionKind.NativeInteger:
             case ConversionKind.EnumNumeric:
+            case ConversionKind.BuiltIn:
                 // Left as a TypeCast: the value emitter executes the conversion the table classified.
                 return;
         }

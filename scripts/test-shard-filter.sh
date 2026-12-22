@@ -16,7 +16,7 @@ case "$shard" in
     echo '/*/(Poly.Tests.DomainModeling)|(Poly.Tests.DomainModeling.Analysis*)|(Poly.Tests.DomainModeling.Bootstrap*)|(Poly.Tests.DomainModeling.Evolution*)|(Poly.Tests.DomainModeling.Language*)|(Poly.Tests.DomainModeling.Ontology*)|(Poly.Tests.DomainModeling.Parsing*)|(Poly.Tests.DomainModeling.Queries*)|(Poly.Tests.DomainModeling.Seams*)/*/*'
     ;;
   rest)
-    echo '/*/(Poly.Tests)|(Poly.Tests.Analysis*)|(Poly.Tests.Docs*)|(Poly.Tests.DomainModeling.Packs*)|(Poly.Tests.Grammar*)|(Poly.Tests.Hosting*)|(Poly.Tests.Integration*)|(Poly.Tests.Introspection*)|(Poly.Tests.Mcp*)|(Poly.Tests.Style*)|(Poly.Tests.Syntax*)|(Poly.Tests.TestHelpers*)/*/*'
+    echo '/*/(Poly.Tests)|(Poly.Tests.Analysis*)|(Poly.Tests.Docs*)|(Poly.Tests.DomainModeling.Packs*)|(Poly.Tests.Grammar*)|(Poly.Tests.Hosting*)|(Poly.Tests.Ingestion*)|(Poly.Tests.Integration*)|(Poly.Tests.Introspection*)|(Poly.Tests.Mcp*)|(Poly.Tests.Style*)|(Poly.Tests.Syntax*)|(Poly.Tests.TestHelpers*)/*/*'
     ;;
   *)
     echo "usage: $0 <lowering|interpretation|domainmodeling|rest>" >&2

@@ -44,7 +44,7 @@ public class ModuleArchitectureTests {
         string[] core = ["Grammar", "Introspection", "AbstractSyntax", "Interpretation", "DomainModeling"];
         string[] extensions = [
             "CSharp", "Dsl", "Storage", "Storage.Sqlite", "Storage.SqlServer", "Storage.MySql",
-            "TestGeneration", "Product", "Http", "Posix",
+            "TestGeneration", "Product", "Http", "Posix", "Ingestion",
         ];
         static HashSet<string> Edges(params string[] targets) => new(targets, StringComparer.Ordinal);
         HashSet<string> AllBelow(params string[] extra) => Edges([.. core, .. extensions, .. extra]);
@@ -70,6 +70,8 @@ public class ModuleArchitectureTests {
                 "TestGeneration", "Interpretation", "Introspection", "AbstractSyntax", "Product"),
             ["Http"] = Edges("DomainModeling", "AbstractSyntax", "Http"),
             ["Posix"] = Edges("DomainModeling", "Posix"),
+            // The language-neutral contracts every source front end plugs behind: no language, storage or host module.
+            ["Ingestion"] = Edges("Introspection", "AbstractSyntax", "Interpretation", "Ingestion"),
             ["Compile"] = AllBelow("Verification", "Compile"),
             ["Mcp"] = AllBelow("Verification", "Compile", "Mcp"),
             ["Root"] = AllBelow("Verification", "Compile", "Mcp", "Root"),
@@ -653,6 +655,46 @@ public class ModuleArchitectureTests {
         foreach (var probe in lowerProbes.Keys)
             await Assert.That(lowerViolations.ContainsKey(probe)).IsTrue()
                 .Because($"{probe}: DomainModeling and every module below it never reference Http or Posix");
+    }
+
+    [Test]
+    public async Task Guard_IngestionReferencesOnlyCoreModules_NoRoslynNoSqlite() {
+        var ingestion = SolutionProjects().Single(project => project.Name == "Poly.Extensions.Ingestion");
+        var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["Poly.Extensions.Ingestion/CSharpProbe.cs"] =
+                "using Poly.Extensions.CSharp;\nnamespace Poly.Extensions.Ingestion;\ninternal sealed class CSharpProbe { private CSharpTypeSystem? _types; }\n",
+            ["Poly.Extensions.Ingestion/SqliteProbe.cs"] =
+                "using Poly.Extensions.Storage.Sqlite;\nnamespace Poly.Extensions.Ingestion;\ninternal sealed class SqliteProbe { private SqliteLibrary? _library; }\n",
+            ["Poly.Extensions.Ingestion/DomainProbe.cs"] =
+                "using Poly.DomainModeling.Ontology;\nnamespace Poly.Extensions.Ingestion;\ninternal sealed class DomainProbe { private Domain? _domain; }\n",
+            ["Poly.Extensions.Ingestion/HostProbe.cs"] =
+                "namespace Poly.Extensions.Ingestion;\ninternal sealed class HostProbe { private Poly.Compilation.HostCompilation? _host; }\n",
+        };
+        var violations = ScanProject(ingestion, probes);
+        foreach (var probe in probes.Keys)
+            await Assert.That(violations.ContainsKey(probe)).IsTrue().Because($"{probe}: Ingestion references only core modules");
+
+        // The project's own packages: build-time analyzers only, so nothing flows to a consumer.
+        var packages = XDocument.Load(ingestion.FullPath).Descendants("PackageReference")
+            .Where(reference => (string?)reference.Attribute("PrivateAssets") != "all"
+                || ((string?)reference.Attribute("Include"))?.EndsWith("Analyzers", StringComparison.Ordinal) != true)
+            .Select(reference => (string?)reference.Attribute("Include"));
+        await Assert.That(string.Join(", ", packages)).IsEmpty();
+
+        // The compiled closure: Poly core assemblies and the BCL, never a compiler or a database driver.
+        var seen = new SortedSet<string>(StringComparer.Ordinal);
+        var pending = new Queue<System.Reflection.Assembly>([typeof(Poly.Extensions.Ingestion.IngestResult).Assembly]);
+        while (pending.TryDequeue(out var assembly)) {
+            foreach (var reference in assembly.GetReferencedAssemblies()) {
+                if (seen.Add(reference.Name!) && reference.Name!.StartsWith("Poly.", StringComparison.Ordinal))
+                    pending.Enqueue(System.Reflection.Assembly.Load(reference));
+            }
+        }
+        var offenders = seen.Where(static name =>
+            name is not ("Poly.Introspection" or "Poly.AbstractSyntax" or "Poly.Interpretation")
+            && (!name.StartsWith("System.", StringComparison.Ordinal) || name.Contains("sqlite", StringComparison.OrdinalIgnoreCase)));
+        await Assert.That(seen.Contains("Poly.Interpretation")).IsTrue().Because("the walk must see the real closure");
+        await Assert.That(string.Join(", ", offenders)).IsEmpty();
     }
 
     [Test]
@@ -1309,6 +1351,7 @@ public class ModuleArchitectureTests {
         "Poly.Extensions.Product" => "Product",
         "Poly.Extensions.Http" => "Http",
         "Poly.Extensions.Posix" => "Posix",
+        "Poly.Extensions.Ingestion" => "Ingestion",
         "Poly.Verification" => "Verification",
         "Poly.Mcp" => "Mcp",
         "Poly.Compilation" => "Compile",
@@ -1349,6 +1392,7 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly.Extensions.Product/", StringComparison.Ordinal)) return "Product";
         if (logicalPath.StartsWith("Poly.Extensions.Http/", StringComparison.Ordinal)) return "Http";
         if (logicalPath.StartsWith("Poly.Extensions.Posix/", StringComparison.Ordinal)) return "Posix";
+        if (logicalPath.StartsWith("Poly.Extensions.Ingestion/", StringComparison.Ordinal)) return "Ingestion";
         if (logicalPath.StartsWith("Poly.Verification/", StringComparison.Ordinal)) return "Verification";
         if (logicalPath.StartsWith("Poly.Interpretation/", StringComparison.Ordinal)) return "Interpretation";
         if (logicalPath.StartsWith("Poly.DomainModeling/", StringComparison.Ordinal)) return "DomainModeling";
@@ -1377,6 +1421,7 @@ public class ModuleArchitectureTests {
         if (NamespaceIs(namespaceName, "Poly.Extensions.Product")) return "Product";
         if (NamespaceIs(namespaceName, "Poly.Extensions.Http")) return "Http";
         if (NamespaceIs(namespaceName, "Poly.Extensions.Posix")) return "Posix";
+        if (NamespaceIs(namespaceName, "Poly.Extensions.Ingestion")) return "Ingestion";
         if (NamespaceIs(namespaceName, "Poly.Verification")) return "Verification";
         if (NamespaceIs(namespaceName, "Poly.Grammar")) return "Grammar";
         if (NamespaceIs(namespaceName, "Poly.Introspection")) return "Introspection";

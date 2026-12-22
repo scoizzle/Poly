@@ -1,0 +1,116 @@
+#nullable enable
+Poly.Extensions.Ingestion.ConversionFact
+Poly.Extensions.Ingestion.ConversionFact.<Clone>$() -> Poly.Extensions.Ingestion.ConversionFact!
+Poly.Extensions.Ingestion.ConversionFact.Category.get -> string?
+Poly.Extensions.Ingestion.ConversionFact.Constant.get -> string?
+Poly.Extensions.Ingestion.ConversionFact.ConversionFact(string! Language, Poly.Extensions.Ingestion.SourceSpan! Span, string! SourceType, string! TargetType, Poly.Interpretation.Analysis.Semantics.ConversionKind Kind, bool IsImplicit, string! Site, Poly.Interpretation.Analysis.Semantics.ConversionKind InnerKind = Poly.Interpretation.Analysis.Semantics.ConversionKind.None, string? Category = null, Poly.Interpretation.Analysis.Semantics.ConversionTraits Traits = Poly.Interpretation.Analysis.Semantics.ConversionTraits.None, string? Method = null, string? Member = null, string? Constant = null, int Occurrence = 0) -> void
+Poly.Extensions.Ingestion.ConversionFact.Deconstruct(out string! Language, out Poly.Extensions.Ingestion.SourceSpan! Span, out string! SourceType, out string! TargetType, out Poly.Interpretation.Analysis.Semantics.ConversionKind Kind, out bool IsImplicit, out string! Site, out Poly.Interpretation.Analysis.Semantics.ConversionKind InnerKind, out string? Category, out Poly.Interpretation.Analysis.Semantics.ConversionTraits Traits, out string? Method, out string? Member, out string? Constant, out int Occurrence) -> void
+Poly.Extensions.Ingestion.ConversionFact.Equals(Poly.Extensions.Ingestion.ConversionFact? other) -> bool
+Poly.Extensions.Ingestion.ConversionFact.Id.get -> string!
+Poly.Extensions.Ingestion.ConversionFact.InnerKind.get -> Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Extensions.Ingestion.ConversionFact.IsImplicit.get -> bool
+Poly.Extensions.Ingestion.ConversionFact.Kind.get -> Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Extensions.Ingestion.ConversionFact.Language.get -> string!
+Poly.Extensions.Ingestion.ConversionFact.Member.get -> string?
+Poly.Extensions.Ingestion.ConversionFact.Method.get -> string?
+Poly.Extensions.Ingestion.ConversionFact.Occurrence.get -> int
+Poly.Extensions.Ingestion.ConversionFact.Site.get -> string!
+Poly.Extensions.Ingestion.ConversionFact.SourceType.get -> string!
+Poly.Extensions.Ingestion.ConversionFact.Span.get -> Poly.Extensions.Ingestion.SourceSpan!
+Poly.Extensions.Ingestion.ConversionFact.TargetType.get -> string!
+Poly.Extensions.Ingestion.ConversionFact.Traits.get -> Poly.Interpretation.Analysis.Semantics.ConversionTraits
+Poly.Extensions.Ingestion.ConversionFactAdapter
+Poly.Extensions.Ingestion.ConversionSites
+Poly.Extensions.Ingestion.CoverageEntryKind
+Poly.Extensions.Ingestion.CoverageEntryKind.ConstructNotWalked = 2 -> Poly.Extensions.Ingestion.CoverageEntryKind
+Poly.Extensions.Ingestion.CoverageEntryKind.DocumentHasErrors = 1 -> Poly.Extensions.Ingestion.CoverageEntryKind
+Poly.Extensions.Ingestion.CoverageEntryKind.DocumentNotRead = 0 -> Poly.Extensions.Ingestion.CoverageEntryKind
+Poly.Extensions.Ingestion.CoverageEntryKind.Excluded = 5 -> Poly.Extensions.Ingestion.CoverageEntryKind
+Poly.Extensions.Ingestion.CoverageEntryKind.MemberNotUnderstood = 3 -> Poly.Extensions.Ingestion.CoverageEntryKind
+Poly.Extensions.Ingestion.CoverageEntryKind.ReferenceUnresolved = 4 -> Poly.Extensions.Ingestion.CoverageEntryKind
+Poly.Extensions.Ingestion.CoverageLedger
+Poly.Extensions.Ingestion.CoverageLedger.CoverageLedger(System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! entries) -> void
+Poly.Extensions.Ingestion.CoverageLedger.Entries.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>!
+Poly.Extensions.Ingestion.CoverageLedger.IsComplete.get -> bool
+Poly.Extensions.Ingestion.CoverageLedgerEntry
+Poly.Extensions.Ingestion.CoverageLedgerEntry.<Clone>$() -> Poly.Extensions.Ingestion.CoverageLedgerEntry!
+Poly.Extensions.Ingestion.CoverageLedgerEntry.Code.get -> string!
+Poly.Extensions.Ingestion.CoverageLedgerEntry.Construct.get -> string!
+Poly.Extensions.Ingestion.CoverageLedgerEntry.CoverageLedgerEntry(Poly.Extensions.Ingestion.CoverageEntryKind Kind, string! Construct, string! Code, string? Document = null, Poly.Extensions.Ingestion.SourceSpan? Span = null, string? Member = null) -> void
+Poly.Extensions.Ingestion.CoverageLedgerEntry.Deconstruct(out Poly.Extensions.Ingestion.CoverageEntryKind Kind, out string! Construct, out string! Code, out string? Document, out Poly.Extensions.Ingestion.SourceSpan? Span, out string? Member) -> void
+Poly.Extensions.Ingestion.CoverageLedgerEntry.Document.get -> string?
+Poly.Extensions.Ingestion.CoverageLedgerEntry.Equals(Poly.Extensions.Ingestion.CoverageLedgerEntry? other) -> bool
+Poly.Extensions.Ingestion.CoverageLedgerEntry.Kind.get -> Poly.Extensions.Ingestion.CoverageEntryKind
+Poly.Extensions.Ingestion.CoverageLedgerEntry.Member.get -> string?
+Poly.Extensions.Ingestion.CoverageLedgerEntry.Span.get -> Poly.Extensions.Ingestion.SourceSpan?
+Poly.Extensions.Ingestion.ISourcePackageFrontEnd
+Poly.Extensions.Ingestion.ISourcePackageFrontEnd.Ingest(Poly.Extensions.Ingestion.SourcePackageRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> Poly.Extensions.Ingestion.IngestResult!
+Poly.Extensions.Ingestion.ISourcePackageFrontEnd.Language.get -> string!
+Poly.Extensions.Ingestion.IngestResult
+Poly.Extensions.Ingestion.IngestResult.Conversions.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.ConversionFact!>!
+Poly.Extensions.Ingestion.IngestResult.Coverage.get -> Poly.Extensions.Ingestion.CoverageLedger!
+Poly.Extensions.Ingestion.IngestResult.IngestResult(Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ConversionFact!>! conversions, Poly.Extensions.Ingestion.CoverageLedger! coverage) -> void
+Poly.Extensions.Ingestion.IngestResult.Package.get -> Poly.Extensions.Ingestion.SourcePackage!
+Poly.Extensions.Ingestion.IngestResult.Producer.get -> string!
+Poly.Extensions.Ingestion.SourceDocument
+Poly.Extensions.Ingestion.SourceDocument.<Clone>$() -> Poly.Extensions.Ingestion.SourceDocument!
+Poly.Extensions.Ingestion.SourceDocument.Deconstruct(out string! Path, out string! Sha256) -> void
+Poly.Extensions.Ingestion.SourceDocument.Equals(Poly.Extensions.Ingestion.SourceDocument? other) -> bool
+Poly.Extensions.Ingestion.SourceDocument.Path.get -> string!
+Poly.Extensions.Ingestion.SourceDocument.Sha256.get -> string!
+Poly.Extensions.Ingestion.SourceDocument.SourceDocument(string! Path, string! Sha256) -> void
+Poly.Extensions.Ingestion.SourcePackage
+Poly.Extensions.Ingestion.SourcePackage.Documents.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.SourceDocument!>!
+Poly.Extensions.Ingestion.SourcePackage.Id.get -> string!
+Poly.Extensions.Ingestion.SourcePackage.Language.get -> string!
+Poly.Extensions.Ingestion.SourcePackage.Revision.get -> string?
+Poly.Extensions.Ingestion.SourcePackage.Root.get -> string!
+Poly.Extensions.Ingestion.SourcePackage.SourcePackage(string! id, string! language, string! root, string? revision, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.SourceDocument!>! documents) -> void
+Poly.Extensions.Ingestion.SourcePackageRequest
+Poly.Extensions.Ingestion.SourcePackageRequest.Documents.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Ingestion.SourcePackageRequest.Id.get -> string!
+Poly.Extensions.Ingestion.SourcePackageRequest.Options.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+Poly.Extensions.Ingestion.SourcePackageRequest.References.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Ingestion.SourcePackageRequest.Revision.get -> string?
+Poly.Extensions.Ingestion.SourcePackageRequest.Root.get -> string!
+Poly.Extensions.Ingestion.SourcePackageRequest.SourcePackageRequest(string! id, string! root, System.Collections.Generic.IEnumerable<string!>! documents, string? revision = null, System.Collections.Generic.IEnumerable<string!>? references = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? options = null) -> void
+Poly.Extensions.Ingestion.SourceSpan
+Poly.Extensions.Ingestion.SourceSpan.<Clone>$() -> Poly.Extensions.Ingestion.SourceSpan!
+Poly.Extensions.Ingestion.SourceSpan.Column.get -> int
+Poly.Extensions.Ingestion.SourceSpan.Deconstruct(out string! Document, out int Line, out int Column, out int EndLine, out int EndColumn) -> void
+Poly.Extensions.Ingestion.SourceSpan.Document.get -> string!
+Poly.Extensions.Ingestion.SourceSpan.EndColumn.get -> int
+Poly.Extensions.Ingestion.SourceSpan.EndLine.get -> int
+Poly.Extensions.Ingestion.SourceSpan.Equals(Poly.Extensions.Ingestion.SourceSpan? other) -> bool
+Poly.Extensions.Ingestion.SourceSpan.Line.get -> int
+Poly.Extensions.Ingestion.SourceSpan.SourceSpan(string! Document, int Line, int Column, int EndLine, int EndColumn) -> void
+const Poly.Extensions.Ingestion.ConversionSites.Argument = "argument" -> string!
+const Poly.Extensions.Ingestion.ConversionSites.Assignment = "assignment" -> string!
+const Poly.Extensions.Ingestion.ConversionSites.Cast = "cast" -> string!
+const Poly.Extensions.Ingestion.ConversionSites.ForEach = "foreach" -> string!
+const Poly.Extensions.Ingestion.ConversionSites.Initializer = "initializer" -> string!
+const Poly.Extensions.Ingestion.ConversionSites.Operand = "operand" -> string!
+const Poly.Extensions.Ingestion.ConversionSites.Return = "return" -> string!
+override Poly.Extensions.Ingestion.ConversionFact.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.ConversionFact.GetHashCode() -> int
+override Poly.Extensions.Ingestion.ConversionFact.ToString() -> string!
+override Poly.Extensions.Ingestion.CoverageLedgerEntry.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.CoverageLedgerEntry.GetHashCode() -> int
+override Poly.Extensions.Ingestion.CoverageLedgerEntry.ToString() -> string!
+override Poly.Extensions.Ingestion.SourceDocument.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.SourceDocument.GetHashCode() -> int
+override Poly.Extensions.Ingestion.SourceDocument.ToString() -> string!
+override Poly.Extensions.Ingestion.SourceSpan.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.SourceSpan.GetHashCode() -> int
+override Poly.Extensions.Ingestion.SourceSpan.ToString() -> string!
+static Poly.Extensions.Ingestion.ConversionFact.operator !=(Poly.Extensions.Ingestion.ConversionFact? left, Poly.Extensions.Ingestion.ConversionFact? right) -> bool
+static Poly.Extensions.Ingestion.ConversionFact.operator ==(Poly.Extensions.Ingestion.ConversionFact? left, Poly.Extensions.Ingestion.ConversionFact? right) -> bool
+static Poly.Extensions.Ingestion.ConversionFactAdapter.From(Poly.Interpretation.Analysis.Semantics.ConversionMetadata! conversion, Poly.Introspection.ITypeSystem! system, string! language, Poly.Extensions.Ingestion.SourceSpan! span, string! site, string? member = null) -> Poly.Extensions.Ingestion.ConversionFact!
+static Poly.Extensions.Ingestion.CoverageLedger.Complete.get -> Poly.Extensions.Ingestion.CoverageLedger!
+static Poly.Extensions.Ingestion.CoverageLedgerEntry.operator !=(Poly.Extensions.Ingestion.CoverageLedgerEntry? left, Poly.Extensions.Ingestion.CoverageLedgerEntry? right) -> bool
+static Poly.Extensions.Ingestion.CoverageLedgerEntry.operator ==(Poly.Extensions.Ingestion.CoverageLedgerEntry? left, Poly.Extensions.Ingestion.CoverageLedgerEntry? right) -> bool
+static Poly.Extensions.Ingestion.SourceDocument.operator !=(Poly.Extensions.Ingestion.SourceDocument? left, Poly.Extensions.Ingestion.SourceDocument? right) -> bool
+static Poly.Extensions.Ingestion.SourceDocument.operator ==(Poly.Extensions.Ingestion.SourceDocument? left, Poly.Extensions.Ingestion.SourceDocument? right) -> bool
+static Poly.Extensions.Ingestion.SourceSpan.operator !=(Poly.Extensions.Ingestion.SourceSpan? left, Poly.Extensions.Ingestion.SourceSpan? right) -> bool
+static Poly.Extensions.Ingestion.SourceSpan.operator ==(Poly.Extensions.Ingestion.SourceSpan? left, Poly.Extensions.Ingestion.SourceSpan? right) -> bool
+static Poly.Extensions.Ingestion.SourceSpan.From(string! document, Poly.AbstractSyntax.SourceLocation location) -> Poly.Extensions.Ingestion.SourceSpan!

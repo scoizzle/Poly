@@ -103,13 +103,15 @@ internal static class ConversionRules {
         if (ConstantConversion(system, source, target, constant) is { } constantKind)
             return constantKind;
 
-        // The platform's conversion: a declared method, or a built-in numeric conversion.
+        // The platform's conversion: a declared method, or one it applies itself. The latter is numeric only between
+        // two numeric types; anything else (text to a number, a date to text) is a built-in conversion.
         if (system.Conversion(source, target) is { } conversion) {
             if (!explicitAllowed && conversion.Kind is not ConversionOperatorKind.Implicit)
                 return ConversionClassification.None;
             return conversion.Method is { } method
                 ? new(ConversionKind.Declared, method)
-                : new(ConversionKind.Numeric);
+                : new(IsNumeric(system, source) && IsNumeric(system, target)
+                    ? ConversionKind.Numeric : ConversionKind.BuiltIn);
         }
 
         // Enum <-> numeric (and enum <-> enum) explicit conversions: the platform states no operator for them.
@@ -201,10 +203,11 @@ internal static class ConversionRules {
     private static bool IsEnum(ITypeSystem system, ITypeDefinition definition) =>
         system.Rule<ITypeShapeRules>()?.IsEnumType(definition) == true;
 
-    private static bool IsEnumNumeric(ITypeSystem system, ITypeDefinition definition) {
-        var shapes = system.Rule<ITypeShapeRules>();
-        return shapes is not null
-            && (shapes.IsEnumType(definition)
-                || shapes.ShapeOf(definition) is not null and not PrimitiveShape.Boolean);
-    }
+    private static bool IsEnumNumeric(ITypeSystem system, ITypeDefinition definition) =>
+        IsEnum(system, definition) || IsNumeric(system, definition);
+
+    // Every primitive shape but Boolean; Character is C#'s char, a 16-bit integral type. A system that states no shapes
+    // has no numeric type.
+    private static bool IsNumeric(ITypeSystem system, ITypeDefinition definition) =>
+        system.Rule<ITypeShapeRules>()?.ShapeOf(definition) is not null and not PrimitiveShape.Boolean;
 }

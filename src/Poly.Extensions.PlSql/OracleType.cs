@@ -101,7 +101,9 @@ public sealed record OracleCharacterType(
 
 /// <summary>NUMBER. A null precision is unconstrained; a precision without a scale has scale 0.</summary>
 public sealed record OracleNumberType(int? Precision = null, int? Scale = null) : OracleType {
-    public int? Precision { get; } = Precision is { } precision ? InRange(precision, 1, 38, nameof(Precision)) : null;
+    internal const int MaxPrecision = 38;
+
+    public int? Precision { get; } = Precision is { } precision ? InRange(precision, 1, MaxPrecision, nameof(Precision)) : null;
 
     public int? Scale { get; } = (Precision, Scale) switch {
         (null, null) => null,

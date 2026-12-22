@@ -54,8 +54,9 @@ internal static class OracleConversions {
         OracleSimpleType { Kind: OracleSimpleKind.Clob or OracleSimpleKind.NClob } => new(CharToClob, CharacterSetLoss(from, to)),
         OracleSimpleType { Kind: OracleSimpleKind.Long } =>
             new(CharToLong, When(!Fits(from, LongText), MayFail) | CharacterSetLoss(from, to)),
-        _ when IsNumeric(to) =>
-            new(CharToNumber, MayFail | EnvironmentDependent | When(to is not OracleNumberType { Precision: null }, Lossy)),
+        // An unconstrained NUMBER keeps every digit of a text too short to exceed its precision; any other target rounds.
+        _ when IsNumeric(to) => new(CharToNumber, MayFail | EnvironmentDependent
+            | When(!(to is OracleNumberType { Precision: null } && from.Length <= OracleNumberType.MaxPrecision), Lossy)),
         OracleSimpleType { Kind: OracleSimpleKind.Date } => new(CharToDate, MayFail | EnvironmentDependent),
         OracleTimestampType => new(CharToTimestamp, MayFail | EnvironmentDependent),
         OracleYearToMonthType or OracleDayToSecondType => new(CharToInterval, MayFail),

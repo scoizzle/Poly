@@ -195,6 +195,9 @@ public class OracleConversionTests {
     // An indexed VARCHAR2 column compared with a number is itself converted, so its index is not used.
     [Test]
     [Arguments("VARCHAR2(10)", "NUMBER", Session)]
+    [Arguments("VARCHAR2(38)", "NUMBER", Session)]
+    [Arguments("VARCHAR2(39)", "NUMBER", Session | Lossy)]
+    [Arguments("VARCHAR2", "NUMBER", Session | Lossy)]
     [Arguments("CHAR(10)", "NUMBER(10)", Session | Lossy)]
     [Arguments("NVARCHAR2(10)", "PLS_INTEGER", Session | Lossy)]
     [Arguments("VARCHAR2(10)", "SIMPLE_INTEGER", Session | Lossy)]

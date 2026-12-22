@@ -13,7 +13,7 @@ namespace Poly.Mcp;
 
 /// <summary>
 /// The one MCP host entry. <c>poly mcp</c> calls it. Stdio transport, logs to stderr, the two
-/// call filters, and the seven outcome tools. The composition root supplies the model catalog and
+/// call filters, and the seven outcome tools, plus <c>poly_conversions</c> when the caller can answer it. The composition root supplies the model catalog and
 /// implicit library ids; this host library composes no fixed catalog of its own.
 /// </summary>
 public static class PolyMcpHost {
@@ -23,7 +23,8 @@ public static class PolyMcpHost {
         IReadOnlyList<string> implicitIds,
         CancellationToken cancel = default,
         string? executionOverlayId = null,
-        LibraryCatalog? gateCatalog = null) {
+        LibraryCatalog? gateCatalog = null,
+        Func<ConversionsRequest, CancellationToken, Task<ConversionsAnswer>>? conversions = null) {
         ArgumentNullException.ThrowIfNull(args);
         var composition = new McpSessionCatalog(catalog, implicitIds, executionOverlayId, gateCatalog);
         var builder = Host.CreateApplicationBuilder(args);
@@ -48,11 +49,13 @@ public static class PolyMcpHost {
                 // Registered last = innermost: it sees the tool result before the outer filters.
                 .AddCallToolFilter(EnvelopeTextFilter.Filter));
 
-        // v2 is the only surface: seven outcome tools. The old operation adapters remain
+        // v2 is the only default surface: seven outcome tools. The old operation adapters remain
         // internal to PolySurfaceTools and are not registered as MCP tools. The tools are built
         // by the one factory so the published schema — `steps` takes an array or its JSON
         // text — is the same one the tests exercise.
         mcp.WithTools(PolySurfaceTools.McpTools());
+        if (conversions is not null)
+            mcp.WithTools([ConversionsMcpTool.Create(conversions)]);
 
         var app = builder.Build();
 

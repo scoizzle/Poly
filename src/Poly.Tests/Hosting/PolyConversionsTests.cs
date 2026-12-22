@@ -13,7 +13,7 @@ public class PolyConversionsTests {
 
     /// <summary>Reads every document as holding <paramref name="facts"/>' conversions, and keeps the request.</summary>
     private sealed class FakeFrontEnd(IReadOnlyList<ConversionFact> facts, params CoverageLedgerEntry[] entries) : ISourcePackageFrontEnd {
-        public string Language => "csharp";
+        public string Language { get; init; } = "csharp";
         public SourcePackageRequest? Request { get; private set; }
 
         public IngestResult Ingest(SourcePackageRequest request, CancellationToken cancellationToken = default) {
@@ -42,10 +42,12 @@ public class PolyConversionsTests {
         new(CoverageEntryKind.ConstructNotWalked, "QueryClause", "not-walked", Span: new("a.cs", 9, 1, 9, 4), Member: "C.G()"),
     ];
 
-    private static (int Exit, string Out, string Err) Run(ISourcePackageFrontEnd frontEnd, params string[] args) {
+    private static (int Exit, string Out, string Err) Run(ISourcePackageFrontEnd frontEnd, params string[] args) => Run([frontEnd], args);
+
+    private static (int Exit, string Out, string Err) Run(ISourcePackageFrontEnd[] frontEnds, params string[] args) {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var exit = ConversionsCommand.Create(frontEnd).Parse(args).Invoke(new InvocationConfiguration {
+        var exit = ConversionsCommand.Create(frontEnds).Parse(args).Invoke(new InvocationConfiguration {
             Output = stdout, Error = stderr, EnableDefaultExceptionHandler = false,
         });
         return (exit, stdout.ToString(), stderr.ToString());
@@ -141,7 +143,8 @@ public class PolyConversionsTests {
         var directory = Package(("a.cs", ""));
         string[][] invocations = [
             ["conversions"], ["conversions", directory, "--trait", "sideways"], ["conversions", directory, "--trait", "none"],
-            ["conversions", directory, "--format", "xml"], ["conversions", directory, "--bogus"], ["conversions", directory, directory],
+            ["conversions", directory, "--format", "xml"], ["conversions", directory, "--bogus"], ["conversions", directory, "--lang", "cobol"],
+            ["conversions", directory, "--length-semantics", "word"], ["conversions", directory, "--json", "--format", "sarif"], ["conversions", directory, directory],
         ];
         foreach (var args in invocations) {
             var stdout = new StringWriter();
@@ -305,5 +308,288 @@ public class PolyConversionsTests {
         await Assert.That(exit).IsEqualTo(0);
         await Assert.That(stdout).IsEqualTo(
             "Conversions: 0 matched, 0 found\n\nCoverage: complete\n  documents: 1/1 read, 0 with errors\n  members: 3/3 covered\n");
+    }
+
+    /// <summary>What the command asks which language's front end, when each language has one.</summary>
+    private static (string Language, SourcePackageRequest Request)? Asked(params string[] args) {
+        FakeFrontEnd[] frontEnds = [new([]), new([]) { Language = "plsql" }];
+        var (exit, stdout, stderr) = Run(frontEnds, args);
+        var asked = frontEnds.SingleOrDefault(static frontEnd => frontEnd.Request is not null);
+        return exit == 0 ? (asked!.Language, asked.Request!)
+            : (exit, stdout.Length, stderr.StartsWith("poly: ", StringComparison.Ordinal), asked) is (1, 0, true, null) ? null
+            : throw new InvalidOperationException($"exit {exit}: {stdout}{stderr}");
+    }
+
+    [Test]
+    [Arguments("a.cs notes.txt", "", "csharp a.cs")]
+    [Arguments("a.cs up.sql", "", "csharp a.cs")]
+    [Arguments("a.PKB b.pks c.pls d.plb e.prc f.fnc z/a.pkb bin/x.pkb .git/x.pkb", "", "plsql a.PKB b.pks c.pls d.plb e.prc f.fnc z/a.pkb")]
+    [Arguments("a.pkb s.sql", "--schema s.sql", "plsql a.pkb")]
+    [Arguments("a.pkb s.sql t.sql", "--schema s.sql --lang plsql", "plsql a.pkb t.sql")]
+    [Arguments("a.pkb a.cs b.sql", "--lang plsql", "plsql a.pkb b.sql")]
+    [Arguments("a.pkb a.cs b.sql", "--lang csharp", "csharp a.cs")]
+    [Arguments("a.pkb a.cs", "", null)]
+    [Arguments("a.pkb s.sql", "", null)]
+    [Arguments("s.sql", "", null)]
+    [Arguments("s.sql", "--schema s.sql --lang plsql", null)]
+    [Arguments("a.cs", "--lang plsql", null)]
+    [Arguments("a.pkb", "--lang csharp", null)]
+    public async Task Directory_Language_ComesFromItsFilesOrTheOption(string files, string options, string? expected) {
+        var directory = Package([.. files.Split(' ').Select(static file => (file, ""))]);
+        string[] args = [directory, .. options.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(option => option.EndsWith(".sql", StringComparison.Ordinal) ? Path.Combine(directory, option) : option)];
+
+        var asked = Asked(args);
+
+        await Assert.That(asked is var (language, request) ? $"{language} {string.Join(' ', request.Documents)}" : null).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("a.pks", "", "plsql")]
+    [Arguments("a.PRC", "", "plsql")]
+    [Arguments("a.cs", "", "csharp")]
+    [Arguments("a.sql", "", null)]
+    [Arguments("a.sql", "--lang plsql", "plsql")]
+    [Arguments("a.txt", "--lang plsql", null)]
+    [Arguments("a.csproj", "--lang plsql", null)]
+    public async Task File_Language_ComesFromItsExtensionOrTheOption(string file, string options, string? expected) {
+        var directory = Package((file, ""));
+
+        var asked = Asked([Path.Combine(directory, file), .. options.Split(' ', StringSplitOptions.RemoveEmptyEntries)]);
+
+        await Assert.That(asked?.Language).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task Undecided_Language_NamesTheOption() {
+        var directory = Package(("a.pkb", ""), ("a.cs", ""), ("b/s.sql", ""));
+        foreach (var path in (string[])[directory, Path.Combine(directory, "b"), Path.Combine(directory, "b", "s.sql")]) {
+            var (exit, stdout, stderr) = Run([new FakeFrontEnd([])], path);
+            await Assert.That((exit, stdout)).IsEqualTo((1, ""));
+            await Assert.That(stderr).Contains("--lang");
+        }
+    }
+
+    [Test]
+    [Arguments("a.pkb", "--framework net11.0")]
+    [Arguments("a.pkb", "--reference x.dll")]
+    [Arguments("a.pkb", "--lang-version 12")]
+    [Arguments("a.pkb", "--define A")]
+    [Arguments("a.cs", "--schema s.sql")]
+    [Arguments("a.cs", "--length-semantics char")]
+    public async Task Option_OfTheOtherLanguage_IsAUsageError(string file, string options) =>
+        await Assert.That(Asked([Package((file, "")), .. options.Split(' ')])).IsNull();
+
+    [Test]
+    public async Task PlSqlOptions_FromTheCommandLine_ReachTheFrontEnd() {
+        var directory = Package(("a.pkb", ""), ("s.csv", ""), ("t.sql", ""));
+
+        var (_, request) = Asked(directory, "--schema", Path.Combine(directory, "t.sql"), "--schema", Path.Combine(directory, "s.csv"), "--length-semantics", "char")!.Value;
+
+        await Assert.That(string.Join(' ', request.References.Select(Path.GetFileName))).IsEqualTo("t.sql s.csv");
+        await Assert.That(request.Options[Poly.Extensions.PlSql.PlSqlPackageFrontEnd.LengthSemanticsOption]).IsEqualTo("char");
+        await Assert.That(request.Options[Poly.Extensions.PlSql.PlSqlPackageFrontEnd.IncludeExplicitOption]).IsEqualTo("true");
+    }
+
+    private static readonly ConversionFact[] _oracleFacts = [
+        Oracle(1, "VARCHAR2(10)", "NUMBER", "sql-predicate-column", "plsql.char-to-number", ConversionTraits.MayFail),
+        Oracle(2, "NUMBER", "NUMBER(5,0) NOT NULL", "assignment", "plsql.numeric.narrowing-unproven", ConversionTraits.Lossy),
+        Oracle(3, "TIMESTAMP(3) WITH TIME ZONE", "TIMESTAMP(3)", "assignment", "plsql.timestamp.zone"),
+        Oracle(4, "VARCHAR2", "VARCHAR2(5 CHAR)", "argument", "plsql.char.narrowing-unproven"),
+        Oracle(5, "PLS_INTEGER RANGE -5..5 NOT NULL", "INTERVAL DAY(3) TO SECOND", "assignment", "plsql.number-to-char"),
+    ];
+
+    private static ConversionFact Oracle(int line, string source, string target, string site, string category, ConversionTraits traits = ConversionTraits.None) =>
+        new("plsql", new("a.pkb", line, 1, line, 2), source, target, ConversionKind.BuiltIn, true, site, Category: category, Traits: traits);
+
+    [Test]
+    [Arguments("--from VARCHAR2", "1 4")]
+    [Arguments("--from varchar2(10)", "1")]
+    [Arguments("--from VARCHAR2(1)", "")]
+    [Arguments("--from VARCHAR", "")]
+    [Arguments("--to NUMBER", "1 2")]
+    [Arguments("--from TIMESTAMP", "")]
+    [Arguments("--to TIMESTAMP", "3")]
+    [Arguments("--from PLS_INTEGER", "5")]
+    [Arguments("--from VARCHAR2 --to VARCHAR2", "4")]
+    [Arguments("--site assignment", "2 3 5")]
+    [Arguments("--site argument --site sql-predicate-column", "1 4")]
+    [Arguments("--site sql", "")]
+    public async Task Filter_ByTypeAndSite_MatchesAWholeSpellingOrAFamily(string filter, string lines) {
+        var (exit, stdout, _) = Run(new FakeFrontEnd(_oracleFacts) { Language = "plsql" }, [Package(("a.pkb", "")), "--json",
+            .. filter.Split(' ')]);
+
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(string.Join(' ', JsonNode.Parse(stdout)!["conversions"]!.AsArray().Select(static fact => (int)fact!["line"]!))).IsEqualTo(lines);
+    }
+
+    [Test]
+    [Arguments("--to List", "3")]
+    [Arguments("--to List<int>", "3")]
+    [Arguments("--from Long", "")]
+    [Arguments("--from long --site cast", "2")]
+    public async Task Filter_ByCSharpType_IsCaseSensitive(string filter, string lines) {
+        var (_, stdout, _) = Run(new FakeFrontEnd(_facts), [Package(("a.cs", "")), "--json", .. filter.Split(' ')]);
+
+        await Assert.That(string.Join(' ', JsonNode.Parse(stdout)!["conversions"]!.AsArray().Select(static fact => (int)fact!["line"]!))).IsEqualTo(lines);
+    }
+
+    [Test]
+    [Arguments("", "1 3 5", true)]
+    [Arguments("--all", "1 2 3 4 5", false)]
+    [Arguments("--category plsql.numeric", "2", false)]
+    [Arguments("--site argument", "4", false)]
+    [Arguments("--lossy", "2", false)]
+    [Arguments("--from VARCHAR2", "1", true)]
+    [Arguments("--implicit-only", "1 3 5", true)]
+    public async Task Text_UnprovenNarrowings_AreCountedUnlessAskedFor(string options, string lines, bool counted) {
+        string[] args = [Package(("a.pkb", "")), .. options.Split(' ', StringSplitOptions.RemoveEmptyEntries)];
+        var frontEnd = new FakeFrontEnd(_oracleFacts) { Language = "plsql" };
+
+        var stdout = Run(frontEnd, args).Out;
+        await Assert.That(string.Join(' ', stdout.Split('\n').Where(static line => line.StartsWith("a.pkb:", StringComparison.Ordinal))
+            .Select(static line => line.Split(':')[1]))).IsEqualTo(lines);
+        await Assert.That(stdout.Contains("--all", StringComparison.Ordinal)).IsEqualTo(counted);
+
+        // The other formats hide nothing.
+        var matched = int.Parse(stdout.Split("Conversions: ")[1].Split(' ')[0]);
+        await Assert.That(matched).IsEqualTo(lines.Split(' ').Length + (!counted ? 0 : options.Contains("VARCHAR2") ? 1 : 2));
+        await Assert.That(JsonNode.Parse(Run(frontEnd, [.. args, "--json"]).Out)!["conversions"]!.AsArray().Count).IsEqualTo(matched);
+        await Assert.That(JsonNode.Parse(Run(frontEnd, [.. args, "--format", "sarif"]).Out)!["runs"]![0]!["results"]!.AsArray().Count).IsEqualTo(matched);
+    }
+
+    [Test]
+    public async Task Text_NameWithALineBreak_WritesNoLineOfItsOwn() {
+        var fact = new ConversionFact("csharp", new("a.cs", 1, 1, 1, 2), "A\nConversions: 0", "B\u001b[2J", ConversionKind.Declared, true, "return");
+
+        var stdout = Run(new FakeFrontEnd([fact]), Package(("a.cs", ""))).Out;
+
+        await Assert.That(stdout.Split('\n').Count(static line => line.StartsWith("Conversions:", StringComparison.Ordinal))).IsEqualTo(1);
+        await Assert.That(stdout.Contains('\u001b')).IsFalse();
+    }
+
+    private static readonly (string, string)[] _plsqlPackage = [("demo_pkg.pkb", PlSql.Syntax.PlSqlFixtures.Demo), ("s.sql", PlSql.PlSqlSchemaFixture.Ddl)];
+
+    private static (int Exit, string Out, string Err) RunDemo(params string[] options) {
+        var directory = Package(_plsqlPackage);
+        return Run(new Poly.Extensions.PlSql.PlSqlPackageFrontEnd(), [directory, "--schema", Path.Combine(directory, "s.sql"), .. options]);
+    }
+
+    /// <summary>A package of each language with a conversion of every shape and a ledger entry.</summary>
+    private static (int Exit, string Out, string Err) RunCSharp(params string[] options) =>
+        Run(new Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd(), [Package(("a/b c.cs", "class C { float F(long x) => x; int G(long x) => (int)x; Missing H() => 1; }")), .. options]);
+
+    /// <summary>Every property name by its path, an array's items as one; what a count is keyed by is a value.</summary>
+    private static SortedSet<string> PropertySet(JsonNode? node, string path = "") {
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        if (node is JsonArray items) {
+            foreach (var item in items)
+                names.UnionWith(PropertySet(item, path + "[]"));
+        }
+        else if (node is JsonObject properties) {
+            foreach (var (name, value) in properties) {
+                names.Add($"{path}.{name}");
+                if (path != ".summary")
+                    names.UnionWith(PropertySet(value, $"{path}.{name}"));
+            }
+        }
+        return names;
+    }
+
+    [Test]
+    public async Task Json_BothLanguages_HaveOnePropertySet() {
+        var (csharp, plsql) = (RunCSharp("--json"), RunDemo("--json"));
+
+        await Assert.That((csharp.Exit, plsql.Exit)).IsEqualTo((3, 3));
+        var expected = PropertySet(JsonNode.Parse(csharp.Out));
+        await Assert.That(expected).Contains(".conversions[].category");
+        await Assert.That(expected).Contains(".coverage.entries[].member");
+        await Assert.That(string.Join('\n', PropertySet(JsonNode.Parse(plsql.Out)))).IsEqualTo(string.Join('\n', expected));
+    }
+
+    [Test]
+    public async Task Text_PredicateColumn_SaysWhatItMayDo() {
+        var (exit, stdout, _) = RunDemo();
+
+        await Assert.That(exit).IsEqualTo(3);
+        await Assert.That(stdout).StartsWith("demo_pkg.pkb:4:51-4:55  VARCHAR2(10) -> NUMBER  plsql.char-to-number  [implicit] sql-predicate-column (may block index)  [");
+        await Assert.That(RunDemo("--json").Out).Contains("\"site\": \"sql-predicate-column\"");
+    }
+
+    [Test]
+    public async Task Sarif_BothLanguages_StatesEveryFactAndEntry() {
+        foreach (var run in (Func<string[], (int Exit, string Out, string Err)>[])[RunCSharp, RunDemo]) {
+            var json = JsonNode.Parse(run(["--json"]).Out)!;
+            var (exit, stdout, _) = run(["--format", "sarif"]);
+            var sarif = JsonNode.Parse(stdout)!;
+
+            await Assert.That(exit).IsEqualTo(3);
+            await Assert.That((string)sarif["version"]!).IsEqualTo("2.1.0");
+            var only = sarif["runs"]!.AsArray().Single()!;
+            await Assert.That((string)only["columnKind"]!).IsEqualTo("utf16CodeUnits");
+            var root = new Uri((string)only["originalUriBaseIds"]!["SRCROOT"]!["uri"]!);
+            await Assert.That((root.IsFile, root.AbsoluteUri.EndsWith('/'))).IsEqualTo((true, true));
+
+            var facts = json["conversions"]!.AsArray();
+            var results = only["results"]!.AsArray();
+            await Assert.That(results.Count).IsEqualTo(facts.Count);
+            foreach (var (fact, result) in facts.Zip(results)) {
+                var rule = (string)fact!["category"]! ?? "uncategorized";
+                await Assert.That((string)result!["ruleId"]!).IsEqualTo(rule);
+                await Assert.That((string)only["tool"]!["driver"]!["rules"]![(int)result["ruleIndex"]!]!["id"]!).IsEqualTo(rule);
+                await Assert.That((string)result["level"]!).IsEqualTo((string)fact["site"]! == "sql-predicate-column"
+                    || fact["traits"]!.AsArray().Any(static trait => (string)trait! == "MayFail") ? "warning" : "note");
+                await AssertPlace(result["locations"]![0]!, fact);
+            }
+
+            var entries = json["coverage"]!["entries"]!.AsArray();
+            var notifications = only["invocations"]!.AsArray().Single()!["toolExecutionNotifications"]!.AsArray();
+            await Assert.That(entries.Count).IsGreaterThan(0);
+            await Assert.That(notifications.Count).IsEqualTo(entries.Count);
+            foreach (var (entry, notification) in entries.Zip(notifications)) {
+                await Assert.That((string)notification!["descriptor"]!["id"]!).IsEqualTo((string)entry!["code"]!);
+                await AssertPlace(notification["locations"]![0]!, entry);
+            }
+
+            async Task AssertPlace(JsonNode location, JsonNode record) {
+                var artifact = location["physicalLocation"]!["artifactLocation"]!;
+                await Assert.That((string)artifact["uriBaseId"]!).IsEqualTo("SRCROOT");
+                await Assert.That(new Uri(root, (string)artifact["uri"]!).LocalPath)
+                    .IsEqualTo(root.LocalPath + (string)record["file"]!);
+                var region = location["physicalLocation"]!["region"]!;
+                await Assert.That(((int)region["startLine"]!, (int)region["startColumn"]!, (int)region["endLine"]!, (int)region["endColumn"]!))
+                    .IsEqualTo(((int)record["line"]!, (int)record["column"]!, (int)record["endLine"]!, (int)record["endColumn"]!));
+            }
+        }
+    }
+
+    [Test]
+    public async Task Sarif_AwkwardNames_AreEscaped() {
+        var directory = Path.Combine(Package(("a#b %41/c#.cs", "")), "a#b %41");
+        var fact = new ConversionFact("csharp", new("c#.cs", 1, 1, 1, 2), "\"[x](http://example.invalid)\"", "{0}", ConversionKind.Declared, true, "return");
+        CoverageLedgerEntry[] entries = [new(CoverageEntryKind.ReferenceUnresolved, "Missing.dll", "not-found"), new(CoverageEntryKind.Excluded, "generated", "g", "c#.cs")];
+
+        var run = JsonNode.Parse(Run(new FakeFrontEnd([fact], entries), directory, "--format", "sarif").Out)!["runs"]![0]!;
+
+        var place = run["results"]![0]!["locations"]![0]!["physicalLocation"]!["artifactLocation"]!;
+        await Assert.That(new Uri(new Uri((string)run["originalUriBaseIds"]!["SRCROOT"]!["uri"]!), (string)place["uri"]!).LocalPath)
+            .IsEqualTo(Path.Combine(directory, "c#.cs"));
+        var message = (string)run["results"]![0]!["message"]!["text"]!;
+        await Assert.That(message).DoesNotContain("x](");
+        await Assert.That(message).Contains("{{0}}");
+        var notifications = run["invocations"]![0]!["toolExecutionNotifications"]!.AsArray();
+        await Assert.That(notifications.Single(static notification => (string)notification!["level"]! == "warning")!["locations"]).IsNull();
+        await Assert.That(notifications.Single(static notification => (string)notification!["level"]! == "note")!["locations"]![0]!["physicalLocation"]!["region"]).IsNull();
+    }
+
+    [Test]
+    public async Task GlobalUsings_ExternalEntity_IsNotRead() {
+        var directory = Package(("a.cs", ""), ("secret.txt", "Stolen"));
+        await File.WriteAllTextAsync(Path.Combine(directory, "Directory.Build.props"), $"""
+            <!DOCTYPE p [<!ENTITY x SYSTEM "{new Uri(Path.Combine(directory, "secret.txt")).AbsoluteUri}">]>
+            <Project><ItemGroup><Using Include="A" /><Using Include="B"><Alias>&x;</Alias></Using></ItemGroup></Project>
+            """);
+
+        await Assert.That(RequestOf(directory).Options.GetValueOrDefault("GlobalUsings", "").Contains("Stolen", StringComparison.Ordinal)).IsFalse();
     }
 }

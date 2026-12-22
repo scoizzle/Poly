@@ -7,26 +7,46 @@ using Poly.Interpretation.Analysis.Semantics;
 
 namespace Poly.Hosting.Conversions;
 
-/// <summary>The text and JSON renderings of one result. Both list the matched conversions and the whole coverage.</summary>
-internal static class ConversionReport {
+/// <summary>The renderings of one answer. Each lists conversions and the whole coverage.</summary>
+internal static partial class ConversionReport {
     private const string Uncategorized = "uncategorized";
 
-    private static readonly JsonSerializerOptions _json = new() {
+    /// <summary>PL/SQL's site for a column that itself converts in a predicate.</summary>
+    private const string PredicateColumn = "sql-predicate-column";
+
+    internal static JsonSerializerOptions JsonOptions { get; } = new() {
         WriteIndented = true,
         NewLine = "\n",
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    internal static string Text(IngestResult result, IReadOnlyList<ConversionFact> matched) {
+    /// <summary>The conversions worth a line each, and how many more the counts hold because no value is known to be at risk.</summary>
+    internal static string Text(ConversionAnswer answer, ConversionFilter filter, bool all) {
+        var matched = answer.Matched;
+        if (all || filter.AsksByName)
+            return Text(answer, matched, note: null);
+        List<ConversionFact> listed = [.. matched.Where(static fact => fact.Category?.EndsWith("-unproven", StringComparison.Ordinal) != true)];
+        var unproven = matched.Count - listed.Count;
+        return Text(answer, listed, unproven == 0 ? null
+            : $"{unproven} unproven narrowing{(unproven == 1 ? "" : "s")} not listed; --all lists {(unproven == 1 ? "it" : "them")}");
+    }
+
+    /// <param name="listed">The conversions to list; the counts are of every matched one.</param>
+    /// <param name="note">What is said about the ones that are not listed.</param>
+    internal static string Text(ConversionAnswer answer, IReadOnlyList<ConversionFact> listed, string? note) {
+        var (result, matched) = answer;
         var text = new StringBuilder();
-        foreach (var fact in matched) {
-            Line($"{Position(fact.Span)}  {fact.SourceType} -> {fact.TargetType}  {fact.Category ?? Uncategorized}  [{(fact.IsImplicit ? "implicit" : "explicit")}] {fact.Site}"
+        foreach (var fact in listed) {
+            // The column converts; whether an index exists is not known.
+            Line($"{Position(fact.Span)}  {fact.SourceType} -> {fact.TargetType}  {fact.Category ?? Uncategorized}  [{(fact.IsImplicit ? "implicit" : "explicit")}] {fact.Site}{(fact.Site == PredicateColumn ? " (may block index)" : "")}"
                 + (fact.Traits == ConversionTraits.None ? "" : $"  [{string.Join(", ", TraitsOf(fact))}]")
                 + (fact.Method is null ? "" : $"  via {fact.Method}"));
         }
-        if (matched.Count > 0)
+        if (listed.Count > 0)
             Line("");
         Line($"Conversions: {matched.Count} matched, {result.Conversions.Count} found");
+        if (note is not null)
+            Line(note);
         Counts("By category:", matched.Select(static fact => fact.Category ?? Uncategorized));
         Counts("By trait:", matched.SelectMany(TraitsOf));
 
@@ -48,7 +68,7 @@ internal static class ConversionReport {
         }
         return text.ToString();
 
-        void Line(string line) => text.Append(line).Append('\n');
+        void Line(string line) => text.Append(Printable(line)).Append('\n');
 
         void Counts(string title, IEnumerable<string> names) {
             var counts = Count(names);
@@ -59,60 +79,79 @@ internal static class ConversionReport {
         }
     }
 
-    internal static string Json(IngestResult result, IReadOnlyList<ConversionFact> matched) => JsonSerializer.Serialize(new {
-        package = new { id = result.Package.Id, language = result.Package.Language, root = result.Package.Root, revision = result.Package.Revision },
-        producer = result.Producer,
-        summary = new {
-            found = result.Conversions.Count,
-            matched = matched.Count,
-            @implicit = matched.Count(static fact => fact.IsImplicit),
-            @explicit = matched.Count(static fact => !fact.IsImplicit),
-            byKind = Count(matched.Select(static fact => fact.Kind.ToString())),
-            byCategory = Count(matched.Select(static fact => fact.Category ?? Uncategorized)),
-            byTrait = Count(matched.SelectMany(TraitsOf)),
-        },
-        conversions = matched.Select(static fact => new {
-            id = fact.Id,
-            file = fact.Span.Document,
-            line = fact.Span.Line,
-            column = fact.Span.Column,
-            endLine = fact.Span.EndLine,
-            endColumn = fact.Span.EndColumn,
-            source = fact.SourceType,
-            target = fact.TargetType,
-            kind = fact.Kind.ToString(),
-            innerKind = fact.InnerKind.ToString(),
-            category = fact.Category,
-            @implicit = fact.IsImplicit,
-            site = fact.Site,
-            method = fact.Method,
-            traits = TraitsOf(fact),
-            member = fact.Member,
-            constant = fact.Constant,
-            occurrence = fact.Occurrence,
-        }),
-        coverage = new {
-            complete = result.Coverage.IsComplete,
-            totals = new {
-                documents = result.Totals.Documents,
-                documentsRead = result.Totals.DocumentsRead,
-                documentsWithErrors = result.Totals.DocumentsWithErrors,
-                members = result.Totals.Members,
-                membersCovered = result.Totals.MembersCovered,
+    internal static string Json(ConversionAnswer answer) => JsonSerializer.Serialize(Model(answer, answer.Matched), JsonOptions) + "\n";
+
+    /// <summary>The command's JSON with only <paramref name="listed"/> of the matched conversions, and where they are among them.</summary>
+    internal static JsonElement JsonPage(ConversionAnswer answer, IReadOnlyList<ConversionFact> listed, int offset, string? nextCursor) {
+        var json = JsonSerializer.SerializeToNode(Model(answer, listed), JsonOptions)!.AsObject();
+        json["page"] = JsonSerializer.SerializeToNode(new { offset, count = listed.Count, total = answer.Matched.Count, nextCursor });
+        return JsonSerializer.SerializeToElement(json);
+    }
+
+    private static object Model(ConversionAnswer answer, IReadOnlyList<ConversionFact> listed) {
+        var (result, matched) = answer;
+        return new {
+            package = new { id = result.Package.Id, language = result.Package.Language, root = result.Package.Root, revision = result.Package.Revision },
+            producer = result.Producer,
+            summary = new {
+                found = result.Conversions.Count,
+                matched = matched.Count,
+                @implicit = matched.Count(static fact => fact.IsImplicit),
+                @explicit = matched.Count(static fact => !fact.IsImplicit),
+                byKind = Count(matched.Select(static fact => fact.Kind.ToString())),
+                byCategory = Count(matched.Select(static fact => fact.Category ?? Uncategorized)),
+                byTrait = Count(matched.SelectMany(TraitsOf)),
             },
-            entries = result.Coverage.Entries.Select(static entry => new {
-                kind = entry.Kind.ToString(),
-                construct = entry.Construct,
-                code = entry.Code,
-                file = entry.Document,
-                line = entry.Span?.Line,
-                column = entry.Span?.Column,
-                endLine = entry.Span?.EndLine,
-                endColumn = entry.Span?.EndColumn,
-                member = entry.Member,
+            conversions = listed.Select(static fact => new {
+                id = fact.Id,
+                file = fact.Span.Document,
+                line = fact.Span.Line,
+                column = fact.Span.Column,
+                endLine = fact.Span.EndLine,
+                endColumn = fact.Span.EndColumn,
+                source = fact.SourceType,
+                target = fact.TargetType,
+                kind = fact.Kind.ToString(),
+                innerKind = fact.InnerKind.ToString(),
+                category = fact.Category,
+                @implicit = fact.IsImplicit,
+                site = fact.Site,
+                method = fact.Method,
+                traits = TraitsOf(fact),
+                member = fact.Member,
+                constant = fact.Constant,
+                occurrence = fact.Occurrence,
             }),
-        },
-    }, _json) + "\n";
+            coverage = new {
+                complete = result.Coverage.IsComplete,
+                totals = new {
+                    documents = result.Totals.Documents,
+                    documentsRead = result.Totals.DocumentsRead,
+                    documentsWithErrors = result.Totals.DocumentsWithErrors,
+                    members = result.Totals.Members,
+                    membersCovered = result.Totals.MembersCovered,
+                },
+                entries = result.Coverage.Entries.Select(static entry => new {
+                    kind = entry.Kind.ToString(),
+                    construct = entry.Construct,
+                    code = entry.Code,
+                    file = entry.Document,
+                    line = entry.Span?.Line,
+                    column = entry.Span?.Column,
+                    endLine = entry.Span?.EndLine,
+                    endColumn = entry.Span?.EndColumn,
+                    member = entry.Member,
+                }),
+            },
+        };
+    }
+
+    /// <summary>Names come from the source: one that holds a line break or a terminal's control code must not write a line of its own.</summary>
+    private static string Printable(string line) => line.Any(IsControl)
+        ? string.Concat(line.Select(static character => IsControl(character) ? $"\\u{(int)character:X4}" : character.ToString()))
+        : line;
+
+    private static bool IsControl(char character) => char.IsControl(character) || character is '\u2028' or '\u2029';
 
     private static string Position(SourceSpan span) =>
         $"{span.Document}:{span.Line}:{span.Column}-{span.EndLine}:{span.EndColumn}";

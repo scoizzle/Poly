@@ -4,9 +4,11 @@ using System.CommandLine.Help;
 using Poly.Compilation;
 using Poly.DomainModeling.Compile;
 using Poly.Extensions.CSharp.Roslyn;
+using Poly.Extensions.PlSql;
 using Poly.Extensions.Product;
 using Poly.Hosting.Conversions;
 using Poly.Hosting.Lsp;
+using Poly.Mcp;
 
 namespace Poly.Hosting;
 
@@ -19,13 +21,16 @@ internal static class PolyCommand {
     internal static IReadOnlyList<Command> HostCommands(PolyIo io) => [
         BuildCheck("build", build: true, io),
         BuildCheck("check", build: false, io),
-        ConversionsCommand.Create(new RoslynCSharpFrontEnd()),
+        ConversionsCommand.Create(Conversions()),
         Lsp(),
         Mcp(),
     ];
 
+    /// <summary>The one place that knows every source language.</summary>
+    internal static ConversionQueries Conversions() => new(new RoslynCSharpFrontEnd(), new PlSqlPackageFrontEnd());
+
     internal static Command CreateRoot(PolyIo io) {
-        var root = new Command("poly", "The Poly compiler: check and build .poly domains, serve them over LSP and MCP, and list the type conversions in C# source.");
+        var root = new Command("poly", "The Poly compiler: check and build .poly domains, serve them over LSP and MCP, and list the type conversions in C# and PL/SQL source.");
         root.Options.Add(new HelpOption());
         foreach (var command in HostCommands(io))
             root.Subcommands.Add(command);
@@ -150,31 +155,51 @@ internal static class PolyCommand {
             TreatUnmatchedTokensAsErrors = false,
         };
         command.Options.Add(new HelpOption());
+        var codeRoot = ValueOption("--code-root", "Also serve poly_conversions, which reads source files in this directory and nothing outside it.");
+        codeRoot.Validators.Add(result => {
+            if (result.Tokens.Count > 1 || result.IdentifierTokenCount > 1)
+                result.AddError("--code-root is given once.");
+        });
+        command.Options.Add(codeRoot);
         command.SetAction(async (parseResult, cancellationToken) => {
-            await Poly.Mcp.PolyMcpHost.RunAsync(
+            Func<ConversionsRequest, CancellationToken, Task<ConversionsAnswer>>? conversions = null;
+            if (LastValue(parseResult, codeRoot) is { } directory) {
+                try {
+                    conversions = new ConversionsTool(Conversions(), new CodeRoot(directory)).AnswerAsync;
+                }
+                catch (Exception ex) when (ex is PackageInputException or ArgumentException or IOException or UnauthorizedAccessException) {
+                    parseResult.InvocationConfiguration.Error.WriteLine($"poly: {ex.Message}");
+                    return 1;
+                }
+            }
+            await PolyMcpHost.RunAsync(
                 [.. parseResult.UnmatchedTokens],
                 ProductCatalog.Model,
                 ProductCatalog.ImplicitIds,
                 cancellationToken,
                 executionOverlayId: ProductCatalog.GenericStorageId,
-                gateCatalog: ProductCatalog.Catalog);
+                gateCatalog: ProductCatalog.Catalog,
+                conversions: conversions);
             return 0;
         });
         return command;
     }
 
-    internal static Option<string[]> FormatOption(string description) {
+    internal static Option<string[]> FormatOption(string description, params string[] more) {
         var option = ValueOption("--format", description);
-        option.Validators.Add(result => {
-            if (result.Tokens.Count == 0)
-                return;
-            foreach (var value in result.GetValueOrDefault<string[]>() ?? []) {
-                if (value is not ("text" or "json"))
-                    result.AddError($"Unknown format '{value}'. Use text or json.");
-            }
-        });
+        option.OneOf(["text", "json", .. more]);
         return option;
     }
+
+    /// <summary>Refuses every value of the option that is not one of <paramref name="values"/>.</summary>
+    internal static void OneOf(this Option<string[]> option, params string[] values) => option.Validators.Add(result => {
+        if (result.Tokens.Count == 0)
+            return;
+        foreach (var value in result.GetValueOrDefault<string[]>() ?? []) {
+            if (!values.Contains(value, StringComparer.Ordinal))
+                result.AddError($"Unknown value '{value}' of {option.Name}. Use {string.Join(" or ", values)}.");
+        }
+    });
 
     internal static Option<string[]> ValueOption(string name, string description) {
         var option = new Option<string[]>(name) {

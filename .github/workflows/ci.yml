@@ -13,12 +13,11 @@ permissions:
   contents: read
 
 jobs:
-  ci:
-    name: Build & test
+  build:
+    name: Build & conventions
     runs-on: ubuntu-latest
-    # A normal job is about 6 minutes (build, then a 3-4 minute test run). The test run's own
-    # --timeout (10m), the script's 630 s kill and the test step's 12m end a hang first and leave the naming and upload
-    # steps room on a cold cache; this is the backstop for everything else, not a budget: it replaces GitHub's 360-minute default.
+    # A normal build is about 2 minutes; this is the backstop for everything else, not a budget:
+    # it replaces GitHub's 360-minute default.
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -105,6 +104,12 @@ jobs:
       - name: Stop build servers
         run: dotnet build-server shutdown
 
+      # The four unit-test shards must partition the discovered suite: their counts sum to the
+      # unfiltered count, with no test in zero or two shards. A new namespace unassigned to a shard
+      # fails here instead of silently falling through the matrix.
+      - name: Check test shards are mutually exclusive and exhaustive
+        run: scripts/check-test-shards.sh src/Poly.Tests/bin/Debug/net11.0/Poly.Tests.dll
+
       # The single shipped poly tool must pack in Release and install without nuget.org:
       # a <clear/> nuget.config with a local source to the packed nupkg keeps nuget.org's
       # older Poly package out of resolution. Runs the installed binary on --help and a probe.
@@ -132,6 +137,88 @@ jobs:
           "$TOOLS/poly" --help
           "$TOOLS/poly" check docs/probes/smoke/smoke.poly
 
+  integration:
+    name: Integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Restore
+        run: dotnet restore src/Poly.IntegrationTests/Poly.IntegrationTests.csproj --nologo -p:NuGetAudit=false
+
+      - name: Build
+        run: dotnet build src/Poly.IntegrationTests/Poly.IntegrationTests.csproj --no-restore --nologo
+
+      - name: Stop build servers
+        run: dotnet build-server shutdown
+
+      # Poly.Tests is in-process (#1133). The end-to-end checks that genuinely need a child process
+      # (a booted pack app over HTTP, poly mcp over stdio, the child harness) live here, under the same
+      # deadline wrapper, memory watchdog and run-level timeout. No diagnostic log: a start/end record
+      # per booted child would be dominated by the children's own output, and the kernel-messages step
+      # below already covers the starved-runner case for both projects.
+      - name: Run integration tests
+        id: integration-tests
+        timeout-minutes: 12
+        env:
+          MALLOC_ARENA_MAX: '2'
+          DOTNET_GCConserveMemory: '7'
+        run: >
+          scripts/run-with-deadline.sh 630
+          dotnet run --project src/Poly.IntegrationTests/Poly.IntegrationTests.csproj --no-restore --no-build --
+          --timeout 10m
+          --report-trx --report-trx-filename Poly.IntegrationTests.trx --results-directory "$RUNNER_TEMP/trx-integration"
+
+      # Prints nothing on a healthy run and never fails the job: the kernel's own account of an
+      # out-of-memory kill, if the runner was starved (#870).
+      - name: Kernel messages (OOM)
+        if: always()
+        run: |
+          sudo dmesg -T 2>/dev/null | grep -i -E 'out of memory|oom-kill|killed process' | tail -20 || true
+          journalctl -k --no-pager 2>/dev/null | grep -i -E 'oom-kill|out of memory|killed process' | tail -20 || true
+
+      - name: Upload integration TRX
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trx-integration
+          path: ${{ runner.temp }}/trx-integration
+          if-no-files-found: warn
+          retention-days: 7
+
+  unit:
+    name: Unit tests (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [lowering, interpretation, domainmodeling, rest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Restore
+        run: dotnet restore src/Poly.Tests/Poly.Tests.csproj --nologo -p:NuGetAudit=false
+
+      - name: Build
+        run: dotnet build src/Poly.Tests/Poly.Tests.csproj --no-restore --nologo
+
+      - name: Stop build servers
+        run: dotnet build-server shutdown
+
       # The test command runs under scripts/run-with-deadline.sh, which ends the step ITSELF (a
       # failed step, so the next steps run) in three ways, earliest first:
       #   - --timeout 10m in the test host ends an async hang cleanly, with a summary (exit 3);
@@ -156,27 +243,16 @@ jobs:
           # On top of the arena cap: peak 6.0 GB and 6.1 GB (two runs: 5,996 and 6,082 MB), lowest
           # available memory 8.8 and 8.7 GB, durations 4m29s and 3m50s against about 4m30s before.
           DOTNET_GCConserveMemory: '7'
-        run: >
-          scripts/run-with-deadline.sh 630
-          dotnet run --project src/Poly.Tests/Poly.Tests.csproj --no-restore --no-build --
-          --timeout 10m
-          --diagnostic --diagnostic-output-directory "$RUNNER_TEMP/test-diag" --diagnostic-synchronous-write
-
-      # Poly.Tests is in-process (#1133). The end-to-end checks that genuinely need a child process
-      # (a booted pack app over HTTP, poly mcp over stdio, the child harness) live here, under the same
-      # deadline wrapper, memory watchdog and run-level timeout. No diagnostic log: a start/end record
-      # per booted child would be dominated by the children's own output, and the kernel-messages step
-      # below already covers the starved-runner case for both projects.
-      - name: Run integration tests
-        id: integration-tests
-        timeout-minutes: 12
-        env:
-          MALLOC_ARENA_MAX: '2'
-          DOTNET_GCConserveMemory: '7'
-        run: >
-          scripts/run-with-deadline.sh 630
-          dotnet run --project src/Poly.IntegrationTests/Poly.IntegrationTests.csproj --no-restore --no-build --
-          --timeout 10m
+        run: |
+          filter="$(scripts/test-shard-filter.sh '${{ matrix.shard }}')"
+          echo "shard: ${{ matrix.shard }}"
+          echo "filter: $filter"
+          scripts/run-with-deadline.sh 630 \
+            dotnet run --project src/Poly.Tests/Poly.Tests.csproj --no-restore --no-build -- \
+            --timeout 10m \
+            --treenode-filter "$filter" \
+            --report-trx --report-trx-filename "Poly.Tests-${{ matrix.shard }}.trx" --results-directory "$RUNNER_TEMP/trx-unit-${{ matrix.shard }}" \
+            --diagnostic --diagnostic-output-directory "$RUNNER_TEMP/test-diag" --diagnostic-synchronous-write
 
       # Prints nothing on a healthy run and never fails the job: the kernel's own account of an
       # out-of-memory kill, if the runner was starved (#870).
@@ -225,10 +301,19 @@ jobs:
         if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: test-diagnostics
+          name: test-diagnostics-${{ matrix.shard }}
           path: ${{ runner.temp }}/test-diag
           if-no-files-found: ignore
           retention-days: 3
+
+      - name: Upload shard TRX
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trx-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/trx-unit-${{ matrix.shard }}
+          if-no-files-found: warn
+          retention-days: 7
 
   audit:
     name: Vulnerability audit
@@ -246,7 +331,7 @@ jobs:
 
       - name: Audit direct and transitive packages
         # NuGet audit reports as warnings; promote only the audit ids so an unrelated
-        # warning does not fail this job. The list is %3B-escaped: bash strips the quotes,
+        # warning does not fail the job. The list is %3B-escaped: bash strips the quotes,
         # MSBuild then reads the second id as a switch and dies with MSB1006.
         run: |
           dotnet restore Poly.slnx --nologo -p:NuGetAudit=true "-p:WarningsAsErrors=NU1901%3BNU1902%3BNU1903%3BNU1904"

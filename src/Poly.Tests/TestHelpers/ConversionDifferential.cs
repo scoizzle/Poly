@@ -25,6 +25,7 @@ internal static class ConversionDifferential {
             RoslynReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var pe = new MemoryStream();
+        TestTimingCounters.RecordRoslynEmit();
         var emit = compilation.Emit(pe);
         if (!emit.Success) {
             var codes = emit.Diagnostics

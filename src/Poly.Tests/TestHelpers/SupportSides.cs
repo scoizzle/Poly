@@ -192,6 +192,7 @@ public static class SupportSides {
         if (diagnostics.Length > 0)
             return new CompiledUnit(typeof(SupportSides).Assembly, diagnostics);
         using var pe = new MemoryStream();
+        TestTimingCounters.RecordRoslynEmit();
         var emit = compilation.Emit(pe);
         if (!emit.Success) {
             return new CompiledUnit(typeof(SupportSides).Assembly,

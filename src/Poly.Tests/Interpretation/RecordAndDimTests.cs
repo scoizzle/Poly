@@ -507,6 +507,7 @@ public class RecordAndDimTests {
         var bclReferences = RoslynReferences.Core;
         var compilation = CSharpCompilation.Create("RuntimeShapeProof", trees, bclReferences, options);
         using var pe = new MemoryStream();
+        TestTimingCounters.RecordRoslynEmit();
         var emit = compilation.Emit(pe);
         var diagnostics = emit.Diagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).ToArray();
         await Assert.That(diagnostics.Length == 0 ? string.Empty : string.Join("\n", diagnostics) + "\n" + printed)

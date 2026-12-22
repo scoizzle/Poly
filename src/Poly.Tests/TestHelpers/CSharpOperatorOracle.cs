@@ -261,6 +261,7 @@ internal static class CSharpOperatorOracle {
 
         var emitTree = CSharpSyntaxTree.ParseText(Source(i => errors.ContainsKey(i)), parse);
         using var pe = new MemoryStream();
+        TestTimingCounters.RecordRoslynEmit();
         var emit = CSharpCompilation.Create("NativeIntegerOracleRun", [emitTree], references, options).Emit(pe);
         if (!emit.Success)
             throw new InvalidOperationException("oracle emit failed: " + string.Join("\n", emit.Diagnostics.Where(static d => d.Severity == RoslynSeverity.Error).Take(5)));

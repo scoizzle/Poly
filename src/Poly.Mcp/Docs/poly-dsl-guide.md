@@ -242,7 +242,8 @@ uses storage
 
 ## 2. Enum Types
 
-Enum types are declared at the top level, before entities that reference them.
+Enum types are declared at the top level. Declaration order does not matter: an entity may use an enum
+(or a contract value type) that the file declares after it.
 Members are bare identifiers separated by optional commas (trailing comma allowed).
 
 <!-- poly-verify: fragment:top wrapper:top-default -->
@@ -402,6 +403,8 @@ public entity Order {
 A number literal is ASCII digits `0-9` with at most one `.` between digits: no sign, exponent or digit separator, and a non-ASCII digit such as `٣` is a positioned error. It is held exactly or it is a positioned error that states the limit: at most 28 digits after the point and no larger than `79228162514264337593543950335` (less with digits after the point). Nothing is rounded. Leading zeros and trailing fraction zeros are free (`007`, `1.0`). `length(...)` bounds and duration amounts are whole numbers written without a decimal point (`length(1.0)` and `1.0 Days` are errors), from 0 to `2147483647` and from 0 to `9223372036854775807`.
 
 `range` bounds are exact at parse and in the assign guard: a `Number` bound is a `long`, a `Decimal` or any other non-Number-family bound is a `decimal`, and no bound is a `double`. A `Number` bound outside the `long` range (for example `9223372036854775808`) is a positioned parse error, not a silent widening, and the exported DSL and the generated validation messages keep the declared bound text. The generated data-annotation attribute keeps the bound exact too: an integral bound within `int` uses `[Range(min, max)]`, and `Decimal` or a `long` bound beyond `int` uses `[Range(typeof(decimal), "min", "max")]` or `[Range(typeof(long), "min", "max")]`. Analysis-time bound arithmetic is still `double` and moves to an exact representation in a later slice.
+
+One side of `range` or `length` may be left open: `range(0, )`, `range(, 10)`, `length(, 5)`. Bounds are separated by a comma, and at least one is required: `length()`, `range(,)` and `length(3 5)` are positioned parse errors. `range(5)` is a minimum alone; `length(3)` is exactly 3.
 
 Properties can reference enum types by name as their type, and use `default(MemberName)`
 to set a default value:
@@ -1038,6 +1041,9 @@ Submit: action {
   transition to Active
 }
 ```
+
+Action parameters and `invoke` arguments are comma-separated. A missing comma (`(a: 1 b: 2)`) or a trailing one is a
+positioned parse error.
 
 `else if` is sugar for a nested `if` in the `else` branch (round-trips as `else if`).
 

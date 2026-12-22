@@ -22,9 +22,8 @@ public sealed partial class DomainResolver {
     /// <c>Name: action (params)</c>. Also used by legacy <c>Name(params): action</c>.
     /// </summary>
     private List<(string Name, string TypeName)> ParseActionParameterList() {
-        Expect(TokenKind.LParen);
         var list = new List<(string, string)>();
-        while (Current.Kind != TokenKind.RParen) {
+        ParseCommaList("action parameter list", () => {
             var paramName = ExpectIdentifier(TokenKind.Identifier, "parameter name");
             Expect(TokenKind.Colon);
             var paramType = ParseTypeName();
@@ -33,10 +32,7 @@ public sealed partial class DomainResolver {
                     $"Action parameter '{paramName}' cannot carry a constraint " +
                     $"('{Shown(Current)}'). Constrain the target property, or guard the assign, instead.");
             list.Add((paramName, paramType));
-            if (Current.Kind == TokenKind.Comma)
-                Advance();
-        }
-        Expect(TokenKind.RParen);
+        });
         return list;
     }
 

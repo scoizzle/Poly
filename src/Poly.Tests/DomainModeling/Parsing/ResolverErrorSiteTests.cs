@@ -5,7 +5,7 @@ using Poly.Grammar;
 namespace Poly.Tests.DomainModeling.Parsing;
 
 /// <summary>
-/// G-26b's diagnostics oracle for the hand-written resolver (the 90 <c>Expect</c>, 55 <c>ExpectIdentifier</c> and 84 <c>throw</c> sites (81 before L-15a)
+/// G-26b's diagnostics oracle for the hand-written resolver (the 83 <c>Expect</c>, 54 <c>ExpectIdentifier</c> and 86 <c>throw</c> sites
 /// that G-29 to G-33 delete; G-28 deleted the `public entity|value` head's) and, for a form the table reports, its row elements
 /// (label reach: every labelled element and refusal in a rule the resolver matches through <c>MatchOrThrow</c> is named by a failure). Sites come from a Roslyn scan of <c>DomainResolver*.cs</c> and are named
 /// <c>partial:method#ordinal</c>, never by line. REACH is proved by a stack walk on the thrown exception (the first frame above
@@ -19,14 +19,14 @@ public sealed class ResolverErrorSiteTests {
     private static readonly string[] DerivedPrefixes = ["site:", "label:", "off:", "kind:", "pair:", "ladder:", "defer:", "match:", "pub:"];
 
     private static readonly (string Partial, int Expect, int ExpectIdentifier, int Throw)[] PinnedTotals = [
-        ("Actions", 6, 1, 3),
-        ("Constraints", 11, 0, 6),
-        ("Core", 2, 3, 5),
-        ("Effects", 18, 12, 12),
+        ("Actions", 4, 1, 3),
+        ("Constraints", 9, 0, 8),
+        ("Core", 4, 3, 7),
+        ("Effects", 15, 11, 12),
         ("Entities", 21, 12, 27),
-        ("Relationships", 0, 1, 10),
+        ("Relationships", 0, 1, 7),
         ("Stages", 13, 10, 6),
-        ("TopLevel", 19, 15, 16),
+        ("TopLevel", 17, 15, 14),
         ("Types", 0, 1, 2),
     ];
 
@@ -44,7 +44,7 @@ public sealed class ResolverErrorSiteTests {
     // ── the scan ─────────────────────────────────────────────────────────────────────
 
     [Test]
-    public async Task Scanner_PinsTheTotalsPerPartial_90_55_87() {
+    public async Task Scanner_PinsTheTotalsPerPartial_83_54_86() {
         var sites = ResolverErrorSiteScanner.Sites;
         foreach (var (partial, expect, identifier, @throw) in PinnedTotals) {
             var mine = sites.Where(s => s.Partial == partial).ToList();
@@ -53,9 +53,9 @@ public sealed class ResolverErrorSiteTests {
             await Assert.That(mine.Count(s => s.Kind == ErrorSiteKind.Throw)).IsEqualTo(@throw).Because(partial + " throw");
         }
 
-        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Expect)).IsEqualTo(90);
-        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.ExpectIdentifier)).IsEqualTo(55);
-        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Throw)).IsEqualTo(87);
+        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Expect)).IsEqualTo(83);
+        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.ExpectIdentifier)).IsEqualTo(54);
+        await Assert.That(sites.Count(s => s.Kind == ErrorSiteKind.Throw)).IsEqualTo(86);
         await Assert.That(sites.Select(s => s.Id).Distinct().Count()).IsEqualTo(sites.Count);
         await Assert.That(sites.Where(s => s.ExemptReason is not null).Select(s => s.Id)).IsEquivalentTo(ExemptFromLiteralCheck);
     }
@@ -200,13 +200,15 @@ public sealed class ResolverErrorSiteTests {
         // head onto the marked-top row: its three sites went (reach moved to the row's 4 labels), TryTakeVisibility#1 became
         // VisibilityOf#1 and FoldMarkedTop#1 is new (both DefaultArm).
         // #492 and #503 added two throws: ParseActionBody#1 (`action when S`, reached by the sweep) and
-        // ParseActionParameterList#4 (a constraint on a parameter, reached by its E row); later sites renumbered.
-        await Assert.That(all.Count).IsEqualTo(232);
+        // ParseActionParameterList#3 (a constraint on a parameter, reached by its E row); later sites renumbered.
+        // #1353 moved the list and bound sites of each caller into ParseCommaList and ParseBounds; #1354 moved three navigation
+        // refusals (value-type target, name collision, duplicate) to analysis.
+        await Assert.That(all.Count).IsEqualTo(223);
         await Assert.That(bySite.Count).IsEqualTo(72);
         await Assert.That(byN.Count).IsEqualTo(99);
         await Assert.That(existing.Count).IsEqualTo(125);
-        await Assert.That(byE.Count(s => !existing.Contains(s))).IsEqualTo(37);
-        await Assert.That(unreachable).IsEqualTo(70);
+        await Assert.That(byE.Count(s => !existing.Contains(s))).IsEqualTo(32);
+        await Assert.That(unreachable).IsEqualTo(66);
         await Assert.That(ResolverErrorSiteScanner.TableLabels.Count).IsEqualTo(4);
         await Assert.That(existing.Union(byE).Count() + unreachable).IsEqualTo(all.Count);
     }

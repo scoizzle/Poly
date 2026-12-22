@@ -68,14 +68,61 @@ public class GrammarRefAndLeftAssocTests {
     }
 
     [Test]
-    public async Task Ref_UnknownRule_Throws() {
+    [Arguments("ref")]
+    [Arguments("repeat")]
+    [Arguments("leftassoc")]
+    [Arguments("optional-repeat")]
+    [Arguments("optional-leftassoc")]
+    public async Task Build_RowReferencingAnUndefinedRule_ThrowsNamingTheRowAndTheRule(string form) {
+        var row = new GrammarBuilder<TestToken, TestKind>().Define("use").Pattern("u").Kind(TestKind.Identifier);
+        row = form switch {
+            "ref" => row.Ref("tpyo"),
+            "repeat" => row.Repeat("tpyo", 0),
+            "leftassoc" => row.LeftAssoc("tpyo", TestKind.Plus),
+            "optional-repeat" => row.Optional(new Repeat<TestToken, TestKind>("tpyo")),
+            _ => row.Optional(new LeftAssoc<TestToken, TestKind>("tpyo", [TestKind.Plus])),
+        };
+
+        var ex = Assert.Throws<InvalidOperationException>(() => row.Commit().Build());
+
+        await Assert.That(ex.Message).Contains("'use/u'");
+        await Assert.That(ex.Message).Contains("'tpyo'");
+    }
+
+    [Test]
+    public async Task Build_RuleDeclaredForALaterExtension_BuildsAndTheExtensionFillsIt() {
+        var baseTable = new GrammarBuilder<TestToken, TestKind>()
+            .Define("tail")
+            .Define("use").Pattern("u").Kind(TestKind.Identifier).Repeat("tail").Commit()
+            .Build();
+        var extended = baseTable.Extend(b => b.Define("tail").Pattern("comma").Kind(TestKind.Comma).Commit());
+
+        await Assert.That(new Matcher<TestToken, TestKind>(baseTable, new TestTokenizer("a , ,")).TryMatch("use")!.Consumed).IsEqualTo(1);
+        await Assert.That(new Matcher<TestToken, TestKind>(extended, new TestTokenizer("a , ,")).TryMatch("use")!.Consumed).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task Match_MoreThanSixteenRowsOfOneShape_TheFirstDeclaredWins() {
+        var table = new GrammarBuilder<TestToken, TestKind>();
+        for (var i = 0; i < 40; i++)
+            table.Define("r").Pattern($"p{i:00}").Kind(TestKind.Identifier).Value(TestKind.Colon, "x").Commit();
+        var extended = table.Build().Extend(b => b.Define("r").Pattern("late").Kind(TestKind.Identifier).Value(TestKind.Colon, "x").Commit());
+
+        await Assert.That(extended.GetPatterns("r").Select(p => p.Name)).IsEquivalentTo(
+            [.. Enumerable.Range(0, 40).Select(i => $"p{i:00}"), "late"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(new Matcher<TestToken, TestKind>(extended, new TestTokenizer("a :")).TryMatch("r")!.PatternName).IsEqualTo("p00");
+    }
+
+    [Test]
+    public async Task Match_EqualRowsOfDifferentShape_TheFirstDeclaredWins() {
+        // The table enumerates Kind-led rows first; that is not a preference.
         var g = new GrammarBuilder<TestToken, TestKind>()
-            .Define("use")
-            .Pattern("u").Ref("missing").Kind(TestKind.Identifier).Commit()
+            .Define("r")
+            .Pattern("captured").Value(TestKind.Identifier, "x").Commit()
+            .Pattern("bare").Kind(TestKind.Identifier).Commit()
             .Build();
 
-        var m = new Matcher<TestToken, TestKind>(g, new TestTokenizer("a"));
-        await Assert.That(() => m.TryMatch("use")).Throws<ArgumentException>();
+        await Assert.That(new Matcher<TestToken, TestKind>(g, new TestTokenizer("a")).TryMatch("r")!.PatternName).IsEqualTo("captured");
     }
 
     // ── LeftAssoc ──

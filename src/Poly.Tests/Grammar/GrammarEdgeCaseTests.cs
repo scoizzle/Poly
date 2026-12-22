@@ -117,9 +117,10 @@ public sealed class GrammarEdgeCaseTests {
     [Test]
     public async Task Repeat_RuleWithZeroPatterns() {
         var g = new GrammarBuilder<TestToken, TestKind>()
+            .Define("body")
             .Define("file")
             .Pattern("empty").Repeat("body").Kind(TestKind.EndOfFile).Commit();
-        // "body" rule has no patterns — Repeat immediately produces zero tokens
+        // "body" is declared with no patterns — Repeat immediately produces zero tokens
 
         var r = new Matcher<TestToken, TestKind>(g, new TestTokenizer("")).TryMatch("file");
         await Assert.That(r).IsNotNull();

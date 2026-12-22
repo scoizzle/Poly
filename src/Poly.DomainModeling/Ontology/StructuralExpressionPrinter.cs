@@ -169,6 +169,9 @@ public static class StructuralExpressionPrinter {
             return $"{date} {(isSubtract ? "-" : "+")} {NumberText.Format(amount)} {unit}";
         }
 
+        private string Operand(DomainExpression operand, OperandPosition position) =>
+            ExpressionGrouping.NeedsGroup(operand, position) ? $"({Route(operand)})" : Route(operand);
+
         protected override string PropertyAccess(PropertyAccess p) => p.Name;
         protected override string ParameterAccess(ParameterAccess p) => p.Name;
         protected override string Literal(Literal l) => PrintLiteral(l);
@@ -181,52 +184,40 @@ public static class StructuralExpressionPrinter {
             var body = r.TargetProperty;
             if (body is PropertyAccess pa)
                 return $"{rel} {pa.Name}";
-            if (body is Comparison comp && comp.Left is PropertyAccess)
-                return $"{rel} {Route(body)}";
-            return $"{rel} where {Route(body)}";
+            if (body is Comparison comp && comp.Left is PropertyAccess path)
+                return $"{rel} {path.Name} {PrintComparisonKind(comp.Kind)} {Operand(comp.Right, OperandPosition.PathComparisonRight)}";
+            return $"{rel} where {Operand(body, OperandPosition.WhereBody)}";
         }
 
         protected override string Comparison(Comparison c) =>
-            $"{Route(c.Left)} {PrintComparisonKind(c.Kind)} {Route(c.Right)}";
+            $"{Operand(c.Left, OperandPosition.ComparisonLeft)} {PrintComparisonKind(c.Kind)} {Operand(c.Right, OperandPosition.ComparisonRight)}";
 
         protected override string And(And a) =>
-            $"({Route(a.Left)} and {Route(a.Right)})";
+            $"({Operand(a.Left, OperandPosition.AndLeft)} and {Route(a.Right)})";
 
         protected override string Or(Or o) =>
             $"({Route(o.Left)} or {Route(o.Right)})";
 
         protected override string Not(Not n) =>
-            n.Operand is Poly.DomainModeling.Ontology.Comparison
-                or Poly.DomainModeling.Ontology.And
-                or Poly.DomainModeling.Ontology.Or
-                or Poly.DomainModeling.Ontology.Add
-                or Poly.DomainModeling.Ontology.Subtract
-                or Poly.DomainModeling.Ontology.Multiply
-                or Poly.DomainModeling.Ontology.Divide
-                or Poly.DomainModeling.Ontology.Modulo
-                or Poly.DomainModeling.Ontology.Not
-                ? $"not ({Route(n.Operand)})"
-                : $"not {Route(n.Operand)}";
+            $"not {Operand(n.Operand, OperandPosition.NotOperand)}";
 
         protected override string Add(Add a) =>
-            $"({Route(a.Left)} + {Route(a.Right)})";
+            $"({Operand(a.Left, OperandPosition.AdditiveLeft)} + {Operand(a.Right, OperandPosition.ArithmeticOperand)})";
 
         protected override string Subtract(Subtract s) =>
-            $"({Route(s.Left)} - {Route(s.Right)})";
+            $"({Operand(s.Left, OperandPosition.AdditiveLeft)} - {Operand(s.Right, OperandPosition.ArithmeticOperand)})";
 
         protected override string Multiply(Multiply m) =>
-            $"({Route(m.Left)} * {Route(m.Right)})";
+            $"({Operand(m.Left, OperandPosition.ArithmeticOperand)} * {Operand(m.Right, OperandPosition.ArithmeticOperand)})";
 
         protected override string Divide(Divide d) =>
-            $"({Route(d.Left)} / {Route(d.Right)})";
+            $"({Operand(d.Left, OperandPosition.ArithmeticOperand)} / {Operand(d.Right, OperandPosition.ArithmeticOperand)})";
 
         protected override string Negate(Negate n) =>
-            n.Operand is Poly.DomainModeling.Ontology.Negate
-                ? $"-({Route(n.Operand)})"
-                : $"-{Route(n.Operand)}";
+            $"-{Operand(n.Operand, OperandPosition.NegateOperand)}";
 
         protected override string Modulo(Modulo m) =>
-            $"({Route(m.Left)} % {Route(m.Right)})";
+            $"({Operand(m.Left, OperandPosition.ArithmeticOperand)} % {Operand(m.Right, OperandPosition.ArithmeticOperand)})";
 
         protected override string Exists(Exists e) =>
             $"{Route(e.Target)} exists";
@@ -235,17 +226,17 @@ public static class StructuralExpressionPrinter {
             $"not {Route(n.Target)} exists";
 
         protected override string AnyExpr(AnyExpr a) =>
-            $"any {a.RelationshipName} where {Route(a.Body)}";
+            $"any {a.RelationshipName} where {Operand(a.Body, OperandPosition.WhereBody)}";
 
         protected override string AllExpr(AllExpr a) =>
-            $"all {a.RelationshipName} where {Route(a.Body)}";
+            $"all {a.RelationshipName} where {Operand(a.Body, OperandPosition.WhereBody)}";
 
         protected override string NoneExpr(NoneExpr n) =>
-            $"none {n.RelationshipName} where {Route(n.Body)}";
+            $"none {n.RelationshipName} where {Operand(n.Body, OperandPosition.WhereBody)}";
 
         protected override string CountExpr(CountExpr c) =>
             c.Body is not null
-                ? $"count {c.RelationshipName} where {Route(c.Body)}"
+                ? $"count {c.RelationshipName} where {Operand(c.Body, OperandPosition.WhereBody)}"
                 : $"count {c.RelationshipName}";
 
         protected override string MatchExpr(MatchExpr m) =>

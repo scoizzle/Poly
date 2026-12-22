@@ -44,6 +44,9 @@ public sealed partial class DomainDslPrinter {
             return _printer.TryPrintBoundExpression(expr) ?? Route(expr);
         }
 
+        private string Operand(DomainExpression operand, OperandPosition position) =>
+            ExpressionGrouping.NeedsGroup(operand, position) ? $"({Run(_printer, operand)})" : Run(_printer, operand);
+
         protected override string PropertyAccess(PropertyAccess p) => p.Name;
         protected override string ParameterAccess(ParameterAccess p) => p.Name;
         protected override string Literal(Literal l) => DomainDslPrinter.PrintLiteral(l);
@@ -51,55 +54,49 @@ public sealed partial class DomainDslPrinter {
         protected override string OwnedAccess(OwnedAccess o) =>
             $"{o.OwnedName} {Run(_printer, o.Inner)}";
 
-        protected override string RelationshipNavigation(RelationshipNavigation r) =>
-            _printer.PrintRelationshipNav(r);
+        /// <summary>
+        /// Subject first: <c>Rel Prop</c> and <c>Rel Prop op value</c> for a property body, else <c>Rel where body</c>.
+        /// </summary>
+        protected override string RelationshipNavigation(RelationshipNavigation r) => r.TargetProperty switch {
+            Poly.DomainModeling.Ontology.PropertyAccess p => $"{r.RelationshipName} {p.Name}",
+            Poly.DomainModeling.Ontology.Comparison { Left: Poly.DomainModeling.Ontology.PropertyAccess p } c =>
+                $"{r.RelationshipName} {p.Name} {DomainDslPrinter.PrintComparisonKind(c.Kind)} {Operand(c.Right, OperandPosition.PathComparisonRight)}",
+            _ => $"{r.RelationshipName} where {Operand(r.TargetProperty, OperandPosition.WhereBody)}",
+        };
 
         protected override string Comparison(Comparison c) =>
-            $"{Run(_printer, c.Left)} {DomainDslPrinter.PrintComparisonKind(c.Kind)} {Run(_printer, c.Right)}";
+            $"{Operand(c.Left, OperandPosition.ComparisonLeft)} {DomainDslPrinter.PrintComparisonKind(c.Kind)} {Operand(c.Right, OperandPosition.ComparisonRight)}";
 
         protected override string And(And a) =>
-            $"({Run(_printer, a.Left)} and {Run(_printer, a.Right)})";
+            $"({Operand(a.Left, OperandPosition.AndLeft)} and {Run(_printer, a.Right)})";
 
         protected override string Or(Or o) =>
             $"({Run(_printer, o.Left)} or {Run(_printer, o.Right)})";
 
         protected override string Not(Not n) =>
-            n.Operand is Poly.DomainModeling.Ontology.Comparison
-                or Poly.DomainModeling.Ontology.And
-                or Poly.DomainModeling.Ontology.Or
-                or Poly.DomainModeling.Ontology.Add
-                or Poly.DomainModeling.Ontology.Subtract
-                or Poly.DomainModeling.Ontology.Multiply
-                or Poly.DomainModeling.Ontology.Divide
-                or Poly.DomainModeling.Ontology.Modulo
-                or Poly.DomainModeling.Ontology.Not
-                ? $"not ({Run(_printer, n.Operand)})"
-                : $"not {Run(_printer, n.Operand)}";
+            $"not {Operand(n.Operand, OperandPosition.NotOperand)}";
 
         protected override string Add(Add a) =>
-            $"({Run(_printer, a.Left)} + {Run(_printer, a.Right)})";
+            $"({Operand(a.Left, OperandPosition.AdditiveLeft)} + {Operand(a.Right, OperandPosition.ArithmeticOperand)})";
 
         protected override string Subtract(Subtract s) =>
-            $"({Run(_printer, s.Left)} - {Run(_printer, s.Right)})";
+            $"({Operand(s.Left, OperandPosition.AdditiveLeft)} - {Operand(s.Right, OperandPosition.ArithmeticOperand)})";
 
         protected override string Multiply(Multiply m) =>
-            $"({Run(_printer, m.Left)} * {Run(_printer, m.Right)})";
+            $"({Operand(m.Left, OperandPosition.ArithmeticOperand)} * {Operand(m.Right, OperandPosition.ArithmeticOperand)})";
 
         protected override string Divide(Divide d) =>
-            $"({Run(_printer, d.Left)} / {Run(_printer, d.Right)})";
+            $"({Operand(d.Left, OperandPosition.ArithmeticOperand)} / {Operand(d.Right, OperandPosition.ArithmeticOperand)})";
 
         /// <summary>
-        /// <c>-x</c>. Every binary operator prints its own parentheses (<c>(1 + 2)</c>), so only a nested
-        /// negation needs another pair: <c>-(-3)</c>. Everything else prints bare: <c>-3</c>, <c>-Balance</c>,
-        /// <c>-Add(1, 2)</c>, <c>-(1 + 2)</c>.
+        /// <c>-x</c>. The arithmetic and logical operators print their own parentheses (<c>-(1 + 2)</c>), a nested
+        /// negation takes a pair (<c>-(-3)</c>), and a primary prints bare: <c>-3</c>, <c>-Balance</c>, <c>-Add(1, 2)</c>.
         /// </summary>
         protected override string Negate(Negate n) =>
-            n.Operand is Poly.DomainModeling.Ontology.Negate
-                ? $"-({Run(_printer, n.Operand)})"
-                : $"-{Run(_printer, n.Operand)}";
+            $"-{Operand(n.Operand, OperandPosition.NegateOperand)}";
 
         protected override string Modulo(Modulo m) =>
-            $"({Run(_printer, m.Left)} % {Run(_printer, m.Right)})";
+            $"({Operand(m.Left, OperandPosition.ArithmeticOperand)} % {Operand(m.Right, OperandPosition.ArithmeticOperand)})";
 
         protected override string Exists(Exists e) =>
             $"{Run(_printer, e.Target)} exists";
@@ -108,17 +105,17 @@ public sealed partial class DomainDslPrinter {
             $"not {Run(_printer, n.Target)} exists";
 
         protected override string AnyExpr(AnyExpr a) =>
-            $"any {a.RelationshipName} where {Run(_printer, a.Body)}";
+            $"any {a.RelationshipName} where {Operand(a.Body, OperandPosition.WhereBody)}";
 
         protected override string AllExpr(AllExpr a) =>
-            $"all {a.RelationshipName} where {Run(_printer, a.Body)}";
+            $"all {a.RelationshipName} where {Operand(a.Body, OperandPosition.WhereBody)}";
 
         protected override string NoneExpr(NoneExpr n) =>
-            $"none {n.RelationshipName} where {Run(_printer, n.Body)}";
+            $"none {n.RelationshipName} where {Operand(n.Body, OperandPosition.WhereBody)}";
 
         protected override string CountExpr(CountExpr c) =>
             c.Body is not null
-                ? $"count {c.RelationshipName} where {Run(_printer, c.Body)}"
+                ? $"count {c.RelationshipName} where {Operand(c.Body, OperandPosition.WhereBody)}"
                 : $"count {c.RelationshipName}";
 
         protected override string MatchExpr(MatchExpr m) =>
@@ -131,26 +128,5 @@ public sealed partial class DomainDslPrinter {
 
         protected override string SumExpr(SumExpr s) =>
             $"sum {s.RelationshipName} {s.PropertyName}";
-    }
-
-    /// <summary>
-    /// Prints a RelationshipNavigation in subject-first form.
-    /// Simple body (PropertyAccess or Comparison) → "Rel Prop" / "Rel Prop op value"
-    /// Complex body (And/Or etc) → "Rel where body" 
-    /// </summary>
-    private string PrintRelationshipNav(RelationshipNavigation rn) {
-        var rel = rn.RelationshipName;
-        var body = rn.TargetProperty;
-
-        // Simple: Rel Prop
-        if (body is PropertyAccess pa)
-            return $"{rel} {pa.Name}";
-
-        // Simple: Rel Prop op value (Comparison with PropertyAccess on left)
-        if (body is Comparison comp && comp.Left is PropertyAccess)
-            return $"{rel} {PrintExpression(body)}";
-
-        // Complex: Rel where body
-        return $"{rel} where {PrintExpression(body)}";
     }
 }

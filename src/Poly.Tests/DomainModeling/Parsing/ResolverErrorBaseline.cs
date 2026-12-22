@@ -66,18 +66,14 @@ internal static class ResolverErrorBaseline {
 
     /// <summary>A scanned site that no input can reach, with a closed reason code and why. A reached site in this list fails.</summary>
     public static readonly (string Site, string Code, string Why)[] Unreachable = [
-        ("Actions:ParseActionParameterList#1", "CallerGuard", "every caller tests for `(` first (`Current.Kind == LParen`, or the legacy-action row `Identifier LParen`)"),
-        ("Actions:ParseActionParameterList#5", "LoopExit", "the `while (Current.Kind != RParen)` loop exits only on `)`"),
         ("Actions:ParseActionBody#3", "LoopExit", "the effect loop exits only on `}`"),
         ("Effects:ParseEffect#7", "DefaultArm", "every `effect` row has a case above; the default arm names a row no grammar defines"),
         ("Effects:ParseIfEffectCore#3", "LoopExit", "the then-body loop exits only on `}`"),
         ("Effects:ParseIfEffectCore#5", "LoopExit", "the else-body loop exits only on `}`"),
-        ("Effects:ParseInvokeEffectTail#5", "LoopExit", "the binding loop exits only on `)`"),
         ("Effects:ParseGeneralForEffect#1", "CallerGuard", "ParseForEffect enters only when the token is an identifier followed by `in`"),
         ("Effects:ParseGeneralForEffect#2", "CallerGuard", "ParseForEffect enters only when the token after the name is `in`"),
         ("Effects:ParseGeneralForEffect#6", "LoopExit", "the for-body loop exits only on `}`"),
         ("Effects:ParseForEffect#3", "CallerGuard", "an identifier here is followed by `as` (any other next token returns or throws above), and a non-identifier fails the name check first"),
-        ("Effects:ParseForEffect#16", "LoopExit", "the binding loop exits only on `)`"),
         ("Effects:ParsePropertyInitializers#2", "LoopExit", "the initializer loop exits only on `}`"),
         ("Entities:ParseEntity#1", "RowGuard", "top/entity matched `Identifier Colon Entity`"),
         ("Entities:ParseEntity#2", "RowGuard", "top/entity matched `Identifier Colon Entity`"),
@@ -126,7 +122,7 @@ internal static class ResolverErrorBaseline {
         ("TopLevel:ParseEnumType#3", "RowGuard", "top/enum matched `Identifier Colon Enum`"),
         ("TopLevel:ParseValueType#1", "CallerGuard", "TryParseNamedTopLevel tests `Identifier Colon` and the word `value` first"),
         ("TopLevel:ParseValueType#2", "CallerGuard", "TryParseNamedTopLevel tests `Identifier Colon` and the word `value` first"),
-        ("TopLevel:ParseFunction#7", "LoopExit", "the parameter loop exits only on `)`"),
+        ("Core:ParseCommaList#4", "LoopExit", "the item loop exits only on `)`"),
         ("TopLevel:ParseContract#1", "CallerGuard", "TryParseNamedTopLevel tests `Identifier Colon` and the word `contract` first"),
         ("TopLevel:ParseContract#4", "CallerGuard", "TryParseNamedTopLevel tests `Identifier Colon` and the word `contract` first"),
         ("TopLevel:ParseContract#9", "CallerGuard", "the loop tests `Identifier Colon value` before the call"),

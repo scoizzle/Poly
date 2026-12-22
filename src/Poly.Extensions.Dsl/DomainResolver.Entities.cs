@@ -85,7 +85,6 @@ public sealed partial class DomainResolver {
         _pendingStageRequires.Clear();
         _entityIndex++;
 
-        _entityNames.Add(entityName);
         changes.Add(new AddEntityChange(entityName, [], visibility));
 
         // ── Entity header facets (pack-registered annotations) ──
@@ -183,15 +182,13 @@ public sealed partial class DomainResolver {
                         }
 
                     case "typed-line": {
-                            // Enum-typed property or bare (N1) navigation — resolved by
-                            // known enum names, mirroring the legacy IsNavLine dispatch.
+                            // A named-type property or a bare (N1) navigation: the document's declared
+                            // type names decide, wherever they are declared.
                             var name = ExpectIdentifier(TokenKind.Identifier, "property name");
                             Expect(TokenKind.Colon);
                             // The typed-line row's third element is an Identifier value, so the type word is a name.
                             var typeWord = Current.Name();
-                            if (_enumTypeNames.Contains(typeWord)
-                                || _valueTypeNames.Contains(typeWord)
-                                || IsKnownPrimitiveName(typeWord)) {
+                            if (IsPropertyTypeName(typeWord)) {
                                 var typeName = ExpectIdentifier(TokenKind.Identifier, "type name");
                                 NoteMember(EntityMemberKind.Property, name);
                                 ParseNamedTypeProperty(name, typeName, changes);
@@ -344,18 +341,9 @@ public sealed partial class DomainResolver {
     }
 
     private void ParseNamedTypeProperty(string name, string typeName, List<DomainChange> changes) {
-        TrackPropertyName(_currentEntityName, name);
         changes.Add(new AddPropertyToEntityChange(_currentEntityName,
             new Property(name, new DomainTypeReference(typeName), [])));
         ParsePropertyTail(name, typeName, changes);
-    }
-
-    private void TrackPropertyName(string entityName, string propertyName) {
-        if (!_entityPropertyNames.TryGetValue(entityName, out var props)) {
-            props = new HashSet<string>(StringComparer.Ordinal);
-            _entityPropertyNames[entityName] = props;
-        }
-        props.Add(propertyName);
     }
 
     /// <summary>

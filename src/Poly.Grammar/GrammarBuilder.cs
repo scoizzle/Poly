@@ -31,24 +31,46 @@ public sealed class GrammarBuilder<TToken, TTokenKind>
         return new GrammarBuilder<TToken, TTokenKind>(rules) { _nextOrder = nextOrder };
     }
 
-    /// <summary>Begins defining patterns in a named rule group.</summary>
+    /// <summary>
+    /// Begins defining patterns in a named rule group. The rule is defined from here on, with or without a row, so a
+    /// base table that references a rule only an extension fills declares it with a bare <c>Define</c>.
+    /// </summary>
     public RuleBuilder<TToken, TTokenKind> Define(string ruleName) {
         ArgumentException.ThrowIfNullOrWhiteSpace(ruleName);
+        _rules.TryAdd(ruleName, []);
         return new RuleBuilder<TToken, TTokenKind>(this, ruleName);
     }
 
     /// <summary>Frozen snapshot. Further <see cref="Define"/> on this builder is allowed and is not reflected in the snapshot.</summary>
+    /// <exception cref="InvalidOperationException">A row references a rule the table does not define, or a template
+    /// reads an enclosing capture its reaching rows do not supply.</exception>
     public Grammar<TToken, TTokenKind> Build() {
         var frozen = new Dictionary<string, List<Pattern<TToken, TTokenKind>>>(StringComparer.Ordinal);
         foreach (var (rule, patterns) in _rules)
             frozen[rule] = [.. patterns];
+        EnsureReferencesResolve(frozen);
         EnsureEnclosingCaptures(frozen);
         return new Grammar<TToken, TTokenKind>(frozen);
     }
 
     /// <summary>
+    /// Every rule a row references (a Ref, a Repeat or a LeftAssoc operand, optional or not) is defined in this table.
+    /// An undefined Repeat would match zero items in silence; an undefined Ref would throw only on the input that reaches it.
+    /// </summary>
+    private static void EnsureReferencesResolve(Dictionary<string, List<Pattern<TToken, TTokenKind>>> rules) {
+        foreach (var (rule, patterns) in rules) {
+            foreach (var pattern in patterns) {
+                foreach (var element in pattern.Elements) {
+                    if (Grammar<TToken, TTokenKind>.References(element) is { } target && !rules.ContainsKey(target))
+                        throw new InvalidOperationException($"'{rule}/{pattern.Name}' references the rule '{target}', which the grammar does not define.");
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// A template placeholder that is not the row's own capture names an enclosing row's: every row that reaches the rule
-    /// (a top-level or optional Ref, Repeat or LeftAssoc operand) must capture it with a required element before that
+    /// (a Ref, Repeat or LeftAssoc operand, optional or not) must capture it with a required element before that
     /// reference, or be reached only by rows that do. A rule nothing reaches has no enclosing row, so the name fails; a rule
     /// two rows reach fails too (<see cref="EnsureSingleReach"/>).
     /// </summary>
@@ -92,7 +114,7 @@ public sealed class GrammarBuilder<TToken, TTokenKind>
                 var reaches = false;
                 var provides = true;
                 foreach (var element in pattern.Elements) {
-                    if (ReferencedRule(element) == rule) {
+                    if (Grammar<TToken, TTokenKind>.References(element) == rule) {
                         reaches = true;
                         provides &= before.Contains(name);
                     }
@@ -112,21 +134,13 @@ public sealed class GrammarBuilder<TToken, TTokenKind>
             EnsureSingleReach(rules, parent, name, templated, visited);
     }
 
-    private static string? ReferencedRule(IPatternElement<TToken, TTokenKind> element) => element switch {
-        Ref<TToken, TTokenKind> r => r.RuleName,
-        Repeat<TToken, TTokenKind> r => r.RuleName,
-        LeftAssoc<TToken, TTokenKind> l => l.OperandRule,
-        Optional<TToken, TTokenKind> { Inner: Ref<TToken, TTokenKind> r } => r.RuleName,
-        _ => null,
-    };
-
     private static bool Enclosed(Dictionary<string, List<Pattern<TToken, TTokenKind>>> rules, string rule, string name, HashSet<string> visited) {
         var reached = false;
         foreach (var (outer, patterns) in rules) {
             foreach (var pattern in patterns) {
                 var before = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var element in pattern.Elements) {
-                    if (ReferencedRule(element) == rule) {
+                    if (Grammar<TToken, TTokenKind>.References(element) == rule) {
                         reached = true;
                         if (!before.Contains(name) && (visited.Contains(outer) || !Enclosed(rules, outer, name, [.. visited, outer])))
                             return false;
@@ -161,8 +175,7 @@ public sealed class GrammarBuilder<TToken, TTokenKind>
     internal int NextOrder() => _nextOrder++;
 
     internal void AddPattern(string ruleName, Pattern<TToken, TTokenKind> pattern) {
-        if (!_rules.TryGetValue(ruleName, out var list))
-            _rules[ruleName] = list = [];
+        var list = _rules[ruleName];
         if (list.Any(p => string.Equals(p.Name, pattern.Name, StringComparison.Ordinal)))
             throw new InvalidOperationException(
                 $"Pattern '{pattern.Name}' is already defined on rule '{ruleName}'.");
@@ -290,7 +303,9 @@ public sealed class GrammarBuilder<TToken, TTokenKind>
                 if (cmp != 0) return cmp;
             }
 
-            return b.Elements.Count.CompareTo(a.Elements.Count);
+            var longer = b.Elements.Count.CompareTo(a.Elements.Count);
+            // List.Sort is unstable: without a last key, equal rows enumerate in an order the table's size decides.
+            return longer != 0 ? longer : a.Order.CompareTo(b.Order);
         });
     }
 }
@@ -310,10 +325,7 @@ public sealed class RuleBuilder<TToken, TTokenKind>
     public PatternBuilder<TToken, TTokenKind> Pattern(string name, int priority = 0) =>
         new(_builder, _ruleName, name, priority);
 
-    public RuleBuilder<TToken, TTokenKind> Define(string ruleName) {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ruleName);
-        return new RuleBuilder<TToken, TTokenKind>(_builder, ruleName);
-    }
+    public RuleBuilder<TToken, TTokenKind> Define(string ruleName) => _builder.Define(ruleName);
 
     /// <summary>Freezes the builder's current table.</summary>
     public Grammar<TToken, TTokenKind> Build() => _builder.Build();

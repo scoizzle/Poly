@@ -1,8 +1,9 @@
+using Poly.Compilation;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
-// PolyDslParser
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Parsing;
 
@@ -442,7 +443,7 @@ public class N1NavigationTests {
     }
 
     [Test]
-    public async Task Parse_PropertyNavCollision_ThrowsError() {
+    public async Task Analyze_PropertyNavCollision_IsAStructuralDuplicateAtTheNavigation() {
         // Nav name conflicts with an existing property on the same entity
         var poly = """
             domain Test
@@ -455,16 +456,10 @@ public class N1NavigationTests {
             Customer: entity {}
             """;
 
-        var parser = new PolyDslParser(poly);
-        var threw = false;
-        try {
-            parser.Parse();
-        }
-        catch (FormatException ex) {
-            await Assert.That(ex.Message.Contains("conflicts with an existing property")).IsTrue();
-            threw = true;
-        }
-        await Assert.That(threw).IsTrue();
+        var error = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds))
+            .Compile(poly, "test.poly").Diagnostics.Single(d => d.IsError);
+
+        await Assert.That((error.Code, error.Path)).IsEqualTo((DomainModelDiagnosticCodes.StructuralDuplicate, "Test/Order/Name"));
     }
 
     [Test]
@@ -490,7 +485,7 @@ public class N1NavigationTests {
     }
 
     [Test]
-    public async Task Parse_DuplicateNavNameOnSameEntity_ThrowsError() {
+    public async Task Analyze_DuplicateNavNameOnSameEntity_IsAStructuralDuplicateAtTheNavigation() {
         var poly = """
             domain Test
 
@@ -502,16 +497,11 @@ public class N1NavigationTests {
             Customer: entity { }
             """;
 
-        var parser = new PolyDslParser(poly);
-        var threw = false;
-        try {
-            parser.Parse();
-        }
-        catch (FormatException ex) {
-            await Assert.That(ex.Message.Contains("defined more than once on entity 'Order'")).IsTrue();
-            threw = true;
-        }
-        await Assert.That(threw).IsTrue();
+        var errors = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds))
+            .Compile(poly, "test.poly").Diagnostics.Where(d => d.IsError).ToList();
+
+        await Assert.That(errors.Select(e => e.Code)).Contains(DomainModelDiagnosticCodes.StructuralDuplicate);
+        await Assert.That(errors.All(e => e.Path == "Test/Order/customer")).IsTrue();
     }
 
     [Test]

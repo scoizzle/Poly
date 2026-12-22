@@ -202,14 +202,15 @@ public class SliceCProducerLoopCatalogTests {
     }
 
     [Test]
-    public async Task SliceC_CompileDbmsPack_AlwaysWins_ProgramProvider() {
-        // Compile DbmsPack always wins over source uses sqlite for Program.cs provider.
+    public async Task SliceC_CompileDbmsPack_ProviderComesFromSelectedStorageVendor() {
+        // #1338: the document's uses sqlite selects the storage library, and the host provider is that
+        // selected vendor, never the Generic DbmsPack's InMemory fallback.
         var generic = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(HttpHostDomain, CompileMode.Entities, DbmsPack.Generic);
         await Assert.That(generic.Success).IsTrue().Because(
             generic.Errors is null ? "" : string.Join("; ", generic.Errors));
         var genericProg = generic.Files!.Single(f => f.FileName == "Program.cs").Source;
-        await Assert.That(genericProg).Contains("UseInMemoryDatabase");
-        await Assert.That(genericProg).DoesNotContain("UseSqlite");
+        await Assert.That(genericProg).Contains("UseSqlite");
+        await Assert.That(genericProg).DoesNotContain("UseInMemoryDatabase");
 
         var sqlite = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(HttpHostDomain, CompileMode.Entities, DbmsPack.Sqlite);
         await Assert.That(sqlite.Success).IsTrue().Because(
@@ -217,6 +218,12 @@ public class SliceCProducerLoopCatalogTests {
         var sqliteProg = sqlite.Files!.Single(f => f.FileName == "Program.cs").Source;
         await Assert.That(sqliteProg).Contains("UseSqlite");
         await Assert.That(sqliteProg).DoesNotContain("UseInMemoryDatabase");
+
+        // No document vendor: the Generic pack's provider is the in-memory fallback.
+        var memory = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(
+            "domain Memory\nuses http\nuses persistence\nItem: entity { Name: Text }\n", CompileMode.Entities, DbmsPack.Generic);
+        await Assert.That(memory.Success).IsTrue().Because(memory.Errors is null ? "" : string.Join("; ", memory.Errors));
+        await Assert.That(memory.Files!.Single(f => f.FileName == "Program.cs").Source).Contains("UseInMemoryDatabase");
     }
 
     private sealed class TrackingContributor : IArtifactContributor {

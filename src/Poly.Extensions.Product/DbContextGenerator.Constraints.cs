@@ -32,16 +32,12 @@ public sealed partial class DbContextGenerator {
             );
         }
 
-        // Enum columns store the int backing value. The CLR type name is not a SQL type.
+        // Enum columns store the int backing value from the storage type map; the CLR type name is not a SQL type.
         // A declared length is expressed by HasMaxLength. An explicit HasColumnType would carry the
         // provider's unbounded type (nvarchar(max)) and stay on the column, so the unique index EF builds
         // for it is invalid (SQL Server error 1919); a length-bounded Text therefore leaves the type to EF,
         // which derives nvarchar(n) from the max length (#590). An unbounded Text keeps its mapped type.
         var columnType = col.ColumnType;
-        if (col.IsEnum
-            && (string.Equals(columnType, col.ClrTypeName, StringComparison.Ordinal)
-                || string.Equals(columnType, col.DomainType, StringComparison.Ordinal)))
-            columnType = "INTEGER";
         var derivesTypeFromLength = !col.IsColumnTypeDeclared
             && col.MaxLength is not null
             && col.DomainType is "Text" or "String";
@@ -60,8 +56,7 @@ public sealed partial class DbContextGenerator {
             chain = new Invoke(new Member(chain, "HasConversion"),
                 UtcToStore(col.IsRequired), UtcFromStore(col.IsRequired));
         }
-        else if (string.Equals(col.ClrTypeName, "TimeSpan", StringComparison.Ordinal)
-            && string.Equals(col.ColumnType, "bigint", StringComparison.OrdinalIgnoreCase)) {
+        else if (_dialect.UsesTicksForDuration(col)) {
             chain = new Invoke(new Member(chain, "HasConversion"),
                 TicksToStore(col.IsRequired), TicksFromStore(col.IsRequired));
         }
@@ -189,79 +184,17 @@ public sealed partial class DbContextGenerator {
         _ => value,
     };
 
-    /// <summary>Formats a numeric bound for a SQL CHECK constraint. The decimal keeps its declared
-    /// scale (<c>range(0.00, 100.00)</c> prints <c>0.00</c>), and every digit is exact (V-05b S3/A13).</summary>
-    private static string FormatBound(decimal d) =>
-        d.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-    /// <summary>Quotes a column identifier for a SQL expression. Double quotes are the standard
-    /// form every shipped provider accepts (SQLite, SQL Server with <c>QUOTED_IDENTIFIER ON</c>,
-    /// PostgreSQL), and an unquoted name that is a keyword (<c>Limit</c>, <c>Order</c>, <c>Group</c>)
-    /// is a syntax error in the DDL (#632). An embedded quote is doubled, per the SQL standard.</summary>
-    private static string QuoteIdentifier(string name) =>
-        "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
-
-    /// <summary>The same bound as a REAL literal (<c>1000000.0</c>), for a CHECK whose column side is
-    /// <c>CAST(… AS REAL)</c>. SQLite compares an INTEGER literal with a REAL exactly, without rounding the integer, so a
-    /// whole-number bound above 2^53 (which no double holds) would refuse the value at the bound; a REAL literal is
-    /// parsed by the same routine as the cast, and the two sides round together. The digits and the declared scale are
-    /// unchanged.</summary>
-    private static string FormatRealBound(decimal d) {
-        var text = FormatBound(d);
-        return text.Contains('.') ? text : text + ".0";
-    }
-
-    /// <summary>True when this numeric column is stored in a text-affinity column: SQLite maps <c>Decimal</c> to
-    /// <c>TEXT</c>, the one store there that keeps every digit. Its CHECK must compare the value as a number (#559).
-    /// This is SQLite's mapping today; a pack that maps a range-checked <c>Decimal</c> to text on a dialect whose
-    /// <c>REAL</c> is not an IEEE double (SQL Server's is single precision) must extend this CHECK for its dialect, not
-    /// inherit it.</summary>
-    private static bool StoresNumberAsText(StorageColumn column) =>
-        string.Equals(column.DomainType, "Decimal", StringComparison.Ordinal)
-        && string.Equals(column.ColumnType, "TEXT", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>Builds the SQL predicate for a verified column's CHECK constraint.</summary>
-    /// <remarks>
-    /// A TEXT-affinity value compares to a numeric literal as text, so <c>declared &lt;= 1000000</c> was false for every
-    /// value above <c>'1'</c> and SQLite refused valid decimals at <c>SaveChanges</c> (#559). The stored decimal is still a
-    /// number, so its CHECK compares it as one: <c>CAST(column AS REAL)</c>, and the bound is a REAL literal for the same
-    /// reason. Both sides are then the same correctly-rounded double, and rounding is monotone, so a value inside the
-    /// declared range is never refused. The CHECK is a floor that never contradicts <c>Create</c>, never a second stricter
-    /// guard: a value that differs from a bound beyond REAL's 15–17 significant digits may pass it, and <c>Create</c> still
-    /// refuses that value in the domain. It is not a type guard either: text that is not a number casts to <c>0.0</c>, so
-    /// it passes a range that contains 0 (a write outside the module, where <c>Create</c> does not run). Every numeric store
-    /// type keeps its plain comparison.
-    /// </remarks>
-    private static string CheckSql(StorageColumn column) {
-        var verified = column.VerifiedRange!;
-        var text = StoresNumberAsText(column);
-        var name = QuoteIdentifier(column.ColumnName);
-        var value = text ? $"CAST({name} AS REAL)" : name;
-        string Bound(decimal bound) => text ? FormatRealBound(bound) : FormatBound(bound);
-        var parts = new List<string>();
-        if (verified.Min is not null) parts.Add($"{value} >= {Bound(verified.Min.Value)}");
-        if (verified.Max is not null) parts.Add($"{value} <= {Bound(verified.Max.Value)}");
-        return string.Join(" AND ", parts);
-    }
+    /// <summary>Builds the SQL predicate for a verified column's CHECK constraint from the pack's dialect.</summary>
+    private string CheckSql(StorageColumn column) => _dialect.RangeCheckSql(column, column.VerifiedRange!);
 
     /// <summary>
     /// The SQL predicate a text column's declared <see cref="LengthConstraint"/> states, or null when it states
     /// nothing. Built from the constraint, not <see cref="StorageColumn.MaxLength"/> (Email's 256 is an unrelated
-    /// mapping fallback). Never stricter than Create: SQLite's <c>length()</c> counts code points and
-    /// <c>length(CAST(… AS BLOB))</c> counts UTF-8 bytes, while .NET's string Length counts UTF-16 units — code points
-    /// ≤ units ≤ bytes — so a value Create accepts is never refused. Read-side only: Create and assign guard writes.
+    /// mapping fallback). The pack's dialect owns the length expressions and quoting.
     /// </summary>
-    private static string? LengthCheckSql(StorageColumn col) {
-        if (!string.Equals(col.ClrTypeName, "string", StringComparison.Ordinal))
-            return null;
+    private string? LengthCheckSql(StorageColumn col) {
         if (col.Constraints.OfType<LengthConstraint>().FirstOrDefault() is not { } length)
             return null;
-
-        var parts = new List<string>();
-        if (length.MinLength > 0)
-            parts.Add($"length(CAST({col.ColumnName} AS BLOB)) >= {length.MinLength}");
-        if (length.MaxLength < int.MaxValue)
-            parts.Add($"length({col.ColumnName}) <= {length.MaxLength}");
-        return parts.Count == 0 ? null : string.Join(" AND ", parts);
+        return _dialect.LengthCheckSql(col, length);
     }
 }

@@ -42,15 +42,26 @@ public sealed class DslCompilerSelectionTests {
         result.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
 
     /// <summary>
-    /// C-04 row test: a Db-mode document that lists a vendor loads exactly that vendor. Master
-    /// seeds <c>sqlite</c> on top, so two storage compilers load and the compile is refused.
+    /// C-04 row test: a Db-mode document that lists a vendor loads exactly that vendor. A host
+    /// DbmsPack naming a different vendor is refused rather than serving that DbContext through
+    /// the other provider (#1338).
     /// </summary>
     [Test]
-    public async Task DbMode_DocumentListingAVendor_AddsNoSecondStorageLibrary() {
+    public async Task DbMode_DocumentListingADifferentVendor_IsRefused() {
         var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(Doc("sqlserver"), CompileMode.Db, DbmsPack.Sqlite);
 
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.Errors).IsNotEmpty();
+    }
+
+    /// <summary>A document listing no vendor takes the DbmsPack vendor; its DbContext and host agree.</summary>
+    [Test]
+    public async Task DbMode_DocumentListingNoVendor_TakesTheHostVendor() {
+        var result = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(
+            "domain D\n" + Entity, CompileMode.Db, DbmsPack.Sqlite);
+
         await Assert.That(result.Success).IsTrue().Because(string.Join("; ", result.Errors ?? []));
-        await Assert.That(DbContextOf(result)).Contains("nvarchar(max)");
+        await Assert.That(DbContextOf(result)).Contains("HasColumnType(\"TEXT\")");
     }
 
     /// <summary>

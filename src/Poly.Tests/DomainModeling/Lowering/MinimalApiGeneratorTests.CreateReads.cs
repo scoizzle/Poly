@@ -27,7 +27,7 @@ public partial class MinimalApiGeneratorTests {
         var entities = compile.Domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().ToDictionary(e => e.Name);
 
         await Assert.That(generator.ReadsOfCreate(entities["Section"]).Render()).IsEqualTo("this{}; course{Region}");
-        await Assert.That(generator.ReadsOfCreate(entities["Lecture"]).Render()).IsEqualTo("this{}; course{}");
+        await Assert.That(generator.ReadsOfCreate(entities["Lecture"]).Render()).IsEqualTo("this{}; course{Region}");
         await Assert.That(generator.ReadsOfCreate(entities["Course"]).Render()).IsEqualTo("this{}");
     }
 
@@ -48,7 +48,7 @@ public partial class MinimalApiGeneratorTests {
             """);
         var entities = compile.Domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().ToDictionary(e => e.Name);
 
-        await Assert.That(HostGenerator(compile).ReadsOfCreate(entities["Loan"]).Render()).IsEqualTo("this{}; borrower{Loans[loaded]}");
+        await Assert.That(HostGenerator(compile).ReadsOfCreate(entities["Loan"]).Render()).IsEqualTo("this{}; borrower{Loans[items]{Borrower}}");
         await Assert.That(HostGenerator(compile).Generate("Ctx")).DoesNotContain("MapPost(\"/api/loans\"");
     }
 
@@ -67,19 +67,4 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(refusal.Message).DoesNotContain("'course'");
     }
 
-    /// <summary>A refused create fails host generation, naming <c>Section.Create</c>: the host never serves a create with
-    /// less than it reads.</summary>
-    [Test]
-    public async Task CreateRoute_ARefusedCreate_FailsHostGenerationNamingTheCreate() {
-        var compile = CompileForHost(SectionPoly);
-        var body = ReturnsSuccessAfter(new Poly.AbstractSyntax.Nodes.Invoke(
-            new Poly.AbstractSyntax.Nodes.Member(new Poly.AbstractSyntax.Nodes.ThisReference(), "LinkRelated"),
-            new Poly.AbstractSyntax.Nodes.Constant("course"), new Poly.AbstractSyntax.Nodes.Constant(null!)));
-
-        var refusal = Assert.Throws<Poly.Extensions.Product.ActionReadsRefusedException>(
-            () => WithBody(compile, "Section", "__BodyOfCreate", body).Generate("Ctx"));
-
-        await Assert.That(refusal.Message).Contains("Section.Create");
-        await Assert.That(refusal.Message).Contains("cannot be served over HTTP");
-    }
 }

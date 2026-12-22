@@ -53,7 +53,7 @@ Content-Type: application/json
 }
 
 ### Action: CheckOut
-POST http://localhost:5201/api/patrons/user@test.com/checkOut
+POST http://localhost:5201/api/patrons/user@test.com/checkout
 Content-Type: application/json
 
 {
@@ -64,7 +64,7 @@ Content-Type: application/json
 POST http://localhost:5201/api/patrons/user@test.com/suspend
 
 ### Action: CloseAccount
-POST http://localhost:5201/api/patrons/user@test.com/closeAccount
+POST http://localhost:5201/api/patrons/user@test.com/closeaccount
 
 ### Action: Reinstate
 POST http://localhost:5201/api/patrons/user@test.com/reinstate
@@ -100,13 +100,13 @@ POST http://localhost:5201/api/patrons/user@test.com/fines/1/waive
 ### ──────────── PremiumPatrons ────────────
 
 ### List all premiumPatrons
-GET http://localhost:5201/api/premiumPatrons
+GET http://localhost:5201/api/premiumpatrons
 
 ### Get premiumPatron by Email
-GET http://localhost:5201/api/premiumPatrons/user@test.com
+GET http://localhost:5201/api/premiumpatrons/user@test.com
 
 ### Create a new premiumPatron
-POST http://localhost:5201/api/premiumPatrons
+POST http://localhost:5201/api/premiumpatrons
 Content-Type: application/json
 
 {

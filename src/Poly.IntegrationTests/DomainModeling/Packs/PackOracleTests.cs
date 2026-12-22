@@ -2244,4 +2244,20 @@ public class PackOracleTests {
         }
     }
 
+    /// <summary>#1330: a keyword-named length column emits quoted SQLite CHECK SQL, so the host boots
+    /// and the create succeeds instead of crashing EnsureCreated with a syntax error.</summary>
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task KeywordNamedLengthCheck_BootsAndCreates_Issue1330(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        await using var oracle = await PackOracle.BootAsync(PackOracleDomains.KeywordChecks1330);
+        using var created = await oracle.Client.PostAsync("/api/items",
+            new StringContent("""{"Group":"abc","Order":5}""", Encoding.UTF8, "application/json"));
+        await Assert.That((int)created.StatusCode).IsEqualTo(201).Because(await created.Content.ReadAsStringAsync());
+        using var read = JsonDocument.Parse(await oracle.Client.GetStringAsync("/api/items"));
+        await Assert.That(read.RootElement.EnumerateArray().Any(item =>
+            item.GetProperty("group").GetString() == "abc" && item.GetProperty("order").GetInt32() == 5)).IsTrue();
+    }
+
 }

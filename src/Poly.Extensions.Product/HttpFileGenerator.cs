@@ -16,16 +16,25 @@ public sealed class HttpFileGenerator {
     private readonly string _baseUrl;
     private readonly Dictionary<string, StorageEntity> _storageLookup;
     private readonly Dictionary<string, BehaviorEntity> _behaviorLookup;
-    private readonly Dictionary<string, AggregateEntity> _aggregateLookup;
     private readonly Dictionary<string, EnumType> _enumLookup;
     private readonly AnalysisResult _analysis;
+    private readonly IReadOnlyList<ApiRoute> _routes;
 
     public HttpFileGenerator(Domain domain,
         AnalysisResult analysis,
         StorageModel storageModel,
         BehaviorModel behaviorModel,
         AggregateModel aggregateModel,
-        string baseUrl = "http://localhost:5201") {
+        string baseUrl = "http://localhost:5201")
+        : this(domain, analysis, storageModel, behaviorModel, aggregateModel, baseUrl, routes: null) { }
+
+    internal HttpFileGenerator(Domain domain,
+        AnalysisResult analysis,
+        StorageModel storageModel,
+        BehaviorModel behaviorModel,
+        AggregateModel aggregateModel,
+        string baseUrl,
+        IReadOnlyList<ApiRoute>? routes) {
         ArgumentNullException.ThrowIfNull(analysis);
         _domain = domain;
         _entities = domain.Types.OfType<Entity>().ToList();
@@ -33,8 +42,8 @@ public sealed class HttpFileGenerator {
         _analysis = analysis;
         _storageLookup = storageModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
         _behaviorLookup = behaviorModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
-        _aggregateLookup = aggregateModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
         _enumLookup = domain.Types.OfType<EnumType>().ToDictionary(e => e.Name, StringComparer.Ordinal);
+        _routes = routes ?? new MinimalApiGenerator(domain, analysis, storageModel, behaviorModel, aggregateModel).Routes;
     }
 
     /// <summary>
@@ -58,14 +67,20 @@ public sealed class HttpFileGenerator {
     private IReadOnlyList<BehaviorAction> GetBehaviorActions(Entity entity) =>
         _behaviorLookup.TryGetValue(entity.Name, out var beh) ? beh.Actions : [];
 
-    private (Entity Parent, string RelName)? GetAggregateParent(Entity child) {
-        var agg = _aggregateLookup[child.Name];
-        if (agg.IsRoot || agg.AggregateParentName is null || agg.ParentRelationshipName is null)
-            return null;
-        var parent = _entities.FirstOrDefault(e =>
-            string.Equals(e.Name, agg.AggregateParentName, StringComparison.Ordinal));
-        if (parent is null) return null;
-        return (parent, agg.ParentRelationshipName);
+    private ApiRoute? RouteFor(ApiRouteKind kind, Entity entity, string? action = null) =>
+        _routes.FirstOrDefault(route => route.Kind == kind
+            && ReferenceEquals(route.Entity, entity)
+            && (action is null || string.Equals(route.ActionName, action, StringComparison.Ordinal)));
+
+    private ApiRoute RequireRoute(ApiRouteKind kind, Entity entity, string? action = null) =>
+        RouteFor(kind, entity, action)
+            ?? throw new InvalidOperationException($"No generated route {kind} for entity '{entity.Name}'.");
+
+    private string Materialize(ApiRoute route) {
+        var path = route.Template;
+        foreach (var (parameter, entity) in route.ParameterEntities)
+            path = path.Replace("{" + parameter + "}", GetKeyExample(entity), StringComparison.Ordinal);
+        return path;
     }
 
     public string Generate() {
@@ -93,22 +108,21 @@ public sealed class HttpFileGenerator {
 
     private void AppendEntitySection(StringBuilder sb, Entity entity, bool isRoot) {
         var store = GetStorageEntity(entity);
-        var route = Pluralize(ToCamelCase(entity.Name));
-        var keyExample = GetKeyExample(entity);
-
         sb.AppendLine($"### ──────────── {Pluralize(entity.Name)} ────────────");
         sb.AppendLine();
 
         if (isRoot) {
+            var listRoute = RequireRoute(ApiRouteKind.List, entity);
+            var detailRoute = RequireRoute(ApiRouteKind.Detail, entity);
             sb.AppendLine($"### List all {Pluralize(ToCamelCase(entity.Name))}");
-            sb.AppendLine($"GET {_baseUrl}/api/{route}");
+            sb.AppendLine($"GET {_baseUrl}{Materialize(listRoute)}");
             sb.AppendLine();
             sb.AppendLine($"### Get {ToCamelCase(entity.Name)} by {(MinimalApiGenerator.RouteKeyFor(store).Property?.Name ?? "id")}");
-            sb.AppendLine($"GET {_baseUrl}/api/{route}/{keyExample}");
+            sb.AppendLine($"GET {_baseUrl}{Materialize(detailRoute)}");
             sb.AppendLine();
-            if (MinimalApiGenerator.CreatesDirectly(_entities, entity, GetCreateSlots(entity), _storageLookup)) {
+            if (RouteFor(ApiRouteKind.Create, entity) is { } createRoute) {
                 sb.AppendLine($"### Create a new {ToCamelCase(entity.Name)}");
-                sb.AppendLine($"POST {_baseUrl}/api/{route}");
+                sb.AppendLine($"POST {_baseUrl}{Materialize(createRoute)}");
                 var scalarProps = GetCreateScalarParams(entity)
                     .Select(p => entity.Properties.First(x => string.Equals(x.Name, p.Name, StringComparison.Ordinal)))
                     .ToList();
@@ -135,17 +149,15 @@ public sealed class HttpFileGenerator {
             }
         }
 
-        if (!isRoot) {
-            var parentCtx = GetAggregateParent(entity);
-            if (parentCtx is { } ctx) {
-                var (parentEntity, relName) = ctx;
-                var parentKeyEx = GetKeyExample(parentEntity);
-                var relRoute = $"{Pluralize(ToCamelCase(parentEntity.Name))}/{parentKeyEx}/{ToCamelCase(relName).ToLowerInvariant()}";
-                sb.AppendLine($"### List {Pluralize(ToCamelCase(entity.Name))} for {ToCamelCase(parentEntity.Name)}");
-                sb.AppendLine($"GET {_baseUrl}/api/{relRoute}");
-                sb.AppendLine();
-                sb.AppendLine($"### Get {ToCamelCase(entity.Name)} by id for {ToCamelCase(parentEntity.Name)}");
-                sb.AppendLine($"GET {_baseUrl}/api/{relRoute}/{keyExample}");
+        if (!isRoot && RouteFor(ApiRouteKind.ChildList, entity) is { } childList) {
+            var parent = childList.ParentEntity!;
+            var keyExample = GetKeyExample(entity);
+            sb.AppendLine($"### List {Pluralize(ToCamelCase(entity.Name))} for {ToCamelCase(parent.Name)}");
+            sb.AppendLine($"GET {_baseUrl}{Materialize(childList)}");
+            sb.AppendLine();
+            if (RouteFor(ApiRouteKind.ChildDetail, entity) is { } childDetail) {
+                sb.AppendLine($"### Get {ToCamelCase(entity.Name)} by id for {ToCamelCase(parent.Name)}");
+                sb.AppendLine($"GET {_baseUrl}{Materialize(childDetail)}");
                 sb.AppendLine();
             }
         }
@@ -154,29 +166,14 @@ public sealed class HttpFileGenerator {
         foreach (var ia in GetBehaviorActions(entity)) {
             if (!emittedActions.Add(ia.Name))
                 continue;
-            AppendActionRequest(sb, entity, ia, keyExample);
+            AppendActionRequest(sb, entity, ia);
         }
     }
 
-    private void AppendActionRequest(StringBuilder sb, Entity entity, BehaviorAction ia, string keyExample) {
-        var actionName = ToCamelCase(ia.Name);
-        var isChild = !GetStorageEntity(entity).IsRoot;
-        var parentRoute = "";
-        if (isChild) {
-            var parentCtx = GetAggregateParent(entity);
-            if (parentCtx is { } ctx) {
-                var (parentEntity, relName) = ctx;
-                var parentKeyExample = GetKeyExample(parentEntity);
-                parentRoute = $"{Pluralize(ToCamelCase(parentEntity.Name))}/{parentKeyExample}/{ToCamelCase(relName).ToLowerInvariant()}";
-            }
-        }
-
-        var route = isChild && parentRoute.Length > 0
-            ? parentRoute
-            : $"{Pluralize(ToCamelCase(entity.Name))}";
-
+    private void AppendActionRequest(StringBuilder sb, Entity entity, BehaviorAction ia) {
+        var actionRoute = RequireRoute(ApiRouteKind.Action, entity, ia.Name);
         sb.AppendLine($"### Action: {ia.Name}");
-        sb.AppendLine($"POST {_baseUrl}/api/{route}/{keyExample}/{actionName}");
+        sb.AppendLine($"POST {_baseUrl}{Materialize(actionRoute)}");
         if (ia.Parameters.Count > 0) {
             sb.AppendLine("Content-Type: application/json");
             sb.AppendLine();
@@ -184,7 +181,7 @@ public sealed class HttpFileGenerator {
             for (int i = 0; i < ia.Parameters.Count; i++) {
                 var param = ia.Parameters[i];
                 var comma = i < ia.Parameters.Count - 1 ? "," : "";
-                var property = ActionDtoPropertyName(param);
+                var property = MinimalApiGenerator.ActionDtoPropertyName(param);
                 if (param.IsEntityRef)
                     // The target's route key, with the JSON kind its DTO member binds: the same value the target's
                     // create sample posts for it, so a Number key is a number and not a quoted string (#940).
@@ -200,10 +197,6 @@ public sealed class HttpFileGenerator {
     private static string Pluralize(string name) => Pluralizer.Pluralize(name);
     private static string ToCamelCase(string name) => DomainTypeMapping.ToCamelCase(name);
     private static string Pascalize(string name) => DomainTypeMapping.ToPascalCase(name);
-
-    /// <summary>JSON key for an action body: the PascalCase DTO property.</summary>
-    private static string ActionDtoPropertyName(BehaviorParameter param) =>
-        param.IsEntityRef ? Pascalize(param.Name) + "Id" : Pascalize(param.Name);
 
     /// <summary>An entity argument's body value: the target's route key as <see cref="GetExampleJsonValue(Property, List{string}?)"/>
     /// prints it (a JSON number, boolean, or quoted literal), or <c>1</c> for a shadow key — which has no value a client

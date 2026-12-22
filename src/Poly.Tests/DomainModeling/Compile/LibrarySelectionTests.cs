@@ -498,9 +498,7 @@ public sealed class LibrarySelectionTests {
     [Arguments("sqlite", new string[0], new string[0], new[] { "storage", "sqlite" })]
     [Arguments("sqlite", new[] { "temporal", "persistence" }, new string[0], new[] { "temporal", "sqlite" })]
     [Arguments("sqlite", new[] { "http" }, new string[0], new[] { "http", "sqlite" })]
-    [Arguments("sqlite", new[] { "sqlserver" }, new string[0], new[] { "sqlserver" })]
     [Arguments("sqlite", new[] { "persistence", "sqlite" }, new string[0], new[] { "sqlite" })]
-    [Arguments("sqlite", new[] { "sqlserver", "persistence" }, new string[0], new[] { "sqlserver" })]
     [Arguments("sqlite", new[] { "http" }, new[] { "x" }, new[] { "http", "x", "sqlite" })]
     [Arguments("persistence", new string[0], new string[0], new[] { "storage", "persistence" })]
     [Arguments("persistence", new[] { "http" }, new string[0], new[] { "http", "persistence" })]
@@ -512,6 +510,17 @@ public sealed class LibrarySelectionTests {
         var ids = ResolveWithVendor(vendor, uses, host);
 
         await Assert.That(ids.SequenceEqual(expected)).IsTrue().Because(string.Join(",", ids));
+    }
+
+    /// <summary>#1338: a host vendor that conflicts with the vendor the document names is refused.</summary>
+    [Test]
+    [Arguments("sqlite", new[] { "sqlserver" })]
+    [Arguments("sqlite", new[] { "sqlserver", "persistence" })]
+    [Arguments("sqlserver", new[] { "sqlite" })]
+    public async Task StorageVendor_ConflictingDocumentVendor_IsRefused(string vendor, string[] uses) {
+        await Assert.That(() => ResolveWithVendor(vendor, uses))
+            .Throws<InvalidOperationException>()
+            .WithMessageContaining("conflicts");
     }
 
     /// <summary>A host vendor bound to a catalog that does not carry the vendor library fails closed.</summary>
@@ -581,9 +590,7 @@ public sealed class LibrarySelectionTests {
     [Arguments("sqlite", new string[0], new string[0])]
     [Arguments("sqlite", new[] { "temporal", "persistence" }, new string[0])]
     [Arguments("sqlite", new[] { "http" }, new string[0])]
-    [Arguments("sqlite", new[] { "sqlserver" }, new string[0])]
     [Arguments("sqlite", new[] { "persistence", "sqlite" }, new string[0])]
-    [Arguments("sqlite", new[] { "sqlserver", "persistence" }, new string[0])]
     [Arguments("sqlite", new[] { "http" }, new[] { "x" })]
     [Arguments("persistence", new string[0], new string[0])]
     [Arguments("persistence", new[] { "http" }, new string[0])]

@@ -1,4 +1,5 @@
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Ontology;
 using Poly.Extensions.Storage;
 
 namespace Poly.Extensions.Storage.Sqlite;
@@ -22,6 +23,7 @@ public sealed class SqliteLibrary : IDomainLibrary, ILibrarySelectionRuleProvide
         ArgumentNullException.ThrowIfNull(builder);
         var maps = builder.StorageTypeMaps;
         SqliteDefaults.ApplyTypeMaps(maps);
+        builder.AddStorageConvention(new SqliteDialectConvention());
         builder.AddAnalyzer(new StoragePass());
         builder.AddAnalyzer(new PersistenceSurfacePass());
         builder.AddConstraintCompiler(new UniqueConstraintCompiler(Id));
@@ -31,4 +33,13 @@ public sealed class SqliteLibrary : IDomainLibrary, ILibrarySelectionRuleProvide
 
     /// <summary>Storage's vendor replacement and authoring-facet rule.</summary>
     public IReadOnlyList<ILibrarySelectionRule> SelectionRules => [StorageLibrarySelectionRule.Instance];
+}
+
+/// <summary>Supplies SQLite's SQL dialect facts to storage analysis.</summary>
+internal sealed class SqliteDialectConvention : IStorageConvention {
+    public StorageEntity? ProjectEntity(Entity entity, StorageEntity baseline) => null;
+
+    public StorageColumn? ProjectColumn(Property property, StorageColumn baseline) => null;
+
+    public StorageDialect Dialect => SqliteDefaults.Dialect;
 }

@@ -31,6 +31,7 @@ public sealed partial class DbContextGenerator {
     private readonly List<Entity> _entities;
     private readonly string _contextName;
     private readonly StorageModel _storageModel;
+    private readonly StorageDialect _dialect;
     private readonly Dictionary<string, StorageEntity> _storageLookup;
     private readonly bool _implementsStoragePort;
     private readonly string _versionProperty;
@@ -42,6 +43,7 @@ public sealed partial class DbContextGenerator {
         _entities = domain.Types.OfType<Entity>().ToList();
         _contextName = $"{domain.Name}DbContext";
         _storageModel = storageModel ?? throw new ArgumentNullException(nameof(storageModel));
+        _dialect = _storageModel.Dialect;
         _storageLookup = _storageModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
         _versionProperty = VersionPropertyName();
     }

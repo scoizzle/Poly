@@ -1,0 +1,164 @@
+using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Ontology;
+using Poly.Extensions.Storage;
+
+namespace Poly.Extensions.Product;
+
+/// <summary>The route shapes the Minimal API host maps and the sample HTTP file requests.</summary>
+internal enum ApiRouteKind {
+    List,
+    Detail,
+    Create,
+    ChildList,
+    ChildDetail,
+    Action,
+}
+
+/// <summary>One mapped route: method, template, route parameters (with the entity whose key fills each),
+/// request DTO, and the entity/action it serves. Program.cs and demo.http both print from this table.</summary>
+internal sealed record ApiRoute(
+    string Method,
+    string Template,
+    IReadOnlyList<string> RouteParameters,
+    IReadOnlyDictionary<string, Entity> ParameterEntities,
+    string? RequestDto,
+    Entity Entity,
+    ApiRouteKind Kind,
+    Entity? ParentEntity = null,
+    string? RelationshipName = null,
+    string? ActionName = null);
+
+/// <summary>The one route table for a generated HTTP host.</summary>
+internal static class ApiRouteTable {
+    public static IReadOnlyList<ApiRoute> Build(
+        Domain domain,
+        AnalysisResult analysis,
+        StorageModel storageModel,
+        BehaviorModel behaviorModel,
+        AggregateModel aggregateModel,
+        Func<Entity, string, string> actionDtoName) {
+        var entities = domain.Types.OfType<Entity>().ToList();
+        var storageLookup = storageModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
+        var behaviorLookup = behaviorModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
+        var aggregateLookup = aggregateModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
+        var routes = new List<ApiRoute>();
+        IReadOnlyList<CreateSlot> Slots(Entity entity) =>
+            analysis.GetStructure(entity)?.CreateSlots ?? [];
+
+        foreach (var entity in entities.Where(e => storageLookup[e.Name].IsRoot)) {
+            var store = storageLookup[entity.Name];
+            var key = MinimalApiGenerator.RouteKeyFor(store);
+            var route = $"/api/{Pluralizer.Pluralize(entity.Name).ToLowerInvariant()}";
+            routes.Add(new ApiRoute(
+                "GET", route, [], new Dictionary<string, Entity>(StringComparer.Ordinal), null,
+                entity, ApiRouteKind.List));
+            routes.Add(new ApiRoute(
+                "GET", $"{route}/{{{key.Name}}}", [key.Name],
+                new Dictionary<string, Entity>(StringComparer.Ordinal) { [key.Name] = entity },
+                null, entity, ApiRouteKind.Detail));
+            var slots = Slots(entity);
+            if (MinimalApiGenerator.CreatesDirectly(entities, entity, slots, storageLookup)) {
+                var hasDto = slots.Any(static s => s.Shape == CreateSlotShape.Scalar)
+                    || slots.Any(MinimalApiGenerator.IsRequiredLink);
+                routes.Add(new ApiRoute(
+                    "POST", route, [], new Dictionary<string, Entity>(StringComparer.Ordinal),
+                    hasDto ? $"{entity.Name}Dto" : null, entity, ApiRouteKind.Create));
+            }
+        }
+
+        foreach (var entity in entities.Where(e => !storageLookup[e.Name].IsRoot)) {
+            if (AggregateParent(entity, entities, storageLookup, aggregateLookup) is not { } ctx)
+                continue;
+            var (parent, relNameRaw) = ctx;
+            var parentStore = storageLookup[parent.Name];
+            var parentKey = MinimalApiGenerator.RouteKeyFor(parentStore);
+            var childStore = storageLookup[entity.Name];
+            var childKey = MinimalApiGenerator.RouteKeyFor(childStore);
+            var pascalRel = DomainTypeMapping.ToPascalCase(relNameRaw);
+            var isCollection = parentStore.CollectionNavigations.Any(n =>
+                string.Equals(n.PropertyName, pascalRel, StringComparison.Ordinal));
+            var childKeyParam = MinimalApiGenerator.DistinctChildKeyParam(parentKey.Name, childKey.Name, entity.Name);
+            var relLower = DomainTypeMapping.ToCamelCase(relNameRaw).ToLowerInvariant();
+            var listRoute = $"/api/{Pluralizer.Pluralize(parent.Name).ToLowerInvariant()}/{{{parentKey.Name}}}/{relLower}";
+            var listParams = new Dictionary<string, Entity>(StringComparer.Ordinal) { [parentKey.Name] = parent };
+            routes.Add(new ApiRoute(
+                "GET", listRoute, [parentKey.Name], listParams, null, entity, ApiRouteKind.ChildList,
+                parent, relNameRaw));
+            if (isCollection) {
+                var detailParams = new Dictionary<string, Entity>(listParams, StringComparer.Ordinal) {
+                    [childKeyParam] = entity,
+                };
+                routes.Add(new ApiRoute(
+                    "GET", $"{listRoute}/{{{childKeyParam}}}", [parentKey.Name, childKeyParam], detailParams,
+                    null, entity, ApiRouteKind.ChildDetail, parent, relNameRaw));
+            }
+        }
+
+        foreach (var entity in entities) {
+            var store = storageLookup[entity.Name];
+            var key = MinimalApiGenerator.RouteKeyFor(store);
+            var parentCtx = store.IsRoot
+                ? null
+                : AggregateParent(entity, entities, storageLookup, aggregateLookup);
+            string? parentRelationship = null;
+            Entity? parentEntity = null;
+            var emittedActions = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var action in behaviorLookup.TryGetValue(entity.Name, out var beh) ? beh.Actions : []) {
+                if (!emittedActions.Add(action.Name))
+                    continue;
+                string template;
+                var parameters = new List<string>();
+                var parameterEntities = new Dictionary<string, Entity>(StringComparer.Ordinal);
+                if (parentCtx is { } ctx) {
+                    var (parent, relNameRaw) = ctx;
+                    parentEntity = parent;
+                    parentRelationship = relNameRaw;
+                    var parentStore = storageLookup[parent.Name];
+                    var parentKey = MinimalApiGenerator.RouteKeyFor(parentStore);
+                    var pascalRel = DomainTypeMapping.ToPascalCase(relNameRaw);
+                    var isCollection = parentStore.CollectionNavigations.Any(n =>
+                        string.Equals(n.PropertyName, pascalRel, StringComparison.Ordinal));
+                    var childKeyParam = MinimalApiGenerator.DistinctChildKeyParam(parentKey.Name, key.Name, entity.Name);
+                    var parentRoute = $"/api/{Pluralizer.Pluralize(parent.Name).ToLowerInvariant()}/{{{parentKey.Name}}}/{DomainTypeMapping.ToCamelCase(relNameRaw).ToLowerInvariant()}";
+                    parameters.Add(parentKey.Name);
+                    parameterEntities[parentKey.Name] = parent;
+                    if (isCollection) {
+                        template = $"{parentRoute}/{{{childKeyParam}}}/{DomainTypeMapping.ToCamelCase(action.Name).ToLowerInvariant()}";
+                        parameters.Add(childKeyParam);
+                        parameterEntities[childKeyParam] = entity;
+                    }
+                    else {
+                        template = $"{parentRoute}/{DomainTypeMapping.ToCamelCase(action.Name).ToLowerInvariant()}";
+                    }
+                }
+                else {
+                    var route = $"/api/{Pluralizer.Pluralize(entity.Name).ToLowerInvariant()}";
+                    template = $"{route}/{{{key.Name}}}/{DomainTypeMapping.ToCamelCase(action.Name).ToLowerInvariant()}";
+                    parameters.Add(key.Name);
+                    parameterEntities[key.Name] = entity;
+                }
+                routes.Add(new ApiRoute(
+                    "POST", template, parameters, parameterEntities,
+                    action.Parameters.Count > 0 ? actionDtoName(entity, action.Name) : null,
+                    entity, ApiRouteKind.Action, parentEntity, parentRelationship, action.Name));
+            }
+        }
+        return routes;
+    }
+
+    private static (Entity Parent, string RelName)? AggregateParent(
+        Entity child,
+        IReadOnlyList<Entity> entities,
+        IReadOnlyDictionary<string, StorageEntity> storageLookup,
+        IReadOnlyDictionary<string, AggregateEntity> aggregateLookup) {
+        if (!aggregateLookup.TryGetValue(child.Name, out var agg)
+            || agg.IsRoot || agg.AggregateParentName is null || agg.ParentRelationshipName is null)
+            return null;
+        var parent = entities.FirstOrDefault(e =>
+            string.Equals(e.Name, agg.AggregateParentName, StringComparison.Ordinal));
+        if (parent is null || !storageLookup.ContainsKey(parent.Name))
+            return null;
+        return (parent, agg.ParentRelationshipName);
+    }
+}

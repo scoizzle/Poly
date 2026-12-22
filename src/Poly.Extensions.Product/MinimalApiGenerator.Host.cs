@@ -20,17 +20,16 @@ public sealed partial class MinimalApiGenerator {
     /// </summary>
     private Node BuildProviderRegistration(Parameter optionsParam) {
         var dbName = _domainName.ToLowerInvariant();
-        switch (_vendor) {
-            case "sqlite":
-                return new Invoke(new Member(optionsParam, "UseSqlite"),
-                    new Constant($"Data Source={dbName}.db"));
-            case "sqlserver":
-                return new Invoke(new Member(optionsParam, "UseSqlServer"),
-                    new Constant($"Server=(localdb)\\mssqllocaldb;Database={_domainName};Trusted_Connection=True"));
-            default:
-                return new Invoke(new Member(optionsParam, "UseInMemoryDatabase"),
-                    new Constant(_domainName));
-        }
+        return _vendor switch {
+            "sqlite" => new Invoke(new Member(optionsParam, "UseSqlite"),
+                new Constant($"Data Source={dbName}.db")),
+            "sqlserver" => new Invoke(new Member(optionsParam, "UseSqlServer"),
+                new Constant($"Server=(localdb)\\mssqllocaldb;Database={_domainName};Trusted_Connection=True")),
+            null => new Invoke(new Member(optionsParam, "UseInMemoryDatabase"),
+                new Constant(_domainName)),
+            _ => throw new InvalidOperationException(
+                $"Unknown host storage vendor '{_vendor}'; the Minimal API host supports 'sqlite' and 'sqlserver' (or no vendor for in-memory)."),
+        };
     }
 
     /// <summary>
@@ -230,12 +229,13 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
 
         var behavior = BehaviorMetadata.From(domain, analysis);
         var vendor = _vendorOverride ?? ResolveVendor(domain);
+        ValidateVendor(vendor);
         RequireHttpActionsInModule(domain, analysis, catalog);
 
         var dbContextName = $"{domain.Name}DbContext";
         var apiGen = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate, vendor,
             new CatalogIndex(catalog));
-        var httpGen = new HttpFileGenerator(domain, analysis, storage, behavior, aggregate);
+        var httpGen = new HttpFileGenerator(domain, analysis, storage, behavior, aggregate, "http://localhost:5201", apiGen.Routes);
         var programUnit = apiGen.TryGenerateCompilationUnit(dbContextName);
         if (apiGen.Refusal is { } refusal)
             return ArtifactContribution.Refused(refusal);
@@ -274,6 +274,14 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
                 return id;
         }
         return null;
+    }
+
+    /// <summary>The closed set of host providers: a vendor the contributor cannot wire is refused.</summary>
+    private static void ValidateVendor(string? vendor) {
+        if (vendor is null or "sqlite" or "sqlserver")
+            return;
+        throw new InvalidOperationException(
+            $"Unknown host storage vendor '{vendor}'; the Minimal API host supports 'sqlite' and 'sqlserver' (or no vendor for in-memory).");
     }
 
     /// <summary>

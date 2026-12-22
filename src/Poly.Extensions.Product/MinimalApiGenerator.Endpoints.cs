@@ -13,7 +13,7 @@ public sealed partial class MinimalApiGenerator {
         if (Refusal is not null)
             return;
         var store = GetStorageEntity(entity);
-        var route = $"/api/{Pluralize(entity.Name).ToLowerInvariant()}";
+        var route = RouteFor(ApiRouteKind.List, entity).Template;
         var key = RouteKeyFor(store);
         var keyName = key.Name;
         var keyType = key.ClrType;
@@ -340,8 +340,7 @@ public sealed partial class MinimalApiGenerator {
         var pascalRel = Pascalize(relNameRaw);
         var isCollection = IsCollectionNavigation(parentStore, pascalRel);
         var pluralParent = Pluralize(parentEntity.Name);
-        var listRoute = $"/api/{Pluralize(parentEntity.Name).ToLowerInvariant()}/{{{parentKey}}}/{relName.ToLowerInvariant()}";
-        var detailRoute = $"{listRoute}/{{{childKeyParam}}}";
+        var listRoute = RouteFor(ApiRouteKind.ChildList, entity).Template;
         var parentKeyP = new Parameter(parentKey, ClrTypeNode(parentKeyType));
         var childKeyP = new Parameter(childKeyParam, ClrTypeNode(childKeyType));
         var dbP = new Parameter("db", new TypeReference(dbContextName));
@@ -389,6 +388,8 @@ public sealed partial class MinimalApiGenerator {
 
         if (!isCollection)
             return;
+
+        var detailRoute = RouteFor(ApiRouteKind.ChildDetail, entity).Template;
 
         // Detail: back-ref filtering matching string oracle
         var detailBody = new List<Node>();

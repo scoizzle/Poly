@@ -13,6 +13,10 @@ namespace Poly.Extensions.Storage.Sqlite;
 /// Load via <c>builder.Load(new SqliteLibrary())</c>.
 /// </summary>
 public static class SqliteDefaults {
+    /// <summary>SQLite's dialect facts: double-quoted identifiers, SQLite <c>length()</c> checks and
+    /// table-scoped constraint names.</summary>
+    public static StorageDialect Dialect { get; } = new("sqlite");
+
     /// <summary>
     /// Registers SQLite type-map overrides on the given registry.
     /// Values match common EF Core SQLite provider column types / affinities.

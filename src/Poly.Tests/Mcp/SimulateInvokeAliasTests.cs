@@ -60,6 +60,93 @@ public class SimulateInvokeAliasTests {
         await Assert.That(run.Step(3).Property("Body")).IsEqualTo("p");
     }
 
+    private const string Desk = """
+        domain AliasDesk
+        Ticket: entity {
+          Subject: Text length(1, 10)
+          Open: stage { Close: action { transition to Closed } }
+          Closed: stage { }
+        }
+        Note: entity { Body: Text }
+        Desk: entity {
+          Name: Text
+          tickets: many Ticket
+          notes: many Note
+          File: action (subject: Text) -> Ticket {
+            create in notes { Body: "filed" }
+            create in tickets { Subject: subject }
+          }
+          Jot: action { create in notes { Body: "jotted" } }
+        }
+        """;
+
+    private static HarnessResult RunDesk(string steps, bool stopOnError = true) {
+        var harness = PolySurfaceHarness.New();
+        var workspace = harness.Open("AliasDesk");
+        var defined = harness.Define(workspace, Desk);
+        if (!defined.Success)
+            throw new InvalidOperationException(defined.Summary);
+        return harness.Simulate(workspace, steps, stopOnError: stopOnError);
+    }
+
+    /// <summary>The action creates two instances; the one it is declared to return is the one <c>as</c> names.</summary>
+    [Test]
+    public async Task InvokeAlias_NamesTheReturnedInstance() {
+        var run = RunDesk("""
+            [{"op":"create","entity":"Desk","properties":{"Name":"A"},"as":"d"},
+             {"op":"invoke","instanceId":"d","action":"File","args":{"subject":"leak"},"as":"t"},
+             {"op":"invoke","instanceId":"t","action":"Close"},
+             {"op":"get","instanceId":"t"}]
+            """);
+
+        await Assert.That(run.Steps.All(step => step.Ok)).IsTrue().Because(run.Summary);
+        await Assert.That(run.Step(3).InstanceId).IsEqualTo(run.Step(1).Result.ReturnInstanceId);
+        await Assert.That(run.Step(3).Property("Subject")).IsEqualTo("leak");
+        await Assert.That(run.Step(3).Data!["instance"]!["currentStage"]!.GetValue<string>()).IsEqualTo("Closed");
+    }
+
+    /// <summary>An action that declares no return names nothing, even when it creates one instance: refused before it runs.</summary>
+    [Test]
+    public async Task InvokeAlias_OnAnActionWithNoReturn_IsATypedFailureThatRunsNothing() {
+        var run = RunDesk("""
+            [{"op":"create","entity":"Desk","properties":{"Name":"A"},"as":"d"},
+             {"op":"invoke","instanceId":"d","action":"Jot","as":"n"},
+             {"op":"list","entity":"Note"}]
+            """, stopOnError: false);
+
+        await Assert.That(run.Step(1).Ok).IsFalse();
+        var failure = run.Step(1).Data!["invokeActionResult"]!["failure"]!;
+        await Assert.That(failure["kind"]!.GetValue<string>()).IsEqualTo("Argument");
+        await Assert.That(failure["elementPath"]!.GetValue<string>()).IsEqualTo("Desk.Jot");
+        await Assert.That(run.Step(2).Data!["count"]!.GetValue<int>()).IsEqualTo(0);
+    }
+
+    /// <summary>A failed invoke keeps its own typed failure and names nothing, so the next step cannot find the alias.</summary>
+    [Test]
+    public async Task InvokeAlias_WhenTheInvokeFails_IsNotBound() {
+        var run = RunDesk("""
+            [{"op":"create","entity":"Desk","properties":{"Name":"A"},"as":"d"},
+             {"op":"invoke","instanceId":"d","action":"File","args":{"subject":"far too long a subject"},"as":"t"},
+             {"op":"get","instanceId":"t"}]
+            """, stopOnError: false);
+
+        await Assert.That(run.Step(1).Ok).IsFalse();
+        await Assert.That(run.Step(1).Data!["invokeActionResult"]!["failure"]!["kind"]!.GetValue<string>()).IsEqualTo("Length");
+        await Assert.That(run.Step(2).Ok).IsFalse();
+    }
+
+    /// <summary>An alias of the wrong JSON type fails the step before it creates or invokes anything.</summary>
+    [Test]
+    public async Task Alias_ThatIsNotText_FailsTheStepBeforeItRuns() {
+        var run = RunDesk("""
+            [{"op":"create","entity":"Desk","properties":{"Name":"A"},"as":5},
+             {"op":"list"}]
+            """, stopOnError: false);
+
+        await Assert.That(run.Step(0).Ok).IsFalse();
+        await Assert.That(run.Step(1).Data!["count"]!.GetValue<int>()).IsEqualTo(0);
+    }
+
     /// <summary>An alias that was never created stays an instance id, so the missing instance fails closed.</summary>
     [Test]
     public async Task UnknownAlias_StillFailsAsAMissingInstance() {

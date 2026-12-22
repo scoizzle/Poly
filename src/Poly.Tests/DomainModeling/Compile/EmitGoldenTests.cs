@@ -93,8 +93,9 @@ public sealed class EmitGoldenTests {
         await Assert.That(dbContext).DoesNotContain("HasColumnType(\"date\")");
     }
 
-    // Regenerate: poly build src/Poly.RestApi/library.poly --out src
-    // (the compiler writes src/Library/; the files are renamed to src/Poly.RestApi/).
+    // Regenerate: poly build src/Poly.RestApi/library.poly --out <a temp directory>, then copy the .cs files and
+    // demo.http from its Library/ to src/Poly.RestApi/. Poly.RestApi.csproj is the demo's own project, so leave the
+    // emitted Library.csproj and manifest behind.
     [Test]
     public async Task LibraryDemo_DslCompilerOutput_MatchesCheckedInDemo() {
         var demoDir = Path.Combine(GoldenDomains.RepoRoot, "src", "Poly.RestApi");

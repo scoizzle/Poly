@@ -1432,7 +1432,7 @@ public class ModuleArchitectureTests {
         "Poly.Tests" or "Poly.IntegrationTests" => "Tests",
         "Poly.Benchmarks" => "Benchmarks",
         "Poly.Demo" or "Poly.Demo.Shared" or "Poly.Demo.Web" or "Poly.RestApi"
-            or "Poly.Samples.Fulfillment" or "Poly.Samples.Fulfillment.Cli" => "Demo",
+            or "Fulfillment" or "Poly.Samples.Fulfillment.Cli" => "Demo",
         _ => null,
     };
 

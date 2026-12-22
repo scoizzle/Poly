@@ -106,12 +106,12 @@ internal static class PolyProcess {
     }
 
     /// <summary>The one MCP host: <c>poly mcp</c>. It holds a gate slot and is killed as a tree on dispose.</summary>
-    public static async Task<McpClient> McpAsync(TimeSpan? readTimeout = null, CancellationToken ct = default) {
+    public static async Task<McpClient> McpAsync(TimeSpan? readTimeout = null, CancellationToken ct = default, TimeSpan? lifetime = null) {
         var (dll, _) = HostFiles("Poly");
         using var linked = Link(ct);
         var child = await ManagedChild.StartAsync(new ChildSpec(dll, ["mcp"]) { Env = Children.Env(null) }, linked.Token);
         try {
-            return new McpClient(child, readTimeout ?? TimeSpan.FromSeconds(60));
+            return new McpClient(child, readTimeout ?? TimeSpan.FromSeconds(60), lifetime);
         }
         catch {
             child.Dispose();
@@ -430,10 +430,10 @@ internal sealed class McpClient : IDisposable {
     private readonly StringBuilder _line = new();
     private int _pos, _len, _id;
 
-    internal McpClient(PolyProcess.ManagedChild child, TimeSpan readTimeout) {
+    internal McpClient(PolyProcess.ManagedChild child, TimeSpan readTimeout, TimeSpan? lifetime = null) {
         _child = child;
         _readTimeout = readTimeout;
-        Lifetime = TimeSpan.FromSeconds(150);
+        Lifetime = lifetime ?? TimeSpan.FromSeconds(150);
         // A failed or timed-out test cancels its MCP child, not only a caller-supplied token.
         var testToken = TestContext.Current?.Execution.CancellationToken ?? CancellationToken.None;
         _life = CancellationTokenSource.CreateLinkedTokenSource(testToken);

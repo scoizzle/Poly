@@ -75,7 +75,7 @@ public sealed record CompiledApp(string Directory, string AppDll, string DomainN
 /// </summary>
 public sealed class PackOracle : IAsyncDisposable {
     private const string HookFileName = "PackOracleHook.dll";
-    private const string LayoutVersion = "2";
+    private const string LayoutVersion = "3";
     private static readonly TimeSpan _compileBudget = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan _slotWait = TimeSpan.FromSeconds(25);
     private static readonly TimeSpan _httpTimeout = TimeSpan.FromSeconds(10);
@@ -806,12 +806,11 @@ public sealed class PackOracle : IAsyncDisposable {
         var text = new StringBuilder();
         // The app directory's contents are a function of this harness, not only of the emitted sources.
         // Bump LayoutVersion when one of these changes without a matching keyed input: AssembleDependencies
-        // (the files it copies, or the closure rule), EmitApp or the implicit usings, the runtimeconfig
+        // (the files it copies, or the closure rule), EmitApp, the runtimeconfig
         // template, the native-sqlite discovery rule, or the published layout (temp dir + move).
         // The startup hook has its own hash in EmitHook.
         text.Append(LayoutVersion).Append('|').Append(string.Join(',', _reflectionLoadedSqlite)).Append('\n');
         text.Append(RuntimeInformation.FrameworkDescription).Append('|').Append(RuntimeInformation.RuntimeIdentifier).Append('\n');
-        text.Append(ImplicitUsings).Append('\n');
         text.Append(RuntimeConfig()).Append('\n');
         text.Append(NativeSqliteFingerprint()).Append('\n');
         foreach (var reference in _references.Value.Where(r => r.InKey))
@@ -866,26 +865,8 @@ public sealed class PackOracle : IAsyncDisposable {
         }
     }
 
-    private const string ImplicitUsings = """
-        global using System;
-        global using System.Linq;
-        global using System.Threading.Tasks;
-        global using System.Collections.Generic;
-        global using System.IO;
-        global using System.Net.Http;
-        global using Microsoft.AspNetCore.Builder;
-        global using Microsoft.AspNetCore.Hosting;
-        global using Microsoft.AspNetCore.Http;
-        global using Microsoft.AspNetCore.Routing;
-        global using Microsoft.Extensions.Configuration;
-        global using Microsoft.Extensions.DependencyInjection;
-        global using Microsoft.Extensions.Hosting;
-        global using Microsoft.Extensions.Logging;
-        """;
-
     private static void EmitApp(IReadOnlyList<(string FileName, string Source)> sources, string outputPath, CancellationToken cancel) {
         var trees = sources.Select(f => CSharpSyntaxTree.ParseText(f.Source, path: f.FileName, cancellationToken: cancel)).ToList();
-        trees.Add(CSharpSyntaxTree.ParseText(ImplicitUsings, path: "ImplicitUsings.cs", cancellationToken: cancel));
         var compilation = CSharpCompilation.Create(
             "app",
             trees,

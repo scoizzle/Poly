@@ -19,7 +19,7 @@ internal interface ISessionStore {
     /// <summary>The optional library the composition root supplies for executable workspaces.</summary>
     string? ExecutionOverlayId { get; }
 
-    /// <summary>The optional host-wired catalog whose produce gate validates documents.</summary>
+    /// <summary>The optional host-wired catalog whose produce gate validates documents and which a project export compiles with.</summary>
     Poly.DomainModeling.Compile.LibraryCatalog? GateCatalog { get; }
 
     /// <summary>Creates a session with a bootstrapped domain. Overwrites an existing id.</summary>

@@ -466,6 +466,12 @@ public class PlSqlBinderTests {
     [Arguments("SUBTYPE line IS VARCHAR2(9) NOT NULL; FUNCTION f RETURN line IS BEGIN RETURN TO_CHAR(SYSDATE); END;", false)]
     // A LOB can be empty without being NULL.
     [Arguments("c CLOB NOT NULL := TO_CLOB('a'); SUBTYPE line IS VARCHAR2(9) NOT NULL; FUNCTION f RETURN line IS BEGIN RETURN TO_CHAR(c); END;", true)]
+    [Arguments("c CLOB NOT NULL := TO_CLOB('a'); v CLOB NOT NULL := TO_CLOB(c);", false)]
+    [Arguments("c CLOB NOT NULL := TO_CLOB('a'); v CLOB NOT NULL := UPPER(LOWER(c));", false)]
+    [Arguments("c CLOB NOT NULL := TO_CLOB('a'); v NUMBER NOT NULL := LENGTH(c);", false)]
+    [Arguments("c CLOB NOT NULL := TO_CLOB('a'); v NUMBER NOT NULL := INSTR(c, 'a');", false)]
+    [Arguments("c CLOB; v NUMBER NOT NULL := LENGTH(c);", true)]
+    [Arguments("c CLOB NOT NULL := TO_CLOB('a'); v NUMBER NOT NULL := ASCII(c);", true)]
     public async Task Ingest_BuiltInOfOperandsThatAreNotNull_IsNullOnlyWhenItsResultCanBe(string declarations, bool canBeNull) {
         var result = Block(declarations, "NULL;");
         await Assert.That(result.Coverage.Entries).IsEmpty();

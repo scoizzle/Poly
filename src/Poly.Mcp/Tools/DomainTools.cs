@@ -870,7 +870,18 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
         var exact = sections.FirstOrDefault(s => s.Title.Equals(want, StringComparison.OrdinalIgnoreCase));
         if (exact.Text is not null)
             return exact.Text;
-        return sections.FirstOrDefault(s => s.Title.Contains(want, StringComparison.OrdinalIgnoreCase)).Text;
+        return sections.FirstOrDefault(s => s.Title.Contains(want, StringComparison.OrdinalIgnoreCase)).Text
+            ?? SelectSubsections(sections, want);
+    }
+
+    /// <summary>Every <c>###</c> subsection whose title contains <paramref name="want"/>, in guide order; null when none does.</summary>
+    private static string? SelectSubsections(List<GuideSection> sections, string want) {
+        var matches = sections
+            .SelectMany(section => section.Text.Split("\n### ").Skip(1))
+            .Where(part => part.Split('\n')[0].Contains(want, StringComparison.OrdinalIgnoreCase))
+            .Select(part => "### " + part.TrimEnd())
+            .ToList();
+        return matches.Count == 0 ? null : string.Join("\n\n", matches);
     }
 
     private static string ShortGuide(string guide) {
@@ -976,8 +987,8 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
         var modelCatalog = store.ModelCatalog;
         var gateCatalog = store.GateCatalog ?? modelCatalog;
         // Run the production fail-closed produce gate first so a shape build/check refuses is
-        // refused here too. The workspace keeps the model catalog, so export and simulation never
-        // emit host files it did not ask for; the model analysis is a fresh domain/session that
+        // refused here too. The workspace keeps the model catalog, so simulation and single-artifact
+        // export never emit host files; the model analysis is a fresh domain/session that
         // has not bound a lowered module to the cache yet.
         var gateCompiler = HostCompilation.CreateCompiler(
             gateCatalog, store.ImplicitIds, defaultDomainName: "Imported");

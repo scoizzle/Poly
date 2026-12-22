@@ -28,6 +28,10 @@ public class PolyCliTests {
         return path;
     }
 
+    /// <summary>What the product catalog's libraries say a session over <paramref name="ids"/> needs.</summary>
+    private static string Requirement(params string[] ids) =>
+        CSharpHostDependencies.Requirement(DomainSession.Create(ids, new SessionOptions(ProductCatalog.Catalog, [])));
+
     [Test]
     public async Task Check_Errors_ExitsOneAndWritesNothing() {
         var dir = HostingTestSupport.TempDir();
@@ -81,8 +85,8 @@ public class PolyCliTests {
     }
 
     /// <summary>
-    /// The build summary says what the written C# needs to compile (#490, #1237): no runtime
-    /// reference, and Relational when a generated DbContext was written without a host.
+    /// The build summary says what the written project needs (#490, #1237, #1328): no runtime
+    /// reference, and the loaded vendor's own package.
     /// </summary>
     [Test]
     public async Task Build_SuccessSummary_NamesTheCompileDependencies() {
@@ -91,9 +95,8 @@ public class PolyCliTests {
         var outDir = Path.Combine(dir, "out");
         var (exit, stdout, _) = Run(["build", path, "--out", outDir]);
         await Assert.That(exit).IsEqualTo(0);
-        await Assert.That(stdout).Contains(Poly.Compilation.CSharpHostDependencies.Requirement(["CompiledDbContext.cs"], []));
-        await Assert.That(stdout).Contains("Microsoft.EntityFrameworkCore.Relational");
-        await Assert.That(Poly.Compilation.CSharpHostDependencies.RequiresEntityFrameworkCore(["CompiledDbContext.cs"])).IsTrue();
+        await Assert.That(stdout).Contains(Requirement("sqlite"));
+        await Assert.That(stdout).Contains("Microsoft.EntityFrameworkCore.Sqlite");
         await Assert.That(stdout).DoesNotContain("Poly.Runtime");
     }
 
@@ -104,7 +107,7 @@ public class PolyCliTests {
         var outDir = Path.Combine(dir, "out");
         var (exit, stdout, _) = Run(["build", path, "--out", outDir]);
         await Assert.That(exit).IsEqualTo(0);
-        await Assert.That(stdout).Contains(Poly.Compilation.CSharpHostDependencies.Requirement(["Program.cs", "SqliteHttpDbContext.cs"], ["sqlite"]));
+        await Assert.That(stdout).Contains(Requirement("http", "sqlite"));
         await Assert.That(stdout).Contains("Microsoft.EntityFrameworkCore.Sqlite");
         await Assert.That(stdout).DoesNotContain("Microsoft.EntityFrameworkCore.Relational");
     }
@@ -118,7 +121,7 @@ public class PolyCliTests {
         await Assert.That(exit).IsEqualTo(0);
         await Assert.That(File.Exists(Path.Combine(outDir, "GenHttp", "Program.cs"))).IsTrue();
         await Assert.That(File.Exists(Path.Combine(outDir, "GenHttp", "GenHttpDbContext.cs"))).IsTrue();
-        await Assert.That(stdout).Contains(Poly.Compilation.CSharpHostDependencies.Requirement(["Program.cs", "GenHttpDbContext.cs"], []));
+        await Assert.That(stdout).Contains(Requirement("http", "persistence"));
         await Assert.That(stdout).Contains("Microsoft.EntityFrameworkCore.InMemory");
         await Assert.That(stdout).Contains("Microsoft.EntityFrameworkCore.Relational");
     }
@@ -130,7 +133,7 @@ public class PolyCliTests {
         var outDir = Path.Combine(dir, "out");
         var (exit, stdout, _) = Run(["build", path, "--out", outDir]);
         await Assert.That(exit).IsEqualTo(0);
-        await Assert.That(stdout).Contains(Poly.Compilation.CSharpHostDependencies.Requirement(["Program.cs", "SqlHttpDbContext.cs"], ["sqlserver"]));
+        await Assert.That(stdout).Contains(Requirement("http", "sqlserver"));
         await Assert.That(stdout).Contains("Microsoft.EntityFrameworkCore.SqlServer");
         await Assert.That(stdout).DoesNotContain("Microsoft.EntityFrameworkCore.Sqlite");
         await Assert.That(stdout).DoesNotContain("Microsoft.EntityFrameworkCore.Relational");
@@ -174,6 +177,7 @@ public class PolyCliTests {
         var (exit, _, _) = Run(["build", path, "--out", outDir, "--artifact", "analysis-report"]);
         await Assert.That(exit).IsEqualTo(0);
         var files = Directory.GetFiles(Path.Combine(outDir, "Orders")).Select(Path.GetFileName).ToList();
+        files.Remove(ProjectOutput.ManifestFileName);
         await Assert.That(files.Count).IsEqualTo(1);
         await Assert.That(files[0]!).EndsWith(".analysis-report.json");
         await Assert.That(Run(["build", path, "--out", outDir, "--artifact", "nope"]).Exit).IsEqualTo(1);
@@ -641,7 +645,8 @@ public class PolyCliTests {
             var outDir = Path.Combine(dir, "out-" + type);
             var (exit, _, _) = Run(["build", path, "--out", outDir, "--artifact", type]);
             await Assert.That(exit).IsEqualTo(0).Because(type);
-            var files = Directory.GetFiles(Path.Combine(outDir, "Parity"));
+            var files = Directory.GetFiles(Path.Combine(outDir, "Parity"))
+                .Where(static file => Path.GetFileName(file) != ProjectOutput.ManifestFileName).ToArray();
             await Assert.That(files.Length).IsEqualTo(1).Because(type);
             await Assert.That(Path.GetFileName(files[0]))
                 .IsEqualTo(DocumentExportArtifact.FileName("Parity", type));

@@ -187,6 +187,13 @@ internal static class OracleRoutineRules {
         _ => false,
     };
 
+    /// <summary>Whether a LOB argument that is empty, and so not NULL, does not make the result NULL. False also when that is not known.</summary>
+    public static bool KeepsEmptyLob(string name, int argument) => name switch {
+        "NVL" or "COALESCE" => true,
+        "TO_CLOB" or "UPPER" or "LOWER" or "LENGTH" or "INSTR" => argument == 0,
+        _ => false,
+    };
+
     private static bool IsText(OracleType type) =>
         type is OracleCharacterType or OracleSimpleType { Kind: OracleSimpleKind.Clob or OracleSimpleKind.NClob };
 

@@ -1,6 +1,8 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
+using Poly.Tests.DomainModeling.Analysis;
+
 using CompileMode = Poly.Compilation.CompileMode;
 using Compiler = Poly.Compilation.HostCompilation;
 using DbmsPack = Poly.Compilation.DbmsPack;
@@ -53,46 +55,55 @@ public class DslCompilerCompileOracleTests {
         var csFiles = result.Files!.Where(f => f.FileName.EndsWith(".cs")).ToList();
         await Assert.That(csFiles.Count).IsGreaterThan(0);
 
-        // The generated solution targets an ASP.NET Core console/EF host with the SDK's
-        // implicit usings (base + AspNetCore + EF surface the emitted code relies on).
-        var implicitUsings = CSharpSyntaxTree.ParseText("""
-            global using System;
-            global using System.Linq;
-            global using System.Threading.Tasks;
-            global using System.Collections.Generic;
-            global using System.IO;
-            global using System.Net.Http;
-            global using Microsoft.AspNetCore.Builder;
-            global using Microsoft.AspNetCore.Hosting;
-            global using Microsoft.AspNetCore.Http;
-            global using Microsoft.AspNetCore.Routing;
-            global using Microsoft.Extensions.Configuration;
-            global using Microsoft.Extensions.DependencyInjection;
-            global using Microsoft.Extensions.Hosting;
-            global using Microsoft.Extensions.Logging;
-            """, path: "ImplicitUsings.cs");
+        // Generated solution must also be warning-free (hosts use TreatWarningsAsErrors).
+        await Assert.That(ErrorsAndWarnings(csFiles)).IsEmpty();
+        return result;
+    }
 
-        var trees = csFiles.Select(f => CSharpSyntaxTree.ParseText(f.Source, path: f.FileName)).ToList();
-        trees.Add(implicitUsings);
+    /// <summary>
+    /// The one provider this test project does not reference, by its signature. The in-memory host is
+    /// compiled against the real package from its emitted project in the integration suite.
+    /// </summary>
+    private const string InMemoryProvider = """
+        namespace Microsoft.EntityFrameworkCore;
+        internal static class InMemoryProvider {
+            public static DbContextOptionsBuilder UseInMemoryDatabase(this DbContextOptionsBuilder options, string name) => options;
+        }
+        """;
+
+    /// <summary>No implicit usings: every emitted file names its own, so it compiles in any project.</summary>
+    private static string[] ErrorsAndWarnings(IReadOnlyList<(string FileName, string Source)> csFiles) {
         var compilation = CSharpCompilation.Create(
             "DslCompileSmoke",
-            trees,
+            csFiles.Append((FileName: "InMemoryProvider.cs", Source: InMemoryProvider))
+                .Select(f => CSharpSyntaxTree.ParseText(f.Source, path: f.FileName)),
             RoslynReferences.Host,
-            new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+            new CSharpCompilationOptions(csFiles.Any(f => f.FileName == "Program.cs")
+                ? OutputKind.ConsoleApplication
+                : OutputKind.DynamicallyLinkedLibrary));
+        return [.. compilation.GetDiagnostics()
+            .Where(d => d.Severity is Microsoft.CodeAnalysis.DiagnosticSeverity.Error or Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+            .Select(d => $"{d.Location.SourceTree?.FilePath}: {d}")];
+    }
 
-        var errors = compilation.GetDiagnostics()
-            .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
-            .Select(d => $"{d.Location.SourceTree?.FilePath}: {d}")
-            .ToArray();
-        await Assert.That(errors).IsEmpty();
-
-        // Generated solution must also be warning-free (hosts use TreatWarningsAsErrors).
-        var warnings = compilation.GetDiagnostics()
-            .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
-            .Select(d => $"{d.Location.SourceTree?.FilePath}: {d}")
-            .ToArray();
-        await Assert.That(warnings).IsEmpty();
-        return result;
+    /// <summary>Every shipped document <c>poly build</c> accepts, with the libraries it declares, compiles as written.</summary>
+    [Test]
+    public async Task Compile_EveryCorpusDocument_NeedsNoImplicitUsings() {
+        var compiler = Poly.Compilation.HostCompilation.CreateCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds);
+        var failures = new List<string>();
+        var hosts = 0;
+        var libraries = 0;
+        foreach (var file in CorpusVerdictSweepTests.PolyFiles()) {
+            var result = compiler.Compile(await File.ReadAllTextAsync(Path.Combine(GoldenDomains.RepoRoot, file)), file);
+            if (!result.Succeeded)
+                continue;
+            var csFiles = result.Files.Where(f => f.FileName.EndsWith(".cs", StringComparison.Ordinal)).ToList();
+            _ = csFiles.Any(f => f.FileName == "Program.cs") ? hosts++ : libraries++;
+            failures.AddRange(ErrorsAndWarnings(csFiles).Take(3).Select(d => $"{file}: {d}"));
+        }
+        await Assert.That(string.Join("\n", failures)).IsEmpty();
+        await Assert.That(hosts).IsGreaterThan(0);
+        await Assert.That(libraries).IsGreaterThan(0);
     }
 
     [Test]

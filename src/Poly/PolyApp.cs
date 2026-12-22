@@ -105,31 +105,24 @@ internal static class PolyApp {
         var units = inputs.Select(i => compiler.Compile(i.Text, i.File, target: options.Target)).ToList();
 
         var extra = new List<CompileDiagnostic>();
-        var written = new List<(string Path, CompileResult Unit)>();
-        var plan = new List<(string Path, string Text, CompileResult Unit)>();
-        if (options.Command == "build" && !units.Any(u => !u.Succeeded)) {
-            if (!Plan(options, units, plan, extra, stderr))
-                return Finish(options, units, extra, written, stdout, stderr);
-        }
+        var outputs = new List<ProjectOutput>();
+        if (options.Command == "build" && !units.Any(u => !u.Succeeded))
+            Plan(options, units, outputs, extra);
 
         var allDiagnostics = units.SelectMany(u => u.Diagnostics).Concat(extra).ToList();
-        var failed = units.Any(u => !u.Succeeded) || extra.Any(d => d.IsError)
-            || (options.WarnAsError && allDiagnostics.Any(d => d.IsWarning));
-        if (options.Command == "build" && !failed) {
-            foreach (var (path, text, unit) in plan) {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.WriteAllText(path, text);
-                written.Add((path, unit));
-            }
-        }
-        return Finish(options, units, extra, written, stdout, stderr);
+        var failed = allDiagnostics.Any(d => d.IsError) || (options.WarnAsError && allDiagnostics.Any(d => d.IsWarning));
+        if (failed)
+            outputs.Clear();
+        foreach (var output in outputs)
+            output.Write();
+        return Finish(options, units, extra, outputs, stdout, stderr);
     }
 
     private static int Finish(
         Options options,
         IReadOnlyList<CompileResult> units,
         IReadOnlyList<CompileDiagnostic> extra,
-        IReadOnlyList<(string Path, CompileResult Unit)> written,
+        IReadOnlyList<ProjectOutput> outputs,
         TextWriter stdout,
         TextWriter stderr) {
         var all = units.SelectMany(u => u.Diagnostics).Concat(extra).ToList();
@@ -137,97 +130,91 @@ internal static class PolyApp {
         var warnings = all.Count(d => d.IsWarning);
         if (options.Format == "json") {
             stdout.WriteLine(DiagnosticFormat.Report(units, extra));
-            foreach (var (path, _) in written)
-                stderr.WriteLine($"wrote {path}");
+            foreach (var output in outputs) {
+                foreach (var path in output.RemovedFiles)
+                    stderr.WriteLine($"removed {path}");
+                foreach (var path in output.WrittenFiles)
+                    stderr.WriteLine($"wrote {path}");
+            }
         }
         else {
             foreach (var line in DiagnosticFormat.TextLines(all, options.Verbosity))
                 stdout.WriteLine(line);
-            if (options.Command == "build" && errors == 0 && !(options.WarnAsError && warnings > 0))
-                stdout.WriteLine($"poly: wrote {written.Count} file(s).{CompileDependencies(written)}");
+            foreach (var output in outputs)
+                WriteSummary(output, stdout);
         }
         return errors > 0 || (options.WarnAsError && warnings > 0) ? 1 : 0;
     }
 
-    /// <summary>
-    /// The assembly references the written C# needs (#490, #1237), claimed only when C# was
-    /// written; an artifact-only build writes reports, not code. Each unit's files are named with
-    /// that unit's storage provider, so a SQL Server host is never reported as SQLite.
-    /// </summary>
-    private static string CompileDependencies(IReadOnlyList<(string Path, CompileResult Unit)> written) {
-        var requirements = new List<string>();
-        foreach (var group in written
-            .Where(item => item.Path.EndsWith(".cs", StringComparison.Ordinal))
-            .GroupBy(item => item.Unit, (IEqualityComparer<CompileResult>)ReferenceEqualityComparer.Instance)) {
-            var requirement = CSharpHostDependencies.Requirement(
-                group.Select(item => item.Path).ToList(), ExtensionIdsOf(group.Key));
-            if (!requirements.Contains(requirement, StringComparer.Ordinal))
-                requirements.Add(requirement);
-        }
-        return requirements.Count == 0
-            ? ""
-            : $" Compile them against {string.Join(" and ", requirements)}.";
+    /// <summary>What one document's build changed on disk and, when it wrote C#, what to do with the project.</summary>
+    private static void WriteSummary(ProjectOutput output, TextWriter stdout) {
+        var removed = output.RemovedFiles.Count == 0 ? "" : $", removed {output.RemovedFiles.Count} stale file(s)";
+        stdout.WriteLine($"poly: wrote {output.WrittenFiles.Count()} file(s) to {output.Directory}{removed}.");
+        if (output.ProjectFile is not { } project)
+            return;
+        stdout.WriteLine($"poly: {Path.GetFileName(project)} is {CSharpHostDependencies.Requirement(output.Session)}. "
+            + $"{(output.HasHost ? "Run" : "Build")} it: {output.Command}");
     }
 
-    private static IReadOnlyList<string> ExtensionIdsOf(CompileResult unit) =>
-        unit.Domain?.Extensions ?? unit.Session?.Extensions ?? [];
-
-    /// <summary>Plans every write before any happens. Returns false after recording an error.</summary>
-    private static bool Plan(
+    /// <summary>Plans every write before any happens. The first refusal is recorded and ends planning.</summary>
+    private static void Plan(
         Options options,
         IReadOnlyList<CompileResult> units,
-        List<(string Path, string Text, CompileResult Unit)> plan,
-        List<CompileDiagnostic> extra,
-        TextWriter stderr) {
+        List<ProjectOutput> outputs,
+        List<CompileDiagnostic> extra) {
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var unit in units) {
-            var filesOutcome = TryFilesFor(options, unit);
-            if (filesOutcome is PlanFailure failure) {
-                extra.Add(Refused(unit.File, failure.Message));
-                return false;
-            }
-            var files = filesOutcome is PlannedFiles planned
-                ? planned.Files
-                : throw new UnreachableException("Unreachable files outcome.");
-            var directory = Path.Combine(options.Out, unit.DomainName ?? "PolyDomain");
-            foreach (var (name, text) in files) {
-                var path = Path.Combine(directory, name);
-                if (owners.TryGetValue(path, out var owner)) {
-                    extra.Add(Refused(unit.File, $"'{unit.File}' and '{owner}' both write '{path}'."));
-                    return false;
+            IReadOnlyList<OutputFile>? files = null;
+            if (options.Artifacts.Count > 0) {
+                var filesOutcome = TryFilesFor(options, unit);
+                if (filesOutcome is PlanFailure failure) {
+                    extra.Add(Refused(unit.File, failure.Message));
+                    return;
                 }
-                owners[path] = unit.File;
-                plan.Add((path, text, unit));
+                files = filesOutcome is PlannedFiles planned
+                    ? planned.Files
+                    : throw new UnreachableException("Unreachable files outcome.");
+            }
+            switch (ProjectOutput.Plan(unit, options.Out, files)) {
+                case ProjectOutputRefusal refusal:
+                    extra.Add(Refused(unit.File, refusal.Message));
+                    return;
+                case ProjectOutput output:
+                    foreach (var path in output.WrittenFiles) {
+                        if (owners.TryGetValue(path, out var owner)) {
+                            extra.Add(Refused(unit.File, $"'{unit.File}' and '{owner}' both write '{path}'."));
+                            return;
+                        }
+                        owners[path] = unit.File;
+                    }
+                    outputs.Add(output);
+                    break;
             }
         }
-        return true;
     }
 
     private union FilesForResult(PlannedFiles, PlanFailure);
 
-    private sealed record PlannedFiles(IReadOnlyList<(string Name, string Text)> Files);
+    private sealed record PlannedFiles(IReadOnlyList<OutputFile> Files);
 
     private sealed record PlanFailure(string Message);
 
     private static FilesForResult TryFilesFor(
         Options options,
         CompileResult unit) {
-        if (options.Artifacts.Count == 0)
-            return new PlannedFiles(unit.Files.Select(f => (f.FileName, f.Source)).ToList());
-
         if (unit.Catalog is not { } catalog)
             return new PlanFailure("No artifact catalog was produced.");
-        var result = new List<(string, string)>();
+        var result = new List<OutputFile>();
         foreach (var type in options.Artifacts) {
             var matching = catalog.Artifacts.Where(a => string.Equals(a.Descriptor.Id.Type, type, StringComparison.Ordinal)).ToList();
             if (matching.Count == 0)
                 return new PlanFailure($"No artifact of type '{type}' was produced for '{unit.File}'.");
             foreach (var artifact in matching) {
                 if (type == ContributedFile.Type) {
-                    result.Add((ContributedFile.FileName(artifact), ContributedFile.Text(artifact)));
+                    result.Add(new OutputFile(type, ContributedFile.FileName(artifact), ContributedFile.Text(artifact)));
                 }
                 else if (DocumentExportArtifact.Types.Contains(type, StringComparer.Ordinal)) {
-                    result.Add((artifact.Descriptor.Id.Segments[^1], DocumentExportArtifact.Text(artifact)));
+                    result.Add(new OutputFile(type, artifact.Descriptor.Id.Segments[^1], DocumentExportArtifact.Text(artifact)));
                 }
                 else if (artifact.Payload is AnalysisReport report) {
                     var findings = report.Findings.Select(f => new {
@@ -236,7 +223,7 @@ internal static class PolyApp {
                         message = f.Message,
                         path = f.ElementPath,
                     });
-                    result.Add(($"{string.Join('.', artifact.Descriptor.Id.Segments)}.{type}.json",
+                    result.Add(new OutputFile(type, $"{string.Join('.', artifact.Descriptor.Id.Segments)}.{type}.json",
                         System.Text.Json.JsonSerializer.Serialize(findings, new System.Text.Json.JsonSerializerOptions { WriteIndented = true })));
                 }
                 else {

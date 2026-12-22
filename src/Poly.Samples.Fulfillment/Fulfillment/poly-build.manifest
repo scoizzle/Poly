@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "files": {
+    "file": [
+      "Customer.cs",
+      "Fulfillment.csproj",
+      "Order.cs",
+      "OrderLine.cs",
+      "Poly.Runtime.cs",
+      "Poly.Types.cs",
+      "StockItem.cs"
+    ]
+  }
+}

@@ -257,9 +257,12 @@ internal sealed partial class PlSqlLowering {
         return found;
     }
 
+    private SchemaTable? SysDual => _schema.Names("SYS", "DUAL") ? _schema.Find("SYS", "DUAL") : Dual;
+
     private SchemaTable? DefinitionOf(PlSqlQualifiedName name) => name.Parts switch {
-        [{ Folded: "DUAL" }] when !_schema.Names("DUAL") => Dual,
-        [{ Folded: "SYS" }, { Folded: "DUAL" }] => _schema.Find("SYS", "DUAL") ?? Dual,
+        // Every schema sees SYS's by a public synonym, so the only DUAL of another owner is not the one meant.
+        [{ Folded: "DUAL" }] when !_schema.Names(null, "DUAL") => SysDual,
+        [{ Folded: "SYS" }, { Folded: "DUAL" }] => SysDual,
         [var table] => _schema.Find(null, table.Folded),
         [var owner, var table] => _schema.Find(owner.Folded, table.Folded),
         _ => null,

@@ -305,7 +305,14 @@ public class PlSqlStatementTests {
         await Assert.That(Show(Statement, "CREATE TABLE dual (dummy NUMBER);")).IsEqualTo("8-13 PLSQL0304");
         // Another owner's table is not SYS's.
         await Assert.That(Show("SELECT dummy INTO d FROM sys.dual;", "CREATE TABLE hr.dual (dummy NUMBER);")).IsEqualTo("8-13 VARCHAR2(1 BYTE) -> DATE sql-into");
+        await Assert.That(Show(Statement, "CREATE TABLE hr.dual (dummy NUMBER);")).IsEqualTo("8-13 VARCHAR2(1 BYTE) -> DATE sql-into");
+        await Assert.That(Show("SELECT dummy INTO d FROM hr.dual;", "CREATE TABLE hr.dual (dummy NUMBER);")).IsEqualTo("8-13 PLSQL0304");
+        await Assert.That(Show(Statement, "CREATE TABLE sys.dual (dummy NUMBER);")).IsEqualTo("8-13 PLSQL0304");
         await Assert.That(Show("SELECT dummy INTO d FROM sys.dual;", "CREATE TABLE sys.dual (dummy NUMBER);")).IsEqualTo("8-13 PLSQL0304");
+        // A file that names it and leaves open what it is.
+        const string Undecided = "CREATE TABLE sys.dual AS SELECT 1 dummy FROM t;";
+        await Assert.That(Show(Statement, Undecided)).IsEqualTo("26-30 PLSQL0301");
+        await Assert.That(Show("SELECT dummy INTO d FROM sys.dual;", Undecided)).IsEqualTo("26-34 PLSQL0301");
     }
 
     // A table of the statement wins over the package of that name; without one the name is the package's.

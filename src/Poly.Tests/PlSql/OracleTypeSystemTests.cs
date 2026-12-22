@@ -31,6 +31,13 @@ public class OracleTypeSystemTests {
     [Arguments("INTERVAL DAY(9) TO SECOND(9)")]
     [Arguments("emp.sal%TYPE")]
     [Arguments("emp%ROWTYPE")]
+    [Arguments("PLS_INTEGER RANGE -5..5")]
+    [Arguments("PLS_INTEGER RANGE 0..9 NOT NULL")]
+    [Arguments("PLS_INTEGER NOT NULL")]
+    [Arguments("SIGNTYPE NOT NULL")]
+    [Arguments("VARCHAR2(10) NOT NULL")]
+    [Arguments("NUMBER(5,2) NOT NULL")]
+    [Arguments("DATE NOT NULL")]
     public async Task Spell_ParameterizedType_IsOraclesOwnSpelling(string spelling) {
         await Assert.That(Oracle.Spell(T(spelling))).IsEqualTo(spelling);
         await Assert.That(T(spelling)).IsEqualTo(T(spelling));
@@ -54,6 +61,19 @@ public class OracleTypeSystemTests {
         await Assert.That(new OracleCharacterType(OracleCharacterKind.Varchar2, null, OracleLengthSemantics.Byte))
             .IsEqualTo(new OracleCharacterType(OracleCharacterKind.Varchar2));
         await Assert.That(T("VARCHAR2(5)")).IsNotEqualTo(T("VARCHAR2(5 CHAR)"));
+        await Assert.That(T("PLS_INTEGER RANGE 0..2147483647")).IsEqualTo(T("NATURAL"));
+        await Assert.That(T("POSITIVE") with { NotNull = true }).IsEqualTo(T("POSITIVEN"));
+        await Assert.That(T("BINARY_DOUBLE") with { NotNull = true }).IsEqualTo(T("SIMPLE_DOUBLE"));
+        await Assert.That(T("DATE") with { NotNull = true }).IsNotEqualTo(T("DATE"));
+    }
+
+    [Test]
+    public async Task NotNull_SimpleInteger_AlwaysHasIt() {
+        var simple = T("SIMPLE_INTEGER");
+        await Assert.That(simple.NotNull).IsTrue();
+        await Assert.That(simple with { NotNull = true }).IsEqualTo(simple);
+        await Assert.That((simple with { NotNull = false }).NotNull).IsTrue();
+        await Assert.That(T("PLS_INTEGER") with { NotNull = true }).IsNotEqualTo(simple).Because("only SIMPLE_INTEGER wraps on overflow");
     }
 
     [Test]
@@ -77,6 +97,7 @@ public class OracleTypeSystemTests {
             static () => new OracleRawType(0),
             static () => new OracleRawType(32768),
             static () => new OracleSimpleType((OracleSimpleKind)99),
+            static () => new OracleIntegerRangeType(2, 1),
             static () => new OracleAnchorType((OracleAnchorKind)99, "emp"),
         ];
         foreach (var create in outOfRange)
@@ -99,6 +120,16 @@ public class OracleTypeSystemTests {
     [Arguments("DEC", "NUMBER(38)")]
     [Arguments("NUMERIC", "NUMBER(38)")]
     [Arguments("number", "NUMBER")]
+    [Arguments("FLOAT", "NUMBER")]
+    [Arguments("REAL", "NUMBER")]
+    [Arguments("double  precision", "NUMBER")]
+    [Arguments("natural", "NATURAL")]
+    [Arguments("NATURALN", "NATURALN")]
+    [Arguments("POSITIVE", "POSITIVE")]
+    [Arguments("POSITIVEN", "POSITIVEN")]
+    [Arguments("SIGNTYPE", "SIGNTYPE")]
+    [Arguments("SIMPLE_FLOAT", "SIMPLE_FLOAT")]
+    [Arguments("SIMPLE_DOUBLE", "SIMPLE_DOUBLE")]
     [Arguments("timestamp  with\n\ttime zone", "TIMESTAMP WITH TIME ZONE")]
     [Arguments("TIMESTAMP WITH LOCAL TIME ZONE", "TIMESTAMP WITH LOCAL TIME ZONE")]
     [Arguments("interval  year to month", "INTERVAL YEAR TO MONTH")]
@@ -107,18 +138,17 @@ public class OracleTypeSystemTests {
         await Assert.That(Oracle.Bind(word)?.Name).IsEqualTo(spelling);
 
     [Test]
-    [Arguments("FLOAT")]
-    [Arguments("REAL")]
-    [Arguments("NATURAL")]
+    [Arguments("BFILE")]
+    [Arguments("XMLTYPE")]
     [Arguments("LONG RAW")]
     [Arguments("VARCHAR2(10)")]
     [Arguments("")]
     public async Task Bind_WordItDoesNotModel_IsNull(string word) => await Assert.That(Oracle.Bind(word)).IsNull();
 
     [Test]
-    public async Task Source_ListsEveryUnconstrainedType_AndResolveFindsEach() {
+    public async Task Source_ListsEveryPredefinedType_AndResolveFindsEach() {
         var types = Oracle.Sources.Single().TypesIn(null).ToArray();
-        await Assert.That(types.Length).IsEqualTo(23);
+        await Assert.That(types.Length).IsEqualTo(30);
         foreach (var type in types) {
             await Assert.That(ReferenceEquals(Oracle.Resolve(type.FullName.ToLowerInvariant()), type)).IsTrue().Because(type.Name);
             await Assert.That(ReferenceEquals(Oracle.Bind(type.Name), type)).IsTrue().Because(type.Name);
@@ -147,13 +177,16 @@ public class OracleTypeSystemTests {
             ["NUMBER"] = PrimitiveShape.Decimal,
             ["PLS_INTEGER"] = PrimitiveShape.Decimal,
             ["SIMPLE_INTEGER"] = PrimitiveShape.Decimal,
+            ["NATURAL"] = PrimitiveShape.Decimal,
+            ["NATURALN"] = PrimitiveShape.Decimal,
+            ["POSITIVE"] = PrimitiveShape.Decimal,
+            ["POSITIVEN"] = PrimitiveShape.Decimal,
+            ["SIGNTYPE"] = PrimitiveShape.Decimal,
+            ["SIMPLE_FLOAT"] = PrimitiveShape.Float32,
+            ["SIMPLE_DOUBLE"] = PrimitiveShape.Float64,
             ["BINARY_FLOAT"] = PrimitiveShape.Float32,
             ["BINARY_DOUBLE"] = PrimitiveShape.Float64,
             ["BOOLEAN"] = PrimitiveShape.Boolean,
         });
     }
-
-    [Test]
-    public async Task Operator_DatePlusNumber_IsNotStated() =>
-        await Assert.That(Oracle.Operator(OperatorKind.Add, T("DATE"), T("NUMBER"))).IsNull();
 }

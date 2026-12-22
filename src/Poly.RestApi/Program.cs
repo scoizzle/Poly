@@ -237,7 +237,6 @@ app.MapPost("/api/patrons/{email}/checkout", async (string email, CheckOutDto dt
     }
     await db.Entry(entity).Collection(e => e.Loans).LoadAsync();
     await db.Entry(entity).Collection(e => e.Fines).LoadAsync();
-    entity.InitializeSubscriptions();
     try
     {
         var book = (dto.BookId == null ? null : await db.Books.FirstOrDefaultAsync(e => e.ISBN == dto.BookId));
@@ -276,7 +275,6 @@ app.MapPost("/api/patrons/{email}/suspend", async (string email, LibraryDbContex
     }
     await db.Entry(entity).Collection(e => e.Loans).LoadAsync();
     await db.Entry(entity).Collection(e => e.Fines).LoadAsync();
-    entity.InitializeSubscriptions();
     try
     {
         var result = entity.Suspend();
@@ -310,7 +308,6 @@ app.MapPost("/api/patrons/{email}/closeaccount", async (string email, LibraryDbC
     }
     await db.Entry(entity).Collection(e => e.Loans).LoadAsync();
     await db.Entry(entity).Collection(e => e.Fines).LoadAsync();
-    entity.InitializeSubscriptions();
     try
     {
         var result = entity.CloseAccount();
@@ -344,7 +341,6 @@ app.MapPost("/api/patrons/{email}/reinstate", async (string email, LibraryDbCont
     }
     await db.Entry(entity).Collection(e => e.Loans).LoadAsync();
     await db.Entry(entity).Collection(e => e.Fines).LoadAsync();
-    entity.InitializeSubscriptions();
     try
     {
         var result = entity.Reinstate();
@@ -388,7 +384,6 @@ app.MapPost("/api/patrons/{email}/loans/{id}/renew", async (string email, int id
     }
     await db.Entry(entity).Reference(e => e.Book).LoadAsync();
     await db.Entry(entity).Reference(e => e.Borrower).LoadAsync();
-    parentEntity.InitializeSubscriptions();
     try
     {
         var result = entity.Renew();
@@ -432,9 +427,9 @@ app.MapPost("/api/patrons/{email}/loans/{id}/return", async (string email, int i
     }
     await db.Entry(entity).Reference(e => e.Book).LoadAsync();
     await db.Entry(entity).Reference(e => e.Borrower).LoadAsync();
-    parentEntity.InitializeSubscriptions();
     try
     {
+        await RestoreSubscribersAsync(db, "Patron.Loans", "");
         var result = entity.Return();
         if (result.IsSuccess)
         {
@@ -475,9 +470,9 @@ app.MapPost("/api/patrons/{email}/fines/{id}/pay", async (string email, int id, 
         return StatusProblem(404, "Not Found", "Fine not found for this Patron");
     }
     await db.Entry(entity).Reference(e => e.Patron).LoadAsync();
-    parentEntity.InitializeSubscriptions();
     try
     {
+        await RestoreSubscribersAsync(db, "Patron.Fines", "");
         var result = entity.Pay();
         if (result.IsSuccess)
         {
@@ -518,9 +513,9 @@ app.MapPost("/api/patrons/{email}/fines/{id}/waive", async (string email, int id
         return StatusProblem(404, "Not Found", "Fine not found for this Patron");
     }
     await db.Entry(entity).Reference(e => e.Patron).LoadAsync();
-    parentEntity.InitializeSubscriptions();
     try
     {
+        await RestoreSubscribersAsync(db, "Patron.Fines", "");
         var result = entity.Waive();
         if (result.IsSuccess)
         {
@@ -562,6 +557,49 @@ static IResult Problem(Poly.Runtime.DomainFailure failure)
 static IResult StatusProblem(int status, string title, string? detail = null)
 {
     return Results.Problem(detail, null, status, title);
+}
+
+
+static async System.Threading.Tasks.Task RestoreSubscribersAsync(LibraryDbContext db, string moved, string cascaded)
+{
+    var seen = new System.Collections.Generic.HashSet<string>();
+    var rounds = new System.Collections.Generic.Queue<string>();
+    rounds.Enqueue(moved);
+    rounds.Enqueue(cascaded);
+    while (rounds.Count > 0)
+    {
+        var watching = rounds.Dequeue().Split(',');
+        var before = seen.Count;
+        var patronLoansKeys = db.ChangeTracker.Entries<Library.Loan>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Patron.Loans") && seen.Add($"Patron.Loans {key}")).ToList();
+        var patronFinesKeys = db.ChangeTracker.Entries<Library.Fine>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Patron.Fines") && seen.Add($"Patron.Fines {key}")).ToList();
+        var patrons = db.ChangeTracker.Entries<Library.Patron>().Where(e => watching.Contains("Patron")).Select(e => e.Entity).ToList();
+        if (patronLoansKeys.Count > 0)
+        {
+            patrons.AddRange(await db.Patrons.Where(e => e.Loans.Any(t => patronLoansKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync());
+        }
+        if (patronFinesKeys.Count > 0)
+        {
+            patrons.AddRange(await db.Patrons.Where(e => e.Fines.Any(t => patronFinesKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync());
+        }
+        foreach (var patron in patrons)
+        {
+            var patronKey = db.Entry(patron).Property<int>("Id").CurrentValue;
+            if (!seen.Add($"Patron {patronKey}"))
+            {
+                continue;
+            }
+            await db.Entry(patron).Collection(e => e.Loans).LoadAsync();
+            await db.Entry(patron).Collection(e => e.Fines).LoadAsync();
+        }
+        if (seen.Count > before)
+        {
+            rounds.Enqueue(cascaded);
+        }
+    }
+    foreach (var patronEntry in db.ChangeTracker.Entries<Library.Patron>().OrderBy(e => e.Property<int>("Id").CurrentValue))
+    {
+        patronEntry.Entity.InitializeSubscriptions();
+    }
 }
 
 

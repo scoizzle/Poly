@@ -97,6 +97,217 @@ public static class PackOracleDomains {
         """,
         "/api/shipments");
 
+    /// <summary>#560 without a back-navigation: the watched child is a root, so its route is top-level and nothing on it
+    /// names the watcher. The child has no natural key either.</summary>
+    public static PackOracleDomain RootChild560 { get; } = new(
+        "RootChild560",
+        """
+        domain Ship
+        uses http
+        uses sqlite
+        Shipment: entity {
+          Code: Text unique
+          Note: Text optional
+          holds: many CustomsHold
+          Hold: action -> CustomsHold { create in holds { Cleared: false } }
+          when holds Closed { assign Note to "hold cleared" }
+        }
+        CustomsHold: entity {
+          Cleared: Boolean
+          Open: stage { Clear: action { assign Cleared to true transition to Closed } }
+          Closed: stage { }
+        }
+        """,
+        "/api/shipments");
+
+    /// <summary>#560: an owned child on its nested route. The handler counts, so running it twice is a different answer.</summary>
+    public static PackOracleDomain OwnedChild560 { get; } = new(
+        "OwnedChild560",
+        """
+        domain Watch
+        uses http
+        uses sqlite
+        Owner: entity {
+          Code: Text unique
+          Closed: Number default(0)
+          tickets: many owned Ticket
+          Open: action (code: Text) -> Ticket { create in tickets { Code: code } }
+          when tickets Done { assign Closed to Closed + 1 }
+        }
+        Ticket: entity {
+          Code: Text unique
+          owner: Owner
+          Live: stage { Close: action { transition to Done } }
+          Done: stage { }
+        }
+        """,
+        "/api/owners");
+
+    /// <summary>#560: a non-owned back-navigation (top-level child route), a handler that reads its own navigations, two watcher
+    /// types of one publisher (a collection and a to-one, the second stage-scoped), routes that transition other entities, and a
+    /// cascade whose second and third watchers (<c>Fleet</c>, <c>Company</c>) are reachable only from the watcher before them.</summary>
+    public static PackOracleDomain Fleet560 { get; } = new(
+        "Fleet560",
+        """
+        domain Fleets
+        uses http
+        uses sqlite
+
+        Company: entity {
+          Code: Text unique
+          Busy: Number default(0)
+          fleets: many Fleet
+          AddFleet: action (code: Text) -> Fleet { create in fleets { Code: code } }
+          when fleets Working { assign Busy to Busy + 1 }
+        }
+
+        Fleet: entity {
+          Code: Text unique
+          Released: Number default(0)
+          shipments: many Shipment
+          AddShipment: action (code: Text) -> Shipment { create in shipments { Code: code } }
+          ClearAll: action { for shipments as s invoke s.ClearHolds }
+          Idle: stage { when shipments Cleared { assign Released to Released + 1 transition to Working } }
+          Working: stage { when shipments Cleared { assign Released to Released + 10 } }
+        }
+
+        Carrier: entity { Code: Text unique  Name: Text }
+
+        Shipment: entity {
+          Code: Text unique
+          Fired: Number default(0)
+          Held: Number default(0)
+          Weight: Number default(0)
+          By: Text optional
+          carrier: owned Carrier optional
+          holds: many CustomsHold
+          SetCarrier: action (code: Text) -> Carrier { create in carrier { Code: code  Name: "acme" } }
+          Hold: action (code: Text, qty: Number) -> CustomsHold { create in holds { Code: code  Qty: qty } }
+          ClearHolds: action { for holds as h where h in Open invoke h.Clear }
+          when holds Closed {
+            assign Fired to Fired + 1
+            assign Held to count holds
+            assign Weight to sum holds Qty
+            assign By to carrier Name
+          }
+          Moving: stage { when all holds Closed { transition to Cleared } }
+          Cleared: stage { }
+        }
+
+        CustomsHold: entity {
+          Code: Text unique
+          Qty: Number
+          shipment: Shipment optional
+          Open: stage { Clear: action { transition to Closed } }
+          Closed: stage { }
+        }
+
+        Audit: entity {
+          Code: Text unique
+          Seen: Number default(0)
+          hold: CustomsHold
+          Force: action { invoke hold.Clear }
+          Armed: stage {
+            when hold Closed as h { assign Seen to Seen + h Qty }
+            Disarm: action { transition to Off }
+          }
+          Off: stage { }
+        }
+        """,
+        "/api/companies");
+
+    /// <summary>#560: a create whose initial-stage entry transitions a stored entity (the root <c>POST</c>, and a
+    /// <c>create in</c> whose child reaches the entity through an action's entity-typed parameter).</summary>
+    public static PackOracleDomain CreateWatch560 { get; } = new(
+        "CreateWatch560",
+        """
+        domain Campus
+        uses http
+        uses sqlite
+
+        Dept: entity {
+          Code: Text unique
+          Full: Number default(0)
+          Size: Number default(0)
+          courses: many Course
+          AddCourse: action (code: Text) -> Course { create in courses { Code: code } }
+          when courses Filled { assign Full to Full + 1  assign Size to count courses }
+        }
+
+        Course: entity {
+          Code: Text unique
+          Open: stage { Fill: action { transition to Filled } }
+          Filled: stage { }
+        }
+
+        Section: entity {
+          Code: Text unique
+          course: Course
+          Started: stage { entry { invoke course.Fill } }
+        }
+
+        Planner: entity {
+          Code: Text unique
+          seats: many Seat
+          Plan: action (code: Text, target: Course) -> Seat { create in seats { Code: code  course: target } }
+        }
+
+        Seat: entity {
+          Code: Text unique
+          course: Course
+          Held: stage { entry { invoke course.Fill } }
+        }
+        """,
+        "/api/depts");
+
+    /// <summary>#560: an entity that watches its own kind, so one finished leaf climbs to the root, and a handler that creates.</summary>
+    public static PackOracleDomain Tree560 { get; } = new(
+        "Tree560",
+        """
+        domain Tree
+        uses http
+        uses sqlite
+        Job: entity {
+          Code: Text unique
+          Fired: Number default(0)
+          jobs: many Job
+          marks: many owned Mark
+          AddJob: action (code: Text) -> Job { create in jobs { Code: code } }
+          CountMarks: action { assign Fired to count marks }
+          Open: stage {
+            Finish: action { transition to Done }
+            when all jobs Done { create in marks { Label: "all" } transition to Done }
+          }
+          Done: stage { }
+        }
+        Mark: entity { Label: Text }
+        """,
+        "/api/jobs");
+
+    /// <summary>#560: a many-to-many <c>when</c>. The course finds its student through a join table.</summary>
+    public static PackOracleDomain ManyWatch560 { get; } = new(
+        "ManyWatch560",
+        """
+        domain School
+        uses http
+        uses sqlite
+        Course: entity {
+          Code: Text unique
+          Gone: Number default(0)
+          Size: Number default(0)
+          students: many Student
+          AddStudent: action (code: Text) -> Student { create in students { Code: code } }
+          when students Left { assign Gone to Gone + 1  assign Size to count students }
+        }
+        Student: entity {
+          Code: Text unique
+          courses: many Course via students
+          Here: stage { Leave: action { transition to Left } }
+          Left: stage { }
+        }
+        """,
+        "/api/courses");
+
     /// <summary>#559, bootable: the issue's Minimal reproduction plus <c>uses http</c>, so the POST route exists. The
     /// SQLite host stores <c>Declared</c> as TEXT, so the range CHECK is what decides whether a valid value saves.
     /// <c>Vault.Amount</c> has whole-number bounds above 2^53, which no double holds exactly: the CHECK must round the

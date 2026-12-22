@@ -95,6 +95,10 @@ public class OracleRoutineRulesTests {
     [Arguments("NVL", "?; NUMBER", "undecided")]
     [Arguments("NVL2", "DATE; VARCHAR2(9); NUMBER", "DATE; VARCHAR2(9); VARCHAR2 -> VARCHAR2")]
     [Arguments("NVL2", "?; NUMBER(5); BINARY_FLOAT", "VARCHAR2; BINARY_FLOAT; BINARY_FLOAT -> BINARY_FLOAT")]
+    // Only one branch is returned, so the result refuses NULL only when both do.
+    [Arguments("NVL2", "DATE; PLS_INTEGER NOT NULL; PLS_INTEGER", "DATE; PLS_INTEGER NOT NULL; PLS_INTEGER -> PLS_INTEGER")]
+    [Arguments("NVL2", "DATE; PLS_INTEGER; PLS_INTEGER NOT NULL", "DATE; PLS_INTEGER; PLS_INTEGER NOT NULL -> PLS_INTEGER")]
+    [Arguments("NVL2", "DATE; PLS_INTEGER NOT NULL; PLS_INTEGER NOT NULL", "DATE; PLS_INTEGER NOT NULL; PLS_INTEGER NOT NULL -> PLS_INTEGER NOT NULL")]
     [Arguments("NVL2", "DATE; LONG; CHAR(1)", "unstated")]
     // COALESCE
     [Arguments("COALESCE", "NUMBER(5); PLS_INTEGER; BINARY_FLOAT", "BINARY_FLOAT; BINARY_FLOAT; BINARY_FLOAT -> BINARY_FLOAT")]

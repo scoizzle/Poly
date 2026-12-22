@@ -233,7 +233,9 @@ internal static class OracleRoutineRules {
         if (call[1].Type is OracleSimpleType { Kind: OracleSimpleKind.Long } || call[2].Type is OracleSimpleType { Kind: OracleSimpleKind.Long })
             return call.Refuse(Refusal.Unstated);
         call.Accept(0, static _ => true, Varchar2);
-        return call.Replace(1, 2);
+        // One of the two is returned, whichever way expr1 decides.
+        return call.Replace(1, 2) is { } result
+            ? result with { NotNull = call[1].Type is { NotNull: true } && call[2].Type is { NotNull: true } } : null;
     }
 
     /// <summary>The first expression decides; a text result is of varying length.</summary>

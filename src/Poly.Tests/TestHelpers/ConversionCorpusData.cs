@@ -47,7 +47,7 @@ internal static class ConversionCorpusData {
         new(
             "const-long-negative-return-ulong",
             Issue: null,
-            Roslyn: "error:CS0031+CS0221",
+            Roslyn: "error:CS0031",
             Vm: "error:VmCompileRejected",
             Types: """
                 public class ConstNegReturnHost { public ConstNegReturnHost() { } public ulong Ret() { const long k = -1; return k; } }
@@ -333,7 +333,7 @@ internal static class ConversionCorpusData {
         new(
             "return-byte-overflow",
             Issue: null,
-            Roslyn: "error:CS0031+CS0221",
+            Roslyn: "error:CS0031",
             Vm: "error:VmCompileRejected",
             Types: """
                 public class RetByteOverflow { public RetByteOverflow() { } public byte B() => 256; }
@@ -344,7 +344,7 @@ internal static class ConversionCorpusData {
         new(
             "return-byte-negative",
             Issue: null,
-            Roslyn: "error:CS0031+CS0221",
+            Roslyn: "error:CS0031",
             Vm: "error:VmCompileRejected",
             Types: """
                 public class RetByteNegative { public RetByteNegative() { } public byte B() => -1; }

@@ -109,7 +109,7 @@ public sealed class OutlineParityTests {
 
     [Test]
     public async Task Documents_AreEveryShippedPolyAndTheSweepDocuments() {
-        await Assert.That(ParityDocuments.All.Count(d => !d.Key.StartsWith("sweep:", StringComparison.Ordinal))).IsEqualTo(42);
+        await Assert.That(ParityDocuments.All.Count(d => !d.Key.StartsWith("sweep:", StringComparison.Ordinal))).IsEqualTo(43);
         await Assert.That(ParityDocuments.All.Count(d => d.Key.StartsWith("sweep:", StringComparison.Ordinal))).IsEqualTo(5);
     }
 

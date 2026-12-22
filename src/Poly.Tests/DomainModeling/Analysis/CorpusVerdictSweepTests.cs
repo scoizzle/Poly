@@ -137,6 +137,7 @@ docs/probes/scratch-2026-10-14/restaurant.poly = DMEFF011x2+DMSTR006
 docs/probes/scratch-2026-10-14/roastery.poly = ok
 docs/probes/smoke/smoke.poly = ok
 src/Poly.RestApi/library.poly = ok
+src/Poly.Samples.Fulfillment/fulfillment.poly = ok
 guide fence // ✅ Correct — Loan references Book through a navigation property = skip (illustration)
 guide fence // ✅ Correct — Loan carries the lifecycle = skip (illustration)
 guide fence Patron: entity { = ok

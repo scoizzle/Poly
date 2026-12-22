@@ -1390,7 +1390,8 @@ public class ModuleArchitectureTests {
         "Poly" => "Root",
         "Poly.Tests" or "Poly.IntegrationTests" => "Tests",
         "Poly.Benchmarks" => "Benchmarks",
-        "Poly.Demo" or "Poly.Demo.Shared" or "Poly.Demo.Web" or "Poly.RestApi" => "Demo",
+        "Poly.Demo" or "Poly.Demo.Shared" or "Poly.Demo.Web" or "Poly.RestApi"
+            or "Poly.Samples.Fulfillment" or "Poly.Samples.Fulfillment.Cli" => "Demo",
         _ => null,
     };
 
@@ -1437,7 +1438,9 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly/", StringComparison.Ordinal)) return "Root";
         if (logicalPath.StartsWith("Poly.Benchmarks/", StringComparison.Ordinal)) return "Benchmarks";
         if (logicalPath.StartsWith("Poly.Demo/", StringComparison.Ordinal)
-            || logicalPath.StartsWith("Poly.RestApi/", StringComparison.Ordinal)) return "Demo";
+            || logicalPath.StartsWith("Poly.RestApi/", StringComparison.Ordinal)
+            || logicalPath.StartsWith("Poly.Samples.Fulfillment/", StringComparison.Ordinal)
+            || logicalPath.StartsWith("Poly.Samples.Fulfillment.Cli/", StringComparison.Ordinal)) return "Demo";
         if (logicalPath.StartsWith("Poly.Tests/", StringComparison.Ordinal)
             || logicalPath.StartsWith("Poly.IntegrationTests/", StringComparison.Ordinal)) return "Tests";
         return null;

@@ -1,0 +1,120 @@
+// Warehouse fulfillment: an order is priced as lines are added, takes customer credit and stock
+// when it is submitted, and either ships or is cancelled. `uses temporal` replaces the implicit
+// storage set, so `poly build` writes a plain C# class library with no database and no transport.
+//
+// Regenerate Fulfillment/ from the repo root:
+//   poly build src/Poly.Samples.Fulfillment/fulfillment.poly --out src/Poly.Samples.Fulfillment
+domain Fulfillment
+uses temporal
+
+ServiceLevel: enum { Standard, Express, Overnight }
+
+public entity Customer key(Code) {
+  Code: Text length(1, 20)
+  CreditLimit: Decimal range(0, 1000000)
+  Owed: Decimal range(0, 1000000) default(0)
+
+  Charge: action (amount: Decimal) { assign Owed to Owed + amount }
+  Refund: action (amount: Decimal) { assign Owed to Owed - amount }
+}
+
+public entity StockItem key(Sku) {
+  Sku: Text length(3, 20) pattern("^[A-Z0-9-]+$")
+  UnitPrice: Decimal range(0, 100000)
+  Available: Number range(0, 1000000)
+  Reserved: Number range(0, 1000000) default(0)
+  ReorderPoint: Number range(0, 1000000) default(0)
+
+  NeedsReorder: policy { Available <= ReorderPoint }
+
+  // Overselling needs no guard of its own: Available cannot leave its declared range.
+  Reserve: action (quantity: Number) {
+    assign Available to Available - quantity
+    assign Reserved to Reserved + quantity
+  }
+  Release: action (quantity: Number) {
+    assign Reserved to Reserved - quantity
+    assign Available to Available + quantity
+  }
+  Withdraw: action (quantity: Number) { assign Reserved to Reserved - quantity }
+}
+
+public entity Order key(Reference) {
+  Reference: Text length(1, 20)
+  Level: ServiceLevel default(Standard)
+  Subtotal: Decimal range(0, 1000000)
+  Discount: Decimal range(0, 1000000)
+  Shipping: Decimal range(0, 1000)
+  Total: Decimal range(0, 1000000)
+  Tracking: Text optional length(4, 40)
+  customer: Customer
+  lines: many owned OrderLine
+
+  HasLines: policy { count lines > 0 }
+  WithinCredit: policy { customer Owed + Total <= customer CreditLimit }
+
+  Draft: stage {
+    // Assigned on entry, so no caller can supply a price to the generated Create.
+    entry {
+      assign Subtotal to 0
+      assign Discount to 0
+      assign Shipping to 0
+      assign Total to 0
+    }
+    public action AddLine (item: StockItem, quantity: Number) {
+      create in lines { item: item Quantity: quantity UnitPrice: item UnitPrice }
+      invoke Reprice
+    }
+    Reprice: action {
+      assign Subtotal to sum lines Amount
+      assign Discount to Round(match {
+        Subtotal >= 1000 -> Subtotal * 0.1,
+        Subtotal >= 500 -> Subtotal * 0.05,
+        else -> 0
+      }, 2)
+      assign Shipping to match {
+        Level is Overnight -> 45.5,
+        Level is Express -> 19.95,
+        Subtotal >= 100 -> 0,
+        else -> 7.5
+      }
+      assign Total to Subtotal - Discount + Shipping
+    }
+    public action Submit
+      require HasLines, WithinCredit
+    {
+      invoke customer.Charge(amount: Total)
+      for line in lines { invoke line.Reserve }
+      transition to Allocated
+    }
+  }
+  Allocated: stage {
+    public action Ship (tracking: Text) {
+      assign Tracking to tracking
+      for line in lines { invoke line.Withdraw }
+      transition to Shipped
+    }
+    public action Cancel {
+      invoke customer.Refund(amount: Total)
+      for line in lines { invoke line.Release }
+      transition to Cancelled
+    }
+  }
+  Shipped: stage { }
+  Cancelled: stage { }
+}
+
+public entity OrderLine {
+  Quantity: Number range(1, 10000)
+  UnitPrice: Decimal range(0, 100000)
+  Amount: Decimal range(0, 1000000000)
+  item: StockItem
+  order: Order
+
+  Priced: stage {
+    entry { assign Amount to Quantity * UnitPrice }
+    Reserve: action { invoke item.Reserve(quantity: Quantity) }
+    Release: action { invoke item.Release(quantity: Quantity) }
+    Withdraw: action { invoke item.Withdraw(quantity: Quantity) }
+  }
+}

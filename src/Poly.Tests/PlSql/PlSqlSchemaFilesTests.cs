@@ -1,6 +1,8 @@
 using System.Text;
 
 using Poly.Extensions.Ingestion;
+using Poly.Extensions.PlSql;
+using Poly.Extensions.PlSql.Schema;
 
 using static Poly.Tests.PlSql.PlSqlSchemaFixture;
 
@@ -206,6 +208,76 @@ public class PlSqlSchemaFilesTests {
         await AssertRefused(2, ("s.sql", Table), ("s.csv", CsvHeader + Rows));
     }
 
+    [Test]
+    [Arguments("DROP TABLE hr.t;", "PLSQL0301; DATE")]
+    [Arguments("DROP TABLE t;", "PLSQL0301; DATE")]
+    [Arguments("DROP TABLE &owner..t;", "PLSQL0301; DATE")]
+    [Arguments("DROP TABLE sales.t;", "NUMBER; DATE")]
+    [Arguments("CREATE TABLE hr.t (a NUMBER); DROP TABLE t;", "PLSQL0301; DATE")]
+    [Arguments("CREATE TABLE hr.t (a DATE); DROP TABLE hr.t; CREATE TABLE hr.t (a NUMBER);", "NUMBER; DATE")]
+    [Arguments("DROP TABLE t; CREATE TABLE t (a NUMBER);", "NUMBER; DATE")]
+    [Arguments("DROP TABLE t; CREATE TABLE t (a CLOB);", "PLSQL0301; DATE")] // whether it is HR's is not known
+    [Arguments("ALTER TABLE t DROP COLUMN a;", "PLSQL0301; DATE")]
+    [Arguments("CREATE TABLE t (a NUMBER, b DATE); ALTER TABLE t DROP COLUMN b;", "PLSQL0301; DATE")]
+    [Arguments("ALTER TABLE hr.t MODIFY a DEFAULT 1;", "NUMBER; DATE")]
+    [Arguments("CREATE OR REPLACE VIEW t AS SELECT 1 a FROM dual;", "PLSQL0301; DATE")]
+    [Arguments("DROP VIEW t;", "PLSQL0301; DATE")]
+    [Arguments("RENAME t TO u;", "PLSQL0301; DATE")]
+    [Arguments("RENAME u TO t;", "PLSQL0301; DATE")]
+    [Arguments("FLASHBACK TABLE u, hr.t TO BEFORE DROP;", "PLSQL0301; DATE")]
+    [Arguments("FLASHBACK TABLE u TO BEFORE DROP RENAME TO t;", "PLSQL0301; DATE")]
+    [Arguments("BEGIN EXECUTE IMMEDIATE 'drop table hr.t'; END;\n/", "PLSQL0301; DATE")]
+    [Arguments("BEGIN EXECUTE IMMEDIATE 'alter table t drop column a'; END;\n/", "PLSQL0301; DATE")]
+    [Arguments("EXEC EXECUTE IMMEDIATE 'alter table t drop column a'", "PLSQL0301; DATE")]
+    [Arguments("CALL dbms_utility.exec_ddl_statement('drop table t');", "PLSQL0301; DATE")]
+    public async Task Ingest_StatementThatMayChangeAnExportedTable_LeavesItUnresolved(string script, string types) {
+        (string, string)[] files = [("s.csv", CsvHeader + "HR,T,A,NUMBER,22,,,0,,Y,1\nHR,OTHER,A,DATE,7,,,0,,Y,1\n"), ("s.sql", script + "\n")];
+        await Assert.That(TypesOf("hr.t.a%TYPE other.a%TYPE", files)).IsEqualTo(types);
+        await Assert.That(TypesOf("hr.t.a%TYPE other.a%TYPE", [.. files.Reverse()])).IsEqualTo(types);
+    }
+
+    [Test]
+    [Arguments("RENAME t TO u;")]
+    [Arguments("RENAME u TO t;")]
+    [Arguments("FLASHBACK TABLE t TO BEFORE DROP;")]
+    [Arguments("DROP TABLE t;")]
+    [Arguments("ALTER TABLE t DROP COLUMN a;")]
+    public async Task Ingest_StatementAfterAProgramWithoutItsSlash_IsRead(string statement) {
+        const string Tables = "CREATE TABLE t (a NUMBER); CREATE TABLE other (a DATE);\n";
+        foreach (var program in new[] { "CREATE PROCEDURE q IS BEGIN NULL; END;\n", "CREATE PACKAGE q IS x NUMBER; END;\nCOMMENT ON TABLE t IS 'x';\n", "CREATE INDEX i ON other (a)\n" })
+            await Assert.That(Script("t.a%TYPE other.a%TYPE", Tables + program + statement)).IsEqualTo("PLSQL0301; DATE").Because(program);
+    }
+
+    [Test]
+    public async Task Ingest_ProgramThatNamesAVariableAsAStatement_IsOneProgram() {
+        // What a statement would say after the wrong end is inside the program.
+        foreach (var body in new[] { "rename NUMBER; flashback NUMBER;", "rename INTERVAL YEAR TO MONTH;", "x NUMBER; BEGIN rename := 1; rename(t); flashback := t; rename.t := 1; END;" })
+            await Assert.That(Script("t.a%TYPE", $"CREATE TABLE t (a NUMBER);\nCREATE PACKAGE BODY q IS PROCEDURE p IS y DATE; {body} END;\n/\n")).IsEqualTo("NUMBER").Because(body);
+        await Assert.That(Script("t.a%TYPE", "CREATE TABLE t (a NUMBER);\nCREATE PROCEDURE q IS BEGIN NULL; END;\nPURGE TABLE t;\nTRUNCATE TABLE t;\nANALYZE TABLE t COMPUTE STATISTICS;")).IsEqualTo("NUMBER");
+    }
+
+    [Test]
+    [Arguments("DROP MATERIALIZED VIEW LOG ON t;", "NUMBER")]
+    [Arguments("DROP MATERIALIZED VIEW log;", "PLSQL0301")]
+    public async Task Ingest_DropOfAMaterializedViewLog_DropsNoTable(string statement, string type) {
+        await Assert.That(Script("log.a%TYPE", "CREATE TABLE log (a NUMBER);", statement)).IsEqualTo(type);
+        await Assert.That(TypesOf("log.a%TYPE", [("s.csv", CsvHeader + "HR,LOG,A,NUMBER,22,,,0,,Y,1\n"), ("s.sql", statement)])).IsEqualTo(type);
+    }
+
+    [Test]
+    public async Task Ingest_DefaultOnNull_IsNotNull() {
+        const string Table = "CREATE TABLE hr.t (a NUMBER DEFAULT ON NULL 1);";
+        await Assert.That(TypesOf("t.a%TYPE", [("s.sql", Table), ("s.csv", CsvHeader + "HR,T,A,NUMBER,22,,,0,,N,1\n")])).IsEqualTo("NUMBER");
+        await AssertRefused(2, ("s.sql", Table), ("s.csv", CsvHeader + "HR,T,A,NUMBER,22,,,0,,Y,1\n"));
+    }
+
+    [Test]
+    [Arguments("ALTER TABLE t DROP COLUMN b; CREATE TABLE t (a NUMBER);", "PLSQL0301")]
+    [Arguments("ALTER TABLE t ADD c CLOB; CREATE TABLE t (a NUMBER, b DATE, c CLOB);", "NUMBER")]
+    [Arguments("ALTER TABLE t ADD c CLOB; CREATE TABLE t (a NUMBER, b DATE);", "NUMBER")]
+    public async Task Ingest_TableCreatedAgainAfterAnAlter_IsNeverAnotherType(string script, string type) =>
+        await Assert.That(Script("t.a%TYPE", "CREATE TABLE t (a NUMBER, b DATE);" + script)).IsEqualTo(type);
+
     // Refusals.
 
     /// <summary>Asserts that a request with the files is refused for its request and that the message says the last file and the line.</summary>
@@ -276,6 +348,49 @@ public class PlSqlSchemaFilesTests {
     }
 
     [Test]
+    [Arguments("DROP TABLE &t;")]
+    [Arguments("DROP TABLE hr.&t;")]
+    [Arguments("DROP TABLE t&suffix;")]
+    [Arguments("DROP TABLE &owner..&t;")]
+    [Arguments("DROP TABLE &prefix.t;")]
+    [Arguments("DROP VIEW &t;")]
+    [Arguments("DROP &kind t;")]
+    [Arguments("RENAME &t TO u;")]
+    [Arguments("RENAME hr.&t TO u;")]
+    [Arguments("RENAME t&suffix TO u;")]
+    [Arguments("RENAME u TO &t;")]
+    [Arguments("RENAME u TO t&suffix;")]
+    [Arguments("CREATE PROCEDURE q IS BEGIN NULL; END; RENAME hr.&t TO u;")]
+    [Arguments("ALTER TABLE t&suffix DROP COLUMN a;")]
+    [Arguments("ALTER TABLE u RENAME TO &t;")]
+    [Arguments("ALTER &kind t DROP COLUMN a;")]
+    [Arguments("CREATE TABLE &t (a DATE);")]
+    [Arguments("CREATE TABLE hr.&t (a DATE);")]
+    [Arguments("CREATE OR REPLACE VIEW t&suffix AS SELECT 1 a FROM dual;")]
+    [Arguments("CREATE &kind t (a DATE);")]
+    [Arguments("FLASHBACK TABLE &t TO BEFORE DROP;")]
+    [Arguments("FLASHBACK TABLE u TO BEFORE DROP RENAME TO &t;")]
+    [Arguments("&statement TABLE t DROP COLUMN a;")]
+    public async Task Ingest_StatementWhoseObjectASubstitutionHides_IsRefused(string statement) =>
+        await AssertRefused(2, ("s.sql", "CREATE TABLE t (a NUMBER);\n" + statement));
+
+    [Test]
+    [Arguments("DROP INDEX &i;")]
+    [Arguments("DROP TABLE u &cascade;")]
+    [Arguments("CREATE INDEX i ON t (a) TABLESPACE &space;")]
+    [Arguments("CREATE SEQUENCE &s;")]
+    public async Task Ingest_SubstitutionThatHidesNoTable_IsRead(string statement) =>
+        await Assert.That(Script("t.a%TYPE", "CREATE TABLE t (a NUMBER);\n" + statement)).IsEqualTo("NUMBER");
+
+    // The front end observes the token before it reads the files, so only the catalog's own door shows its loops.
+    [Test]
+    [Arguments("s.sql", Ddl)]
+    [Arguments("s.csv", Csv)]
+    [Arguments("s.json", "[{\"OWNER\":\"HR\"}]")]
+    public async Task Read_CanceledToken_Stops(string name, string text) =>
+        await Assert.That(() => SchemaCatalog.Read([(name, text)], OracleLengthSemantics.Byte, new CancellationToken(canceled: true))).Throws<OperationCanceledException>();
+
+    [Test]
     public async Task Ingest_TwoDefinitionsOfOneTable_AreRefusedUnlessTheyAreTheSame() {
         const string Table = "CREATE TABLE t (a NUMBER, b DATE);";
         await Assert.That(Script("t.a%TYPE", Table, "\n" + Table)).IsEqualTo("NUMBER");
@@ -322,7 +437,7 @@ public class PlSqlSchemaFilesTests {
 
             ALTER SESSION SET NLS_LENGTH_SEMANTICS = CHAR;
             ALTER TABLE customers ADD (x NUMBER(5) DEFAULT 1 NOT NULL, CONSTRAINT pk PRIMARY KEY (x)) MODIFY nick DEFAULT 'x';
-            ALTER TABLE hr."Old" RENAME TO "New"; DROP TABLE hr.&t; RENAME a TO b; FLASHBACK TABLE x TO BEFORE DROP;
+            ALTER TABLE hr."Old" RENAME TO "New"; DROP TABLE &owner..t; RENAME a TO b; FLASHBACK TABLE x TO BEFORE DROP;
             CREATE OR REPLACE VIEW v AS SELECT 1 a FROM dual;
             BEGIN EXECUTE IMMEDIATE q'[DROP TABLE x]'; END;
             /

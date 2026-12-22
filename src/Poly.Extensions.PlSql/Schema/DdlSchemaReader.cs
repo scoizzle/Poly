@@ -32,6 +32,10 @@ internal sealed class DdlSchemaReader(OracleLengthSemantics session) {
     private readonly Dictionary<(string? Owner, string Name), SchemaTable?> _objects = [];
     /// <summary>Each table as its CREATE says it, so that the same CREATE again is no contradiction after an ALTER.</summary>
     private readonly Dictionary<(string? Owner, string Name), SchemaTable> _created = [];
+    /// <summary>Each name whose table a statement dropped or left undecided. It stays one, because an export can be older.</summary>
+    private readonly HashSet<(string? Owner, string Name)> _changed = [];
+    /// <summary>What the blocks say that change a table by a text.</summary>
+    private readonly List<BlockText> _blocks = [];
     private OracleLengthSemantics _unstated = OracleLengthSemantics.Session;
     private string _path = "";
     private SourceText _source = new("");
@@ -43,13 +47,18 @@ internal sealed class DdlSchemaReader(OracleLengthSemantics session) {
     /// <summary>Every table and view the script names, with null for one that is not decided.</summary>
     public IReadOnlyDictionary<(string? Owner, string Name), SchemaTable?> Objects => _objects;
 
-    public void Read(string path, string text) {
+    /// <summary>Whether a statement changed what may be this table, in a way that only another definition of it can say.</summary>
+    public bool MayHaveChanged((string? Owner, string Name) key) =>
+        _changed.Contains(key) || _changed.Contains((null, key.Name)) || _blocks.Exists(block => block.Names(key.Name));
+
+    public void Read(string path, string text, CancellationToken cancellationToken) {
         (_path, _source) = (path, new(text));
         _tokens = PlSqlTokenizer.Tokenize(_source);
         // Everything after it is lost, and with it changes to any table.
         if (_tokens.FirstOrDefault(static token => token.Kind == PlSqlTokenKind.Unterminated) is { Source: not null } open)
             throw Malformed(open.Index, "a literal, a quoted name or a comment has no end");
         for (_start = 0; At(_start).Kind != PlSqlTokenKind.EndOfInput; _start = _end) {
+            cancellationToken.ThrowIfCancellationRequested();
             _end = EndOfStatement();
             ReadStatement();
         }
@@ -97,16 +106,25 @@ internal sealed class DdlSchemaReader(OracleLengthSemantics session) {
                 case PlSqlTokenKind.EndOfInput or PlSqlTokenKind.UnitEnd or PlSqlTokenKind.SqlPlusLine:
                     return i;
                 case PlSqlTokenKind.Semicolon when !isProgram
-                    || At(i + 1).Kind is PlSqlTokenKind.Create or PlSqlTokenKind.Alter or PlSqlTokenKind.Drop or PlSqlTokenKind.Grant or PlSqlTokenKind.Revoke:
+                    || At(i + 1).Kind is PlSqlTokenKind.Create or PlSqlTokenKind.Alter or PlSqlTokenKind.Drop or PlSqlTokenKind.Grant or PlSqlTokenKind.Revoke
+                    || IsRenameOrFlashback(i + 1):
                     return i + 1;
                 case PlSqlTokenKind.LeftParen: depth++; break;
                 case PlSqlTokenKind.RightParen: depth--; break;
                 case PlSqlTokenKind.Create or PlSqlTokenKind.Alter or PlSqlTokenKind.Drop when isDdl && !isProgram
                     && (At(i + 1).Kind == PlSqlTokenKind.Table || (depth <= 0 && At(i).Kind != PlSqlTokenKind.Drop)):
                     return i;
+                case PlSqlTokenKind.Identifier when isDdl && !isProgram && depth <= 0 && IsRenameOrFlashback(i):
+                    return i;
             }
         }
     }
+
+    /// <summary>Whether <c>RENAME name TO</c> or <c>FLASHBACK TABLE</c> starts at a token. Both words are also names in PL/SQL, and
+    /// nothing that starts with a name goes on like this.</summary>
+    private bool IsRenameOrFlashback(int at) =>
+        (IsWord(at, "RENAME") && EndOfName(at + 1) is var to && to > at + 1 && At(to).Kind == PlSqlTokenKind.To)
+        || (IsWord(at, "FLASHBACK") && At(at + 1).Kind == PlSqlTokenKind.Table);
 
     private void ReadStatement() {
         switch (At(_start).Kind) {
@@ -114,16 +132,18 @@ internal sealed class DdlSchemaReader(OracleLengthSemantics session) {
             case PlSqlTokenKind.Alter when At(_start + 1).Kind == PlSqlTokenKind.Table: ReadAlter(); break;
             case PlSqlTokenKind.Alter when IsWord(_start + 1, "SESSION"): ReadSession(); break;
             case PlSqlTokenKind.Drop: ReadDrop(); break;
+            case PlSqlTokenKind.Alter when At(_start + 1).Kind == PlSqlTokenKind.Substitution: throw Hidden();
             case PlSqlTokenKind.Begin or PlSqlTokenKind.Declare or PlSqlTokenKind.LabelOpen: ForgetMentioned(); break;
-            case PlSqlTokenKind.Identifier when IsWord(_start, "RENAME"):
-                if (NameAt(_start + 1, out var to) is { } renamed)
-                    Forget(renamed);
-                if (NameAt(to + 1, out _) is { } created)
-                    Forget(created);
-                break;
-            case PlSqlTokenKind.Identifier when IsWord(_start, "FLASHBACK") && NameAt(_start + 2, out _) is { } restored: Forget(restored); break;
+            // EXEC runs one statement as a block does, and CALL one procedure.
+            case PlSqlTokenKind.SqlPlusLine when At(_start).Text.StartsWith("EXEC", StringComparison.OrdinalIgnoreCase): ForgetMentioned(); break;
+            case PlSqlTokenKind.Identifier when IsWord(_start, "CALL"): ForgetMentioned(); break;
+            case PlSqlTokenKind.Substitution: throw Hidden();
+            case PlSqlTokenKind.Identifier when IsRenameOrFlashback(_start): ReadRenameOrFlashback(); break;
         }
     }
+
+    /// <summary>What it can change is any table.</summary>
+    private SchemaFileException Hidden() => Malformed(_start, "a substitution variable hides which table is meant");
 
     /// <summary>What <c>[owner.]name</c> names. <paramref name="HidesOwner"/> when a substitution variable stands for the owner.</summary>
     private readonly record struct ObjectName(string? Owner, string Name, bool HidesOwner) {
@@ -149,6 +169,31 @@ internal sealed class DdlSchemaReader(OracleLengthSemantics session) {
             : new(owner, name, hidesOwner);
     }
 
+    /// <summary>The name at a token, or null when none is there.</summary>
+    /// <exception cref="SchemaFileException">A substitution variable is the object's name or part of it.</exception>
+    private ObjectName? TableAt(int at, out int next) {
+        if (NameAt(at, out next) is { } name)
+            return name;
+        for (var (i, end) = (at, EndOfName(at)); i < end; i++) {
+            if (At(i).Kind == PlSqlTokenKind.Substitution)
+                throw Hidden();
+        }
+        return null;
+    }
+
+    /// <summary>One past the name that starts at a token, whatever substitution variables stand in it.</summary>
+    private int EndOfName(int at) {
+        if (!IsPart(at))
+            return at;
+        for (at++; At(at).Kind == PlSqlTokenKind.Dot || (IsPart(at) && (At(at - 1).Kind == PlSqlTokenKind.Dot || IsJoined(at))); at++) { }
+        return at;
+
+        bool IsPart(int part) => CanBeName(part) || At(part).Kind is PlSqlTokenKind.Substitution or PlSqlTokenKind.Number or PlSqlTokenKind.Unknown;
+        // name&suffix and &prefix.name
+        bool IsJoined(int part) => At(part).Start == At(part - 1).Start + At(part - 1).Length
+            && (At(part).Kind == PlSqlTokenKind.Substitution || At(part - 1).Kind == PlSqlTokenKind.Substitution);
+    }
+
     /// <summary>A word that only PL/SQL reserves, such as TYPE or END, is a name in SQL.</summary>
     private bool CanBeName(int at) => At(at).IsName || (At(at).IsReserved && At(at).Kind is not (PlSqlTokenKind.Check or PlSqlTokenKind.Unique));
 
@@ -167,6 +212,7 @@ internal sealed class DdlSchemaReader(OracleLengthSemantics session) {
                 _objects[key] = null;
         }
         _objects[name.Key] = null;
+        _changed.Add(name.Key);
     }
 
     private void Remove((string? Owner, string Name) key) {
@@ -178,12 +224,14 @@ internal sealed class DdlSchemaReader(OracleLengthSemantics session) {
         var at = ObjectOfCreate(_start);
         if (IsProgram())
             return;
-        if (At(at).Kind == PlSqlTokenKind.View && !(IsWord(at + 1, "LOG") && At(at + 2).Kind == PlSqlTokenKind.On)) {
-            if (NameAt(SkipIfExists(at + 1), out _) is { } view)
+        if (At(at).Kind == PlSqlTokenKind.Substitution)
+            throw Hidden();
+        if (At(at).Kind == PlSqlTokenKind.View && !IsLog(at + 1)) {
+            if (TableAt(SkipIfExists(at + 1), out _) is { } view)
                 Forget(view);
             return;
         }
-        if (At(at).Kind != PlSqlTokenKind.Table || NameAt(SkipIfExists(at + 1), out var next) is not { } name)
+        if (At(at).Kind != PlSqlTokenKind.Table || TableAt(SkipIfExists(at + 1), out var next) is not { } name)
             return;
         if (name.HidesOwner) {
             _objects[name.Key] = null;
@@ -201,33 +249,51 @@ internal sealed class DdlSchemaReader(OracleLengthSemantics session) {
             throw Malformed(_start, $"another definition of table {name.Name} differs from this one");
     }
 
+    /// <summary>The log of a materialized view, which is not a view.</summary>
+    private bool IsLog(int at) => IsWord(at, "LOG") && At(at + 1).Kind == PlSqlTokenKind.On;
+
     private void ReadDrop() {
         var at = _start + (IsWord(_start + 1, "MATERIALIZED") ? 2 : 1);
-        if (At(at).Kind is not (PlSqlTokenKind.Table or PlSqlTokenKind.View) || NameAt(SkipIfExists(at + 1), out _) is not { } name)
+        if (At(at).Kind == PlSqlTokenKind.Substitution)
+            throw Hidden();
+        if (At(at).Kind is not (PlSqlTokenKind.Table or PlSqlTokenKind.View) || IsLog(at + 1) || TableAt(SkipIfExists(at + 1), out _) is not { } name)
             return;
+        _changed.Add(name.Key);
         if (!name.HidesOwner && _objects.ContainsKey(name.Key))
             Remove(name.Key);
         else
             Candidates(name).ForEach(Remove);
     }
 
-    private void ReadAlter() {
-        if (NameAt(_start + 2, out var next) is not { } name) {
-            for (var i = _start + 2; i <= next + 1 && i < _end; i++) {
-                if (At(i).Kind == PlSqlTokenKind.Substitution)
-                    throw Malformed(_start, "a substitution variable hides which table is altered");
-            }
-            return;
+    private void ReadRenameOrFlashback() {
+        var isRename = IsWord(_start, "RENAME");
+        var next = isRename ? _start : _start + 1;
+        do {
+            if (TableAt(next + 1, out next) is { } changed)
+                Forget(changed);
+        } while (At(next).Kind == PlSqlTokenKind.Comma);
+        // RENAME a TO b, or what FLASHBACK restores: TO BEFORE DROP RENAME TO b.
+        for (var i = next; i < _end; i++) {
+            if (At(i).Kind == PlSqlTokenKind.To && (isRename || IsWord(i - 1, "RENAME")) && TableAt(i + 1, out _) is { } created)
+                Forget(created);
         }
-        if (IsWord(next, "RENAME") && At(next + 1).Kind == PlSqlTokenKind.To && NameAt(next + 2, out _) is { } renamed)
+    }
+
+    private void ReadAlter() {
+        if (TableAt(_start + 2, out var next) is not { } name)
+            return;
+        if (IsWord(next, "RENAME") && At(next + 1).Kind == PlSqlTokenKind.To && TableAt(next + 2, out _) is { } renamed)
             Forget(renamed with { Owner = name.Owner, HidesOwner = name.HidesOwner });
         if (name.HidesOwner || !_objects.TryGetValue(name.Key, out var table)) {
             if (!Alter(null, next))
                 Forget(name);
         }
-        else if (table is not null) {
-            var columns = table.Columns.ToList();
-            _objects[name.Key] = Alter(columns, next) ? table with { Columns = [.. columns] } : null;
+        else {
+            var columns = table?.Columns.ToList();
+            var isKnown = Alter(columns, next);
+            _objects[name.Key] = isKnown && table is not null ? table with { Columns = [.. columns!] } : null;
+            if (!isKnown)
+                _changed.Add(name.Key);
         }
     }
 
@@ -254,12 +320,18 @@ internal sealed class DdlSchemaReader(OracleLengthSemantics session) {
         var isChanged = words.Contains("ALTER") || words.Contains("RENAME");
         if (!isChanged && !words.Contains("DROP"))
             return;
-        foreach (var key in _objects.Keys.Where(key => words.Contains(key.Name) || text.Contains($"\"{key.Name}\"", StringComparison.Ordinal)).ToList()) {
+        var block = new BlockText(text, words);
+        _blocks.Add(block);
+        foreach (var key in _objects.Keys.Where(key => block.Names(key.Name)).ToList()) {
             if (isChanged)
                 _objects[key] = null;
             else
                 Remove(key);
         }
+    }
+
+    private sealed record BlockText(string Text, HashSet<string> Words) {
+        public bool Names(string name) => Words.Contains(name) || Text.Contains($"\"{name}\"", StringComparison.Ordinal);
     }
 
     // ALTER TABLE.

@@ -69,16 +69,16 @@ internal sealed class SchemaCatalog {
     private static string FormatOf(string path) => Path.GetExtension(path).ToUpperInvariant();
 
     /// <exception cref="SchemaFileException">A file is malformed, or two define one table differently.</exception>
-    public static SchemaCatalog Read(IEnumerable<(string Path, string Text)> files, OracleLengthSemantics session) {
+    public static SchemaCatalog Read(IEnumerable<(string Path, string Text)> files, OracleLengthSemantics session, CancellationToken cancellationToken) {
         var script = new DdlSchemaReader(session);
         var exported = new Dictionary<(string? Owner, string Name), (SchemaTable Table, string Path, int Line)>();
         foreach (var (path, text) in files) {
             if (FormatOf(path) == ".SQL") {
-                script.Read(path, text);
+                script.Read(path, text, cancellationToken);
                 continue;
             }
-            var rows = FormatOf(path) == ".CSV" ? DictionaryCsvReader.Read(path, text) : DictionaryJsonReader.Read(path, text);
-            foreach (var (table, line) in new DictionarySchemaReader(path, session).Tables(rows)) {
+            var rows = FormatOf(path) == ".CSV" ? DictionaryCsvReader.Read(path, text, cancellationToken) : DictionaryJsonReader.Read(path, text, cancellationToken);
+            foreach (var (table, line) in new DictionarySchemaReader(path, session).Tables(rows, cancellationToken)) {
                 var key = (table.Owner, table.Name);
                 exported[key] = exported.TryGetValue(key, out var known) ? (Merge(known.Table, table, path, line), known.Path, known.Line) : (table, path, line);
             }
@@ -86,7 +86,10 @@ internal sealed class SchemaCatalog {
         var objects = new Dictionary<(string? Owner, string Name), SchemaTable?>(script.Objects);
         foreach (var (key, (table, path, line)) in exported) {
             // DDL that leaves a table undecided can be newer than the export.
-            objects[key] = !objects.TryGetValue(key, out var stated) ? table : stated is null ? null : Merge(stated, table, path, line);
+            objects[key] = objects.TryGetValue(key, out var stated) ? stated is null ? null : Merge(stated, table, path, line)
+                : !script.MayHaveChanged(key) ? table
+                // A table without an owner that the script creates after it can be this one, and then says the same.
+                : script.Objects.GetValueOrDefault((null, key.Name)) is { } created ? table.MergedWith(created) : null;
         }
         return new(objects);
     }

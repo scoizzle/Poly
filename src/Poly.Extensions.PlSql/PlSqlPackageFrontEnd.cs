@@ -101,7 +101,7 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
             }
         }
         try {
-            return SchemaCatalog.Read(files, session);
+            return SchemaCatalog.Read(files, session, cancellationToken);
         }
         catch (SchemaFileException exception) {
             throw new ArgumentException(exception.Message, nameof(request), exception);

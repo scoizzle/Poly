@@ -4,11 +4,12 @@ namespace Poly.Extensions.PlSql.Schema;
 
 /// <summary>Reads a CSV export with a header row: commas, RFC 4180 quotes, and lines that end in any way.</summary>
 internal static class DictionaryCsvReader {
-    public static List<DictionaryRow> Read(string path, string text) {
+    public static List<DictionaryRow> Read(string path, string text, CancellationToken cancellationToken) {
         var (at, line) = (text.StartsWith('\uFEFF') ? 1 : 0, 1);
         List<string>? header = null;
         var rows = new List<DictionaryRow>();
         while (at < text.Length) {
+            cancellationToken.ThrowIfCancellationRequested();
             var start = line;
             var fields = ReadRecord(path, text, ref at, ref line);
             // A blank line, which an export can end with.

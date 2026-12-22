@@ -30,9 +30,10 @@ internal sealed class DictionarySchemaReader(string path, OracleLengthSemantics 
     }
 
     /// <summary>The tables in the order of their first row, whose line stands beside each.</summary>
-    public IEnumerable<(SchemaTable Table, int Line)> Tables(IEnumerable<DictionaryRow> rows) {
+    public IEnumerable<(SchemaTable Table, int Line)> Tables(IEnumerable<DictionaryRow> rows, CancellationToken cancellationToken) {
         var tables = new Dictionary<(string Owner, string Name), (int Line, bool HasPositions, OrderedDictionary<string, SchemaColumn> Columns)>();
         foreach (var row in rows) {
+            cancellationToken.ThrowIfCancellationRequested();
             RequireColumns(path, row.Line, row.Values);
             var key = (Name(row, "OWNER"), Name(row, "TABLE_NAME"));
             var hasPosition = row.Values.ContainsKey("COLUMN_ID");

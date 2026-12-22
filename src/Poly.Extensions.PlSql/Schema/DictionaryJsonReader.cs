@@ -8,19 +8,21 @@ namespace Poly.Extensions.PlSql.Schema;
 internal ref struct DictionaryJsonReader {
     private readonly string _path;
     private readonly ReadOnlySpan<byte> _bytes;
+    private readonly CancellationToken _cancellationToken;
     private readonly List<DictionaryRow> _rows = [];
     private Utf8JsonReader _reader;
     private int _counted;
     private int _line = 1;
 
-    private DictionaryJsonReader(string path, ReadOnlySpan<byte> bytes) {
+    private DictionaryJsonReader(string path, ReadOnlySpan<byte> bytes, CancellationToken cancellationToken) {
         _path = path;
         _bytes = bytes;
+        _cancellationToken = cancellationToken;
         _reader = new(bytes);
     }
 
-    public static List<DictionaryRow> Read(string path, string text) {
-        var reader = new DictionaryJsonReader(path, Encoding.UTF8.GetBytes(text.TrimStart('\uFEFF')));
+    public static List<DictionaryRow> Read(string path, string text, CancellationToken cancellationToken) {
+        var reader = new DictionaryJsonReader(path, Encoding.UTF8.GetBytes(text.TrimStart('\uFEFF')), cancellationToken);
         try {
             reader.ReadDocument();
         }
@@ -96,6 +98,7 @@ internal ref struct DictionaryJsonReader {
 
     private void ReadRows() {
         while (_reader.Read() && _reader.TokenType != JsonTokenType.EndArray) {
+            _cancellationToken.ThrowIfCancellationRequested();
             Require(JsonTokenType.StartObject, "a row is not an object");
             var line = Line;
             var values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);

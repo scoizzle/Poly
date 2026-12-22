@@ -582,7 +582,7 @@ public sealed class DslExpressionParser {
             _inWhere = f.SavedInWhere;
             var height = f.MaxHeight + 1;
             CheckNode(f.Token, height);
-            Return(DomainExpression.Call(f.Name, f.Args!) with { Location = SpanOf(f.Token, close) }, height);
+            Return(new FunctionCall(f.Name, f.Args!) { Location = SpanOf(f.Token, close) }, height);
         }
 
         // ── match ─────────────────────────────────────────────────────────────────────
@@ -658,7 +658,7 @@ public sealed class DslExpressionParser {
                 _inWhere = f.SavedInWhere;
                 var height = f.MaxHeight + 1;
                 CheckNode(f.Token, height);
-                Return(DomainExpression.Match(f.Arms!, f.ElseValue) with { Location = SpanOf(f.Token, close) }, height);
+                Return(new MatchExpr(f.Arms!, f.ElseValue) { Location = SpanOf(f.Token, close) }, height);
                 return;
             }
 

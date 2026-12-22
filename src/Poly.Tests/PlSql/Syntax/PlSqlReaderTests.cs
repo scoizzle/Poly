@@ -51,14 +51,11 @@ public class PlSqlReaderTests {
     };
 
     [Test]
-    public async Task Read_DemoFixture_LedgersOnlySqlAndDynamicSql() {
+    public async Task Read_DemoFixture_LedgersOnlyDynamicSql() {
         var document = Read(PlSqlFixtures.Demo);
 
         await Assert.That(document.Entries.Select(static entry => (entry.Code, entry.Construct, entry.Member!))).IsEquivalentTo([
-            ("PLSQL0204", "SELECT", "DEMO_PKG.FIND_BY_CODE"),
-            ("PLSQL0204", "SELECT", "DEMO_PKG.SINCE"),
             ("PLSQL0201", "dynamic SQL", "DEMO_PKG.DYN"),
-            ("PLSQL0204", "UPDATE", "DEMO_PKG.DYN"),
         ]);
         var dynamic = document.Entries.Single(static entry => entry.Code == "PLSQL0201");
         await Assert.That(dynamic.Kind).IsEqualTo(CoverageEntryKind.ConstructNotWalked);
@@ -91,7 +88,7 @@ public class PlSqlReaderTests {
 
     [Test]
     public async Task Read_EveryFormType_OccursInTheFixtures() {
-        var seen = new[] { PlSqlFixtures.Everything, PlSqlFixtures.Sql }.SelectMany(static text => Forms(Read(text))).Select(static form => form.GetType()).ToHashSet();
+        var seen = new[] { PlSqlFixtures.Everything, PlSqlFixtures.Sql, PlSqlFixtures.Statements }.SelectMany(static text => Forms(Read(text))).Select(static form => form.GetType()).ToHashSet();
         var missing = typeof(PlSqlSyntax).Assembly.GetTypes().Where(type => type.IsAssignableTo(typeof(PlSqlSyntax)) && !type.IsAbstract
             && !seen.Contains(type) && !type.Name.StartsWith("PlSqlUnread", StringComparison.Ordinal));
         await Assert.That(string.Join(", ", missing.Select(static type => type.Name))).IsEmpty();
@@ -125,10 +122,6 @@ public class PlSqlReaderTests {
         await Assert.That(forms).IsEquivalentTo([
             (PlSqlSqlKeyword.Select, "SELECT id, CASE WHEN a = 1 THEN 2 END FROM t WHERE id = p FOR UPDATE"),
             (PlSqlSqlKeyword.With, "WITH q AS (SELECT 1 FROM dual) SELECT * FROM q"),
-            (PlSqlSqlKeyword.Select, "SELECT a BULK COLLECT INTO l FROM t@remote"),
-            (PlSqlSqlKeyword.Insert, "INSERT INTO t (a) VALUES (1) RETURNING a INTO v"),
-            (PlSqlSqlKeyword.Delete, "DELETE FROM t WHERE a = 1"),
-            (PlSqlSqlKeyword.Delete, "DELETE t"),
             (PlSqlSqlKeyword.With, "WITH q AS (SELECT 1 a FROM dual) SELECT a INTO v FROM q"),
             (PlSqlSqlKeyword.Merge, "MERGE INTO t USING s ON (t.a = s.a) WHEN MATCHED THEN UPDATE SET t.b = s.b"),
             (PlSqlSqlKeyword.Open, "OPEN c_one(1)"),
@@ -142,7 +135,7 @@ public class PlSqlReaderTests {
             (PlSqlSqlKeyword.ForAll, "FORALL i IN INDICES OF l SAVE EXCEPTIONS"),
         ]);
         await Assert.That(document.Entries.CountBy(static entry => entry.Code).Select(static pair => (pair.Key, pair.Value)))
-            .IsEquivalentTo([("PLSQL0204", 15), ("PLSQL0202", 1), ("PLSQL0201", 4)]);
+            .IsEquivalentTo([("PLSQL0204", 14), ("PLSQL0202", 1), ("PLSQL0201", 4)]);
         var statements = Member(document, "P").Body!.Statements;
         await Assert.That(statements.OfType<PlSqlCursorFor>().All(static loop => loop.Statements.Single() is PlSqlAssignment)).IsTrue();
         await Assert.That(statements.OfType<PlSqlUnreadStatement>()).IsEmpty();
@@ -247,7 +240,7 @@ public class PlSqlReaderTests {
     [Arguments("CREATE PROCEDURE p IS BEGIN x := \"abc;\nEND;\n/\n", 1)]
     [Arguments("CREATE PROCEDURE p IS BEGIN x := 1; /* abc;\nEND;\n/\n", 1)]
     [Arguments("CREATE PROCEDURE p IS BEGIN x := 1;\n", 1)]
-    [Arguments("CREATE PROCEDURE p IS BEGIN SELECT 1 INTO x FROM dual;\n", 2)]
+    [Arguments("CREATE PROCEDURE p IS BEGIN SELECT 1 INTO x FROM dual;\n", 1)]
     [Arguments("CREATE PROCEDURE p IS BEGIN IF a THEN LOOP x := 1;\n/\n", 1)]
     public async Task Read_UnterminatedText_IsLedgered(string text, int entries) {
         var document = Read(text);
@@ -388,7 +381,7 @@ public class PlSqlReaderTests {
         await Assert.That(PlSqlSourceSet.Read([("a.pkb", Body)]).Coverage.IsComplete).IsTrue().Because("every member of a lone body is read");
     }
 
-    private static readonly string[] Fixtures = [PlSqlFixtures.Demo, PlSqlFixtures.Everything, PlSqlFixtures.Sql, PlSqlFixtures.Context];
+    private static readonly string[] Fixtures = [PlSqlFixtures.Demo, PlSqlFixtures.Everything, PlSqlFixtures.Sql, PlSqlFixtures.Context, PlSqlFixtures.Statements];
 
     private static string Without(string text, PlSqlToken token) =>
         text.Remove(token.Start, token.Length).Insert(token.Start, new string(' ', token.Length));
@@ -511,6 +504,6 @@ public class PlSqlReaderTests {
         var document = Read(text.ToString());
         watch.Stop();
         TestContext.Current!.Output.WriteLine($"{lines} lines, {document.Tokens.Length} tokens: {watch.ElapsedMilliseconds} ms");
-        await Assert.That(document.Entries.All(static entry => entry.Code == "PLSQL0204")).IsTrue();
+        await Assert.That(document.Entries).IsEmpty();
     }
 }

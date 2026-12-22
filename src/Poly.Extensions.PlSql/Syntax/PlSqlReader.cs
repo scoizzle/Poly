@@ -682,6 +682,8 @@ internal sealed partial class PlSqlReader {
         // Without its semicolon the statement's extent is a guess.
         if (At(end - 1).Kind != Semicolon)
             return SkipStatement();
+        if (TryReadSql(keyword, end) is { } read)
+            return read;
         var statement = Skip(end, PlSqlReason.UnparsedSql(keyword));
         return new PlSqlSqlStatement(statement, new(statement with { End = end - 1 }, keyword));
     }

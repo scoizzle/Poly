@@ -189,6 +189,10 @@ internal sealed partial class PlSqlLowering {
         PlSqlExecuteImmediate execute => LowerExecute(execute, scope),
         PlSqlForAllDynamic all => LowerForAll(all, scope),
         PlSqlOpenDynamic open => Walk([open.Cursor, open.Text, .. open.Using.Select(static argument => argument.Value)], scope),
+        PlSqlSelectInto select => LowerSelectInto(select, scope),
+        PlSqlInsert insert => LowerInsert(insert, scope),
+        PlSqlUpdate update => LowerUpdate(update, scope),
+        PlSqlDelete delete => LowerDelete(delete, scope),
         // An exception is not a value, and a raise passes none.
         PlSqlNullStatement or PlSqlRaise or PlSqlLabel or PlSqlTransactionControl or PlSqlPragmaStatement or PlSqlSqlStatement or PlSqlUnreadStatement => new Block(),
     };
@@ -313,15 +317,15 @@ internal sealed partial class PlSqlLowering {
         }
         var nodes = new List<Node>();
         foreach (var (to, from) in ((PlSqlRecord)target.Type!).Fields.Zip(((PlSqlRecord)value.Type!).Fields)) {
-            var part = Part(value, from);
-            var assignment = new Assignment(Part(target, to).Node, part.Node);
+            var part = PartOf(value, from, value.Range);
+            var assignment = new Assignment(PartOf(target, to, value.Range).Node, part.Node);
             Convert(part, to.Type, site, assignment);
             nodes.Add(assignment);
         }
         return nodes;
-
-        PlSqlOperand Part(PlSqlOperand record, PlSqlRecordField field) => Add(new(new Member(record.Node, field.Name), field.Type, record.Scope, value.Range) {
-            IsExplainedElsewhere = field.Type is PlSqlUnresolved, Depth = DepthOver(record),
-        });
     }
+
+    private PlSqlOperand PartOf(PlSqlOperand record, PlSqlRecordField field, TokenRange range) => Add(new(new Member(record.Node, field.Name), field.Type, record.Scope, range) {
+        IsTarget = record.IsTarget, IsExplainedElsewhere = field.Type is PlSqlUnresolved, Depth = DepthOver(record),
+    });
 }

@@ -27,6 +27,8 @@ internal sealed class PlSqlOperand(Node node, ITypeDefinition? type, PlSqlScope 
     public bool IsExplainedElsewhere { get; init; }
     /// <summary>Something an OUT argument can be copied to.</summary>
     public bool IsTarget { get; init; }
+    /// <summary>It is a column of a SQL statement's tables and nothing more.</summary>
+    public bool IsColumn { get; init; }
     /// <summary>It is an operand of several comparisons, so none of them decides its type.</summary>
     public bool IsShared { get; set; }
     /// <summary>The values a CASE expression chooses from.</summary>

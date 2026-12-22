@@ -48,6 +48,8 @@ internal sealed partial class PlSqlLowering {
             }
             current = LowerName(parts, suffixes, scope);
         }
+        else if (head is PlSqlUnreadExpression)
+            current = Unresolved(scope, head.Range, new Variable("remote"));
         else {
             // A bind variable, or a trigger's :NEW: the host gives it its type.
             Report(scope, head.Range, PlSqlReason.Unresolved("bind variable"));
@@ -78,6 +80,8 @@ internal sealed partial class PlSqlLowering {
 
     /// <summary>What the leading dotted name means. It takes the parts it used, and a call's arguments, from <paramref name="suffixes"/>.</summary>
     private PlSqlOperand LowerName(List<PlSqlName> parts, Stack<PlSqlExpression> suffixes, PlSqlScope scope) {
+        if (_sql is { } sql && LowerSqlName(sql, parts, suffixes, scope) is { } found)
+            return found;
         var reference = FindInScopes(parts, scope);
         if (IsAssumedAgainstAnother(reference, parts, scope))
             reference = new([], 1, IsHidden: true);
@@ -169,8 +173,8 @@ internal sealed partial class PlSqlLowering {
             return null;
         Take(suffixes, skipped + used - 1);
         var nameRange = RangeOf(parts, skipped + used);
-        if (context is OracleRoutineContext.Sql) {
-            Report(scope, nameRange, PlSqlReason.Unresolved("SQL function outside SQL"));
+        if (context == (_sql is null ? OracleRoutineContext.Sql : OracleRoutineContext.PlSql)) {
+            Report(scope, nameRange, PlSqlReason.Unresolved(_sql is null ? "SQL function outside SQL" : "PL/SQL function in SQL"));
             return LowerUnknown(suffixes, scope, nameRange);
         }
         var full = nameRange;
@@ -200,7 +204,7 @@ internal sealed partial class PlSqlLowering {
             return Unresolved(scope, range, node, arguments);
         _members.Add((node, routine));
         for (var i = 0; i < arguments.Length; i++)
-            Convert(arguments[i], routine.Signature[i].ParameterTypeDefinition, site, arguments[i].Node);
+            Convert(arguments[i], routine.Signature[i].ParameterTypeDefinition, name is "LIKE" ? OperandSite(arguments[i]) : site, arguments[i].Node);
         return Add(new(node, SessionSpelling(routine.MemberTypeDefinition), scope, range) {
             IsNeverNull = OracleRoutineRules.IsNeverNull(name, [.. arguments.Select((argument, i) => OracleRoutineRules.KeepsEmptyLob(name, i) ? argument.IsNeverNull : HoldsText(argument))]), Depth = DepthOver(arguments),
         });

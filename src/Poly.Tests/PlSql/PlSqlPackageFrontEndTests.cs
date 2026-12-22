@@ -13,19 +13,21 @@ namespace Poly.Tests.PlSql;
 /// <summary>Documents, options and totals of the PL/SQL front end, and what it says of whole packages.</summary>
 public class PlSqlPackageFrontEndTests {
     [Test]
-    public async Task Ingest_DemoPackage_StatesTheConversionsOutsideSql() {
+    public async Task Ingest_DemoPackageWithoutItsSchema_StatesTheConversionsThatNeedNone() {
         var result = Read(PlSqlFixtures.Demo);
         await Assert.That(Describe(result)).IsEqualTo("""
+            10:12-10:20 NUMBER -> PLS_INTEGER sql-into plsql.numeric.lossy Lossy, MayFail DEMO_PKG.SINCE
             11:15-11:22 DATE -> VARCHAR2(40) assignment plsql.date-to-char Lossy, MayFail, EnvironmentDependent DEMO_PKG.SINCE
             12:23-12:26 PLS_INTEGER -> VARCHAR2 operand plsql.number-to-char None DEMO_PKG.SINCE
             19:23-19:27 CHAR(2) -> NUMBER initializer plsql.char-to-number MayFail, EnvironmentDependent DEMO_PKG.NARROW
             24:14-24:19 NUMBER -> POSITIVE assignment plsql.numeric.lossy Lossy, MayFail DEMO_PKG.NARROW
-            4:5-4:61 PLSQL0204 DEMO_PKG.FIND_BY_CODE
-            10:5-10:71 PLSQL0204 DEMO_PKG.SINCE
+            4:35-4:44 PLSQL0301 DEMO_PKG.FIND_BY_CODE
+            10:35-10:44 PLSQL0301 DEMO_PKG.SINCE
+            10:65-10:70 PLSQL0303 DEMO_PKG.SINCE
             16:13-16:35 PLSQL0301 DEMO_PKG.NARROW
             21:13-21:32 PLSQL0301 DEMO_PKG.NARROW
             30:5-30:47 PLSQL0201 DEMO_PKG.DYN
-            31:5-31:57 PLSQL0204 DEMO_PKG.DYN
+            31:12-31:21 PLSQL0301 DEMO_PKG.DYN
             """.ReplaceLineEndings("\n"));
         await Assert.That(result.Conversions.All(static fact => fact is { IsImplicit: true, Language: "plsql" })).IsTrue();
         await Assert.That((result.Totals.Members, result.Totals.MembersCovered)).IsEqualTo((4, 0));

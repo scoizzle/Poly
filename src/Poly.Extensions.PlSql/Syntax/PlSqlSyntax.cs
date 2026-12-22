@@ -219,6 +219,47 @@ internal enum PlSqlSqlKeyword { Select, With, Insert, Update, Delete, Merge, Ope
 /// </summary>
 internal sealed record PlSqlSqlForm(TokenRange Range, PlSqlSqlKeyword Keyword) : PlSqlSyntax(Range);
 
+internal sealed record PlSqlSelectInto(TokenRange Range, PlSqlQuery Query) : PlSqlStatement(Range);
+
+/// <summary>INSERT. One of <paramref name="Values"/> (null without a list), <paramref name="Record"/> and
+/// <paramref name="Query"/> is what it inserts.</summary>
+internal sealed record PlSqlInsert(
+    TokenRange Range, PlSqlTable Table, ImmutableArray<PlSqlQualifiedName> Columns, ImmutableArray<PlSqlExpression>? Values, PlSqlExpression? Record, PlSqlQuery? Query)
+    : PlSqlStatement(Range);
+
+/// <summary>UPDATE. <paramref name="Record"/> is the one of <c>SET ROW = record</c>, which has no other assignment.</summary>
+internal sealed record PlSqlUpdate(
+    TokenRange Range, PlSqlTable Table, ImmutableArray<PlSqlSetClause> Assignments, PlSqlExpression? Record, PlSqlExpression? Where, PlSqlQualifiedName? CurrentOf)
+    : PlSqlStatement(Range);
+
+internal sealed record PlSqlDelete(TokenRange Range, PlSqlTable Table, PlSqlExpression? Where, PlSqlQualifiedName? CurrentOf) : PlSqlStatement(Range);
+
+/// <summary><c>column = value</c>, or <c>(a, b) = (SELECT …)</c>.</summary>
+internal sealed record PlSqlSetClause(TokenRange Range, ImmutableArray<PlSqlQualifiedName> Columns, PlSqlExpression Value) : PlSqlSyntax(Range);
+
+/// <summary>A SELECT over tables. <paramref name="Into"/> is null in an INSERT, and where a BULK COLLECT clause is in the ledger.</summary>
+internal sealed record PlSqlQuery(
+    TokenRange Range, ImmutableArray<PlSqlSelectItem> Items, PlSqlIntoClause? Into, ImmutableArray<PlSqlTableTree> From, PlSqlExpression? Where,
+    ImmutableArray<PlSqlExpression> GroupBy, PlSqlExpression? Having, ImmutableArray<PlSqlExpression> OrderBy, PlSqlForUpdate? ForUpdate) : PlSqlSyntax(Range);
+
+/// <summary>An expression; or every column, of the table <paramref name="Qualifier"/> names if there is one.</summary>
+internal sealed record PlSqlSelectItem(TokenRange Range, PlSqlExpression? Value, PlSqlQualifiedName? Qualifier, PlSqlName? Alias) : PlSqlSyntax(Range);
+
+/// <summary>A table and what is joined to it, in order. The tables between the commas of a FROM are one each.</summary>
+internal sealed record PlSqlTableTree(TokenRange Range, PlSqlTable First, ImmutableArray<PlSqlJoin> Joins) : PlSqlSyntax(Range);
+
+/// <summary>A table a statement names. Neither a partition nor a sample changes what its columns are. The ledger covers the name of a
+/// remote one.</summary>
+internal sealed record PlSqlTable(TokenRange Range, PlSqlQualifiedName Name, bool IsRemote, PlSqlName? Partition, PlSqlExpression? Sample, PlSqlName? Alias)
+    : PlSqlSyntax(Range);
+
+internal enum PlSqlJoinKind { Inner, Cross, Left, Right, Full }
+
+internal sealed record PlSqlJoin(TokenRange Range, PlSqlJoinKind Kind, PlSqlTable Table, PlSqlExpression? On, ImmutableArray<PlSqlName> Using) : PlSqlSyntax(Range);
+
+/// <summary>It converts nothing, so its columns are only names.</summary>
+internal sealed record PlSqlForUpdate(TokenRange Range, ImmutableArray<PlSqlQualifiedName> Columns, PlSqlExpression? Wait) : PlSqlSyntax(Range);
+
 // Expressions. Parentheses leave no form; they are inside the range of the expression around them and outside the range of
 // the one between them. A chain such as a || b || c is nested to the left without a limit, so walk it with a loop.
 
@@ -281,6 +322,15 @@ internal sealed record PlSqlCaseExpression(
 internal sealed record PlSqlCaseArm(TokenRange Range, PlSqlExpression When, PlSqlExpression Then) : PlSqlSyntax(Range);
 
 internal sealed record PlSqlCast(TokenRange Range, PlSqlExpression Operand, PlSqlTypeReference Type) : PlSqlExpression(Range);
+
+/// <summary><c>a IN (SELECT …)</c>, <c>(a, b) IN (SELECT …)</c> or <c>(a, b) = (SELECT …)</c>.</summary>
+internal sealed record PlSqlQueryComparison(TokenRange Range, ImmutableArray<PlSqlExpression> Operands, PlSqlUnreadExpression Query) : PlSqlExpression(Range);
+
+/// <summary><c>operand(+)</c>: its table may have no row there.</summary>
+internal sealed record PlSqlOuterJoinOperand(TokenRange Range, PlSqlExpression Operand) : PlSqlExpression(Range);
+
+/// <summary>DEFAULT as the value of a column.</summary>
+internal sealed record PlSqlDefaultValue(TokenRange Range) : PlSqlExpression(Range);
 
 /// <summary>An expression the ledger covers.</summary>
 internal sealed record PlSqlUnreadExpression(TokenRange Range) : PlSqlExpression(Range);

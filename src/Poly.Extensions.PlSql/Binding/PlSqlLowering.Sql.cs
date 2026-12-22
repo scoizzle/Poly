@@ -1,0 +1,497 @@
+using System.Collections.Immutable;
+
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
+using Poly.Extensions.Ingestion;
+using Poly.Extensions.PlSql.Schema;
+using Poly.Extensions.PlSql.Syntax;
+using Poly.Introspection;
+
+namespace Poly.Extensions.PlSql.Binding;
+
+/// <summary>
+/// SQL statements as loops over the rows of their tables: a condition is an IF in the loop, and what the statement selects or
+/// stores is an assignment. The rows come from a call that has no type, because nothing runs these nodes.
+/// </summary>
+internal sealed partial class PlSqlLowering {
+    /// <summary>Null outside SQL, and where a SQL statement takes a PL/SQL variable: after INTO, and the record it stores.</summary>
+    private PlSqlStatementScope? _sql;
+
+    /// <summary>What a table's definition says of DUAL, which every database has.</summary>
+    private static readonly SchemaTable Dual = new("SYS", "DUAL", [new("DUMMY", new OracleCharacterType(OracleCharacterKind.Varchar2, 1, OracleLengthSemantics.Byte), Nullable: true, 1)]);
+
+    private T In<T>(PlSqlStatementScope? sql, Func<T> lower) {
+        var outer = _sql;
+        _sql = sql;
+        var result = lower();
+        _sql = outer;
+        return result;
+    }
+
+    private T InPredicate<T>(PlSqlStatementScope sql, Func<T> lower) {
+        sql.IsPredicate = true;
+        var result = In(sql, lower);
+        sql.IsPredicate = false;
+        return result;
+    }
+
+    // Statements.
+
+    private Node LowerSelectInto(PlSqlSelectInto select, PlSqlScope scope) => LowerQuery(select.Query, scope, ReportTables([.. TablesOf(select.Query)], scope), values => {
+        // The ledger covers a BULK COLLECT.
+        if (select.Query.Into is not { } into)
+            return NodesOf(values.Known);
+        PlSqlOperand[] targets = [.. into.Targets.Select(target => In(null, () => Lower(target, scope)))];
+        if (targets is [{ Type: PlSqlRecord record } row])
+            return Pair([.. record.Fields.Select(field => (Func<PlSqlOperand>)(() => PartOf(row, field, into.Range)))], values, PlSqlSites.SqlInto, scope, into.Range, targets);
+        // It may be a record.
+        if (targets is [{ IsUnresolved: true }])
+            return [.. NodesOf(targets), .. NodesOf(values.Known)];
+        foreach (var target in targets) {
+            if (target is { IsTarget: false, IsUnresolved: false })
+                Report(scope, target.Range, PlSqlReason.NoConversion("assignment to what is not a variable"));
+        }
+        return Pair([.. targets.Select(static target => (Func<PlSqlOperand>)(() => target))], values, PlSqlSites.SqlInto, scope, into.Range, targets);
+    });
+
+    private Node LowerInsert(PlSqlInsert insert, PlSqlScope scope) {
+        var tables = ReportTables([insert.Table, .. insert.Query is null ? [] : TablesOf(insert.Query)], scope);
+        var target = tables[insert.Table];
+        var written = insert.Columns.Select(column => ColumnTarget(column, target, scope)).ToList();
+        // Without a list it is every column; which those are is in the ledger when the table is.
+        var columns = written.Count > 0 ? [.. written.Select(static column => (Func<PlSqlOperand>)(() => column))]
+            : target.Definition?.Row.Select(column => (Func<PlSqlOperand>)(() => ColumnTarget(column, target, scope, insert.Table.Name.Range))).ToList();
+        if (insert.Record is { } record)
+            return new Block(StoreRecord(record, target, PlSqlSites.SqlInsertValue, scope));
+        if (insert.Query is { } query)
+            return LowerQuery(query, scope, tables, values => Store(values, new(query.Items[0].Range.Start, query.Items[^1].Range.End)));
+        // "column not allowed here": the names in VALUES mean no column of the table.
+        var list = insert.Values!.Value;
+        PlSqlOperand[] operands = In(PlSqlStatementScope.WithoutTables, () => list.Select(value => Lower(value, scope)).ToArray());
+        return new Block(Store(new(operands, IsAll: true), new(list[0].Range.Start, list[^1].Range.End)));
+
+        IEnumerable<Node> Store(SelectedValues values, TokenRange range) => columns is null ? NodesOf(values.Known)
+            : Pair(columns, values, PlSqlSites.SqlInsertValue, scope, range, written);
+    }
+
+    private Node LowerUpdate(PlSqlUpdate update, PlSqlScope scope) {
+        var tables = ReportTables([update.Table], scope);
+        var target = tables[update.Table];
+        var sql = new PlSqlStatementScope([target]);
+        var nodes = new List<Node>();
+        if (update.Record is { } record)
+            nodes.AddRange(StoreRecord(record, target, PlSqlSites.SqlSet, scope));
+        foreach (var assignment in update.Assignments) {
+            var columns = assignment.Columns.Select(column => ColumnTarget(column, target, scope)).ToList();
+            var value = In(sql, () => Lower(assignment.Value, scope));
+            // A subquery gives one value for each column of a list, and it is in the ledger.
+            if (columns is [var column])
+                nodes.AddRange(Assign(column, value, PlSqlSites.SqlSet));
+            else
+                nodes.AddRange([.. NodesOf(columns), value.Node]);
+        }
+        return LowerRows(update.Table, sql, update.Where, nodes, scope);
+    }
+
+    private Node LowerDelete(PlSqlDelete delete, PlSqlScope scope) =>
+        LowerRows(delete.Table, new([ReportTables([delete.Table], scope)[delete.Table]]), delete.Where, [], scope);
+
+    private Node LowerRows(PlSqlTable table, PlSqlStatementScope sql, PlSqlExpression? where, List<Node> nodes, PlSqlScope scope) {
+        MarkVisited(table);
+        return LoopOver(sql, where is null ? [] : [InPredicate(sql, () => LowerCondition(where, scope))], nodes);
+    }
+
+    /// <summary>A record's fields to the columns of a table, in order.</summary>
+    private List<Node> StoreRecord(PlSqlExpression expression, PlSqlStatementTable target, string site, PlSqlScope scope) {
+        var record = In(null, () => Lower(expression, scope));
+        if (record.Type is not PlSqlRecord { Fields: var fields }) {
+            if (!record.IsUnresolved)
+                Report(scope, record.Range, PlSqlReason.NoConversion("row that is not a record"));
+            return [record.Node];
+        }
+        if (target.Definition is not { } table)
+            return [record.Node];
+        var columns = table.Row.ToList();
+        if (columns.Count != fields.Count) {
+            Report(scope, record.Range, PlSqlReason.ValueCount);
+            return [record.Node];
+        }
+        return [.. columns.Zip(fields).SelectMany(pair => Assign(ColumnTarget(pair.First, target, scope, record.Range), PartOf(record, pair.Second, record.Range), site))];
+    }
+
+    // Queries.
+
+    /// <summary>The values a query selects, in order. When a table's columns are not known, only those before the first of its.</summary>
+    private readonly record struct SelectedValues(IReadOnlyList<PlSqlOperand> Known, bool IsAll);
+
+    private static IEnumerable<PlSqlTable> TablesOf(PlSqlQuery query) =>
+        query.From.SelectMany(static tree => tree.Joins.Select(static join => join.Table).Prepend(tree.First));
+
+    /// <param name="query">The query.</param>
+    /// <param name="scope">The PL/SQL scope of the statement.</param>
+    /// <param name="tables">The statement's tables.</param>
+    /// <param name="use">What becomes of the values of a row.</param>
+    private Node LowerQuery(PlSqlQuery query, PlSqlScope scope, IReadOnlyDictionary<PlSqlTable, PlSqlStatementTable> tables, Func<SelectedValues, IEnumerable<Node>> use) {
+        var sql = new PlSqlStatementScope([.. TablesOf(query).Select(table => tables[table])]);
+        foreach (var tree in query.From)
+            MarkOuterTables(tree, tables);
+        foreach (var condition in query.From.SelectMany(static tree => tree.Joins).Select(static join => join.On).Append(query.Where))
+            MarkOuterTables(condition, sql);
+
+        var conditions = new List<Node>();
+        foreach (var tree in query.From)
+            LowerJoins(tree, tables, sql, conditions, scope);
+        sql.Visible = sql.Tables;
+        if (query.Where is { } where)
+            conditions.Add(InPredicate(sql, () => LowerCondition(where, scope)));
+
+        var values = new List<PlSqlOperand>();
+        var aliases = new List<(string, PlSqlOperand)>();
+        var isAll = true;
+        // What follows columns of an unknown number has no known place.
+        var unplaced = new List<PlSqlOperand>();
+        foreach (var item in query.Items) {
+            if (item.Value is null) {
+                if (ColumnsOf(item, sql, scope) is { } columns)
+                    (isAll ? values : unplaced).AddRange(columns);
+                else
+                    isAll = false;
+                continue;
+            }
+            var value = In(sql, () => Lower(item.Value, scope));
+            (isAll ? values : unplaced).Add(value);
+            if (item.Alias is { } alias)
+                aliases.Add((alias.Folded, value));
+        }
+        var nodes = new List<Node>(query.GroupBy.Select(group => In(sql, () => Lower(group, scope)).Node));
+        if (query.Having is { } having)
+            nodes.Add(new IfStatement(InPredicate(sql, () => LowerCondition(having, scope)), new Block()));
+        nodes.AddRange(use(new(values, isAll)));
+        nodes.AddRange(NodesOf(unplaced));
+        sql.Aliases = aliases;
+        foreach (var order in query.OrderBy) {
+            // On its own a column's alias is that column of the result, whatever else has the name.
+            if (order is PlSqlNameExpression { Name.Folded: var name } && aliases.Count(alias => alias.Item1 == name) == 1)
+                MarkVisited(order);
+            else
+                nodes.Add(In(sql, () => Lower(order, scope)).Node);
+        }
+        if (query.ForUpdate is { } lockRows)
+            MarkVisited(lockRows);
+        return LoopOver(sql, conditions, nodes);
+    }
+
+    /// <summary>A loop for each table, an IF for each condition, and in them the rest. The passes recurse, so past the depth an
+    /// expression can have they stand side by side.</summary>
+    private static Node LoopOver(PlSqlStatementScope sql, IReadOnlyList<Node> conditions, List<Node> nodes) {
+        Node body = new Block([.. conditions.Skip(MaxDepth).Select(static condition => new IfStatement(condition, new Block())),
+            .. sql.Tables.Skip(MaxDepth).Select(static table => Loop(table, new Block())), .. nodes]);
+        foreach (var condition in conditions.Take(MaxDepth).Reverse())
+            body = new IfStatement(condition, body);
+        foreach (var table in sql.Tables.Take(MaxDepth).Reverse())
+            body = Loop(table, body);
+        return body;
+
+        static ForEachLoop Loop(PlSqlStatementTable table, Node body) => new(new Variable(table.Qualifier), new Invoke(new Member(new Variable("SQL"), "ROWS")), body);
+    }
+
+    /// <summary>Values to targets, one each; one entry and no conversion when their numbers differ.</summary>
+    /// <param name="targets">The targets, each lowered when it takes its value.</param>
+    /// <param name="values">The values.</param>
+    /// <param name="site">What the conversions are called.</param>
+    /// <param name="scope">The statement's scope.</param>
+    /// <param name="range">Where the entry stands.</param>
+    /// <param name="lowered">Targets that are lowered already, and so must be under the root whatever becomes of them.</param>
+    private List<Node> Pair(
+        IReadOnlyList<Func<PlSqlOperand>> targets, SelectedValues values, string site, PlSqlScope scope, TokenRange range, IReadOnlyList<PlSqlOperand> lowered) {
+        var isMismatch = values.IsAll ? values.Known.Count != targets.Count : values.Known.Count > targets.Count;
+        if (isMismatch) {
+            Report(scope, range, PlSqlReason.ValueCount);
+            return [.. NodesOf(lowered), .. NodesOf(values.Known)];
+        }
+        // The others are in the tree through their assignments.
+        var nodes = new List<Node>(NodesOf(lowered.Skip(values.Known.Count)));
+        for (var i = 0; i < values.Known.Count; i++)
+            nodes.AddRange(Assign(targets[i](), values.Known[i], site));
+        return nodes;
+    }
+
+    private static IEnumerable<Node> NodesOf(IEnumerable<PlSqlOperand> operands) => operands.Select(static operand => operand.Node);
+
+    /// <summary>The columns <c>*</c> or <c>t.*</c> stands for; null when they are not known, which is in the ledger.</summary>
+    private List<PlSqlOperand>? ColumnsOf(PlSqlSelectItem item, PlSqlStatementScope sql, PlSqlScope scope) {
+        var tables = sql.Tables;
+        if (item.Qualifier is { } qualifier) {
+            // Only the table's name stands before the star, so a part stands in for the column.
+            PlSqlName[] parts = [.. qualifier.Parts, qualifier.Parts[^1]];
+            tables = [.. tables.Where(table => table.Qualifies(parts) == qualifier.Parts.Length)];
+            if (tables.Count != 1) {
+                Report(scope, qualifier.Range, PlSqlReason.Unresolved("table"));
+                return null;
+            }
+        }
+        else if (sql.Merged.Count > 0) {
+            // The merged columns come first, in an order that several joins make hard to tell.
+            Report(scope, item.Range, PlSqlReason.NotUnderstood("* over JOIN … USING"));
+            return null;
+        }
+        if (tables.Any(static table => table.Definition is null))
+            return null;
+        return [.. tables.SelectMany(table => table.Definition!.Row.Select(column => ColumnOf(column, table, scope, item.Range, item.Range)))];
+    }
+
+    // Tables and joins.
+
+    /// <summary>What each table of a statement is. One that no schema file defines is one entry, however often it is named.</summary>
+    private Dictionary<PlSqlTable, PlSqlStatementTable> ReportTables(IReadOnlyList<PlSqlTable> tables, PlSqlScope scope) {
+        var found = new Dictionary<PlSqlTable, PlSqlStatementTable>(ReferenceEqualityComparer.Instance);
+        var unresolved = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var table in tables) {
+            MarkVisited(table);
+            var definition = table.IsRemote ? null : DefinitionOf(table.Name);
+            // The reader has an entry for a remote one.
+            if (definition is null && !table.IsRemote && unresolved.Add(table.Name.Folded))
+                Report(scope, table.Name.Range, PlSqlReason.Unresolved("table"));
+            found.Add(table, new(table.Name, table.Alias, definition));
+        }
+        return found;
+    }
+
+    private SchemaTable? DefinitionOf(PlSqlQualifiedName name) => name.Parts switch {
+        [{ Folded: "DUAL" }] or [{ Folded: "SYS" }, { Folded: "DUAL" }] when !_schema.Names("DUAL") => Dual,
+        [var table] => _schema.Find(null, table.Folded),
+        [var owner, var table] => _schema.Find(owner.Folded, table.Folded),
+        _ => null,
+    };
+
+    private static void MarkOuterTables(PlSqlTableTree tree, IReadOnlyDictionary<PlSqlTable, PlSqlStatementTable> tables) {
+        var before = new List<PlSqlStatementTable> { tables[tree.First] };
+        foreach (var join in tree.Joins) {
+            var joined = tables[join.Table];
+            joined.IsOuter = join.Kind is PlSqlJoinKind.Left or PlSqlJoinKind.Full;
+            if (join.Kind is PlSqlJoinKind.Right or PlSqlJoinKind.Full)
+                before.ForEach(static table => table.IsOuter = true);
+            before.Add(joined);
+        }
+    }
+
+    /// <summary>The tables whose columns have a <c>(+)</c>. A name that no known table has is a column of one that was not found.</summary>
+    private static void MarkOuterTables(PlSqlExpression? condition, PlSqlStatementScope sql) {
+        var pending = new Stack<PlSqlSyntax>(condition is null ? [] : [condition]);
+        while (pending.TryPop(out var form)) {
+            foreach (var child in PlSqlTokenAccount.ChildrenOf(form))
+                pending.Push(child);
+            if (form is not PlSqlOuterJoinOperand { Operand: var operand } || NamePartsOf(operand) is not { } parts)
+                continue;
+            var marked = sql.Tables.Where(table => parts.Count > 1 ? table.Qualifies(parts) > 0 : table.Definition?.Find(parts[0].Folded) is not null).ToList();
+            foreach (var table in marked.Count > 0 || parts.Count > 1 ? marked : sql.Tables.Where(static table => table.Definition is null))
+                table.IsOuter = true;
+        }
+    }
+
+    private void LowerJoins(
+        PlSqlTableTree tree, IReadOnlyDictionary<PlSqlTable, PlSqlStatementTable> tables, PlSqlStatementScope sql, List<Node> conditions, PlSqlScope scope) {
+        List<PlSqlStatementTable> joined = [tables[tree.First]];
+        foreach (var join in tree.Joins) {
+            var added = tables[join.Table];
+            foreach (var name in join.Using)
+                conditions.Add(LowerUsing(name, joined, added, sql, scope));
+            joined = [.. joined, added];
+            sql.Visible = joined;
+            if (join.On is { } on)
+                conditions.Add(InPredicate(sql, () => LowerCondition(on, scope)));
+        }
+    }
+
+    /// <summary><c>USING (name)</c> compares the column of each side, and makes one column of them.</summary>
+    private Node LowerUsing(PlSqlName name, List<PlSqlStatementTable> joined, PlSqlStatementTable added, PlSqlStatementScope sql, PlSqlScope scope) {
+        var earlier = sql.Merged.Find(merged => merged.Name == name.Folded && merged.Tables.Any(joined.Contains));
+        var isKnown = added.Definition is not null && (earlier is not null || joined.TrueForAll(static table => table.Definition is not null));
+        var left = earlier?.Tables.Take(1).ToList() ?? joined.FindAll(table => table.Definition?.Find(name.Folded) is not null);
+        PlSqlStatementTable[] sources = [.. earlier?.Tables ?? left, added];
+        sql.Merged.RemoveAll(merged => ReferenceEquals(merged, earlier));
+        if (!isKnown || left is not [var one] || one.Definition?.Find(name.Folded) is not { } first || added.Definition!.Find(name.Folded) is not { } second) {
+            if (isKnown)
+                Report(scope, name.Range, PlSqlReason.Unresolved("column"));
+            sql.Merged.Add(new(name.Folded, PlSqlUnresolved.Type, IsNeverNull: false, sources));
+            return Unresolved(isKnown).Node;
+        }
+        var (from, to) = (ColumnOf(first, one, scope, name.Range, name.Range), ColumnOf(second, added, scope, name.Range, name.Range));
+        var isSame = !from.IsUnresolved && OracleTypeSystem.Shared.IsSame(from.Type!, to.Type!) && earlier?.Type is not PlSqlUnresolved;
+        // Which side a column of two types comes from depends on the row. It is the side that has a value, so one that always has is enough.
+        var isNeverNull = earlier is { IsNeverNull: true } || from.IsNeverNull || to.IsNeverNull;
+        sql.Merged.Add(new(name.Folded, isSame ? from.Type! : PlSqlUnresolved.Type, isSame && isNeverNull, sources));
+        return InPredicate(sql, () => Compare(OperatorKind.Equal, from, to, scope, name.Range)).Node;
+
+        PlSqlOperand Unresolved(bool isReported) =>
+            Add(new(new Variable(name.Folded), PlSqlUnresolved.Type, scope, name.Range) { IsExplainedElsewhere = !isReported });
+    }
+
+    // Columns.
+
+    private static Member MemberOf(PlSqlStatementTable table, string column) => new(new Variable(table.Qualifier), column);
+
+    /// <summary>A column's value. <paramref name="reported"/> is where an entry says that its type is not known.</summary>
+    private PlSqlOperand ColumnOf(SchemaColumn column, PlSqlStatementTable table, PlSqlScope scope, TokenRange range, TokenRange reported) {
+        if (column.Type is null)
+            Report(scope, reported, PlSqlReason.Unresolved("column type"));
+        return Add(new(MemberOf(table, column.Name), (ITypeDefinition?)column.Type ?? PlSqlUnresolved.Type, scope, range) {
+            IsColumn = true, IsNeverNull = column.Nullable is false && !table.IsOuter,
+        });
+    }
+
+    /// <summary>
+    /// A column that takes a value. Its type does not say NOT NULL: storing NULL there is an error of the statement, and as
+    /// everywhere no conversion.
+    /// </summary>
+    private PlSqlOperand ColumnTarget(SchemaColumn column, PlSqlStatementTable table, PlSqlScope scope, TokenRange range) {
+        if (column.Type is null)
+            Report(scope, range, PlSqlReason.Unresolved("column type"));
+        return Add(new(MemberOf(table, column.Name), (ITypeDefinition?)column.Type ?? PlSqlUnresolved.Type, scope, range) { IsTarget = true });
+    }
+
+    /// <summary>A column named in SET or a column list. Only the target table can have it.</summary>
+    private PlSqlOperand ColumnTarget(PlSqlQualifiedName name, PlSqlStatementTable table, PlSqlScope scope) {
+        var isOfTable = name.Parts.Length == 1 || table.Qualifies(name.Parts) == name.Parts.Length - 1;
+        if (isOfTable && table.Definition?.Find(name.Parts[^1].Folded) is { } column)
+            return ColumnTarget(column, table, scope, name.Range);
+        var isExplained = isOfTable && table.Definition is null;
+        if (!isExplained)
+            Report(scope, name.Range, PlSqlReason.Unresolved("column"));
+        return Add(new(MemberOf(table, name.Parts[^1].Folded), PlSqlUnresolved.Type, scope, name.Range) { IsTarget = true, IsExplainedElsewhere = isExplained });
+    }
+
+    // Names.
+
+    private static bool IsUnquoted(PlSqlName name, string word) => name.Folded == word && name.Written[0] != '"';
+
+    /// <summary>
+    /// What a name in SQL means there: a column of the statement's tables, or something only SQL has. Null when it is a name for
+    /// PL/SQL. It takes the parts it used from <paramref name="suffixes"/>.
+    /// </summary>
+    private PlSqlOperand? LowerSqlName(PlSqlStatementScope sql, List<PlSqlName> parts, Stack<PlSqlExpression> suffixes, PlSqlScope scope) {
+        if (parts.Count > 1)
+            return LowerQualifiedColumn(sql, parts, suffixes, scope) ?? LowerSequence(parts, suffixes, scope);
+        var name = parts[0];
+        if (suffixes.TryPeek(out var next)) {
+            // SQL looks for its own functions first, and which it finds depends on more than the name.
+            if (next is PlSqlCallOrIndex && OracleRoutineRules.ContextOf(name.Folded) is OracleRoutineContext.Anywhere or OracleRoutineContext.Sql && IsDeclared(parts, scope)) {
+                Report(scope, name.Range, PlSqlReason.OverloadUndecided);
+                return LowerUnknown(suffixes, scope, name.Range);
+            }
+            // A call or an attribute is no column.
+            return null;
+        }
+        if (LowerReserved(sql, name, scope) is { } reserved)
+            return reserved;
+
+        var named = sql.Visible.Where(table => table.Definition?.Find(name.Folded) is not null).ToList();
+        var merged = sql.Merged.Find(column => column.Name == name.Folded && column.Tables.Any(sql.Visible.Contains));
+        var aliased = sql.Aliases.Where(alias => alias.Name == name.Folded).Select(static alias => alias.Value).ToList();
+        if (aliased.Count > 0) {
+            // In an expression it may be a column of the table that was not found.
+            if (sql.HasUnresolvedTable)
+                return LowerUnknown(suffixes, scope, name.Range, isExplainedElsewhere: true);
+            PlSqlOperand[] meanings = [.. aliased, .. merged is null ? named.Select(table => ColumnOf(table.Definition!.Find(name.Folded)!, table, scope, name.Range, name.Range)) : []];
+            // An alias of the column of its name changes nothing.
+            if (meanings.Skip(1).All(other => !other.IsUnresolved && !other.IsNull && !meanings[0].IsUnresolved && !meanings[0].IsNull
+                    && OracleTypeSystem.Shared.IsSame(other.Type!, meanings[0].Type!)))
+                return Discard(meanings.Skip(aliased.Count), new(new Variable(name.Folded), meanings[0].Type, scope, name.Range) {
+                    IsNull = meanings[0].IsNull, IsNeverNull = Array.TrueForAll(meanings, static meaning => meaning.IsNeverNull), IsExplainedElsewhere = meanings[0].IsUnresolved,
+                });
+            Report(scope, name.Range, PlSqlReason.Unresolved("name with two meanings"));
+            return Discard(meanings.Skip(aliased.Count), new(new Variable(name.Folded), PlSqlUnresolved.Type, scope, name.Range));
+        }
+        if (sql.HasUnresolvedTable && IsDeclared(parts, scope)) {
+            Report(scope, name.Range, PlSqlReason.MayBeColumn);
+            return LowerUnknown(suffixes, scope, name.Range);
+        }
+        if (merged is not null && named.TrueForAll(merged.Tables.Contains)) {
+            var isKnown = merged.Type is not PlSqlUnresolved || merged.Tables.All(static table => table.Definition is not null);
+            if (merged.Type is PlSqlUnresolved && isKnown)
+                Report(scope, name.Range, PlSqlReason.Unresolved("column of two types"));
+            return Add(new(MemberOf(merged.Tables[0], name.Folded), merged.Type, scope, name.Range) { IsColumn = true, IsNeverNull = merged.IsNeverNull, IsExplainedElsewhere = !isKnown });
+        }
+        if (named.Count > 1) {
+            Report(scope, name.Range, PlSqlReason.Unresolved("column of several tables"));
+            return LowerUnknown(suffixes, scope, name.Range);
+        }
+        if (named is [var only])
+            return ColumnOf(only.Definition!.Find(name.Folded)!, only, scope, name.Range, name.Range);
+        // The entry of the table that was not found covers it, unless it is a function such as SYSTIMESTAMP.
+        return sql.HasUnresolvedTable && OracleRoutineRules.FindNiladic(name.Folded) is null ? LowerUnknown(suffixes, scope, name.Range, isExplainedElsewhere: true) : null;
+
+        // The other meanings were looked at only for their types.
+        PlSqlOperand Discard(IEnumerable<PlSqlOperand> others, PlSqlOperand chosen) {
+            _following.AddRange(NodesOf(others));
+            return Add(chosen);
+        }
+    }
+
+    /// <summary>Whether PL/SQL declares the name, or may in text that was not read.</summary>
+    private bool IsDeclared(IReadOnlyList<PlSqlName> parts, PlSqlScope scope) =>
+        FindInScopes(parts, scope) is { IsHidden: true } or { Symbols.Count: > 0 } || FindOutside(parts, scope).Symbols.Count > 0;
+
+    private PlSqlOperand? LowerQualifiedColumn(PlSqlStatementScope sql, List<PlSqlName> parts, Stack<PlSqlExpression> suffixes, PlSqlScope scope) {
+        var tables = sql.Visible.Where(table => table.Qualifies(parts) > 0).ToList();
+        if (tables.Count == 0)
+            return null;
+        var used = tables[0].Qualifies(parts);
+        Take(suffixes, used);
+        var range = RangeOf(parts, used + 1);
+        if (tables is not [var table]) {
+            Report(scope, RangeOf(parts, used), PlSqlReason.Unresolved("table named twice"));
+            return LowerUnknown(suffixes, scope, range);
+        }
+        var name = parts[used];
+        if (IsUnquoted(name, "ROWID"))
+            return Add(new(MemberOf(table, name.Folded), RowId, scope, range) { IsNeverNull = !table.IsOuter });
+        if (table.Definition is null)
+            return LowerUnknown(suffixes, scope, range, isExplainedElsewhere: true);
+        if (table.Definition.Find(name.Folded) is { } column)
+            return ColumnOf(column, table, scope, range, name.Range);
+        Report(scope, name.Range, PlSqlReason.Unresolved("column"));
+        return LowerUnknown(suffixes, scope, range);
+    }
+
+    private static OracleType RowId { get; } = new OracleSimpleType(OracleSimpleKind.RowId);
+
+    /// <summary>A word that SQL reserves, so that no column or variable has it for a name there.</summary>
+    private PlSqlOperand? LowerReserved(PlSqlStatementScope sql, PlSqlName name, PlSqlScope scope) {
+        if (IsUnquoted(name, "SYSDATE") || IsUnquoted(name, "USER"))
+            return CallPredefined(name.Folded, [], scope, name.Range, ConversionSites.Argument);
+        if (!IsUnquoted(name, "ROWNUM") && !IsUnquoted(name, "LEVEL") && !IsUnquoted(name, "ROWID"))
+            return null;
+        // One row number for the statement, but a ROWID for each table.
+        if (sql.Visible.Count == 0 || (name.Folded == "ROWID" && sql.Visible.Count > 1)) {
+            Report(scope, name.Range, PlSqlReason.Unresolved("pseudo-column without its table"));
+            return LowerUnknown(new(), scope, name.Range);
+        }
+        return name.Folded == "ROWID"
+            ? Add(new(MemberOf(sql.Visible[0], name.Folded), RowId, scope, name.Range) { IsNeverNull = !sql.Visible[0].IsOuter })
+            : Add(new(new Variable(name.Folded), Number, scope, name.Range) { IsNeverNull = true });
+    }
+
+    /// <summary><c>sequence.NEXTVAL</c>, where nothing PL/SQL declares has the sequence's name.</summary>
+    private PlSqlOperand? LowerSequence(List<PlSqlName> parts, Stack<PlSqlExpression> suffixes, PlSqlScope scope) {
+        if (parts.Count > 3 || !(IsUnquoted(parts[^1], "NEXTVAL") || IsUnquoted(parts[^1], "CURRVAL")) || IsDeclared([parts[0]], scope) || IsDeclared(parts, scope)
+            || FindInScopes([parts[0]], scope).IsHidden || _packages.Exists(package => package.Name == parts[0].Folded))
+            return null;
+        for (var at = scope; at is not null; at = at.Parent) {
+            if (at.IsNamed(parts[0].Folded))
+                return null;
+        }
+        Take(suffixes, parts.Count - 1);
+        return Add(new(new Member(new Variable(parts[^2].Folded), parts[^1].Folded), Number, scope, RangeOf(parts, parts.Count)) { IsNeverNull = true });
+    }
+
+    /// <summary>What a converted operand of a comparison or an operator is called.</summary>
+    private string OperandSite(PlSqlOperand operand) => _sql is not { IsPredicate: true } ? ConversionSites.Operand
+        : operand.IsColumn ? PlSqlSites.SqlPredicateColumn : PlSqlSites.SqlPredicateValue;
+
+    /// <summary>A comparison with a subquery. What the subquery selects is in the ledger, so nothing says what the operands become.</summary>
+    private PlSqlOperand LowerQueryComparison(PlSqlQueryComparison comparison, PlSqlScope scope) {
+        PlSqlOperand[] parts = [.. comparison.Operands.Append(comparison.Query).Select(part => Lower(part, scope))];
+        return Add(new(Predefined("IN", [.. NodesOf(parts)]), Boolean, scope, comparison.Range) { Depth = DepthOver(parts) });
+    }
+}

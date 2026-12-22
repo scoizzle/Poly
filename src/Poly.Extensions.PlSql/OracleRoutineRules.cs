@@ -178,7 +178,7 @@ internal static class OracleRoutineRules {
     /// <summary>Whether a call never returns NULL, given which arguments never are. False also when that is not known,
     /// and for a result that can be the empty string, which is NULL: SUBSTR, REPLACE, the trimming and padding ones, TO_CHAR with a format.</summary>
     public static bool IsNeverNull(string name, IReadOnlyList<bool> arguments) => name switch {
-        "SYSDATE" or "SYSTIMESTAMP" or "CURRENT_DATE" or "CURRENT_TIMESTAMP" or "LOCALTIMESTAMP" or "SYS_GUID" or "USER" or "SQLCODE" => true,
+        "SYSDATE" or "SYSTIMESTAMP" or "CURRENT_DATE" or "CURRENT_TIMESTAMP" or "LOCALTIMESTAMP" or "SYS_GUID" or "USER" or "SQLCODE" or "COUNT" or "ROWNUM" => true,
         "TO_CHAR" => arguments is [true],
         Concatenation or "CONCAT" or "NVL" or "COALESCE" => arguments.Contains(true),
         Exponentiation or "POWER" or "MOD" or "ABS" or "CEIL" or "FLOOR" or "SQRT" or "SIGN" or "ROUND" or "TRUNC" or "GREATEST" or "LEAST"

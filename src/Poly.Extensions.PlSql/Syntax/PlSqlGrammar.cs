@@ -8,7 +8,7 @@ namespace Poly.Extensions.PlSql.Syntax;
 /// The table for one item at a time: a unit or subprogram header, a declaration, a statement without a body, an expression.
 /// <see cref="PlSqlReader"/> owns everything that nests, because the table cannot resume after an error.
 /// </summary>
-internal static class PlSqlGrammar {
+internal static partial class PlSqlGrammar {
     public static Grammar<PlSqlToken, PlSqlTokenKind> Rules { get; } = Build();
 
     private static Grammar<PlSqlToken, PlSqlTokenKind> Build() {
@@ -21,6 +21,7 @@ internal static class PlSqlGrammar {
         DefineDeclarations(table);
         DefineStatements(table);
         DefineDynamicSql(table);
+        DefineSql(table);
         return table.Build();
     }
 
@@ -52,11 +53,15 @@ internal static class PlSqlGrammar {
         // The operands are sums, so the AND of BETWEEN never reaches the conjunction level.
         table.Define("comparison")
             .Pattern("value").Ref("sum").Commit()
-            .Pattern("relation").Ref("sum").Ref("relation-operator").Ref("sum").Commit()
+            .Pattern("relation", priority: 1).Ref("sum").Ref("relation-operator").Ref("sum").Commit()
             .Pattern("is-null").Ref("sum").Kind(Is).Optional(Not).Kind(Null).Commit()
             .Pattern("like").Ref("sum").Optional(Not).Kind(Like).Ref("sum").OptionalRef("escape").Commit()
             .Pattern("between").Ref("sum").Optional(Not).Kind(Between).Ref("sum").Kind(And).Ref("sum").Commit()
-            .Pattern("in").Ref("sum").Optional(Not).Kind(In).Ref("expression-list").Commit();
+            .Pattern("in").Ref("sum").Optional(Not).Kind(In).Ref("expression-list").Commit()
+            // (a) is a list too.
+            .Pattern("in-query", priority: 1).Ref("sum").Optional(Not).Kind(In).Ref("unread-query").Commit()
+            .Pattern("row-in-query").Ref("expression-list").Optional(Not).Kind(In).Ref("unread-query").Commit()
+            .Pattern("row-query").Ref("expression-list").Ref("relation-operator").Ref("unread-query").Commit();
         table.Define("relation-operator").Pattern("operator")
             .Predicate(static token => token.Kind is Equal or NotEqual or Less or LessOrEqual or Greater or GreaterOrEqual, "operator").Commit();
         table.Define("escape").Pattern("escape").Word("ESCAPE").Ref("sum").Commit();
@@ -91,7 +96,10 @@ internal static class PlSqlGrammar {
             .Pattern("searched-case").Kind(Case).Repeat("case-arm", min: 1).OptionalRef("case-else").Kind(End).Commit()
             .Pattern("simple-case").Kind(Case).Ref("expression").Repeat("case-arm", min: 1).OptionalRef("case-else").Kind(End).Commit()
             .Pattern("cast").Word("CAST").Kind(LeftParen).Ref("expression").Kind(As).Ref("type").Kind(RightParen).Commit()
-            .Pattern("designator").Ref("designator").Commit();
+            .Pattern("designator").Ref("designator").Commit()
+            .Pattern("outer-join").Ref("designator").Kind(OuterJoinMark).Kind(Plus).Kind(RightParen).Commit()
+            .Pattern("unread").Ref("unread-expression").Commit()
+            .Pattern("unread-query").Ref("unread-query").Commit();
         table.Define("case-arm").Pattern("arm").Kind(When).Ref("expression").Kind(Then).Ref("expression").Commit();
         table.Define("case-else").Pattern("else").Kind(Else).Ref("expression").Commit();
         table.Define("interval-field").Pattern("field")
@@ -101,12 +109,15 @@ internal static class PlSqlGrammar {
         table.Define("to-interval-field").Pattern("to").Kind(To).Ref("interval-field").Commit();
 
         table.Define("designator").Pattern("designator")
-            .Predicate(static token => token.IsName || token.Kind is Bind or Sql, "head").Repeat("suffix").Commit();
+            .Predicate(static token => token.IsName || token.Kind is Bind or Sql, "head").Repeat("suffix").Commit()
+            .Pattern("remote").Ref("remote").Repeat("suffix").Commit();
         table.Define("suffix")
             .Pattern("member").Kind(Dot).Predicate(static token => token.IsName || token.IsReserved, "name").Commit()
             .Pattern("attribute").Kind(Percent).Value(Identifier, "name").Commit()
             .Pattern("no-arguments").Kind(LeftParen).Kind(RightParen).Commit()
-            .Pattern("arguments").Kind(LeftParen).Ref("argument").Repeat("next-argument").Kind(RightParen).Commit();
+            .Pattern("arguments").Kind(LeftParen).Ref("argument").Repeat("next-argument").Kind(RightParen).Commit()
+            .Pattern("all-rows").Kind(LeftParen).Kind(AllRowsMark).Kind(RightParen).Commit()
+            .Pattern("quantified").Kind(LeftParen).Kind(QuantifierMark).Ref("argument").Kind(RightParen).Commit();
         table.Define("argument")
             .Pattern("positional").Ref("expression").Commit()
             .Pattern("named").Name().Kind(Arrow).Ref("expression").Commit();

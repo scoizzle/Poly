@@ -27,9 +27,9 @@ with holes must not become a program.
 
 - `PlSqlPackageFrontEnd` is the way in. `Binding/` lowers the tree to existing AST nodes only so that the shared
   conversion pass can read their types; the nodes are never compiled or run, and hold no meaning of their own.
-- **Interim:** SQL inside PL/SQL is found by its extent and ledgered (`PLSQL0204`), not parsed. The rule is
-  `PlSqlReason.UnparsedSql`. The slices that parse single-table and joined statements (P13b) and cursors, `FORALL` and
-  subqueries (P13c) remove it.
+- **Interim:** SELECT INTO, INSERT, UPDATE and DELETE are parsed. Cursors, `FORALL`, `BULK COLLECT`, `RETURNING` and
+  subqueries are found by their extent and ledgered (`PLSQL0204`). The rule is `PlSqlReason.UnparsedSql`, and the slice that
+  parses them (P13c) removes it.
 - A package body without its specification is no ledger entry, because every member in it is still read.
 - A codebase with one `EXECUTE IMMEDIATE` never has a complete result. A gate can test the findings instead.
 - Poly cannot translate or run PL/SQL through this module. Doing so needs a reader that refuses what it does not understand,

@@ -16,6 +16,11 @@ internal static class PlSqlTokenAccount {
         "NONEDITIONABLE", "OPEN", "OUT", "PACKAGE", "PRAGMA", "RAISE", "RANGE", "RECORD", "REF", "REPLACE", "RETURN", "RETURNING",
         "ROLLBACK", "ROWTYPE", "SAVEPOINT", "TIME", "TIMESTAMP", "TRUE", "USING", "VARRAY", "VARYING", "WORK", "ZONE");
 
+    /// <summary>Words of the SQL forms, which no other form can hold.</summary>
+    private static readonly FrozenSet<string> SqlWords = FrozenSet.Create(StringComparer.Ordinal,
+        "BLOCK", "CROSS", "CURRENT", "DELETE", "FIRST", "FULL", "INNER", "JOIN", "LAST", "LEFT", "LOCKED", "NULLS", "OUTER", "PARTITION", "RIGHT",
+        "ROW", "SAMPLE", "SET", "SKIP", "SUBPARTITION", "USING", "WAIT");
+
     private static readonly FrozenSet<string> StructureWords = FrozenSet.Create(StringComparer.Ordinal,
         "EDITIONABLE", "ELSIF", "LOOP", "NONEDITIONABLE", "REPLACE", "REVERSE", "WHILE");
 
@@ -82,6 +87,17 @@ internal static class PlSqlTokenAccount {
         PlSqlCursorFor loop => [loop.Record, loop.Source, .. loop.Statements],
         PlSqlBlock block => [block.Body],
         PlSqlSqlStatement statement => [statement.Sql],
+        PlSqlSelectInto statement => [statement.Query],
+        PlSqlInsert insert => [insert.Table, .. insert.Columns, .. insert.Values ?? [], insert.Record, insert.Query],
+        PlSqlUpdate update => [update.Table, .. update.Assignments, update.Record, update.Where, update.CurrentOf],
+        PlSqlDelete delete => [delete.Table, delete.Where, delete.CurrentOf],
+        PlSqlSetClause set => [.. set.Columns, set.Value],
+        PlSqlQuery query => [.. query.Items, query.Into, .. query.From, query.Where, .. query.GroupBy, query.Having, .. query.OrderBy, query.ForUpdate],
+        PlSqlSelectItem item => [item.Value, item.Qualifier, item.Alias],
+        PlSqlTableTree tree => [tree.First, .. tree.Joins],
+        PlSqlTable table => [table.Name, table.Partition, table.Sample, table.Alias],
+        PlSqlJoin join => [join.Table, join.On, .. join.Using],
+        PlSqlForUpdate lockRows => [.. lockRows.Columns, lockRows.Wait],
         PlSqlForAllDynamic statement => [statement.Bounds, statement.Execute],
         PlSqlExecuteImmediate execute => [execute.Text, execute.Into, .. execute.Using, execute.ReturningInto],
         PlSqlIntoClause into => [.. into.Targets],
@@ -106,7 +122,9 @@ internal static class PlSqlTokenAccount {
         PlSqlCaseExpression choice => [choice.Selector, .. choice.Arms, choice.Else],
         PlSqlCaseArm arm => [arm.When, arm.Then],
         PlSqlCast cast => [cast.Operand, cast.Type],
-        PlSqlUnreadExpression => [],
+        PlSqlQueryComparison test => [.. test.Operands, test.Query],
+        PlSqlOuterJoinOperand outer => [outer.Operand],
+        PlSqlDefaultValue or PlSqlUnreadExpression => [],
     };
 
     /// <summary>What is wrong with the account, one text for each error.</summary>
@@ -181,7 +199,8 @@ internal static class PlSqlTokenAccount {
         if (holder is PlSqlPragma or PlSqlHeaderProperty)
             return true;
         return token.Kind switch {
-            PlSqlTokenKind.Identifier or PlSqlTokenKind.QuotedIdentifier => holder is PlSqlName name ? name.Folded == token.Folded() : FormWords.Contains(token.Folded()),
+            PlSqlTokenKind.Identifier or PlSqlTokenKind.QuotedIdentifier => holder is PlSqlName name ? name.Folded == token.Folded()
+                : FormWords.Contains(token.Folded()) || (IsSqlForm(holder) && SqlWords.Contains(token.Folded())),
             PlSqlTokenKind.Number => holder is PlSqlNumberLiteral number && token.Text.SequenceEqual(number.Text),
             PlSqlTokenKind.String => holder is PlSqlStringLiteral or PlSqlDatetimeLiteral or PlSqlIntervalLiteral,
             PlSqlTokenKind.Bind => holder is PlSqlBindExpression bind && bind.Name == token.Folded(),
@@ -189,4 +208,6 @@ internal static class PlSqlTokenAccount {
             _ => holder is not (PlSqlNameExpression or PlSqlNumberLiteral or PlSqlUnreadUnit or PlSqlUnreadExpression or PlSqlUnreadStatement or PlSqlUnreadDeclaration),
         };
     }
+
+    private static bool IsSqlForm(PlSqlSyntax form) => form is PlSqlInsert or PlSqlUpdate or PlSqlDelete or PlSqlQuery or PlSqlTable or PlSqlJoin or PlSqlForUpdate;
 }

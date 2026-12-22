@@ -343,14 +343,11 @@ public sealed class CSharpWriter {
                 WriteAttributes(sb, attrNode.Attributes, indent);
                 WriteStatement(sb, attrNode.Inner, indent);
                 return;
-            case MethodDefinitionNode method when indent == 0:
-                WriteLocalFunction(sb, method);
+            case MethodDefinitionNode method:
+                WriteLocalFunction(sb, method, indent);
                 return;
             case TypeDefinitionNode typeDef:
                 WriteTypeDefinition(sb, typeDef, indent);
-                return;
-            case MethodDefinitionNode method:
-                sb.AppendLine(MethodText(method, indent));
                 return;
             case ConstructorDefinitionNode ctor:
                 sb.AppendLine(ConstructorText(ctor, indent, "ctor"));
@@ -986,13 +983,14 @@ public sealed class CSharpWriter {
             body);
     }
 
-    private void WriteLocalFunction(StringBuilder sb, MethodDefinitionNode method) {
+    private void WriteLocalFunction(StringBuilder sb, MethodDefinitionNode method, int indent) {
         var mods = ((method.IsStatic ? "static " : "") + (method.IsAsync ? "async " : "")).Trim();
         var body = method.Body switch {
-            Block block => "\n" + BlockText(block, 0),
+            Block block => "\n" + BlockText(block, indent),
             null => Render("method-body", "semi"),
-            _ => "\n" + BodyText(method.Body, 0),
+            _ => "\n" + BodyText(method.Body, indent),
         };
+        sb.Append(Pad(indent));
         sb.Append(Render("member", "method", Fills.Of(("name", EscapeIdent(method.Name))),
             null, mods, TypeText(method.ReturnType), GenericParamsText(method.GenericParameters),
             ParamsText(method.Parameters), body));

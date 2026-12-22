@@ -132,6 +132,18 @@ public class CSharpReaderCorrectnessWaveTests {
         await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(printed))).IsEqualTo(printed);
     }
 
+    [Test]
+    [Arguments("class C { void M() { int L() => 1; } }")]
+    [Arguments("class C { void M() { static int L() => 1; } }")]
+    [Arguments("class C { void M() { async System.Threading.Tasks.Task L() { await System.Threading.Tasks.Task.CompletedTask; } } }")]
+    [Arguments("{ static int L() => 1; L(); }")]
+    public async Task NestedLocalFunctions_RoundTripWithoutAccessModifier(string text) {
+        var printed = CSharpLanguage.Write(CSharpLanguage.Read(text));
+        await Assert.That(printed).DoesNotContain("public int L").And.DoesNotContain("private int L");
+        var again = CSharpLanguage.Write(CSharpLanguage.Read(printed));
+        await Assert.That(again).IsEqualTo(printed);
+    }
+
     // ── #1346: char/string escape decoding ────────────────────────────────────
 
     [Test]

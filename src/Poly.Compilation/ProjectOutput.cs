@@ -58,6 +58,19 @@ public sealed class ProjectOutput {
     /// <summary>The session whose libraries say what <see cref="ProjectFile"/> needs.</summary>
     public DomainSession Session { get; }
 
+    /// <summary>True when <see cref="ProjectFile"/> is a program to run, not only a library to build.</summary>
+    public bool HasHost => ProjectFile is not null && CSharpHostDependencies.HasHost(Session);
+
+    /// <summary>The shell command that runs the project, or builds it when it has no host. Null when there is no project.</summary>
+    public string? Command {
+        get {
+            if (ProjectFile is not { } project)
+                return null;
+            var quoted = project.Contains(' ') ? $"\"{project}\"" : project;
+            return HasHost ? $"dotnet run --project {quoted}" : $"dotnet build {quoted}";
+        }
+    }
+
     /// <summary>Every path <see cref="Write"/> writes, the project file and the manifest included.</summary>
     public IEnumerable<string> WrittenFiles => _writes.Select(write => write.Path);
 

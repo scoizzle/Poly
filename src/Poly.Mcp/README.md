@@ -8,16 +8,16 @@ Launch: `poly mcp` (stdio). `Poly.Mcp` is a class library with no entry point; t
 
 ## Tool Surface
 
-Seven outcome tools. Server instructions carry the framing: use Poly when a task has a domain, write it down, prove it, then export or simulate.
+Seven outcome tools. Server instructions carry the framing: use Poly when a task has a domain, write it down, prove it, then export or simulate. A project export turns the document into software you can run.
 
 | Tool | Job |
 |------|-----|
 | `poly_guide` | Learn the `.poly` surface: quickstart, workflow, unsupported constructs, section index |
 | `poly_workspace` | Create, list, or close a workspace; the handle every stateful call needs |
 | `poly_define` | Validate and apply one `.poly` document; `apply:false` is a dry run; a rejected document changes nothing |
-| `poly_check` | Prove the model, one selected action/property, or an expression: `proven`, `violated`, or `unknown` |
+| `poly_check` | Prove the model, one selected action/property, or an expression: `proven`, `violated`, or `unknown` (an empty model is `unknown`) |
 | `poly_inspect` | Read the overview or one element by typed path (`Entity`, `Entity.Member`, `Entity.Stage.Action`, `Enum.Member`, or an enum, value type or function name); an unknown, ambiguous or not-addressable path is `ELEMENT_NOT_FOUND` with `data.reason` and `data.candidates`; brief by default, `detail:"full"` for the element. `data.kind` is `navigation` / `entityAction` / `stageAction` (not `relationship` / `action`); bare stage, action, policy or relationship names with no entity no longer resolve; an entity action and a same-named stage action make the bare `Entity.Action` ambiguous (the stage action is `Entity.Stage.Action`; a leading domain name, `Domain/Entity/Action`, prefers the entity-level member, and the bare stage-action shorthand applies only when no entity-level member has that name; a policy defined on an action is `Entity.Action.P`); every offered path (`data.path`, `matches[].path`, `candidates`) selects its element, and when none does the summary says so; elements carry `data.path`, and a not-found carries `data.reason`, `data.candidates`, `data.partial`, `data.matches` |
-| `poly_export` | One `format` enum: `dsl`, `json-schema`, `csharp`, `markdown`, `html`, `json-ld`, `shacl`; inline under 4 KB, otherwise a file path |
+| `poly_export` | One `format` enum: `dsl`, `json-schema`, `csharp`, `markdown`, `html`, `json-ld`, `shacl`; inline under 4 KB, otherwise a file path. Or `project` with an absolute `out`: writes `<out>/<Domain>/` exactly as `poly build` does and returns the command that runs it |
 | `poly_simulate` | Ordered `create`/`link`/`unlink`/`invoke`/`evaluate`/`get`/`list` steps; one trace entry per step |
 
 Every response is `{ok, summary, findings[], data?, next[], state{workspace, model, revision, entities, instances}, errorCode?}` in `structuredContent`. The text block is not a copy of that JSON: it carries the essentials as fixed prose lines (`ok — summary`, `workspace: <handle> model=… rev=…`, one `finding:` line each, `next:` call sketches) plus `data` flattened to `key: value` lines (guide body, export body, one line per simulate step, a witness count). This deliberately departs from the MCP SHOULD that a text block carry the serialized JSON; clients that read only text lose nothing they need to continue, except that `poly_check`'s witness is a count line in the text and full only in `structuredContent`; a dry-run edit's spliced document is in both. `structuredContent` keeps the full envelope. An inline export therefore doubles its bytes by design. A missing or expired handle returns `WORKSPACE_REQUIRED`; `poly_inspect` answers a path it cannot resolve with `ELEMENT_NOT_FOUND` (`data.reason` is `unknown`, `ambiguous` or `notAddressable`); `next` entries are call sketches with the real handle. Arguments are validated against the tool's published `inputSchema` before the binder: an unknown name is `UNKNOWN_ARGUMENT` with the valid names, and a missing, wrong-typed or over-limit value is `INVALID_ARGUMENT` naming the argument and the expected type.
@@ -26,7 +26,7 @@ The legacy 30-tool v1 surface was removed. Its operation adapters remain interna
 
 ## Workspaces
 
-`poly_workspace` creates a process-local workspace (a GUID handle). Keep one per task. `poly_define` replaces the model, clears runtime instances, and bumps the revision. `poly_workspace(op:"list")` returns the current workspaces with model/revision/counts; `poly_workspace(op:"close", workspace:…)` removes the workspace and its instances when the task is done. Sessions are scratch; `poly_export(format:"dsl")` is how a model is kept.
+`poly_workspace` creates a process-local workspace (a GUID handle). Keep one per task. `poly_define` replaces the model, clears runtime instances, and bumps the revision. `poly_workspace(op:"list")` returns the current workspaces with model/revision/counts; `poly_workspace(op:"close", workspace:…)` removes the workspace, its instances and its temp files when the task is done; an exported project directory stays. Sessions are scratch; `poly_export(format:"dsl")` is how a model is kept.
 
 ## Authoring
 
@@ -38,7 +38,7 @@ One path: write the whole domain as one `.poly` document and call `poly_define`.
 
 Read-only exports hand the analyzed domain to other toolchains without re-deriving it:
 
-- **`export_domain_to_csharp`** is folded into `poly_export(format:"csharp")` — the lowered C# model.
+- **`export_domain_to_csharp`** is folded into `poly_export(format:"csharp")` — the lowered C# model. It names the HTTP host and DbContext it leaves out; `format:"project"` writes those.
 - **JSON Schema** (`format:"json-schema"`) — `$defs` per entity/value type/enum, with range, length, pattern, equality, default, and enum constraints. A property is `required` unless it is `optional`, has a `default`, or is initialized by the first stage's entry effect. Term metadata projects to `title`/`description`/`x-poly-iri`; enum members to `x-poly-enum`. The IRI is deliberately not a subschema `$id` — that would rebase local `#/$defs` refs.
 - **JSON-LD + RDFS** (`format:"json-ld"`) — an `@context` plus an RDFS `@graph`: `rdfs:Class` per type, `rdf:Property` with `rdfs:domain`/`rdfs:range`, enum members typed by their class. Declared IRIs win; untagged elements get stable `urn:poly:` IRIs.
 - **SHACL** (`format:"shacl"`) — `sh:NodeShape` per entity/value type with `sh:targetClass`, `sh:closed`, and `sh:PropertyShape` per property/navigation. Range/length/pattern map to SHACL keywords; `equals` is a one-value `sh:in` list; `unique` is a context-defined `x-poly-unique`. A default is one typed `x-poly-default` literal of the property's datatype (an enum member as its IRI), and a runtime default (`Now`) is omitted: no static artifact can name it.
@@ -69,15 +69,16 @@ Color: enum iri("https://example.com/Color") {
 ]
 ```
 
-`as` aliases a created instance for later steps. Each step is atomic; a guard-blocked invoke is a failed step, not a failed call, and earlier steps stay committed. `reset:true` starts from a clean instance state. No mid-run property writes: a scenario cannot repair data the model forbids.
+`as` aliases a created instance, or the instance an invoked `-> Entity` action returned, for later steps. Each step is atomic; a guard-blocked invoke is a failed step, not a failed call, and earlier steps stay committed. `reset:true` starts from a clean instance state. No mid-run property writes: a scenario cannot repair data the model forbids.
 
 ## Honesty
 
 - `poly_define` writes the model; a rejected document changes nothing.
 - `poly_check` with `select` naming an action also returns `data.witness` — the analyzer's per-stage preconditions, narrowed ranges and postconditions (omitted when none were published; the verdict is unchanged).
-- `poly_check` reports `proven` only when it has no error findings and every write was verified against its constraints; `unknown` while any write is unverified, when the request is not modelled (argument-specific proofs) or no selector matches.
+- `poly_check` reports `proven` only when it has no error findings and every write was verified against its constraints; `unknown` while any write is unverified, when the request is not modelled (argument-specific proofs), or when the model is empty.
 - `poly_export` fails closed when an exporter returns no artifact.
-- `poly_workspace`/`poly_inspect`/`poly_check`/`poly_export` are read-only (export may write a temp file); `poly_define`/`poly_simulate` are destructive.
+- Only `poly_export(format:"project")` emits host files, and only an HTTP host the document asks for with `uses http`. Checking, simulating and the other formats use the model-only catalog.
+- `poly_guide`/`poly_inspect`/`poly_check` are read-only. `poly_export` never changes the model but is annotated destructive, because a project export replaces and removes files an earlier one wrote. `poly_define`/`poly_simulate` are destructive.
 - Tool annotations, output schemas, and structured content are on every tool (structured = the full envelope; text = essentials plus flattened data); unknown arguments fail with the valid names.
 
 ## Harness Runtime

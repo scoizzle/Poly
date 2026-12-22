@@ -676,10 +676,12 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
     /// <see cref="InvokeAction(string, string, string, string?)"/>, with a scenario's step aliases: a
     /// string value for an entity-typed parameter that names an alias is the instance that alias was
     /// given to. A Text parameter keeps its text, so only the entity-typed slot resolves (#500).
+    /// <paramref name="namesResult"/> says the caller names the returned instance: only an action declared
+    /// <c>-&gt; Entity</c> returns one, and exactly one, so any other action is refused before it runs.
     /// </summary>
     internal DomainToolResponse InvokeAction(
         string sessionId, string instanceId, string actionName, string? argsJson,
-        IReadOnlyDictionary<string, string>? aliases) {
+        IReadOnlyDictionary<string, string>? aliases, bool namesResult = false) {
         if (!store.TryGet(sessionId, out var state))
             return Failure_NotFound(sessionId);
 
@@ -729,6 +731,20 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
         // transition changes the stage, so capture it before the invoke.
         var stageBefore = StageOf(state, instance);
         var action = ResolveAction(state, instance, stageBefore, actionName);
+        if (namesResult && action is { Result.Members.Count: 0 }) {
+            var message = $"Action '{actionName}' returns no instance, so 'as' has nothing to name. Nothing ran. "
+                + "Declare what it creates with '-> Entity', or drop 'as' and find the instance with list.";
+            return new DomainToolResponse(
+                Success: false,
+                Message: message,
+                SessionId: sessionId,
+                Data: new {
+                    invokeActionResult = new InvokeActionResultData(
+                        actionName, Succeeded: false, NewStage: null, FailedGuards: null, ErrorMessage: message,
+                        Failure: FailureData.Argument($"{instance.EntityName}.{actionName}", message)),
+                },
+                Affordances: ["get_instance", "list_instances"]);
+        }
         if (args is { Count: > 0 } && aliases is { Count: > 0 } && action is not null) {
             foreach (var key in args.Keys.ToList()) {
                 var parameter = action.Parameters.FirstOrDefault(p =>

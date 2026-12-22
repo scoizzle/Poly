@@ -190,7 +190,7 @@ public sealed partial class MinimalApiGenerator {
             new Invoke(new Member(entry, "Property"), new Constant(ShadowKeyOf(entity))) { TypeArguments = [TypeReference.To(typeof(int))] },
             "CurrentValue");
         Node StoredKey(Node row, Entity entity) =>
-            new Invoke(new Member(new TypeReference("EF"), "Property"), row, new Constant(ShadowKeyOf(entity))) {
+            new Invoke(new Member(new TypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"), row, new Constant(ShadowKeyOf(entity))) {
                 TypeArguments = [TypeReference.To(typeof(int))]
             };
         Lambda On(string parameter, Func<Variable, Node> body) => new([new Parameter(parameter)], body(new Variable(parameter)));

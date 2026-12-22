@@ -1858,11 +1858,11 @@ static async System.Threading.Tasks.Task RestoreSubscribersAsync(CrmDbContext db
         var accounts = db.ChangeTracker.Entries<Crm.Account>().Where(e => watching.Contains("Account")).Select(e => e.Entity).ToList();
         if (accountOpportunitiesKeys.Count > 0)
         {
-            accounts.AddRange(await db.Accounts.Where(e => e.Opportunities.Any(t => accountOpportunitiesKeys.Contains(EF.Property<int>(t, "Id")))).ToListAsync());
+            accounts.AddRange(await db.Accounts.Where(e => e.Opportunities.Any(t => accountOpportunitiesKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync());
         }
         if (accountTicketsKeys.Count > 0)
         {
-            accounts.AddRange(await db.Accounts.Where(e => e.Tickets.Any(t => accountTicketsKeys.Contains(EF.Property<int>(t, "Id")))).ToListAsync());
+            accounts.AddRange(await db.Accounts.Where(e => e.Tickets.Any(t => accountTicketsKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync());
         }
         foreach (var account in accounts)
         {

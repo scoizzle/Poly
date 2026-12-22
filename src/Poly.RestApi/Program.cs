@@ -569,11 +569,11 @@ static async System.Threading.Tasks.Task RestoreSubscribersAsync(LibraryDbContex
         var patrons = db.ChangeTracker.Entries<Library.Patron>().Where(e => watching.Contains("Patron")).Select(e => e.Entity).ToList();
         if (patronLoansKeys.Count > 0)
         {
-            patrons.AddRange(await db.Patrons.Where(e => e.Loans.Any(t => patronLoansKeys.Contains(EF.Property<int>(t, "Id")))).ToListAsync());
+            patrons.AddRange(await db.Patrons.Where(e => e.Loans.Any(t => patronLoansKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync());
         }
         if (patronFinesKeys.Count > 0)
         {
-            patrons.AddRange(await db.Patrons.Where(e => e.Fines.Any(t => patronFinesKeys.Contains(EF.Property<int>(t, "Id")))).ToListAsync());
+            patrons.AddRange(await db.Patrons.Where(e => e.Fines.Any(t => patronFinesKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync());
         }
         foreach (var patron in patrons)
         {
